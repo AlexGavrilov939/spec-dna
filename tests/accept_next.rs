@@ -672,6 +672,142 @@ fn next_stops_before_the_acceptor_on_a_repeated_deviation_id() {
     );
 }
 
+// L5: SD942 before the acceptor, and the item of a record that `HEAD` does not
+// have.
+
+/// A built change that needs a record, with a plan that the branch added when
+/// `spec-dna.toml` pinned 0.7.1. The plan has the section `Deviations` with
+/// `devs`.
+fn built_early_with_deviations(devs: &str) -> Repo {
+    let r = Repo::new();
+    r.write(
+        "spec-dna.toml",
+        &format!("spec-dna = \"0.7.1\"\n{}", config("standard")),
+    );
+    base_files(&r);
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    change_files(&r);
+    r.write(PLAN, &format!("{PLAN_TEXT}\n## Deviations\n\n{devs}\n"));
+    r.commit("plan");
+    r.write(
+        "spec-dna.toml",
+        &format!("spec-dna = \"{VERSION}\"\n{}", config("standard")),
+    );
+    r.commit("move the pin");
+    add_code(&r);
+    r
+}
+
+const T1_TWICE: &str = "- t1 (plan): The check moved.\n- t1 (plan): The test moved.";
+
+/// The item of the record for the finding SD942, up to the line number.
+const SD942_ITEM: &str = "[ ] the plan of the change `valve-timeout` has an item that is not valid (SD942 at docs/intent/valve-timeout/plan.md:";
+
+#[test]
+fn next_stops_before_the_acceptor_on_sd942_in_an_early_plan() {
+    let r = built_early_with_deviations(T1_TWICE);
+    let line = record_item(&r);
+    assert!(
+        line.starts_with(SD942_ITEM)
+            && line.contains("the id `t1` is used already in `Deviations`; SD939 reads")
+            && line.ends_with(
+                "the builder fixes it and commits, and then starts the acceptor [skill: review]"
+            ),
+        "{line}"
+    );
+    assert!(!line.contains("accept valve-timeout --brief"), "{line}");
+}
+
+/// Guard: `finish` step 5.2 does not stop on SD942. A valid record of an early
+/// plan needs no `[[deviation]]` entry.
+#[test]
+fn a_valid_record_of_an_early_plan_with_a_repeated_id_passes() {
+    let r = built_early_with_deviations("- t1 (plan): The check moved.");
+    commit_record(&r, "accepted");
+    r.write(PLAN, &format!("{PLAN_TEXT}\n## Deviations\n\n{T1_TWICE}\n"));
+    r.commit("a second item with the same id");
+    let line = record_item(&r);
+    assert!(line.starts_with("[x] "), "{line}");
+    let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn next_names_the_problem_of_an_uncommitted_record_that_is_not_valid() {
+    let r = built("standard");
+    let (code, out, err) = r.run(&["accept", SLUG, "--session", "s1"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let line = record_item(&r);
+    assert!(
+        line.starts_with("[ ] the record `docs/intent/valve-timeout/acceptance.toml` has an edit that `HEAD` does not have, and it is not valid (SD928: ")
+            && line.contains("pending")
+            && line.ends_with("); fix the record, then commit it alone [skill: review]"),
+        "{line}"
+    );
+    // With SD928 off, the item is the item of 0.8.0 (guard).
+    let off = r
+        .read("spec-dna.toml")
+        .replace("[rules]\n", "[rules]\nSD928 = \"off\"\n");
+    r.git(&["checkout", "-q", "main"]);
+    r.write("spec-dna.toml", &off);
+    r.git(&["add", "spec-dna.toml"]);
+    r.git(&["commit", "-q", "-m", "turn SD928 off"]);
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "feature"]);
+    r.git(&["merge", "-q", "--no-edit", "main"]);
+    let line = record_item(&r);
+    assert!(
+        line.contains("commit the record alone, then run `spec-dna finish valve-timeout`"),
+        "{line}"
+    );
+}
+
+#[test]
+fn next_names_sd942_and_the_delete_of_an_uncommitted_record() {
+    let r = built_early_with_deviations(T1_TWICE);
+    r.write(RECORD, "format = 2\n");
+    let line = record_item(&r);
+    assert!(
+        line.starts_with(SD942_ITEM)
+            && line.ends_with(
+                "); delete the uncommitted record `docs/intent/valve-timeout/acceptance.toml`; the builder fixes the item and commits, and then starts the acceptor [skill: review]"
+            ),
+        "{line}"
+    );
+}
+
+/// Guard: a valid record that `HEAD` does not have, and a committed record that
+/// is gone from the disk, keep the item of 0.8.0.
+#[test]
+fn next_keeps_the_commit_item_for_a_valid_uncommitted_record_and_a_deleted_one() {
+    const KEPT: &str = "[ ] the record `docs/intent/valve-timeout/acceptance.toml` has an edit that `HEAD` does not have: commit the record alone, then run `spec-dna finish valve-timeout` [skill: review]";
+    let r = built("standard");
+    commit_record(&r, "accepted");
+    let text = r.read(RECORD);
+    r.write(RECORD, &format!("{text}\n# A note of the acceptor.\n"));
+    assert_eq!(record_item(&r), KEPT);
+    std::fs::remove_file(r.dir.join(RECORD)).unwrap();
+    assert_eq!(record_item(&r), KEPT);
+}
+
+/// A plan of 0.7.1 on the base needs no record. Its SD942 is in the base too, so
+/// `check` does not report it as new. A person can still start an acceptor, and
+/// `accept --brief` stops on it.
+#[test]
+fn sd942_of_a_plan_on_the_base_is_not_new_and_stops_accept() {
+    let plan = format!("{PLAN_TEXT}\n## Deviations\n\n{T1_TWICE}\n");
+    let r = on_base_with("0.7.1", &config("standard"), Some((PLAN, &plan)));
+    let (_, out, err) = r.run(&["check", "--base", "main"]);
+    assert!(!out.contains("SD942"), "{out}{err}");
+    let (_, out, err) = r.run(&["check", "--all"]);
+    assert!(out.contains(" SD942 "), "{out}{err}");
+    let (code, out, err) = r.run(&["accept", SLUG, "--brief"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("(SD942 at line "), "{err}");
+}
+
 // D71 item 2 and D75 items 1 and 6, D73 item 10: the prompt line, the follow-up line
 // and the open task of the acceptance.
 
