@@ -410,18 +410,26 @@ impl Plan {
     /// The defaults of a profile for a new project: the change policy, the
     /// gate, the answer to question 14, the role `advisor` and the profile of
     /// the parts. A later answer replaces each of them. `--reconfigure` keeps
-    /// the current values, so the call changes only a role `advisor` that has
-    /// the default of the profile of the file (design 0.8.1, D97). The skills,
-    /// `review-md` and `protect-tests` follow `preset` in `settle_parts`, and
-    /// `strict` gets `approval = "base"` and `protect-approvals` in
-    /// `settle_approval` and `settle_approvals_hook`.
+    /// the current values, so the call changes only the role `advisor` of a
+    /// harness that the run adds. The skills, `review-md` and `protect-tests`
+    /// follow `preset` in `settle_parts`, and `strict` gets `approval = "base"`
+    /// and `protect-approvals` in `settle_approval` and
+    /// `settle_approvals_hook`.
     fn apply_preset(&mut self, profile: Profile) {
+        // The file has no record of who set a role. So a harness that the file
+        // has keeps its role `advisor`, and only question 13 changes it. A file
+        // with no table `[harness]` or with the level `none` gets a new harness.
+        let from_file = self.kind == "reconfigure"
+            && self
+                .harness_old
+                .as_ref()
+                .is_some_and(|h| h.level != Level::None);
         // The move runs when question 1 sets the profile, so the answer to
-        // question 13 comes later and wins. A value that a person set, or a
-        // detected advisor, is not the default, so it stays. With
-        // `--reconfigure`, `preset` is the profile of the file.
+        // question 13 comes later and wins. A detected advisor is not the
+        // default, so it stays. With `--reconfigure`, `preset` is the profile
+        // of the file.
         let advisor = self.harness.cfg_mut(Role::Advisor);
-        if advisor.model == default_advisor_model(self.preset) {
+        if !from_file && advisor.model == default_advisor_model(self.preset) {
             advisor.model = default_advisor_model(profile);
         }
         if self.kind == "reconfigure" {

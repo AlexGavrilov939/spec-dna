@@ -1659,35 +1659,40 @@ fn assert_row(r: &Repo, row: &str, what: &str) {
     assert_eq!(r.dir.join(FALLBACK).exists(), row == ADVISOR_ROW, "{what}");
 }
 
-/// D97, item 3: the role stays, and a new answer to question 1 moves only a
-/// value that is the default of the old profile.
+/// L3: under `--reconfigure`, a new answer to question 1 moves no role
+/// `advisor` of a harness that the file has. Question 13 changes the role.
 #[test]
-fn reconfigure_moves_the_advisor_with_the_profile() {
+fn reconfigure_keeps_the_advisor_with_a_new_profile() {
     let strict = "profile = \"strict\"\n";
     let standard = "profile = \"standard\"\n";
     let lite = "profile = \"lite\"\n";
     let r = project_of("standard");
     let out = reconfigure(&r, strict);
-    assert_row(&r, ADVISOR_ROW, "standard to strict");
+    assert_row(&r, NO_ADVISOR_ROW, "standard to strict");
     assert!(
-        r.read(".claude/settings.json")
-            .contains("\"advisorModel\": \"fable\""),
+        !r.read(".claude/settings.json").contains("advisorModel"),
         "{out}"
     );
     assert!(
         out.contains("answer questions 4, 5, 12, 13 and 14 to change them (docs/profiles.md)"),
         "{out}"
     );
-    // And back. `init` leaves the setting, as for each role that goes.
+    // The other direction: the advisor of `strict` stays, with its setting.
+    let r = project_of("strict");
     let out = reconfigure(&r, standard);
-    assert_row(&r, NO_ADVISOR_ROW, "strict to standard");
-    assert!(out.contains("kept advisorModel: "), "{out}");
-    // `lite` has the default of `standard`.
+    assert_row(&r, ADVISOR_ROW, "strict to standard");
+    assert!(
+        r.read(".claude/settings.json")
+            .contains("\"advisorModel\": \"fable\""),
+        "{out}"
+    );
+    assert!(!out.contains("kept advisorModel"), "{out}");
+    // The same with `lite`.
+    reconfigure(&r, lite);
+    assert_row(&r, ADVISOR_ROW, "standard to lite");
     let r = project_of("lite");
     reconfigure(&r, strict);
-    assert_row(&r, ADVISOR_ROW, "lite to strict");
-    reconfigure(&r, lite);
-    assert_row(&r, NO_ADVISOR_ROW, "strict to lite");
+    assert_row(&r, NO_ADVISOR_ROW, "lite to strict");
     // A value that a person set stays.
     let r = project_of("standard");
     reconfigure(&r, "harness-models = [\"advisor=opus\"]\n");
@@ -1697,16 +1702,18 @@ fn reconfigure_moves_the_advisor_with_the_profile() {
         let cfg = r.read("spec-dna.toml");
         assert!(cfg.contains(opus), "{profile}:\n{cfg}");
     }
-    // The answer of question 13 wins over the move.
+    // Guard: the answer of question 13 wins, in each direction.
     let r = project_of("standard");
     reconfigure(
         &r,
-        "profile = \"strict\"\nharness-models = [\"advisor=none\"]\n",
+        "profile = \"strict\"\nharness-models = [\"advisor=fable\"]\n",
     );
-    assert_row(&r, NO_ADVISOR_ROW, "the answer of question 13");
-    // The same profile moves nothing: `none` of `strict` stays.
-    reconfigure(&r, strict);
-    assert_row(&r, NO_ADVISOR_ROW, "strict to strict");
+    assert_row(&r, ADVISOR_ROW, "the answer of question 13: fable");
+    reconfigure(
+        &r,
+        "profile = \"standard\"\nharness-models = [\"advisor=none\"]\n",
+    );
+    assert_row(&r, NO_ADVISOR_ROW, "the answer of question 13: none");
     // With no answer, each project keeps its role.
     let r = project_of("strict");
     reconfigure(&r, "");
