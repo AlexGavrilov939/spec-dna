@@ -1139,37 +1139,42 @@ pub fn answers_missing(rec: &Record, decl: &accept::Declared) -> Vec<String> {
     out
 }
 
-/// The paths among `paths` whose sections are not read as 0.8.0 reads them
-/// ([`section_is_read`]). `check` ([`crate::lifecycle::skip_early_sections`]),
-/// `finish` and `next` ([`sections_of`]) all call this one function. It makes
-/// one lookup for each distinct path.
-pub fn sections_skipped(
+/// The rule of the pin for findings of the sections `Invariants` and
+/// `Deviations`: for each (code, path), true if the finding stays. A file that
+/// [`section_is_read`] reads keeps each code but SD942. A file that it does not
+/// read keeps SD942 only. So a repeated deviation id has one finding. `check`
+/// ([`crate::lifecycle::skip_early_sections`]), `finish` and `next`
+/// ([`sections_of`]) all call this one function. It makes one lookup for each
+/// distinct path.
+pub fn pin_keeps(
     git: &Git,
     base_rev: Option<&str>,
-    paths: &[&str],
-) -> Result<Vec<String>, String> {
-    let mut seen: Vec<&str> = Vec::new();
-    let mut skipped: Vec<String> = Vec::new();
-    for p in paths {
-        if seen.contains(p) {
-            continue;
-        }
-        seen.push(p);
-        if !section_is_read(git, base_rev, p)? {
-            skipped.push((*p).to_string());
-        }
+    findings: &[(Code, &str)],
+) -> Result<Vec<bool>, String> {
+    let mut seen: Vec<(&str, bool)> = Vec::new();
+    let mut keep = Vec::new();
+    for &(code, path) in findings {
+        let read = match seen.iter().find(|s| s.0 == path) {
+            Some(s) => s.1,
+            None => {
+                let read = section_is_read(git, base_rev, path)?;
+                seen.push((path, read));
+                read
+            }
+        };
+        keep.push(read != (code == Code::DeviationIdRepeated));
     }
-    Ok(skipped)
+    Ok(keep)
 }
 
 /// What step 5.2 and `next` read besides the record: the findings of the
-/// sections of the spec and the plan (SD936, SD937, SD939 and SD940), and the
-/// items that the record must answer (SD938).
+/// sections of the spec and the plan (SD936, SD937, SD939, SD940 and SD942), and
+/// the items that the record must answer (SD938).
 #[derive(Clone, Debug, Default)]
 pub struct Sections {
     /// The findings of [`crate::lifecycle::invariant_diags`] and
     /// [`crate::lifecycle::deviation_diags`] that are on, with the rule of the
-    /// pin applied ([`section_is_read`]).
+    /// pin applied ([`pin_keeps`]).
     pub diags: Vec<Diag>,
     pub declared: accept::Declared,
 }
@@ -1241,9 +1246,9 @@ pub fn sections_of(
     let mut diags = crate::lifecycle::invariant_diags(cfg, head, ch);
     diags.extend(crate::lifecycle::deviation_diags(cfg, head, ch));
     let mut diags = crate::check::apply_severity(cfg, diags);
-    let paths: Vec<&str> = diags.iter().map(|d| d.path.as_str()).collect();
-    let skipped = sections_skipped(git, base_rev, &paths)?;
-    diags.retain(|d| !skipped.contains(&d.path));
+    let found: Vec<(Code, &str)> = diags.iter().map(|d| (d.code, d.path.as_str())).collect();
+    let mut keep = pin_keeps(git, base_rev, &found)?.into_iter();
+    diags.retain(|_| keep.next().unwrap_or(true));
     Ok(Sections {
         diags,
         declared: declared_for(cfg, git, base_rev, ch, head)?,

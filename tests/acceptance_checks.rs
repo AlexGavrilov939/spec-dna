@@ -2334,3 +2334,88 @@ fn a_record_of_format_2_with_a_follow_up_table_reads_and_the_shape_is_checked() 
         "{out}"
     );
 }
+
+// SD942 (L5): a repeated id of `Deviations` in a plan that the rule of the pin
+// does not read.
+
+/// The plan with 2 items of `Deviations` that have the id `t1`.
+fn plan_with_t1_twice() -> String {
+    format!(
+        "{PLAN_TEXT}\n## Deviations\n\n- t1 (plan): The valve closes in 2 steps.\n- t1 (plan): The test has 2 cases.\n"
+    )
+}
+
+/// The branch adds the plan with the repeated id when `spec-dna.toml` pins
+/// `pin`. A later commit of the branch sets the pin of the binary.
+fn branch_adds_t1_twice(pin: &str, config_text: &str) -> Repo {
+    let r = Repo::new();
+    r.write("spec-dna.toml", &pin_line(pin, config_text));
+    base_files(&r);
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    change_files(&r, INTENT_TEXT);
+    r.write(PLAN, &plan_with_t1_twice());
+    r.commit("plan");
+    r.write("spec-dna.toml", &pin_line(VERSION, config_text));
+    r.write("README.md", "# Project, with the new pin\n");
+    r.commit("move the pin");
+    r
+}
+
+/// `check` of the whole branch: the report has each finding that `main` lacks.
+const NEW: &[&str] = &["check", "--base", "main"];
+
+fn lines_with(out: &str, code: &str) -> Vec<String> {
+    out.lines()
+        .filter(|l| l.contains(&format!(" {code} ")))
+        .map(String::from)
+        .collect()
+}
+
+#[test]
+fn an_early_plan_with_a_repeated_deviation_id_gives_sd942_and_no_sd939() {
+    // The finding is at the second item.
+    let line = plan_with_t1_twice()
+        .lines()
+        .position(|l| l.ends_with("The test has 2 cases."))
+        .unwrap()
+        + 1;
+    for profile in ["standard", "strict"] {
+        let r = branch_adds_t1_twice("0.7.1", &config(profile, ""));
+        let (_, out, err) = run(&r, NEW);
+        let found = lines_with(&out, "SD942");
+        assert_eq!(found.len(), 1, "{profile}: {out}{err}");
+        assert_eq!(
+            found[0],
+            format!(
+                "{PLAN}:{line}: warning SD942 deviation-id-repeated: the id `t1` is used already in `Deviations`; SD939 reads this plan as 0.7.1 does, because a commit added it before the pin 0.8.0, but an acceptor answers each item and the record takes one `[[deviation]]` entry for each id: give each item its own id, for example `t1-2`"
+            ),
+            "{profile}"
+        );
+        // The message of SD942 names SD939, so the test reads the name.
+        assert!(!out.contains("SD939 deviation-invalid"), "{profile}: {out}");
+    }
+}
+
+/// Guard: the rule of the pin reads this plan, so the item has one finding.
+#[test]
+fn a_plan_of_the_pin_with_a_repeated_deviation_id_gives_sd939_and_no_sd942() {
+    let r = branch_adds_t1_twice(VERSION, &config("standard", ""));
+    let (_, out, err) = run(&r, NEW);
+    assert_eq!(lines_with(&out, "SD939").len(), 1, "{out}{err}");
+    assert!(!has(&out, "SD942"), "{out}");
+}
+
+#[test]
+fn sd942_does_not_need_sd939_to_be_on() {
+    let off = "SD939 = \"off\"\nSD940 = \"off\"\n";
+    let r = branch_adds_t1_twice("0.7.1", &config_with("standard", "", off));
+    let (_, out, err) = run(&r, NEW);
+    assert_eq!(lines_with(&out, "SD942").len(), 1, "{out}{err}");
+    // With SD942 off, a plan of the pin keeps SD939.
+    let off = "SD942 = \"off\"\n";
+    let r = branch_adds_t1_twice(VERSION, &config_with("standard", "", off));
+    let (_, out, err) = run(&r, NEW);
+    assert_eq!(lines_with(&out, "SD939").len(), 1, "{out}{err}");
+}

@@ -1140,6 +1140,9 @@ impl Profile {
             // in `lite`. SD936 and SD937 run only with `[change] invariants`
             // (`configured_severity`). The deviations need no key.
             "SD936" | "SD937" | "SD938" | "SD939" | "SD940" => (None, Some(E), Some(E)),
+            // A repeated deviation id in a plan that SD939 does not read. It is a
+            // new rule, so it is a warning (ADR 0003).
+            "SD942" => (None, Some(W), Some(W)),
             // The roll-up (design 0.8.0, D52). Off in `lite`. SD641 and SD642
             // run where a summary or a `system` or `product` document has
             // pins. A stale summary is an error in `standard` and `strict`.
@@ -1186,7 +1189,7 @@ pub const GROUPS: [(&str, &[&str]); 13] = [
         "acceptance",
         &[
             "SD927", "SD928", "SD929", "SD930", "SD931", "SD932", "SD933", "SD934", "SD935",
-            "SD936", "SD937", "SD938", "SD939", "SD940", "SD941",
+            "SD936", "SD937", "SD938", "SD939", "SD940", "SD941", "SD942",
         ],
     ),
     (
@@ -4288,6 +4291,27 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_repeated_deviation_id_in_an_early_plan_is_a_warning_of_the_group_acceptance() {
+        use Severity::Warning as W;
+        let change = "[change]\npolicy = \"three-class\"\n";
+        let code = Code::DeviationIdRepeated;
+        assert_eq!((code.code(), code.severity()), ("SD942", W));
+        for (profile, want) in [("lite", None), ("standard", Some(W)), ("strict", Some(W))] {
+            let c = with(&format!("profile = \"{profile}\""), change).unwrap();
+            assert_eq!(c.severity(code, None), want, "{profile}");
+        }
+        let groups: Vec<&str> = GROUPS
+            .iter()
+            .filter(|g| g.1.contains(&code.code()))
+            .map(|g| g.0)
+            .collect();
+        assert_eq!(groups, ["acceptance"]);
+        // The policy `none` turns the group off before the rules.
+        let c = with("profile = \"standard\"\n[rules]\nSD942 = \"error\"\n", "").unwrap();
+        assert!(c.is_off(code));
     }
 
     #[test]
