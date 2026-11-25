@@ -2229,8 +2229,29 @@ fn satisfied(doc: &Value, want: &Want) -> bool {
     }
 }
 
+/// Removes `advisorModel` when the new configuration turns off the advisor of
+/// the old one and the value is the model of the old one (ADR 0032). With the
+/// key, Claude Code keeps an advisor that the configuration no longer names.
+/// Another value is the value of a person, so it stays. Returns true if the key
+/// goes.
+fn remove_advisor_model(doc: &mut Value, old: &Harness, new: &Harness) -> bool {
+    let on = |h: &Harness| h.level != Level::None && h.on(Role::Advisor);
+    let Model::Id(was) = &old.cfg(Role::Advisor).model else {
+        return false;
+    };
+    if !on(old) || on(new) || doc.get("advisorModel").as_str() != Some(was) {
+        return false;
+    }
+    let Value::Obj(fields) = doc else {
+        return false;
+    };
+    fields.retain(|f| f.0 != "advisorModel");
+    true
+}
+
 /// Lists the keys that an old configuration set and a new one does not, and
-/// that the file still has. spec-dna never deletes them.
+/// that the file still has. spec-dna never deletes them. The one exception is
+/// the key of [`remove_advisor_model`], which `doc` no longer has.
 fn kept_keys(doc: &Value, old: &Harness, new: &Harness) -> Vec<String> {
     let now = wants(new);
     let mut out = Vec::new();
@@ -2613,8 +2634,15 @@ fn settings_change(
     for w in &ws {
         apply_want(&mut doc, w, mode == Mode::Reconfigure);
     }
+    let mut advisor_removed = false;
     if let Some(old) = old {
-        plan.kept.extend(kept_keys(&before, old, new));
+        // The keys as the file has them, without a key that goes.
+        let mut left = before.clone();
+        if mode == Mode::Reconfigure && remove_advisor_model(&mut doc, old, new) {
+            advisor_removed = true;
+            remove_advisor_model(&mut left, old, new);
+        }
+        plan.kept.extend(kept_keys(&left, old, new));
     }
     if doc == before {
         return Ok(());
@@ -2648,6 +2676,9 @@ fn settings_change(
         } else {
             format!("{n} hooks")
         });
+    }
+    if advisor_removed {
+        parts.push("advisorModel removed".to_string());
     }
     plan.changes.push(FileChange {
         path: SETTINGS.into(),
@@ -4042,7 +4073,6 @@ opus = "xhigh"
         };
         let p = plan(&t, Some(&old2), &new, Mode::Reconfigure).unwrap();
         for want in [
-            "kept advisorModel: spec-dna no longer sets it; remove it by hand if you do not want it",
             "kept permissions.deny[NotebookEdit]: spec-dna no longer sets it",
             "kept modelSettings.claude-opus-5-5.effortLevel: spec-dna no longer sets it",
         ] {
@@ -4052,16 +4082,66 @@ opus = "xhigh"
                 p.kept
             );
         }
+        for gone in ["kept model:", "advisorModel"] {
+            assert!(
+                !p.kept.iter().any(|k| k.contains(gone)),
+                "{gone}: {:?}",
+                p.kept
+            );
+        }
+        // The other scalars stay in the new text. The advisor goes, so its key
+        // goes too.
+        let c = p.changes.iter().find(|c| c.path == SETTINGS).unwrap();
+        let doc = json::parse(&c.text).unwrap();
+        assert_eq!(doc.get("advisorModel"), &Value::Null);
+        assert_eq!(doc.get("model").as_str(), Some("sonnet"));
+        assert!(c.note.ends_with(", advisorModel removed"), "{}", c.note);
+    }
+
+    #[test]
+    fn advisor_model_goes_only_when_reconfigure_turns_its_advisor_off() {
+        let old = lean();
+        let t = installed(&old);
+        let mut off = lean();
+        off.cfg_mut(Role::Advisor).model = Model::None;
+        // Another value is the value of a person, so it stays.
+        let mut other = t.clone();
+        let s = &mut other.iter_mut().find(|f| f.0 == SETTINGS).unwrap().1;
+        *s = s.replace("\"advisorModel\": \"fable\"", "\"advisorModel\": \"opus\"");
+        let p = plan(&other, Some(&old), &off, Mode::Reconfigure).unwrap();
         assert!(
-            !p.kept.iter().any(|k| k.contains("kept model:")),
+            p.kept.iter().any(|k| k.starts_with("kept advisorModel: ")),
             "{:?}",
             p.kept
         );
-        // The scalars stay in the new text.
+        for c in p.changes.iter().filter(|c| c.path == SETTINGS) {
+            assert!(c.text.contains("\"advisorModel\": \"opus\""), "{}", c.text);
+        }
+        // The level `none` turns the advisor off too.
+        let p = plan(
+            &t,
+            Some(&old),
+            &Harness::new(Level::None),
+            Mode::Reconfigure,
+        )
+        .unwrap();
         let c = p.changes.iter().find(|c| c.path == SETTINGS).unwrap();
-        let doc = json::parse(&c.text).unwrap();
-        assert_eq!(doc.get("advisorModel").as_str(), Some("fable"));
-        assert_eq!(doc.get("model").as_str(), Some("sonnet"));
+        assert!(!c.text.contains("advisorModel"), "{}", c.text);
+        assert!(
+            !p.kept.iter().any(|k| k.contains("advisorModel")),
+            "{:?}",
+            p.kept
+        );
+        // `upgrade` removes nothing.
+        let p = plan(&t, Some(&old), &off, Mode::Upgrade).unwrap();
+        for c in p.changes.iter().filter(|c| c.path == SETTINGS) {
+            assert!(c.text.contains("advisorModel"), "{}", c.text);
+        }
+        // With no old configuration, as in `eval run`, the key stays.
+        let p = plan(&t, None, &off, Mode::Reconfigure).unwrap();
+        for c in p.changes.iter().filter(|c| c.path == SETTINGS) {
+            assert!(c.text.contains("advisorModel"), "{}", c.text);
+        }
     }
 
     #[test]

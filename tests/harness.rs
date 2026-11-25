@@ -433,12 +433,11 @@ fn reconfigure_moves_between_the_levels_and_removes_what_it_wrote() {
         "the adapter line stays: {claude}"
     );
     // The scalar keys stay, the hook handlers go, and `init` says what stays.
+    // The advisor goes with the level, so `advisorModel` goes too.
     let settings = r.read(".claude/settings.json");
     assert!(settings.contains("\"model\": \"opus\""), "{settings}");
-    assert!(
-        settings.contains("\"advisorModel\": \"fable\""),
-        "{settings}"
-    );
+    assert!(!settings.contains("advisorModel"), "{settings}");
+    assert!(!out.contains("kept advisorModel"), "{out}");
     assert!(!settings.contains("spec-dna hook"), "{settings}");
     assert!(
         out.contains(

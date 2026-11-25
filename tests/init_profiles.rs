@@ -1720,6 +1720,43 @@ fn reconfigure_keeps_the_advisor_with_a_new_profile() {
     assert_row(&r, ADVISOR_ROW, "no answer");
 }
 
+/// L4: `--reconfigure` that turns the advisor off removes `advisorModel` if it
+/// has the model of the old configuration. The preview shows the removal.
+#[test]
+fn reconfigure_removes_advisor_model_with_the_advisor() {
+    let off = "harness-models = [\"advisor=none\"]\n";
+    let r = project_of("standard");
+    reconfigure(&r, "harness-models = [\"advisor=fable\"]\n");
+    let before = r.read(".claude/settings.json");
+    assert!(before.contains("\"advisorModel\": \"fable\""), "{before}");
+    let (code, out, err) = init_with(&r, off, &["--reconfigure", "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("advisorModel removed"), "{out}");
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with('-') && l.contains("\"advisorModel\": \"fable\"")),
+        "{out}"
+    );
+    assert_eq!(r.read(".claude/settings.json"), before);
+    let out = reconfigure(&r, off);
+    assert_no_advisor(&r, "standard, advisor=none");
+    assert!(!out.contains("kept advisorModel"), "{out}");
+    // Guard: another value is the value of a person. It stays, with its line.
+    let r = project_of("strict");
+    let settings = r
+        .read(".claude/settings.json")
+        .replace("\"advisorModel\": \"fable\"", "\"advisorModel\": \"opus\"");
+    r.write(".claude/settings.json", &settings);
+    r.commit("a person sets another advisor");
+    let out = reconfigure(&r, off);
+    assert!(out.contains("kept advisorModel: "), "{out}");
+    let settings = r.read(".claude/settings.json");
+    assert!(
+        settings.contains("\"advisorModel\": \"opus\""),
+        "{settings}"
+    );
+}
+
 /// Guard: under `--reconfigure`, a harness from the level `none`, or from a
 /// file with no table `[harness]`, is new. It takes the preset of the profile.
 #[test]

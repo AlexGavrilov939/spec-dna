@@ -364,7 +364,7 @@ With `custom`, `init` writes the current `[layers.<name>]` tables again, in the 
 
 The harness has the current `[harness]` table as its defaults. `--reconfigure` also offers the parts that a project has not yet, such as the skills, `REVIEW.md` and `protect-tests`.
 
-A smaller level removes the generated files that it no longer produces, if you did not edit them. These files include the skills and `REVIEW.md`. It removes the model-team line and the hook handlers too. It keeps each key of `.claude/settings.json` that the new configuration no longer sets, and it prints one `kept` line for each key. Remove these keys manually.
+A smaller level removes the generated files that it no longer produces, if you did not edit them. These files include the skills and `REVIEW.md`. It removes the model-team line and the hook handlers too. It keeps each key of `.claude/settings.json` that the new configuration no longer sets, and it prints one `kept` line for each key. Remove these keys manually. The one exception is `advisorModel`: `--reconfigure` removes it when the advisor goes and the key has the model of the old configuration ([harness.md](harness.md)). This also applies to an answer `advisor=none` with the same level.
 
 `init` does not edit the key `types`. If the answer to question 4 is not `none`, and the `types` list lacks `intent`, `spec` or `plan`, `init` prints `warning: the policy <p> needs the types intent, spec and plan; add <list> to types in spec-dna.toml`. A file with no `types` key allows each type, so it gets no warning. With `--json`, the warning is in the top-level field `warnings`.
 

@@ -169,6 +169,13 @@ spec-dna writes the settings file again with a 2-space indent. A number form suc
 
 A key that spec-dna writes into can have a value of the wrong type, for example `permissions.deny` as a string. Then `init` refuses and names the JSON path, and `check` reports SD505. spec-dna never deletes a key or a deny entry of the owner. If a new configuration no longer sets a key, `init` reports it. Remove the key manually.
 
+One key is different. `init --reconfigure` removes `advisorModel` when it turns off the role `advisor` (the model `none`, or the level `none`) and the value is the advisor model of the old configuration ([ADR 0032](adr/0032-acceptance-in-one-pass.md)). With the key, Claude Code keeps an advisor that the configuration and the model-team line no longer name. The preview shows the removal in the diff of the file, and the note of the file has `advisorModel removed`. A key that `init` took from an existing settings file when it wrote the configuration ([init.md](init.md)) has that model, so it goes too. These rules apply:
+
+- Another value stays, with its `kept` line, because a person set it.
+- `init` with no `--reconfigure`, `upgrade` and `eval run` remove nothing.
+- If you set the role to `none` by hand before you run `init`, the key stays with no line, because `init` has no old configuration with that advisor.
+- `init` does not read `advisorModel` of the user settings.
+
 spec-dna finds its hook handlers by the command prefix `spec-dna hook <name>`. It changes or removes only these handlers.
 
 Each agent file ends with one shared paragraph, after its role text. It starts with `Scratch folder:` and has these rules:
