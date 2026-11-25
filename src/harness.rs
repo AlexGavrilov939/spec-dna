@@ -1496,9 +1496,9 @@ fn team_page(h: &Harness) -> String {
             hooks_version(h)
         );
     }
-    // A team with no advisor has no step on it. The page of `lite` is the page
-    // of 0.7.1 (D76), so it keeps the list in each case.
-    s += if h.on(Role::Advisor) || h.profile == Profile::Lite {
+    // A team with no advisor has no step on it, also in `lite` (ADR 0032). With
+    // the advisor, the list is the list of 0.7.1.
+    s += if h.on(Role::Advisor) {
         "\n## Check after a restart\n\n1. Read the header. It shows the main model.\n2. Run `/advisor`. It shows the advisor.\n3. Type `@`. The list shows the agents.\n4. Run `/tasks`. It lists the running agents.\n5. When Claude consults the advisor, an `Advising` line shows. Press `Ctrl+O` to read the advice.\n6. Run `/usage`. It shows the cost of each model.\n"
     } else {
         "\n## Check after a restart\n\n1. Read the header. It shows the main model.\n2. Type `@`. The list shows the agents.\n3. Run `/tasks`. It lists the running agents.\n4. Run `/usage`. It shows the cost of each model.\n"
@@ -3707,8 +3707,11 @@ opus = "xhigh"
         assert!(page(&h).contains(WITH), "{}", page(&h));
         h.cfg_mut(Role::Advisor).model = Model::None;
         assert!(page(&h).contains(WITHOUT), "{}", page(&h));
-        // The page of `lite` is the page of 0.7.1 (D76), also with no advisor.
+        // `lite` with no advisor has no step on it either (ADR 0032). With the
+        // advisor, its page keeps the list of 0.7.1.
         h.profile = Profile::Lite;
+        assert!(page(&h).contains(WITHOUT), "{}", page(&h));
+        h.cfg_mut(Role::Advisor).model = Model::Id("fable".into());
         assert!(page(&h).contains(WITH), "{}", page(&h));
     }
 
