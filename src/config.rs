@@ -1149,10 +1149,10 @@ impl Profile {
             "SD641" | "SD642" | "SD643" | "SD644" => (None, Some(E), Some(E)),
             "SD645" => (None, Some(W), Some(W)),
             // The roll-up of more sources (design 0.8.1, D84). Off in `lite`.
-            // A summary that rests on nothing is a warning in `standard` and
-            // an error in `strict`. A changed note is a warning in both.
-            "SD646" => (None, Some(W), Some(E)),
-            "SD647" => (None, Some(W), Some(W)),
+            // A summary that rests on nothing and a changed note are warnings.
+            // As an error, SD646 stops `finish` after a change removes the last
+            // requirement of an area, and no edit clears it (ADR 0017).
+            "SD646" | "SD647" => (None, Some(W), Some(W)),
             // The budget of an area (design 0.8.0, D55). Off in `lite`. The
             // codes run only with the key `[budgets.area]`.
             "SD705" => (None, Some(W), Some(E)),
@@ -4469,8 +4469,8 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             (Code::PinInvalid, "SD643", None, Some(E), Some(E)),
             (Code::SummaryNoArea, "SD644", None, Some(E), Some(E)),
             (Code::SummaryRepinned, "SD645", None, Some(W), Some(W)),
-            // Design 0.8.1, D84.
-            (Code::SummaryRestsOnNothing, "SD646", None, Some(W), Some(E)),
+            // Design 0.8.1, D84, and ADR 0017 of 2026-11-25 for `strict`.
+            (Code::SummaryRestsOnNothing, "SD646", None, Some(W), Some(W)),
             (Code::SummaryNoteChanged, "SD647", None, Some(W), Some(W)),
         ];
         for (code, name, lite, standard, strict) in rows {
