@@ -92,3 +92,7 @@ Each test fails before the fix, unless it says "guard".
 - L7: no test reads the files. The proof is the compare of t9.
 
 `pre-commit run --all-files`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass, `checker` reports no open blocker, and the record of the acceptor has the result `accepted`.
+
+## Deviations
+
+- d1 (plan): L5 gives one text, "delete the uncommitted record", for each record with an edit that `HEAD` does not have. That text told a person to delete a record that `HEAD` has, with its acknowledgement. For such a record, `next` now says to restore it with `git restore --staged --worktree`. For a record that `HEAD` does not have, the text also gives `git rm --cached --force --ignore-unmatch`, because a copy in the index goes into the next commit.

@@ -432,6 +432,11 @@ pub(crate) fn prompt_line(root: &std::path::Path, slug: &str, follow_up: bool) -
     format!("cd '{root}' && spec-dna accept {slug}{form} --brief")
 }
 
+/// `text` as one shell word in single quotes. A `'` in `text` becomes `'\''`.
+fn shell_word(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
 /// The paths of a refusal, each in backticks, with a comma between them.
 fn quote_paths(paths: &[String]) -> String {
     paths
@@ -513,6 +518,7 @@ fn accept_item_of_record(
             )));
         }
     };
+    let tracked = committed.is_some();
     let text = match (committed, on_disk) {
         (None, None) => {
             // `accept` refuses while the work has an edit that `HEAD` does not have
@@ -553,10 +559,21 @@ fn accept_item_of_record(
                 let sections = acceptance::sections_of(cfg, &repo.git, Some(base_rev), ch, head)
                     .map_err(Fatal::Io)?;
                 if let Some(d) = acceptance::section_stop(cfg, &sections) {
-                    return Ok(open(format!(
-                        "{}; delete the uncommitted record `{path}`; the builder fixes the item and commits, and then starts the acceptor",
-                        invalid_item(slug, d)
-                    )));
+                    let item = invalid_item(slug, d);
+                    let word = shell_word(&path);
+                    // A record of `HEAD` can hold the acknowledgement of a
+                    // person, so this item does not ask to delete it. A record
+                    // that `HEAD` does not have can be in the index after a
+                    // refused commit, and the next commit would take that copy.
+                    return Ok(open(if tracked {
+                        format!(
+                            "{item}; restore the committed record with `git restore --staged --worktree -- {word}`; the builder fixes the item and commits; then run `spec-dna next {slug}` again"
+                        )
+                    } else {
+                        format!(
+                            "{item}; delete the uncommitted record `{path}`, and take it out of the index with `git rm --cached --force --ignore-unmatch -- {word}`; the builder fixes the item and commits, and then starts the acceptor"
+                        )
+                    }));
                 }
                 if on(Code::AcceptanceInvalid) {
                     let (_, problems) = acceptance::read_record(
