@@ -56,3 +56,7 @@ The sizes of fx-s7 of the design (`context --path src/mount/slew.rs`). "Before" 
 The retrieval benchmark: at 8,000 the binary of 475d8a8 gives 5,271, 0.998 and 0.759 on the corpus `medium` (t9 of `part-a-leftovers`), and the result file of an older binary gives 5,227, 0.995 and 0.756. The build of the change gives the same numbers as the build of its base at each budget, because the corpora have no roll-up document.
 
 `pre-commit run --all-files`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass, `checker` reports no open blocker, and the record of the acceptor has the result accepted.
+
+## Deviations
+
+- d1 (plan): The best detail section of t3 follows ADR 0035 and the words of t3 ("can be in full"), not item 3 of D101 in the design ("not of the tiers `more` and `linked`"). Under `--query`, a section of these tiers that matches can be in full, so it can be the best detail section. With the words of D101 (commit 7bc6179), the tier pushed out such a section at 23 of 471 budgets of fx-s7 with `--query dawn` where the base serves it in full. Commit 3f20432 follows ADR 0035 with no loss, and item 3 of D101 now gives the same rule.
