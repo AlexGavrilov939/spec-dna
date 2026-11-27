@@ -1541,16 +1541,25 @@ fn the_tier_never_takes_the_room_of_the_best_detail_section() {
     let args = ["--path", SLEW];
     let best = first_of(&plain, &args, "cites");
     assert_no_loss(&with, &plain, &args, &[&best], sweep());
-    // Only one section has the word `apply`, so the rank puts it first. It is
-    // a planned citing section, and not the best section with no query. A
-    // matched section of the tier `more` is never the best detail section
-    // (D101, item 3).
-    let ranked = "requirements/telescopes/pointing#motion";
-    assert_ne!(best, ranked);
-    let planned = units_of(&plain, &args, 1_000_000);
-    assert!(planned.iter().any(|u| u.0 == ranked && u.1 == "cites"));
-    let args = ["--path", SLEW, "--query", "apply"];
-    assert_no_loss(&with, &plain, &args, &[ranked], sweep());
+    // Under a query, it is the best-ranked section that can be in full. Only
+    // one section has each of these words, so the rank puts it first, and it
+    // is not the best section with no query. The section with `apply` is a
+    // planned citing section. The section with `dawn` is of the tier `more`:
+    // its match lets `context` serve it in full (ADR 0035).
+    let plan = units_of(&plain, &args, 1_000_000);
+    for (word, ranked, tier) in [
+        ("apply", "requirements/telescopes/pointing#motion", "cites"),
+        (
+            "dawn",
+            "requirements/telescopes/mounts/parking#motion",
+            "more",
+        ),
+    ] {
+        assert_ne!(best, ranked);
+        assert!(plan.iter().any(|u| u.0 == ranked && u.1 == tier));
+        let args = ["--path", SLEW, "--query", word];
+        assert_no_loss(&with, &plain, &args, &[ranked], sweep());
+    }
     // 2 code paths. The `applies-to` of one document reaches the second one.
     let (with, plain) = with_and_without_rollup(Shape {
         applies: true,
@@ -1576,6 +1585,17 @@ fn the_tier_never_takes_the_room_of_the_best_detail_section() {
     // The room matters only where the section just fits, in a window of
     // about 200 characters: the step is small.
     assert_no_loss(&with, &plain, &args, &[best], (4_800..=6_000).step_by(25));
+    // The tier for a code path, in full and in stubs, has at most a half.
+    for budget in [8_000, 4_000, 2_000, 1_000, 300] {
+        let b = budget.to_string();
+        let (code, out, err) = with.run(&["context", "src/drive.py", "--budget", &b]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(
+            tier_total(&out) <= budget / 2,
+            "{budget}: {}",
+            tier_total(&out)
+        );
+    }
 }
 
 #[test]

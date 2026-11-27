@@ -1182,8 +1182,9 @@ fn summary_after_entry(
 /// section, the tier in its fill order, and then the other sections in the
 /// order of `order`. Such a request has no convention. The best detail section
 /// is the first section of `order` that can be in full and is not in
-/// `first_tier` (the sections of step 0). It is never of the tier `more` or
-/// `linked`, also under a query that matches it.
+/// `first_tier` (the sections of step 0). With no query, it is thus never of
+/// the tier `more` or `linked`. Under a query, a section of these tiers that
+/// matches can be in full, so it can be the best detail section.
 ///
 /// The share is at most a half of the budget, and it never takes the room of
 /// the best detail section. In these limits, it is the room that the first tier
@@ -1202,9 +1203,7 @@ fn summary_after_best_detail(
     let is_first = |i: usize| first_tier.contains(&(plan[i].0, plan[i].1));
     let best = others
         .iter()
-        .position(|&i| {
-            sizes.eligible[i] && !is_first(i) && !matches!(plan[i].2, Tier::Rest | Tier::Related)
-        })
+        .position(|&i| sizes.eligible[i] && !is_first(i))
         .map(|at| others.remove(at));
     let head = usize::from(best.is_some());
 
