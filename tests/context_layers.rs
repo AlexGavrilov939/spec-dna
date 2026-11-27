@@ -1681,10 +1681,18 @@ impl Measured {
 }
 
 fn measure(r: &Repo, target: &str, budget: u32) -> Measured {
+    measure_args(r, &[target], budget)
+}
+
+fn measure_args(r: &Repo, args: &[&str], budget: u32) -> Measured {
     let b = budget.to_string();
-    let (code, out, err) = r.run(&["context", target, "--budget", &b]);
+    let mut all = vec!["context"];
+    all.extend(args);
+    all.extend(["--budget", &b]);
+    let (code, out, err) = r.run(&all);
     assert_eq!(code, 0, "{out}{err}");
-    let (code, json, err) = r.run(&["context", target, "--budget", &b, "--json"]);
+    all.push("--json");
+    let (code, json, err) = r.run(&all);
     assert_eq!(code, 0, "{json}{err}");
     let head = out.lines().next().unwrap();
     let tokens = head
@@ -2038,5 +2046,418 @@ fn a_layer_with_decisions_and_notes_and_no_key_serves_the_chain_of_0_8_0() {
             !header_of(&out, "system").contains("stale"),
             "{target}: {out}"
         );
+    }
+}
+
+// The tier `summary` for a source file (design 0.8.1, part B, D101).
+
+/// The sentences of the made-up observatory of the mature layer graph.
+const POOL: [&str; 22] = [
+    "The controller logs each order with the time, the source and the result of the order.",
+    "An operator can stop each motion at any time from the console or from the hand pad.",
+    "The site file gives the limits, and the controller reads them once at start.",
+    "A fault in one axis stops both axes, and the console shows the axis and the fault code.",
+    "The night log keeps each event for 30 days, and the archive keeps it after that.",
+    "The dome follows the telescope with a lag of at most 2 degrees in azimuth.",
+    "Each schedule entry names a target, a start time, an exposure and a filter.",
+    "The weather station reports wind, humidity and cloud cover every 10 seconds.",
+    "An order that arrives during a park is refused with the reason \"parking\".",
+    "The hand pad has priority over the queue while its enable switch is pressed.",
+    "The encoder values are read at 50 Hz and filtered before the control loop uses them.",
+    "An alert goes to the duty astronomer by the console, by mail and by the pager.",
+    "A frame keeps its pointing, its tracking state and the weather at the start of exposure.",
+    "The mount reports its state as one of idle, slewing, tracking, parking or parked.",
+    "A limit that is reached stops the motion in the direction of the limit only.",
+    "The controller keeps the last 1000 orders in memory for the support team.",
+    "A restart of the controller leaves the mount parked and the dome shutter closed.",
+    "The queue skips a target that is below 20 degrees of altitude at its start time.",
+    "Each value with a unit names the unit in its field name, for example the altitude in degrees.",
+    "The operator console shows the next 5 targets of the queue and their start times.",
+    "A slew to a target near the zenith goes through a safe path that the site file gives.",
+    "The tracking rate is sidereal unless the target is a solar system body.",
+];
+
+/// The source file that the documents of the mature graph cite.
+const SLEW: &str = "src/mount/slew.rs";
+
+/// The source file that only the `applies-to` of one document reaches.
+const LAMP: &str = "src/dome/lamp.rs";
+
+const SLEW_CODE: &str = "pub struct MountError;\n\npub fn slew_to(alt_deg: f64, az_deg: f64) -> Result<(), MountError> {\n    let _ = (alt_deg, az_deg);\n    Ok(())\n}\n\npub fn park_mount() {}\n\npub fn track_rate(sidereal: bool) -> f64 {\n    if sidereal { 15.041 } else { 0.0 }\n}\n";
+
+const GRAPH_HEAD: &str = "areas = [\"telescopes\", \"domes\", \"schedules\", \"alerts\", \"archive\"]\n\n[layers.foundation]\ntypes = [\"product\", \"system\", \"terms\"]\nfiles = [\"product.md\", \"system.md\", \"terms.md\"]\n\n[layers.rules]\ntypes = [\"rule\"]\n\n[layers.requirements]\ntypes = [\"requirements\"]\n\n[layers.decisions]\ntypes = [\"decision\"]\n\n[layers.summaries]\ntypes = [\"summary\"]\n\n";
+
+/// Each citing document of the mature graph: its path, its title, its slug,
+/// the text of its first requirement and the first sentence of its text. That
+/// requirement names `SLEW` or an identifier of it.
+const CITING: [(&str, &str, &str, &str, usize); 10] = [
+    (
+        "telescopes/mounts/slewing",
+        "Slewing",
+        "slewing",
+        "move the mount with `src/mount/slew.rs` only.",
+        0,
+    ),
+    (
+        "telescopes/mounts/parking",
+        "Parking",
+        "parking",
+        "park the mount with `park_mount()` at dawn.",
+        2,
+    ),
+    (
+        "telescopes/mounts/tracking",
+        "Tracking",
+        "tracking",
+        "set the rate with `track_rate()` after each slew.",
+        4,
+    ),
+    (
+        "telescopes/pointing",
+        "Pointing",
+        "pointing",
+        "apply the pointing model before `src/mount/slew.rs` moves the mount.",
+        6,
+    ),
+    (
+        "telescopes/limits",
+        "Limits",
+        "limits",
+        "check each limit before `slew_to()` starts.",
+        8,
+    ),
+    (
+        "domes/shutter",
+        "Shutter",
+        "shutter",
+        "close the shutter after `park_mount()` ends.",
+        10,
+    ),
+    (
+        "domes/rotation",
+        "Rotation",
+        "rotation",
+        "follow each motion of `src/mount/slew.rs`.",
+        12,
+    ),
+    (
+        "schedules/queue",
+        "Queue",
+        "queue",
+        "start each target with `slew_to()`.",
+        14,
+    ),
+    (
+        "alerts/weather",
+        "Weather",
+        "weather",
+        "call `park_mount()` when the wind is over 15 m/s.",
+        16,
+    ),
+    (
+        "archive/frames",
+        "Frames",
+        "frames",
+        "store the value of `track_rate()` in each frame.",
+        18,
+    ),
+];
+
+/// The documents that cite no source file.
+const QUIET: [(&str, &str, &str, usize); 4] = [
+    ("archive/retention", "Retention", "retention", 20),
+    ("schedules/windows", "Windows", "windows", 1),
+    ("alerts/channels", "Channels", "channels", 3),
+    ("domes/lights", "Lights", "lights", 5),
+];
+
+/// The options of the mature graph. The default is the shape fx-s7 of D101.
+#[derive(Clone, Copy, Default)]
+struct Shape {
+    /// 10 rules of 4 sections in place of 4 rules of 2 sections, and 2 citing
+    /// documents (both in `telescopes/mounts`) in place of 10. Each document
+    /// has one requirement section in place of 7 (the shape fx-r10c2).
+    many_rules: bool,
+    /// The title section of the deepest summary has about 3,000 characters.
+    large_title: bool,
+    /// One more document, whose `applies-to` matches `LAMP`.
+    applies: bool,
+    /// The same documents with no layer of summaries and no `rests-on`.
+    no_rollup: bool,
+}
+
+const MANY_RULES: Shape = Shape {
+    many_rules: true,
+    large_title: false,
+    applies: false,
+    no_rollup: false,
+};
+
+fn para(sentences: usize, seed: usize) -> String {
+    (0..sentences)
+        .map(|i| POOL[(seed + i) % POOL.len()])
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A requirement document of the mature graph. With `subsections`, it has 7
+/// requirement subsections of 2 items. Else it has one section of 4 items.
+/// Only the first item has the text `cite`.
+fn graph_doc(title: &str, slug: &str, cite: &str, seed: usize, subsections: bool) -> String {
+    let first = if cite.is_empty() {
+        "The controller SHALL accept the order.".to_string()
+    } else {
+        format!("The controller SHALL {cite}")
+    };
+    let mut text = format!(
+        "---\nstatus: active\n---\n# {title}\n\n{}\n\n## Requirements\n\n",
+        para(3, seed)
+    );
+    if subsections {
+        let parts = [
+            "Motion", "Reports", "Faults", "Timing", "Ranges", "Records", "Safety",
+        ];
+        let blocks: Vec<String> = parts
+            .iter()
+            .enumerate()
+            .map(|(j, part)| {
+                let low = part.to_lowercase();
+                let items: String = ["a", "b"]
+                    .iter()
+                    .map(|k| {
+                        let say = if j == 0 && *k == "a" {
+                            first.clone()
+                        } else {
+                            format!("The controller SHALL keep the {low} rule {k}.")
+                        };
+                        format!("- **{slug}-{low}-{k}**: {say} {}\n", para(2, seed + j + 1))
+                    })
+                    .collect();
+                format!("### {part}\n\n{items}")
+            })
+            .collect();
+        text.push_str(&blocks.join("\n"));
+    } else {
+        text.push_str(&format!(
+            "- **{slug}-order**: {first} {}\n",
+            para(2, seed + 1)
+        ));
+        for k in ["limit", "report", "fault"] {
+            text.push_str(&format!(
+                "- **{slug}-{k}**: The controller SHALL keep the {k} rule. {}\n",
+                para(2, seed + k.len())
+            ));
+        }
+    }
+    text.push_str(&format!(
+        "\n## Rationale\n\n{}\n\n## Notes\n\n{}\n",
+        para(6, seed + 7),
+        para(4, seed + 13)
+    ));
+    text
+}
+
+/// A project with the layer graph of a mature project (the fixtures of D101):
+/// 4 rules of the whole project, 14 active requirement documents in 5 areas
+/// and 1 sub-area, 2 accepted decisions, and 6 summaries, `system` and
+/// `product` with current pins.
+fn mature_graph(shape: Shape) -> Repo {
+    let head = if shape.no_rollup {
+        GRAPH_HEAD.replace("[layers.summaries]\ntypes = [\"summary\"]\n\n", "")
+    } else {
+        GRAPH_HEAD.to_string()
+    };
+    let r = Repo::with(&head, ROLL_ROOTS);
+    r.write(SLEW, SLEW_CODE);
+    let citers = if shape.many_rules { 2 } else { CITING.len() };
+    for (i, (path, title, slug, cite, seed)) in CITING.into_iter().enumerate() {
+        let cite = if i < citers { cite } else { "" };
+        r.write(
+            &format!("docs/requirements/{path}.md"),
+            &graph_doc(title, slug, cite, seed, !shape.many_rules),
+        );
+    }
+    for (path, title, slug, seed) in QUIET {
+        r.write(
+            &format!("docs/requirements/{path}.md"),
+            &graph_doc(title, slug, "", seed, !shape.many_rules),
+        );
+    }
+    if shape.applies {
+        r.write(LAMP, "pub fn lamp_on() {}\n");
+        let text = graph_doc("Lamps", "lamps", "", 7, !shape.many_rules).replacen(
+            "status: active\n",
+            "status: active\napplies-to: [\"src/dome/**\"]\n",
+            1,
+        );
+        r.write("docs/requirements/domes/lamps.md", &text);
+    }
+    let names = [
+        "units", "logging", "errors", "safety", "naming", "testing", "timing", "config",
+        "security", "storage",
+    ];
+    let (rules, cases) = if shape.many_rules { (10, 2) } else { (4, 0) };
+    for (k, name) in names.iter().take(rules).enumerate() {
+        let seed = 5 + 4 * k;
+        let more: String = (0..cases)
+            .map(|j| {
+                format!(
+                    "\n## Case {n}\n\n- **{name}-case-{n}**: Each module SHALL keep case {n}. {}\n",
+                    para(1, seed + 6 + j),
+                    n = j + 1
+                )
+            })
+            .collect();
+        r.write(
+            &format!("docs/rules/{name}.md"),
+            &format!(
+                "---\ntype: rule\nstatus: active\n---\n# {name}\n\n{}\n\n## Rules\n\n- **{name}-one**: Each module SHALL keep this rule. {}\n- **{name}-two**: Each module SHALL keep this rule too. {}\n{more}",
+                para(2, seed),
+                para(2, seed + 2),
+                para(2, seed + 4)
+            ),
+        );
+    }
+    for (name, seed) in [("0001-alt-az-mount", 2), ("0002-queue-store", 8)] {
+        r.write(
+            &format!("docs/decisions/{name}.md"),
+            &format!(
+                "---\nstatus: accepted\n---\n# {name}\n\n## Context\n\n{}\n\n## Decision\n\n{}\n",
+                para(3, seed),
+                para(2, seed + 3)
+            ),
+        );
+    }
+    r.write(
+        "docs/terms.md",
+        "---\n---\n# Terms\n\n- **slew**: a fast motion of the mount to a target.\n- **park**: the safe rest position of the mount.\n",
+    );
+    let tops = [
+        ("docs/system.md", "system", "Starfield control system", 1),
+        ("docs/product.md", "product", "Starfield observatory", 7),
+    ];
+    let top_body = |seed: usize| {
+        format!(
+            "{}\n\n## Users\n\n{}\n\n## Parts\n\n{}\n\n## Limits\n\n{}\n\n## Operation\n\n{}",
+            para(4, seed),
+            para(5, seed + 4),
+            para(5, seed + 9),
+            para(5, seed + 14),
+            para(5, seed + 19)
+        )
+    };
+    if shape.no_rollup {
+        for (path, _, title, seed) in tops {
+            r.write(path, &format!("# {title}\n\n{}\n", top_body(seed)));
+        }
+        return r;
+    }
+    for (area, sentences, seed) in [
+        ("telescopes/mounts", 9, 0),
+        ("telescopes", 11, 3),
+        ("domes", 7, 6),
+        ("schedules", 6, 9),
+        ("alerts", 6, 12),
+        ("archive", 6, 15),
+    ] {
+        // 40 sentences give a title section of about 3,000 characters.
+        let title = if shape.large_title && area == "telescopes/mounts" {
+            para(40, seed)
+        } else {
+            para(sentences, seed)
+        };
+        summary(
+            &r,
+            area,
+            &format!(
+                "{title}\n\n## Motion\n\n{}\n\n## Safety\n\n{}",
+                para(sentences, seed + 5),
+                para(sentences, seed + 9)
+            ),
+        );
+    }
+    for (path, id, title, seed) in tops {
+        top(&r, path, id, title, &top_body(seed));
+    }
+    let (code, out, err) = r.run(&["check", "--all"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r
+}
+
+/// The units of `context <args> --budget <budget> --json`: id, tier and true
+/// if in full.
+fn units_of(r: &Repo, args: &[&str], budget: u32) -> Vec<(String, String, bool)> {
+    let b = budget.to_string();
+    let mut all = vec!["context"];
+    all.extend(args);
+    all.extend(["--budget", &b, "--json"]);
+    let (code, json, err) = r.run(&all);
+    assert_eq!(code, 0, "{json}{err}");
+    parse_units(&json)
+}
+
+/// The number of sections of one tier in full, or as stubs.
+fn count(units: &[(String, String, bool)], tier: &str, full: bool) -> usize {
+    units.iter().filter(|u| u.1 == tier && u.2 == full).count()
+}
+
+/// The sizes of `context --path <path>` at one budget, as one line for the
+/// test log: the bytes, the used characters and the tokens of the head, the
+/// sections of 4 tiers as `full+stubs`, and the tier `summary`.
+fn size_line(r: &Repo, label: &str, path: &str, budget: u32) -> String {
+    let m = measure_args(r, &["--path", path], budget);
+    let units = units_of(r, &["--path", path], budget);
+    let of = |tier: &str| {
+        format!(
+            "{}+{}",
+            count(&units, tier, true),
+            count(&units, tier, false)
+        )
+    };
+    let modes: Vec<String> = m
+        .tier
+        .iter()
+        .map(|(id, full)| format!("{id}:{}", if *full { "full" } else { "stub" }))
+        .collect();
+    format!(
+        "{label} budget={budget} bytes={} used={} tokens={} summary={} rule={} cites={} applies={} tier: {}",
+        m.bytes,
+        m.used,
+        m.tokens,
+        of("summary"),
+        of("rule"),
+        of("cites"),
+        of("applies"),
+        modes.join(" ")
+    )
+}
+
+#[test]
+fn the_mature_graph_prints_its_sizes_for_a_code_path() {
+    for (label, shape, path) in [
+        ("fx-s7", Shape::default(), SLEW),
+        ("fx-r10c2", MANY_RULES, SLEW),
+        (
+            "fx-r10c2-large-title",
+            Shape {
+                large_title: true,
+                ..MANY_RULES
+            },
+            SLEW,
+        ),
+        (
+            "fx-applies",
+            Shape {
+                applies: true,
+                ..Shape::default()
+            },
+            LAMP,
+        ),
+    ] {
+        let r = mature_graph(shape);
+        for budget in [4_000, 8_000, 12_000, 20_000] {
+            // `cargo test -- --nocapture` shows the line of each budget.
+            println!("{}", size_line(&r, label, path, budget));
+        }
     }
 }
