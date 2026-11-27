@@ -2461,3 +2461,54 @@ fn the_mature_graph_prints_its_sizes_for_a_code_path() {
         }
     }
 }
+
+/// The first title section of the fill order for `SLEW`: the deepest summary.
+const MOUNTS: &str = "summaries/telescopes/mounts#mounts";
+
+/// The title sections of the chain of `MANY_RULES` for `SLEW`, in the order
+/// of the output.
+const TITLES: [&str; 4] = [
+    "product#starfield-observatory",
+    "system#starfield-control-system",
+    "summaries/telescopes#telescopes",
+    MOUNTS,
+];
+
+#[test]
+fn a_code_path_of_a_mature_project_gets_the_summary_of_its_area_at_each_budget() {
+    let r = mature_graph(Shape::default());
+    for budget in [4_000, 8_000, 12_000, 20_000] {
+        let m = measure_args(&r, &["--path", SLEW], budget);
+        assert!(m.is_full(MOUNTS), "{budget}: {:?}", m.tier);
+    }
+}
+
+#[test]
+fn a_code_path_gets_the_summary_of_its_area_with_40_rule_sections() {
+    let r = mature_graph(MANY_RULES);
+    for budget in [4_000, 8_000, 12_000] {
+        let m = measure_args(&r, &["--path", SLEW], budget);
+        assert!(m.is_full(MOUNTS), "{budget}: {:?}", m.tier);
+        if budget > 4_000 {
+            for title in TITLES {
+                assert!(m.has(title), "{budget} {title}: {:?}", m.tier);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_code_path_that_only_applies_to_reaches_keeps_its_first_section_in_full() {
+    let r = mature_graph(Shape {
+        applies: true,
+        ..Shape::default()
+    });
+    let units = units_of(&r, &["--path", LAMP], 8_000);
+    assert!(
+        units
+            .iter()
+            .any(|(id, _, full)| id == "requirements/domes/lamps#motion" && *full),
+        "{units:?}"
+    );
+    assert!(units.iter().any(|u| u.1 == "summary"), "{units:?}");
+}
