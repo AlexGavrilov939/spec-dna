@@ -79,6 +79,12 @@ impl Repo {
     fn run(&self, args: &[&str]) -> (i32, String, String) {
         git(&self.dir, &["add", "-A"]);
         git(&self.dir, &["commit", "-q", "--allow-empty", "-m", "x"]);
+        self.run_committed(args)
+    }
+
+    /// Runs the binary with no commit before it, for a sweep of many budgets
+    /// over a tree that does not change.
+    fn run_committed(&self, args: &[&str]) -> (i32, String, String) {
         let out = Command::new(BIN)
             .args(args)
             .current_dir(&self.dir)
@@ -1431,36 +1437,208 @@ fn crowded() -> Repo {
 #[test]
 fn the_tier_never_takes_the_room_of_the_entry_or_of_a_citing_section() {
     let r = crowded();
-    for args in [
-        vec!["context", "requirements/pumps/drive"],
-        vec!["context", "src/drive.py"],
-    ] {
-        for budget in ["8000", "4000", "2000", "1000", "300"] {
-            let mut a = args.clone();
-            a.extend(["--budget", budget]);
-            let (code, out, err) = r.run(&a);
-            assert_eq!(code, 0, "{out}{err}");
-            let b: usize = budget.parse().unwrap();
-            // The long section is in full or listed: the tier does not push
-            // it out. At 8,000 characters, it is in full.
+    for budget in ["8000", "4000", "2000", "1000", "300"] {
+        let a = ["context", "requirements/pumps/drive", "--budget", budget];
+        let (code, out, err) = r.run(&a);
+        assert_eq!(code, 0, "{out}{err}");
+        let b: usize = budget.parse().unwrap();
+        // The long section is in full or listed: the tier does not push it
+        // out. At 8,000 characters, it is in full.
+        assert!(
+            out.contains("requirements/pumps/drive#requirements"),
+            "{a:?}: {out}"
+        );
+        if b == 8000 {
             assert!(
-                out.contains("requirements/pumps/drive#requirements"),
+                full_ids(&out)
+                    .iter()
+                    .any(|i| i == "requirements/pumps/drive#requirements"),
                 "{a:?}: {out}"
             );
-            if b == 8000 {
+        }
+        // The tier, in full and in stubs, has at most a half.
+        assert!(
+            tier_total(&out) <= b / 2,
+            "{a:?} {budget}: {}",
+            tier_total(&out)
+        );
+    }
+}
+
+/// The ids of the sections that `context <args> --json` serves in full, on a
+/// tree that has its commit.
+fn full_units(r: &Repo, args: &[&str], budget: u32) -> Vec<String> {
+    let b = budget.to_string();
+    let mut all = vec!["context"];
+    all.extend(args);
+    all.extend(["--budget", &b, "--json"]);
+    let (code, json, err) = r.run_committed(&all);
+    assert_eq!(code, 0, "{json}{err}");
+    parse_units(&json)
+        .into_iter()
+        .filter(|u| u.2)
+        .map(|u| u.0)
+        .collect()
+}
+
+/// For each budget of a sweep: if `plain`, the tree with no roll-up, serves
+/// a section of `ids` in full, `with` serves it in full too. The sweep must
+/// have more than 10 such budgets for each section.
+fn assert_no_loss(
+    with: &Repo,
+    plain: &Repo,
+    args: &[&str],
+    ids: &[&str],
+    budgets: impl Iterator<Item = u32>,
+) {
+    let mut served = vec![0; ids.len()];
+    for budget in budgets {
+        let a = full_units(plain, args, budget);
+        let b = full_units(with, args, budget);
+        for (k, id) in ids.iter().enumerate() {
+            if a.iter().any(|x| x == id) {
+                served[k] += 1;
                 assert!(
-                    full_ids(&out)
-                        .iter()
-                        .any(|i| i == "requirements/pumps/drive#requirements"),
-                    "{a:?}: {out}"
+                    b.iter().any(|x| x == id),
+                    "{args:?} {budget}: the tree with the roll-up loses {id}"
                 );
             }
-            // The tier, in full and in stubs, has at most a half.
-            assert!(
-                tier_total(&out) <= b / 2,
-                "{a:?} {budget}: {}",
-                tier_total(&out)
-            );
+        }
+    }
+    assert!(served.iter().all(|&n| n > 10), "{args:?}: {served:?}");
+}
+
+/// The first section of one tier in the plan of `args`.
+fn first_of(r: &Repo, args: &[&str], tier: &str) -> String {
+    units_of(r, args, 1_000_000)
+        .into_iter()
+        .find(|u| u.1 == tier)
+        .map(|u| u.0)
+        .unwrap_or_else(|| panic!("{args:?}: no section of the tier {tier}"))
+}
+
+/// The mature graph of `shape`, and the same documents with no roll-up, each
+/// with its commit.
+fn with_and_without_rollup(shape: Shape) -> (Repo, Repo) {
+    let with = mature_graph(shape);
+    let plain = mature_graph(Shape {
+        no_rollup: true,
+        ..shape
+    });
+    (with, plain)
+}
+
+/// The budgets of a sweep over a project: 1,000 to 24,000.
+fn sweep() -> impl Iterator<Item = u32> {
+    (1_000..=24_000).step_by(250)
+}
+
+#[test]
+fn the_tier_never_takes_the_room_of_the_best_detail_section() {
+    let (with, plain) = with_and_without_rollup(Shape::default());
+    // With no query, the best detail section is the first section of the
+    // best citing document.
+    let args = ["--path", SLEW];
+    let best = first_of(&plain, &args, "cites");
+    assert_no_loss(&with, &plain, &args, &[&best], sweep());
+    // Only one section has the word `apply`, so the rank puts it first. It is
+    // a planned citing section, and not the best section with no query. A
+    // matched section of the tier `more` is never the best detail section
+    // (D101, item 3).
+    let ranked = "requirements/telescopes/pointing#motion";
+    assert_ne!(best, ranked);
+    let planned = units_of(&plain, &args, 1_000_000);
+    assert!(planned.iter().any(|u| u.0 == ranked && u.1 == "cites"));
+    let args = ["--path", SLEW, "--query", "apply"];
+    assert_no_loss(&with, &plain, &args, &[ranked], sweep());
+    // 2 code paths. The `applies-to` of one document reaches the second one.
+    let (with, plain) = with_and_without_rollup(Shape {
+        applies: true,
+        ..Shape::default()
+    });
+    let args = ["--path", SLEW, "--path", LAMP];
+    let best = first_of(&plain, &args, "cites");
+    assert_no_loss(&with, &plain, &args, &[&best], sweep());
+    // A best section of about 4,900 characters, over a half of many budgets:
+    // the stub lines of a tier with 80 sections must leave its room.
+    let (with, plain) = (crowded(), crowded());
+    for (path, title) in [
+        ("docs/system.md", "Irrigation system"),
+        ("docs/product.md", "Product"),
+    ] {
+        plain.write(path, &format!("# {title}\n\nThe product waters beds.\n"));
+    }
+    let args = ["src/drive.py"];
+    let best = "requirements/pumps/drive#requirements";
+    assert_eq!(first_of(&plain, &args, "cites"), best);
+    // `first_of` commits the tree. `with` needs its commit too.
+    assert_eq!(first_of(&with, &args, "cites"), best);
+    // The room matters only where the section just fits, in a window of
+    // about 200 characters: the step is small.
+    assert_no_loss(&with, &plain, &args, &[best], (4_800..=6_000).step_by(25));
+}
+
+#[test]
+fn a_query_that_ranks_the_rules_low_gives_the_tier_no_more_and_no_less() {
+    // No rule has the word `faults`, and sections of many documents have it,
+    // so the rank puts the rules after them. The share counts the rules
+    // right after the best detail section all the same (D101, item 3): the
+    // tier is the tier of a request with no query.
+    let r = mature_graph(Shape::default());
+    for budget in [12_000, 16_000] {
+        let plain = measure_args(&r, &["--path", SLEW], budget).tier;
+        let ranked = measure_args(&r, &["--path", SLEW, "--query", "faults"], budget).tier;
+        assert!(plain.iter().any(|s| s.1), "{budget}: {plain:?}");
+        assert_eq!(ranked, plain, "{budget}");
+    }
+}
+
+#[test]
+fn a_top_file_of_the_first_tier_is_not_the_best_detail_section() {
+    // `terms` applies to the source file, so it is in the first tier, before
+    // the citing sections in the plan. The room of the best citing section
+    // stays.
+    let (with, plain) = with_and_without_rollup(Shape::default());
+    for r in [&with, &plain] {
+        r.write(
+            "docs/terms.md",
+            "---\napplies-to: [\"src/mount/**\"]\n---\n# Terms\n\n- **slew**: a fast motion of the mount to a target.\n",
+        );
+    }
+    let args = ["--path", SLEW];
+    // `units_of` commits the new text of both trees.
+    assert!(first_of(&with, &args, "applies").starts_with("terms"));
+    let best = first_of(&plain, &args, "cites");
+    assert_no_loss(&with, &plain, &args, &[&best], sweep());
+}
+
+#[test]
+fn a_document_target_with_a_code_path_keeps_the_entry_and_the_best_citing_section() {
+    let (with, plain) = with_and_without_rollup(Shape::default());
+    let args = ["requirements/telescopes/pointing", "--path", SLEW];
+    let entry = first_of(&plain, &args, "entry");
+    let cite = first_of(&plain, &args, "cites");
+    assert_no_loss(&with, &plain, &args, &[&entry, &cite], sweep());
+}
+
+#[test]
+fn the_3_forms_of_a_code_path_give_the_same_bytes() {
+    let r = mature_graph(Shape::default());
+    let dotted = format!("./{SLEW}");
+    for budget in ["4000", "8000", "20000"] {
+        for format in [&[][..], &["--json"][..]] {
+            let run = |path: &[&str]| {
+                let mut a = vec!["context"];
+                a.extend(path);
+                a.extend(["--budget", budget]);
+                a.extend(format);
+                let (code, out, err) = r.run(&a);
+                assert_eq!(code, 0, "{out}{err}");
+                out
+            };
+            let plain = run(&[SLEW]);
+            assert_eq!(plain, run(&[&dotted]), "{budget} {format:?}");
+            assert_eq!(plain, run(&["--path", SLEW]), "{budget} {format:?}");
         }
     }
 }
@@ -2360,9 +2538,9 @@ fn mature_graph(shape: Shape) -> Repo {
         ("alerts", 6, 12),
         ("archive", 6, 15),
     ] {
-        // 40 sentences give a title section of about 3,000 characters.
+        // 37 sentences give a title section of about 3,000 characters.
         let title = if shape.large_title && area == "telescopes/mounts" {
-            para(40, seed)
+            para(37, seed)
         } else {
             para(sentences, seed)
         };
@@ -2511,4 +2689,25 @@ fn a_code_path_that_only_applies_to_reaches_keeps_its_first_section_in_full() {
         "{units:?}"
     );
     assert!(units.iter().any(|u| u.1 == "summary"), "{units:?}");
+}
+
+#[test]
+fn a_title_over_a_quarter_of_the_budget_gives_the_floor_of_the_stub_lines() {
+    let r = mature_graph(Shape {
+        large_title: true,
+        ..MANY_RULES
+    });
+    // The title section of `mounts` is over 2,000 characters, a quarter of
+    // 8,000. The floor then has the room of the 4 stub lines only.
+    let tier = measure_args(&r, &["--path", SLEW], 8_000).tier;
+    assert_eq!(tier, TITLES.map(|id| (id.to_string(), false)));
+    // The size of that title section, from an output that has each section.
+    let (_, json, _) = r.run(&["context", "--path", SLEW, "--budget", "1000000", "--json"]);
+    let chars: usize = json
+        .split_once(&format!("{{\"id\":\"{MOUNTS}\""))
+        .and_then(|(_, rest)| rest.split_once("\"chars\":"))
+        .and_then(|(_, rest)| rest.split([',', '}']).next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("{json}"));
+    assert!((2_950..3_050).contains(&chars), "{chars}: {json}");
 }
