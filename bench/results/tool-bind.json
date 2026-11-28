@@ -1,0 +1,821 @@
+{
+  "cases": 600000,
+  "git": "git version 2.50.1 (Apple Git-155)",
+  "host": {
+    "cpus": 16,
+    "machine": "arm64",
+    "system": "Darwin 25.6.0"
+  },
+  "limits": {
+    "quiet_load": 2.0,
+    "rss_ratio": 1.25,
+    "seconds": 1.0
+  },
+  "loads": {
+    "L10": {
+      "base_on_b": {
+        "cpu_s": 1.276,
+        "errors": 0,
+        "load_after": 29.78,
+        "load_before": 27.76,
+        "peak_rss_mb": 193.7,
+        "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+        "timed_out": false,
+        "wall_s": 1.732,
+        "warnings": 1
+      },
+      "base_with_tags": {
+        "cpu_s": 494.828,
+        "errors": null,
+        "load_after": 21.37,
+        "load_before": 29.78,
+        "peak_rss_mb": 1788.4,
+        "summary": null,
+        "timed_out": true,
+        "wall_s": 600.017,
+        "warnings": null
+      },
+      "cost_of_the_files_outside_the_target": {
+        "b_cpu_s": 1.48,
+        "b_peak_rss_mb": 192.0,
+        "b_wall_s": 1.243,
+        "cpu_a_less_b_s": 1.081,
+        "wall_a_less_b_s": -0.256
+      },
+      "fewer_tags": {
+        "run": {
+          "cpu_s": 1.725,
+          "errors": 0,
+          "load_after": 27.76,
+          "load_before": 27.76,
+          "peak_rss_mb": 204.3,
+          "summary": "spec-dna check: 1 documents; 0 errors and 500 warnings",
+          "timed_out": false,
+          "wall_s": 2.033,
+          "warnings": 500
+        },
+        "tags": 500
+      },
+      "median": {
+        "a_cpu_s": 2.586,
+        "a_peak_rss_mb": 196.1,
+        "a_wall_s": 1.008,
+        "cpu_difference_s": 0.004,
+        "load_average": {
+          "max": 27.76,
+          "median": 25.88,
+          "min": 24.79
+        },
+        "rss_ratio": 1.085,
+        "tags_cpu_s": 2.381,
+        "tags_peak_rss_mb": 212.7,
+        "tags_wall_s": 2.766,
+        "wall_difference_s": 1.049
+      },
+      "rounds": [
+        {
+          "a": {
+            "cpu_s": 2.561,
+            "errors": 0,
+            "load_after": 24.79,
+            "load_before": 24.79,
+            "peak_rss_mb": 196.3,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 0.938,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.48,
+            "errors": 0,
+            "load_after": 25.61,
+            "load_before": 24.79,
+            "peak_rss_mb": 193.4,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.194,
+            "warnings": 1
+          },
+          "cpu_difference_s": -0.18,
+          "first": "a",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 2.381,
+            "errors": 0,
+            "load_after": 24.79,
+            "load_before": 24.79,
+            "peak_rss_mb": 212.8,
+            "summary": "spec-dna check: 1 documents; 0 errors and 2000 warnings",
+            "timed_out": false,
+            "wall_s": 1.258,
+            "warnings": 2000
+          },
+          "wall_difference_s": 0.32
+        },
+        {
+          "a": {
+            "cpu_s": 2.238,
+            "errors": 0,
+            "load_after": 25.88,
+            "load_before": 25.61,
+            "peak_rss_mb": 194.8,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.931,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.295,
+            "errors": 0,
+            "load_after": 25.88,
+            "load_before": 25.88,
+            "peak_rss_mb": 191.8,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.243,
+            "warnings": 1
+          },
+          "cpu_difference_s": 0.081,
+          "first": "tags",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 2.319,
+            "errors": 0,
+            "load_after": 25.61,
+            "load_before": 25.61,
+            "peak_rss_mb": 212.7,
+            "summary": "spec-dna check: 1 documents; 0 errors and 2000 warnings",
+            "timed_out": false,
+            "wall_s": 2.98,
+            "warnings": 2000
+          },
+          "wall_difference_s": 1.049
+        },
+        {
+          "a": {
+            "cpu_s": 2.812,
+            "errors": 0,
+            "load_after": 25.88,
+            "load_before": 25.88,
+            "peak_rss_mb": 196.1,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.008,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.591,
+            "errors": 0,
+            "load_after": 25.73,
+            "load_before": 25.73,
+            "peak_rss_mb": 191.7,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 2.505,
+            "warnings": 1
+          },
+          "cpu_difference_s": 0.004,
+          "first": "a",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 2.816,
+            "errors": 0,
+            "load_after": 25.73,
+            "load_before": 25.88,
+            "peak_rss_mb": 211.4,
+            "summary": "spec-dna check: 1 documents; 0 errors and 2000 warnings",
+            "timed_out": false,
+            "wall_s": 2.97,
+            "warnings": 2000
+          },
+          "wall_difference_s": 1.962
+        },
+        {
+          "a": {
+            "cpu_s": 2.614,
+            "errors": 0,
+            "load_after": 26.87,
+            "load_before": 26.87,
+            "peak_rss_mb": 196.2,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.118,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.137,
+            "errors": 0,
+            "load_after": 26.87,
+            "load_before": 26.87,
+            "peak_rss_mb": 192.1,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 0.879,
+            "warnings": 1
+          },
+          "cpu_difference_s": -0.478,
+          "first": "tags",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 2.136,
+            "errors": 0,
+            "load_after": 26.87,
+            "load_before": 25.73,
+            "peak_rss_mb": 211.3,
+            "summary": "spec-dna check: 1 documents; 0 errors and 2000 warnings",
+            "timed_out": false,
+            "wall_s": 2.766,
+            "warnings": 2000
+          },
+          "wall_difference_s": 1.648
+        },
+        {
+          "a": {
+            "cpu_s": 2.586,
+            "errors": 0,
+            "load_after": 26.87,
+            "load_before": 26.87,
+            "peak_rss_mb": 195.7,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 0.869,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.518,
+            "errors": 0,
+            "load_after": 27.76,
+            "load_before": 27.76,
+            "peak_rss_mb": 192.0,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 2.138,
+            "warnings": 1
+          },
+          "cpu_difference_s": 0.723,
+          "first": "a",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 3.309,
+            "errors": 0,
+            "load_after": 27.76,
+            "load_before": 26.87,
+            "peak_rss_mb": 214.3,
+            "summary": "spec-dna check: 1 documents; 0 errors and 2000 warnings",
+            "timed_out": false,
+            "wall_s": 1.209,
+            "warnings": 2000
+          },
+          "wall_difference_s": 0.34
+        }
+      ],
+      "shape": "lines",
+      "target": {
+        "baseline": "a: the same project with no covers line",
+        "cpu_holds": true,
+        "holds": true,
+        "rounds_with_load_below_2": 0,
+        "rss_holds": true,
+        "wall_holds_in_each_such_round": null
+      }
+    },
+    "L8": {
+      "base_on_b": {
+        "cpu_s": 1.541,
+        "errors": 0,
+        "load_after": 26.55,
+        "load_before": 28.07,
+        "peak_rss_mb": 257.4,
+        "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+        "timed_out": false,
+        "wall_s": 0.923,
+        "warnings": 1
+      },
+      "base_with_tags": {
+        "cpu_s": 146.732,
+        "errors": 0,
+        "load_after": 18.02,
+        "load_before": 26.55,
+        "peak_rss_mb": 850.2,
+        "summary": "spec-dna check: 1 documents; 0 errors and 0 warnings",
+        "timed_out": false,
+        "wall_s": 161.778,
+        "warnings": 0
+      },
+      "cost_of_the_files_outside_the_target": {
+        "b_cpu_s": 1.589,
+        "b_peak_rss_mb": 291.8,
+        "b_wall_s": 1.047,
+        "cpu_a_less_b_s": 1.426,
+        "wall_a_less_b_s": 0.212
+      },
+      "fewer_tags": {
+        "run": {
+          "cpu_s": 1.895,
+          "errors": 0,
+          "load_after": 28.07,
+          "load_before": 28.07,
+          "peak_rss_mb": 300.0,
+          "summary": "spec-dna check: 1 documents; 0 errors and 0 warnings",
+          "timed_out": false,
+          "wall_s": 1.147,
+          "warnings": 0
+        },
+        "tags": 500
+      },
+      "median": {
+        "a_cpu_s": 2.927,
+        "a_peak_rss_mb": 295.6,
+        "a_wall_s": 1.272,
+        "cpu_difference_s": 0.098,
+        "load_average": {
+          "max": 31.17,
+          "median": 29.015,
+          "min": 26.92
+        },
+        "rss_ratio": 1.064,
+        "tags_cpu_s": 2.776,
+        "tags_peak_rss_mb": 314.5,
+        "tags_wall_s": 1.374,
+        "wall_difference_s": 0.12
+      },
+      "rounds": [
+        {
+          "a": {
+            "cpu_s": 3.111,
+            "errors": 0,
+            "load_after": 26.92,
+            "load_before": 28.56,
+            "peak_rss_mb": 295.6,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.272,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.606,
+            "errors": 0,
+            "load_after": 26.92,
+            "load_before": 26.92,
+            "peak_rss_mb": 293.9,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.045,
+            "warnings": 1
+          },
+          "cpu_difference_s": -0.25,
+          "first": "a",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 2.861,
+            "errors": 0,
+            "load_after": 26.92,
+            "load_before": 26.92,
+            "peak_rss_mb": 314.5,
+            "summary": "spec-dna check: 1 documents; 0 errors and 0 warnings",
+            "timed_out": false,
+            "wall_s": 1.37,
+            "warnings": 0
+          },
+          "wall_difference_s": 0.098
+        },
+        {
+          "a": {
+            "cpu_s": 2.927,
+            "errors": 0,
+            "load_after": 31.17,
+            "load_before": 26.92,
+            "peak_rss_mb": 295.7,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.272,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.501,
+            "errors": 0,
+            "load_after": 31.17,
+            "load_before": 31.17,
+            "peak_rss_mb": 292.5,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.06,
+            "warnings": 1
+          },
+          "cpu_difference_s": 0.098,
+          "first": "tags",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 3.025,
+            "errors": 0,
+            "load_after": 26.92,
+            "load_before": 26.92,
+            "peak_rss_mb": 314.8,
+            "summary": "spec-dna check: 1 documents; 0 errors and 0 warnings",
+            "timed_out": false,
+            "wall_s": 1.455,
+            "warnings": 0
+          },
+          "wall_difference_s": 0.183
+        },
+        {
+          "a": {
+            "cpu_s": 1.96,
+            "errors": 0,
+            "load_after": 31.17,
+            "load_before": 31.17,
+            "peak_rss_mb": 294.5,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.199,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.606,
+            "errors": 0,
+            "load_after": 29.47,
+            "load_before": 31.17,
+            "peak_rss_mb": 291.4,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.047,
+            "warnings": 1
+          },
+          "cpu_difference_s": 0.414,
+          "first": "a",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 2.374,
+            "errors": 0,
+            "load_after": 31.17,
+            "load_before": 31.17,
+            "peak_rss_mb": 314.5,
+            "summary": "spec-dna check: 1 documents; 0 errors and 0 warnings",
+            "timed_out": false,
+            "wall_s": 1.319,
+            "warnings": 0
+          },
+          "wall_difference_s": 0.12
+        },
+        {
+          "a": {
+            "cpu_s": 3.202,
+            "errors": 0,
+            "load_after": 29.47,
+            "load_before": 29.47,
+            "peak_rss_mb": 295.0,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.3,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.589,
+            "errors": 0,
+            "load_after": 29.47,
+            "load_before": 29.47,
+            "peak_rss_mb": 291.8,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.045,
+            "warnings": 1
+          },
+          "cpu_difference_s": -0.589,
+          "first": "tags",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 2.613,
+            "errors": 0,
+            "load_after": 29.47,
+            "load_before": 29.47,
+            "peak_rss_mb": 314.7,
+            "summary": "spec-dna check: 1 documents; 0 errors and 0 warnings",
+            "timed_out": false,
+            "wall_s": 1.374,
+            "warnings": 0
+          },
+          "wall_difference_s": 0.074
+        },
+        {
+          "a": {
+            "cpu_s": 1.975,
+            "errors": 0,
+            "load_after": 28.07,
+            "load_before": 29.47,
+            "peak_rss_mb": 296.5,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.161,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.56,
+            "errors": 0,
+            "load_after": 28.07,
+            "load_before": 28.07,
+            "peak_rss_mb": 291.8,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.115,
+            "warnings": 1
+          },
+          "cpu_difference_s": 0.801,
+          "first": "a",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 2.776,
+            "errors": 0,
+            "load_after": 28.07,
+            "load_before": 28.07,
+            "peak_rss_mb": 312.6,
+            "summary": "spec-dna check: 1 documents; 0 errors and 0 warnings",
+            "timed_out": false,
+            "wall_s": 1.416,
+            "warnings": 0
+          },
+          "wall_difference_s": 0.255
+        }
+      ],
+      "shape": "vitest",
+      "target": {
+        "baseline": "a: the same project with no covers line",
+        "cpu_holds": true,
+        "holds": true,
+        "rounds_with_load_below_2": 0,
+        "rss_holds": true,
+        "wall_holds_in_each_such_round": null
+      }
+    },
+    "L9": {
+      "base_on_b": {
+        "cpu_s": 1.242,
+        "errors": 0,
+        "load_after": 19.93,
+        "load_before": 19.93,
+        "peak_rss_mb": 234.3,
+        "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+        "timed_out": false,
+        "wall_s": 0.971,
+        "warnings": 1
+      },
+      "base_with_tags": {
+        "cpu_s": 176.187,
+        "errors": 0,
+        "load_after": 26.64,
+        "load_before": 19.93,
+        "peak_rss_mb": 827.8,
+        "summary": "spec-dna check: 1 documents; 0 errors and 2000 warnings",
+        "timed_out": false,
+        "wall_s": 238.685,
+        "warnings": 2000
+      },
+      "cost_of_the_files_outside_the_target": {
+        "b_cpu_s": 1.463,
+        "b_peak_rss_mb": 234.6,
+        "b_wall_s": 0.888,
+        "cpu_a_less_b_s": 1.675,
+        "wall_a_less_b_s": 0.226
+      },
+      "fewer_tags": {
+        "run": {
+          "cpu_s": 1.357,
+          "errors": 0,
+          "load_after": 19.93,
+          "load_before": 19.31,
+          "peak_rss_mb": 237.3,
+          "summary": "spec-dna check: 1 documents; 0 errors and 500 warnings",
+          "timed_out": false,
+          "wall_s": 1.434,
+          "warnings": 500
+        },
+        "tags": 500
+      },
+      "median": {
+        "a_cpu_s": 3.138,
+        "a_peak_rss_mb": 237.7,
+        "a_wall_s": 1.096,
+        "cpu_difference_s": 0.146,
+        "load_average": {
+          "max": 21.82,
+          "median": 20.8,
+          "min": 19.31
+        },
+        "rss_ratio": 1.032,
+        "tags_cpu_s": 3.231,
+        "tags_peak_rss_mb": 245.2,
+        "tags_wall_s": 1.165,
+        "wall_difference_s": 0.064
+      },
+      "rounds": [
+        {
+          "a": {
+            "cpu_s": 3.12,
+            "errors": 0,
+            "load_after": 21.82,
+            "load_before": 21.82,
+            "peak_rss_mb": 238.8,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.096,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.445,
+            "errors": 0,
+            "load_after": 20.8,
+            "load_before": 21.82,
+            "peak_rss_mb": 236.1,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 0.868,
+            "warnings": 1
+          },
+          "cpu_difference_s": 0.262,
+          "first": "a",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 3.382,
+            "errors": 0,
+            "load_after": 21.82,
+            "load_before": 21.82,
+            "peak_rss_mb": 245.2,
+            "summary": "spec-dna check: 1 documents; 0 errors and 2000 warnings",
+            "timed_out": false,
+            "wall_s": 1.16,
+            "warnings": 2000
+          },
+          "wall_difference_s": 0.064
+        },
+        {
+          "a": {
+            "cpu_s": 3.433,
+            "errors": 0,
+            "load_after": 20.8,
+            "load_before": 20.8,
+            "peak_rss_mb": 240.1,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.11,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.49,
+            "errors": 0,
+            "load_after": 20.8,
+            "load_before": 20.8,
+            "peak_rss_mb": 234.5,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 0.884,
+            "warnings": 1
+          },
+          "cpu_difference_s": -0.202,
+          "first": "tags",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 3.231,
+            "errors": 0,
+            "load_after": 20.8,
+            "load_before": 20.8,
+            "peak_rss_mb": 246.4,
+            "summary": "spec-dna check: 1 documents; 0 errors and 2000 warnings",
+            "timed_out": false,
+            "wall_s": 1.165,
+            "warnings": 2000
+          },
+          "wall_difference_s": 0.055
+        },
+        {
+          "a": {
+            "cpu_s": 3.144,
+            "errors": 0,
+            "load_after": 20.8,
+            "load_before": 20.8,
+            "peak_rss_mb": 237.7,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.085,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.463,
+            "errors": 0,
+            "load_after": 19.77,
+            "load_before": 19.77,
+            "peak_rss_mb": 235.9,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 0.889,
+            "warnings": 1
+          },
+          "cpu_difference_s": -0.078,
+          "first": "a",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 3.066,
+            "errors": 0,
+            "load_after": 19.77,
+            "load_before": 20.8,
+            "peak_rss_mb": 245.0,
+            "summary": "spec-dna check: 1 documents; 0 errors and 2000 warnings",
+            "timed_out": false,
+            "wall_s": 1.129,
+            "warnings": 2000
+          },
+          "wall_difference_s": 0.044
+        },
+        {
+          "a": {
+            "cpu_s": 2.3,
+            "errors": 0,
+            "load_after": 19.77,
+            "load_before": 19.77,
+            "peak_rss_mb": 237.0,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.141,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.364,
+            "errors": 0,
+            "load_after": 19.77,
+            "load_before": 19.77,
+            "peak_rss_mb": 234.6,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 0.888,
+            "warnings": 1
+          },
+          "cpu_difference_s": 0.146,
+          "first": "tags",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 2.446,
+            "errors": 0,
+            "load_after": 19.77,
+            "load_before": 19.77,
+            "peak_rss_mb": 245.6,
+            "summary": "spec-dna check: 1 documents; 0 errors and 2000 warnings",
+            "timed_out": false,
+            "wall_s": 1.219,
+            "warnings": 2000
+          },
+          "wall_difference_s": 0.078
+        },
+        {
+          "a": {
+            "cpu_s": 3.138,
+            "errors": 0,
+            "load_after": 19.31,
+            "load_before": 19.77,
+            "peak_rss_mb": 236.7,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.09,
+            "warnings": 1
+          },
+          "b": {
+            "cpu_s": 1.677,
+            "errors": 0,
+            "load_after": 19.31,
+            "load_before": 19.31,
+            "peak_rss_mb": 234.3,
+            "summary": "spec-dna check: 1 documents; 0 errors and 1 warning",
+            "timed_out": false,
+            "wall_s": 1.336,
+            "warnings": 1
+          },
+          "cpu_difference_s": 0.553,
+          "first": "a",
+          "load_below_2": false,
+          "tags": {
+            "cpu_s": 3.691,
+            "errors": 0,
+            "load_after": 19.31,
+            "load_before": 19.31,
+            "peak_rss_mb": 244.9,
+            "summary": "spec-dna check: 1 documents; 0 errors and 2000 warnings",
+            "timed_out": false,
+            "wall_s": 1.958,
+            "warnings": 2000
+          },
+          "wall_difference_s": 0.868
+        }
+      ],
+      "shape": "jest",
+      "target": {
+        "baseline": "a: the same project with no covers line",
+        "cpu_holds": true,
+        "holds": true,
+        "rounds_with_load_below_2": 0,
+        "rss_holds": true,
+        "wall_holds_in_each_such_round": null
+      }
+    }
+  },
+  "measured": "2026-11-28 19:22:26 +0100",
+  "tags": 2000,
+  "target_holds": true,
+  "tool": "spec-dna 0.8.0"
+}

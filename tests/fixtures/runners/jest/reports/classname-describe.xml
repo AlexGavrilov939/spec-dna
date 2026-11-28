@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="13" failures="7" errors="0" time="0.001">
+  <testsuite name="lane north" errors="0" failures="3" skipped="0" timestamp="2026-01-01T00:00:00" time="0.001" tests="6">
+    <testcase classname="lane north" name="lane north lights the lamp" time="0.001">
+    </testcase>
+    <testcase classname="lane south" name="lane south lights the lamp" time="0.001">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: &quot;north&quot;
+Received: &quot;south&quot;
+    at Object.toBe (tests/tables.test.js:4:18)
+    at Promise.finally.completed (../node_modules/jest-circus/build/jestAdapterInit.js:1834:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (../node_modules/jest-circus/build/jestAdapterInit.js:1774:10)
+    at _callCircusTest (../node_modules/jest-circus/build/jestAdapterInit.js:1167:40)
+    at _runTestInContext (../node_modules/jest-circus/build/jestAdapterInit.js:1103:3)
+    at runTestWithContext (../node_modules/jest-circus/build/jestAdapterInit.js:996:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1008:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1003:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at run (../node_modules/jest-circus/build/jestAdapterInit.js:789:3)
+    at runAndTransformResultsToJestFormat (../node_modules/jest-circus/build/jestAdapterInit.js:2300:21)
+    at jestAdapter (../node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (../node_modules/jest-runner/build/index.js:247:16)
+    at runTest (../node_modules/jest-runner/build/index.js:315:7)</failure>
+    </testcase>
+    <testcase classname="Counter daily" name="Counter daily counts car 1" time="0.001">
+    </testcase>
+    <testcase classname="Counter daily" name="Counter daily counts car 2" time="0.001">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 1
+Received: 2
+    at toBe (tests/tables.test.js:12:19)
+    at Object.&lt;anonymous&gt; (../node_modules/jest-each/build/index.js:80:140)
+    at Promise.finally.completed (../node_modules/jest-circus/build/jestAdapterInit.js:1834:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (../node_modules/jest-circus/build/jestAdapterInit.js:1774:10)
+    at _callCircusTest (../node_modules/jest-circus/build/jestAdapterInit.js:1167:40)
+    at _runTestInContext (../node_modules/jest-circus/build/jestAdapterInit.js:1103:3)
+    at runTestWithContext (../node_modules/jest-circus/build/jestAdapterInit.js:996:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1008:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1003:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1003:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at run (../node_modules/jest-circus/build/jestAdapterInit.js:789:3)
+    at runAndTransformResultsToJestFormat (../node_modules/jest-circus/build/jestAdapterInit.js:2300:21)
+    at jestAdapter (../node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (../node_modules/jest-runner/build/index.js:247:16)
+    at runTest (../node_modules/jest-runner/build/index.js:315:7)</failure>
+    </testcase>
+    <testcase classname="Counter daily" name="Counter daily totals 1 cars" time="0.001">
+    </testcase>
+    <testcase classname="Counter daily" name="Counter daily totals 2 cars" time="0.001">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 1
+Received: 2
+    at toBe (tests/tables.test.js:17:20)
+    at Object.&lt;anonymous&gt; (../node_modules/jest-each/build/index.js:80:140)
+    at Promise.finally.completed (../node_modules/jest-circus/build/jestAdapterInit.js:1834:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (../node_modules/jest-circus/build/jestAdapterInit.js:1774:10)
+    at _callCircusTest (../node_modules/jest-circus/build/jestAdapterInit.js:1167:40)
+    at _runTestInContext (../node_modules/jest-circus/build/jestAdapterInit.js:1103:3)
+    at runTestWithContext (../node_modules/jest-circus/build/jestAdapterInit.js:996:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1008:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1003:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1003:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at run (../node_modules/jest-circus/build/jestAdapterInit.js:789:3)
+    at runAndTransformResultsToJestFormat (../node_modules/jest-circus/build/jestAdapterInit.js:2300:21)
+    at jestAdapter (../node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (../node_modules/jest-runner/build/index.js:247:16)
+    at runTest (../node_modules/jest-runner/build/index.js:315:7)</failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="Gate" errors="0" failures="1" skipped="1" timestamp="2026-01-01T00:00:00" time="0.001" tests="4">
+    <testcase classname="Gate" name="Gate opens on request" time="0.001">
+    </testcase>
+    <testcase classname="Gate" name="Gate locks when idle" time="0.001">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 2
+Received: 1
+    at Object.toBe (tests/entry.test.js:9:15)
+    at Promise.finally.completed (../node_modules/jest-circus/build/jestAdapterInit.js:1834:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (../node_modules/jest-circus/build/jestAdapterInit.js:1774:10)
+    at _callCircusTest (../node_modules/jest-circus/build/jestAdapterInit.js:1167:40)
+    at _runTestInContext (../node_modules/jest-circus/build/jestAdapterInit.js:1103:3)
+    at runTestWithContext (../node_modules/jest-circus/build/jestAdapterInit.js:996:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1008:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1003:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at run (../node_modules/jest-circus/build/jestAdapterInit.js:789:3)
+    at runAndTransformResultsToJestFormat (../node_modules/jest-circus/build/jestAdapterInit.js:2300:21)
+    at jestAdapter (../node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (../node_modules/jest-runner/build/index.js:247:16)
+    at runTest (../node_modules/jest-runner/build/index.js:315:7)</failure>
+    </testcase>
+    <testcase classname="Gate" name="Gate reports a stuck arm" time="0.001">
+      <skipped/>
+    </testcase>
+    <testcase classname="Gate" name="Gate closes on timeout" time="0.001">
+    </testcase>
+  </testsuite>
+  <testsuite name="undefined" errors="0" failures="2" skipped="0" timestamp="2026-01-01T00:00:00" time="0.001" tests="2">
+    <testcase classname="" name=" alarms" time="0.001">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 2
+Received: 1
+    at Object.toBe (root.test.js:3:13)
+    at Promise.finally.completed (../node_modules/jest-circus/build/jestAdapterInit.js:1834:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (../node_modules/jest-circus/build/jestAdapterInit.js:1774:10)
+    at _callCircusTest (../node_modules/jest-circus/build/jestAdapterInit.js:1167:40)
+    at _runTestInContext (../node_modules/jest-circus/build/jestAdapterInit.js:1103:3)
+    at runTestWithContext (../node_modules/jest-circus/build/jestAdapterInit.js:996:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1008:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at run (../node_modules/jest-circus/build/jestAdapterInit.js:789:3)
+    at runAndTransformResultsToJestFormat (../node_modules/jest-circus/build/jestAdapterInit.js:2300:21)
+    at jestAdapter (../node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (../node_modules/jest-runner/build/index.js:247:16)
+    at runTest (../node_modules/jest-runner/build/index.js:315:7)</failure>
+    </testcase>
+    <testcase classname="Barrier" name="Barrier drops" time="0.001">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 2
+Received: 1
+    at Object.toBe (root.test.js:9:15)
+    at Promise.finally.completed (../node_modules/jest-circus/build/jestAdapterInit.js:1834:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (../node_modules/jest-circus/build/jestAdapterInit.js:1774:10)
+    at _callCircusTest (../node_modules/jest-circus/build/jestAdapterInit.js:1167:40)
+    at _runTestInContext (../node_modules/jest-circus/build/jestAdapterInit.js:1103:3)
+    at runTestWithContext (../node_modules/jest-circus/build/jestAdapterInit.js:996:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1008:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1003:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at run (../node_modules/jest-circus/build/jestAdapterInit.js:789:3)
+    at runAndTransformResultsToJestFormat (../node_modules/jest-circus/build/jestAdapterInit.js:2300:21)
+    at jestAdapter (../node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (../node_modules/jest-runner/build/index.js:247:16)
+    at runTest (../node_modules/jest-runner/build/index.js:315:7)</failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="Gate" errors="0" failures="1" skipped="0" timestamp="2026-01-01T00:00:00" time="0.001" tests="1">
+    <testcase classname="Gate" name="Gate closes on timeout" time="0.001">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 2
+Received: 1
+    at Object.toBe (tests/exit.test.js:4:15)
+    at Promise.finally.completed (../node_modules/jest-circus/build/jestAdapterInit.js:1834:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (../node_modules/jest-circus/build/jestAdapterInit.js:1774:10)
+    at _callCircusTest (../node_modules/jest-circus/build/jestAdapterInit.js:1167:40)
+    at _runTestInContext (../node_modules/jest-circus/build/jestAdapterInit.js:1103:3)
+    at runTestWithContext (../node_modules/jest-circus/build/jestAdapterInit.js:996:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1008:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1003:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at run (../node_modules/jest-circus/build/jestAdapterInit.js:789:3)
+    at runAndTransformResultsToJestFormat (../node_modules/jest-circus/build/jestAdapterInit.js:2300:21)
+    at jestAdapter (../node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (../node_modules/jest-runner/build/index.js:247:16)
+    at runTest (../node_modules/jest-runner/build/index.js:315:7)</failure>
+    </testcase>
+  </testsuite>
+</testsuites>

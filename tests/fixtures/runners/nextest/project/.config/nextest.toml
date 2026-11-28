@@ -1,0 +1,7 @@
+# One profile for each report of ../../reports. A profile inherits from `default`.
+[profile.default.junit]
+path = "junit.xml"
+
+[profile.report-skipped.junit]
+path = "junit.xml"
+report-skipped = "ignored"

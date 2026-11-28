@@ -24,7 +24,8 @@ An error fails `check` when the error is new against the base. A warning never f
 | `evidence` | SD103 (a `verified-by` path is not in the git tree), SD105 (a `covers:` tag names no requirement) | warning | error | error |
 | `evidence` | SD608 (an active requirement has no evidence) | off | warning | error |
 | `reports` | SD613 (report missing), SD614 (report stale), SD615 (report unreadable), SD617 (change unproven) | off | error | error |
-| `reports` | SD616 (an active requirement is unproven by the reports), SD621 (a tag has a weak bind) | off | warning | error |
+| `reports` | SD616 (an active requirement is unproven by the reports) | off | warning | error |
+| `reports` | SD621 (a tag has a weak bind) | off | warning | error or warning, by the bind |
 | `proof` | SD618 (a proof debt and no evidence) | off | warning | warning |
 | `proof` | SD619 (a proof marker that is not valid or stale) | off | warning | error |
 | `proof` | SD620 (a requirement is below the level `reliable`) | off | error | error |
@@ -46,6 +47,8 @@ An error fails `check` when the error is new against the base. A warning never f
 The other codes keep the severity of [docs/diagnostics.md](diagnostics.md) in every profile. For example, SD405 (the locked text of an accepted decision changed) is always an error. SD506 (an eval file that is not valid, or an absent `check.sh`) is in no group, so it is an error in every profile. SD507 (a skill in `skills` that is off by default, see [ADR 0023](adr/0023-default-skills-from-the-release-table.md)) is in no group too. It is off in `lite` and `standard`, and a warning in `strict`. Only a rule for SD506 or SD507 in `[rules]` can change them. SD612 (a link into the folder of a change) is also in no group: it is a warning in each profile, and a rule for SD612 changes it.
 
 The group `reports` is new in 0.8.0. Its codes run only with `[evidence] reports` ([config.md](config.md#test-reports)). They are off in `lite`. In `standard` and `strict` they run only when the project sets the key, so `upgrade` gives a project of 0.7.1 no new error. A rule for the group `evidence` does not change them. A rule for the group `reports`, or for one code, turns them on in `lite` too. 0.8.0 adds no key to a project that `upgrade` moves.
+
+In `strict`, with no rule for SD621 or for the group `reports` (in a root or in `[rules]`), SD621 is the one code with 2 levels. A line is an error where [a documented setting of the runner](test-report.md#the-settings-that-give-a-strong-bind) removes each weak link of the tag, and else a warning. A rule for SD621 or for the group gives its severity to each line.
 
 The group `proof` is new in 0.8.0. SD618 and SD619 run on a marker `<!-- proof-owed: <reason> -->`. The marker is an act of the author on one requirement, as `verified-by` is, so no key turns it on. In `standard` its codes are warnings, so a marker never stops a change there. SD620 runs only with `[evidence] reports` and `[evidence] reliable-for` ([config.md](config.md#proof-levels-and-the-proof-debt)). The codes are off in `lite`. A rule for the group `evidence` or `reports` does not change them. A rule for the group `proof`, or for one code, turns them on in `lite` too.
 

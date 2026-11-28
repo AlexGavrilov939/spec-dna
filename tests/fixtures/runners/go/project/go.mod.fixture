@@ -1,0 +1,4 @@
+// A made-up module with no dependency.
+module example.test/gatectl
+
+go 1.25

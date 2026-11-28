@@ -1,0 +1,4 @@
+// A second module with a path of one word. `./...` of the first module skips it.
+module gatesolo
+
+go 1.25

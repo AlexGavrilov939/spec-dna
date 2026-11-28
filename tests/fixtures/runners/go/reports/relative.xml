@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="15" failures="9" errors="0" time="0.001">
+	<testsuite tests="1" failures="1" time="0.001" name="." timestamp="2026-01-01T00:00:00Z">
+		<properties>
+			<property name="go.version" value="go1.25.4 darwin/arm64"></property>
+		</properties>
+		<testcase classname="." name="TestAlarms" time="0.001">
+			<failure message="Failed" type="">=== RUN   TestAlarms&#xA;    root_test.go:7: no alarm&#xA;--- FAIL: TestAlarms (0.00s)&#xA;</failure>
+		</testcase>
+	</testsuite>
+	<testsuite tests="4" failures="1" skipped="1" time="0.001" name="entry" timestamp="2026-01-01T00:00:00Z">
+		<properties>
+			<property name="go.version" value="go1.25.4 darwin/arm64"></property>
+		</properties>
+		<testcase classname="entry" name="TestLocksWhenIdle" time="0.001">
+			<failure message="Failed" type="">=== RUN   TestLocksWhenIdle&#xA;    gate_test.go:11: not locked&#xA;--- FAIL: TestLocksWhenIdle (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="entry" name="TestReportsAStuckArm" time="0.001">
+			<skipped message="=== RUN   TestReportsAStuckArm&#xA;    gate_test.go:16: no arm sensor&#xA;--- SKIP: TestReportsAStuckArm (0.00s)&#xA;"></skipped>
+		</testcase>
+		<testcase classname="entry" name="TestOpensOnRequest" time="0.001"></testcase>
+		<testcase classname="entry" name="TestClosesOnTimeout" time="0.001"></testcase>
+	</testsuite>
+	<testsuite tests="1" failures="1" time="0.001" name="exit" timestamp="2026-01-01T00:00:00Z">
+		<properties>
+			<property name="go.version" value="go1.25.4 darwin/arm64"></property>
+		</properties>
+		<testcase classname="exit" name="TestClosesOnTimeout" time="0.001">
+			<failure message="Failed" type="">=== RUN   TestClosesOnTimeout&#xA;    gate_test.go:7: still open&#xA;--- FAIL: TestClosesOnTimeout (0.00s)&#xA;</failure>
+		</testcase>
+	</testsuite>
+	<testsuite tests="9" failures="6" time="0.001" name="tables" timestamp="2026-01-01T00:00:00Z">
+		<properties>
+			<property name="go.version" value="go1.25.4 darwin/arm64"></property>
+		</properties>
+		<testcase classname="tables" name="TestLaneLamp/lane_south/lights_the_lamp" time="0.001">
+			<failure message="Failed" type="">=== RUN   TestLaneLamp/lane_south/lights_the_lamp&#xA;    tables_test.go:15: lamp is dark&#xA;--- FAIL: TestLaneLamp/lane_south/lights_the_lamp (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="tables" name="TestLaneLamp/lane_south" time="0.001">
+			<failure message="Failed" type="">=== RUN   TestLaneLamp/lane_south&#xA;--- FAIL: TestLaneLamp/lane_south (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="tables" name="TestLaneLamp" time="0.001">
+			<failure message="Failed" type="">=== RUN   TestLaneLamp&#xA;--- FAIL: TestLaneLamp (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="tables" name="TestCounter/daily/counts_car_2" time="0.001">
+			<failure message="Failed" type="">=== RUN   TestCounter/daily/counts_car_2&#xA;    tables_test.go:29: lost a car&#xA;--- FAIL: TestCounter/daily/counts_car_2 (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="tables" name="TestCounter/daily" time="0.001">
+			<failure message="Failed" type="">=== RUN   TestCounter/daily&#xA;--- FAIL: TestCounter/daily (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="tables" name="TestCounter" time="0.001">
+			<failure message="Failed" type="">=== RUN   TestCounter&#xA;--- FAIL: TestCounter (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="tables" name="TestLaneLamp/lane_north/lights_the_lamp" time="0.001"></testcase>
+		<testcase classname="tables" name="TestLaneLamp/lane_north" time="0.001"></testcase>
+		<testcase classname="tables" name="TestCounter/daily/counts_car_1" time="0.001"></testcase>
+	</testsuite>
+</testsuites>

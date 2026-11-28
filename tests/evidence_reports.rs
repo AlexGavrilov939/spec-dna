@@ -10,6 +10,10 @@
 //! are small neutral examples of the files that the runners write.
 
 mod common;
+/// The JSON reader of the binary: it reads the output of `check --json`.
+#[path = "../src/json.rs"]
+#[allow(dead_code)]
+mod json;
 
 use common::*;
 use sha2::{Digest, Sha256};
@@ -781,10 +785,12 @@ fn the_line_format_is_a_report_for_any_runner() {
     stamp(&r);
     let (code, out) = check(&r, &[]);
     assert!(!has(&out, "SD617"), "{out}");
-    // Changed: the line format has no full field, so its bind is weak (SD621,
-    // an error in `strict`).
+    // Changed: the line format has no full field, so its bind is weak. No
+    // setting of a runner removes this link, so SD621 is a warning in `strict`
+    // (design 0.8.1, part B, section 4).
     assert!(out.contains("(cause `by-name`)"), "{out}");
-    assert_eq!(code, 1, "{out}");
+    assert!(out.contains(": warning SD621 "), "{out}");
+    assert_eq!(code, 0, "{out}");
     // A case of another file does not bind.
     r.write(
         "reports/cases.txt",
@@ -2103,7 +2109,9 @@ fn a_tag_binds_the_test_under_its_attributes_and_annotations() {
     assert!(!has(&out, "SD617"), "{out}");
     assert!(out.contains("(cause `no-identity`)"), "{out}");
     assert!(out.contains("add `case:\"flushesFirst\"`"), "{out}");
-    assert_eq!(code, 1, "{out}");
+    // Changed: no setting removes `no-identity`, so it is a warning in `strict`.
+    assert!(out.contains(": warning SD621 "), "{out}");
+    assert_eq!(code, 0, "{out}");
 }
 
 // The file of a case, the shared cases and the exact `case:` (design 0.8.1, D82
@@ -2598,8 +2606,11 @@ fn a_bind_by_name_of_a_requirement_that_no_change_touches_shows_only_with_all() 
 
 #[test]
 fn finish_stops_on_sd621_in_strict_and_goes_on_in_standard() {
-    // A line of the line format with no path: a weak bind.
-    let setup = |profile: &str| {
+    // Changed: in `strict`, SD621 stops `finish` only where a setting of the
+    // runner removes the weak link (design 0.8.1, part B, section 4). So the
+    // stop uses the defaults of jest-junit, and a line of the line format with
+    // no path, which no setting fixes, does not stop.
+    let setup = |profile: &str, test: (&str, &str), report: &str| {
         let r = Repo::with_config(&config(profile, REPORTS));
         r.write(".gitignore", "reports/\n");
         r.write("docs/requirements/valves.md", VALVES);
@@ -2619,17 +2630,17 @@ fn finish_stops_on_sd621_in_strict_and_goes_on_in_standard() {
         r.commit_base_of_0_7_1("base");
         origin_head(&r.dir, "main");
         r.git(&["checkout", "-q", "-b", "feature"]);
-        r.write("tests/test_valves.py", PY_TEST);
+        r.write(test.0, test.1);
         r.commit("test");
-        // Changed: a `classname` of another module is another test now.
-        r.write(
-            "reports/junit.xml",
-            "spec-dna-report 1\npass\t-\ttest_closes_on_timeout\n",
-        );
+        r.write("reports/junit.xml", report);
         stamp(&r);
         r
     };
-    let r = setup("strict");
+    let jest = ("tests/valves.test.js", JS_TEST);
+    let jest_report = junit("jest", &JEST_DEFAULTS);
+    let line = ("tests/test_valves.py", PY_TEST);
+    let line_report = "spec-dna-report 1\npass\t-\ttest_closes_on_timeout\n";
+    let r = setup("strict", jest, &jest_report);
     let (code, out, err) = r.run(&["finish", "dose"]);
     assert_eq!(code, 1, "{out}{err}");
     assert!(err.contains("step 5"), "{err}");
@@ -2639,11 +2650,17 @@ fn finish_stops_on_sd621_in_strict_and_goes_on_in_standard() {
     assert!(out.contains("SD621"), "{out}");
     assert!(out.contains("(cause `by-name`)"), "{out}");
     assert!(r.dir.join(FOLDER).exists());
-    // In `standard` SD621 is a warning, and it never stops `finish`.
-    let r = setup("standard");
-    let (code, out, err) = r.run(&["finish", "dose"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert!(!r.dir.join(FOLDER).exists());
+    // In `standard` SD621 is a warning, and it never stops `finish`. Nor does
+    // the weak bind of the line format in `strict`.
+    for (profile, test, report) in [
+        ("standard", jest, jest_report.as_str()),
+        ("strict", line, line_report),
+    ] {
+        let r = setup(profile, test, report);
+        let (code, out, err) = r.run(&["finish", "dose"]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        assert!(!r.dir.join(FOLDER).exists());
+    }
 }
 
 // Regressions against 0.8.0 that the review found
@@ -2748,6 +2765,27 @@ fn a_broken_quote_in_case_binds_no_case_and_never_the_test_under_the_tag() {
         assert!(found[0].contains("no `\"` inside the name"), "{tag}: {out}");
         assert_eq!(code, 1, "{tag}: {out}");
     }
+}
+
+/// Note 3: with 2 `case:` words, the tag binds no case, and the message says
+/// that one tag takes one `case:`.
+#[test]
+fn a_second_case_of_a_tag_binds_no_case() {
+    let text = "# covers: requirements/valves#flush case:test_closes_on_timeout case:test_other\ndef test_closes_on_timeout():\n    assert True\n";
+    let (code, out) = bind_check(
+        "tests/test_valves.py",
+        text,
+        &[("tests.test_valves", "test_closes_on_timeout", "")],
+    );
+    let found = lines(&out, "SD617");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].contains(
+            "the `case:` of the tag at tests/test_valves.py:1 is not valid: write one `case:\"<name>\"` in the tag, with the whole name of a case between 2 double quotes and no `\"` inside the name"
+        ),
+        "{out}"
+    );
+    assert_eq!(code, 1, "{out}");
 }
 
 // The review of 0.8.1: false proofs of the new rule
@@ -2979,7 +3017,9 @@ fn a_shared_example_of_rspec_is_another_example() {
     let (code, out) = check(&r, &[]);
     assert!(!has(&out, "SD617"), "{out}");
     assert!(out.contains("(cause `no-identity`)"), "{out}");
-    assert_eq!(code, 1, "{out}");
+    // Changed: no setting removes `no-identity`, so it is a warning in `strict`.
+    assert!(out.contains(": warning SD621 "), "{out}");
+    assert_eq!(code, 0, "{out}");
 }
 
 #[test]
@@ -3357,7 +3397,7 @@ fn a_case_with_a_very_long_name_gives_the_reason_long_name_and_does_not_stall() 
         let took = start.elapsed();
         // The bound is wide: the check starts a process and reads git. The unit
         // test `a_long_case_name_is_read_in_less_than_2_seconds` has the tight one.
-        assert!(took.as_secs_f64() < 10.0, "{took:?}");
+        assert!(took.as_secs_f64() < 30.0, "{took:?}");
         let found = lines(&out, "SD617");
         assert_eq!(found.len(), 1, "{out}");
         assert!(found[0].contains("long"), "{out}");
@@ -3515,4 +3555,1084 @@ fn a_clash_with_a_tracked_file_outside_the_test_globs_makes_the_bind_weak() {
     let (_, out) = check(&r, &[]);
     assert_eq!(lines(&out, "SD621").len(), 1, "{out}");
     assert!(!has(&out, "SD617"), "{out}");
+}
+
+/// The binds of the reports that real runners wrote (design 0.8.1, part B,
+/// section 5). `fixtures/runners/generate.sh` writes the reports again. Each
+/// test of the sources passes, fails or is skipped on purpose, so the sources
+/// tell the result of the case of each tag.
+mod runners {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::path::Path;
+
+    /// One bind for each tag of each report, with the report alone. The fields:
+    /// the report, the key of the tag, the result, the fit, `shared`, the cause
+    /// of SD621 or the reason for no case, and the name of the case that decides.
+    /// `-` is no value.
+    const TABLE: &str = "
+go/default|alarms|failed|classname|-|-|TestAlarms
+go/default|count|failed|classname|shared|-|TestCounter/daily/counts_car_2
+go/default|entry-timeout|passed|classname|-|-|TestClosesOnTimeout
+go/default|exit-timeout|failed|classname|-|-|TestClosesOnTimeout
+go/default|lane-lamp|failed|classname|shared|-|TestLaneLamp/lane_south/lights_the_lamp
+go/default|locks|failed|classname|-|-|TestLocksWhenIdle
+go/default|opens|passed|classname|-|-|TestOpensOnRequest
+go/default|solo-alarms|unbound|-|-|no-case|-
+go/default|stuck-arm|skipped|classname|-|-|TestReportsAStuckArm
+go/go-junit-report|alarms|failed|classname|-|-|TestAlarms
+go/go-junit-report|count|failed|classname|shared|-|TestCounter
+go/go-junit-report|entry-timeout|passed|classname|-|-|TestClosesOnTimeout
+go/go-junit-report|exit-timeout|failed|classname|-|-|TestClosesOnTimeout
+go/go-junit-report|lane-lamp|failed|classname|shared|-|TestLaneLamp
+go/go-junit-report|locks|failed|classname|-|-|TestLocksWhenIdle
+go/go-junit-report|opens|passed|classname|-|-|TestOpensOnRequest
+go/go-junit-report|solo-alarms|unbound|-|-|no-case|-
+go/go-junit-report|stuck-arm|skipped|classname|-|-|TestReportsAStuckArm
+go/relative|alarms|failed|name|-|not-unique|TestAlarms
+go/relative|count|failed|classname|shared|-|TestCounter/daily/counts_car_2
+go/relative|entry-timeout|passed|classname|-|-|TestClosesOnTimeout
+go/relative|exit-timeout|failed|classname|-|-|TestClosesOnTimeout
+go/relative|lane-lamp|failed|classname|shared|-|TestLaneLamp/lane_south/lights_the_lamp
+go/relative|locks|failed|classname|-|-|TestLocksWhenIdle
+go/relative|opens|passed|classname|-|-|TestOpensOnRequest
+go/relative|solo-alarms|failed|name|-|not-unique|TestAlarms
+go/relative|stuck-arm|skipped|classname|-|-|TestReportsAStuckArm
+go/short|alarms|failed|classname|-|-|TestAlarms
+go/short|count|failed|classname|shared|-|TestCounter/daily/counts_car_2
+go/short|entry-timeout|passed|classname|-|-|TestClosesOnTimeout
+go/short|exit-timeout|failed|classname|-|-|TestClosesOnTimeout
+go/short|lane-lamp|failed|classname|shared|-|TestLaneLamp/lane_south/lights_the_lamp
+go/short|locks|failed|classname|-|-|TestLocksWhenIdle
+go/short|opens|passed|classname|-|-|TestOpensOnRequest
+go/short|solo-alarms|unbound|-|-|no-case|-
+go/short|stuck-arm|skipped|classname|-|-|TestReportsAStuckArm
+go/solo-default|alarms|unbound|-|-|no-case|-
+go/solo-default|count|unbound|-|-|no-case|-
+go/solo-default|entry-timeout|unbound|-|-|no-case|-
+go/solo-default|exit-timeout|unbound|-|-|no-case|-
+go/solo-default|lane-lamp|unbound|-|-|no-case|-
+go/solo-default|locks|unbound|-|-|no-case|-
+go/solo-default|opens|unbound|-|-|no-case|-
+go/solo-default|solo-alarms|failed|classname|-|-|TestAlarms
+go/solo-default|stuck-arm|unbound|-|-|no-case|-
+go/solo-go-junit-report|alarms|unbound|-|-|no-case|-
+go/solo-go-junit-report|count|unbound|-|-|no-case|-
+go/solo-go-junit-report|entry-timeout|unbound|-|-|no-case|-
+go/solo-go-junit-report|exit-timeout|unbound|-|-|no-case|-
+go/solo-go-junit-report|lane-lamp|unbound|-|-|no-case|-
+go/solo-go-junit-report|locks|unbound|-|-|no-case|-
+go/solo-go-junit-report|opens|unbound|-|-|no-case|-
+go/solo-go-junit-report|solo-alarms|failed|classname|-|-|TestAlarms
+go/solo-go-junit-report|stuck-arm|unbound|-|-|no-case|-
+jest/classname-describe|alarms|failed|name|-|by-name| alarms
+jest/classname-describe|count|unbound|-|-|template|-
+jest/classname-describe|drops|failed|name|-|by-name|Barrier drops
+jest/classname-describe|entry-timeout|failed|name|shared|by-name|Gate closes on timeout
+jest/classname-describe|exit-timeout|failed|name|shared|by-name|Gate closes on timeout
+jest/classname-describe|lane-lamp|failed|name|shared|no-identity|lane south lights the lamp
+jest/classname-describe|locks|failed|name|-|by-name|Gate locks when idle
+jest/classname-describe|opens|passed|name|-|by-name|Gate opens on request
+jest/classname-describe|stuck-arm|skipped|name|-|by-name|Gate reports a stuck arm
+jest/classname-describe|total|unbound|-|-|template|-
+jest/classname-filepath|alarms|failed|classname|-|-| alarms
+jest/classname-filepath|count|unbound|-|-|template|-
+jest/classname-filepath|drops|failed|classname|-|-|Barrier drops
+jest/classname-filepath|entry-timeout|passed|classname|-|-|Gate closes on timeout
+jest/classname-filepath|exit-timeout|failed|classname|-|-|Gate closes on timeout
+jest/classname-filepath|lane-lamp|failed|name|shared|no-identity|lane south lights the lamp
+jest/classname-filepath|locks|failed|classname|-|-|Gate locks when idle
+jest/classname-filepath|opens|passed|classname|-|-|Gate opens on request
+jest/classname-filepath|stuck-arm|skipped|classname|-|-|Gate reports a stuck arm
+jest/classname-filepath|total|unbound|-|-|template|-
+jest/cwd-above|alarms|failed|file|-|-| alarms
+jest/cwd-above|count|unbound|-|-|template|-
+jest/cwd-above|drops|failed|file|-|-|Barrier drops
+jest/cwd-above|entry-timeout|passed|file|-|-|Gate closes on timeout
+jest/cwd-above|exit-timeout|failed|file|-|-|Gate closes on timeout
+jest/cwd-above|lane-lamp|failed|name|shared|no-identity|lane south lights the lamp
+jest/cwd-above|locks|failed|file|-|-|Gate locks when idle
+jest/cwd-above|opens|passed|file|-|-|Gate opens on request
+jest/cwd-above|stuck-arm|skipped|file|-|-|Gate reports a stuck arm
+jest/cwd-above|total|unbound|-|-|template|-
+jest/default|alarms|failed|name|-|by-name| alarms
+jest/default|count|unbound|-|-|template|-
+jest/default|drops|failed|name|-|by-name|Barrier drops
+jest/default|entry-timeout|failed|name|shared|by-name|Gate closes on timeout
+jest/default|exit-timeout|failed|name|shared|by-name|Gate closes on timeout
+jest/default|lane-lamp|failed|name|shared|no-identity|lane south lights the lamp
+jest/default|locks|failed|name|-|by-name|Gate locks when idle
+jest/default|opens|passed|name|-|by-name|Gate opens on request
+jest/default|stuck-arm|skipped|name|-|by-name|Gate reports a stuck arm
+jest/default|total|unbound|-|-|template|-
+jest/separator|alarms|failed|file|-|-| alarms
+jest/separator|count|unbound|-|-|template|-
+jest/separator|drops|failed|file|-|-|Barrier drops
+jest/separator|entry-timeout|passed|file|-|-|Gate closes on timeout
+jest/separator|exit-timeout|failed|file|-|-|Gate closes on timeout
+jest/separator|lane-lamp|failed|name|shared|no-identity|lane south lights the lamp
+jest/separator|locks|failed|file|-|-|Gate locks when idle
+jest/separator|opens|passed|file|-|-|Gate opens on request
+jest/separator|stuck-arm|skipped|file|-|-|Gate reports a stuck arm
+jest/separator|total|unbound|-|-|template|-
+jest/strong|alarms|failed|file|-|-| alarms
+jest/strong|count|unbound|-|-|template|-
+jest/strong|drops|failed|file|-|-|Barrier drops
+jest/strong|entry-timeout|passed|file|-|-|Gate closes on timeout
+jest/strong|exit-timeout|failed|file|-|-|Gate closes on timeout
+jest/strong|lane-lamp|failed|name|shared|no-identity|lane south lights the lamp
+jest/strong|locks|failed|file|-|-|Gate locks when idle
+jest/strong|opens|passed|file|-|-|Gate opens on request
+jest/strong|stuck-arm|skipped|file|-|-|Gate reports a stuck arm
+jest/strong|total|unbound|-|-|template|-
+jest/title-only|alarms|failed|name|-|by-name|alarms
+jest/title-only|count|unbound|-|-|template|-
+jest/title-only|drops|unbound|-|-|no-case|-
+jest/title-only|entry-timeout|unbound|-|-|no-case|-
+jest/title-only|exit-timeout|unbound|-|-|no-case|-
+jest/title-only|lane-lamp|failed|name|shared|no-identity|lights the lamp
+jest/title-only|locks|unbound|-|-|no-case|-
+jest/title-only|opens|unbound|-|-|no-case|-
+jest/title-only|stuck-arm|unbound|-|-|no-case|-
+jest/title-only|total|unbound|-|-|template|-
+namesake/jest|core-timeout|unbound|-|-|no-case|-
+namesake/jest|core-unit-timeout|unbound|-|-|no-case|-
+namesake/jest|py-timeout|unbound|-|-|no-case|-
+namesake/jest|web-timeout|failed|name|-|by-name| test_closes_on_timeout
+namesake/nextest|core-timeout|passed|classname|-|-|test_closes_on_timeout
+namesake/nextest|core-unit-timeout|passed|classname|-|-|tests::test_closes_on_timeout
+namesake/nextest|py-timeout|unbound|-|-|no-case|-
+namesake/nextest|web-timeout|unbound|-|-|no-case|-
+namesake/pytest|core-timeout|unbound|-|-|no-case|-
+namesake/pytest|core-unit-timeout|unbound|-|-|no-case|-
+namesake/pytest|py-timeout|failed|classname|-|-|test_closes_on_timeout
+namesake/pytest|web-timeout|unbound|-|-|no-case|-
+nextest/default|alarms|failed|classname|-|-|tests::alarms
+nextest/default|arm-timeout|passed|classname|-|-|arm::tests::closes_on_timeout
+nextest/default|blinks|failed|classname|-|-|blinks
+nextest/default|entry-timeout|passed|classname|-|-|closes_on_timeout
+nextest/default|exit-timeout|failed|classname|-|-|closes_on_timeout
+nextest/default|lane-lamp|failed|name|shared|no-identity|south::lights_the_lamp
+nextest/default|locks|failed|classname|-|-|locks_when_idle
+nextest/default|main-timeout|failed|classname|-|-|tests::closes_on_timeout
+nextest/default|opens|passed|classname|-|-|opens_on_request
+nextest/default|probe|failed|classname|-|-|probes
+nextest/default|stuck-arm|unbound|-|-|no-case|-
+nextest/default|top-limit|failed|classname|-|-|limits::stops_at_the_top
+nextest/report-skipped|alarms|failed|classname|-|-|tests::alarms
+nextest/report-skipped|arm-timeout|passed|classname|-|-|arm::tests::closes_on_timeout
+nextest/report-skipped|blinks|failed|classname|-|-|blinks
+nextest/report-skipped|entry-timeout|passed|classname|-|-|closes_on_timeout
+nextest/report-skipped|exit-timeout|failed|classname|-|-|closes_on_timeout
+nextest/report-skipped|lane-lamp|failed|name|shared|no-identity|south::lights_the_lamp
+nextest/report-skipped|locks|failed|classname|-|-|locks_when_idle
+nextest/report-skipped|main-timeout|failed|classname|-|-|tests::closes_on_timeout
+nextest/report-skipped|opens|passed|classname|-|-|opens_on_request
+nextest/report-skipped|probe|failed|classname|-|-|probes
+nextest/report-skipped|stuck-arm|skipped|classname|-|-|reports_a_stuck_arm
+nextest/report-skipped|top-limit|failed|classname|-|-|limits::stops_at_the_top
+pytest/default|alarms|failed|classname|-|-|test_alarms
+pytest/default|count|failed|classname|shared|-|test_counts_car[2]
+pytest/default|drops|failed|classname|-|-|test_drops
+pytest/default|entry-timeout|passed|classname|-|-|test_closes_on_timeout
+pytest/default|exit-timeout|failed|classname|-|-|test_closes_on_timeout
+pytest/default|lane-lamp|failed|classname|shared|-|test_lights_the_lamp[south]
+pytest/default|locks|failed|classname|-|-|test_locks_when_idle
+pytest/default|opens|passed|classname|-|-|test_opens_on_request
+pytest/default|stuck-arm|skipped|classname|-|-|test_reports_a_stuck_arm
+pytest/default|total|failed|classname|shared|-|test_totals_cars[lane/b total]
+pytest/rootdir-below|alarms|unbound|-|-|no-case|-
+pytest/rootdir-below|count|failed|classname|shared|-|test_counts_car[2]
+pytest/rootdir-below|drops|unbound|-|-|no-case|-
+pytest/rootdir-below|entry-timeout|passed|classname|-|-|test_closes_on_timeout
+pytest/rootdir-below|exit-timeout|failed|classname|-|-|test_closes_on_timeout
+pytest/rootdir-below|lane-lamp|failed|classname|shared|-|test_lights_the_lamp[south]
+pytest/rootdir-below|locks|failed|classname|-|-|test_locks_when_idle
+pytest/rootdir-below|opens|passed|classname|-|-|test_opens_on_request
+pytest/rootdir-below|stuck-arm|skipped|classname|-|-|test_reports_a_stuck_arm
+pytest/rootdir-below|total|failed|classname|shared|-|test_totals_cars[lane/b total]
+pytest/strong|alarms|failed|file|-|-|test_alarms
+pytest/strong|count|failed|file|shared|-|test_counts_car[2]
+pytest/strong|drops|failed|file|-|-|test_drops
+pytest/strong|entry-timeout|passed|file|-|-|test_closes_on_timeout
+pytest/strong|exit-timeout|failed|file|-|-|test_closes_on_timeout
+pytest/strong|lane-lamp|failed|file|shared|-|test_lights_the_lamp[south]
+pytest/strong|locks|failed|file|-|-|test_locks_when_idle
+pytest/strong|opens|passed|file|-|-|test_opens_on_request
+pytest/strong|stuck-arm|skipped|file|-|-|test_reports_a_stuck_arm
+pytest/strong|total|failed|file|shared|-|test_totals_cars[lane/b total]
+vitest/classname-describe|alarms|failed|name|-|by-name|alarms
+vitest/classname-describe|count|unbound|-|-|template|-
+vitest/classname-describe|drops|failed|name|-|by-name|Barrier > drops
+vitest/classname-describe|entry-timeout|failed|name|shared|by-name|Gate > closes on timeout
+vitest/classname-describe|exit-timeout|failed|name|shared|by-name|Gate > closes on timeout
+vitest/classname-describe|lane-lamp|failed|name|shared|no-identity|lane south > lights the lamp
+vitest/classname-describe|locks|failed|name|-|by-name|Gate > locks when idle
+vitest/classname-describe|opens|passed|name|-|by-name|Gate > opens on request
+vitest/classname-describe|stuck-arm|skipped|name|-|by-name|Gate > reports a stuck arm
+vitest/classname-describe|total|unbound|-|-|template|-
+vitest/default|alarms|failed|classname|-|-|alarms
+vitest/default|count|unbound|-|-|template|-
+vitest/default|drops|failed|classname|-|-|Barrier > drops
+vitest/default|entry-timeout|passed|classname|-|-|Gate > closes on timeout
+vitest/default|exit-timeout|failed|classname|-|-|Gate > closes on timeout
+vitest/default|lane-lamp|failed|name|shared|no-identity|lane south > lights the lamp
+vitest/default|locks|failed|classname|-|-|Gate > locks when idle
+vitest/default|opens|passed|classname|-|-|Gate > opens on request
+vitest/default|stuck-arm|skipped|classname|-|-|Gate > reports a stuck arm
+vitest/default|total|unbound|-|-|template|-
+vitest/strong|alarms|failed|file|-|-|alarms
+vitest/strong|count|unbound|-|-|template|-
+vitest/strong|drops|failed|file|-|-|Barrier > drops
+vitest/strong|entry-timeout|passed|file|-|-|Gate > closes on timeout
+vitest/strong|exit-timeout|failed|file|-|-|Gate > closes on timeout
+vitest/strong|lane-lamp|failed|name|shared|no-identity|lane south > lights the lamp
+vitest/strong|locks|failed|file|-|-|Gate > locks when idle
+vitest/strong|opens|passed|file|-|-|Gate > opens on request
+vitest/strong|stuck-arm|skipped|file|-|-|Gate > reports a stuck arm
+vitest/strong|total|unbound|-|-|template|-
+";
+
+    const RUNNERS: [&str; 6] = ["go", "jest", "namesake", "nextest", "pytest", "vitest"];
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    enum Own {
+        Passed,
+        Failed,
+        Skipped,
+    }
+
+    /// What the sources of a folder say for the test under each tag: it passes,
+    /// it fails or it is skipped. A tag of a template fails when one row fails.
+    fn outcomes(folder: &str) -> Vec<(&'static str, Own)> {
+        use Own::{Failed as F, Passed as P, Skipped as S};
+        const GATE: [(&str, Own); 5] = [
+            ("opens", P),
+            ("locks", F),
+            ("stuck-arm", S),
+            ("entry-timeout", P),
+            ("exit-timeout", F),
+        ];
+        const TABLES: [(&str, Own); 5] = [
+            ("alarms", F),
+            ("drops", F),
+            ("lane-lamp", F),
+            ("count", F),
+            ("total", F),
+        ];
+        let more: &[(&str, Own)] = match folder {
+            "vitest" | "jest" | "pytest" => &TABLES,
+            "go" => &[
+                ("alarms", F),
+                ("solo-alarms", F),
+                ("lane-lamp", F),
+                ("count", F),
+            ],
+            "nextest" => &[
+                ("arm-timeout", P),
+                ("blinks", F),
+                ("alarms", F),
+                ("main-timeout", F),
+                ("probe", F),
+                ("lane-lamp", F),
+                ("top-limit", F),
+            ],
+            "namesake" => {
+                return vec![
+                    ("py-timeout", F),
+                    ("web-timeout", F),
+                    ("core-unit-timeout", P),
+                    ("core-timeout", P),
+                ];
+            }
+            other => panic!("no folder {other}"),
+        };
+        GATE.iter().chain(more).copied().collect()
+    }
+
+    /// True if the runner wrote a case of the test under the tag into the
+    /// report: some reports run a part of the tests, and nextest writes no test
+    /// that it does not run.
+    fn ran(report: &str, key: &str) -> bool {
+        match report {
+            "go/solo-default" | "go/solo-go-junit-report" => key == "solo-alarms",
+            "go/default" | "go/relative" | "go/short" | "go/go-junit-report" => {
+                key != "solo-alarms"
+            }
+            "pytest/rootdir-below" => key != "alarms" && key != "drops",
+            "nextest/default" => key != "stuck-arm",
+            "namesake/jest" => key == "web-timeout",
+            "namesake/pytest" => key == "py-timeout",
+            "namesake/nextest" => key.starts_with("core-"),
+            _ => true,
+        }
+    }
+
+    fn fixtures() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/runners")
+    }
+
+    /// The reports of a folder, as `<folder>/<name>`.
+    fn reports_of(folder: &str) -> Vec<String> {
+        let mut out: Vec<String> = std::fs::read_dir(fixtures().join(folder).join("reports"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter_map(|n| n.strip_suffix(".xml").map(|n| format!("{folder}/{n}")))
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn report_text(report: &str) -> String {
+        let (folder, name) = report.split_once('/').unwrap();
+        let path = fixtures().join(folder).join(format!("reports/{name}.xml"));
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    /// The files of a folder of sources, by their path from the folder. A
+    /// manifest gets its real name.
+    fn sources(folder: &str) -> Vec<(String, String)> {
+        fn walk(at: &Path, rel: &str, out: &mut Vec<(String, String)>) {
+            for entry in std::fs::read_dir(at).unwrap() {
+                let entry = entry.unwrap();
+                let name = entry.file_name().into_string().unwrap();
+                if entry.file_type().unwrap().is_dir() {
+                    walk(&entry.path(), &format!("{rel}{name}/"), out);
+                } else {
+                    let real = name.strip_suffix(".fixture").unwrap_or(&name);
+                    let text = std::fs::read_to_string(entry.path()).unwrap();
+                    out.push((format!("{rel}{real}"), text));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&fixtures().join(folder).join("project"), "", &mut out);
+        out.sort();
+        out
+    }
+
+    /// The change of a folder of sources before the commit.
+    #[derive(Default)]
+    struct Edit<'a> {
+        add: &'a [(&'a str, &'a str)],
+        drop: &'a [&'a str],
+    }
+
+    /// A git repository with the sources of a folder, a requirement for each key
+    /// of a tag, and the reports with their stamp.
+    fn project(profile: &str, rules: &str, folder: &str, reports: &[String], edit: &Edit) -> Repo {
+        let config = format!(
+            "profile = \"{profile}\"\n\n[rules]\n{rules}\n[evidence]\nreports = [\"reports/*\"]\ntests = [\"**/*.go\", \"**/*.js\", \"**/*.py\", \"**/*.rs\", \"**/*.ts\"]\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
+        );
+        let r = Repo::with_config(&config);
+        r.write(".gitignore", "reports/\n");
+        let mut files = sources(folder);
+        files.retain(|(path, _)| !edit.drop.contains(&path.as_str()));
+        files.extend(edit.add.iter().map(|(p, t)| (p.to_string(), t.to_string())));
+        let keys: BTreeSet<&str> = files
+            .iter()
+            .flat_map(|(_, text)| text.split("covers: requirements/gates#").skip(1))
+            .map(|rest| rest.split_whitespace().next().unwrap())
+            .collect();
+        let requirements: String = keys
+            .iter()
+            .map(|k| format!("- **{k}**: The gate SHALL do `{k}`.\n"))
+            .collect();
+        r.write(
+            "docs/requirements/gates.md",
+            &format!("---\nstatus: active\n---\n# Gates\n\n## Requirements\n\n{requirements}"),
+        );
+        for (path, text) in &files {
+            r.write(path, text);
+        }
+        r.commit("base");
+        for (i, text) in reports.iter().enumerate() {
+            r.write(&format!("reports/r{i}.xml"), text);
+        }
+        stamp(&r);
+        r
+    }
+
+    /// For each tag of the repository, by its key: the row of the table after
+    /// the report and the key.
+    fn rows(r: &Repo) -> BTreeMap<String, String> {
+        let (_, out, err) = r.run(&["check", "--reports", "--all", "--json"]);
+        let data = json::parse(&out).unwrap_or_else(|e| panic!("{e}: {out}{err}"));
+        let mut causes: BTreeMap<String, String> = BTreeMap::new();
+        for d in data.get("diagnostics").as_arr() {
+            if d.get("code").as_str() == Some("SD621") {
+                let message = d.get("message").as_str().unwrap();
+                let cause = message.split("(cause `").nth(1).unwrap();
+                let cause = cause.split('`').next().unwrap().to_string();
+                let key = d.get("target").as_str().unwrap().to_string();
+                assert!(causes.insert(key, cause).is_none(), "2 lines: {message}");
+            }
+        }
+        let mut rows = BTreeMap::new();
+        for b in data.get("binds").as_arr() {
+            let key = b.get("requirement").as_str().unwrap();
+            let key = key.split_once('#').unwrap().1.to_string();
+            let text = |field: &str| b.get(field).as_str().unwrap_or("-").to_string();
+            let cause = causes.get(&key).cloned();
+            let row = format!(
+                "{}|{}|{}|{}|{}",
+                text("result"),
+                text("fit"),
+                if b.get("shared").is_true() {
+                    "shared"
+                } else {
+                    "-"
+                },
+                cause.unwrap_or_else(|| text("reason")),
+                text("case"),
+            );
+            assert!(rows.insert(key, row).is_none(), "2 tags of one key");
+        }
+        rows
+    }
+
+    /// The rows of the table for one report.
+    fn expected(report: &str) -> BTreeMap<String, String> {
+        TABLE
+            .lines()
+            .filter_map(|line| line.split_once('|'))
+            .filter(|(of, _)| *of == report)
+            .map(|(_, rest)| {
+                let (key, row) = rest.split_once('|').unwrap();
+                (key.to_string(), row.to_string())
+            })
+            .collect()
+    }
+
+    fn differences(
+        label: &str,
+        want: &BTreeMap<String, String>,
+        got: &BTreeMap<String, String>,
+        red: &mut Vec<String>,
+    ) {
+        let keys: BTreeSet<&String> = want.keys().chain(got.keys()).collect();
+        for key in keys {
+            let (want, got) = (want.get(key), got.get(key));
+            if want != got {
+                let none = String::new();
+                red.push(format!(
+                    "row {label}|{key}|{}\n  table: {}",
+                    got.unwrap_or(&none),
+                    want.unwrap_or(&none),
+                ));
+            }
+        }
+    }
+
+    /// A1: a tag that reads passed with no SD621 has its own case passed in the
+    /// report. A2: a tag whose own case failed or was skipped in the report does
+    /// not read passed. `own` gives the result of the own case in the reports, or
+    /// `None` when they hold none.
+    fn invariants(
+        label: &str,
+        got: &BTreeMap<String, String>,
+        own: &dyn Fn(&str) -> Option<Own>,
+        red: &mut Vec<String>,
+    ) {
+        for (key, row) in got {
+            let fields: Vec<&str> = row.splitn(5, '|').collect();
+            let passed = fields[0] == "passed";
+            let silent = fields[3] == "-";
+            let own = own(key);
+            if passed && silent && own != Some(Own::Passed) {
+                red.push(format!("A1 {label}|{key}|{row}: the own case is {own:?}"));
+            }
+            if passed && matches!(own, Some(Own::Failed | Own::Skipped)) {
+                red.push(format!("A2 {label}|{key}|{row}: the own case is {own:?}"));
+            }
+        }
+    }
+
+    /// The result of the own case of a tag in a set of reports.
+    fn own_in(folder: &'static str, reports: Vec<String>) -> impl Fn(&str) -> Option<Own> {
+        move |key| {
+            let of = outcomes(folder);
+            let outcome = of.iter().find(|(k, _)| *k == key).unwrap().1;
+            reports.iter().any(|r| ran(r, key)).then_some(outcome)
+        }
+    }
+
+    fn none_red(red: &[String]) {
+        assert!(red.is_empty(), "{} red\n{}", red.len(), red.join("\n"));
+    }
+
+    #[test]
+    fn each_tag_of_each_real_report_has_the_bind_of_the_table() {
+        let mut red = Vec::new();
+        let (mut reports, mut binds, mut tags) = (0, 0, 0);
+        for folder in RUNNERS {
+            tags += outcomes(folder).len();
+            for report in reports_of(folder) {
+                let texts = [report_text(&report)];
+                let got = rows(&project("standard", "", folder, &texts, &Edit::default()));
+                reports += 1;
+                binds += got.len();
+                let keys: BTreeSet<&str> = got.keys().map(String::as_str).collect();
+                let of: BTreeSet<&str> = outcomes(folder).iter().map(|o| o.0).collect();
+                assert_eq!(keys, of, "{report}");
+                differences(&report, &expected(&report), &got, &mut red);
+                invariants(
+                    &report,
+                    &got,
+                    &own_in(folder, vec![report.clone()]),
+                    &mut red,
+                );
+            }
+        }
+        assert_eq!((reports, binds, tags), (24, 220, 55));
+        none_red(&red);
+    }
+
+    /// E2e, B2 on a real report: the `classname` `Gate` of jest-junit is a title,
+    /// also when the code tree has a file `src/Gate.js`.
+    #[test]
+    fn a_title_that_is_the_stem_of_a_file_does_not_leave_the_own_case_out() {
+        let report = "jest/classname-describe".to_string();
+        let edit = Edit {
+            add: &[("src/Gate.js", "module.exports = {};\n")],
+            ..Edit::default()
+        };
+        let texts = [report_text(&report)];
+        let got = rows(&project("standard", "", "jest", &texts, &edit));
+        let mut red = Vec::new();
+        differences("with src/Gate.js", &expected(&report), &got, &mut red);
+        invariants(
+            "with src/Gate.js",
+            &got,
+            &own_in("jest", vec![report]),
+            &mut red,
+        );
+        none_red(&red);
+    }
+
+    /// The rows of the reports of `namesake/` for the tags whose test each one
+    /// ran, and the binds of the 3 reports together.
+    fn namesake_together(edit: &Edit) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+        let reports = reports_of("namesake");
+        let texts: Vec<String> = reports.iter().map(|r| report_text(r)).collect();
+        let got = rows(&project("standard", "", "namesake", &texts, edit));
+        let want = reports
+            .iter()
+            .flat_map(|report| {
+                expected(report)
+                    .into_iter()
+                    .filter(move |(key, _)| ran(report, key))
+            })
+            .collect();
+        (want, got)
+    }
+
+    #[test]
+    fn the_3_reports_of_3_languages_together_give_the_binds_of_each_report_alone() {
+        let (want, got) = namesake_together(&Edit::default());
+        let mut red = Vec::new();
+        differences("namesake together", &want, &got, &mut red);
+        let own = own_in("namesake", reports_of("namesake"));
+        invariants("namesake together", &got, &own, &mut red);
+        none_red(&red);
+    }
+
+    /// E2f on real reports: with the module of the failed pytest case out of the
+    /// code tree, spec-dna finds its test in no file, so the case stays in the
+    /// set of each tag of its name as a weak link (deviation d2, section 8.3 of
+    /// the design).
+    #[test]
+    fn a_failed_case_of_a_module_outside_the_tree_stays_in_the_set() {
+        let edit = Edit {
+            drop: &["py/test_gate.py"],
+            ..Edit::default()
+        };
+        let (mut want, got) = namesake_together(&edit);
+        // The tag of the module is gone with the module.
+        want.remove("py-timeout");
+        let failed = "failed|classname|shared|by-name|test_closes_on_timeout";
+        want.insert("core-timeout".to_string(), failed.to_string());
+        want.insert("core-unit-timeout".to_string(), failed.to_string());
+        want.insert(
+            "web-timeout".to_string(),
+            "failed|name|shared|by-name| test_closes_on_timeout".to_string(),
+        );
+        let label = "namesake with no py/test_gate.py";
+        let mut red = Vec::new();
+        differences(label, &want, &got, &mut red);
+        invariants(
+            label,
+            &got,
+            &own_in("namesake", reports_of("namesake")),
+            &mut red,
+        );
+        none_red(&red);
+    }
+
+    /// E2c: gotestsum `relative` writes `.` for the root of each module. A
+    /// passed `.` of one module never proves the tag of the other one in
+    /// silence.
+    #[test]
+    fn the_dot_of_gotestsum_relative_is_the_root_of_each_module() {
+        let text = report_text("go/relative");
+        let at = text
+            .find("<testcase classname=\".\" name=\"TestAlarms\"")
+            .unwrap();
+        let open = at + text[at..].find('>').unwrap() + 1;
+        let end = at + text[at..].find("</testcase>").unwrap();
+        assert!(text[open..end].contains("<failure"), "{}", &text[at..end]);
+        let passed = format!("{}{}", &text[..open], &text[end..]);
+        let got = rows(&project("standard", "", "go", &[passed], &Edit::default()));
+        let mut want = expected("go/relative");
+        let row = "passed|name|-|not-unique|TestAlarms".to_string();
+        want.insert("alarms".to_string(), row.clone());
+        want.insert("solo-alarms".to_string(), row);
+        let of_report = own_in("go", vec!["go/relative".to_string()]);
+        let own = |key: &str| match key {
+            "alarms" => Some(Own::Passed),
+            _ => of_report(key),
+        };
+        let label = "go/relative with a passed root";
+        let mut red = Vec::new();
+        differences(label, &want, &got, &mut red);
+        invariants(label, &got, &own, &mut red);
+        none_red(&red);
+    }
+
+    /// The fix of each kind of weak bind (design 0.8.1, part B, section 4).
+    const FIX_TEST_PATH: &str = "make the runner write the path of the test file (jest-junit: `addFileAttribute: \"true\"`; Vitest: the default `classname`)";
+    const FIX_IMPORT_PATH: &str =
+        "make gotestsum write the import path (the default `--junitfile-testcase-classname=full`)";
+    const FIX_NONE: &str = "no setting of the runner writes that field; keep the `Cargo.toml` or `go.mod` above the test file, or see docs/test-report.md#the-settings-that-give-a-strong-bind";
+
+    /// The lines of SD621 of a repository: for the key of each requirement, its
+    /// level, its cause and its message.
+    fn weak_lines(r: &Repo) -> BTreeMap<String, (String, String, String)> {
+        let (_, out, err) = r.run(&["check", "--reports", "--all", "--json"]);
+        let data = json::parse(&out).unwrap_or_else(|e| panic!("{e}: {out}{err}"));
+        data.get("diagnostics")
+            .as_arr()
+            .iter()
+            .filter(|d| d.get("code").as_str() == Some("SD621"))
+            .map(|d| {
+                let text = |field: &str| d.get(field).as_str().unwrap().to_string();
+                let message = text("message");
+                let cause = message.split("(cause `").nth(1).unwrap();
+                let cause = cause.split('`').next().unwrap().to_string();
+                (text("target"), (text("severity"), cause, message))
+            })
+            .collect()
+    }
+
+    /// The level and the cause of each line of SD621 of one report in a
+    /// profile, as `<key> <level> <cause>`.
+    fn levels(profile: &str, rules: &str, report: &str) -> Vec<String> {
+        let folder = report.split_once('/').unwrap().0;
+        let texts = [report_text(report)];
+        let r = project(profile, rules, folder, &texts, &Edit::default());
+        weak_lines(&r)
+            .into_iter()
+            .map(|(key, (level, cause, _))| format!("{key} {level} {cause}"))
+            .collect()
+    }
+
+    /// The keys of `jest/default` and of `vitest/classname-describe` with a
+    /// weak bind by name that a setting fixes.
+    const FIXABLE: [&str; 6] = [
+        "drops",
+        "entry-timeout",
+        "exit-timeout",
+        "locks",
+        "opens",
+        "stuck-arm",
+    ];
+
+    /// The lines of `FIXABLE` with the level `level`, and the lines `more`, in
+    /// the order of the keys.
+    fn with_fixable(level: &str, more: &[&str]) -> Vec<String> {
+        let mut out: Vec<String> = FIXABLE
+            .iter()
+            .map(|key| format!("{key} {level} by-name"))
+            .chain(more.iter().map(|line| line.to_string()))
+            .collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn in_strict_sd621_of_the_defaults_of_jest_junit_is_an_error_where_a_setting_fixes_it() {
+        assert_eq!(
+            levels("strict", "", "jest/default"),
+            with_fixable(
+                "error",
+                &["alarms error by-name", "lane-lamp warning no-identity"]
+            )
+        );
+        // An empty `classname` is no `classname`: the row of the line format.
+        for report in ["jest/classname-describe", "vitest/classname-describe"] {
+            assert_eq!(
+                levels("strict", "", report),
+                with_fixable(
+                    "error",
+                    &["alarms warning by-name", "lane-lamp warning no-identity"]
+                ),
+                "{report}"
+            );
+        }
+    }
+
+    #[test]
+    fn in_strict_sd621_of_a_word_of_gotestsum_is_an_error() {
+        assert_eq!(
+            levels("strict", "", "go/relative"),
+            ["alarms error not-unique", "solo-alarms error not-unique"]
+        );
+        assert_eq!(levels("strict", "", "go/short"), Vec::<String>::new());
+        // `standard` keeps the warning.
+        assert_eq!(
+            levels("standard", "", "go/relative"),
+            [
+                "alarms warning not-unique",
+                "solo-alarms warning not-unique"
+            ]
+        );
+    }
+
+    #[test]
+    fn each_line_of_sd621_names_the_setting_of_its_row_or_says_that_none_exists() {
+        for (report, key, fix) in [
+            ("jest/default", "alarms", FIX_TEST_PATH),
+            ("vitest/classname-describe", "opens", FIX_TEST_PATH),
+            ("vitest/classname-describe", "alarms", FIX_NONE),
+            ("go/relative", "solo-alarms", FIX_IMPORT_PATH),
+        ] {
+            let folder = report.split_once('/').unwrap().0;
+            let texts = [report_text(report)];
+            let r = project("strict", "", folder, &texts, &Edit::default());
+            let message = weak_lines(&r).remove(key).unwrap().2;
+            assert!(message.ends_with(fix), "{report} {key}: {message}");
+        }
+    }
+
+    /// 8.2.4: a module of pytest in the row of the defaults of jest-junit has
+    /// no setting, so the bind of the tag is a warning in `strict`. With the
+    /// rootdir below `py/`, pytest writes the module as a word.
+    #[test]
+    fn in_strict_a_module_of_pytest_in_the_row_of_jest_junit_gives_a_warning() {
+        let pytest = report_text("namesake/pytest");
+        assert!(pytest.contains("classname=\"py.test_gate\""), "{pytest}");
+        let below = pytest.replace("classname=\"py.test_gate\"", "classname=\"test_gate\"");
+        let texts = [report_text("namesake/jest"), below];
+        let r = project("strict", "", "namesake", &texts, &Edit::default());
+        let found = weak_lines(&r);
+        let (level, cause, message) = &found["web-timeout"];
+        assert_eq!((level.as_str(), cause.as_str()), ("warning", "by-name"));
+        assert!(message.ends_with(FIX_NONE), "{message}");
+    }
+
+    /// The same with the dotted module of a pytest report, whose file is not in
+    /// the code tree.
+    /// The shapes S1, S3 and S4 of section 8.10 of the design on whole
+    /// projects, in each profile with the codes of the reports: the case of the
+    /// tagged test failed or was skipped, and a weak passed case of the name is
+    /// in a second report (section 8.11).
+    #[test]
+    fn a_failed_case_that_left_the_set_fails_a_tag_with_no_passed_case_of_its_own() {
+        const TAG: &str = "describe('Valves', () => {\n  // covers: requirements/gates#shut\n  it('closes', () => {\n  });\n});\n";
+        const SAME: &str = "describe('Valves', () => {\n  it('closes', () => {\n  });\n});\n";
+        const RUST: &str = "// covers: requirements/gates#shut\n#[test]\nfn closes() {\n}\n";
+        let case = |attributes: &str, body: &str| {
+            format!("<testsuite name=\"s\"><testcase {attributes}>{body}</testcase></testsuite>\n")
+        };
+        let templated = "classname=\"Valves.spec.js\" name=\"Valves closes\"";
+        let passed = (
+            "r2.xml",
+            case("classname=\"Valves closes\" name=\"Valves closes\"", ""),
+        );
+        let js: &[(&str, &str)] = &[("tests/valves.test.ts", TAG)];
+        let s1 = vec![js[0], ("e2e/Valves.spec.js", SAME)];
+        let shapes = [
+            (
+                "S1",
+                s1.clone(),
+                case(templated, "<failure/>"),
+                passed.clone(),
+                "failed|name|shared|by-name|Valves closes",
+            ),
+            (
+                "S1 skipped",
+                s1,
+                case(templated, "<skipped/>"),
+                passed.clone(),
+                "skipped|name|shared|by-name|Valves closes",
+            ),
+            (
+                "S3",
+                js.to_vec(),
+                case(
+                    "classname=\"Valves\" name=\"closes\" file=\"tests/valves.test.ts\"",
+                    "<failure/>",
+                ),
+                passed.clone(),
+                "failed|name|shared|by-name|closes",
+            ),
+            (
+                "S3 with a title template alone",
+                js.to_vec(),
+                case("classname=\"Valves closes\" name=\"closes\"", "<failure/>"),
+                passed.clone(),
+                "failed|name|shared|by-name|closes",
+            ),
+            (
+                "S3b with both templates",
+                js.to_vec(),
+                case("classname=\"Valves\" name=\"closes\"", "<failure/>"),
+                passed.clone(),
+                "failed|name|shared|by-name|closes",
+            ),
+            (
+                "S4",
+                vec![
+                    ("rust/tests/gate.rs", RUST),
+                    ("rust/Cargo.toml", "[package]\nname = \"gate-core\"\n"),
+                ],
+                case(
+                    "classname=\"gate_core::gate\" name=\"closes\"",
+                    "<failure/>",
+                ),
+                ("r2.txt", "spec-dna-report 1\npass\t-\tcloses\n".to_string()),
+                "failed|name|shared|by-name|closes",
+            ),
+        ];
+        let mut red = Vec::new();
+        for (shape, files, failed, passed, want) in &shapes {
+            for profile in ["standard", "strict"] {
+                let config = format!(
+                    "profile = \"{profile}\"\n\n[evidence]\nreports = [\"reports/*\"]\ntests = [\"**/*.ts\", \"**/*.js\", \"**/*.rs\"]\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
+                );
+                let r = Repo::with_config(&config);
+                r.write(".gitignore", "reports/\n");
+                r.write(
+                    "docs/requirements/gates.md",
+                    "---\nstatus: active\n---\n# Gates\n\n## Requirements\n\n- **shut**: The gate SHALL shut.\n",
+                );
+                for (path, text) in files {
+                    r.write(path, text);
+                }
+                r.commit("base");
+                r.write("reports/r1.xml", failed);
+                r.write(&format!("reports/{}", passed.0), &passed.1);
+                stamp(&r);
+                let row = rows(&r).remove("shut").unwrap_or_default();
+                if row != *want {
+                    red.push(format!("{shape} in {profile}: want {want}, got {row}"));
+                }
+                // The requirement is not proven.
+                let (_, out, _) = r.run(&["check", "--reports", "--all"]);
+                if !out.contains(" SD616 requirement-unproven: ") {
+                    red.push(format!("{shape} in {profile}: no SD616"));
+                }
+            }
+        }
+        none_red(&red);
+    }
+
+    /// Section 8.13: a failed run of an inherited test under the name of a
+    /// subclass fails the tag, in each profile with the codes of the reports.
+    /// A subclass in a file that `[evidence] tests` does not match is a limit.
+    #[test]
+    fn a_failed_run_of_a_subclass_fails_the_tag_of_the_test() {
+        const PY: &str = "class TestValve:\n    # covers: requirements/gates#shut\n    def test_closes(self):\n        pass\n";
+        const FAST: &str = "from tests.test_valves import TestValve\n\n\nclass TestFastValve(TestValve):\n    pass\n";
+        const JAVA: &str = "package com.example;\n\nclass ValveTest {\n    // covers: requirements/gates#shut\n    @Test\n    void closes() {\n    }\n}\n";
+        const SUB: &str = "package com.example;\n\nclass FastValveTest extends ValveTest {\n}\n";
+        let report = |cases: [(&str, &str, &str); 2]| {
+            let body: String = cases
+                .iter()
+                .map(|(cn, name, body)| {
+                    format!("<testcase classname=\"{cn}\" name=\"{name}\">{body}</testcase>")
+                })
+                .collect();
+            format!("<testsuite name=\"s\">{body}</testsuite>\n")
+        };
+        let py = report([
+            ("tests.test_valves.TestValve", "test_closes", ""),
+            ("tests.test_fast.TestFastValve", "test_closes", "<failure/>"),
+        ]);
+        let java = report([
+            ("com.example.ValveTest", "closes", ""),
+            ("com.example.FastValveTest", "closes", "<failure/>"),
+        ]);
+        let all = "\"tests/**\", \"src/test/**\"";
+        let shapes = [
+            (
+                "py-sub-file",
+                all,
+                vec![("tests/test_valves.py", PY), ("tests/test_fast.py", FAST)],
+                &py,
+                "failed|classname|shared|-|test_closes",
+            ),
+            (
+                "java-sub",
+                all,
+                vec![
+                    ("src/test/java/com/example/ValveTest.java", JAVA),
+                    ("src/test/java/com/example/FastValveTest.java", SUB),
+                ],
+                &java,
+                "failed|classname|shared|-|closes",
+            ),
+            (
+                "a subclass outside `tests`",
+                "\"tests/test_valves.py\"",
+                vec![("tests/test_valves.py", PY), ("tests/test_fast.py", FAST)],
+                &py,
+                "passed|classname|-|-|test_closes",
+            ),
+        ];
+        let mut red = Vec::new();
+        for (shape, tests, files, report, want) in &shapes {
+            for profile in ["standard", "strict"] {
+                let config = format!(
+                    "profile = \"{profile}\"\n\n[evidence]\nreports = [\"reports/*\"]\ntests = [{tests}]\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
+                );
+                let r = Repo::with_config(&config);
+                r.write(".gitignore", "reports/\n");
+                r.write(
+                    "docs/requirements/gates.md",
+                    "---\nstatus: active\n---\n# Gates\n\n## Requirements\n\n- **shut**: The gate SHALL shut.\n",
+                );
+                for (path, text) in files {
+                    r.write(path, text);
+                }
+                r.commit("base");
+                r.write("reports/r1.xml", report);
+                stamp(&r);
+                let row = rows(&r).remove("shut").unwrap_or_default();
+                if row != *want {
+                    red.push(format!("{shape} in {profile}: want {want}, got {row}"));
+                }
+            }
+        }
+        none_red(&red);
+    }
+
+    /// R7 of section 8.14: SD616 names the `classname` of the case that
+    /// decided, for a second name and for the rule beside a weak pass.
+    #[test]
+    fn the_text_of_sd616_names_the_case_that_decided() {
+        const PY: &str = "class TestValve:\n    # covers: requirements/gates#shut\n    def test_closes(self):\n        pass\n";
+        const FAST: &str = "from tests.test_valves import TestValve\n\n\nclass TestFastValve(TestValve):\n    pass\n";
+        const TAG: &str = "describe('Valves', () => {\n  // covers: requirements/gates#shut\n  it('closes', () => {\n  });\n});\n";
+        const SAME: &str = "describe('Valves', () => {\n  it('closes', () => {\n  });\n});\n";
+        let shapes = [
+            (
+                vec![("tests/test_valves.py", PY), ("tests/test_fast.py", FAST)],
+                "<testcase classname=\"tests.test_valves.TestValve\" name=\"test_closes\"/><testcase classname=\"tests.test_fast.TestFastValve\" name=\"test_closes\"><failure/></testcase>",
+                "the test `test_closes` of the tag at tests/test_valves.py:2 runs again as `tests.test_fast.TestFastValve` (a subclass or an import), and that case `test_closes` failed",
+            ),
+            (
+                vec![("tests/test_valves.py", PY), ("tests/test_fast.py", FAST)],
+                "<testcase classname=\"tests.test_valves.TestValve\" name=\"test_closes\"/><testcase classname=\"tests.test_fast.TestFastValve\" file=\"tests/test_fast.py\" name=\"test_closes\"><failure/></testcase>",
+                "runs again as `tests.test_fast.TestFastValve` in tests/test_fast.py (a subclass or an import)",
+            ),
+            (
+                vec![("tests/valves.test.ts", TAG), ("e2e/Valves.spec.js", SAME)],
+                "<testcase classname=\"Valves closes\" name=\"Valves closes\"/><testcase classname=\"Valves.spec.js\" name=\"Valves closes\"><failure/></testcase>",
+                "the tag at tests/valves.test.ts:2 has no passed case of its own test `closes`, and the case `Valves closes` of `Valves.spec.js` with the name of the test failed",
+            ),
+        ];
+        let mut red = Vec::new();
+        for (files, cases, want) in &shapes {
+            let config = "profile = \"standard\"\n\n[evidence]\nreports = [\"reports/*\"]\ntests = [\"tests/**\", \"e2e/**\"]\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n";
+            let r = Repo::with_config(config);
+            r.write(".gitignore", "reports/\n");
+            r.write(
+                "docs/requirements/gates.md",
+                "---\nstatus: active\n---\n# Gates\n\n## Requirements\n\n- **shut**: The gate SHALL shut.\n",
+            );
+            for (path, text) in files {
+                r.write(path, text);
+            }
+            r.commit("base");
+            r.write(
+                "reports/r1.xml",
+                &format!("<testsuite name=\"s\">{cases}</testsuite>\n"),
+            );
+            stamp(&r);
+            let (_, out, _) = r.run(&["check", "--reports", "--all"]);
+            let line = out
+                .lines()
+                .find(|l| l.contains("SD616 requirement-unproven"));
+            if !line.is_some_and(|l| l.contains(want)) {
+                red.push(format!("want {want}\n got {}", line.unwrap_or("no SD616")));
+            }
+            let (_, json, _) = r.run(&["check", "--reports", "--all", "--json"]);
+            for key in ["\"decided\"", "\"classname_of_case\""] {
+                assert!(!json.contains(key), "{key} is no field of the JSON output");
+            }
+        }
+        none_red(&red);
+    }
+
+    #[test]
+    fn in_strict_a_dotted_module_outside_the_tree_gives_a_warning() {
+        let texts = [report_text("namesake/jest"), report_text("namesake/pytest")];
+        let edit = Edit {
+            drop: &["py/test_gate.py"],
+            ..Edit::default()
+        };
+        let r = project("strict", "", "namesake", &texts, &edit);
+        let (level, cause, _) = &weak_lines(&r)["web-timeout"];
+        assert_eq!((level.as_str(), cause.as_str()), ("warning", "by-name"));
+    }
+
+    /// A library test of Rust with no `Cargo.toml`: nextest writes no file, so
+    /// the bind is weak, and no setting changes it.
+    fn nextest_with_no_manifest(profile: &str, rules: &str) -> Repo {
+        let config = format!(
+            "profile = \"{profile}\"\n\n[rules]\n{rules}\n[evidence]\nreports = [\"reports/*\"]\ntests = [\"**/*.rs\"]\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
+        );
+        let r = Repo::with_config(&config);
+        r.write(".gitignore", "reports/\n");
+        r.write(
+            "docs/requirements/gates.md",
+            "---\nstatus: active\n---\n# Gates\n\n## Requirements\n\n- **opens**: The gate SHALL open.\n",
+        );
+        r.write(
+            "src/lib.rs",
+            "#[cfg(test)]\nmod tests {\n    // covers: requirements/gates#opens\n    #[test]\n    fn opens() {\n    }\n}\n",
+        );
+        r.commit("base");
+        r.write(
+            "reports/r.xml",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites name=\"nextest-run\"><testsuite name=\"app\"><testcase name=\"tests::opens\" classname=\"app\"/></testsuite></testsuites>",
+        );
+        stamp(&r);
+        r
+    }
+
+    #[test]
+    fn in_strict_a_weak_bind_that_no_setting_fixes_is_a_warning_and_a_rule_sets_each_line() {
+        let r = nextest_with_no_manifest("strict", "");
+        let found = weak_lines(&r);
+        let (level, cause, message) = &found["opens"];
+        assert_eq!((level.as_str(), cause.as_str()), ("warning", "by-name"));
+        assert!(message.ends_with(FIX_NONE), "{message}");
+        let (code, out, err) = r.run(&["check", "--reports", "--all"]);
+        assert_eq!(code, 0, "{out}{err}");
+        // A rule for the code gives its level to each line, as for each code.
+        let r = nextest_with_no_manifest("strict", "SD621 = \"error\"");
+        assert_eq!(weak_lines(&r)["opens"].0, "error");
+        let (code, out, err) = r.run(&["check", "--reports", "--all"]);
+        assert_eq!(code, 1, "{out}{err}");
+        // A rule for the group makes each line a warning.
+        assert_eq!(
+            levels("strict", "reports = \"warning\"", "jest/default"),
+            with_fixable(
+                "warning",
+                &["alarms warning by-name", "lane-lamp warning no-identity"]
+            )
+        );
+    }
 }

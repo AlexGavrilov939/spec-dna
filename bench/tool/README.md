@@ -27,6 +27,33 @@ python3 bench/tool/run.py --corpus bench/work/sd/medium --config bench/work/sd/m
   --label synthetic-medium --context <entry id from tasks.json> --out bench/results/tool-synthetic-medium.json
 ```
 
+## Loads of the bind
+
+`bind.py` measures the bind of a `covers:` tag on 3 loads of the [design of part B](../../docs/design/0.8.1-b-binding.md#2-item-5-many-tags-on-one-title). The target is: with 2,000 tags above tests with one title, and 600,000 cases of that title in other files, `check --reports --all` takes at most 1 s more than baseline A: the same project, with the 2,000 test files and no `covers:` line ([section 8.9](../../docs/design/0.8.1-b-binding.md#89-the-answers-of-the-owner-2026-11-28)).
+
+| Load | Report | The `classname` of a case |
+| --- | --- | --- |
+| L8 | Vitest | the path of one of 1,000 other files |
+| L9 | jest-junit with its defaults | equal to the name |
+| L10 | the line format, with the path `-` | none |
+
+Each tag is in a test file of its own, and its own case is in the report. Baseline A has the same report. All names are made up. For each load, the harness runs one warm-up, then 5 paired rounds: one run of baseline A and one with 2,000 tags, in an order that changes from round to round. Each run records the wall time, the CPU time and the peak RSS from `wait4`, and the load average before and after it. It also runs 500 tags once, and the base binary once on B and once with 2,000 tags, with a limit of 600 s for each run. The target does not read the runs of the base.
+
+Each round also runs B once, outside the pair: the project with no tagged test file, and a report without the cases of the tags. Baseline A less B is the cost of the 2,000 test files alone: their read, the scan of their tags and their place in the code tree. The bind does not cause it, and the target does not read it.
+
+The target holds when:
+
+- the median over the rounds of the difference of the CPU time, the tags less baseline A, is at most 1 s, because the load of other processes does not add to the CPU time of a process;
+- each round whose load average stays below 2 holds the same limit in wall time;
+- the peak RSS with 2,000 tags is at most 1.25 times the peak RSS of baseline A.
+
+The result is [bench/results/tool-bind.json](../results/tool-bind.json). CI does not run this script, because a shared runner has no stable time.
+
+```sh
+cargo build --release
+python3 bench/tool/bind.py --base <release binary of the base> --out bench/results/tool-bind.json
+```
+
 ## Benchmark in GitHub Actions
 
 The workflow `.github/workflows/bench.yml` (name `Benchmark`) builds the release binary of a git ref on a GitHub runner. It writes a synthetic corpus with `gen.py`, sets the version pin of the corpus to the version of the binary, and runs `run.py` on it. The job fails if `modes_agree` or `incremental_agrees_with_full` is not true. The summary of the run shows the ref, the commit, the runner and the median of each mode. The JSON result and the text output are in the artifact `bench-tool-<size>` for 30 days. To start the workflow, use a file on `master`:

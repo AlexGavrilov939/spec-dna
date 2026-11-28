@@ -2,10 +2,12 @@
 //! checks the transitions between the base tree and the head tree, and it
 //! applies the gate against the base.
 
-use crate::config::{Config, Evals};
-use crate::diag::{Code, Diag};
+use crate::config::{Config, Evals, Profile, Setting};
+use crate::diag::{Code, Diag, Severity};
 use crate::evals;
-use crate::evidence::{By, Evidence, OWED_REASONS, Why, is_owed_reason, needs_evidence};
+use crate::evidence::{
+    By, Evidence, OWED_REASONS, RunnerSetting, Why, is_owed_reason, needs_evidence,
+};
 use crate::layer::Keep;
 use crate::lint::Phrases;
 use crate::model::{Corpus, Doc, DocType, LinkRes, Res, canonical};
@@ -31,13 +33,42 @@ pub(crate) fn diag(
     }
 }
 
-/// Sets the severity of each diagnostic from the profile and the rules of
-/// its root (`Config::severity`), and removes the diagnostics that are off.
+/// The 2 fixes of SD621 that name a setting of a runner, which removes each
+/// weak link of the tag. A line of SD621 ends with its fix, and no other fix
+/// ends with one of these texts.
+const FIX_TEST_PATH: &str = "make the runner write the path of the test file (jest-junit: `addFileAttribute: \"true\"`; Vitest: the default `classname`)";
+const FIX_IMPORT_PATH: &str =
+    "make gotestsum write the import path (the default `--junitfile-testcase-classname=full`)";
+
+/// The level of one diagnostic, or `None` when it is off. It is the severity
+/// of its code in the profile and the rules of its root (`Config::severity`).
+/// One code has 2 levels (ADR 0017, the amendment of 2026-11-27): in `strict`,
+/// with no rule for SD621 or for its group, a line of SD621 is an error only
+/// where its fix names a setting, and else a warning.
+pub fn level(config: &Config, d: &Diag) -> Option<Severity> {
+    let root = config.root_of(&d.path);
+    if d.code == Code::CaseBoundByName
+        && config.setting(d.code, root) == Setting::Default(Profile::Strict)
+    {
+        let fixable = [FIX_TEST_PATH, FIX_IMPORT_PATH]
+            .iter()
+            .any(|fix| d.message.ends_with(fix));
+        return Some(if fixable {
+            Severity::Error
+        } else {
+            Severity::Warning
+        });
+    }
+    config.severity(d.code, root)
+}
+
+/// Sets the severity of each diagnostic (`level`), and removes the diagnostics
+/// that are off.
 pub fn apply_severity(config: &Config, diags: Vec<Diag>) -> Vec<Diag> {
     diags
         .into_iter()
         .filter_map(|mut d| {
-            d.severity = config.severity(d.code, config.root_of(&d.path))?;
+            d.severity = level(config, &d)?;
             Some(d)
         })
         .collect()
@@ -2063,8 +2094,8 @@ pub fn skill_unproven(
 
 /// The texts of SD621 for requirement `ri` of document `di`: one for each full
 /// tag whose bound cases fit by their name only (design 0.8.1, D82 item 9). The
-/// text names the tag, the test, the case and the fix. It is empty when the
-/// reports are not read.
+/// text names the tag, the test, the case and the fix, which ends it (`level`
+/// reads it there). It is empty when the reports are not read.
 pub fn by_name_texts(ev: &Evidence, di: u32, ri: usize) -> Vec<String> {
     let (Some(proofs), Some(binds)) = (ev.proofs.get(&(di, ri)), ev.binds.get(&(di, ri))) else {
         return Vec::new();
@@ -2082,21 +2113,24 @@ pub fn by_name_texts(ev: &Evidence, di: u32, ri: usize) -> Vec<String> {
             } else {
                 format!("the tag at {at} binds the case `{case}` to the test `{test}` by a weak link")
             };
+            let cause = match why {
+                Why::ByName => "no full field of a case ties it to the test: the report or the project does not hold the field",
+                Why::NotUnique => "the identity of the test is not unique: another definition can build it too, or its `file` or `classname` names more than one file of the code tree",
+                Why::NoIdentity => "spec-dna cannot read the identity of the test from the lines of the test file",
+            };
             // Only a layout that the scanner cannot read has `case:` as its fix:
             // `case:` cannot tell 2 equal names apart.
-            let (cause, fix) = match why {
-                Why::ByName => (
-                    "no full field of a case ties it to the test: the report or the project does not hold the field",
-                    "make the runner write it (jest-junit: `addFileAttribute: \"true\"`; pytest: `junit_family = xunit1`; gotestsum: `--junitfile-testcase-classname=relative`), or keep the `Cargo.toml` or `go.mod` above the test file".to_string(),
-                ),
-                Why::NotUnique => (
-                    "the identity of the test is not unique: another definition can build it too, or its `file` or `classname` names more than one file of the code tree",
-                    "rename one of the tests or files, or set the runner so that its report tells them apart".to_string(),
-                ),
-                Why::NoIdentity => (
-                    "spec-dna cannot read the identity of the test from the lines of the test file",
-                    format!("add `case:\"{case}\"` if the case is the test under the tag"),
-                ),
+            let fix = match (why, b.setting) {
+                // A bind of `not-unique` has no setting of a test path: one tag
+                // has one form, and only the form `func` and a `.go` file give a
+                // fixable case of this cause.
+                (Why::ByName, Some(RunnerSetting::TestPath)) => FIX_TEST_PATH.to_string(),
+                (Why::ByName | Why::NotUnique, Some(RunnerSetting::ImportPath)) => {
+                    FIX_IMPORT_PATH.to_string()
+                }
+                (Why::ByName, None) => "no setting of the runner writes that field; keep the `Cargo.toml` or `go.mod` above the test file, or see docs/test-report.md#the-settings-that-give-a-strong-bind".to_string(),
+                (Why::NotUnique, _) => "rename one of the tests or files, or set the runner so that its report tells them apart".to_string(),
+                (Why::NoIdentity, _) => format!("add `case:\"{case}\"` if the case is the test under the tag"),
             };
             format!("{link} (cause `{key}`): {cause}; {fix}", key = why.key())
         })

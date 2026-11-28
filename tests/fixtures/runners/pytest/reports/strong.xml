@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="7" skipped="1" tests="13" time="0.001" timestamp="2026-01-01T00:00:00.000000+00:00" hostname="host"><testcase classname="test_root" name="test_alarms" file="test_root.py" line="1" time="0.001"><failure message="assert 1 == 2">def test_alarms():
+&gt;       assert 1 == 2
+E       assert 1 == 2
+
+test_root.py:3: AssertionError</failure></testcase><testcase classname="test_root.TestBarrier" name="test_drops" file="test_root.py" line="11" time="0.001"><failure message="assert 1 == 2">self = TestBarrier()
+
+    def test_drops(self):
+&gt;       assert 1 == 2
+E       assert 1 == 2
+
+test_root.py:13: AssertionError</failure></testcase><testcase classname="tests.test_entry" name="test_opens_on_request" file="tests/test_entry.py" line="4" time="0.001" /><testcase classname="tests.test_entry" name="test_locks_when_idle" file="tests/test_entry.py" line="9" time="0.001"><failure message="assert 1 == 2">def test_locks_when_idle():
+&gt;       assert 1 == 2
+E       assert 1 == 2
+
+tests/test_entry.py:11: AssertionError</failure></testcase><testcase classname="tests.test_entry" name="test_reports_a_stuck_arm" file="tests/test_entry.py" line="14" time="0.001"><skipped type="pytest.skip" message="no arm sensor">tests/test_entry.py:15: no arm sensor</skipped></testcase><testcase classname="tests.test_entry" name="test_closes_on_timeout" file="tests/test_entry.py" line="20" time="0.001" /><testcase classname="tests.test_exit" name="test_closes_on_timeout" file="tests/test_exit.py" line="1" time="0.001"><failure message="assert 1 == 2">def test_closes_on_timeout():
+&gt;       assert 1 == 2
+E       assert 1 == 2
+
+tests/test_exit.py:3: AssertionError</failure></testcase><testcase classname="tests.test_tables.TestLane" name="test_lights_the_lamp[north]" file="tests/test_tables.py" line="11" time="0.001" /><testcase classname="tests.test_tables.TestLane" name="test_lights_the_lamp[south]" file="tests/test_tables.py" line="11" time="0.001"><failure message="AssertionError: assert 'south' in ('north',)">self = TestLane(), lane = 'south'
+
+    def test_lights_the_lamp(self, lane):
+        # A `==` of 2 strings prints a diff with spaces at the end of a line.
+&gt;       assert lane in ("north",)
+E       AssertionError: assert 'south' in ('north',)
+
+tests/test_tables.py:14: AssertionError</failure></testcase><testcase classname="tests.test_tables.TestCounter.TestDaily" name="test_counts_car[1]" file="tests/test_tables.py" line="22" time="0.001" /><testcase classname="tests.test_tables.TestCounter.TestDaily" name="test_counts_car[2]" file="tests/test_tables.py" line="22" time="0.001"><failure message="assert 2 == 1">self = TestDaily(), car = 2
+
+    @pytest.mark.parametrize("car", [1, 2])
+    def test_counts_car(self, car):
+&gt;       assert car == 1
+E       assert 2 == 1
+
+tests/test_tables.py:25: AssertionError</failure></testcase><testcase classname="tests.test_tables.TestCounter.TestDaily" name="test_totals_cars[lane.a total]" file="tests/test_tables.py" line="27" time="0.001" /><testcase classname="tests.test_tables.TestCounter.TestDaily" name="test_totals_cars[lane/b total]" file="tests/test_tables.py" line="27" time="0.001"><failure message="assert 2 == 1">self = TestDaily(), cars = 2
+
+    @pytest.mark.parametrize("cars", [1, 2], ids=["lane.a total", "lane/b total"])
+    def test_totals_cars(self, cars):
+&gt;       assert cars == 1
+E       assert 2 == 1
+
+tests/test_tables.py:30: AssertionError</failure></testcase></testsuite></testsuites>

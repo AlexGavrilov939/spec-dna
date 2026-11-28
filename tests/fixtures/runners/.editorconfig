@@ -1,0 +1,4 @@
+# The reports hold the indent that each runner writes, and the text of a failure.
+[*.xml]
+indent_style = unset
+indent_size = unset

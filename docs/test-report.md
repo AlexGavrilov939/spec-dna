@@ -59,9 +59,19 @@ A bind is strong only when each case that it binds is an own case. A strong bind
 
 - The identity of a test is the test file, the chain of the module, class or group titles around the definition, and the name. A report writes the test file as the `file` of a case, or as its whole `classname`. The row tail of a runner is no part of the identity: parameters, a data set, a subtest or the case of a macro.
 - spec-dna builds the identity from the definition under the tag. An own case has this identity in the report, and no other definition of the project builds it.
-- A case that names the test is another test only when a field differs that the report and the built identity both hold in full, or when its field names [another file](#a-case-of-another-file). Such a case leaves the set of the tag. No case leaves the set because another case fits better.
+- A case that names the test is another test only when a field differs that the report and the built identity both hold in full, or when spec-dna finds its test in another file by its [locator](#the-identity-of-a-case) ([A case of another file](#a-case-of-another-file)). Such a case leaves the set of the tag. No case leaves the set because another case fits better. Beside a weak pass, such a case can still decide ([The proof](#the-proof)).
 - Each other case that names the test is a weak link. It stays in the set, and it takes part in [the proof](#the-proof).
 - When spec-dna cannot build the identity, or the identity is not unique, the bind is weak.
+
+The aim is that a failed case never proves a requirement, in each profile: when the runner wrote a case for the test under the tag, and that case failed, the tag does not read passed. A skipped case is no pass: when no run of the test passed, the tag does not read passed. A skipped run beside a passed run of the same own case reads passed, by the rule of [ADR 0024](adr/0024-test-report-as-evidence.md). A case leaves the set of a tag only in these 5 ways:
+
+1. Its name does not name the test ([The cases that spec-dna reads](#the-cases-that-spec-dna-reads)).
+2. Its `file` names another file.
+3. spec-dna finds its test in another file ([A case of another file](#a-case-of-another-file)).
+4. A field of the row differs, for a tag file of the language of the runner of that row.
+5. That row holds the full name, and the name of the case is none of the built names.
+
+The ways 2 to 5 trust what the report writes. So a weak pass has a second guard: where the set of a tag gives passed and has no passed own case, a failed or skipped case that names the test decides, also one that left the set ([The proof](#the-proof)). A test that runs again under another name has a third guard: a failed run under such a name fails the tag, also beside a passed own case (limit 5). 3 kinds of loss are still known: a tag with a passed own case of the same test, in the same report or another one, a case that the second guard does not count, and a second name that the read does not find. [The limits](#the-limits-of-the-bind) give them (limits 5, 10 and 16).
 
 Thus a report that holds the full fields tells 2 tests of one name apart: a failed case of the other test does not touch the tag, and a passed case of the other test cannot prove it. A report that holds fewer fields puts the 2 cases in one set. SD621 then says so, and a fail or a skip of one of them leaves the requirement unproven.
 
@@ -71,24 +81,55 @@ spec-dna reads each case whose name can name the test. This list is wide on purp
 
 - The forms `def`, `fn`, `func` and method. The name of the test is a whole segment of the name of the case before its parameters. The separators of the segments are ` > `, ` › `, `::`, `/`, `.` and `#`. A space inside a name is no separator. The parameters start right after the name with `(` or `[`, or with the words `with data set`. Thus `test_x_slow` is not `test_x`.
 - A Go method of a suite (`func (s *ValveSuite) TestCloses()`, testify) has the case `<Test function>/<method>`, for example `TestValveSuite/TestCloses`. The function is the one whose lines have `suite.Run(t, new(ValveSuite))` or `suite.Run(t, &ValveSuite{...})`, in the `_test.go` files of the same folder. The case of another function, a case with the method name alone, and a type that no function runs bind nothing (`no-case`). A function that runs 2 suites with a method of this name binds neither, because the 2 cases have one name.
-- The form call. The literal is a whole segment of the name of the case, or the end of that name after a space. A name that has a segment of ` > ` never matches by its last word. A Kotlin test with a name in backticks has its whole text as its name, with its parentheses and brackets, and the report can add the parameters of the method.
+- The form call. The literal is a whole segment of the name of the case, or the end of that name after a space. A name that has a segment of ` > ` never matches by its last word. In the 2 rows of jest-junit, the built name of its `ancestorSeparator` ` > ` or ` › ` counts too: the groups joined with it, 1 space and the title, such as `Valves > timeout closes`. A Kotlin test with a name in backticks has its whole text as its name, with its parentheses and brackets, and the report can add the parameters of the method.
 - A case whose name is the built name of the test, with or without a row tail.
 - For the end after a space, spec-dna looks only at the cases whose last word is the last word of the title.
 - A word of the line that is not the name of the test never binds. In particular, the word `it` of an import line binds no case.
 
+### The identity of a case
+
+The identity of a case is its locator and its head. The head is the name without the row tail and without the prefix of a Playwright project. The locator says which file or suite holds the case. It is the first line of this table that the case has. spec-dna reads the attributes `file` and `classname` of the test case itself, and the `classname` is the suite of the case. It does not read the `name` of the `testsuite` element.
+
+| The case has | The locator | Kind |
+| --- | --- | --- |
+| a `file` | the path of `file` | full |
+| a `classname` with a `/` and a `.` in its last segment, or with the extension of a script | the path | full |
+| a `classname` with `::` | the binary id of cargo-nextest | full |
+| another `classname` with a `/` | a folder path: a Go import path, or a folder of gotestsum `relative` | full |
+| a `classname` of 2 or more segments joined by `.`, with no space | a dotted name: a module of pytest, or a class of the JVM or .NET | full |
+| a `classname` of one word, or `.` | a word | relative to a root that the report does not give |
+| a `classname` with a space, or equal to the name | none: it is a title | none |
+| no `classname`, or an empty one: the line format, and a template of jest-junit or Vitest for a test outside a group | the path of a line of the line format, or none | full, or none |
+
+A `classname` that equals a title reading of the test of a call is a title too, whatever its shape. The title readings are the titles of the groups joined with each of the 3 joins (a space, ` > ` and ` › `), the first title of the chain, the title of the test, and the full title. For example, with `describe('format.js')`, the `classname` `format.js` is a title and no path.
+
 ### A case of another file
 
-A case can name the test and belong to another file, for example a test of another language in the same report. spec-dna leaves such a case out of the set when 2 facts hold: its `file` or its `classname` names a file of the code tree in full, and neither the field nor the identity ties the case to the tag file. This applies to each row, and also to a pair that no row lists. A case that can be the case of the tag never leaves this way.
+A case can name the test and belong to another file, for example a test of another language in the same report. spec-dna leaves such a case out of the set in these cases:
 
-| The field | It names a file of the code tree when |
+- The case has the `file` of another file. This applies to each row.
+- A field of its row differs, for a tag file of the language of the runner of the row ([The row of a case](#the-row-of-a-case)).
+- spec-dna finds its test in another file. This applies to each row, and also to a pair that no row lists.
+
+spec-dna finds the test of a case with no `file` in another file when each of these facts holds:
+
+- Its `classname` is a full locator that names 1 file of the code tree, and not the tag file. For a folder path, [the table](#a-case-of-another-file) gives the count.
+- A test of that file builds the name of the case, in the row of the case for the form of that test.
+- spec-dna reads that test: each group around it and its title, each in full. A file with no indent, a group of a template and a title that is no literal make a test unreadable.
+- The `classname` is no [title reading](#the-identity-of-a-case) of the test of the tag.
+
+A word, `.` and a title name no file.
+
+| The locator | The files that it names |
 | --- | --- |
-| `file` | a case with the `file` of another file is another test, with or without such a file in the tree |
-| a `classname` with `::` | the part after the last `::`, and after its last `/`, is the stem of the file, or the name of its folder when the stem is `main` |
-| a `classname` that is a path of a script, or with `/` and a `.` in its last segment | the paths are equal, or one ends with `/` and the other |
-| another `classname` with `/` | the folder of the file ends it |
-| another `classname` with no space | `$`, `+` and `\` read as `.`. The dotted path of the file ends with it, or with its part before the last `.`. A name of one segment also names a file of a folder with this name |
+| a path | each file whose path equals it, or one of the 2 ends the other at a `/` |
+| a binary id | each file whose stem is the part after the last `::`, and after its last `/`, or whose folder has that name when the stem is `main`. Also each Rust file of a binary that can write the binary id |
+| a folder path | the `_test.go` files of each folder that [the Go row](#the-row-of-a-case) can read the path as. The path must name 1 folder, which is a package, and exactly 1 of its test files must build the name. A tag file in that folder keeps the case |
+| a dotted name | with `$`, `+` and `\` read as `.`: each file whose dotted path ends with it or ends it at a `.`; each `.py` file whose dotted path does so for a part before one of its `.`, because a class of pytest follows its module; and each `.java`, `.kt` and `.cs` file that declares its class in its package ([the class index](#the-class-index)) |
 
-A `classname` with a space is a title, and the `classname` of jest-junit that equals the name is a title too. Such a text names no file. The identity ties a case to the tag file in 3 cases: the class chain ends the `classname` of a JVM or .NET case (or spec-dna cannot read the chain), the row is the one of cargo-nextest, or the row is the one of Go. In these 2 rows, only a field that differs leaves a case out. `case:` reads the `file` only: a case whose `classname` names another file stays as a weak link.
+In each other case the case stays in the set as a weak link: the `classname` names the tag file, more than one file, no file of the code tree, or a file whose test spec-dna cannot read. spec-dna reads each such file once in a run. `case:` reads the `file` only: a case whose `classname` names another file stays a weak link.
+
+A case that leaves the set in one of these ways can still decide beside a weak pass ([The proof](#the-proof)).
 
 ### The chain of groups
 
@@ -106,7 +147,9 @@ The kinds of the groups must fit the form. The form `def` takes classes, `fn` ta
 
 ### The row of a case
 
-The form of the definition and the shape of the case give the row. The extension of the test file does not choose the row. A path field is equal when the 2 paths are equal, or when one ends with `/` and the other, because runners write paths from their own root. `./` at the start goes, and `\` reads as `/`. A case with the `file` of another file is another test in each row.
+The form of the definition and the shape of the case give the row. The extension of the test file does not choose the row. A path field is equal when the 2 paths are equal, or when one ends with `/` and the other, because runners write paths from their own root. `./` at the start goes, and `\` reads as `/`. A case with the `file` of another file is another test in each row. The path of a script can also be the title of a group, such as `describe('format.js')`. So a `classname` that is the path of another script does not leave its case out by the row of Vitest and Playwright. The case has the row of jest-junit with its defaults, and only [spec-dna finding its test in another file](#a-case-of-another-file) leaves it out.
+
+A field of the row of pytest, cargo-nextest, Go, or JUnit and xUnit decides only for a tag file in the language of the runner: `.py`, `.rs`, `.go`, and `.java`, `.kt` or `.cs`. For another tag file, such as a `func` of Swift or a `def` of Scala or Ruby, the row builds no name and no field differs, so the case stays a weak link unless spec-dna finds its test in another file.
 
 | Row | Form and shape of the case | The identity that the case must have | Full fields | Weak when |
 | --- | --- | --- | --- | --- |
@@ -114,12 +157,12 @@ The form of the definition and the shape of the case give the row. The extension
 | pytest, `xunit1` | `def`; `file` and `classname` | the `file`, and the `classname` and name of `xunit2` | `file`, `classname`, name | the chain is unreadable |
 | cargo-nextest, integration test | `fn`; a `classname` with `::` | `classname`: `<package>::<binary>`. The binary is `<name>` for `tests/<name>.rs`, or `<dir>` for `tests/<dir>/main.rs` and its modules. Name: the module path under the binary, the `mod` chain and the function, then `::<row>` | `classname`, name | with no `Cargo.toml`, 2 crates have the binary. The scanner cannot build the identity when `tests/<dir>/main.rs` is not in the code tree and is no untracked test file |
 | cargo-nextest, unit test | `fn`; a `classname` `<package>` or `<package>::bin/<name>` | `<package>` for the library, and `<package>::bin/<name>` for a binary. A module file of `src/` is in the library when the crate has only `src/lib.rs`, and in the binary `bin/<package>` when it has only `src/main.rs`. With both, a root file tells the target when it has the line `mod <name>;` for the first module segment with no indent, and the other root file has no such line at any indent. `src/bin/<name>.rs` is `bin/<name>`. Name: the module path of the file, the `mod` chain and the function, then `::<row>` | `classname`, name | there is no `Cargo.toml`. Also a module file when no root file is there, or when the crate has both roots and the lines do not tell the target: both have the line at some indent, neither has it, or only one has it, with an indent |
-| Go | `func`; any `classname` with no `::` | the import path (the `module` line of `go.mod` and the folder below it), or the folder below the module (gotestsum `relative`). With no `go.mod`, the folder ends the `classname`. Name: the function, then `/<subtest>`. A testify method: `<function>/<method>` | `classname`, name | gotestsum `short`. With no `go.mod`: the root package, or 2 folders end the `classname` |
+| Go | `func`; any `classname` with no `::` | the import path (the `module` line of `go.mod` and the folder below it), or the folder below the module (gotestsum `relative`, with `.` for the root of a module). A word also reads as the last segment of the import path (gotestsum `short`), for the root package too. With no `go.mod`, the folder ends the `classname`. Name: the function, then `/<subtest>`. A testify method: `<function>/<method>` | `classname`, name | a word that more than one folder of the code tree reads as, and `.` with 2 or more `go.mod` files in the code tree (`not-unique`). With no `go.mod`: the root package, a word that is the last segment of the folder, or 2 folders that end the `classname` |
 | JUnit and xUnit | method; a dotted `classname`, no `file` | `classname`: the full class name, that is the package or namespace and the class chain. 2 classes of one name in 2 namespaces are 2 identities. `$` and `+` read as `.`. With no `package` or `namespace` line, the class chain ends the `classname`, and the `classname` names the tag file. Name: `M`, `C.M` or `N.C.M` (`MethodFormat`), then `(...)` or `[...]` | `classname`, name | a method with `@DisplayName` or `DisplayName =`. A test of a nested class whose case has the outer class as its `classname`. No `package` or `namespace` line, and a `classname` that does not name the tag file |
 | PHPUnit | method; `file` and `classname` | the `file`. The `classname` ends with the class chain. Name: the method, then the words `with data set` and the data set | `file`, `classname`, name | the chain is unreadable |
-| RSpec, jest-junit with `addFileAttribute` | call; `file` and `classname` | the `file`. Name: the titles of the groups and the literal, joined with a space. RSpec writes no space between a group of a bare constant and a group below it whose title starts with `#`, `.` or `::`. The joins of Vitest and Playwright count too | `file`, name | a title is not a plain literal |
+| RSpec, jest-junit with `addFileAttribute` | call; `file` and `classname` | the `file`. Name: the titles of the groups and the literal, joined with a space. RSpec writes no space between a group of a bare constant and a group below it whose title starts with `#`, `.` or `::`. The joins of Vitest and Playwright count too, and so does the name that jest-junit writes with `ancestorSeparator` ` > ` or ` › `: the groups joined with it, then 1 space and the title. With no group, the title after one space counts too: jest-junit joins an empty `classname` and the title | `file`, name | a title is not a plain literal |
 | Vitest, Playwright | call; a `classname` that is a path of a script | `classname`: the path. Name: the titles and the literal, joined with ` > ` (Vitest) or ` › ` (Playwright). A `[<project>]` prefix of Playwright goes | `classname`, name | a title is not a plain literal; some such titles bind no case |
-| jest-junit, the defaults | call; a `classname` that is no path of a script | the name is the join with a space | name | always: with no `file`, no field names the test file |
+| jest-junit, the defaults | call; a `classname` that is no path of a script, or the path of another script | the name is the join with a space, ` > ` or ` › `, the groups joined with ` > ` or ` › ` and the title after 1 space, or, with no group, the title after one space | name | always: with no `file`, no field names the test file |
 | Line format | any form; no `classname` | the name | none | always |
 | Another pair | for example `fn` with a dotted `classname` that is no package name | none | none | always |
 
@@ -132,7 +175,7 @@ The identity is not unique when another definition can build it:
 - the same name 2 times in one chain, 2 methods of one name (an overload), or 2 RSpec examples with one full title;
 - a call with any modifier of the form table: `test.skip('closes')` beside `test.runIf(true)('closes')` is 2 definitions;
 - a template with a literal and no placeholder, such as `it.each(rows)('closes')`, that has the full title of the test;
-- a template in the same chain whose literal can give the title, when each placeholder (`%s`, `$name`, `${...}`, `#{...}`) reads as any text. The title can follow a table on more than one line;
+- a template of the file, in any group, that can give a full title of the test, when each placeholder (`%s`, `$name`, `${...}`, `#{...}`) reads as any text. The full titles of a template are its titles and its literal, joined with each join of a call. A template whose chain is unreadable counts when its literal can give the title of the test. The literal can follow a table on more than one line;
 - a line `include_examples` or `include_context` in a group of the chain, because RSpec writes the examples of another file with the title and the `file` of this group;
 - a `func` of the same name and receiver in another `_test.go` file of the folder, for example for other build constraints;
 - a method of the same name in a class inside the class of the test, because a newer Surefire writes the outer class for such a method;
@@ -140,7 +183,7 @@ The identity is not unique when another definition can build it:
 - a method whose display name is the name of the case;
 - a definition of the same name whose chain is unreadable.
 
-It is also not unique when its file field names more than one file of the code tree with the extension of the tag file. Each file of the code tree counts, also outside `[evidence] tests`, and each test file that git does not track. For the JVM and .NET, the full class name counts, never the stem of the file: spec-dna counts the files whose dotted path ends with the full class name, and it asks [the class index](#the-class-index). Examples: `tests.test_api` in 2 packages of pytest with no root, one binary in 2 crates with no `Cargo.toml`, one `spec.ts` path in 2 projects, one Java class in 2 modules, and a `partial` class of C#.
+It is also not unique when its file field names more than one file of the code tree with the extension of the tag file. For a word of Go, spec-dna counts each folder that reads as the word, and for `.` each `go.mod` of the code tree. For a word of pytest, it counts each module with that stem. Each file of the code tree counts, also outside `[evidence] tests`, and each test file that git does not track. For the JVM and .NET, the full class name counts, never the stem of the file: spec-dna counts the files whose dotted path ends with the full class name, and it asks [the class index](#the-class-index). Examples: `tests.test_api` in 2 packages of pytest with no root, one binary in 2 crates with no `Cargo.toml`, one `spec.ts` path in 2 projects, one Java class in 2 modules, and a `partial` class of C#.
 
 ### The class index
 
@@ -148,7 +191,7 @@ For a tag in a `.java`, `.kt` or `.cs` file, the identity is also not unique whe
 
 spec-dna builds the index one time in each run, when the first tag needs it. It reads each such file of the code tree, and each such test file that git does not track. It keeps a hash of each class name that a file declares, with the namespace lines of the file, and no text of a file. If 2 names have one hash, a bind can be weak, and no bind becomes silent.
 
-- A declaration is the word `class` or `interface`, or `object` in a `.java` or `.kt` file, and the name after it. Modifiers, annotations and attributes can stand before the word, on the same line. Thus `data class`, `record class` and `partial class` count.
+- A declaration is the word `class` or `interface`, `object` in a `.java` or `.kt` file, `enum` in a `.java` or `.cs` file, or `struct` in a `.cs` file, and the name after it. Modifiers, annotations and attributes can stand before the word, on the same line. Thus `data class`, `enum class`, `record class`, `record struct`, `readonly struct`, `ref struct` and `partial class` count.
 - In a `.java` or `.cs` file, the word `record` and a name on the same line are also a declaration, when `(`, `<`, `{`, `:`, `;` or the end of the line comes after the name. Thus `record ValveTest(int id)` counts, and `record.close()`, `Record record)` and `void record()` do not. In a `.kt` file, `record` declares nothing.
 - The namespace of a `.java` or `.kt` file is its `package` line. A `.cs` file has the name of each of its `namespace` lines, and each name that some of them give when joined in their order. Thus `namespace A {` and `namespace B {` also give `A.B`.
 - For a nested class, the index compares the outermost class. It records no nesting, so each class with that name counts, also a nested one.
@@ -159,6 +202,20 @@ spec-dna builds the index one time in each run, when the first tag needs it. It 
 ### The proof
 
 The worst of all identities of the set decides: a failed case, then a skipped case, then a passed case. An empty set gives `no-case`. A case that passed after a rerun (`flakyFailure`, `rerunFailure`) counts as a fail. A skipped case is no pass and no fail. Each row of a table and each subtest is a case of its own, so a skipped row leaves the requirement unproven. Each weak link is a case of its own too.
+
+A failed case of [a second name](#the-limits-of-the-bind) of the test (limit 5) makes the tag read failed, after the set decides, also beside a passed own case. SD616 and SD617 name that case with its `classname`, and its `file` where the report has one, and the set is shared. A skipped or passed case of a second name changes nothing, so a second name never proves a tag. Such a case is no case of the set: `cases`, `fit` and SD621 keep the values of the set. A tag that binds no case keeps its reason, and `case:` has no second name.
+
+A weak pass does not stand beside a failed or skipped case of the name. Where the set alone gives passed and has no passed own case, spec-dna also reads each case of the reports that names the test, in the set or not. A failed one makes the tag read failed. Else a skipped one makes it read skipped. SD616 and SD617 say that the tag has no passed case of its own test, and name that case with its `classname`, and its `file` where the report has one. The set is shared, SD621 keeps its cause, and `cases` and `fit` stay those of the set. A tag with a passed own case keeps its result, and so does a tag with no bound case.
+
+Here a case names the test when its name has a form of the name of the test ([The cases that spec-dna reads](#the-cases-that-spec-dna-reads)), and one of these facts holds:
+
+- its head is a built name of the test in the row of the case;
+- the row of the case reads no field, as in the line format, or it holds no full name of the test;
+- its `file`, or with no `file` its `classname`, names the tag file;
+- for a call, its `classname`, alone or followed by a space and its `name`, is a full title of the test, as a template of jest-junit can write it;
+- for a call in 2 or more groups with a literal title, its name is the titles joined by 1 separator with no letter and no digit, then a space and the title of the test, as jest-junit writes it with that `ancestorSeparator`. The separators ` > ` and ` › ` give built names, so such a case is in the set.
+
+A skipped case of a second name does not count here. With `case:`, each case whose `name` equals the value counts, also one with the `file` of another file. Thus a tag with weak links only also reads failed when a test of the same name in another file or language failed, such as an end-to-end test with the same titles. A case of another full name, such as `Pump closes` for the test `Valves closes`, does not count where its row holds a full name, neither its `file` nor its `classname` names the tag file, and its `classname` gives no full title of the test. The clause of the full title also counts a case of another file or language whose `classname`, alone or with its name, gives that title, such as a JUnit case of the class `Valves` with the method `closes`.
 
 An own case that comes more than once is one test that ran again. It passed when a run passed and no run failed. This applies to a case once in each of several reports. In one report, it applies only to the projects of Playwright: a title joined with ` › `, or a title with a `[<project>]` prefix, in a `classname` that is a path. Each other repeat is a case of its own, so a skipped repeat leaves the requirement unproven. This includes each repeat of an identity that is not unique, and each repeat in one report of jest-junit or Vitest. [Limit 14](#the-limits-of-the-bind) tells which test of Playwright is no such run.
 
@@ -176,11 +233,11 @@ When a tag binds no passed case, SD616 or SD617 gives one reason. The list is cl
 | `long-name` | No case names the test, and a case that can be of the test file holds the name of the test in a name with more than 256 characters or more than 32 separators. spec-dna does not read each part of such a name: add `case:"<name>"` |
 | `no-report` | No report is fresh |
 
-A failed case and a skipped case give their own text, with the name of the case. When more than one identity or repeat of the set decided (a shared set), the message names the test and the case: ``the tests of the name `<name>` in <path> share their cases, and the case `<case>` was skipped``.
+A failed case and a skipped case give their own text, with the name of the case. When more than one identity or repeat of the set decided (a shared set), the message names the test and the case: ``the tests of the name `<name>` in <path> share their cases, and the case `<case>` was skipped``. Where a rule beside the set decided, the message names the case with its `classname`, and its `file` where the report has one: ``the test `<test>` of the tag at <at> runs again as `<classname>` (a subclass or an import), and that case `<case>` failed``, or ``the tag at <at> has no passed case of its own test `<test>`, and the case `<case>` of `<classname>` with the name of the test failed`` (or ``was skipped``).
 
 ### The name of a case with `case:`
 
-`case:<name>` follows the ids of the tag: `# covers: loans#renew case:test_renew_on_time`. Use `case:"<name>"` when the name has a space or a `#`. The value is the whole `name` of the case as the report writes it, and it equals the name byte for byte. A part of a name binds nothing: `case:closes` does not bind the case `Valves closes`, and the message names the cases of the report that end with the value. A tag with `case:` needs no test under it. These make the `case:` not valid: no name, a space after the colon, a quote that is not closed, an empty name in quotes, a `"` inside the name, and another `"` in the rest of the line. Such a tag binds no case (the reason `no-case`, and the message says that the `case:` is not valid), and it never binds the test under it. Write the name without a `"`, with no space after the colon.
+`case:<name>` follows the ids of the tag: `# covers: loans#renew case:test_renew_on_time`. Use `case:"<name>"` when the name has a space or a `#`. The value is the whole `name` of the case as the report writes it, and it equals the name byte for byte. A part of a name binds nothing: `case:closes` does not bind the case `Valves closes`, and the message names the cases of the report that end with the value. A tag with `case:` needs no test under it. These make the `case:` not valid: no name, a space after the colon, a quote that is not closed, an empty name in quotes, a `"` inside the name, another `"` in the rest of the line, and a second `case:` word before the next `covers:` of the line. One tag takes one `case:`, so write one tag for each case. Such a tag binds no case (the reason `no-case`, and the message says that the `case:` is not valid), and it never binds the test under it. Write the name without a `"`, with no space after the colon.
 
 The value takes the place of the built name, and spec-dna builds no name. A case with the `file` of another file is another test. Each other case of the name is in the set. Such a case is an own case when a full field ties it to the tag file:
 
@@ -199,15 +256,42 @@ A bind is weak when a case of its set is weak. SD621 names one cause, the first 
 | --- | --- | --- |
 | `no-identity` | spec-dna cannot build the identity from the lines: an unreadable chain, a title that is no plain literal, a layout of a file that the path does not tell, or a display name | Add `case:"<name>"` if the case is the test under the tag |
 | `not-unique` | The identity is [not unique](#a-unique-identity) | Rename one of the tests or files, or set the runner so that its report tells them apart. `case:` cannot help, because the names are equal |
-| `by-name` | No full field ties the case to the test: the report or the project does not hold the field | Make the runner write it (jest-junit: `addFileAttribute: "true"`; pytest: `junit_family = xunit1`; gotestsum: `--junitfile-testcase-classname=relative`), or keep the `Cargo.toml` or `go.mod` above the test file |
+| `by-name` | No full field ties the case to the test: the report or the project does not hold the field | Use [the setting that gives a strong bind](#the-settings-that-give-a-strong-bind) where the runner has one, or keep the `Cargo.toml` or `go.mod` above the test file |
 
-A weak bind still counts. With no case of the test and a passed case of its twin, the result is passed with SD621. In `standard` SD621 is a warning. In `strict` it is an error, so it stops `finish` for a requirement that the change adds or changes.
+A weak bind still counts. With no case of the test and a passed case of its twin, the result is passed with SD621. In `standard` SD621 is a warning, and in `lite` it is off.
+
+In `strict`, with no rule for SD621 or for the group `reports` (in a root or in `[rules]`), the level depends on the bind:
+
+- SD621 is an error when [a documented setting of the runner](#the-settings-that-give-a-strong-bind) removes each weak link of the tag.
+- It is a warning in each other case.
+
+A rule for SD621 or for the group `reports` gives its severity to each line, as for each other code. `finish` stops at step 5.4 for a requirement that the change adds or changes only on a line that is an error. In the JSON output, the field `severity` of each line gives its level. The fix at the end of a line names the setting, or says that no setting of the runner gives a strong bind.
+
+### The settings that give a strong bind
+
+spec-dna binds the reports of these runners in its tests, at these versions (`tests/fixtures/runners/`). `generate.sh` of that folder writes the reports again.
+
+| Runner (tested version) | Default report | Strong bind with | SD621 in `strict` |
+| --- | --- | --- | --- |
+| Vitest 5.1.1 | the `classname` is the path of the file: strong | the default. `addFileAttribute: true` adds `file` | error for a `classnameTemplate` that writes a title or a title reading |
+| jest 30.5.2 with jest-junit 17.0.0 | the `classname` equals the `name`, and there is no `file`: weak (`by-name`) | `addFileAttribute: "true"`, or `classNameTemplate: "{filepath}"` | error |
+| pytest 9.2.0 | `junit_family = xunit2`: the dotted module path: strong | the default. `xunit1` adds `file` relative to the rootdir, which changes the `fit` and no weak bind | warning |
+| cargo-nextest 0.9.152 | the binary id and the test path: strong with a `Cargo.toml` above the test file | no setting: cargo-nextest writes no file. A weak bind of cargo-nextest comes from the layout | warning |
+| gotestsum 1.13.0 | `--junitfile-testcase-classname=full`, the default: the import path, strong with a `go.mod` | the default. `relative` and `short` write a folder or a word, which 2 packages can share | error for such a word, when the import path names one folder |
+| go-junit-report 2.1.0 | the import path: strong with a `go.mod` | the default. It has no setting | warning |
+
+A setting counts for a weak case in 2 cases only, and only when each weak case of the set is one of them:
+
+- A case of the row of jest-junit with its defaults (a call, with no `file`), with the cause `by-name`, whose `classname` is a title (it has a space, or it equals the name) or a [title reading](#the-identity-of-a-case): the identity of the test is built, and no other definition builds it. With `case:`, the tag file is a script, and the `classname` is a title. Each other `classname` in this row, such as a module of pytest, has no setting.
+- A word or `.` of Go with a `go.mod`, with the cause `not-unique` only because more than one folder reads as the word, when the import path of the package names one folder.
+
+Each other weak case has no such setting: the cause `no-identity`, a twin, an overload, a template or 2 files of one identity, the line format, a pair that no row lists, cargo-nextest with no `Cargo.toml` or with a module in both root files, Go with no `go.mod`, and pytest. A setting does not give a strong bind where 2 files have one identity: the bind then stays weak with the cause `not-unique`, and that SD621 is a warning.
 
 In [the field `binds`](commands.md#show), `fit` is the full field that tied the own cases (`name` when none did), `cases` is the number of bound cases, and `shared` is true when the worst of more than one identity or repeat decided.
 
 ### The report shapes of the runners
 
-The shapes below come from the documentation or the source of each runner. A table test of spec-dna binds each row of this page in memory against neighbors of the same name. Tests with report files run the shapes of 7 runners (pytest, cargo-nextest, Jest, Vitest, go-junit-report, Surefire and PHPUnit). A layout that this page does not read gives a weak bind, or the reason `no-case`.
+The shapes below come from the documentation or the source of each runner. A table test of spec-dna binds each row of this page in memory against neighbors of the same name. Tests with report files run the shapes of 7 runners (pytest, cargo-nextest, Jest, Vitest, go-junit-report, Surefire and PHPUnit). More tests bind the reports that Vitest, jest with jest-junit, pytest, cargo-nextest, gotestsum and go-junit-report wrote ([The settings that give a strong bind](#the-settings-that-give-a-strong-bind)). A layout that this page does not read gives a weak bind, or the reason `no-case`.
 
 | Runner and producer | `classname` | `name` | `file` |
 | --- | --- | --- | --- |
@@ -215,18 +299,20 @@ The shapes below come from the documentation or the source of each runner. A tab
 | pytest, `junit_family = xunit1` | the same | the same | `tests/test_valves.py` |
 | cargo-nextest, an integration test `tests/valves.rs` | `<package>::valves`, with the `-` of the package | `closes`, or `<module>::closes` | none |
 | cargo-nextest, a unit test | `<package>`, or `<package>::bin/<name>` | `<module>::tests::closes` | none |
-| Jest, jest-junit, the defaults | `Valves closes on timeout` | `Valves closes on timeout` | none |
+| Jest, jest-junit, the defaults | `Valves closes on timeout`. For a test outside a group, one space stands before the title | the same as the `classname` | none |
 | Jest, jest-junit, `addFileAttribute: "true"` | as above | as above | `tests/valves.test.js` |
 | Vitest, `--reporter=junit` | `tests/valves.test.ts` | `Valves > closes on timeout` | none |
 | Playwright, the JUnit reporter | the path from its `rootDir`, for example `valves.spec.ts` | `Valves › closes on timeout`, with a `[<project>]` prefix only with `includeProjectInTestName` | none by default |
 | Go, go-junit-report | `example.org/app/valves` | `TestTimeout`, `TestTimeout/no_reply` | none |
-| Go, gotestsum, `--junitfile-testcase-classname=relative` | `valves` | as go-junit-report | none |
+| Go, gotestsum, the default (`full`) | as go-junit-report | as go-junit-report | none |
+| Go, gotestsum, `--junitfile-testcase-classname=relative` or `short` | `relative`: the folder below the module, `.` for its root. `short`: the last segment of the import path. Each one is less identity than `full` | as go-junit-report | none |
+| Vitest, `classnameTemplate: '{classname}'` | the titles of the groups, or empty for a test outside a group | `Valves > closes on timeout` | none |
 | Java and Kotlin, Maven Surefire with JUnit 5, the phrased names off | `com.example.ValveTest`. For a nested class, Surefire 3.2.5 writes `com.example.ValveTest$Nested`, and a newer Surefire can write the outer class | `flushesFirst`, `flushesFirst(int)[1]` | none |
 | PHP, PHPUnit `--log-junit` | `Tests.ValveTest` | `testClosesOnTimeout`, `testClosesOnTimeout with data set #0` | the absolute path |
 | Ruby, rspec_junit_formatter | `spec.valve_spec` | `Valve closes on timeout` | `./spec/valve_spec.rb` |
 | .NET, JunitXml.TestLogger | `Valves.Tests.ValveTest` | `ClosesOnTimeout`, `ClosesOnTimeout(seconds: 30)` (with `MethodFormat`, the class or the namespace comes first) | none |
 
-No report that a real runner wrote confirms these shapes: the base folder of the path of Playwright, the default display name of xUnit, the `$` of a `@Nested` class of JUnit, the rows `name(int)[1]` of Kotlin, and the `-` of a package name in the binary id of nextest.
+No report that a real runner wrote confirms these shapes: the base folder of the path of Playwright, the default display name of xUnit, the `$` of a `@Nested` class of JUnit, and the rows `name(int)[1]` of Kotlin. A report of cargo-nextest confirms that the binary id keeps the `-` of a package name.
 
 A nextest report has no skipped test by default, so the tag of a skipped test finds no case (`no-case`). With the phrased names on, Surefire writes the display names, so the name of the method is no part of the name of the case, and the tag needs `case:`. JunitXml.TestLogger takes the name from the method in its current source. Other versions and other runners can write a display name, so a method with a display name gives a weak bind.
 
@@ -238,19 +324,46 @@ A report cannot tell these cases apart, or the scanner cannot read them. Each on
 2. A clash with a file outside the code tree: an untracked file outside `[evidence] tests`, or a file that `tree-exclude` matches. The stamp does not cover such a file, so the bind does not read it.
 3. jest-junit with no `addFileAttribute`: always weak.
 4. A Rust or Go tree with no `Cargo.toml` or `go.mod` above the tag file, and a binary, a module path or a folder that 2 files share.
-5. Inherited and shared tests: pytest base classes, abstract bases and interface defaults of JUnit, abstract cases of PHPUnit, shared examples of RSpec. A tag on the base gives a weak bind or `no-case`. A tag in a group with `include_examples` or `include_context` is weak.
+5. Tests that run again under another name. A test of a class runs again in each subclass, and in Python also in a module that imports it. For a tag above a test in a class, or above a function of pytest, spec-dna reads the class lines and the `from` imports of the test files that `[evidence] tests` matches, of the language of the tag file: each file once in a run, before the tag reads any case. A failed case of a second name fails the tag ([The proof](#the-proof)). These lines give a second name:
+    - a class that names the class of the test as a base, also through more subclasses (pytest; Java, Kotlin and C#; PHPUnit), unless it defines the test itself, because it then runs its own test. No class below it counts through it, and a class with a second base can still count through that base. A definition is a line of the body of the class: in Python a `def` or an `async def` of the name, or a statement that binds it; in Java, Kotlin and C# a method of the name with the parameter types of the test; in PHP a function of the name. In Java, Kotlin and C#, a method of the name with other parameter types is an overload. The class stays a second name, and then a case counts only with the parameters of the tagged method: with none, a name with no `(`, or with `()`; else a JUnit tail of its types, or the names that xUnit writes. A tail that spec-dna cannot compare counts;
+    - a Python line `from <module> import <names>` at the module level (also under `if`, `try`, `with` or a loop) of the module of the test, with the test function (a test with no class), such a class or `*`. It counts only when no later statement of the top level of the module binds the name again, such as `test_closes = None` or `def test_closes():`. Such a statement starts at the left margin, and no `if`, loop, `try`, `with` or other head of a block comes before it on its line. A binding in a block never takes the name away, because the block can fail to run: under `if`, `else`, `for`, `while`, `with`, `try`, `except`, `finally` or `match`, or in a function or a class, also on 1 line, such as `if SKIP: test_closes = None`. A default of a parameter of a `lambda` binds nothing. A statement of the top level takes the name away also when it keeps the same test, such as `test_closes = pytest.mark.slow(test_closes)`, so a failed run under the imported name then does not count. A later `import *` of another module is no binding. A name with `as` is an alias. An absolute module names the file beside the importing file when there is one, else each file whose dotted path relates to it.
+
+    Each gives a second name: the module or the package of that file with its class chain, or for PHPUnit its `file` with the class, and the name of the test. A base names a class by the last part of its name, so a class of the same name in another module counts too, and can fail a tag of another test. The read skips the lines that hold no code: a block string of Python that starts a statement, a text block of Java and Kotlin, and a `/* */` comment of Java, Kotlin, C# and PHP. A block with no end skips nothing. Where spec-dna cannot tell, it keeps a second name. A line inside another string, such as a C# raw string or a PHP heredoc, reads as code: it can give a class line or an import, and it gives no definition and no later binding. A statement directly after a condition on its line, such as `if x: test_closes = None` in a class body, is no definition. A later part of such a line, as in `if x: pass; test_closes = None` in a class body, still reads as a definition, so a failed run under that subclass then does not count. The read has bounds:
+    - a class header with no end within 64 lines and 16 KiB names each class as a base;
+    - a statement of Python that does not end within 200 lines and 64 KiB is not read, so it is no import. After it, spec-dna reads the imports of that file, but no definition and no later binding, so no second name goes;
+    - the table of 1 language holds 1,000,000 class lines, and 1,000,000 names of imports, definitions and bindings. At a bound the read stops, and each failed case with the name of a tagged test under another `classname` counts as a case of a second name.
+    - a class line with more than 16 annotations, attributes or modifier words before `class`, a class inside more than 32 groups, and a `classname` with more than 32 dots are not read, with no message. A second name past such a bound is lost, so a failed run under it does not count.
+
+    It does not find these:
+    - an alias of a base or of an import (`import TestValve as V`), and an import of a re-exported name;
+    - a subclass that binds the name again to the same function in its body, such as `test_closes = TestValve.test_closes`. spec-dna reads that line as a definition of the test, so the subclass gives no second name, and a failed run there is not counted. A tag with `case:test_closes` in the file of the subclass binds each case of that whole name with no `file` or with the `file` of that file, so the failed run then counts, as a weak bind (SD621). A failed case of that name in another module with no `file` then counts too;
+    - an override that calls the test of its base, such as `def test_closes(self): super().test_closes()` in Python, `super.closes()` in Java and Kotlin, or `base.Closes()` in C#. spec-dna reads the override as a test of the subclass itself, so the subclass gives no second name, and a failed run there is not counted. Put the same `covers:` tag above the override too: it binds the case of the subclass, and a failed case of any tag of a requirement leaves the requirement unproven;
+    - a class that the code makes at run time, and a hook, a plugin or a `conftest.py` that collects the test again;
+    - a base outside the code tree, or in a file that `[evidence] tests` does not match;
+    - an interface, a default method or a trait, and shared examples of RSpec;
+    - an import from a module that imported the test itself, and a nested class reached through the outer class of a subclass;
+    - Ruby, Go, Rust, JavaScript and TypeScript. In Ruby, a case of a subclass of minitest is already a weak link, because no row decides for a `.rb` file.
+    A tag on a base with no run of its own gives a weak bind or `no-case`. A tag in a group with `include_examples` or `include_context` is weak.
 6. Generated names: templates, `.each`, `@TestFactory`, a display name that is not a literal, the phrased names of Surefire. A tag above a template has no name to compare. Use `case:`, which stays weak where [The name of a case with `case:`](#the-name-of-a-case-with-case) says. A template that can give the title of a plain test makes that test weak. spec-dna does not see the title of a table in a template literal of more than one line, or a `.runIf` whose condition takes more than one line.
 7. Lines that the scanner cannot read: no indent, a title from a variable or a constant path, a group head on 2 lines, a test on 2 lines before its `(` (`no-test`).
 8. Custom Rust targets (`[[test]] path`, `harness = false`, `#[path]`, a binary of `[[bin]]` with another name): the mapping is wrong, so the bind is weak or `no-case`.
 9. A runner that does not write a skipped test (nextest by default): `no-case`, which is the correct result.
-10. A custom `classNameTemplate` or `titleTemplate` of jest-junit that changes the name: the case has another title, so the tag gets `no-case`. A `classNameTemplate` of one word can also name another file of the code tree. Then the case is another test. This also applies to a report whose `classname` is the bare title. For example, the case of the tagged test has the name `Auth login` and the `classname` `login`, and the code tree has a folder `src/login/`. The case then leaves the set, also when it failed. With no other case of the test, the result is `no-case`. When a weak case of the test stays in the set and passed, the result is passed with SD621.
-11. A Scala test with `def` reads as the form `def`, so its JUnit `classname` is another test. Use `case:`.
-12. A report of 2 languages: a case of another language with the same name is another test when its field names a file of the code tree ([A case of another file](#a-case-of-another-file)). When it names no file, and no row reads its shape, it is a weak link (`by-name`) of the tag.
+10. With another `ancestorSeparator` than a space, ` > ` or ` › `, the name of the case of a test in 2 or more groups holds none of the built names, so the case is not in the set. Beside a weak pass it still decides where the separator has no letter and no digit ([The proof](#the-proof)). With another separator, a weak passed case of the name can prove the tag. A custom `titleTemplate` of jest-junit that drops the titles of the groups changes the name of the case. With no other case, the tag gets `no-case`. With a passed case of the full name in another report, the set of the tag gives that pass, with SD621. A failed case under the short name then decides beside the pass when its `file` or its `classname` names the tag file, or its `classname`, alone or followed by a space and the name, is a full title of the test ([The proof](#the-proof)). This covers `titleTemplate: "{title}"` alone, and with `classNameTemplate: "{classname}"`. It does not cover a case with no `file` whose `classname` holds no full title: `{suitename}` in a chain of 2 or more groups, `{displayName}`, or a text with no variable. Then the tag reads passed, also when its test failed. With a `titleTemplate` that drops the title of the test, no case names the test, so a passed case of another test of the full name gives a weak pass (SD621). A custom `classNameTemplate` keeps the case in the set of the tag, as a weak link (SD621), unless spec-dna finds a test of the same name in the one other file that the text names. Then the case leaves the set, also when it failed. Beside a weak pass it still decides. When the same test also passed as its own case, in the same report or another one, such as a second run with another setting, the tag reads passed with no SD621. An example is the template `Valves.spec.js` with a file of that name that has the same test.
+11. A Scala test with `def` reads as the form `def`. spec-dna reads no package of it, and the row of pytest does not decide for a `.scala` file, so its JUnit case is a weak link (`by-name`). spec-dna finds no test in a `.scala` file by a dotted name, because the class index does not read it.
+12. A report of 2 languages: a case of another language with the same name leaves the set when spec-dna finds its test in its own file ([A case of another file](#a-case-of-another-file)), or when a field of a row of the language of the tag file differs. A tag with a passed own case then keeps its pass. A tag with no passed own case still reads failed or skipped beside such a case, where [the proof](#the-proof) counts it. In these shapes the case does not leave the set. It stays a weak link (SD621), and its fail makes each tag of the name unproven, never proven in silence:
+    - its test file is outside the code tree;
+    - its `classname` is a word or a title: pytest with a rootdir below, gotestsum `relative` and `short`, a class of minitest, the defaults of jest-junit, and the line format with the path `-`;
+    - spec-dna cannot read its test: a file with no indent, a group of a template, a title that is no literal;
+    - its `classname` names more than one file, or 2 files of a Go package build the test.
 13. A name of more than 256 characters or more than 32 separators has not each part as a key. It binds by the built name, also with its row tail, or by `case:` (the reason `long-name`).
 14. A Playwright test with no `describe` and no project prefix has the shape of a Vitest test. When it runs in 2 projects, its 2 cases in one report count as 2 cases, not as 2 runs, and the worst result of them decides.
-15. [The class index](#the-class-index) does not read a `struct` or an `enum`, also not a C# `record struct`. It does not read a Java or C# `record` when the name is not on the line of the word `record`. It does not read a file of Scala or Groovy, or a `.kts` file. A twin class in one of these gives a silent bind when no path shows the clash. A tag in a file of Scala or Groovy, or in a `.kts` file, does not ask the index. A line of a comment or a string that reads as a `package` or `namespace` line also takes the classes below it out of the default namespace. This matters only for a tag in the default namespace.
-16. A case of another language with the same name, whose dotted `classname` names no file and no folder of the code tree, is a case of limit 12 that stays in the set. This occurs when the folders do not show the package. For example, a tag is on the Rust test `closesv1`, and `src/test/kotlin/ValveV1Test.kt` holds the Kotlin class `com.example.ValveV1Test`. When the nextest case `closesv1` passed and the Kotlin case `closesv1` of that class failed, the result is failed with SD621.
-17. Speed: when many tags are above tests with one title, and the reports have many cases with that title, each tag reads each of these cases. A check measured this with 600,000 cases of one title: 100 tags took 9.7 s, 500 tags 45 s, and 2,000 tags 171 s and 797 MiB. The result stays correct. On the same loads, spec-dna 0.8.0 was slower.
+15. [The class index](#the-class-index) does not read a Java or C# `record` when the name is not on the line of the word `record`. It does not read a file of Scala or Groovy, or a `.kts` file. A twin class in one of these gives a silent bind when no path shows the clash. A tag in a file of Scala or Groovy, or in a `.kts` file, does not ask the index. A line of a comment or a string that reads as a `package` or `namespace` line also takes the classes below it out of the default namespace. This matters only for a tag in the default namespace.
+16. A case of a runner that no row lists stays a weak link, unless spec-dna finds its test in another file. `case:` binds it, as a weak link. A second loss of the case of the tagged test is known: a runner of the language of the tag file that writes another shape of a field, such as a converter of `cargo test` that writes `_` for the `-` of a package name. The row of that language then reads the case as another test, also when it failed. Beside a weak pass it still decides, because its name is a built name. When the same test also passed as its own case, in the same report or another one, such as a run of nextest, the tag reads passed with no SD621.
+17. Speed: a tag reads the cases with a name that it builds, from its own base name where a `file` gives one. The cases with no locator that no built name finds are judged once for all tags of one title. [The bench](../bench/tool/README.md#loads-of-the-bind) puts 2,000 tags above tests with one title, with 600,000 cases of that title in other files, in Vitest, in jest-junit with its defaults and in the line format. At a load average of 19 to 31 on 16 CPUs, a check took 1.2 to 2.8 s of wall time with these tags, and 1.0 to 1.3 s with the same test files and no `covers:` line (medians of 5 rounds). The tags added 0.00 to 0.15 s of CPU time (median), within the target of 1 s. A single round gave from 0.6 s less to 0.8 s more. In the line format, the wall time grew by a median of 1.0 s with no more CPU time, on that loaded machine. The 2,000 test files alone added 1.1 to 1.7 s of CPU time. In 1 run of each load, the binary before this change took 162 s in Vitest and 239 s in jest-junit, and did not end in 600 s in the line format. The `classname` of pytest, JUnit, xUnit, Go and cargo-nextest tells 2 tests of one name apart. For these, spec-dna finds the file of the test of each case of a name once in a run, and a tag reads the cases of its own file and the cases whose test it finds in no file. A tag of Go also reads the cases of the other test files of its folder. A word of gotestsum `short` or `relative`, or of pytest below a rootdir, that names 1 folder of Go or 1 module with the test is a case of that place: a tag of Go or pytest reads the words of its own folder or module. 2 shapes still cost the number of tags times the number of cases of one name:
+    - Cases of one name whose test spec-dna finds in no file: a `classname` that is a title, such as jest-junit with its defaults, a word that names more than 1 folder or module, or none, or a word of nextest or of a JVM class, the line format with `-`, a test file outside the code tree, a test that spec-dna cannot read, and an inherited case, whose file defines no test of the name. Each of these cases is in the set of each tag, or needs the full compare. A test with no group and a title that many files have, in jest-junit with its defaults, is such a shape.
+    - A tag whose test has a title in the form of a locator, such as `describe('format.js')`. It reads each case of its name.
+
+    A tag with no passed own case also reads the failed and skipped cases that can count beside its pass ([The proof](#the-proof)): those with a built name of the test, those whose `file` has the base name of the tag file or whose `classname` names it, those whose `classname` gives the full title of the test, and those of a row where the name form is enough. So many skipped cases in files of one base name, such as `index.test.ts`, cost each such tag. The reports of the bench have no failed and no skipped case.
 
 ## The code tree and the stamp
 

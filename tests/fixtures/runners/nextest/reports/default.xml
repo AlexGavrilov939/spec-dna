@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="14" skipped="0" failures="9" errors="0" uuid="00000000-0000-0000-0000-000000000000" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001">
+    <testsuite name="gate-ctl" tests="3" skipped="0" errors="0" failures="2">
+        <testcase name="arm::tests::closes_on_timeout" classname="gate-ctl" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001"/>
+        <testcase name="blinks" classname="gate-ctl" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001">
+            <failure message="Error: &quot;the lamp stays on&quot;" type="test failure with exit code 101">Error: &quot;the lamp stays on&quot;</failure>
+            <system-out>
+running 1 test
+test blinks ... FAILED
+
+failures:
+
+failures:
+    blinks
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>Error: &quot;the lamp stays on&quot;
+</system-err>
+        </testcase>
+        <testcase name="tests::alarms" classname="gate-ctl" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001">
+            <failure message="Error: &quot;no alarm&quot;" type="test failure with exit code 101">Error: &quot;no alarm&quot;</failure>
+            <system-out>
+running 1 test
+test tests::alarms ... FAILED
+
+failures:
+
+failures:
+    tests::alarms
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>Error: &quot;no alarm&quot;
+</system-err>
+        </testcase>
+    </testsuite>
+    <testsuite name="gate-ctl::arm" tests="1" skipped="0" errors="0" failures="1">
+        <testcase name="limits::stops_at_the_top" classname="gate-ctl::arm" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001">
+            <failure message="Error: &quot;the arm goes on&quot;" type="test failure with exit code 101">Error: &quot;the arm goes on&quot;</failure>
+            <system-out>
+running 1 test
+test limits::stops_at_the_top ... FAILED
+
+failures:
+
+failures:
+    limits::stops_at_the_top
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>Error: &quot;the arm goes on&quot;
+</system-err>
+        </testcase>
+    </testsuite>
+    <testsuite name="gate-ctl::entry" tests="3" skipped="0" errors="0" failures="1">
+        <testcase name="closes_on_timeout" classname="gate-ctl::entry" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001"/>
+        <testcase name="locks_when_idle" classname="gate-ctl::entry" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001">
+            <failure message="Error: &quot;not locked&quot;" type="test failure with exit code 101">Error: &quot;not locked&quot;</failure>
+            <system-out>
+running 1 test
+test locks_when_idle ... FAILED
+
+failures:
+
+failures:
+    locks_when_idle
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>Error: &quot;not locked&quot;
+</system-err>
+        </testcase>
+        <testcase name="opens_on_request" classname="gate-ctl::entry" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001"/>
+    </testsuite>
+    <testsuite name="gate-ctl::exit" tests="1" skipped="0" errors="0" failures="1">
+        <testcase name="closes_on_timeout" classname="gate-ctl::exit" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001">
+            <failure message="Error: &quot;still open&quot;" type="test failure with exit code 101">Error: &quot;still open&quot;</failure>
+            <system-out>
+running 1 test
+test closes_on_timeout ... FAILED
+
+failures:
+
+failures:
+    closes_on_timeout
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>Error: &quot;still open&quot;
+</system-err>
+        </testcase>
+    </testsuite>
+    <testsuite name="gate-ctl::tables" tests="4" skipped="0" errors="0" failures="2">
+        <testcase name="counter::daily::counts_car_1" classname="gate-ctl::tables" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001"/>
+        <testcase name="counter::daily::counts_car_2" classname="gate-ctl::tables" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001">
+            <failure message="Error: &quot;lost a car&quot;" type="test failure with exit code 101">Error: &quot;lost a car&quot;</failure>
+            <system-out>
+running 1 test
+test counter::daily::counts_car_2 ... FAILED
+
+failures:
+
+failures:
+    counter::daily::counts_car_2
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>Error: &quot;lost a car&quot;
+</system-err>
+        </testcase>
+        <testcase name="north::lights_the_lamp" classname="gate-ctl::tables" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001"/>
+        <testcase name="south::lights_the_lamp" classname="gate-ctl::tables" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001">
+            <failure message="Error: &quot;lamp is dark&quot;" type="test failure with exit code 101">Error: &quot;lamp is dark&quot;</failure>
+            <system-out>
+running 1 test
+test south::lights_the_lamp ... FAILED
+
+failures:
+
+failures:
+    south::lights_the_lamp
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>Error: &quot;lamp is dark&quot;
+</system-err>
+        </testcase>
+    </testsuite>
+    <testsuite name="gate-ctl::bin/gate-ctl" tests="1" skipped="0" errors="0" failures="1">
+        <testcase name="tests::closes_on_timeout" classname="gate-ctl::bin/gate-ctl" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001">
+            <failure message="Error: &quot;still open&quot;" type="test failure with exit code 101">Error: &quot;still open&quot;</failure>
+            <system-out>
+running 1 test
+test tests::closes_on_timeout ... FAILED
+
+failures:
+
+failures:
+    tests::closes_on_timeout
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>Error: &quot;still open&quot;
+</system-err>
+        </testcase>
+    </testsuite>
+    <testsuite name="gate-ctl::bin/gate-probe" tests="1" skipped="0" errors="0" failures="1">
+        <testcase name="probes" classname="gate-ctl::bin/gate-probe" timestamp="2026-01-01T00:00:00.000+00:00" time="0.001">
+            <failure message="Error: &quot;no answer&quot;" type="test failure with exit code 101">Error: &quot;no answer&quot;</failure>
+            <system-out>
+running 1 test
+test probes ... FAILED
+
+failures:
+
+failures:
+    probes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>Error: &quot;no answer&quot;
+</system-err>
+        </testcase>
+    </testsuite>
+</testsuites>
