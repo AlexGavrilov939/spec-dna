@@ -1170,7 +1170,7 @@ fn summary_after_entry(
                 .rposition(|&i| matches!(plan[i].2, Tier::Convention | Tier::Rule))
         })
         .map_or(0, |at| at + 1);
-    let reserve = room_without_tier(&rest, after, sizes);
+    let (reserve, _) = room_without_tier(&rest, after, sizes);
     let share = (sizes.budget / SUMMARY_SHARE).min(sizes.budget.saturating_sub(reserve));
     tier.sort_by_cached_key(|&i| summary_fill_key(c, places, plan[i].0, plan[i].1, i));
     rest.splice(after..after, tier);
@@ -1179,16 +1179,14 @@ fn summary_after_entry(
 
 /// The packing order and the share of the tier `summary` by D101, for a request
 /// with a code path and no document target. The order is the best detail
-/// section, the tier in its fill order, and then the other sections in the
-/// order of `order`. Such a request has no convention. The best detail section
-/// is the first section of `order` that can be in full and is not in
-/// `first_tier` (the sections of step 0). With no query, it is thus never of
-/// the tier `more` or `linked`. Under a query, a section of these tiers that
-/// matches can be in full, so it can be the best detail section.
+/// section (`best_detail`), the tier in its fill order, and then the other
+/// sections in the order of `order`. Such a request has no convention.
+/// `first_tier` has the sections of step 0.
 ///
 /// The share is at most a half of the budget, and it never takes the room of
 /// the best detail section. In these limits, it is the room that the first tier
-/// and the best detail section leave, but never less than `title_floor`.
+/// and the best detail section leave, but never less than `title_floor`. With
+/// no best detail section, no section needs that room.
 fn summary_after_best_detail(
     c: &Corpus,
     places: &Places,
@@ -1201,22 +1199,19 @@ fn summary_after_best_detail(
         order.into_iter().partition(|&i| plan[i].2 == Tier::Summary);
     tier.sort_by_cached_key(|&i| summary_fill_key(c, places, plan[i].0, plan[i].1, i));
     let is_first = |i: usize| first_tier.contains(&(plan[i].0, plan[i].1));
-    let best = others
-        .iter()
-        .position(|&i| sizes.eligible[i] && !is_first(i))
-        .map(|at| others.remove(at));
+    let best = best_detail(&others, is_first, sizes).map(|at| others.remove(at));
     let head = usize::from(best.is_some());
 
     // The room of the best detail section.
     let with_best: Vec<usize> = best.into_iter().chain(others.iter().copied()).collect();
-    let room_of_best = room_without_tier(&with_best, head, sizes);
+    let (room_of_best, _) = room_without_tier(&with_best, head, sizes);
     // The room of the best detail section and of the first tier. Under a query,
     // the rank can put a section of the first tier lower, so this count moves
     // it up. The packing order keeps the rank.
     let (first, later): (Vec<usize>, Vec<usize>) = others.iter().partition(|&&i| is_first(i));
     let n_first = first.len();
     let with_first: Vec<usize> = best.into_iter().chain(first).chain(later).collect();
-    let room_of_first = room_without_tier(&with_first, head + n_first, sizes);
+    let (room_of_first, _) = room_without_tier(&with_first, head + n_first, sizes);
 
     // The title sections come first in the fill order.
     let titles: Vec<(u32, u32)> = tier
@@ -1234,6 +1229,36 @@ fn summary_after_best_detail(
         );
     let order = best.into_iter().chain(tier).chain(others).collect();
     (order, share)
+}
+
+/// The place in `others`, the sections outside the tier in their order, of the
+/// best detail section (ADR 0035): the first section after the first tier that
+/// `context` can serve in full. "Can" is about the room that is there for it:
+///
+/// - It is the first such section that the packing with no tier serves in
+///   full. In that packing, the first tier takes its room first, and a section
+///   that is too large for the rest is skipped.
+/// - If that packing serves none, it is the first section that fits when it
+///   comes first. The first tier then gives it the room.
+///
+/// The result fits when it comes first, so the share can keep its room. With no
+/// query, a section of the tier `more` or `linked` is never in full. Under a
+/// query, a section of these tiers that matches can be. `None`: no section
+/// fits.
+fn best_detail(others: &[usize], is_first: impl Fn(usize) -> bool, sizes: &Sizes) -> Option<usize> {
+    let fits_first = |at: usize| {
+        let mut moved = others.to_vec();
+        let section = moved.remove(at);
+        moved.insert(0, section);
+        room_without_tier(&moved, 1, sizes).1[0]
+    };
+    let (_, full) = room_without_tier(others, others.len(), sizes);
+    let details =
+        || (0..others.len()).filter(|&at| sizes.eligible[others[at]] && !is_first(others[at]));
+    details()
+        .filter(|&at| full[at])
+        .chain(details())
+        .find(|&at| fits_first(at))
 }
 
 /// The least share of the tier `summary` for a code path, if the best detail
@@ -1284,18 +1309,20 @@ fn summary_fill_key(
     (heading != 0, class, shallow, doc.id.clone(), heading, at)
 }
 
-/// The characters that the packing gives to the other sections when the tier
-/// `summary` is not there, with only the first `n_before` sections in full.
-/// `order` has the sections that are not in the tier, in the order of the
-/// count. The map pass lists the stub lines of the convention files and of all
-/// these sections, also of those after the first `n_before`, because the map
-/// pass comes before the full text. Then the full pass gives the full text of
-/// the convention files and of the first `n_before` sections, as far as it fits
-/// in the budget. A share of at most `budget - result` thus never makes the
-/// tier push one of these full sections out. The result does not keep the stub
-/// lines of the later sections: the real map pass caps all stub lines at half of
-/// the budget and lists those of the tier before the later ones.
-fn room_without_tier(order: &[usize], n_before: usize, sizes: &Sizes) -> u32 {
+/// The packing of the other sections when the tier `summary` is not there,
+/// with only the first `n_before` sections in full. It returns the characters
+/// that the packing uses, and for each of the first `n_before` sections of
+/// `order` whether it is in full. `order` has the sections that are not in the
+/// tier, in the order of the count. The map pass lists the stub lines of the
+/// convention files and of all these sections, also of those after the first
+/// `n_before`, because the map pass comes before the full text. Then the full
+/// pass gives the full text of the convention files and of the first
+/// `n_before` sections, as far as it fits in the budget. A share of at most
+/// `budget - used` thus never makes the tier push one of these full sections
+/// out. The count does not keep the stub lines of the later sections: the real
+/// map pass caps all stub lines at half of the budget and lists those of the
+/// tier before the later ones.
+fn room_without_tier(order: &[usize], n_before: usize, sizes: &Sizes) -> (u32, Vec<bool>) {
     let &Sizes {
         costs,
         eligible,
@@ -1327,14 +1354,16 @@ fn room_without_tier(order: &[usize], n_before: usize, sizes: &Sizes) -> u32 {
             used += extra;
         }
     }
+    let mut full = vec![false; n_before.min(order.len())];
     for (k, &i) in order.iter().enumerate().take(n_before) {
         let (f, stub) = costs[i];
         let extra = if listed[k] { f.saturating_sub(stub) } else { f };
         if eligible[i] && used + extra <= budget {
             used += extra;
+            full[k] = true;
         }
     }
-    used
+    (used, full)
 }
 
 /// The share of the tier `summary`: how many of its sections, in the fill

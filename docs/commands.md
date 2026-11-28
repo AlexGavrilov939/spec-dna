@@ -268,7 +268,12 @@ With a code path and no document target, a source file gets the summaries of its
 2. The tier.
 3. All other sections, the first tier included. They keep the order of the list above, or the order of the rank with `--query`.
 
-The best detail section is the first section after the first tier that `context` can serve in full. Usually it is the first section of the best document that cites the file. With no such citation, it comes from a document whose `applies-to` matches the path, or from a citation of a directory. With no `--query`, it is never one of "the other sections" (item 9) or a section of a linked document. With `--query`, it is the best-ranked section after the first tier that can be in full. A matched section of item 9 or of a linked document can thus be the best detail section.
+The best detail section is the first section after the first tier that `context` can serve in full. A section that is too large for the room is never the best detail section. The sections after the first tier have the order of the list above, or the order of the rank with `--query`. `context` takes the first of these that fits:
+
+- A section that is in full when the first tier gets its room before it, and the tier `summary` gets none.
+- If there is no such section, a section that fits when it gets its room before the first tier.
+
+Usually the best detail section comes from the best document that cites the file. When the first tier leaves only a small room, it can be a small section, such as a title section, and a larger section of a better document is then not the best one. With no such citation, it comes from a document whose `applies-to` matches the path, or from a citation of a directory. With no `--query`, it is never one of "the other sections" (item 9) or a section of a linked document. A matched section of these can be the best detail section with `--query`. If no section fits, there is no best detail section, and no section needs that room.
 
 The share of the tier is at most a half of the budget, and it never takes the room of the best detail section. In these limits, the tier gets the room that the first tier and the best detail section leave. It always gets at least the floor, if the best detail section leaves that room. The floor has the room of the first title section of the tier in full, and of one stub line for each other title section. It is at most a quarter of the budget.
 

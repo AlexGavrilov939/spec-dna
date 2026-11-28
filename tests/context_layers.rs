@@ -2731,3 +2731,211 @@ fn a_title_over_a_quarter_of_the_budget_gives_the_floor_of_the_stub_lines() {
         .unwrap_or_else(|| panic!("{json}"));
     assert!((2_950..3_050).contains(&chars), "{chars}: {json}");
 }
+
+/// The source file of the trees with sections of chosen sizes.
+const DRIVE: &str = "src/core/drive.rs";
+
+/// A section text of about `chars` characters that starts with `start`.
+fn filled(start: &str, chars: usize) -> String {
+    let more = " The drive keeps the speed.".repeat(chars / 27 + 1);
+    format!("{start}{more}")
+        .chars()
+        .take(chars.max(start.len()))
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
+/// A tree with sections of chosen sizes: the areas `alpha`, `beta` and
+/// `gamma` with a summary each, `system` and `product`, one rule with
+/// `rules.0` sections of about `rules.1` characters, and one requirement
+/// document for each item of `citing`. The one requirement section of such a
+/// document has about that many characters and names `DRIVE`. The documents
+/// are in the order of the rank: they have equal points, so the rank goes by
+/// path. With no `rollup`, the tree has no summary and no `rests-on`.
+fn sized_tree(citing: &[usize], rules: (usize, usize), rollup: bool) -> Repo {
+    let head = if rollup {
+        D83_HEAD.to_string()
+    } else {
+        D83_HEAD.replace("[layers.summaries]\ntypes = [\"summary\"]\n\n", "")
+    };
+    let r = Repo::with(&head, ROLL_ROOTS);
+    r.write(DRIVE, "pub fn spin_up() {}\n");
+    let cases: String = (0..rules.0)
+        .map(|n| {
+            let text = filled(
+                &format!("- **rule-{n}**: Each module SHALL keep rule {n}."),
+                rules.1,
+            );
+            let heading = if n == 0 {
+                "Rules".to_string()
+            } else {
+                format!("Case {n}")
+            };
+            format!("\n## {heading}\n\n{text}\n")
+        })
+        .collect();
+    r.write(
+        "docs/rules/drive.md",
+        &format!("---\ntype: rule\nstatus: active\n---\n# Drive rules\n{cases}"),
+    );
+    const AREAS: [&str; 3] = ["alpha", "beta", "gamma"];
+    for (i, &chars) in citing.iter().enumerate() {
+        let area = AREAS[i * AREAS.len() / citing.len()];
+        let text = filled(
+            &format!("- **part-{i}**: The drive SHALL keep part {i}. See `{DRIVE}`."),
+            chars,
+        );
+        r.write(
+            &format!("docs/requirements/{area}/c{i}.md"),
+            &format!(
+                "---\nstatus: active\n---\n# C{i}\n\nThe part {i} of the drive.\n\n## Requirements\n\n{text}\n"
+            ),
+        );
+    }
+    let tops = [
+        ("docs/system.md", "system", "Drive system"),
+        ("docs/product.md", "product", "Drive product"),
+    ];
+    if !rollup {
+        for (path, _, title) in tops {
+            r.write(path, &format!("# {title}\n\nThe drive turns.\n"));
+        }
+        return r;
+    }
+    for area in AREAS {
+        let body = filled("The area turns the drive.", 500);
+        summary(&r, area, &format!("{body}\n\n## Limits\n\n{body}"));
+    }
+    for (path, id, title) in tops {
+        let body = filled("The drive turns.", 350);
+        top(
+            &r,
+            path,
+            id,
+            title,
+            &format!("{body}\n\n## Parts\n\n{body}"),
+        );
+    }
+    let (code, out, err) = r.run(&["check", "--all"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r
+}
+
+/// The first section after the first tier that `context <args>` serves in
+/// full. With no query, the order of the output below the tier `summary` is
+/// the order of the packing. The trees here have no top file in the first
+/// tier.
+fn first_detail(r: &Repo, args: &[&str], budget: u32) -> Option<String> {
+    let b = budget.to_string();
+    let mut all = vec!["context"];
+    all.extend(args);
+    all.extend(["--budget", &b, "--json"]);
+    let (code, json, err) = r.run_committed(&all);
+    assert_eq!(code, 0, "{json}{err}");
+    parse_units(&json)
+        .into_iter()
+        .find(|u| u.2 && u.1 != "rule" && u.1 != "summary")
+        .map(|u| u.0)
+}
+
+/// The budgets of a sweep where the tree with no roll-up serves a first
+/// detail section in full and the tree with the roll-up does not serve that
+/// section in full. Also the number of budgets that have such a section.
+fn lost_first_detail(
+    with: &Repo,
+    plain: &Repo,
+    budgets: impl Iterator<Item = u32>,
+) -> (usize, Vec<u32>) {
+    // `run` commits each tree once.
+    with.run(&["check", "--all"]);
+    plain.run(&["check", "--all"]);
+    let (mut served, mut lost) = (0, Vec::new());
+    for budget in budgets {
+        let Some(id) = first_detail(plain, &[DRIVE], budget) else {
+            continue;
+        };
+        served += 1;
+        if !full_units(with, &[DRIVE], budget).contains(&id) {
+            lost.push(budget);
+        }
+    }
+    (served, lost)
+}
+
+#[test]
+fn a_section_too_large_to_fit_is_not_the_best_detail_section() {
+    // The requirement section of the best citing document does not fit. The
+    // next one does, and it must stay in full.
+    let with = sized_tree(&[3_024, 510, 406], (2, 130), true);
+    let plain = sized_tree(&[3_024, 510, 406], (2, 130), false);
+    let budgets = [2_000, 2_500, 3_000];
+    let (served, lost) = lost_first_detail(&with, &plain, budgets.into_iter());
+    assert_eq!(served, 3);
+    assert!(lost.is_empty(), "{lost:?}");
+}
+
+/// The trees of the sweep of the best detail section: the sizes of the citing
+/// sections in the order of the rank, and the rule sections as number and
+/// size.
+const SIZED: [(&[usize], (usize, usize)); 5] = [
+    (&[3_000, 450, 350], (2, 100)),
+    (&[1_500, 300, 1_200, 250], (4, 300)),
+    (&[5_000, 4_000, 600], (8, 310)),
+    (&[700, 3_000, 450, 2_000, 350], (40, 150)),
+    (&[3_000, 3_500, 2_800], (2, 100)),
+];
+
+#[test]
+fn the_first_detail_section_that_a_tree_with_no_rollup_serves_stays_in_full() {
+    let mut all = Vec::new();
+    for (citing, rules) in SIZED {
+        let with = sized_tree(citing, rules, true);
+        let plain = sized_tree(citing, rules, false);
+        let (served, lost) = lost_first_detail(&with, &plain, (500..=14_000).step_by(50));
+        // `cargo test -- --nocapture` shows the count of each tree.
+        println!(
+            "{citing:?} {rules:?}: served at {served} budgets, lost at {}: {lost:?}",
+            lost.len()
+        );
+        assert!(served > 100, "{citing:?}: {served}");
+        if !lost.is_empty() {
+            all.push((citing, lost.len()));
+        }
+    }
+    assert!(all.is_empty(), "budgets with a loss, by tree: {all:?}");
+}
+
+#[test]
+fn where_the_rules_leave_no_room_a_section_that_fits_comes_before_them() {
+    // The first and the last citing section are too large. Where the rules
+    // leave no room for a detail section, the second one comes before them.
+    let with = sized_tree(&[9_000, 450, 9_000], (40, 150), true);
+    let plain = sized_tree(&[9_000, 450, 9_000], (40, 150), false);
+    with.run(&["check", "--all"]);
+    plain.run(&["check", "--all"]);
+    let next = "requirements/beta/c1#requirements".to_string();
+    let mut cases = 0;
+    let mut lost = Vec::new();
+    for budget in (1_500..=6_000).step_by(250) {
+        if first_detail(&plain, &[DRIVE], budget).is_some() {
+            continue;
+        }
+        cases += 1;
+        if !full_units(&with, &[DRIVE], budget).contains(&next) {
+            lost.push(budget);
+        }
+    }
+    assert!(cases > 5, "{cases}");
+    assert!(lost.is_empty(), "{lost:?} of {cases}");
+}
+
+#[test]
+fn where_no_detail_section_fits_the_tier_gets_the_room_that_the_rules_leave() {
+    // Each citing section is larger than the budget: there is no best detail
+    // section, and no room to keep for one.
+    let r = sized_tree(&[3_000, 3_500, 2_800], (2, 100), true);
+    let units = units_of(&r, &[DRIVE], 2_000);
+    assert!(units.iter().any(|u| u.1 == "summary" && u.2), "{units:?}");
+    assert_eq!(count(&units, "rule", false), 0, "{units:?}");
+}
