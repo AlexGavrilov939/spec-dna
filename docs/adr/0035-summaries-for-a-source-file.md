@@ -38,11 +38,11 @@ ADR 0028 is accepted, so this ADR does not edit it. For the requests of the sect
 
 ## Amendments
 
-### 2026-11-28: the share under `--query`, and what the rules lose
+### 2026-11-28: no new rule under `--query`, and the bound on the rules as a goal
 
-Status: accepted by the answer of the owner of 2026-11-28 (option P).
+Status: accepted by 2 answers of the owner of 2026-11-28: a request with `--query` keeps the behavior from before this ADR, and the bound on the rules is a goal.
 
 These rules apply in place of the named text of "Decision Outcome".
 
-- The item on the share, the sentence "In these limits, the share is the room that the first tier and the best detail section leave": the share is the room that the packing leaves after the best detail section and after each section up to the last section of the first tier, in the packing order without the tier. With no query, the first tier comes right after the best detail section, so the share and the output do not change. Under `--query`, the rank can put other sections above a section of the first tier. They get their room before that section, so the share leaves their room too.
-- The item on the floor, the sentence "Its rules lose at most the room of the best detail section and of the floor": the loss of the rules is the room that their sections have in the output, against the same tree with no roll-up. A rule section that is a stub line in place of its full text keeps that line, so the line is no part of its loss. The bound is not exact. The stub lines of the tier come first in the map, so at a tight budget a rule can get no line and be absent from the output, also with no query. A section is also in full or not. With this loss, the measurement of the build on made-up trees finds 0 of 1,350 cells over the bound with a query, and 7 of 225 cells with no query, by at most 126 characters. In 6 of these 7, some rules have no line. The test of the repository lists its 9 cells over the bound of 675, by at most 43 characters, 4 of them with no query.
+- The sentence "These rules apply to a request that has a code path and no document target, when the chain of the tier is not empty": the request also has no `--query`. A request with `--query` keeps the rules of ADR 0028 and of its amendment of 2026-11-24, as a request with a document target does. Thus its tier gets only the room that the sections before it in the packing order leave.
+- The sentence "Its rules lose at most the room of the best detail section and of the floor": this is a goal, not a guarantee. The loss of the rules is the room that their sections have in the output, against the same tree with no roll-up. A stub line that a rule keeps is no part of its loss. The stub lines of the tier come first in the map, so at a tight budget a rule can get no line and be absent from the output. A section is also in full or not. With no query, the rules lose more than the goal in 7 of 225 cells of the made-up trees of the build, by at most 126 characters, and in 46 of 672 cells of the random trees of `checker`, by at most 347 characters. In some of these cells a rule is absent from the output.
