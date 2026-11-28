@@ -47,8 +47,11 @@
 //! - With a code path and no document target, the tier comes after the best
 //!   detail section and before all other sections, the first tier too. It
 //!   never takes the room of the best detail section. It takes room of the
-//!   first tier only up to the room of the title sections (design 0.8.1, D101;
-//!   ADR 0035)
+//!   first tier only up to the room of the title sections. Stub lines do not
+//!   count in that room, and a section is in full or not, so this limit is
+//!   not exact. Under a query, the share also leaves the room of each section
+//!   that the rank puts above a section of the first tier (design 0.8.1,
+//!   D101; ADR 0035 and its amendment of 2026-11-28)
 //!
 //! The map pass caps all stub lines at a half of the budget and lists the
 //! stubs of the tier before the stubs of the sections after it, so at a small
@@ -1184,9 +1187,17 @@ fn summary_after_entry(
 /// `first_tier` has the sections of step 0.
 ///
 /// The share is at most a half of the budget, and it never takes the room of
-/// the best detail section. In these limits, it is the room that the first tier
-/// and the best detail section leave, but never less than `title_floor`. With
-/// no best detail section, no section needs that room.
+/// the best detail section. In these limits, it is the room that is left after
+/// the best detail section and after each section up to the last section of
+/// the first tier, but never less than `title_floor`. With no best detail
+/// section, no section needs the room of one.
+///
+/// With no query, the first tier comes right after the best detail section.
+/// Under a query, the rank can put other sections above one of the first tier,
+/// and they get their room before it, so the share leaves their room too. Else
+/// the first tier would pay for the tier and for them, and ADR 0035 lets it
+/// lose only the room of the best detail section and of the floor. The packing
+/// order keeps the rank.
 fn summary_after_best_detail(
     c: &Corpus,
     places: &Places,
@@ -1205,13 +1216,14 @@ fn summary_after_best_detail(
     // The room of the best detail section.
     let with_best: Vec<usize> = best.into_iter().chain(others.iter().copied()).collect();
     let (room_of_best, _) = room_without_tier(&with_best, head, sizes);
-    // The room of the best detail section and of the first tier. Under a query,
-    // the rank can put a section of the first tier lower, so this count moves
-    // it up. The packing order keeps the rank.
-    let (first, later): (Vec<usize>, Vec<usize>) = others.iter().partition(|&&i| is_first(i));
-    let n_first = first.len();
-    let with_first: Vec<usize> = best.into_iter().chain(first).chain(later).collect();
-    let (room_of_first, _) = room_without_tier(&with_first, head + n_first, sizes);
+    // The room that the packing gives up to the last section of the first
+    // tier. With no query, the first tier comes right after the best detail
+    // section, so this is the room of these 2 only.
+    let through_first = with_best
+        .iter()
+        .rposition(|&i| is_first(i))
+        .map_or(head, |at| at + 1);
+    let (room_of_first, _) = room_without_tier(&with_best, through_first, sizes);
 
     // The title sections come first in the fill order.
     let titles: Vec<(u32, u32)> = tier

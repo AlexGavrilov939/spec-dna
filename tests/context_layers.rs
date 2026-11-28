@@ -1599,17 +1599,23 @@ fn the_tier_never_takes_the_room_of_the_best_detail_section() {
 }
 
 #[test]
-fn a_query_that_ranks_the_rules_low_gives_the_tier_no_more_and_no_less() {
+fn a_query_that_ranks_sections_above_the_rules_leaves_them_their_room() {
     // No rule has the word `faults`, and sections of many documents have it,
-    // so the rank puts the rules after them. The share counts the rules
-    // right after the best detail section all the same (D101, item 3): the
-    // tier is the tier of a request with no query.
+    // so the rank puts them above the rules, and they get their room first.
+    // The share leaves that room too (ADR 0035, amendment of 2026-11-28):
+    // the tier has the room of its floor only. The same tree with no query
+    // has no section between the best detail section and the rules.
     let r = mature_graph(Shape::default());
     for budget in [12_000, 16_000] {
         let plain = measure_args(&r, &["--path", SLEW], budget).tier;
         let ranked = measure_args(&r, &["--path", SLEW, "--query", "faults"], budget).tier;
-        assert!(plain.iter().any(|s| s.1), "{budget}: {plain:?}");
-        assert_eq!(ranked, plain, "{budget}");
+        let floor = [("summaries/alerts#alerts", true), (MOUNTS, true)];
+        assert_eq!(
+            ranked,
+            floor.map(|(id, full)| (id.to_string(), full)),
+            "{budget}"
+        );
+        assert!(plain.len() > ranked.len(), "{budget}: {plain:?}");
     }
 }
 
@@ -2737,7 +2743,13 @@ const DRIVE: &str = "src/core/drive.rs";
 
 /// A section text of about `chars` characters that starts with `start`.
 fn filled(start: &str, chars: usize) -> String {
-    let more = " The drive keeps the speed.".repeat(chars / 27 + 1);
+    filled_with(start, "The drive keeps the speed.", chars)
+}
+
+/// A section text of about `chars` characters: `start`, then `sentence` again
+/// and again.
+fn filled_with(start: &str, sentence: &str, chars: usize) -> String {
+    let more = format!(" {sentence}").repeat(chars / sentence.len() + 1);
     format!("{start}{more}")
         .chars()
         .take(chars.max(start.len()))
@@ -2746,14 +2758,45 @@ fn filled(start: &str, chars: usize) -> String {
         .to_string()
 }
 
-/// A tree with sections of chosen sizes: the areas `alpha`, `beta` and
-/// `gamma` with a summary each, `system` and `product`, one rule with
-/// `rules.0` sections of about `rules.1` characters, and one requirement
-/// document for each item of `citing`. The one requirement section of such a
-/// document has about that many characters and names `DRIVE`. The documents
-/// are in the order of the rank: they have equal points, so the rank goes by
-/// path. With no `rollup`, the tree has no summary and no `rests-on`.
-fn sized_tree(citing: &[usize], rules: (usize, usize), rollup: bool) -> Repo {
+/// The parts of a tree with sections of chosen sizes.
+#[derive(Clone, Copy)]
+struct DriveTree<'a> {
+    /// About how many characters the requirement section of each citing
+    /// document has.
+    citing: &'a [usize],
+    /// The number of rule sections, and about their size.
+    rules: (usize, usize),
+    /// The areas, each with a summary.
+    areas: &'a [&'a str],
+    /// About how many characters the title section of each citing document
+    /// has. With 0, its text is one short line.
+    intro: usize,
+    /// The sentence that fills each citing section.
+    detail: &'a str,
+    /// The verb of the requirement of each rule section, and the sentence
+    /// that fills it.
+    rule: (&'a str, &'a str),
+    /// About how many characters the title section of the summary of the
+    /// first area has.
+    first_title: usize,
+}
+
+const DRIVE_TREE: DriveTree = DriveTree {
+    citing: &[],
+    rules: (2, 100),
+    areas: &["alpha", "beta", "gamma"],
+    intro: 0,
+    detail: "The drive keeps the speed.",
+    rule: ("keep", "The drive keeps the speed."),
+    first_title: 500,
+};
+
+/// A tree with the areas, `system` and `product`, one rule, and one
+/// requirement document for each item of `citing`. The one requirement section
+/// of such a document names `DRIVE`. The documents are in the order of the
+/// rank with no query: they have equal points, so that rank goes by path.
+/// With no `rollup`, the tree has no summary and no `rests-on`.
+fn drive_tree(shape: DriveTree, rollup: bool) -> Repo {
     let head = if rollup {
         D83_HEAD.to_string()
     } else {
@@ -2761,11 +2804,13 @@ fn sized_tree(citing: &[usize], rules: (usize, usize), rollup: bool) -> Repo {
     };
     let r = Repo::with(&head, ROLL_ROOTS);
     r.write(DRIVE, "pub fn spin_up() {}\n");
-    let cases: String = (0..rules.0)
+    let (verb, sentence) = shape.rule;
+    let cases: String = (0..shape.rules.0)
         .map(|n| {
-            let text = filled(
-                &format!("- **rule-{n}**: Each module SHALL keep rule {n}."),
-                rules.1,
+            let text = filled_with(
+                &format!("- **rule-{n}**: Each module SHALL {verb} rule {n}."),
+                sentence,
+                shape.rules.1,
             );
             let heading = if n == 0 {
                 "Rules".to_string()
@@ -2779,18 +2824,25 @@ fn sized_tree(citing: &[usize], rules: (usize, usize), rollup: bool) -> Repo {
         "docs/rules/drive.md",
         &format!("---\ntype: rule\nstatus: active\n---\n# Drive rules\n{cases}"),
     );
-    const AREAS: [&str; 3] = ["alpha", "beta", "gamma"];
-    for (i, &chars) in citing.iter().enumerate() {
-        let area = AREAS[i * AREAS.len() / citing.len()];
-        let text = filled(
+    for (i, &chars) in shape.citing.iter().enumerate() {
+        let area = shape.areas[i * shape.areas.len() / shape.citing.len()];
+        let text = filled_with(
             &format!("- **part-{i}**: The drive SHALL keep part {i}. See `{DRIVE}`."),
+            shape.detail,
             chars,
         );
+        let intro = if shape.intro == 0 {
+            format!("The part {i} of the drive.")
+        } else {
+            filled_with(
+                &format!("The part {i} of the drive."),
+                shape.detail,
+                shape.intro,
+            )
+        };
         r.write(
             &format!("docs/requirements/{area}/c{i}.md"),
-            &format!(
-                "---\nstatus: active\n---\n# C{i}\n\nThe part {i} of the drive.\n\n## Requirements\n\n{text}\n"
-            ),
+            &format!("---\nstatus: active\n---\n# C{i}\n\n{intro}\n\n## Requirements\n\n{text}\n"),
         );
     }
     let tops = [
@@ -2803,9 +2855,14 @@ fn sized_tree(citing: &[usize], rules: (usize, usize), rollup: bool) -> Repo {
         }
         return r;
     }
-    for area in AREAS {
+    for (k, area) in shape.areas.iter().enumerate() {
         let body = filled("The area turns the drive.", 500);
-        summary(&r, area, &format!("{body}\n\n## Limits\n\n{body}"));
+        let title = if k == 0 {
+            filled("The area turns the drive.", shape.first_title)
+        } else {
+            body.clone()
+        };
+        summary(&r, area, &format!("{title}\n\n## Limits\n\n{body}"));
     }
     for (path, id, title) in tops {
         let body = filled("The drive turns.", 350);
@@ -2820,6 +2877,19 @@ fn sized_tree(citing: &[usize], rules: (usize, usize), rollup: bool) -> Repo {
     let (code, out, err) = r.run(&["check", "--all"]);
     assert_eq!(code, 0, "{out}{err}");
     r
+}
+
+/// A `drive_tree` of the 3 areas, with the sizes of the citing sections and of
+/// the rule sections.
+fn sized_tree(citing: &[usize], rules: (usize, usize), rollup: bool) -> Repo {
+    drive_tree(
+        DriveTree {
+            citing,
+            rules,
+            ..DRIVE_TREE
+        },
+        rollup,
+    )
 }
 
 /// The first section after the first tier that `context <args>` serves in
@@ -2938,4 +3008,227 @@ fn where_no_detail_section_fits_the_tier_gets_the_room_that_the_rules_leave() {
     let units = units_of(&r, &[DRIVE], 2_000);
     assert!(units.iter().any(|u| u.1 == "summary" && u.2), "{units:?}");
     assert_eq!(count(&units, "rule", false), 0, "{units:?}");
+}
+
+/// The shape of the first repro of the checker: 8 rule sections, 6 citing
+/// documents and 8 roll-up documents. Each detail section has about the same
+/// size, and no rule has a word of the query.
+const QUERY_REPRO_1: DriveTree = DriveTree {
+    citing: &[680; 6],
+    rules: (8, 220),
+    areas: &["alpha", "beta", "delta", "gamma", "kappa", "sigma"],
+    intro: 680,
+    detail: "Keep this unit.",
+    rule: ("log", "The module logs the case."),
+    first_title: 150,
+};
+
+/// The shape of the second repro: a first title section of about 5,000
+/// characters and 40 rule sections.
+const QUERY_REPRO_2: DriveTree = DriveTree {
+    citing: &[500; 8],
+    rules: (40, 170),
+    areas: &["alpha", "beta", "delta", "gamma", "kappa", "sigma"],
+    intro: 500,
+    detail: "Keep this unit.",
+    rule: ("log", "The module logs the case."),
+    first_title: 4_950,
+};
+
+/// A shape whose rules match a query for `unit` too, so the rank mixes rules
+/// and detail sections.
+const QUERY_MIXED: DriveTree = DriveTree {
+    citing: &[500; 6],
+    rules: (20, 200),
+    areas: &["alpha", "beta", "delta", "gamma", "kappa", "sigma"],
+    intro: 500,
+    detail: "Keep this unit.",
+    rule: ("log", "The module logs this unit."),
+    first_title: 600,
+};
+
+/// What the rules take of the budget in the text output: each of their
+/// sections in full, and the stub line of each listed one. A rule that is not
+/// in full keeps its stub line, so this line is no part of what the rules
+/// lose.
+fn rule_room(out: &str) -> usize {
+    tier_chars(out, "rule")
+        + out
+            .lines()
+            .filter(|l| l.starts_with("- `") && l.contains(" chars (rule)"))
+            .map(|l| l.chars().count() + 1)
+            .sum::<usize>()
+}
+
+/// The text of the field `key` of the unit `id` in a `--json` output.
+fn json_field(json: &str, id: &str, key: &str) -> String {
+    json.split_once(&format!("{{\"id\":\"{id}\""))
+        .and_then(|(_, unit)| unit.split_once(&format!("\"{key}\":")))
+        .map(|(_, rest)| rest.trim_start_matches('"'))
+        .and_then(|rest| rest.split(['"', ',', '}']).next())
+        .unwrap_or_else(|| panic!("no {key} of {id}: {json}"))
+        .to_string()
+}
+
+/// A tree with a roll-up, the same documents with no roll-up, and the sizes of
+/// the bound of ADR 0035 for them.
+struct Bound {
+    with: Repo,
+    plain: Repo,
+    /// The room of a detail section in full. The detail sections of these
+    /// shapes have about one size, so this is the room of the best one,
+    /// whichever it is.
+    best: usize,
+    /// For each title section of the chain, in the fill order: its room in
+    /// full and as a stub line. All areas here have one depth.
+    titles: Vec<(usize, usize)>,
+}
+
+impl Bound {
+    fn new(shape: DriveTree) -> Bound {
+        let with = drive_tree(shape, true);
+        let plain = drive_tree(shape, false);
+        // `run` commits each tree once.
+        let (_, out, _) = with.run(&["context", DRIVE, "--budget", "1000000"]);
+        let (_, json, _) = with.run(&["context", DRIVE, "--budget", "1000000", "--json"]);
+        plain.run(&["check", "--all"]);
+        let full = sections(&out);
+        let detail: Vec<usize> = full
+            .iter()
+            .filter(|(h, _)| !h.ends_with(" rule -->") && !h.ends_with(" summary -->"))
+            .map(|s| s.1)
+            .collect();
+        let best = *detail.iter().max().unwrap();
+        let least = *detail.iter().min().unwrap();
+        assert!(
+            detail.len() > 5 && best - least <= 40,
+            "the detail sections do not have one size: {detail:?}"
+        );
+        // The title section of a document comes first in the output.
+        let mut chain: Vec<(u8, String, usize, usize)> = Vec::new();
+        for (id, tier, _) in parse_units(&json) {
+            let doc = id.split('#').next().unwrap().to_string();
+            if tier != "summary" || chain.iter().any(|c| c.1 == doc) {
+                continue;
+            }
+            let room = full
+                .iter()
+                .find(|(h, _)| h.starts_with(&format!("<!-- {id} ")))
+                .unwrap()
+                .1;
+            let stub = format!(
+                "- `{id}` h:{} {} chars (summary): {}\n",
+                json_field(&json, &id, "hash"),
+                json_field(&json, &id, "chars"),
+                json_field(&json, &id, "heading")
+            );
+            let level = match doc.as_str() {
+                "system" => 1,
+                "product" => 2,
+                _ => 0,
+            };
+            chain.push((level, doc, room, stub.chars().count()));
+        }
+        chain.sort();
+        Bound {
+            with,
+            plain,
+            best,
+            titles: chain.into_iter().map(|c| (c.2, c.3)).collect(),
+        }
+    }
+
+    /// The floor of the share of the tier (ADR 0035).
+    fn floor(&self, budget: usize) -> usize {
+        let quarter = budget / 4;
+        let room: usize = self
+            .titles
+            .iter()
+            .enumerate()
+            .map(|(k, &(full, stub))| {
+                if k == 0 && full <= quarter {
+                    full
+                } else {
+                    stub
+                }
+            })
+            .sum();
+        room.min(quarter)
+    }
+
+    /// By how many characters the rules lose more than the room of the best
+    /// detail section and of the floor, against the tree with no roll-up.
+    fn excess(&self, query: Option<&str>, budget: usize) -> usize {
+        let run = |r: &Repo| {
+            let b = budget.to_string();
+            let mut args = vec!["context", DRIVE, "--budget", &b];
+            if let Some(q) = query {
+                args.extend(["--query", q]);
+            }
+            let (code, out, err) = r.run_committed(&args);
+            assert_eq!(code, 0, "{out}{err}");
+            rule_room(&out)
+        };
+        let loss = run(&self.plain).saturating_sub(run(&self.with));
+        loss.saturating_sub(self.best + self.floor(budget))
+    }
+}
+
+#[test]
+fn under_a_query_the_rules_keep_the_bound_in_the_first_repro() {
+    let b = Bound::new(QUERY_REPRO_1);
+    assert_eq!(b.excess(Some("keep this"), 16_500), 0);
+}
+
+#[test]
+fn under_a_query_the_rules_keep_the_bound_in_the_second_repro() {
+    let b = Bound::new(QUERY_REPRO_2);
+    assert_eq!(b.excess(Some("unit"), 20_500), 0);
+}
+
+/// The cells of the sweep where the rules lose more than the bound: the shape,
+/// the query (empty for no query), the budget and the characters over it. A
+/// section is in full or not, so a few characters can make a rule section too
+/// large for the rest. The 4 cells with no query do not come from the share
+/// under a query, which does not change the output with no query.
+const OVER_THE_BOUND: [(&str, &str, usize, usize); 9] = [
+    ("repro-2", "", 2_500, 28),
+    ("repro-2", "", 4_000, 31),
+    ("repro-2", "", 5_000, 29),
+    ("repro-2", "module logs", 2_500, 29),
+    ("repro-2", "module logs", 4_000, 29),
+    ("repro-2", "module logs", 5_000, 19),
+    ("repro-2", "module logs", 10_000, 43),
+    ("mixed", "", 2_500, 34),
+    ("mixed", "module logs", 2_500, 34),
+];
+
+#[test]
+fn the_rules_lose_at_most_the_best_detail_section_and_the_floor() {
+    // The stub lines do not count in the loss (`rule_room`). The list of the
+    // cells over the bound is exact: a new cell and a larger one fail.
+    let mut over = Vec::new();
+    for (name, shape) in [
+        ("repro-1", QUERY_REPRO_1),
+        ("repro-2", QUERY_REPRO_2),
+        ("mixed", QUERY_MIXED),
+    ] {
+        let b = Bound::new(shape);
+        for query in ["", "keep this", "unit", "drive", "module logs"] {
+            let mut budgets: Vec<usize> = (2_000..=24_000).step_by(500).collect();
+            budgets.extend([16_500, 20_500]);
+            budgets.sort();
+            budgets.dedup();
+            for budget in budgets {
+                let q = (!query.is_empty()).then_some(query);
+                let excess = b.excess(q, budget);
+                if excess > 0 {
+                    over.push((name, query, budget, excess));
+                }
+            }
+        }
+    }
+    // `cargo test -- --nocapture` shows the cells.
+    println!("{} cells over the bound: {over:?}", over.len());
+    assert_eq!(over, OVER_THE_BOUND);
 }
