@@ -90,10 +90,17 @@ impl Repo {
             .current_dir(&self.dir)
             .output()
             .expect("binary runs");
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        // A child that a signal ends has no exit code. `status` names the
+        // signal.
+        let code = out
+            .status
+            .code()
+            .unwrap_or_else(|| panic!("{args:?}: no exit code, {}\n{stderr}", out.status));
         (
-            out.status.code().unwrap_or(-1),
+            code,
             String::from_utf8_lossy(&out.stdout).into_owned(),
-            String::from_utf8_lossy(&out.stderr).into_owned(),
+            stderr,
         )
     }
 
