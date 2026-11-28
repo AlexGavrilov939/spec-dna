@@ -40,7 +40,7 @@ ADR 0028 is accepted, so this ADR does not edit it. For the requests of the sect
 
 ### 2026-11-28: no new rule under `--query`, and the bound on the rules as a goal
 
-Status: accepted by 3 answers of the owner of 2026-11-28: a request with `--query` keeps the behavior from before this ADR, not the behavior of 0.8.0, and the bound on the rules is a goal.
+Status: accepted by 3 answers of the owner of 2026-11-28: a request with `--query` keeps the behavior from before this ADR, and the bound on the rules is a goal.
 
 These rules apply in place of the named text of "Decision Outcome".
 
