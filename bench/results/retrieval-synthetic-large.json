@@ -1,34 +1,35 @@
 {
   "tasks_file": "tasks.json",
-  "load_avg_1m": 6.79,
+  "query": false,
+  "load_avg_1m": 5.78,
   "summary": [
     {
       "budget": 4000,
       "tasks": 40,
-      "recall_full_mean": 0.764,
+      "recall_full_mean": 0.763,
       "recall_listed_mean": 1.0,
-      "precision_mean": 0.747,
+      "precision_mean": 0.754,
       "critical_full_mean": null,
       "tasks_all_required_full": 15,
-      "chars_median": 3778.5,
-      "two_step_chars_median": 4551.5,
+      "chars_median": 3808.5,
+      "two_step_chars_median": 4498.5,
       "baseline_chars_median": 10484.5,
-      "tokens_est_median": 992.5,
-      "latency_ms_median": 63.2
+      "tokens_est_median": 1000.0,
+      "latency_ms_median": 98.5
     },
     {
       "budget": 8000,
       "tasks": 40,
-      "recall_full_mean": 0.99,
+      "recall_full_mean": 0.992,
       "recall_listed_mean": 1.0,
-      "precision_mean": 0.783,
+      "precision_mean": 0.785,
       "critical_full_mean": null,
-      "tasks_all_required_full": 38,
-      "chars_median": 4536.5,
-      "two_step_chars_median": 4536.5,
+      "tasks_all_required_full": 39,
+      "chars_median": 4576.5,
+      "two_step_chars_median": 4576.5,
       "baseline_chars_median": 10484.5,
-      "tokens_est_median": 1183.0,
-      "latency_ms_median": 62.9
+      "tokens_est_median": 1193.0,
+      "latency_ms_median": 98.6
     },
     {
       "budget": 12000,
@@ -38,25 +39,11 @@
       "precision_mean": 0.781,
       "critical_full_mean": null,
       "tasks_all_required_full": 40,
-      "chars_median": 4536.5,
-      "two_step_chars_median": 4536.5,
+      "chars_median": 4576.5,
+      "two_step_chars_median": 4576.5,
       "baseline_chars_median": 10484.5,
-      "tokens_est_median": 1183.5,
-      "latency_ms_median": 63.3
-    },
-    {
-      "budget": 16000,
-      "tasks": 40,
-      "recall_full_mean": 1.0,
-      "recall_listed_mean": 1.0,
-      "precision_mean": 0.781,
-      "critical_full_mean": null,
-      "tasks_all_required_full": 40,
-      "chars_median": 4536.5,
-      "two_step_chars_median": 4536.5,
-      "baseline_chars_median": 10484.5,
-      "tokens_est_median": 1183.5,
-      "latency_ms_median": 63.349999999999994
+      "tokens_est_median": 1193.5,
+      "latency_ms_median": 98.8
     }
   ],
   "rows": [
@@ -69,11 +56,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 2846,
-      "two_step_chars": 2846,
+      "chars": 2878,
+      "two_step_chars": 2878,
       "baseline_chars": 4135,
-      "tokens_est": 760,
-      "latency_ms": 64.1
+      "tokens_est": 768,
+      "latency_ms": 98.8
     },
     {
       "task": "s000",
@@ -84,11 +71,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 2846,
-      "two_step_chars": 2846,
+      "chars": 2878,
+      "two_step_chars": 2878,
       "baseline_chars": 4135,
-      "tokens_est": 760,
-      "latency_ms": 62.0
+      "tokens_est": 768,
+      "latency_ms": 111.2
     },
     {
       "task": "s000",
@@ -99,26 +86,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 2846,
-      "two_step_chars": 2846,
+      "chars": 2878,
+      "two_step_chars": 2878,
       "baseline_chars": 4135,
-      "tokens_est": 760,
-      "latency_ms": 64.1
-    },
-    {
-      "task": "s000",
-      "budget": 16000,
-      "required": 5,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8333333333333334,
-      "critical_full": null,
-      "missed": [],
-      "chars": 2846,
-      "two_step_chars": 2846,
-      "baseline_chars": 4135,
-      "tokens_est": 760,
-      "latency_ms": 65.2
+      "tokens_est": 768,
+      "latency_ms": 102.8
     },
     {
       "task": "s001",
@@ -129,11 +101,11 @@
       "precision": 0.8571428571428571,
       "critical_full": null,
       "missed": [],
-      "chars": 3184,
-      "two_step_chars": 3184,
+      "chars": 3224,
+      "two_step_chars": 3224,
       "baseline_chars": 5788,
-      "tokens_est": 844,
-      "latency_ms": 65.4
+      "tokens_est": 854,
+      "latency_ms": 98.2
     },
     {
       "task": "s001",
@@ -144,11 +116,11 @@
       "precision": 0.8571428571428571,
       "critical_full": null,
       "missed": [],
-      "chars": 3184,
-      "two_step_chars": 3184,
+      "chars": 3224,
+      "two_step_chars": 3224,
       "baseline_chars": 5788,
-      "tokens_est": 844,
-      "latency_ms": 62.9
+      "tokens_est": 854,
+      "latency_ms": 98.4
     },
     {
       "task": "s001",
@@ -159,26 +131,11 @@
       "precision": 0.8571428571428571,
       "critical_full": null,
       "missed": [],
-      "chars": 3184,
-      "two_step_chars": 3184,
+      "chars": 3224,
+      "two_step_chars": 3224,
       "baseline_chars": 5788,
-      "tokens_est": 844,
-      "latency_ms": 64.2
-    },
-    {
-      "task": "s001",
-      "budget": 16000,
-      "required": 6,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8571428571428571,
-      "critical_full": null,
-      "missed": [],
-      "chars": 3184,
-      "two_step_chars": 3184,
-      "baseline_chars": 5788,
-      "tokens_est": 844,
-      "latency_ms": 63.0
+      "tokens_est": 854,
+      "latency_ms": 101.5
     },
     {
       "task": "s002",
@@ -189,11 +146,11 @@
       "precision": 0.5714285714285714,
       "critical_full": null,
       "missed": [],
-      "chars": 2968,
-      "two_step_chars": 2968,
+      "chars": 3024,
+      "two_step_chars": 3024,
       "baseline_chars": 12664,
-      "tokens_est": 790,
-      "latency_ms": 61.7
+      "tokens_est": 804,
+      "latency_ms": 103.7
     },
     {
       "task": "s002",
@@ -204,11 +161,11 @@
       "precision": 0.5714285714285714,
       "critical_full": null,
       "missed": [],
-      "chars": 2968,
-      "two_step_chars": 2968,
+      "chars": 3024,
+      "two_step_chars": 3024,
       "baseline_chars": 12664,
-      "tokens_est": 790,
-      "latency_ms": 63.1
+      "tokens_est": 804,
+      "latency_ms": 117.0
     },
     {
       "task": "s002",
@@ -219,46 +176,30 @@
       "precision": 0.5714285714285714,
       "critical_full": null,
       "missed": [],
-      "chars": 2968,
-      "two_step_chars": 2968,
+      "chars": 3024,
+      "two_step_chars": 3024,
       "baseline_chars": 12664,
-      "tokens_est": 790,
-      "latency_ms": 62.7
-    },
-    {
-      "task": "s002",
-      "budget": 16000,
-      "required": 4,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.5714285714285714,
-      "critical_full": null,
-      "missed": [],
-      "chars": 2968,
-      "two_step_chars": 2968,
-      "baseline_chars": 12664,
-      "tokens_est": 790,
-      "latency_ms": 62.0
+      "tokens_est": 804,
+      "latency_ms": 98.4
     },
     {
       "task": "s003",
       "budget": 4000,
       "required": 8,
-      "recall_full": 0.5,
+      "recall_full": 0.625,
       "recall_listed": 1.0,
-      "precision": 0.6666666666666666,
+      "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [
         "d38/cap-02522#errors",
-        "d38/cap-02522#requirements",
         "guides/rule-0014#procedure",
         "guides/rule-0107#procedure"
       ],
-      "chars": 3755,
-      "two_step_chars": 6844,
+      "chars": 3752,
+      "two_step_chars": 6568,
       "baseline_chars": 13709,
-      "tokens_est": 987,
-      "latency_ms": 62.4
+      "tokens_est": 986,
+      "latency_ms": 96.0
     },
     {
       "task": "s003",
@@ -269,11 +210,11 @@
       "precision": 0.8,
       "critical_full": null,
       "missed": [],
-      "chars": 6820,
-      "two_step_chars": 6820,
+      "chars": 6884,
+      "two_step_chars": 6884,
       "baseline_chars": 13709,
-      "tokens_est": 1754,
-      "latency_ms": 61.7
+      "tokens_est": 1770,
+      "latency_ms": 98.4
     },
     {
       "task": "s003",
@@ -284,26 +225,11 @@
       "precision": 0.8,
       "critical_full": null,
       "missed": [],
-      "chars": 6820,
-      "two_step_chars": 6820,
+      "chars": 6884,
+      "two_step_chars": 6884,
       "baseline_chars": 13709,
-      "tokens_est": 1754,
-      "latency_ms": 62.4
-    },
-    {
-      "task": "s003",
-      "budget": 16000,
-      "required": 8,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8,
-      "critical_full": null,
-      "missed": [],
-      "chars": 6820,
-      "two_step_chars": 6820,
-      "baseline_chars": 13709,
-      "tokens_est": 1754,
-      "latency_ms": 63.1
+      "tokens_est": 1770,
+      "latency_ms": 109.2
     },
     {
       "task": "s004",
@@ -317,11 +243,11 @@
         "guides/rule-0100#procedure",
         "guides/rule-0114#procedure"
       ],
-      "chars": 3792,
-      "two_step_chars": 5146,
+      "chars": 3832,
+      "two_step_chars": 5186,
       "baseline_chars": 9903,
-      "tokens_est": 996,
-      "latency_ms": 62.5
+      "tokens_est": 1006,
+      "latency_ms": 101.0
     },
     {
       "task": "s004",
@@ -332,11 +258,11 @@
       "precision": 0.8888888888888888,
       "critical_full": null,
       "missed": [],
-      "chars": 5136,
-      "two_step_chars": 5136,
+      "chars": 5184,
+      "two_step_chars": 5184,
       "baseline_chars": 9903,
-      "tokens_est": 1333,
-      "latency_ms": 62.8
+      "tokens_est": 1345,
+      "latency_ms": 98.9
     },
     {
       "task": "s004",
@@ -347,26 +273,11 @@
       "precision": 0.8888888888888888,
       "critical_full": null,
       "missed": [],
-      "chars": 5136,
-      "two_step_chars": 5136,
+      "chars": 5184,
+      "two_step_chars": 5184,
       "baseline_chars": 9903,
-      "tokens_est": 1333,
-      "latency_ms": 63.2
-    },
-    {
-      "task": "s004",
-      "budget": 16000,
-      "required": 8,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8888888888888888,
-      "critical_full": null,
-      "missed": [],
-      "chars": 5136,
-      "two_step_chars": 5136,
-      "baseline_chars": 9903,
-      "tokens_est": 1333,
-      "latency_ms": 63.1
+      "tokens_est": 1345,
+      "latency_ms": 98.8
     },
     {
       "task": "s005",
@@ -379,11 +290,11 @@
       "missed": [
         "guides/rule-0049#procedure"
       ],
-      "chars": 3780,
-      "two_step_chars": 4797,
+      "chars": 3808,
+      "two_step_chars": 4825,
       "baseline_chars": 7091,
-      "tokens_est": 993,
-      "latency_ms": 63.7
+      "tokens_est": 1000,
+      "latency_ms": 99.3
     },
     {
       "task": "s005",
@@ -394,11 +305,11 @@
       "precision": 0.75,
       "critical_full": null,
       "missed": [],
-      "chars": 4791,
-      "two_step_chars": 4791,
+      "chars": 4823,
+      "two_step_chars": 4823,
       "baseline_chars": 7091,
-      "tokens_est": 1246,
-      "latency_ms": 62.9
+      "tokens_est": 1254,
+      "latency_ms": 97.8
     },
     {
       "task": "s005",
@@ -409,44 +320,30 @@
       "precision": 0.75,
       "critical_full": null,
       "missed": [],
-      "chars": 4791,
-      "two_step_chars": 4791,
+      "chars": 4823,
+      "two_step_chars": 4823,
       "baseline_chars": 7091,
-      "tokens_est": 1247,
-      "latency_ms": 64.4
-    },
-    {
-      "task": "s005",
-      "budget": 16000,
-      "required": 6,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.75,
-      "critical_full": null,
-      "missed": [],
-      "chars": 4791,
-      "two_step_chars": 4791,
-      "baseline_chars": 7091,
-      "tokens_est": 1247,
-      "latency_ms": 63.5
+      "tokens_est": 1255,
+      "latency_ms": 99.7
     },
     {
       "task": "s006",
       "budget": 4000,
       "required": 6,
-      "recall_full": 0.6666666666666666,
+      "recall_full": 0.5,
       "recall_listed": 1.0,
-      "precision": 0.6666666666666666,
+      "precision": 0.6,
       "critical_full": null,
       "missed": [
         "d17/cap-00214#requirements",
-        "d19/cap-01743#requirements"
+        "d19/cap-01743#requirements",
+        "decisions/dec-00865#decision-outcome"
       ],
-      "chars": 3982,
-      "two_step_chars": 4934,
+      "chars": 3766,
+      "two_step_chars": 4965,
       "baseline_chars": 18085,
-      "tokens_est": 1044,
-      "latency_ms": 64.2
+      "tokens_est": 990,
+      "latency_ms": 96.4
     },
     {
       "task": "s006",
@@ -457,11 +354,11 @@
       "precision": 0.75,
       "critical_full": null,
       "missed": [],
-      "chars": 4916,
-      "two_step_chars": 4916,
+      "chars": 4956,
+      "two_step_chars": 4956,
       "baseline_chars": 18085,
-      "tokens_est": 1278,
-      "latency_ms": 63.4
+      "tokens_est": 1288,
+      "latency_ms": 96.5
     },
     {
       "task": "s006",
@@ -472,26 +369,11 @@
       "precision": 0.75,
       "critical_full": null,
       "missed": [],
-      "chars": 4916,
-      "two_step_chars": 4916,
+      "chars": 4956,
+      "two_step_chars": 4956,
       "baseline_chars": 18085,
-      "tokens_est": 1278,
-      "latency_ms": 62.2
-    },
-    {
-      "task": "s006",
-      "budget": 16000,
-      "required": 6,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.75,
-      "critical_full": null,
-      "missed": [],
-      "chars": 4916,
-      "two_step_chars": 4916,
-      "baseline_chars": 18085,
-      "tokens_est": 1278,
-      "latency_ms": 63.7
+      "tokens_est": 1288,
+      "latency_ms": 94.2
     },
     {
       "task": "s007",
@@ -502,11 +384,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 3436,
-      "two_step_chars": 3436,
+      "chars": 3468,
+      "two_step_chars": 3468,
       "baseline_chars": 7755,
-      "tokens_est": 907,
-      "latency_ms": 63.7
+      "tokens_est": 915,
+      "latency_ms": 99.6
     },
     {
       "task": "s007",
@@ -517,11 +399,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 3436,
-      "two_step_chars": 3436,
+      "chars": 3468,
+      "two_step_chars": 3468,
       "baseline_chars": 7755,
-      "tokens_est": 907,
-      "latency_ms": 62.7
+      "tokens_est": 915,
+      "latency_ms": 100.3
     },
     {
       "task": "s007",
@@ -532,26 +414,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 3436,
-      "two_step_chars": 3436,
+      "chars": 3468,
+      "two_step_chars": 3468,
       "baseline_chars": 7755,
-      "tokens_est": 907,
-      "latency_ms": 64.4
-    },
-    {
-      "task": "s007",
-      "budget": 16000,
-      "required": 5,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8333333333333334,
-      "critical_full": null,
-      "missed": [],
-      "chars": 3436,
-      "two_step_chars": 3436,
-      "baseline_chars": 7755,
-      "tokens_est": 907,
-      "latency_ms": 62.7
+      "tokens_est": 915,
+      "latency_ms": 101.7
     },
     {
       "task": "s008",
@@ -564,11 +431,11 @@
       "missed": [
         "guides/rule-0049#procedure"
       ],
-      "chars": 3014,
-      "two_step_chars": 4031,
+      "chars": 3050,
+      "two_step_chars": 4067,
       "baseline_chars": 4818,
-      "tokens_est": 801,
-      "latency_ms": 63.1
+      "tokens_est": 810,
+      "latency_ms": 96.4
     },
     {
       "task": "s008",
@@ -579,11 +446,11 @@
       "precision": 0.8571428571428571,
       "critical_full": null,
       "missed": [],
-      "chars": 4025,
-      "two_step_chars": 4025,
+      "chars": 4065,
+      "two_step_chars": 4065,
       "baseline_chars": 4818,
-      "tokens_est": 1055,
-      "latency_ms": 62.2
+      "tokens_est": 1065,
+      "latency_ms": 102.4
     },
     {
       "task": "s008",
@@ -594,26 +461,11 @@
       "precision": 0.8571428571428571,
       "critical_full": null,
       "missed": [],
-      "chars": 4025,
-      "two_step_chars": 4025,
+      "chars": 4065,
+      "two_step_chars": 4065,
       "baseline_chars": 4818,
-      "tokens_est": 1055,
-      "latency_ms": 61.1
-    },
-    {
-      "task": "s008",
-      "budget": 16000,
-      "required": 6,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8571428571428571,
-      "critical_full": null,
-      "missed": [],
-      "chars": 4025,
-      "two_step_chars": 4025,
-      "baseline_chars": 4818,
-      "tokens_est": 1055,
-      "latency_ms": 65.1
+      "tokens_est": 1065,
+      "latency_ms": 99.5
     },
     {
       "task": "s009",
@@ -624,11 +476,11 @@
       "precision": 0.5,
       "critical_full": null,
       "missed": [],
-      "chars": 2428,
-      "two_step_chars": 2428,
+      "chars": 2460,
+      "two_step_chars": 2460,
       "baseline_chars": 9824,
-      "tokens_est": 655,
-      "latency_ms": 63.7
+      "tokens_est": 663,
+      "latency_ms": 97.5
     },
     {
       "task": "s009",
@@ -639,11 +491,11 @@
       "precision": 0.5,
       "critical_full": null,
       "missed": [],
-      "chars": 2428,
-      "two_step_chars": 2428,
+      "chars": 2460,
+      "two_step_chars": 2460,
       "baseline_chars": 9824,
-      "tokens_est": 655,
-      "latency_ms": 62.5
+      "tokens_est": 663,
+      "latency_ms": 91.7
     },
     {
       "task": "s009",
@@ -654,26 +506,11 @@
       "precision": 0.5,
       "critical_full": null,
       "missed": [],
-      "chars": 2428,
-      "two_step_chars": 2428,
+      "chars": 2460,
+      "two_step_chars": 2460,
       "baseline_chars": 9824,
-      "tokens_est": 655,
-      "latency_ms": 63.5
-    },
-    {
-      "task": "s009",
-      "budget": 16000,
-      "required": 2,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.5,
-      "critical_full": null,
-      "missed": [],
-      "chars": 2428,
-      "two_step_chars": 2428,
-      "baseline_chars": 9824,
-      "tokens_est": 655,
-      "latency_ms": 62.8
+      "tokens_est": 663,
+      "latency_ms": 96.4
     },
     {
       "task": "s010",
@@ -684,11 +521,11 @@
       "precision": 0.8571428571428571,
       "critical_full": null,
       "missed": [],
-      "chars": 3312,
-      "two_step_chars": 3312,
+      "chars": 3352,
+      "two_step_chars": 3352,
       "baseline_chars": 7150,
-      "tokens_est": 876,
-      "latency_ms": 61.7
+      "tokens_est": 886,
+      "latency_ms": 97.8
     },
     {
       "task": "s010",
@@ -699,11 +536,11 @@
       "precision": 0.8571428571428571,
       "critical_full": null,
       "missed": [],
-      "chars": 3312,
-      "two_step_chars": 3312,
+      "chars": 3352,
+      "two_step_chars": 3352,
       "baseline_chars": 7150,
-      "tokens_est": 876,
-      "latency_ms": 62.7
+      "tokens_est": 886,
+      "latency_ms": 94.6
     },
     {
       "task": "s010",
@@ -714,34 +551,19 @@
       "precision": 0.8571428571428571,
       "critical_full": null,
       "missed": [],
-      "chars": 3312,
-      "two_step_chars": 3312,
+      "chars": 3352,
+      "two_step_chars": 3352,
       "baseline_chars": 7150,
-      "tokens_est": 876,
-      "latency_ms": 62.3
-    },
-    {
-      "task": "s010",
-      "budget": 16000,
-      "required": 6,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8571428571428571,
-      "critical_full": null,
-      "missed": [],
-      "chars": 3312,
-      "two_step_chars": 3312,
-      "baseline_chars": 7150,
-      "tokens_est": 876,
-      "latency_ms": 62.2
+      "tokens_est": 886,
+      "latency_ms": 95.9
     },
     {
       "task": "s011",
       "budget": 4000,
       "required": 19,
-      "recall_full": 0.2631578947368421,
+      "recall_full": 0.21052631578947367,
       "recall_listed": 1.0,
-      "precision": 0.8333333333333334,
+      "precision": 0.8,
       "critical_full": null,
       "missed": [
         "d09/cap-05019#requirements",
@@ -756,14 +578,15 @@
         "guides/rule-0063#procedure",
         "guides/rule-0063#rule-0063",
         "guides/rule-0068#procedure",
+        "guides/rule-0068#rule-0068",
         "guides/rule-0073#procedure",
         "guides/rule-0073#rule-0073"
       ],
-      "chars": 3974,
-      "two_step_chars": 11056,
+      "chars": 3905,
+      "two_step_chars": 11093,
       "baseline_chars": 18522,
-      "tokens_est": 1058,
-      "latency_ms": 63.1
+      "tokens_est": 1041,
+      "latency_ms": 118.5
     },
     {
       "task": "s011",
@@ -781,11 +604,11 @@
         "guides/rule-0073#procedure",
         "guides/rule-0073#rule-0073"
       ],
-      "chars": 7881,
-      "two_step_chars": 11237,
+      "chars": 7949,
+      "two_step_chars": 11305,
       "baseline_chars": 18522,
-      "tokens_est": 2020,
-      "latency_ms": 64.8
+      "tokens_est": 2037,
+      "latency_ms": 104.2
     },
     {
       "task": "s011",
@@ -796,44 +619,28 @@
       "precision": 0.9047619047619048,
       "critical_full": null,
       "missed": [],
-      "chars": 11334,
-      "two_step_chars": 11334,
+      "chars": 11438,
+      "two_step_chars": 11438,
       "baseline_chars": 18522,
-      "tokens_est": 2884,
-      "latency_ms": 63.6
-    },
-    {
-      "task": "s011",
-      "budget": 16000,
-      "required": 19,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.9047619047619048,
-      "critical_full": null,
-      "missed": [],
-      "chars": 11334,
-      "two_step_chars": 11334,
-      "baseline_chars": 18522,
-      "tokens_est": 2884,
-      "latency_ms": 65.5
+      "tokens_est": 2910,
+      "latency_ms": 95.6
     },
     {
       "task": "s012",
       "budget": 4000,
       "required": 7,
-      "recall_full": 0.7142857142857143,
+      "recall_full": 0.8571428571428571,
       "recall_listed": 1.0,
-      "precision": 0.625,
+      "precision": 0.8571428571428571,
       "critical_full": null,
       "missed": [
-        "d10/cap-00292#requirements",
         "decisions/dec-01431#decision-outcome"
       ],
-      "chars": 3804,
-      "two_step_chars": 4547,
+      "chars": 3996,
+      "two_step_chars": 4375,
       "baseline_chars": 7926,
-      "tokens_est": 999,
-      "latency_ms": 65.0
+      "tokens_est": 1048,
+      "latency_ms": 100.7
     },
     {
       "task": "s012",
@@ -844,11 +651,11 @@
       "precision": 0.7,
       "critical_full": null,
       "missed": [],
-      "chars": 4531,
-      "two_step_chars": 4531,
+      "chars": 4579,
+      "two_step_chars": 4579,
       "baseline_chars": 7926,
-      "tokens_est": 1182,
-      "latency_ms": 64.3
+      "tokens_est": 1194,
+      "latency_ms": 102.0
     },
     {
       "task": "s012",
@@ -859,26 +666,11 @@
       "precision": 0.7,
       "critical_full": null,
       "missed": [],
-      "chars": 4531,
-      "two_step_chars": 4531,
+      "chars": 4579,
+      "two_step_chars": 4579,
       "baseline_chars": 7926,
-      "tokens_est": 1182,
-      "latency_ms": 62.3
-    },
-    {
-      "task": "s012",
-      "budget": 16000,
-      "required": 7,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.7,
-      "critical_full": null,
-      "missed": [],
-      "chars": 4531,
-      "two_step_chars": 4531,
-      "baseline_chars": 7926,
-      "tokens_est": 1182,
-      "latency_ms": 63.5
+      "tokens_est": 1194,
+      "latency_ms": 110.7
     },
     {
       "task": "s013",
@@ -889,11 +681,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 3699,
-      "two_step_chars": 3699,
+      "chars": 3739,
+      "two_step_chars": 3739,
       "baseline_chars": 16726,
-      "tokens_est": 973,
-      "latency_ms": 64.3
+      "tokens_est": 983,
+      "latency_ms": 97.5
     },
     {
       "task": "s013",
@@ -904,11 +696,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 3699,
-      "two_step_chars": 3699,
+      "chars": 3739,
+      "two_step_chars": 3739,
       "baseline_chars": 16726,
-      "tokens_est": 973,
-      "latency_ms": 64.0
+      "tokens_est": 983,
+      "latency_ms": 109.5
     },
     {
       "task": "s013",
@@ -919,26 +711,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 3699,
-      "two_step_chars": 3699,
+      "chars": 3739,
+      "two_step_chars": 3739,
       "baseline_chars": 16726,
-      "tokens_est": 973,
-      "latency_ms": 65.7
-    },
-    {
-      "task": "s013",
-      "budget": 16000,
-      "required": 5,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8333333333333334,
-      "critical_full": null,
-      "missed": [],
-      "chars": 3699,
-      "two_step_chars": 3699,
-      "baseline_chars": 16726,
-      "tokens_est": 973,
-      "latency_ms": 63.3
+      "tokens_est": 983,
+      "latency_ms": 104.0
     },
     {
       "task": "s014",
@@ -949,11 +726,11 @@
       "precision": 0.75,
       "critical_full": null,
       "missed": [],
-      "chars": 2853,
-      "two_step_chars": 2853,
+      "chars": 2877,
+      "two_step_chars": 2877,
       "baseline_chars": 6788,
-      "tokens_est": 761,
-      "latency_ms": 64.2
+      "tokens_est": 767,
+      "latency_ms": 107.0
     },
     {
       "task": "s014",
@@ -964,11 +741,11 @@
       "precision": 0.75,
       "critical_full": null,
       "missed": [],
-      "chars": 2853,
-      "two_step_chars": 2853,
+      "chars": 2877,
+      "two_step_chars": 2877,
       "baseline_chars": 6788,
-      "tokens_est": 761,
-      "latency_ms": 63.2
+      "tokens_est": 767,
+      "latency_ms": 98.1
     },
     {
       "task": "s014",
@@ -979,26 +756,11 @@
       "precision": 0.75,
       "critical_full": null,
       "missed": [],
-      "chars": 2853,
-      "two_step_chars": 2853,
+      "chars": 2877,
+      "two_step_chars": 2877,
       "baseline_chars": 6788,
-      "tokens_est": 761,
-      "latency_ms": 63.9
-    },
-    {
-      "task": "s014",
-      "budget": 16000,
-      "required": 3,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.75,
-      "critical_full": null,
-      "missed": [],
-      "chars": 2853,
-      "two_step_chars": 2853,
-      "baseline_chars": 6788,
-      "tokens_est": 761,
-      "latency_ms": 64.7
+      "tokens_est": 767,
+      "latency_ms": 99.7
     },
     {
       "task": "s015",
@@ -1009,11 +771,11 @@
       "precision": 0.6,
       "critical_full": null,
       "missed": [],
-      "chars": 2823,
-      "two_step_chars": 2823,
+      "chars": 2863,
+      "two_step_chars": 2863,
       "baseline_chars": 10698,
-      "tokens_est": 753,
-      "latency_ms": 64.0
+      "tokens_est": 763,
+      "latency_ms": 103.9
     },
     {
       "task": "s015",
@@ -1024,11 +786,11 @@
       "precision": 0.6,
       "critical_full": null,
       "missed": [],
-      "chars": 2823,
-      "two_step_chars": 2823,
+      "chars": 2863,
+      "two_step_chars": 2863,
       "baseline_chars": 10698,
-      "tokens_est": 753,
-      "latency_ms": 66.8
+      "tokens_est": 763,
+      "latency_ms": 102.3
     },
     {
       "task": "s015",
@@ -1039,26 +801,11 @@
       "precision": 0.6,
       "critical_full": null,
       "missed": [],
-      "chars": 2823,
-      "two_step_chars": 2823,
+      "chars": 2863,
+      "two_step_chars": 2863,
       "baseline_chars": 10698,
-      "tokens_est": 754,
-      "latency_ms": 64.0
-    },
-    {
-      "task": "s015",
-      "budget": 16000,
-      "required": 3,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.6,
-      "critical_full": null,
-      "missed": [],
-      "chars": 2823,
-      "two_step_chars": 2823,
-      "baseline_chars": 10698,
-      "tokens_est": 754,
-      "latency_ms": 64.4
+      "tokens_est": 764,
+      "latency_ms": 105.4
     },
     {
       "task": "s016",
@@ -1072,11 +819,11 @@
         "decisions/dec-00524#decision-outcome",
         "decisions/dec-01609#decision-outcome"
       ],
-      "chars": 3739,
-      "two_step_chars": 4556,
+      "chars": 3771,
+      "two_step_chars": 4588,
       "baseline_chars": 10403,
-      "tokens_est": 983,
-      "latency_ms": 64.2
+      "tokens_est": 991,
+      "latency_ms": 106.8
     },
     {
       "task": "s016",
@@ -1087,11 +834,11 @@
       "precision": 0.6666666666666666,
       "critical_full": null,
       "missed": [],
-      "chars": 4542,
-      "two_step_chars": 4542,
+      "chars": 4574,
+      "two_step_chars": 4574,
       "baseline_chars": 10403,
-      "tokens_est": 1184,
-      "latency_ms": 61.6
+      "tokens_est": 1192,
+      "latency_ms": 101.7
     },
     {
       "task": "s016",
@@ -1102,26 +849,11 @@
       "precision": 0.6666666666666666,
       "critical_full": null,
       "missed": [],
-      "chars": 4542,
-      "two_step_chars": 4542,
+      "chars": 4574,
+      "two_step_chars": 4574,
       "baseline_chars": 10403,
-      "tokens_est": 1185,
-      "latency_ms": 62.8
-    },
-    {
-      "task": "s016",
-      "budget": 16000,
-      "required": 6,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.6666666666666666,
-      "critical_full": null,
-      "missed": [],
-      "chars": 4542,
-      "two_step_chars": 4542,
-      "baseline_chars": 10403,
-      "tokens_est": 1185,
-      "latency_ms": 66.5
+      "tokens_est": 1193,
+      "latency_ms": 95.8
     },
     {
       "task": "s017",
@@ -1135,11 +867,11 @@
         "guides/rule-0094#procedure",
         "guides/rule-0094#rule-0094"
       ],
-      "chars": 3889,
-      "two_step_chars": 4981,
+      "chars": 3921,
+      "two_step_chars": 5013,
       "baseline_chars": 8504,
-      "tokens_est": 1020,
-      "latency_ms": 64.2
+      "tokens_est": 1028,
+      "latency_ms": 96.9
     },
     {
       "task": "s017",
@@ -1150,11 +882,11 @@
       "precision": 0.875,
       "critical_full": null,
       "missed": [],
-      "chars": 4971,
-      "two_step_chars": 4971,
+      "chars": 5011,
+      "two_step_chars": 5011,
       "baseline_chars": 8504,
-      "tokens_est": 1291,
-      "latency_ms": 63.4
+      "tokens_est": 1301,
+      "latency_ms": 98.6
     },
     {
       "task": "s017",
@@ -1165,26 +897,11 @@
       "precision": 0.875,
       "critical_full": null,
       "missed": [],
-      "chars": 4971,
-      "two_step_chars": 4971,
+      "chars": 5011,
+      "two_step_chars": 5011,
       "baseline_chars": 8504,
-      "tokens_est": 1292,
-      "latency_ms": 63.4
-    },
-    {
-      "task": "s017",
-      "budget": 16000,
-      "required": 7,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.875,
-      "critical_full": null,
-      "missed": [],
-      "chars": 4971,
-      "two_step_chars": 4971,
-      "baseline_chars": 8504,
-      "tokens_est": 1292,
-      "latency_ms": 62.7
+      "tokens_est": 1302,
+      "latency_ms": 98.7
     },
     {
       "task": "s018",
@@ -1199,11 +916,11 @@
         "guides/rule-0100#procedure",
         "guides/rule-0114#procedure"
       ],
-      "chars": 3777,
-      "two_step_chars": 5728,
+      "chars": 3817,
+      "two_step_chars": 5768,
       "baseline_chars": 11954,
-      "tokens_est": 992,
-      "latency_ms": 63.9
+      "tokens_est": 1002,
+      "latency_ms": 96.9
     },
     {
       "task": "s018",
@@ -1214,11 +931,11 @@
       "precision": 0.8181818181818182,
       "critical_full": null,
       "missed": [],
-      "chars": 5993,
-      "two_step_chars": 5993,
+      "chars": 6057,
+      "two_step_chars": 6057,
       "baseline_chars": 11954,
-      "tokens_est": 1547,
-      "latency_ms": 63.1
+      "tokens_est": 1563,
+      "latency_ms": 99.6
     },
     {
       "task": "s018",
@@ -1229,26 +946,11 @@
       "precision": 0.8181818181818182,
       "critical_full": null,
       "missed": [],
-      "chars": 5993,
-      "two_step_chars": 5993,
+      "chars": 6057,
+      "two_step_chars": 6057,
       "baseline_chars": 11954,
-      "tokens_est": 1547,
-      "latency_ms": 63.6
-    },
-    {
-      "task": "s018",
-      "budget": 16000,
-      "required": 9,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8181818181818182,
-      "critical_full": null,
-      "missed": [],
-      "chars": 5993,
-      "two_step_chars": 5993,
-      "baseline_chars": 11954,
-      "tokens_est": 1547,
-      "latency_ms": 62.6
+      "tokens_est": 1563,
+      "latency_ms": 99.0
     },
     {
       "task": "s019",
@@ -1267,11 +969,11 @@
         "guides/rule-0085#procedure",
         "guides/rule-0085#rule-0085"
       ],
-      "chars": 3873,
-      "two_step_chars": 7466,
+      "chars": 3909,
+      "two_step_chars": 7502,
       "baseline_chars": 15694,
-      "tokens_est": 1033,
-      "latency_ms": 65.8
+      "tokens_est": 1042,
+      "latency_ms": 96.8
     },
     {
       "task": "s019",
@@ -1282,11 +984,11 @@
       "precision": 0.8666666666666667,
       "critical_full": null,
       "missed": [],
-      "chars": 7528,
-      "two_step_chars": 7528,
+      "chars": 7592,
+      "two_step_chars": 7592,
       "baseline_chars": 15694,
-      "tokens_est": 1932,
-      "latency_ms": 63.1
+      "tokens_est": 1948,
+      "latency_ms": 93.0
     },
     {
       "task": "s019",
@@ -1297,26 +999,11 @@
       "precision": 0.8666666666666667,
       "critical_full": null,
       "missed": [],
-      "chars": 7528,
-      "two_step_chars": 7528,
+      "chars": 7592,
+      "two_step_chars": 7592,
       "baseline_chars": 15694,
-      "tokens_est": 1932,
-      "latency_ms": 64.4
-    },
-    {
-      "task": "s019",
-      "budget": 16000,
-      "required": 13,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8666666666666667,
-      "critical_full": null,
-      "missed": [],
-      "chars": 7528,
-      "two_step_chars": 7528,
-      "baseline_chars": 15694,
-      "tokens_est": 1932,
-      "latency_ms": 63.8
+      "tokens_est": 1948,
+      "latency_ms": 107.1
     },
     {
       "task": "s020",
@@ -1329,11 +1016,11 @@
       "missed": [
         "d01/cap-04115#requirements"
       ],
-      "chars": 3533,
-      "two_step_chars": 4123,
+      "chars": 3573,
+      "two_step_chars": 4163,
       "baseline_chars": 13483,
-      "tokens_est": 931,
-      "latency_ms": 62.7
+      "tokens_est": 941,
+      "latency_ms": 98.2
     },
     {
       "task": "s020",
@@ -1344,11 +1031,11 @@
       "precision": 0.7142857142857143,
       "critical_full": null,
       "missed": [],
-      "chars": 4114,
-      "two_step_chars": 4114,
+      "chars": 4162,
+      "two_step_chars": 4162,
       "baseline_chars": 13483,
-      "tokens_est": 1077,
-      "latency_ms": 64.5
+      "tokens_est": 1089,
+      "latency_ms": 99.9
     },
     {
       "task": "s020",
@@ -1359,26 +1046,11 @@
       "precision": 0.7142857142857143,
       "critical_full": null,
       "missed": [],
-      "chars": 4114,
-      "two_step_chars": 4114,
+      "chars": 4162,
+      "two_step_chars": 4162,
       "baseline_chars": 13483,
-      "tokens_est": 1077,
-      "latency_ms": 63.4
-    },
-    {
-      "task": "s020",
-      "budget": 16000,
-      "required": 5,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.7142857142857143,
-      "critical_full": null,
-      "missed": [],
-      "chars": 4114,
-      "two_step_chars": 4114,
-      "baseline_chars": 13483,
-      "tokens_est": 1077,
-      "latency_ms": 62.3
+      "tokens_est": 1089,
+      "latency_ms": 96.9
     },
     {
       "task": "s021",
@@ -1391,11 +1063,11 @@
       "missed": [
         "guides/rule-0092#procedure"
       ],
-      "chars": 3145,
-      "two_step_chars": 4032,
+      "chars": 3181,
+      "two_step_chars": 4068,
       "baseline_chars": 8580,
-      "tokens_est": 834,
-      "latency_ms": 62.5
+      "tokens_est": 843,
+      "latency_ms": 100.4
     },
     {
       "task": "s021",
@@ -1406,11 +1078,11 @@
       "precision": 0.8571428571428571,
       "critical_full": null,
       "missed": [],
-      "chars": 4027,
-      "two_step_chars": 4027,
+      "chars": 4067,
+      "two_step_chars": 4067,
       "baseline_chars": 8580,
-      "tokens_est": 1055,
-      "latency_ms": 63.8
+      "tokens_est": 1065,
+      "latency_ms": 98.6
     },
     {
       "task": "s021",
@@ -1421,26 +1093,11 @@
       "precision": 0.8571428571428571,
       "critical_full": null,
       "missed": [],
-      "chars": 4027,
-      "two_step_chars": 4027,
+      "chars": 4067,
+      "two_step_chars": 4067,
       "baseline_chars": 8580,
-      "tokens_est": 1055,
-      "latency_ms": 64.0
-    },
-    {
-      "task": "s021",
-      "budget": 16000,
-      "required": 6,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8571428571428571,
-      "critical_full": null,
-      "missed": [],
-      "chars": 4027,
-      "two_step_chars": 4027,
-      "baseline_chars": 8580,
-      "tokens_est": 1055,
-      "latency_ms": 65.3
+      "tokens_est": 1065,
+      "latency_ms": 98.8
     },
     {
       "task": "s022",
@@ -1459,11 +1116,11 @@
         "guides/rule-0090#procedure",
         "guides/rule-0090#rule-0090"
       ],
-      "chars": 3865,
-      "two_step_chars": 7443,
+      "chars": 3897,
+      "two_step_chars": 7475,
       "baseline_chars": 11380,
-      "tokens_est": 1015,
-      "latency_ms": 64.0
+      "tokens_est": 1023,
+      "latency_ms": 99.7
     },
     {
       "task": "s022",
@@ -1474,11 +1131,11 @@
       "precision": 0.8571428571428571,
       "critical_full": null,
       "missed": [],
-      "chars": 7405,
-      "two_step_chars": 7405,
+      "chars": 7461,
+      "two_step_chars": 7461,
       "baseline_chars": 11380,
-      "tokens_est": 1901,
-      "latency_ms": 62.0
+      "tokens_est": 1915,
+      "latency_ms": 96.0
     },
     {
       "task": "s022",
@@ -1489,26 +1146,11 @@
       "precision": 0.8571428571428571,
       "critical_full": null,
       "missed": [],
-      "chars": 7405,
-      "two_step_chars": 7405,
+      "chars": 7461,
+      "two_step_chars": 7461,
       "baseline_chars": 11380,
-      "tokens_est": 1901,
-      "latency_ms": 62.3
-    },
-    {
-      "task": "s022",
-      "budget": 16000,
-      "required": 12,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8571428571428571,
-      "critical_full": null,
-      "missed": [],
-      "chars": 7405,
-      "two_step_chars": 7405,
-      "baseline_chars": 11380,
-      "tokens_est": 1901,
-      "latency_ms": 63.4
+      "tokens_est": 1915,
+      "latency_ms": 96.5
     },
     {
       "task": "s023",
@@ -1521,15 +1163,15 @@
       "missed": [
         "decisions/dec-00630#decision-outcome",
         "guides/rule-0019#procedure",
+        "guides/rule-0052#procedure",
         "guides/rule-0052#rule-0052",
-        "guides/rule-0098#procedure",
-        "guides/rule-0098#rule-0098"
+        "guides/rule-0098#procedure"
       ],
-      "chars": 3992,
-      "two_step_chars": 6053,
+      "chars": 3864,
+      "two_step_chars": 6093,
       "baseline_chars": 10566,
-      "tokens_est": 1047,
-      "latency_ms": 63.5
+      "tokens_est": 1014,
+      "latency_ms": 96.8
     },
     {
       "task": "s023",
@@ -1540,11 +1182,11 @@
       "precision": 0.8461538461538461,
       "critical_full": null,
       "missed": [],
-      "chars": 6026,
-      "two_step_chars": 6026,
+      "chars": 6082,
+      "two_step_chars": 6082,
       "baseline_chars": 10566,
-      "tokens_est": 1556,
-      "latency_ms": 63.1
+      "tokens_est": 1570,
+      "latency_ms": 98.8
     },
     {
       "task": "s023",
@@ -1555,26 +1197,11 @@
       "precision": 0.8461538461538461,
       "critical_full": null,
       "missed": [],
-      "chars": 6026,
-      "two_step_chars": 6026,
+      "chars": 6082,
+      "two_step_chars": 6082,
       "baseline_chars": 10566,
-      "tokens_est": 1556,
-      "latency_ms": 63.4
-    },
-    {
-      "task": "s023",
-      "budget": 16000,
-      "required": 11,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8461538461538461,
-      "critical_full": null,
-      "missed": [],
-      "chars": 6026,
-      "two_step_chars": 6026,
-      "baseline_chars": 10566,
-      "tokens_est": 1556,
-      "latency_ms": 62.2
+      "tokens_est": 1570,
+      "latency_ms": 97.5
     },
     {
       "task": "s024",
@@ -1591,11 +1218,11 @@
         "guides/rule-0018#procedure",
         "guides/rule-0050#procedure"
       ],
-      "chars": 3850,
-      "two_step_chars": 6306,
+      "chars": 3882,
+      "two_step_chars": 6338,
       "baseline_chars": 13813,
-      "tokens_est": 1027,
-      "latency_ms": 62.8
+      "tokens_est": 1035,
+      "latency_ms": 101.4
     },
     {
       "task": "s024",
@@ -1606,11 +1233,11 @@
       "precision": 0.7692307692307693,
       "critical_full": null,
       "missed": [],
-      "chars": 6394,
-      "two_step_chars": 6394,
+      "chars": 6442,
+      "two_step_chars": 6442,
       "baseline_chars": 13813,
-      "tokens_est": 1648,
-      "latency_ms": 63.1
+      "tokens_est": 1660,
+      "latency_ms": 107.3
     },
     {
       "task": "s024",
@@ -1621,26 +1248,11 @@
       "precision": 0.7692307692307693,
       "critical_full": null,
       "missed": [],
-      "chars": 6394,
-      "two_step_chars": 6394,
+      "chars": 6442,
+      "two_step_chars": 6442,
       "baseline_chars": 13813,
-      "tokens_est": 1648,
-      "latency_ms": 64.0
-    },
-    {
-      "task": "s024",
-      "budget": 16000,
-      "required": 10,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.7692307692307693,
-      "critical_full": null,
-      "missed": [],
-      "chars": 6394,
-      "two_step_chars": 6394,
-      "baseline_chars": 13813,
-      "tokens_est": 1648,
-      "latency_ms": 62.6
+      "tokens_est": 1660,
+      "latency_ms": 98.5
     },
     {
       "task": "s025",
@@ -1651,11 +1263,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 3849,
-      "two_step_chars": 3849,
+      "chars": 3881,
+      "two_step_chars": 3881,
       "baseline_chars": 5916,
-      "tokens_est": 1010,
-      "latency_ms": 65.3
+      "tokens_est": 1018,
+      "latency_ms": 99.0
     },
     {
       "task": "s025",
@@ -1666,11 +1278,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 3849,
-      "two_step_chars": 3849,
+      "chars": 3881,
+      "two_step_chars": 3881,
       "baseline_chars": 5916,
-      "tokens_est": 1010,
-      "latency_ms": 62.7
+      "tokens_est": 1018,
+      "latency_ms": 96.1
     },
     {
       "task": "s025",
@@ -1681,26 +1293,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 3849,
-      "two_step_chars": 3849,
+      "chars": 3881,
+      "two_step_chars": 3881,
       "baseline_chars": 5916,
-      "tokens_est": 1011,
-      "latency_ms": 62.1
-    },
-    {
-      "task": "s025",
-      "budget": 16000,
-      "required": 5,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8333333333333334,
-      "critical_full": null,
-      "missed": [],
-      "chars": 3849,
-      "two_step_chars": 3849,
-      "baseline_chars": 5916,
-      "tokens_est": 1011,
-      "latency_ms": 61.9
+      "tokens_est": 1019,
+      "latency_ms": 100.6
     },
     {
       "task": "s026",
@@ -1715,11 +1312,11 @@
         "guides/rule-0021#procedure",
         "guides/rule-0094#procedure"
       ],
-      "chars": 3929,
-      "two_step_chars": 6258,
+      "chars": 3985,
+      "two_step_chars": 6314,
       "baseline_chars": 16350,
-      "tokens_est": 1030,
-      "latency_ms": 62.7
+      "tokens_est": 1045,
+      "latency_ms": 98.8
     },
     {
       "task": "s026",
@@ -1730,11 +1327,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 6238,
-      "two_step_chars": 6238,
+      "chars": 6310,
+      "two_step_chars": 6310,
       "baseline_chars": 16350,
-      "tokens_est": 1609,
-      "latency_ms": 64.2
+      "tokens_est": 1627,
+      "latency_ms": 97.2
     },
     {
       "task": "s026",
@@ -1745,26 +1342,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 6238,
-      "two_step_chars": 6238,
+      "chars": 6310,
+      "two_step_chars": 6310,
       "baseline_chars": 16350,
-      "tokens_est": 1609,
-      "latency_ms": 62.9
-    },
-    {
-      "task": "s026",
-      "budget": 16000,
-      "required": 10,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8333333333333334,
-      "critical_full": null,
-      "missed": [],
-      "chars": 6238,
-      "two_step_chars": 6238,
-      "baseline_chars": 16350,
-      "tokens_est": 1609,
-      "latency_ms": 65.0
+      "tokens_est": 1627,
+      "latency_ms": 94.2
     },
     {
       "task": "s027",
@@ -1775,15 +1357,15 @@
       "precision": 0.7142857142857143,
       "critical_full": null,
       "missed": [
-        "d33/cap-04466#requirements",
+        "d00/cap-05223#requirements",
         "decisions/dec-01739#decision-outcome",
         "guides/rule-0082#procedure"
       ],
-      "chars": 3980,
-      "two_step_chars": 5296,
+      "chars": 3940,
+      "two_step_chars": 5332,
       "baseline_chars": 16705,
-      "tokens_est": 1043,
-      "latency_ms": 62.2
+      "tokens_est": 1033,
+      "latency_ms": 97.9
     },
     {
       "task": "s027",
@@ -1794,11 +1376,11 @@
       "precision": 0.7272727272727273,
       "critical_full": null,
       "missed": [],
-      "chars": 5560,
-      "two_step_chars": 5560,
+      "chars": 5616,
+      "two_step_chars": 5616,
       "baseline_chars": 16705,
-      "tokens_est": 1439,
-      "latency_ms": 64.0
+      "tokens_est": 1453,
+      "latency_ms": 98.4
     },
     {
       "task": "s027",
@@ -1809,26 +1391,11 @@
       "precision": 0.7272727272727273,
       "critical_full": null,
       "missed": [],
-      "chars": 5560,
-      "two_step_chars": 5560,
+      "chars": 5616,
+      "two_step_chars": 5616,
       "baseline_chars": 16705,
-      "tokens_est": 1439,
-      "latency_ms": 62.2
-    },
-    {
-      "task": "s027",
-      "budget": 16000,
-      "required": 8,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.7272727272727273,
-      "critical_full": null,
-      "missed": [],
-      "chars": 5560,
-      "two_step_chars": 5560,
-      "baseline_chars": 16705,
-      "tokens_est": 1439,
-      "latency_ms": 63.4
+      "tokens_est": 1453,
+      "latency_ms": 97.7
     },
     {
       "task": "s028",
@@ -1839,11 +1406,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 2709,
-      "two_step_chars": 2709,
+      "chars": 2741,
+      "two_step_chars": 2741,
       "baseline_chars": 6841,
-      "tokens_est": 725,
-      "latency_ms": 61.2
+      "tokens_est": 733,
+      "latency_ms": 93.5
     },
     {
       "task": "s028",
@@ -1854,11 +1421,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 2709,
-      "two_step_chars": 2709,
+      "chars": 2741,
+      "two_step_chars": 2741,
       "baseline_chars": 6841,
-      "tokens_est": 725,
-      "latency_ms": 62.2
+      "tokens_est": 733,
+      "latency_ms": 101.3
     },
     {
       "task": "s028",
@@ -1869,26 +1436,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 2709,
-      "two_step_chars": 2709,
+      "chars": 2741,
+      "two_step_chars": 2741,
       "baseline_chars": 6841,
-      "tokens_est": 726,
-      "latency_ms": 64.0
-    },
-    {
-      "task": "s028",
-      "budget": 16000,
-      "required": 5,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8333333333333334,
-      "critical_full": null,
-      "missed": [],
-      "chars": 2709,
-      "two_step_chars": 2709,
-      "baseline_chars": 6841,
-      "tokens_est": 726,
-      "latency_ms": 63.8
+      "tokens_est": 734,
+      "latency_ms": 97.0
     },
     {
       "task": "s029",
@@ -1899,11 +1451,11 @@
       "precision": 0.5714285714285714,
       "critical_full": null,
       "missed": [],
-      "chars": 3085,
-      "two_step_chars": 3085,
+      "chars": 3125,
+      "two_step_chars": 3125,
       "baseline_chars": 9877,
-      "tokens_est": 819,
-      "latency_ms": 63.1
+      "tokens_est": 829,
+      "latency_ms": 97.6
     },
     {
       "task": "s029",
@@ -1914,11 +1466,11 @@
       "precision": 0.5714285714285714,
       "critical_full": null,
       "missed": [],
-      "chars": 3085,
-      "two_step_chars": 3085,
+      "chars": 3125,
+      "two_step_chars": 3125,
       "baseline_chars": 9877,
-      "tokens_est": 819,
-      "latency_ms": 62.0
+      "tokens_est": 829,
+      "latency_ms": 96.6
     },
     {
       "task": "s029",
@@ -1929,26 +1481,11 @@
       "precision": 0.5714285714285714,
       "critical_full": null,
       "missed": [],
-      "chars": 3085,
-      "two_step_chars": 3085,
+      "chars": 3125,
+      "two_step_chars": 3125,
       "baseline_chars": 9877,
-      "tokens_est": 819,
-      "latency_ms": 62.3
-    },
-    {
-      "task": "s029",
-      "budget": 16000,
-      "required": 4,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.5714285714285714,
-      "critical_full": null,
-      "missed": [],
-      "chars": 3085,
-      "two_step_chars": 3085,
-      "baseline_chars": 9877,
-      "tokens_est": 819,
-      "latency_ms": 62.3
+      "tokens_est": 829,
+      "latency_ms": 97.9
     },
     {
       "task": "s030",
@@ -1959,11 +1496,11 @@
       "precision": 0.6666666666666666,
       "critical_full": null,
       "missed": [],
-      "chars": 1565,
-      "two_step_chars": 1565,
+      "chars": 1589,
+      "two_step_chars": 1589,
       "baseline_chars": 4274,
-      "tokens_est": 439,
-      "latency_ms": 63.4
+      "tokens_est": 445,
+      "latency_ms": 98.0
     },
     {
       "task": "s030",
@@ -1974,11 +1511,11 @@
       "precision": 0.6666666666666666,
       "critical_full": null,
       "missed": [],
-      "chars": 1565,
-      "two_step_chars": 1565,
+      "chars": 1589,
+      "two_step_chars": 1589,
       "baseline_chars": 4274,
-      "tokens_est": 439,
-      "latency_ms": 62.2
+      "tokens_est": 445,
+      "latency_ms": 98.4
     },
     {
       "task": "s030",
@@ -1989,47 +1526,33 @@
       "precision": 0.6666666666666666,
       "critical_full": null,
       "missed": [],
-      "chars": 1565,
-      "two_step_chars": 1565,
+      "chars": 1589,
+      "two_step_chars": 1589,
       "baseline_chars": 4274,
-      "tokens_est": 439,
-      "latency_ms": 62.1
-    },
-    {
-      "task": "s030",
-      "budget": 16000,
-      "required": 2,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.6666666666666666,
-      "critical_full": null,
-      "missed": [],
-      "chars": 1565,
-      "two_step_chars": 1565,
-      "baseline_chars": 4274,
-      "tokens_est": 439,
-      "latency_ms": 63.3
+      "tokens_est": 445,
+      "latency_ms": 98.4
     },
     {
       "task": "s031",
       "budget": 4000,
       "required": 11,
-      "recall_full": 0.5454545454545454,
+      "recall_full": 0.45454545454545453,
       "recall_listed": 1.0,
-      "precision": 0.8571428571428571,
+      "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [
         "d28/cap-04571#requirements",
         "guides/rule-0017#procedure",
         "guides/rule-0031#procedure",
+        "guides/rule-0031#rule-0031",
         "guides/rule-0086#procedure",
         "guides/rule-0086#rule-0086"
       ],
-      "chars": 3978,
-      "two_step_chars": 6520,
+      "chars": 3859,
+      "two_step_chars": 6561,
       "baseline_chars": 13151,
-      "tokens_est": 1043,
-      "latency_ms": 62.9
+      "tokens_est": 1013,
+      "latency_ms": 99.9
     },
     {
       "task": "s031",
@@ -2040,11 +1563,11 @@
       "precision": 0.9166666666666666,
       "critical_full": null,
       "missed": [],
-      "chars": 6490,
-      "two_step_chars": 6490,
+      "chars": 6554,
+      "two_step_chars": 6554,
       "baseline_chars": 13151,
-      "tokens_est": 1672,
-      "latency_ms": 62.6
+      "tokens_est": 1688,
+      "latency_ms": 98.0
     },
     {
       "task": "s031",
@@ -2055,26 +1578,11 @@
       "precision": 0.9166666666666666,
       "critical_full": null,
       "missed": [],
-      "chars": 6490,
-      "two_step_chars": 6490,
+      "chars": 6554,
+      "two_step_chars": 6554,
       "baseline_chars": 13151,
-      "tokens_est": 1672,
-      "latency_ms": 64.4
-    },
-    {
-      "task": "s031",
-      "budget": 16000,
-      "required": 11,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.9166666666666666,
-      "critical_full": null,
-      "missed": [],
-      "chars": 6490,
-      "two_step_chars": 6490,
-      "baseline_chars": 13151,
-      "tokens_est": 1672,
-      "latency_ms": 61.9
+      "tokens_est": 1688,
+      "latency_ms": 99.3
     },
     {
       "task": "s032",
@@ -2088,11 +1596,11 @@
         "guides/rule-0074#procedure",
         "guides/rule-0109#procedure"
       ],
-      "chars": 3769,
-      "two_step_chars": 5918,
+      "chars": 3809,
+      "two_step_chars": 5958,
       "baseline_chars": 9689,
-      "tokens_est": 990,
-      "latency_ms": 62.6
+      "tokens_est": 1000,
+      "latency_ms": 104.4
     },
     {
       "task": "s032",
@@ -2103,11 +1611,11 @@
       "precision": 0.8888888888888888,
       "critical_full": null,
       "missed": [],
-      "chars": 5907,
-      "two_step_chars": 5907,
+      "chars": 5955,
+      "two_step_chars": 5955,
       "baseline_chars": 9689,
-      "tokens_est": 1525,
-      "latency_ms": 62.1
+      "tokens_est": 1537,
+      "latency_ms": 94.9
     },
     {
       "task": "s032",
@@ -2118,26 +1626,11 @@
       "precision": 0.8888888888888888,
       "critical_full": null,
       "missed": [],
-      "chars": 5907,
-      "two_step_chars": 5907,
+      "chars": 5955,
+      "two_step_chars": 5955,
       "baseline_chars": 9689,
-      "tokens_est": 1526,
-      "latency_ms": 63.4
-    },
-    {
-      "task": "s032",
-      "budget": 16000,
-      "required": 8,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8888888888888888,
-      "critical_full": null,
-      "missed": [],
-      "chars": 5907,
-      "two_step_chars": 5907,
-      "baseline_chars": 9689,
-      "tokens_est": 1526,
-      "latency_ms": 64.6
+      "tokens_est": 1538,
+      "latency_ms": 100.8
     },
     {
       "task": "s033",
@@ -2148,11 +1641,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 3458,
-      "two_step_chars": 3458,
+      "chars": 3490,
+      "two_step_chars": 3490,
       "baseline_chars": 8282,
-      "tokens_est": 913,
-      "latency_ms": 63.2
+      "tokens_est": 921,
+      "latency_ms": 97.0
     },
     {
       "task": "s033",
@@ -2163,11 +1656,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 3458,
-      "two_step_chars": 3458,
+      "chars": 3490,
+      "two_step_chars": 3490,
       "baseline_chars": 8282,
-      "tokens_est": 913,
-      "latency_ms": 62.7
+      "tokens_est": 921,
+      "latency_ms": 95.1
     },
     {
       "task": "s033",
@@ -2178,26 +1671,11 @@
       "precision": 0.8333333333333334,
       "critical_full": null,
       "missed": [],
-      "chars": 3458,
-      "two_step_chars": 3458,
+      "chars": 3490,
+      "two_step_chars": 3490,
       "baseline_chars": 8282,
-      "tokens_est": 913,
-      "latency_ms": 64.5
-    },
-    {
-      "task": "s033",
-      "budget": 16000,
-      "required": 5,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8333333333333334,
-      "critical_full": null,
-      "missed": [],
-      "chars": 3458,
-      "two_step_chars": 3458,
-      "baseline_chars": 8282,
-      "tokens_est": 913,
-      "latency_ms": 64.0
+      "tokens_est": 921,
+      "latency_ms": 96.0
     },
     {
       "task": "s034",
@@ -2213,11 +1691,11 @@
         "guides/rule-0074#procedure",
         "guides/rule-0109#procedure"
       ],
-      "chars": 3872,
-      "two_step_chars": 6784,
+      "chars": 3904,
+      "two_step_chars": 6816,
       "baseline_chars": 14588,
-      "tokens_est": 1016,
-      "latency_ms": 63.2
+      "tokens_est": 1024,
+      "latency_ms": 98.2
     },
     {
       "task": "s034",
@@ -2228,11 +1706,11 @@
       "precision": 0.8181818181818182,
       "critical_full": null,
       "missed": [],
-      "chars": 7291,
-      "two_step_chars": 7291,
+      "chars": 7355,
+      "two_step_chars": 7355,
       "baseline_chars": 14588,
-      "tokens_est": 1872,
-      "latency_ms": 63.6
+      "tokens_est": 1888,
+      "latency_ms": 97.6
     },
     {
       "task": "s034",
@@ -2243,26 +1721,11 @@
       "precision": 0.8181818181818182,
       "critical_full": null,
       "missed": [],
-      "chars": 7291,
-      "two_step_chars": 7291,
+      "chars": 7355,
+      "two_step_chars": 7355,
       "baseline_chars": 14588,
-      "tokens_est": 1872,
-      "latency_ms": 62.6
-    },
-    {
-      "task": "s034",
-      "budget": 16000,
-      "required": 9,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8181818181818182,
-      "critical_full": null,
-      "missed": [],
-      "chars": 7291,
-      "two_step_chars": 7291,
-      "baseline_chars": 14588,
-      "tokens_est": 1872,
-      "latency_ms": 63.6
+      "tokens_est": 1888,
+      "latency_ms": 97.9
     },
     {
       "task": "s035",
@@ -2274,18 +1737,18 @@
       "critical_full": null,
       "missed": [
         "d09/cap-03939#requirements",
+        "guides/rule-0054#procedure",
         "guides/rule-0058#procedure",
-        "guides/rule-0058#rule-0058",
         "guides/rule-0066#procedure",
         "guides/rule-0066#rule-0066",
         "guides/rule-0113#procedure",
         "guides/rule-0113#rule-0113"
       ],
-      "chars": 3977,
-      "two_step_chars": 6835,
+      "chars": 3866,
+      "two_step_chars": 6867,
       "baseline_chars": 12023,
-      "tokens_est": 1043,
-      "latency_ms": 62.7
+      "tokens_est": 1014,
+      "latency_ms": 94.4
     },
     {
       "task": "s035",
@@ -2296,11 +1759,11 @@
       "precision": 0.9166666666666666,
       "critical_full": null,
       "missed": [],
-      "chars": 6796,
-      "two_step_chars": 6796,
+      "chars": 6860,
+      "two_step_chars": 6860,
       "baseline_chars": 12023,
-      "tokens_est": 1748,
-      "latency_ms": 63.1
+      "tokens_est": 1764,
+      "latency_ms": 99.0
     },
     {
       "task": "s035",
@@ -2311,26 +1774,11 @@
       "precision": 0.9166666666666666,
       "critical_full": null,
       "missed": [],
-      "chars": 6796,
-      "two_step_chars": 6796,
+      "chars": 6860,
+      "two_step_chars": 6860,
       "baseline_chars": 12023,
-      "tokens_est": 1748,
-      "latency_ms": 62.9
-    },
-    {
-      "task": "s035",
-      "budget": 16000,
-      "required": 11,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.9166666666666666,
-      "critical_full": null,
-      "missed": [],
-      "chars": 6796,
-      "two_step_chars": 6796,
-      "baseline_chars": 12023,
-      "tokens_est": 1748,
-      "latency_ms": 62.1
+      "tokens_est": 1764,
+      "latency_ms": 100.1
     },
     {
       "task": "s036",
@@ -2341,11 +1789,11 @@
       "precision": 0.5,
       "critical_full": null,
       "missed": [],
-      "chars": 3811,
-      "two_step_chars": 3811,
+      "chars": 3843,
+      "two_step_chars": 3843,
       "baseline_chars": 10346,
-      "tokens_est": 1001,
-      "latency_ms": 62.6
+      "tokens_est": 1009,
+      "latency_ms": 124.3
     },
     {
       "task": "s036",
@@ -2356,11 +1804,11 @@
       "precision": 0.5,
       "critical_full": null,
       "missed": [],
-      "chars": 3811,
-      "two_step_chars": 3811,
+      "chars": 3843,
+      "two_step_chars": 3843,
       "baseline_chars": 10346,
-      "tokens_est": 1001,
-      "latency_ms": 62.5
+      "tokens_est": 1009,
+      "latency_ms": 119.7
     },
     {
       "task": "s036",
@@ -2371,26 +1819,11 @@
       "precision": 0.5,
       "critical_full": null,
       "missed": [],
-      "chars": 3811,
-      "two_step_chars": 3811,
+      "chars": 3843,
+      "two_step_chars": 3843,
       "baseline_chars": 10346,
-      "tokens_est": 1001,
-      "latency_ms": 61.8
-    },
-    {
-      "task": "s036",
-      "budget": 16000,
-      "required": 4,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.5,
-      "critical_full": null,
-      "missed": [],
-      "chars": 3811,
-      "two_step_chars": 3811,
-      "baseline_chars": 10346,
-      "tokens_est": 1001,
-      "latency_ms": 61.9
+      "tokens_est": 1009,
+      "latency_ms": 96.9
     },
     {
       "task": "s037",
@@ -2405,11 +1838,11 @@
         "d38/cap-05275#requirements",
         "guides/rule-0107#procedure"
       ],
-      "chars": 3834,
-      "two_step_chars": 5637,
+      "chars": 3862,
+      "two_step_chars": 5665,
       "baseline_chars": 10940,
-      "tokens_est": 1007,
-      "latency_ms": 62.9
+      "tokens_est": 1014,
+      "latency_ms": 93.1
     },
     {
       "task": "s037",
@@ -2420,11 +1853,11 @@
       "precision": 0.7777777777777778,
       "critical_full": null,
       "missed": [],
-      "chars": 5814,
-      "two_step_chars": 5814,
+      "chars": 5870,
+      "two_step_chars": 5870,
       "baseline_chars": 10940,
-      "tokens_est": 1502,
-      "latency_ms": 63.3
+      "tokens_est": 1516,
+      "latency_ms": 100.9
     },
     {
       "task": "s037",
@@ -2435,26 +1868,11 @@
       "precision": 0.7777777777777778,
       "critical_full": null,
       "missed": [],
-      "chars": 5814,
-      "two_step_chars": 5814,
+      "chars": 5870,
+      "two_step_chars": 5870,
       "baseline_chars": 10940,
-      "tokens_est": 1502,
-      "latency_ms": 63.1
-    },
-    {
-      "task": "s037",
-      "budget": 16000,
-      "required": 7,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.7777777777777778,
-      "critical_full": null,
-      "missed": [],
-      "chars": 5814,
-      "two_step_chars": 5814,
-      "baseline_chars": 10940,
-      "tokens_est": 1502,
-      "latency_ms": 63.7
+      "tokens_est": 1516,
+      "latency_ms": 119.9
     },
     {
       "task": "s038",
@@ -2467,11 +1885,11 @@
       "missed": [
         "d37/cap-04852#errors"
       ],
-      "chars": 3863,
-      "two_step_chars": 4353,
+      "chars": 3919,
+      "two_step_chars": 4409,
       "baseline_chars": 10608,
-      "tokens_est": 1014,
-      "latency_ms": 63.4
+      "tokens_est": 1028,
+      "latency_ms": 122.3
     },
     {
       "task": "s038",
@@ -2482,11 +1900,11 @@
       "precision": 0.8,
       "critical_full": null,
       "missed": [],
-      "chars": 4350,
-      "two_step_chars": 4350,
+      "chars": 4414,
+      "two_step_chars": 4414,
       "baseline_chars": 10608,
-      "tokens_est": 1136,
-      "latency_ms": 62.0
+      "tokens_est": 1152,
+      "latency_ms": 112.0
     },
     {
       "task": "s038",
@@ -2497,26 +1915,11 @@
       "precision": 0.8,
       "critical_full": null,
       "missed": [],
-      "chars": 4350,
-      "two_step_chars": 4350,
+      "chars": 4414,
+      "two_step_chars": 4414,
       "baseline_chars": 10608,
-      "tokens_est": 1136,
-      "latency_ms": 60.5
-    },
-    {
-      "task": "s038",
-      "budget": 16000,
-      "required": 8,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.8,
-      "critical_full": null,
-      "missed": [],
-      "chars": 4350,
-      "two_step_chars": 4350,
-      "baseline_chars": 10608,
-      "tokens_est": 1136,
-      "latency_ms": 61.9
+      "tokens_est": 1152,
+      "latency_ms": 127.5
     },
     {
       "task": "s039",
@@ -2534,28 +1937,26 @@
         "guides/rule-0072#procedure",
         "guides/rule-0072#rule-0072"
       ],
-      "chars": 3920,
-      "two_step_chars": 7930,
+      "chars": 3948,
+      "two_step_chars": 7958,
       "baseline_chars": 18412,
-      "tokens_est": 1028,
-      "latency_ms": 60.6
+      "tokens_est": 1035,
+      "latency_ms": 117.7
     },
     {
       "task": "s039",
       "budget": 8000,
       "required": 10,
-      "recall_full": 0.9,
+      "recall_full": 1.0,
       "recall_listed": 1.0,
-      "precision": 0.8181818181818182,
+      "precision": 0.9090909090909091,
       "critical_full": null,
-      "missed": [
-        "d14/cap-00883#requirements"
-      ],
+      "missed": [],
       "chars": 7956,
-      "two_step_chars": 8153,
+      "two_step_chars": 7956,
       "baseline_chars": 18412,
       "tokens_est": 2038,
-      "latency_ms": 61.7
+      "latency_ms": 95.9
     },
     {
       "task": "s039",
@@ -2566,26 +1967,11 @@
       "precision": 0.7692307692307693,
       "critical_full": null,
       "missed": [],
-      "chars": 8476,
-      "two_step_chars": 8476,
+      "chars": 8556,
+      "two_step_chars": 8556,
       "baseline_chars": 18412,
-      "tokens_est": 2168,
-      "latency_ms": 62.6
-    },
-    {
-      "task": "s039",
-      "budget": 16000,
-      "required": 10,
-      "recall_full": 1.0,
-      "recall_listed": 1.0,
-      "precision": 0.7692307692307693,
-      "critical_full": null,
-      "missed": [],
-      "chars": 8476,
-      "two_step_chars": 8476,
-      "baseline_chars": 18412,
-      "tokens_est": 2168,
-      "latency_ms": 63.4
+      "tokens_est": 2188,
+      "latency_ms": 106.6
     }
   ]
 }
