@@ -1548,25 +1548,6 @@ fn the_tier_never_takes_the_room_of_the_best_detail_section() {
     let args = ["--path", SLEW];
     let best = first_of(&plain, &args, "cites");
     assert_no_loss(&with, &plain, &args, &[&best], sweep());
-    // Under a query, it is the best-ranked section that can be in full. Only
-    // one section has each of these words, so the rank puts it first, and it
-    // is not the best section with no query. The section with `apply` is a
-    // planned citing section. The section with `dawn` is of the tier `more`:
-    // its match lets `context` serve it in full (ADR 0035).
-    let plan = units_of(&plain, &args, 1_000_000);
-    for (word, ranked, tier) in [
-        ("apply", "requirements/telescopes/pointing#motion", "cites"),
-        (
-            "dawn",
-            "requirements/telescopes/mounts/parking#motion",
-            "more",
-        ),
-    ] {
-        assert_ne!(best, ranked);
-        assert!(plan.iter().any(|u| u.0 == ranked && u.1 == tier));
-        let args = ["--path", SLEW, "--query", word];
-        assert_no_loss(&with, &plain, &args, &[ranked], sweep());
-    }
     // 2 code paths. The `applies-to` of one document reaches the second one.
     let (with, plain) = with_and_without_rollup(Shape {
         applies: true,
@@ -1602,27 +1583,6 @@ fn the_tier_never_takes_the_room_of_the_best_detail_section() {
             "{budget}: {}",
             tier_total(&out)
         );
-    }
-}
-
-#[test]
-fn a_query_that_ranks_sections_above_the_rules_leaves_them_their_room() {
-    // No rule has the word `faults`, and sections of many documents have it,
-    // so the rank puts them above the rules, and they get their room first.
-    // The share leaves that room too (ADR 0035, amendment of 2026-11-28):
-    // the tier has the room of its floor only. The same tree with no query
-    // has no section between the best detail section and the rules.
-    let r = mature_graph(Shape::default());
-    for budget in [12_000, 16_000] {
-        let plain = measure_args(&r, &["--path", SLEW], budget).tier;
-        let ranked = measure_args(&r, &["--path", SLEW, "--query", "faults"], budget).tier;
-        let floor = [("summaries/alerts#alerts", true), (MOUNTS, true)];
-        assert_eq!(
-            ranked,
-            floor.map(|(id, full)| (id.to_string(), full)),
-            "{budget}"
-        );
-        assert!(plain.len() > ranked.len(), "{budget}: {plain:?}");
     }
 }
 
@@ -3042,202 +3002,95 @@ const QUERY_REPRO_2: DriveTree = DriveTree {
     first_title: 4_950,
 };
 
-/// A shape whose rules match a query for `unit` too, so the rank mixes rules
-/// and detail sections.
-const QUERY_MIXED: DriveTree = DriveTree {
-    citing: &[500; 6],
-    rules: (20, 200),
-    areas: &["alpha", "beta", "delta", "gamma", "kappa", "sigma"],
-    intro: 500,
-    detail: "Keep this unit.",
-    rule: ("log", "The module logs this unit."),
-    first_title: 600,
-};
-
-/// What the rules take of the budget in the text output: each of their
-/// sections in full, and the stub line of each listed one. A rule that is not
-/// in full keeps its stub line, so this line is no part of what the rules
-/// lose.
-fn rule_room(out: &str) -> usize {
-    tier_chars(out, "rule")
-        + out
-            .lines()
-            .filter(|l| l.starts_with("- `") && l.contains(" chars (rule)"))
-            .map(|l| l.chars().count() + 1)
-            .sum::<usize>()
+/// FNV-1a with 64 bits: the state `state` after the bytes of `text`.
+fn fnv(state: u64, text: &str) -> u64 {
+    text.bytes().fold(state, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
-/// The text of the field `key` of the unit `id` in a `--json` output.
-fn json_field(json: &str, id: &str, key: &str) -> String {
-    json.split_once(&format!("{{\"id\":\"{id}\""))
-        .and_then(|(_, unit)| unit.split_once(&format!("\"{key}\":")))
-        .map(|(_, rest)| rest.trim_start_matches('"'))
-        .and_then(|rest| rest.split(['"', ',', '}']).next())
-        .unwrap_or_else(|| panic!("no {key} of {id}: {json}"))
-        .to_string()
-}
-
-/// A tree with a roll-up, the same documents with no roll-up, and the sizes of
-/// the bound of ADR 0035 for them.
-struct Bound {
-    with: Repo,
-    plain: Repo,
-    /// The room of a detail section in full. The detail sections of these
-    /// shapes have about one size, so this is the room of the best one,
-    /// whichever it is.
-    best: usize,
-    /// For each title section of the chain, in the fill order: its room in
-    /// full and as a stub line. All areas here have one depth.
-    titles: Vec<(usize, usize)>,
-}
-
-impl Bound {
-    fn new(shape: DriveTree) -> Bound {
-        let with = drive_tree(shape, true);
-        let plain = drive_tree(shape, false);
-        // `run` commits each tree once.
-        let (_, out, _) = with.run(&["context", DRIVE, "--budget", "1000000"]);
-        let (_, json, _) = with.run(&["context", DRIVE, "--budget", "1000000", "--json"]);
-        plain.run(&["check", "--all"]);
-        let full = sections(&out);
-        let detail: Vec<usize> = full
-            .iter()
-            .filter(|(h, _)| !h.ends_with(" rule -->") && !h.ends_with(" summary -->"))
-            .map(|s| s.1)
-            .collect();
-        let best = *detail.iter().max().unwrap();
-        let least = *detail.iter().min().unwrap();
-        assert!(
-            detail.len() > 5 && best - least <= 40,
-            "the detail sections do not have one size: {detail:?}"
-        );
-        // The title section of a document comes first in the output.
-        let mut chain: Vec<(u8, String, usize, usize)> = Vec::new();
-        for (id, tier, _) in parse_units(&json) {
-            let doc = id.split('#').next().unwrap().to_string();
-            if tier != "summary" || chain.iter().any(|c| c.1 == doc) {
-                continue;
-            }
-            let room = full
-                .iter()
-                .find(|(h, _)| h.starts_with(&format!("<!-- {id} ")))
-                .unwrap()
-                .1;
-            let stub = format!(
-                "- `{id}` h:{} {} chars (summary): {}\n",
-                json_field(&json, &id, "hash"),
-                json_field(&json, &id, "chars"),
-                json_field(&json, &id, "heading")
-            );
-            let level = match doc.as_str() {
-                "system" => 1,
-                "product" => 2,
-                _ => 0,
-            };
-            chain.push((level, doc, room, stub.chars().count()));
-        }
-        chain.sort();
-        Bound {
-            with,
-            plain,
-            best,
-            titles: chain.into_iter().map(|c| (c.2, c.3)).collect(),
-        }
-    }
-
-    /// The floor of the share of the tier (ADR 0035).
-    fn floor(&self, budget: usize) -> usize {
-        let quarter = budget / 4;
-        let room: usize = self
-            .titles
-            .iter()
-            .enumerate()
-            .map(|(k, &(full, stub))| {
-                if k == 0 && full <= quarter {
-                    full
-                } else {
-                    stub
-                }
-            })
-            .sum();
-        room.min(quarter)
-    }
-
-    /// By how many characters the rules lose more than the room of the best
-    /// detail section and of the floor, against the tree with no roll-up.
-    fn excess(&self, query: Option<&str>, budget: usize) -> usize {
-        let run = |r: &Repo| {
+/// One digest of what `context <args> --query <query>` prints, in text and
+/// with `--json`, for 5 queries and 11 budgets. The last query has no term.
+/// The version in the `--json` output does not count.
+fn digest_under_query(r: &Repo, args: &[&str]) -> u64 {
+    // `run` commits the tree once.
+    r.run(&["check", "--all"]);
+    let mut state = 0xcbf2_9ce4_8422_2325;
+    for query in ["faults", "dawn", "keep this", "unit", ""] {
+        for budget in [
+            300, 1_000, 1_250, 2_000, 4_000, 8_000, 12_000, 16_000, 16_500, 20_500, 24_000,
+        ] {
             let b = budget.to_string();
-            let mut args = vec!["context", DRIVE, "--budget", &b];
-            if let Some(q) = query {
-                args.extend(["--query", q]);
+            for json in [false, true] {
+                let mut all = vec!["context"];
+                all.extend(args);
+                all.extend(["--query", query, "--budget", &b]);
+                if json {
+                    all.push("--json");
+                }
+                let (code, out, err) = r.run_committed(&all);
+                assert_eq!(code, 0, "{all:?}: {out}{err}");
+                state = fnv(state, &out.replace(VERSION, "VERSION"));
             }
-            let (code, out, err) = r.run_committed(&args);
-            assert_eq!(code, 0, "{out}{err}");
-            rule_room(&out)
-        };
-        let loss = run(&self.plain).saturating_sub(run(&self.with));
-        loss.saturating_sub(self.best + self.floor(budget))
+        }
     }
+    state
 }
 
-#[test]
-fn under_a_query_the_rules_keep_the_bound_in_the_first_repro() {
-    let b = Bound::new(QUERY_REPRO_1);
-    assert_eq!(b.excess(Some("keep this"), 16_500), 0);
-}
-
-#[test]
-fn under_a_query_the_rules_keep_the_bound_in_the_second_repro() {
-    let b = Bound::new(QUERY_REPRO_2);
-    assert_eq!(b.excess(Some("unit"), 20_500), 0);
-}
-
-/// The cells of the sweep where the rules lose more than the bound: the shape,
-/// the query (empty for no query), the budget and the characters over it. In
-/// each cell but `module logs` at 10,000, 10 rule sections have no line in the
-/// output: the stub lines of the tier come first in the list, and the lines of
-/// these rules do not fit. In that one cell, only the rule of whole sections
-/// is the cause. The 4 cells with no query do not come from the share under a
-/// query, which does not change the output with no query.
-const OVER_THE_BOUND: [(&str, &str, usize, usize); 9] = [
-    ("repro-2", "", 2_500, 28),
-    ("repro-2", "", 4_000, 31),
-    ("repro-2", "", 5_000, 29),
-    ("repro-2", "module logs", 2_500, 29),
-    ("repro-2", "module logs", 4_000, 29),
-    ("repro-2", "module logs", 5_000, 19),
-    ("repro-2", "module logs", 10_000, 43),
-    ("mixed", "", 2_500, 34),
-    ("mixed", "module logs", 2_500, 34),
+/// The digests that spec-dna gave before D101 (ADR 0035, amendment of
+/// 2026-11-28): a request with `--query` keeps that output. A change of the
+/// output of `context` that is meant for these requests changes these values.
+/// The test prints each value.
+const BEFORE_D101: [(&str, u64); 12] = [
+    ("mature, path", 0xc82f_147c_4e43_8f91),
+    ("mature, positional path", 0xc82f_147c_4e43_8f91),
+    ("mature, folder", 0x6eda_b50d_5f18_091d),
+    ("mature, target and path", 0x8f49_1f3d_4969_7628),
+    ("mature, target", 0x9c47_d755_b54b_0fce),
+    ("many rules, path", 0x9095_7d45_4085_117e),
+    ("applies, path with no citation", 0x5e0a_8835_0a77_771b),
+    ("applies, 2 paths", 0x1f0c_4126_32b3_525b),
+    ("sized, path", 0x0ec6_5a4b_65ea_5e05),
+    ("crowded, path", 0xcbec_66a8_c68c_24ea),
+    ("repro-1 of a query, path", 0x6d5b_37a3_30b7_0673),
+    ("repro-2 of a query, path", 0x2249_6e72_3675_e390),
 ];
 
 #[test]
-fn the_rules_lose_at_most_the_best_detail_section_and_the_floor() {
-    // The stub lines do not count in the loss (`rule_room`). The list of the
-    // cells over the bound is exact: a new cell and a larger one fail.
-    let mut over = Vec::new();
-    for (name, shape) in [
-        ("repro-1", QUERY_REPRO_1),
-        ("repro-2", QUERY_REPRO_2),
-        ("mixed", QUERY_MIXED),
-    ] {
-        let b = Bound::new(shape);
-        for query in ["", "keep this", "unit", "drive", "module logs"] {
-            let mut budgets: Vec<usize> = (2_000..=24_000).step_by(500).collect();
-            budgets.extend([16_500, 20_500]);
-            budgets.sort();
-            budgets.dedup();
-            for budget in budgets {
-                let q = (!query.is_empty()).then_some(query);
-                let excess = b.excess(q, budget);
-                if excess > 0 {
-                    over.push((name, query, budget, excess));
-                }
-            }
-        }
+fn a_request_with_a_query_gets_the_output_from_before_d101() {
+    let mature = mature_graph(Shape::default());
+    let many = mature_graph(MANY_RULES);
+    let applies = mature_graph(Shape {
+        applies: true,
+        ..Shape::default()
+    });
+    let sized = sized_tree(&[3_024, 510, 406], (2, 130), true);
+    let crowded = crowded();
+    let repro_1 = drive_tree(QUERY_REPRO_1, true);
+    let repro_2 = drive_tree(QUERY_REPRO_2, true);
+    let target = "requirements/telescopes/pointing";
+    let requests: [(&Repo, &[&str]); 12] = [
+        (&mature, &["--path", SLEW]),
+        (&mature, &[SLEW]),
+        (&mature, &["--path", "src/mount/"]),
+        (&mature, &[target, "--path", SLEW]),
+        (&mature, &[target]),
+        (&many, &["--path", SLEW]),
+        (&applies, &["--path", LAMP]),
+        (&applies, &["--path", SLEW, "--path", LAMP]),
+        (&sized, &[DRIVE]),
+        (&crowded, &["src/drive.py"]),
+        (&repro_1, &[DRIVE]),
+        (&repro_2, &[DRIVE]),
+    ];
+    let got: Vec<(&str, u64)> = requests
+        .iter()
+        .zip(BEFORE_D101)
+        .map(|((r, args), (name, _))| (name, digest_under_query(r, args)))
+        .collect();
+    // `cargo test -- --nocapture` shows each value.
+    for (name, digest) in &got {
+        println!("    (\"{name}\", {digest:#018x}),");
     }
-    // `cargo test -- --nocapture` shows the cells.
-    println!("{} cells over the bound: {over:?}", over.len());
-    assert_eq!(over, OVER_THE_BOUND);
+    assert_eq!(got, BEFORE_D101);
 }

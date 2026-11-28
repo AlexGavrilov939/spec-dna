@@ -41,19 +41,18 @@
 //!
 //! The packing order and the share of the tier depend on the request:
 //!
-//! - With a document target, also with a code path, the tier comes after the
-//!   sections of the entry and of the citing documents, and it never takes the
-//!   room that they need in full (design 0.8.1, D83)
-//! - With a code path and no document target, the tier comes after the best
-//!   detail section and before all other sections, the first tier too. It
-//!   never takes the room of the best detail section. It takes room of the
-//!   first tier only up to the room of the title sections. A stub line that
-//!   the first tier keeps does not count in that room. The limit is not
-//!   exact: a section of the first tier can lose its stub line too, because
-//!   the stub lines of the tier come first in the map pass, and a section is
-//!   in full or not. Under a query, the share also leaves the room of each
-//!   section that the rank puts above a section of the first tier (design
-//!   0.8.1, D101; ADR 0035 and its amendment of 2026-11-28)
+//! - With a document target or with `--query`, also with a code path, the
+//!   tier comes after the sections of the entry and of the citing documents,
+//!   and it never takes the room that they need in full (design 0.8.1, D83).
+//!   Under a query, the order is the order of the rank
+//! - With a code path, no document target and no `--query`, the tier comes
+//!   after the best detail section and before all other sections, the first
+//!   tier too (design 0.8.1, D101; ADR 0035). It never takes the room of the
+//!   best detail section. The goal is that it takes room of the first tier
+//!   only up to the room of the title sections. This is no guarantee: the
+//!   stub lines of the tier come first in the map pass, and a section is in
+//!   full or not. At a tight budget, a section of the first tier can thus get
+//!   no line and be absent from the output
 //!
 //! The map pass caps all stub lines at a half of the budget and lists the
 //! stubs of the tier before the stubs of the sections after it, so at a small
@@ -542,9 +541,9 @@ const CITING_SUMMARIES: usize = 5;
 /// The tier `summary`, in full text and in stubs together, uses at most
 /// `budget / SUMMARY_SHARE` characters (D83): a half, 4,000 of the 8,000 of
 /// the default. A summary at its soft budget of 3,000 characters fits. The
-/// half is a cap. The tier also leaves room for other sections: with a
-/// document target, see `summary_after_entry`; for a code path, see
-/// `summary_after_best_detail`.
+/// half is a cap. The tier also leaves room for other sections: see
+/// `summary_after_best_detail` for a code path with no document target and no
+/// query, and `summary_after_entry` for each other request.
 const SUMMARY_SHARE: u32 = 2;
 
 /// Plans and packs the sections for the targets and the code paths. `cited`
@@ -965,14 +964,16 @@ pub fn assemble(
     // The tier `summary` is in the plan before the rules and the entry, and it
     // has its place in the output there. Its place in the packing order and
     // its share depend on the request. A request with a code path and no
-    // document target has no entry (D101). Each other request keeps D83.
+    // document target has no entry. With no `--query`, it uses D101. Each
+    // other request keeps D83, also a query with no term (ADR 0035, amendment
+    // of 2026-11-28).
     let sizes = Sizes {
         costs: &costs,
         eligible: &eligible,
         file_costs: &file_costs,
         budget,
     };
-    let for_path = targets.is_empty() && !paths.is_empty();
+    let for_path = targets.is_empty() && !paths.is_empty() && query.is_none();
     let (order, share) = if for_path && plan.iter().any(|p| p.2 == Tier::Summary) {
         summary_after_best_detail(c, places, &plan, order, &first_tier, &sizes)
     } else {
@@ -1148,13 +1149,13 @@ struct Sizes<'a> {
 }
 
 /// The packing order and the share of the tier `summary` by D83, for a request
-/// with a document target or with no code path. The sections of the tier move
-/// to the place after the last section of the tier `entry` or `cites`. With no
-/// such section, they come after the conventions and the rules. The share is at
-/// most a half of the budget, and it leaves the room that the sections before
-/// the tier need in full. Thus the tier never takes the room of the entry or of
-/// a citing section. The sections of the tier have the fill order of
-/// `summary_fill_key`, not the order of the output.
+/// with a document target, with a query or with no code path. The sections of
+/// the tier move to the place after the last section of the tier `entry` or
+/// `cites`. With no such section, they come after the conventions and the
+/// rules. The share is at most a half of the budget, and it leaves the room
+/// that the sections before the tier need in full. Thus the tier never takes
+/// the room of the entry or of a citing section. The sections of the tier have
+/// the fill order of `summary_fill_key`, not the order of the output.
 fn summary_after_entry(
     c: &Corpus,
     places: &Places,
@@ -1183,23 +1184,15 @@ fn summary_after_entry(
 }
 
 /// The packing order and the share of the tier `summary` by D101, for a request
-/// with a code path and no document target. The order is the best detail
-/// section (`best_detail`), the tier in its fill order, and then the other
-/// sections in the order of `order`. Such a request has no convention.
-/// `first_tier` has the sections of step 0.
+/// with a code path, no document target and no query. The order is the best
+/// detail section (`best_detail`), the tier in its fill order, and then the
+/// other sections in the order of `order`, which is the order of the plan.
+/// Such a request has no convention. `first_tier` has the sections of step 0.
 ///
 /// The share is at most a half of the budget, and it never takes the room of
-/// the best detail section. In these limits, it is the room that is left after
-/// the best detail section and after each section up to the last section of
-/// the first tier, but never less than `title_floor`. With no best detail
-/// section, no section needs the room of one.
-///
-/// With no query, the first tier comes right after the best detail section.
-/// Under a query, the rank can put other sections above one of the first tier,
-/// and they get their room before it, so the share leaves their room too. Else
-/// the first tier would pay for the tier and for them, and ADR 0035 lets it
-/// lose only the room of the best detail section and of the floor. The packing
-/// order keeps the rank.
+/// the best detail section. In these limits, it is the room that the first tier
+/// and the best detail section leave, but never less than `title_floor`. With
+/// no best detail section, no section needs the room of one.
 fn summary_after_best_detail(
     c: &Corpus,
     places: &Places,
@@ -1218,14 +1211,10 @@ fn summary_after_best_detail(
     // The room of the best detail section.
     let with_best: Vec<usize> = best.into_iter().chain(others.iter().copied()).collect();
     let (room_of_best, _) = room_without_tier(&with_best, head, sizes);
-    // The room that the packing gives up to the last section of the first
-    // tier. With no query, the first tier comes right after the best detail
-    // section, so this is the room of these 2 only.
-    let through_first = with_best
-        .iter()
-        .rposition(|&i| is_first(i))
-        .map_or(head, |at| at + 1);
-    let (room_of_first, _) = room_without_tier(&with_best, through_first, sizes);
+    // The room of the best detail section and of the first tier. In the order
+    // of the plan, the first tier is at the start of the other sections.
+    let n_first = others.iter().take_while(|&&i| is_first(i)).count();
+    let (room_of_first, _) = room_without_tier(&with_best, head + n_first, sizes);
 
     // The title sections come first in the fill order.
     let titles: Vec<(u32, u32)> = tier
@@ -1255,10 +1244,9 @@ fn summary_after_best_detail(
 /// - If that packing serves none, it is the first section that fits when it
 ///   comes first. The first tier then gives it the room.
 ///
-/// The result fits when it comes first, so the share can keep its room. With no
-/// query, a section of the tier `more` or `linked` is never in full. Under a
-/// query, a section of these tiers that matches can be. `None`: no section
-/// fits.
+/// The result fits when it comes first, so the share can keep its room. The
+/// request has no query, so a section of the tier `more` or `linked` is never
+/// in full. `None`: no section fits.
 fn best_detail(others: &[usize], is_first: impl Fn(usize) -> bool, sizes: &Sizes) -> Option<usize> {
     let fits_first = |at: usize| {
         let mut moved = others.to_vec();
