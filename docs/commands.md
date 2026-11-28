@@ -260,26 +260,30 @@ The tier fills its sections in this order: first the title section of each docum
 
 The tier, in full text and in stubs together, uses at most a half of the budget: 4,000 of the 8,000 characters of the default. A half is a cap, not a promise. The room that the tier leaves depends on the request. The tier does not keep the room of the stub lines of the sections that get their room after it, such as the linked documents. All stub lines share a cap of a half of the budget, and the stub lines of the tier come before them. At a small budget, `context` can thus list fewer stub lines of linked documents than the same tree with no roll-up.
 
-With a document target, also with a code path, the tier never takes the room that the entry and the citing sections need in full. Thus the tier has less than a half when the entry is large. A tree with a roll-up serves an entry section in full where the same tree with no roll-up serves it in full. When no deeper summary comes first and the entry is small, a summary of 3,000 characters (its soft budget) is in full at the default budget. A lone summary of 6,000 characters (its hard budget) is in full from a budget of about 12,200 characters. A deeper summary before it moves that point up.
+With a document target or with `--query`, also with a code path, the tier never takes the room that the entry and the citing sections need in full. Thus the tier has less than a half when these sections are large. With `--query` and no document target, the citing sections often fill the budget, and the tier then gets little room or none.
 
-With a code path and no document target, a source file gets the summaries of its areas before most of its detail ([ADR 0035](adr/0035-summaries-for-a-source-file.md)). The output keeps its order. The sections get their room in the budget in this order:
+With a document target, a tree with a roll-up serves an entry section in full where the same tree with no roll-up serves it in full. When no deeper summary comes first and the entry is small, a summary of 3,000 characters (its soft budget) is in full at the default budget. A lone summary of 6,000 characters (its hard budget) is in full from a budget of about 12,200 characters. A deeper summary before it moves that point up.
+
+With a code path, no document target and no `--query`, a source file gets the summaries of its areas before most of its detail ([ADR 0035](adr/0035-summaries-for-a-source-file.md)). The output keeps its order. The sections get their room in the budget in this order:
 
 1. The best detail section.
 2. The tier.
-3. All other sections, the first tier included. They keep the order of the list above, or the order of the rank with `--query`.
+3. All other sections, the first tier included. They keep the order of the list above.
 
-The best detail section is the first section after the first tier that `context` can serve in full. A section that is too large for the room is never the best detail section. The sections after the first tier have the order of the list above, or the order of the rank with `--query`. `context` takes the first of these that fits:
+The best detail section is the first section after the first tier that `context` can serve in full. A section that is too large for the room is never the best detail section. `context` takes the first of these that fits, in the order of the list above:
 
 - A section that is in full when the first tier gets its room before it, and the tier `summary` gets none.
 - If there is no such section, a section that fits when it gets its room before the first tier.
 
-Usually the best detail section comes from the best document that cites the file. When the first tier leaves only a small room, it can be a small section, such as a title section, and a larger section of a better document is then not the best one. With no such citation, it comes from a document whose `applies-to` matches the path, or from a citation of a directory. With no `--query`, it is never one of "the other sections" (item 9) or a section of a linked document. A matched section of these can be the best detail section with `--query`. If no section fits, there is no best detail section, and no section needs that room.
+Usually the best detail section comes from the best document that cites the file. When the first tier leaves only a small room, it can be a small section, such as a title section, and a larger section of a better document is then not the best one. With no such citation, it comes from a document whose `applies-to` matches the path, or from a citation of a directory. It is never one of "the other sections" (item 9) or a section of a linked document. If no section fits, there is no best detail section, and no section needs that room.
 
-The share of the tier is at most a half of the budget, and it never takes the room of the best detail section. In these limits, the tier gets the room that is left after the best detail section, and after each section up to the last section of the first tier. It always gets at least the floor, if the best detail section leaves that room. The floor has the room of the first title section of the tier in full, and of one stub line for each other title section. It is at most a quarter of the budget.
+The share of the tier is at most a half of the budget, and it never takes the room of the best detail section. In these limits, the tier gets the room that the first tier and the best detail section leave. It always gets at least the floor, if the best detail section leaves that room. The floor has the room of the first title section of the tier in full, and of one stub line for each other title section. It is at most a quarter of the budget.
 
-With no `--query`, the first tier comes right after the best detail section. With `--query`, the rank can put other sections above a section of the first tier. They get their room before it, so the share leaves their room too. The tier can thus be much smaller than with no query, down to the floor.
+Thus a project with many rules still gets the summary of an area. The goal is that its rules lose at most the room of the best detail section and of the floor, against the same tree with no roll-up. A stub line that a rule keeps is no part of this loss.
 
-Thus a project with many rules still gets the summary of an area. Against the same tree with no roll-up, its rules lose at most the room of the best detail section and of the floor. A rule that is not in full stays listed while the budget has room for its stub line, and that line is no part of the loss. The bound is not exact, so at some budgets the rules lose a little more. The stub lines of the tier come first, so a small budget can leave some rules with no line, which is a loss. A section is also in full or not. A summary is not in full at each budget:
+This is a goal, not a guarantee. The stub lines of the tier come first, so at a tight budget a rule can get no line and be absent from the output. A section is also in full or not. A rule that is not in full stays listed while the budget has room for its stub line.
+
+A summary is not in full at each budget:
 
 - If the first title section is larger than a quarter of the budget, the floor has the room of the stub lines only. With many rules, `context` can then list the title sections and serve none in full.
 - Where the best detail section only just fits, the tier can have no room.
