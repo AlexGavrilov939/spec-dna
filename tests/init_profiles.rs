@@ -1538,6 +1538,24 @@ const LITE_TEAM_LINES: [(&str, &str); 2] = [
 const LITE_PAGE_HASHES: [(&str, &str); 2] =
     [("lean", "ab92f591110b9695"), ("full", "c52a50a56812fa89")];
 
+/// The list "Check after a restart" that 0.8.0 wrote in the team page of
+/// `lite`, also for a team with no advisor.
+const CHECK_LIST_0_8_0: &str = "\n## Check after a restart\n\n1. Read the header. It shows the main model.\n2. Run `/advisor`. It shows the advisor.\n3. Type `@`. The list shows the agents.\n4. Run `/tasks`. It lists the running agents.\n5. When Claude consults the advisor, an `Advising` line shows. Press `Ctrl+O` to read the advice.\n6. Run `/usage`. It shows the cost of each model.\n";
+
+/// The list of this release for a team with no advisor (ADR 0032).
+const CHECK_LIST_NO_ADVISOR: &str = "\n## Check after a restart\n\n1. Read the header. It shows the main model.\n2. Type `@`. The list shows the agents.\n3. Run `/tasks`. It lists the running agents.\n4. Run `/usage`. It shows the cost of each model.\n";
+
+/// The hash that a marker has for `body`: the first 8 bytes of SHA-256 over
+/// the text with each run of white space as one space. The page is in ASCII.
+fn marker_hash(body: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let text = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    Sha256::digest(text.as_bytes())[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// The names of the entries of a folder, in order.
 fn names_in(r: &Repo, dir: &str) -> Vec<String> {
     let mut out: Vec<String> = fs::read_dir(r.dir.join(dir))
@@ -1549,7 +1567,9 @@ fn names_in(r: &Repo, dir: &str) -> Vec<String> {
 }
 
 /// Guard: each generated file of a new project of `lite` keeps its bytes. Only
-/// `spec-dna.toml` gets new lines, and this test does not read it.
+/// `spec-dna.toml` gets new lines, and this test does not read it. The one
+/// exception is the check list of the team page: a team with no advisor has no
+/// step on it (ADR 0032).
 #[test]
 fn a_new_lite_project_keeps_the_files_of_0_8_0() {
     let version = |line: &str| line.replace("{V}", VERSION);
@@ -1593,10 +1613,24 @@ fn a_new_lite_project_keeps_the_files_of_0_8_0() {
         }
         let page = r.read(".claude/agents/model-team.md");
         let hash = LITE_PAGE_HASHES.iter().find(|h| h.0 == level).unwrap().1;
-        assert!(
-            page.ends_with(&format!(
-                "\n<!-- spec-dna harness v{VERSION} h:{hash} -->\n"
-            )),
+        // The page ends with the marker of its own text.
+        let marker = format!("\n<!-- spec-dna harness v{VERSION} h:");
+        let (body, tail) = page.split_once(&marker).unwrap();
+        assert_eq!(
+            tail,
+            format!("{} -->\n", marker_hash(body)),
+            "{level}:\n{page}"
+        );
+        // With the list of 0.8.0 in place of the new list, the text has the
+        // hash that 0.8.0 wrote. So the list is the only change.
+        assert_eq!(
+            body.matches(CHECK_LIST_NO_ADVISOR).count(),
+            1,
+            "{level}:\n{page}"
+        );
+        assert_eq!(
+            marker_hash(&body.replace(CHECK_LIST_NO_ADVISOR, CHECK_LIST_0_8_0)),
+            hash,
             "{level}:\n{page}"
         );
         let skills: Vec<String> = names_in(&r, ".claude/skills")

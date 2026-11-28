@@ -113,7 +113,7 @@ sonnet = "high"
 
 A key that the file does not have adds nothing: no skill, no `REVIEW.md` and no `protect-tests` hook. A new configuration from `spec-dna init` has all 3 keys. It has the skills that are on by default (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)) if the change policy is not `none` (the level `full` has all 11), `review-md = true` and `protect-tests = "fix-branches"`. The profile `lite` has fewer skills, no `REVIEW.md` and `protect-tests = "off"`. [init.md](init.md#parts-of-the-harness) gives the defaults.
 
-The keys `subagent-card` and `fix-limit` follow the same rule: a file with no key gets no hook of them. `init` writes the 2 keys in a new configuration only: `true` and `3` for `standard` and `strict`, and `false` and `0` for `lite`. `init --reconfigure` and `spec-dna upgrade` keep the keys of the file, and add none. In a new `lite` project, `spec-dna.toml` has the 2 lines, and each other generated file keeps its bytes. A key that you set to `true` in `lite` writes the hooks, because the key decides and not the profile.
+The keys `subagent-card` and `fix-limit` follow the same rule: a file with no key gets no hook of them. `init` writes the 2 keys in a new configuration only: `true` and `3` for `standard` and `strict`, and `false` and `0` for `lite`. `init --reconfigure` and `spec-dna upgrade` keep the keys of the file, and add none. In a new `lite` project, `spec-dna.toml` has the 2 lines, and the keys change no other generated file. A key that you set to `true` in `lite` writes the hooks, because the key decides and not the profile.
 
 | Key | Meaning |
 | --- | --- |
