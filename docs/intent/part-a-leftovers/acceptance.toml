@@ -4,7 +4,7 @@ scope = ["CHANGELOG.md", "bench/results/retrieval-synthetic-large.json", "bench/
 paths = ["bench/results/retrieval-synthetic-large.json", "bench/results/retrieval-synthetic-medium.json", "src/acceptance.rs", "src/change.rs", "src/config.rs", "src/diag.rs", "src/harness.rs", "src/init.rs", "src/lifecycle.rs", "src/rollup.rs", "src/stage.rs", "tests/accept_cmd.rs", "tests/accept_next.rs", "tests/acceptance_checks.rs", "tests/common_helpers.rs", "tests/harness.rs", "tests/harness_skills.rs", "tests/init_profiles.rs", "tests/release_check.rs", "tests/rollup_checks.rs"]
 tree = "caf5ddbe731728ae"
 result = "accepted"
-acknowledged-by = []
+acknowledged-by = ["alexgavrilov939@gmail.com"]
 
 [[acceptor]]
 roles = ["acceptor"]
