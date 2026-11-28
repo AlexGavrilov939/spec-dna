@@ -279,7 +279,7 @@ The share of the tier is at most a half of the budget, and it never takes the ro
 
 With no `--query`, the first tier comes right after the best detail section. With `--query`, the rank can put other sections above a section of the first tier. They get their room before it, so the share leaves their room too. The tier can thus be much smaller than with no query, down to the floor.
 
-Thus a project with many rules still gets the summary of an area. Against the same tree with no roll-up, its rules lose at most the room of the best detail section and of the floor. A rule that is not in full stays listed while the budget has room for its stub line, and that line is no part of the loss. The bound is not exact: a section is in full or not, so at some budgets the rules lose a little more. A summary is not in full at each budget:
+Thus a project with many rules still gets the summary of an area. Against the same tree with no roll-up, its rules lose at most the room of the best detail section and of the floor. A rule that is not in full stays listed while the budget has room for its stub line, and that line is no part of the loss. The bound is not exact, so at some budgets the rules lose a little more. The stub lines of the tier come first, so a small budget can leave some rules with no line, which is a loss. A section is also in full or not. A summary is not in full at each budget:
 
 - If the first title section is larger than a quarter of the budget, the floor has the room of the stub lines only. With many rules, `context` can then list the title sections and serve none in full.
 - Where the best detail section only just fits, the tier can have no room.

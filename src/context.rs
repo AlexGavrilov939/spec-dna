@@ -47,11 +47,13 @@
 //! - With a code path and no document target, the tier comes after the best
 //!   detail section and before all other sections, the first tier too. It
 //!   never takes the room of the best detail section. It takes room of the
-//!   first tier only up to the room of the title sections. Stub lines do not
-//!   count in that room, and a section is in full or not, so this limit is
-//!   not exact. Under a query, the share also leaves the room of each section
-//!   that the rank puts above a section of the first tier (design 0.8.1,
-//!   D101; ADR 0035 and its amendment of 2026-11-28)
+//!   first tier only up to the room of the title sections. A stub line that
+//!   the first tier keeps does not count in that room. The limit is not
+//!   exact: a section of the first tier can lose its stub line too, because
+//!   the stub lines of the tier come first in the map pass, and a section is
+//!   in full or not. Under a query, the share also leaves the room of each
+//!   section that the rank puts above a section of the first tier (design
+//!   0.8.1, D101; ADR 0035 and its amendment of 2026-11-28)
 //!
 //! The map pass caps all stub lines at a half of the budget and lists the
 //! stubs of the tier before the stubs of the sections after it, so at a small

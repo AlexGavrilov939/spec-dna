@@ -3187,10 +3187,12 @@ fn under_a_query_the_rules_keep_the_bound_in_the_second_repro() {
 }
 
 /// The cells of the sweep where the rules lose more than the bound: the shape,
-/// the query (empty for no query), the budget and the characters over it. A
-/// section is in full or not, so a few characters can make a rule section too
-/// large for the rest. The 4 cells with no query do not come from the share
-/// under a query, which does not change the output with no query.
+/// the query (empty for no query), the budget and the characters over it. In
+/// each cell but `module logs` at 10,000, 10 rule sections have no line in the
+/// output: the stub lines of the tier come first in the list, and the lines of
+/// these rules do not fit. In that one cell, only the rule of whole sections
+/// is the cause. The 4 cells with no query do not come from the share under a
+/// query, which does not change the output with no query.
 const OVER_THE_BOUND: [(&str, &str, usize, usize); 9] = [
     ("repro-2", "", 2_500, 28),
     ("repro-2", "", 4_000, 31),
