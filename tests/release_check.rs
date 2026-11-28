@@ -142,7 +142,11 @@ impl Fixture {
         if let Some(body) = cross {
             stub_bin(&scripts, "cross-build.sh", body);
         }
-        Command::new(scripts.join("verify-release.sh"))
+        // `bash` opens the copy for read. A direct exec fails with "Text file
+        // busy" while a fork of another thread holds the descriptor that wrote
+        // the copy.
+        Command::new("bash")
+            .arg(scripts.join("verify-release.sh"))
             .args([TAG, small.to_str().unwrap()])
             .env("PATH", path_with(&self.root.dir.join("bin")))
             .env("GH_REPO", REPO)

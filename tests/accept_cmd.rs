@@ -599,6 +599,42 @@ fn accept_refuses_a_plan_with_a_repeated_deviation_id() {
 }
 
 #[test]
+fn accept_refuses_an_early_plan_with_a_repeated_deviation_id() {
+    // SD942: SD939 does not read a plan that the branch added at the pin 0.7.1,
+    // but a record takes one entry for each id.
+    let r = start(&config("standard", ""));
+    let current = r.read("spec-dna.toml");
+    let (_, rest) = current.split_once('\n').unwrap();
+    r.write("spec-dna.toml", &format!("spec-dna = \"0.7.1\"\n{rest}"));
+    r.write(INTENT, INTENT_TEXT);
+    r.write(SPEC, SPEC_TEXT);
+    r.write(
+        PLAN,
+        &format!(
+            "{PLAN_TEXT}\n## Deviations\n\n- d1 (plan): The check moved.\n- d1 (plan): The test moved.\n"
+        ),
+    );
+    r.commit("plan");
+    r.write("spec-dna.toml", &current);
+    r.commit("move the pin");
+    r.write(CODE, CODE_NEW);
+    r.write(TEST, TEST_NEW);
+    r.commit("code");
+    for args in [&[SLUG, "--session", "s1"][..], &[SLUG, "--brief"][..]] {
+        let (code, out, err) = accept(&r, args);
+        assert_eq!(code, 1, "{args:?}: {out}{err}");
+        assert!(
+            err.contains("has an item that is not valid (SD942 at line ")
+                && err.contains("the id `d1` is used already in `Deviations`")
+                && err.contains("the builder fixes the item and commits, then run accept again"),
+            "{args:?}: {err}"
+        );
+        assert!(out.is_empty(), "{args:?}: {out}");
+        assert!(!r.dir.join(RECORD).exists(), "{args:?}");
+    }
+}
+
+#[test]
 fn a_second_run_adds_an_acceptor_and_keeps_every_other_byte() {
     let r = built();
     write_record(&r);

@@ -200,7 +200,10 @@ fn stub_bin_writes_an_executable_script() {
     assert_eq!(path, bin.join("claude"));
     let mode = fs::metadata(&path).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o755);
-    let out = std::process::Command::new(&path)
+    // `sh` reads the stub. A direct exec of a new file can fail with "Text file
+    // busy" while a fork of another thread holds the descriptor that wrote it.
+    let out = std::process::Command::new("sh")
+        .arg(&path)
         .arg("--version")
         .output()
         .unwrap();

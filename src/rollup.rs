@@ -884,8 +884,8 @@ impl<'a> Rollup<'a> {
                             line: 1,
                             target: p.id.clone(),
                             message: format!(
-                                "`{}` rests on nothing: it has no pin and no item of a source layer is in its area, and `{}` pins it; add the layer of its sources to `rolls-up`, or remove `{}` and the pin that names it",
-                                d.id, p.id, d.id
+                                "`{}` rests on nothing: it has no pin and no item of a source layer is in its area, and `{}` pins it; add the layer of its sources to `rolls-up`, or add a source to its area; after a change that removed its last item, keep its text true",
+                                d.id, p.id
                             ),
                         },
                     ));

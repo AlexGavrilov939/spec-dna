@@ -1140,16 +1140,19 @@ impl Profile {
             // in `lite`. SD936 and SD937 run only with `[change] invariants`
             // (`configured_severity`). The deviations need no key.
             "SD936" | "SD937" | "SD938" | "SD939" | "SD940" => (None, Some(E), Some(E)),
+            // A repeated deviation id in a plan that SD939 does not read. It is a
+            // new rule, so it is a warning (ADR 0003).
+            "SD942" => (None, Some(W), Some(W)),
             // The roll-up (design 0.8.0, D52). Off in `lite`. SD641 and SD642
             // run where a summary or a `system` or `product` document has
             // pins. A stale summary is an error in `standard` and `strict`.
             "SD641" | "SD642" | "SD643" | "SD644" => (None, Some(E), Some(E)),
             "SD645" => (None, Some(W), Some(W)),
             // The roll-up of more sources (design 0.8.1, D84). Off in `lite`.
-            // A summary that rests on nothing is a warning in `standard` and
-            // an error in `strict`. A changed note is a warning in both.
-            "SD646" => (None, Some(W), Some(E)),
-            "SD647" => (None, Some(W), Some(W)),
+            // A summary that rests on nothing and a changed note are warnings.
+            // As an error, SD646 stops `finish` after a change removes the last
+            // requirement of an area, and no edit clears it (ADR 0017).
+            "SD646" | "SD647" => (None, Some(W), Some(W)),
             // The budget of an area (design 0.8.0, D55). Off in `lite`. The
             // codes run only with the key `[budgets.area]`.
             "SD705" => (None, Some(W), Some(E)),
@@ -1186,7 +1189,7 @@ pub const GROUPS: [(&str, &[&str]); 13] = [
         "acceptance",
         &[
             "SD927", "SD928", "SD929", "SD930", "SD931", "SD932", "SD933", "SD934", "SD935",
-            "SD936", "SD937", "SD938", "SD939", "SD940", "SD941",
+            "SD936", "SD937", "SD938", "SD939", "SD940", "SD941", "SD942",
         ],
     ),
     (
@@ -4291,6 +4294,27 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
     }
 
     #[test]
+    fn a_repeated_deviation_id_in_an_early_plan_is_a_warning_of_the_group_acceptance() {
+        use Severity::Warning as W;
+        let change = "[change]\npolicy = \"three-class\"\n";
+        let code = Code::DeviationIdRepeated;
+        assert_eq!((code.code(), code.severity()), ("SD942", W));
+        for (profile, want) in [("lite", None), ("standard", Some(W)), ("strict", Some(W))] {
+            let c = with(&format!("profile = \"{profile}\""), change).unwrap();
+            assert_eq!(c.severity(code, None), want, "{profile}");
+        }
+        let groups: Vec<&str> = GROUPS
+            .iter()
+            .filter(|g| g.1.contains(&code.code()))
+            .map(|g| g.0)
+            .collect();
+        assert_eq!(groups, ["acceptance"]);
+        // The policy `none` turns the group off before the rules.
+        let c = with("profile = \"standard\"\n[rules]\nSD942 = \"error\"\n", "").unwrap();
+        assert!(c.is_off(code));
+    }
+
+    #[test]
     fn the_codes_of_the_invariants_and_the_deviations_have_the_design_rows() {
         use Severity::Error as E;
         let change = "[change]\npolicy = \"three-class\"\n";
@@ -4445,8 +4469,8 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             (Code::PinInvalid, "SD643", None, Some(E), Some(E)),
             (Code::SummaryNoArea, "SD644", None, Some(E), Some(E)),
             (Code::SummaryRepinned, "SD645", None, Some(W), Some(W)),
-            // Design 0.8.1, D84.
-            (Code::SummaryRestsOnNothing, "SD646", None, Some(W), Some(E)),
+            // Design 0.8.1, D84, and ADR 0017 of 2026-11-25 for `strict`.
+            (Code::SummaryRestsOnNothing, "SD646", None, Some(W), Some(W)),
             (Code::SummaryNoteChanged, "SD647", None, Some(W), Some(W)),
         ];
         for (code, name, lite, standard, strict) in rows {

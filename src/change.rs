@@ -1310,6 +1310,9 @@ pub struct DeviationLine {
     pub line: u32,
     pub text: String,
     pub parsed: Result<DeviationItem, String>,
+    /// The id of a later item that has the valid form and the id of an earlier
+    /// item. SD942 reads it, and `parsed` has the SD939 reason.
+    pub repeated: Option<String>,
 }
 
 fn is_deviation_id(id: &str) -> bool {
@@ -1432,9 +1435,11 @@ pub fn deviation_lines(plan: &Doc) -> Vec<DeviationLine> {
     section_items(plan, ItemSection::Deviations)
         .map(|item| {
             let mut parsed = parse_deviation(item);
+            let mut repeated = None;
             if let Ok(d) = &parsed
                 && !seen.insert(d.id.clone())
             {
+                repeated = Some(d.id.clone());
                 parsed = Err(format!(
                     "the id `{0}` is used already in `Deviations`: give each item its own id, for example `{0}-2`; a task with 2 deviations has 2 items",
                     d.id
@@ -1444,6 +1449,7 @@ pub fn deviation_lines(plan: &Doc) -> Vec<DeviationLine> {
                 line: item.line,
                 text: shown(&item.text),
                 parsed,
+                repeated,
             }
         })
         .collect()
@@ -2751,6 +2757,9 @@ mod section_tests {
         }
         let twice = dev("- d1 (plan): a\n- d1 (spec): b");
         assert!(twice[0].parsed.is_ok());
+        // SD942 reads the mark of the later item.
+        assert_eq!(twice[0].repeated, None);
+        assert_eq!(twice[1].repeated.as_deref(), Some("d1"));
         // The message names the fix of a repeated id (D88).
         assert_eq!(
             twice[1].parsed.as_ref().unwrap_err(),

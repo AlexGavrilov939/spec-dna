@@ -159,6 +159,12 @@ fn brief_hash(r: &Repo) -> String {
 
 /// A finished record with the real brief. The file is committed alone.
 fn commit_record(r: &Repo, result: &str) {
+    write_record(r, result);
+    r.commit("record");
+}
+
+/// A finished record with the real brief, in the folder of the change.
+fn write_record(r: &Repo, result: &str) {
     let (code, out, err) = r.run(&["accept", SLUG, "--session", "s1"]);
     assert_eq!(code, 0, "{out}{err}");
     let hash = brief_hash(r);
@@ -174,7 +180,6 @@ fn commit_record(r: &Repo, result: &str) {
         text.push_str("\n[[finding]]\nacceptor = 1\nseverity = \"blocker\"\npath = \"src/valves.py\"\ntext = \"The timeout is not checked.\"\n");
     }
     r.write(RECORD, &text);
-    r.commit("record");
 }
 
 #[test]
@@ -670,6 +675,308 @@ fn next_stops_before_the_acceptor_on_a_repeated_deviation_id() {
         line.contains("spec-dna accept valve-timeout --brief"),
         "{line}"
     );
+}
+
+// L5: SD942 before the acceptor, and the item of a record that `HEAD` does not
+// have.
+
+/// A built change that needs a record, with a plan that the branch added when
+/// `spec-dna.toml` pinned 0.7.1. The plan has the section `Deviations` with
+/// `devs`.
+fn built_early_with_deviations(devs: &str) -> Repo {
+    built_early(&config("standard"), devs)
+}
+
+/// Like [`built_early_with_deviations`], with the configuration `cfg`.
+fn built_early(cfg: &str, devs: &str) -> Repo {
+    let r = Repo::new();
+    r.write("spec-dna.toml", &format!("spec-dna = \"0.7.1\"\n{cfg}"));
+    base_files(&r);
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    change_files(&r);
+    r.write(PLAN, &format!("{PLAN_TEXT}\n## Deviations\n\n{devs}\n"));
+    r.commit("plan");
+    r.write("spec-dna.toml", &format!("spec-dna = \"{VERSION}\"\n{cfg}"));
+    r.commit("move the pin");
+    add_code(&r);
+    r
+}
+
+const T1_TWICE: &str = "- t1 (plan): The check moved.\n- t1 (plan): The test moved.";
+const T1_OWN_IDS: &str = "- t1 (plan): The check moved.\n- t1-2 (plan): The test moved.";
+
+/// The item of the record for the finding SD942, up to the line number.
+const SD942_ITEM: &str = "[ ] the plan of the change `valve-timeout` has an item that is not valid (SD942 at docs/intent/valve-timeout/plan.md:";
+
+#[test]
+fn next_stops_before_the_acceptor_on_sd942_in_an_early_plan() {
+    let r = built_early_with_deviations(T1_TWICE);
+    let line = record_item(&r);
+    assert!(
+        line.starts_with(SD942_ITEM)
+            && line.contains("the id `t1` is used already in `Deviations`; SD939 reads")
+            && line.ends_with(
+                "the builder fixes it and commits, and then starts the acceptor [skill: review]"
+            ),
+        "{line}"
+    );
+    assert!(!line.contains("accept valve-timeout --brief"), "{line}");
+}
+
+/// Guard: `finish` step 5.2 does not stop on SD942. A valid record of an early
+/// plan needs no `[[deviation]]` entry.
+#[test]
+fn a_valid_record_of_an_early_plan_with_a_repeated_id_passes() {
+    let r = built_early_with_deviations("- t1 (plan): The check moved.");
+    commit_record(&r, "accepted");
+    r.write(PLAN, &format!("{PLAN_TEXT}\n## Deviations\n\n{T1_TWICE}\n"));
+    r.commit("a second item with the same id");
+    let line = record_item(&r);
+    assert!(line.starts_with("[x] "), "{line}");
+    let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn next_names_the_problem_of_an_uncommitted_record_that_is_not_valid() {
+    let r = built("standard");
+    let (code, out, err) = r.run(&["accept", SLUG, "--session", "s1"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let line = record_item(&r);
+    assert!(
+        line.starts_with("[ ] the record `docs/intent/valve-timeout/acceptance.toml` has an edit that `HEAD` does not have, and it is not valid (SD928: ")
+            && line.contains("pending")
+            && line.ends_with("); fix the record, then commit it alone [skill: review]"),
+        "{line}"
+    );
+    // With SD928 off, the item is the item of 0.8.0 (guard).
+    let off = r
+        .read("spec-dna.toml")
+        .replace("[rules]\n", "[rules]\nSD928 = \"off\"\n");
+    r.git(&["checkout", "-q", "main"]);
+    r.write("spec-dna.toml", &off);
+    r.git(&["add", "spec-dna.toml"]);
+    r.git(&["commit", "-q", "-m", "turn SD928 off"]);
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "feature"]);
+    r.git(&["merge", "-q", "--no-edit", "main"]);
+    let line = record_item(&r);
+    assert!(
+        line.contains("commit the record alone, then run `spec-dna finish valve-timeout`"),
+        "{line}"
+    );
+}
+
+/// Does what the item of the record says about the record, word for word: it
+/// deletes the file that the text says to delete, then it runs each `git`
+/// command of the line in a shell at the root of the repository.
+fn follow_record_advice(r: &Repo, line: &str) {
+    if line.contains(&format!("delete the uncommitted record `{RECORD}`")) {
+        std::fs::remove_file(r.dir.join(RECORD)).unwrap();
+    }
+    // The odd parts of a split at the backtick are the code spans.
+    for command in line.split('`').skip(1).step_by(2) {
+        if !command.starts_with("git ") {
+            continue;
+        }
+        let out = std::process::Command::new("sh")
+            .args(["-c", command])
+            .current_dir(&r.dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .output()
+            .expect("sh runs");
+        assert!(
+            out.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+/// The status of the record in the index and on the disk, empty if the two are
+/// as in `HEAD`.
+fn record_status(r: &Repo) -> String {
+    r.git_out(&[
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--",
+        RECORD,
+    ])
+}
+
+/// The builder gives each item of `Deviations` its own id, and commits with no
+/// path, so the commit takes each file of the index.
+fn builder_fixes_the_ids(r: &Repo) {
+    r.write(
+        PLAN,
+        &format!("{PLAN_TEXT}\n## Deviations\n\n{T1_OWN_IDS}\n"),
+    );
+    r.git(&["add", PLAN]);
+    r.git(&["commit", "-q", "-m", "give each deviation its own id"]);
+    assert_eq!(
+        r.git_out(&["show", "--name-only", "--format=", "HEAD"]),
+        PLAN
+    );
+}
+
+/// The check of the commit hook passes on the index, with no SD928.
+fn check_staged_passes(r: &Repo) {
+    let (code, out, err) = r.run(&["check", "--staged"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains(" SD928 "), "{out}{err}");
+}
+
+/// The configuration with the gate `warn`. The fixtures of an early plan add the
+/// plan on the branch, so SD910 of the gate `block` would fail each `check`.
+fn warn_gate() -> String {
+    config("standard").replace("gate = \"block\"", "gate = \"warn\"")
+}
+
+/// The next commit of the acceptor: it writes and stages the record, and the
+/// check of the commit hook passes. Then it commits, and the item is done.
+fn the_next_acceptor_commit_passes(r: &Repo) {
+    let line = record_item(r);
+    assert!(
+        line.contains("spec-dna accept valve-timeout --brief"),
+        "{line}"
+    );
+    write_record(r, "accepted");
+    r.git(&["add", RECORD]);
+    check_staged_passes(r);
+    r.git(&["commit", "-q", "-m", "record"]);
+    let line = record_item(r);
+    assert!(line.starts_with("[x] "), "{line}");
+}
+
+/// The index can have the record or not: a commit that a rule refused leaves it
+/// staged. The advice takes it out of the index in the 2 states, so the commit of
+/// the builder does not take a stale copy.
+#[test]
+fn next_names_sd942_and_the_delete_of_an_uncommitted_record() {
+    // `staged` and then edited on the disk is the third state.
+    for (staged, edited) in [(true, false), (false, false), (true, true)] {
+        let r = built_early(&warn_gate(), T1_TWICE);
+        r.write(RECORD, "format = 2\n");
+        if staged {
+            r.git(&["add", RECORD]);
+        }
+        if edited {
+            r.write(RECORD, "format = 2\n# An edit after the refused commit.\n");
+        }
+        let line = record_item(&r);
+        follow_record_advice(&r, &line);
+        assert_eq!(record_status(&r), "", "staged {staged}, edited {edited}");
+        assert!(!r.dir.join(RECORD).exists());
+        assert!(
+            line.starts_with(SD942_ITEM)
+                && line.ends_with(
+                    "); delete the uncommitted record `docs/intent/valve-timeout/acceptance.toml`, and take it out of the index with `git rm --cached --force --ignore-unmatch -- 'docs/intent/valve-timeout/acceptance.toml'`; the builder fixes the item and commits, and then starts the acceptor [skill: review]"
+                ),
+            "{line}"
+        );
+        builder_fixes_the_ids(&r);
+        the_next_acceptor_commit_passes(&r);
+    }
+}
+
+/// `next` never tells a person to delete a record that `HEAD` has: the record
+/// can hold the acknowledgement of a person. For an edit that `HEAD` does not
+/// have, the advice restores the committed record.
+#[test]
+fn next_restores_a_committed_record_with_an_edit_and_a_section_finding() {
+    for staged in [false, true] {
+        let r = built_early(&warn_gate(), "- t1 (plan): The check moved.");
+        commit_record(&r, "accepted");
+        let text = r.read(RECORD);
+        assert!(text.contains("acknowledged-by = []"), "{text}");
+        r.write(
+            RECORD,
+            &text.replacen(
+                "acknowledged-by = []",
+                "acknowledged-by = [\"owner@example.org\"]",
+                1,
+            ),
+        );
+        r.commit("acknowledge");
+        let committed = r.read(RECORD);
+        r.write(
+            PLAN,
+            &format!("{PLAN_TEXT}\n## Deviations\n\n- t1 (plan): The check moved.\n- t1 (plan): A third item.\n"),
+        );
+        r.commit("a second item with the same id");
+        let edit = format!(
+            "{committed}\n[[attempt]]\nacceptor = 1\ntext = \"Closed the valve twice.\"\noutcome = \"held\"\n"
+        );
+        r.write(RECORD, &edit);
+        if staged {
+            r.git(&["add", RECORD]);
+        }
+        let line = record_item(&r);
+        follow_record_advice(&r, &line);
+        assert!(r.dir.join(RECORD).exists(), "the record is gone: {line}");
+        assert_eq!(r.read(RECORD), committed, "{line}");
+        assert_eq!(record_status(&r), "", "{line}");
+        assert!(!line.contains("delete"), "{line}");
+        assert!(
+            line.starts_with(SD942_ITEM)
+                && line.ends_with(
+                    "); restore the committed record with `git restore --staged --worktree -- 'docs/intent/valve-timeout/acceptance.toml'`; the builder fixes the item and commits; then run `spec-dna next valve-timeout` again [skill: review]"
+                ),
+            "{line}"
+        );
+        builder_fixes_the_ids(&r);
+        // The record is still the record of `HEAD`, with the acknowledgement.
+        assert_eq!(
+            r.git_out(&["show", &format!("HEAD:{RECORD}")]),
+            committed.trim_end()
+        );
+        let line = record_item(&r);
+        assert!(line.starts_with("[x] "), "{line}");
+        // The next commit of the acceptor adds its attempt to the record again.
+        r.write(RECORD, &edit);
+        r.git(&["add", RECORD]);
+        check_staged_passes(&r);
+        r.git(&["commit", "-q", "-m", "record: one more attempt"]);
+        let line = record_item(&r);
+        assert!(line.starts_with("[x] "), "{line}");
+    }
+}
+
+/// Guard: a valid record that `HEAD` does not have, and a committed record that
+/// is gone from the disk, keep the item of 0.8.0.
+#[test]
+fn next_keeps_the_commit_item_for_a_valid_uncommitted_record_and_a_deleted_one() {
+    const KEPT: &str = "[ ] the record `docs/intent/valve-timeout/acceptance.toml` has an edit that `HEAD` does not have: commit the record alone, then run `spec-dna finish valve-timeout` [skill: review]";
+    let r = built("standard");
+    commit_record(&r, "accepted");
+    let text = r.read(RECORD);
+    r.write(RECORD, &format!("{text}\n# A note of the acceptor.\n"));
+    assert_eq!(record_item(&r), KEPT);
+    std::fs::remove_file(r.dir.join(RECORD)).unwrap();
+    assert_eq!(record_item(&r), KEPT);
+}
+
+/// A plan of 0.7.1 on the base needs no record. Its SD942 is in the base too, so
+/// `check` does not report it as new. A person can still start an acceptor, and
+/// `accept --brief` stops on it.
+#[test]
+fn sd942_of_a_plan_on_the_base_is_not_new_and_stops_accept() {
+    let plan = format!("{PLAN_TEXT}\n## Deviations\n\n{T1_TWICE}\n");
+    let r = on_base_with("0.7.1", &config("standard"), Some((PLAN, &plan)));
+    let (_, out, err) = r.run(&["check", "--base", "main"]);
+    assert!(!out.contains("SD942"), "{out}{err}");
+    let (_, out, err) = r.run(&["check", "--all"]);
+    assert!(out.contains(" SD942 "), "{out}{err}");
+    let (code, out, err) = r.run(&["accept", SLUG, "--brief"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("(SD942 at line "), "{err}");
 }
 
 // D71 item 2 and D75 items 1 and 6, D73 item 10: the prompt line, the follow-up line

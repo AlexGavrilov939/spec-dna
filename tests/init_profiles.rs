@@ -1538,6 +1538,24 @@ const LITE_TEAM_LINES: [(&str, &str); 2] = [
 const LITE_PAGE_HASHES: [(&str, &str); 2] =
     [("lean", "ab92f591110b9695"), ("full", "c52a50a56812fa89")];
 
+/// The list "Check after a restart" that 0.8.0 wrote in the team page of
+/// `lite`, also for a team with no advisor.
+const CHECK_LIST_0_8_0: &str = "\n## Check after a restart\n\n1. Read the header. It shows the main model.\n2. Run `/advisor`. It shows the advisor.\n3. Type `@`. The list shows the agents.\n4. Run `/tasks`. It lists the running agents.\n5. When Claude consults the advisor, an `Advising` line shows. Press `Ctrl+O` to read the advice.\n6. Run `/usage`. It shows the cost of each model.\n";
+
+/// The list of this release for a team with no advisor (ADR 0032).
+const CHECK_LIST_NO_ADVISOR: &str = "\n## Check after a restart\n\n1. Read the header. It shows the main model.\n2. Type `@`. The list shows the agents.\n3. Run `/tasks`. It lists the running agents.\n4. Run `/usage`. It shows the cost of each model.\n";
+
+/// The hash that a marker has for `body`: the first 8 bytes of SHA-256 over
+/// the text with each run of white space as one space. The page is in ASCII.
+fn marker_hash(body: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let text = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    Sha256::digest(text.as_bytes())[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// The names of the entries of a folder, in order.
 fn names_in(r: &Repo, dir: &str) -> Vec<String> {
     let mut out: Vec<String> = fs::read_dir(r.dir.join(dir))
@@ -1549,7 +1567,9 @@ fn names_in(r: &Repo, dir: &str) -> Vec<String> {
 }
 
 /// Guard: each generated file of a new project of `lite` keeps its bytes. Only
-/// `spec-dna.toml` gets new lines, and this test does not read it.
+/// `spec-dna.toml` gets new lines, and this test does not read it. The one
+/// exception is the check list of the team page: a team with no advisor has no
+/// step on it (ADR 0032).
 #[test]
 fn a_new_lite_project_keeps_the_files_of_0_8_0() {
     let version = |line: &str| line.replace("{V}", VERSION);
@@ -1593,10 +1613,24 @@ fn a_new_lite_project_keeps_the_files_of_0_8_0() {
         }
         let page = r.read(".claude/agents/model-team.md");
         let hash = LITE_PAGE_HASHES.iter().find(|h| h.0 == level).unwrap().1;
-        assert!(
-            page.ends_with(&format!(
-                "\n<!-- spec-dna harness v{VERSION} h:{hash} -->\n"
-            )),
+        // The page ends with the marker of its own text.
+        let marker = format!("\n<!-- spec-dna harness v{VERSION} h:");
+        let (body, tail) = page.split_once(&marker).unwrap();
+        assert_eq!(
+            tail,
+            format!("{} -->\n", marker_hash(body)),
+            "{level}:\n{page}"
+        );
+        // With the list of 0.8.0 in place of the new list, the text has the
+        // hash that 0.8.0 wrote. So the list is the only change.
+        assert_eq!(
+            body.matches(CHECK_LIST_NO_ADVISOR).count(),
+            1,
+            "{level}:\n{page}"
+        );
+        assert_eq!(
+            marker_hash(&body.replace(CHECK_LIST_NO_ADVISOR, CHECK_LIST_0_8_0)),
+            hash,
             "{level}:\n{page}"
         );
         let skills: Vec<String> = names_in(&r, ".claude/skills")
@@ -1659,35 +1693,40 @@ fn assert_row(r: &Repo, row: &str, what: &str) {
     assert_eq!(r.dir.join(FALLBACK).exists(), row == ADVISOR_ROW, "{what}");
 }
 
-/// D97, item 3: the role stays, and a new answer to question 1 moves only a
-/// value that is the default of the old profile.
+/// L3: under `--reconfigure`, a new answer to question 1 moves no role
+/// `advisor` of a harness that the file has. Question 13 changes the role.
 #[test]
-fn reconfigure_moves_the_advisor_with_the_profile() {
+fn reconfigure_keeps_the_advisor_with_a_new_profile() {
     let strict = "profile = \"strict\"\n";
     let standard = "profile = \"standard\"\n";
     let lite = "profile = \"lite\"\n";
     let r = project_of("standard");
     let out = reconfigure(&r, strict);
-    assert_row(&r, ADVISOR_ROW, "standard to strict");
+    assert_row(&r, NO_ADVISOR_ROW, "standard to strict");
     assert!(
-        r.read(".claude/settings.json")
-            .contains("\"advisorModel\": \"fable\""),
+        !r.read(".claude/settings.json").contains("advisorModel"),
         "{out}"
     );
     assert!(
         out.contains("answer questions 4, 5, 12, 13 and 14 to change them (docs/profiles.md)"),
         "{out}"
     );
-    // And back. `init` leaves the setting, as for each role that goes.
+    // The other direction: the advisor of `strict` stays, with its setting.
+    let r = project_of("strict");
     let out = reconfigure(&r, standard);
-    assert_row(&r, NO_ADVISOR_ROW, "strict to standard");
-    assert!(out.contains("kept advisorModel: "), "{out}");
-    // `lite` has the default of `standard`.
+    assert_row(&r, ADVISOR_ROW, "strict to standard");
+    assert!(
+        r.read(".claude/settings.json")
+            .contains("\"advisorModel\": \"fable\""),
+        "{out}"
+    );
+    assert!(!out.contains("kept advisorModel"), "{out}");
+    // The same with `lite`.
+    reconfigure(&r, lite);
+    assert_row(&r, ADVISOR_ROW, "standard to lite");
     let r = project_of("lite");
     reconfigure(&r, strict);
-    assert_row(&r, ADVISOR_ROW, "lite to strict");
-    reconfigure(&r, lite);
-    assert_row(&r, NO_ADVISOR_ROW, "strict to lite");
+    assert_row(&r, NO_ADVISOR_ROW, "lite to strict");
     // A value that a person set stays.
     let r = project_of("standard");
     reconfigure(&r, "harness-models = [\"advisor=opus\"]\n");
@@ -1697,20 +1736,59 @@ fn reconfigure_moves_the_advisor_with_the_profile() {
         let cfg = r.read("spec-dna.toml");
         assert!(cfg.contains(opus), "{profile}:\n{cfg}");
     }
-    // The answer of question 13 wins over the move.
+    // Guard: the answer of question 13 wins, in each direction.
     let r = project_of("standard");
     reconfigure(
         &r,
-        "profile = \"strict\"\nharness-models = [\"advisor=none\"]\n",
+        "profile = \"strict\"\nharness-models = [\"advisor=fable\"]\n",
     );
-    assert_row(&r, NO_ADVISOR_ROW, "the answer of question 13");
-    // The same profile moves nothing: `none` of `strict` stays.
-    reconfigure(&r, strict);
-    assert_row(&r, NO_ADVISOR_ROW, "strict to strict");
+    assert_row(&r, ADVISOR_ROW, "the answer of question 13: fable");
+    reconfigure(
+        &r,
+        "profile = \"standard\"\nharness-models = [\"advisor=none\"]\n",
+    );
+    assert_row(&r, NO_ADVISOR_ROW, "the answer of question 13: none");
     // With no answer, each project keeps its role.
     let r = project_of("strict");
     reconfigure(&r, "");
     assert_row(&r, ADVISOR_ROW, "no answer");
+}
+
+/// L4: `--reconfigure` that turns the advisor off removes `advisorModel` if it
+/// has the model of the old configuration. The preview shows the removal.
+#[test]
+fn reconfigure_removes_advisor_model_with_the_advisor() {
+    let off = "harness-models = [\"advisor=none\"]\n";
+    let r = project_of("standard");
+    reconfigure(&r, "harness-models = [\"advisor=fable\"]\n");
+    let before = r.read(".claude/settings.json");
+    assert!(before.contains("\"advisorModel\": \"fable\""), "{before}");
+    let (code, out, err) = init_with(&r, off, &["--reconfigure", "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("advisorModel removed"), "{out}");
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with('-') && l.contains("\"advisorModel\": \"fable\"")),
+        "{out}"
+    );
+    assert_eq!(r.read(".claude/settings.json"), before);
+    let out = reconfigure(&r, off);
+    assert_no_advisor(&r, "standard, advisor=none");
+    assert!(!out.contains("kept advisorModel"), "{out}");
+    // Guard: another value is the value of a person. It stays, with its line.
+    let r = project_of("strict");
+    let settings = r
+        .read(".claude/settings.json")
+        .replace("\"advisorModel\": \"fable\"", "\"advisorModel\": \"opus\"");
+    r.write(".claude/settings.json", &settings);
+    r.commit("a person sets another advisor");
+    let out = reconfigure(&r, off);
+    assert!(out.contains("kept advisorModel: "), "{out}");
+    let settings = r.read(".claude/settings.json");
+    assert!(
+        settings.contains("\"advisorModel\": \"opus\""),
+        "{settings}"
+    );
 }
 
 /// Guard: under `--reconfigure`, a harness from the level `none`, or from a

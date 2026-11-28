@@ -266,10 +266,11 @@ pub fn skip_early_plans(
 /// function removes the diagnostics of a spec or a plan that the base tree has
 /// and that a commit added when `spec-dna.toml` pinned a version before 0.8.0
 /// ([`crate::acceptance::section_is_read`]): its section keeps the meaning of
-/// 0.7.1. `head` and `new` are the parallel lists of `check`. It runs one lookup
-/// for each such path. With no base, it reads the history of `HEAD` for each
-/// path, as it does for a file that the base tree lacks. A repository with no
-/// commit removes nothing.
+/// 0.7.1. SD942 reads only such a file, so the function removes it from each
+/// other file. `head` and `new` are the parallel lists of `check`. It runs one
+/// lookup for each such path. With no base, it reads the history of `HEAD` for
+/// each path, as it does for a file that the base tree lacks. In a repository
+/// with no commit, each file counts as a file of this version.
 pub fn skip_early_sections(
     git: &Git,
     base_rev: Option<&str>,
@@ -283,20 +284,21 @@ pub fn skip_early_sections(
                 | Code::InvariantStale
                 | Code::DeviationInvalid
                 | Code::DeviationUnresolved
+                | Code::DeviationIdRepeated
         )
     };
-    let paths: Vec<&str> = head
+    let found: Vec<(Code, &str)> = head
         .iter()
         .filter(|d| mine(d.code))
-        .map(|d| d.path.as_str())
+        .map(|d| (d.code, d.path.as_str()))
         .collect();
-    let early = crate::acceptance::sections_skipped(git, base_rev, &paths)?;
-    if early.is_empty() {
+    if found.is_empty() {
         return Ok(());
     }
+    let mut kept = crate::acceptance::pin_keeps(git, base_rev, &found)?.into_iter();
     let keep: Vec<bool> = head
         .iter()
-        .map(|d| !(mine(d.code) && early.contains(&d.path)))
+        .map(|d| !mine(d.code) || kept.next().unwrap_or(true))
         .collect();
     let mut at = keep.iter();
     head.retain(|_| *at.next().unwrap_or(&true));
@@ -525,6 +527,7 @@ pub fn tree_checks(
             Code::InvariantStale,
             Code::DeviationInvalid,
             Code::DeviationUnresolved,
+            Code::DeviationIdRepeated,
         ]
         .iter()
         .all(|&k| config.is_off(k))
@@ -1301,12 +1304,15 @@ pub fn invariant_diags(config: &Config, c: &Corpus, ch: &Change) -> Vec<Diag> {
     out
 }
 
-/// SD939 and SD940 for the section `Deviations` of the plan of a change (design
-/// 0.8.0, D7). They need no key: the record carries the deviations. `check`,
-/// `finish` step 5.2 and `next` use this one function.
+/// SD939, SD940 and SD942 for the section `Deviations` of the plan of a change
+/// (design 0.8.0, D7). They need no key: the record carries the deviations.
+/// `check`, `finish` step 5.2 and `next` use this one function.
 ///
 /// - SD939: an item is not `- <id> (<kind>): <text>`, has a kind outside `plan`
 ///   and `spec`, or repeats an id.
+/// - SD942: an item of the valid form repeats an id. A repeated id gives both
+///   SD939 and SD942, and the rule of the pin keeps one of them
+///   ([`crate::acceptance::pin_keeps`]).
 /// - SD940: a `spec` item names no line of the delta of the spec and no change
 ///   folder of the tree. The label `Delta: <verb> <doc-id>#<key>` names a line, and
 ///   the label `Follow-up: <slug>` names a folder. A code span reads as its text.
@@ -1314,7 +1320,14 @@ pub fn invariant_diags(config: &Config, c: &Corpus, ch: &Change) -> Vec<Diag> {
 pub fn deviation_diags(config: &Config, c: &Corpus, ch: &Change) -> Vec<Diag> {
     let mut out = Vec::new();
     let Some(plan) = &ch.plan else { return out };
-    if config.is_off(Code::DeviationInvalid) && config.is_off(Code::DeviationUnresolved) {
+    if [
+        Code::DeviationInvalid,
+        Code::DeviationUnresolved,
+        Code::DeviationIdRepeated,
+    ]
+    .iter()
+    .all(|&k| config.is_off(k))
+    {
         return out;
     }
     let doc = &c.docs[plan.doc as usize];
@@ -1328,6 +1341,17 @@ pub fn deviation_diags(config: &Config, c: &Corpus, ch: &Change) -> Vec<Diag> {
         let d = match l.parsed {
             Ok(d) => d,
             Err(reason) => {
+                if let Some(id) = &l.repeated {
+                    out.push(crate::check::diag(
+                        doc,
+                        l.line,
+                        Code::DeviationIdRepeated,
+                        l.text.clone(),
+                        format!(
+                            "the id `{id}` is used already in `Deviations`; SD939 reads this plan as 0.7.1 does, because a commit added it before the pin 0.8.0, but an acceptor answers each item and the record takes one `[[deviation]]` entry for each id: give each item its own id, for example `{id}-2`"
+                        ),
+                    ));
+                }
                 out.push(crate::check::diag(
                     doc,
                     l.line,

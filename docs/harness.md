@@ -53,7 +53,7 @@ If the role is on, the model-team line of `CLAUDE.md` has these sentences:
 Consult the advisor only in a change of class `higher-risk` (the `class` of its `intent.md`): before you choose an approach, before you say that a task is done, and when the same error occurs twice. In other work, do not consult it. This rule is text: no gate checks it. Each consult sends the whole context at the advisor price, so consult before the context grows large.
 ```
 
-This is a rule of text: no hook and no check enforces it. Claude Code 2.1.330 runs no hook on the advisor tool ([The advisor of the acceptor](#the-advisor-of-the-acceptor)). Each subagent gets the advisor of its session. In `standard` and `strict`, the section "Advisor" of `model-team.md` says the same. In `lite`, that page keeps the text of 0.7.1, and the line of `CLAUDE.md` has the sentences above. A project that has the older line gets SD502 until `init` or `upgrade` writes the line again.
+This is a rule of text: no hook and no check enforces it. Claude Code 2.1.330 runs no hook on the advisor tool ([The advisor of the acceptor](#the-advisor-of-the-acceptor)). Each subagent gets the advisor of its session. In `standard` and `strict`, the section "Advisor" of `model-team.md` says the same. In `lite`, that page keeps the text of 0.7.1, and the line of `CLAUDE.md` has the sentences above. One exception: with no advisor, the section "Check after a restart" of that page has no step on the advisor, in each profile ([ADR 0032](adr/0032-acceptance-in-one-pass.md)). A project that has the older line gets SD502 until `init` or `upgrade` writes the line again.
 
 ### The advisor of the acceptor
 
@@ -113,7 +113,7 @@ sonnet = "high"
 
 A key that the file does not have adds nothing: no skill, no `REVIEW.md` and no `protect-tests` hook. A new configuration from `spec-dna init` has all 3 keys. It has the skills that are on by default (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)) if the change policy is not `none` (the level `full` has all 11), `review-md = true` and `protect-tests = "fix-branches"`. The profile `lite` has fewer skills, no `REVIEW.md` and `protect-tests = "off"`. [init.md](init.md#parts-of-the-harness) gives the defaults.
 
-The keys `subagent-card` and `fix-limit` follow the same rule: a file with no key gets no hook of them. `init` writes the 2 keys in a new configuration only: `true` and `3` for `standard` and `strict`, and `false` and `0` for `lite`. `init --reconfigure` and `spec-dna upgrade` keep the keys of the file, and add none. In a new `lite` project, `spec-dna.toml` has the 2 lines, and each other generated file keeps its bytes. A key that you set to `true` in `lite` writes the hooks, because the key decides and not the profile.
+The keys `subagent-card` and `fix-limit` follow the same rule: a file with no key gets no hook of them. `init` writes the 2 keys in a new configuration only: `true` and `3` for `standard` and `strict`, and `false` and `0` for `lite`. `init --reconfigure` and `spec-dna upgrade` keep the keys of the file, and add none. In a new `lite` project, `spec-dna.toml` has the 2 lines, and the keys change no other generated file. A key that you set to `true` in `lite` writes the hooks, because the key decides and not the profile.
 
 | Key | Meaning |
 | --- | --- |
@@ -168,6 +168,13 @@ Entries in `.claude/settings.json`:
 spec-dna writes the settings file again with a 2-space indent. A number form such as `1e3` becomes `1000`, and an integer above 2^53 loses precision.
 
 A key that spec-dna writes into can have a value of the wrong type, for example `permissions.deny` as a string. Then `init` refuses and names the JSON path, and `check` reports SD505. spec-dna never deletes a key or a deny entry of the owner. If a new configuration no longer sets a key, `init` reports it. Remove the key manually.
+
+One key is different. `init --reconfigure` removes `advisorModel` when it turns off the role `advisor` (the model `none`, or the level `none`) and the value is the advisor model of the old configuration ([ADR 0032](adr/0032-acceptance-in-one-pass.md)). With the key, Claude Code keeps an advisor that the configuration and the model-team line no longer name. The preview shows the removal in the diff of the file, and the note of the file has `advisorModel removed`. A key that `init` took from an existing settings file when it wrote the configuration ([init.md](init.md)) has that model, so it goes too. These rules apply:
+
+- Another value stays, with its `kept` line, because a person set it.
+- `init` with no `--reconfigure`, `upgrade` and `eval run` remove nothing.
+- If you set the role to `none` by hand before you run `init`, the key stays with no line, because `init` has no old configuration with that advisor.
+- `init` does not read `advisorModel` of the user settings.
 
 spec-dna finds its hook handlers by the command prefix `spec-dna hook <name>`. It changes or removes only these handlers.
 

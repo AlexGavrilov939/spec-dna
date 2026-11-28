@@ -1271,7 +1271,12 @@ const SYSTEM_TOP: &str =
 /// A project with an area `valves` that has only a draft requirement, the
 /// summary of the area and a `system` document that pins the summary.
 fn nothing_project(profile: &str) -> Repo {
-    let r = project(profile);
+    nothing_project_with(profile, "")
+}
+
+/// `nothing_project` with `extra` in the configuration, before the layers.
+fn nothing_project_with(profile: &str, extra: &str) -> Repo {
+    let r = project_with(profile, extra);
     r.write(
         "docs/requirements/valves/closing.md",
         &CLOSING.replace("status: active", "status: draft"),
@@ -1289,22 +1294,19 @@ fn nothing_project(profile: &str) -> Repo {
 
 #[test]
 fn a_summary_with_no_pin_and_no_item_that_system_pins_gives_sd646() {
-    // A warning in `standard`, an error in `strict`, and nothing in `lite`.
-    for (profile, severity) in [("standard", "warning"), ("strict", "error")] {
+    // A warning in `standard` and `strict` (ADR 0017), and nothing in `lite`.
+    for profile in ["standard", "strict"] {
         let r = nothing_project(profile);
         let (code, out) = check_all(&r);
         let found = lines_of(&out, "SD646");
         assert_eq!(found.len(), 1, "{profile}: {out}");
         assert!(
             found[0].starts_with("docs/summaries/valves.md:")
-                && found[0].contains(&format!("{severity} SD646 summary-rests-on-nothing"))
-                && found[0].contains("`system`")
-                && found[0].contains("rolls-up"),
+                && found[0].ends_with("warning SD646 summary-rests-on-nothing: `summaries/valves` rests on nothing: it has no pin and no item of a source layer is in its area, and `system` pins it; add the layer of its sources to `rolls-up`, or add a source to its area; after a change that removed its last item, keep its text true"),
             "{}",
             found[0]
         );
-        // The severity decides the exit code: the finding is new (no base).
-        assert_eq!(code, i32::from(severity == "error"), "{profile}: {out}");
+        assert_eq!(code, 0, "{profile}: {out}");
         assert!(!out.contains("SD641") && !out.contains("SD642"), "{out}");
     }
     let (_, out) = check_all(&nothing_project("lite"));
@@ -1313,7 +1315,8 @@ fn a_summary_with_no_pin_and_no_item_that_system_pins_gives_sd646() {
 
 #[test]
 fn sd646_is_not_new_against_a_base_that_has_it() {
-    let r = nothing_project("strict");
+    // A rule makes it an error, so that the gate can stop on it.
+    let r = nothing_project_with("strict", "[rules]\nSD646 = \"error\"\n");
     r.commit("rests on nothing");
     // A change of a draft requirement: no item of any frontier.
     edit(
@@ -1325,10 +1328,92 @@ fn sd646_is_not_new_against_a_base_that_has_it() {
     // The base has the same finding, so the gate does not stop on it.
     let (code, out, err) = r.run(&["check"]);
     assert_eq!(code, 0, "{out}{err}");
-    // `--all` shows it, and it is an error in `strict`.
+    // `--all` shows it.
     let (code, out) = check_all(&r);
     assert!(out.contains("error SD646"), "{out}");
     assert_eq!(code, 1, "{out}");
+}
+
+/// A `strict` project with a change that removes the last requirement of the
+/// area `zones`. The summary of the area pins the requirement, and `system` pins
+/// the summary. The branch holds the code and the new text of the summary.
+fn last_requirement_goes() -> Repo {
+    let intent = "\n[layers.intent]\ntypes = [\"intent\", \"spec\", \"plan\"]\nmoves-to = [\"requirements\"]\nkeep = \"until-finished\"\n";
+    let r = Repo::with_config(&format!(
+        "profile = \"strict\"\n\n[change]\npolicy = \"three-class\"\ngate = \"block\"\napproval = \"base\"\nacceptance-for = \"none\"\n\n[rules]\nSD608 = \"off\"\n\n{LAYERS}{intent}"
+    ));
+    r.write(
+        "docs/requirements/zones/heat.md",
+        &ZONES.replace("# Zones", "# Heat"),
+    );
+    r.write("docs/requirements/valves/closing.md", CLOSING);
+    for (area, text) in [
+        ("zones", "The controller has 8 zones."),
+        ("valves", "A valve closes after its sensor stops."),
+    ] {
+        r.write(
+            &format!("docs/summaries/{area}.md"),
+            &format!("---\nrests-on: []\n---\n# {area}\n\n{text}\n"),
+        );
+    }
+    r.write("docs/system.md", SYSTEM_TOP);
+    r.write("src/zones.py", "ZONES = 8\n");
+    r.commit("documents");
+    for args in [
+        &["refresh", "summaries/zones", "summaries/valves", "--holds"][..],
+        &["refresh", "system", "--holds"][..],
+    ] {
+        let (code, out, err) = r.run(args);
+        assert_eq!(code, 0, "{args:?}: {out}{err}");
+    }
+    r.commit("pins");
+    let hash = shown_hash(&r, "requirements/zones/heat#zone-count");
+    let folder = "docs/intent/zones-off";
+    r.write(
+        &format!("{folder}/intent.md"),
+        "---\nstatus: accepted\nclass: routine\n---\n# Zones off\n\n## Intent\n\nRemove the zone rule.\n\n## Why now\n\nThe zones are gone.\n\n## Out of scope\n\n- None.\n",
+    );
+    r.write(
+        &format!("{folder}/spec.md"),
+        &format!("---\nstatus: approved\n---\n# Zones off\n\n## Delta\n\n- REMOVE requirements/zones/heat#zone-count@{hash}\n\n## Interfaces\n\nNone.\n\n## Decisions\n\nNone.\n\n## Concerns\n\n- [x] None. Resolution: none.\n\n## Open questions\n\n- [x] None? Answer: none.\n"),
+    );
+    r.write(
+        &format!("{folder}/plan.md"),
+        "---\nstatus: approved\n---\n# Zones off\n\n## Files\n\n- `src/zones.py`\n\n## Order\n\n- [x] t1: Remove the zones. Files: `src/zones.py`. Verify: the code has no zone.\n\n## Risks\n\n- None.\n\n## Proof\n\nNone.\n",
+    );
+    r.commit("change");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write("src/zones.py", "# The zones are gone.\n");
+    edit(
+        &r,
+        "docs/summaries/zones.md",
+        "The controller has 8 zones.",
+        "The area has no rule now.",
+    );
+    let (code, out, err) = r.run(&["refresh", "system", "--holds"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("code");
+    r
+}
+
+/// ADR 0017, amendment of 2026-11-25: `finish` does not stop after a change
+/// removes the last requirement of an area, and `check` then gives the warning.
+#[test]
+fn finish_in_strict_removes_the_last_requirement_of_an_area_and_check_warns() {
+    let r = last_requirement_goes();
+    let (code, out, err) = r.run(&["finish", "zones-off", "--base", "main"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("finish");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    let all = format!("{out}{err}");
+    assert_eq!(code, 0, "{all}");
+    let found = lines_of(&all, "SD646");
+    assert_eq!(found.len(), 1, "{all}");
+    assert!(
+        found[0].starts_with("docs/summaries/zones.md:") && found[0].contains("warning SD646"),
+        "{}",
+        found[0]
+    );
 }
 
 #[test]

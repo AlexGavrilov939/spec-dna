@@ -63,9 +63,26 @@ What the numbers show:
 4. The fixes of session 3 did not change the corpus B rows. The KEPs have no requirements, so the requirement-first order does not apply to them.
 5. Critical full recall follows full recall. No arm serves every critical section in full on any public task at 12,000 characters.
 
-### Synthetic corpora (measured 2026-11-08, after tuning)
+### Synthetic corpora, current (measured 2026-11-28)
 
-The binary is the same. These rows check that the tool follows the ADR 0001 model. They are not the headline, because the assembly was tuned on this generator (see "Tasks").
+The binary is the release build of `master` at commit `742bfb9`, version 0.8.0. `gen.py` wrote each corpus with its default seed and 40 tasks. Host: Apple M4 Max, shared. The load average was 8.65 for the medium run and 5.78 for the large run. Thus do not compare these latencies with the latencies of another table. These rows check that the tool follows the ADR 0001 model. They are not the headline, because the assembly was tuned on this generator (see "Tasks"). Each value is the value in the `summary` of its file, with no rounding.
+
+A change of the change set "Context plan or rank" writes the new result files.
+
+| Corpus | Budget | Recall full | Recall listed | Precision | Characters | Tokens (estimated) | Two-step characters | Baseline characters | Latency (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Synthetic medium | 4,000 | 0.719 | 1.000 | 0.732 | 3,811 | 1,000.5 | 5,238 | 11,115 | 25.55 |
+| Synthetic medium | 8,000 | 0.998 | 1.000 | 0.759 | 5,271 | 1,366.5 | 5,271 | 11,115 | 25.25 |
+| Synthetic medium | 12,000 | 1.000 | 1.000 | 0.755 | 5,271 | 1,366.5 | 5,271 | 11,115 | 24.85 |
+| Synthetic large | 4,000 | 0.763 | 1.000 | 0.754 | 3,808.5 | 1,000 | 4,498.5 | 10,484.5 | 98.5 |
+| Synthetic large | 8,000 | 0.992 | 1.000 | 0.785 | 4,576.5 | 1,193 | 4,576.5 | 10,484.5 | 98.6 |
+| Synthetic large | 12,000 | 1.000 | 1.000 | 0.781 | 4,576.5 | 1,193.5 | 4,576.5 | 10,484.5 | 98.8 |
+
+Raw rows: `bench/results/retrieval-synthetic-medium.json` and `retrieval-synthetic-large.json`.
+
+### Synthetic corpora, history (measured 2026-11-08, after tuning)
+
+The binary is the binary of the headline, commit `df64974`. These rows check that the tool follows the ADR 0001 model. They are not the headline, because the assembly was tuned on this generator (see "Tasks").
 
 | Corpus | Budget | Recall full | Recall listed | Precision | Characters | Tokens (estimated) | Two-step characters | Baseline characters | Latency (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -94,7 +111,7 @@ The host and the binary are the same as in [the tool benchmark](../tool/README.m
 | Corpus B | 12,000 | 0.00 | 0.50 | 0.00 | 11,985 | 3,066 | 15,908 | 122,784 | 45.2 |
 | Corpus B | 32,000 | 0.03 | 0.65 | 0.02 | 31,980 | 8,053 | 36,184 | 122,784 | 43.0 |
 
-Raw rows, with the missed sections for each task: `bench/results/retrieval-*.json`.
+Raw rows, with the missed sections for each task: `bench/results/retrieval-corpus-b.json`. For the 2 synthetic corpora, the raw rows are the files `retrieval-synthetic-medium.json` and `retrieval-synthetic-large.json` of commit `7dfc01d`. A later run wrote over the 2 files.
 
 What the numbers show:
 

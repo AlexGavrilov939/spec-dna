@@ -432,6 +432,11 @@ pub(crate) fn prompt_line(root: &std::path::Path, slug: &str, follow_up: bool) -
     format!("cd '{root}' && spec-dna accept {slug}{form} --brief")
 }
 
+/// `text` as one shell word in single quotes. A `'` in `text` becomes `'\''`.
+fn shell_word(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
 /// The paths of a refusal, each in backticks, with a comma between them.
 fn quote_paths(paths: &[String]) -> String {
     paths
@@ -453,6 +458,23 @@ pub(crate) fn acceptor_phrase(cfg: &Config) -> &'static str {
     } else {
         "one agent that did not build the change"
     }
+}
+
+/// The first words of an item of `next` for a finding of
+/// [`acceptance::section_stop`]: the file of the change and the finding.
+fn invalid_item(slug: &str, d: &crate::diag::Diag) -> String {
+    let which = if d.path.ends_with("/spec.md") {
+        "spec"
+    } else {
+        "plan"
+    };
+    format!(
+        "the {which} of the change `{slug}` has an item that is not valid ({} at {}:{}: {})",
+        d.code.code(),
+        d.path,
+        d.line,
+        d.message
+    )
 }
 
 /// The item `accept` for the record of the change, with no stop rule.
@@ -496,6 +518,7 @@ fn accept_item_of_record(
             )));
         }
     };
+    let tracked = committed.is_some();
     let text = match (committed, on_disk) {
         (None, None) => {
             // `accept` refuses while the work has an edit that `HEAD` does not have
@@ -515,17 +538,9 @@ fn accept_item_of_record(
             let sections = acceptance::sections_of(cfg, &repo.git, Some(base_rev), ch, head)
                 .map_err(Fatal::Io)?;
             if let Some(d) = acceptance::section_stop(cfg, &sections) {
-                let which = if d.path.ends_with("/spec.md") {
-                    "spec"
-                } else {
-                    "plan"
-                };
                 return Ok(open(format!(
-                    "the {which} of the change `{slug}` has an item that is not valid ({} at {}:{}: {}); the builder fixes it and commits, and then starts the acceptor",
-                    d.code.code(),
-                    d.path,
-                    d.line,
-                    d.message
+                    "{}; the builder fixes it and commits, and then starts the acceptor",
+                    invalid_item(slug, d)
                 )));
             }
             return Ok(open(format!(
@@ -536,7 +551,45 @@ fn accept_item_of_record(
         }
         // CRLF and LF are one record (ADR 0019).
         (Some(c), Some(d)) if record::to_lf(c.as_bytes()) == record::to_lf(d.as_bytes()) => c,
-        _ => {
+        (_, on_disk) => {
+            // The commit of a record that a rule refuses fails, so the item
+            // names the problem before it asks for the commit. A record that is
+            // gone from the disk has no text to read.
+            if let Some(text) = on_disk {
+                let sections = acceptance::sections_of(cfg, &repo.git, Some(base_rev), ch, head)
+                    .map_err(Fatal::Io)?;
+                if let Some(d) = acceptance::section_stop(cfg, &sections) {
+                    let item = invalid_item(slug, d);
+                    let word = shell_word(&path);
+                    // A record of `HEAD` can hold the acknowledgement of a
+                    // person, so this item does not ask to delete it. A record
+                    // that `HEAD` does not have can be in the index after a
+                    // refused commit, and the next commit would take that copy.
+                    return Ok(open(if tracked {
+                        format!(
+                            "{item}; restore the committed record with `git restore --staged --worktree -- {word}`; the builder fixes the item and commits; then run `spec-dna next {slug}` again"
+                        )
+                    } else {
+                        format!(
+                            "{item}; delete the uncommitted record `{path}`, and take it out of the index with `git rm --cached --force --ignore-unmatch -- {word}`; the builder fixes the item and commits, and then starts the acceptor"
+                        )
+                    }));
+                }
+                if on(Code::AcceptanceInvalid) {
+                    let (_, problems) = acceptance::read_record(
+                        head_cfg,
+                        &String::from_utf8_lossy(&record::to_lf(text.as_bytes())),
+                        slug,
+                        acceptance::plan_facts(ch, head),
+                        acceptance::Place::Folder,
+                    );
+                    if let Some(first) = problems.first() {
+                        return Ok(open(format!(
+                            "the record `{path}` has an edit that `HEAD` does not have, and it is not valid (SD928: {first}); fix the record, then commit it alone"
+                        )));
+                    }
+                }
+            }
             return Ok(open(format!(
                 "the record `{path}` has an edit that `HEAD` does not have: commit the record alone, then run `spec-dna finish {slug}`"
             )));
