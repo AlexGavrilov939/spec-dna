@@ -349,7 +349,7 @@ With `--json`, each item of `evidence` has the field `binds`: one object for eac
 | `case` | the name of the case that decides the result, as SD616 and SD617 name it. `null` with no bound case, or without `--reports` |
 | `cases` | the number of bound cases. `0` without `--reports` |
 | `fit` | `"file"`, `"classname"` or `"name"`. `null` with no bound case |
-| `shared` | `true` for a shared set: the tag proves only when each case passed |
+| `shared` | `true` also when a failed case of a second name of the test decided, or when a failed or skipped case of the name, in the set or not, decided beside a weak pass ([The proof](test-report.md#the-proof)). Else `true` for a shared set: the tag proves only when each case passed |
 | `result` | `"passed"`, `"failed"`, `"skipped"`, `"unbound"`, or `"not-read"` without `--reports` |
 | `reason` | `null`, or one of `"no-test"`, `"group"`, `"template"`, `"no-case"`, `"long-name"`, `"outside-tree"`, `"no-report"` |
 

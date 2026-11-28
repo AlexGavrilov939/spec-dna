@@ -3716,3 +3716,50 @@ fn a_claim_on_a_summary_that_the_delta_did_not_make_due_keeps_its_sd645() {
         "{out}"
     );
 }
+
+/// A `finish` in `strict` of a change that adds `flush`, with the tag in the
+/// test file `path` and the report `report`.
+fn strict_finish_with_report(path: &str, test: &str, report: &str) -> (Repo, i32, String, String) {
+    let r = Fx {
+        profile: "strict",
+        delta: &[ADD_FLUSH],
+        extra: &[(".gitignore", "reports/\n")],
+        more_config: "\n[evidence]\nreports = [\"reports/*\"]\ntests = [\"**/*.js\", \"**/*.rs\"]\n",
+        ..Fx::default()
+    }
+    .start();
+    r.write("src/dose.py", "x = 2\n");
+    r.write(path, test);
+    r.commit("test");
+    r.write("reports/r.xml", report);
+    let (code, out, err) = r.run(&["evidence", "stamp"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out, err) = fin(&r, &[]);
+    (r, code, out, err)
+}
+
+/// Design 0.8.1, part B, section 4: step 5.4 reads the level of each line of
+/// SD621, so in `strict` only a weak bind that a setting of the runner removes
+/// stops `finish`.
+#[test]
+fn a_finish_in_strict_stops_on_sd621_only_where_a_setting_fixes_the_weak_bind() {
+    // A library test of nextest with no `Cargo.toml`: no setting fixes it.
+    let (r, code, out, err) = strict_finish_with_report(
+        "src/lib.rs",
+        "#[cfg(test)]\nmod tests {\n    // covers: requirements/valves#flush\n    #[test]\n    fn flushes() {\n    }\n}\n",
+        "<?xml version=\"1.0\"?><testsuites><testsuite name=\"app\"><testcase name=\"tests::flushes\" classname=\"app\"/></testsuite></testsuites>",
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!r.dir.join(FOLDER).exists());
+    // jest-junit with its defaults: `addFileAttribute` fixes the bind.
+    let (r, code, out, err) = strict_finish_with_report(
+        "tests/valves.test.js",
+        "// covers: requirements/valves#flush\nit('flushes', () => {\n});\n",
+        "<?xml version=\"1.0\"?><testsuites><testsuite name=\"v\"><testcase classname=\" flushes\" name=\" flushes\"/></testsuite></testsuites>",
+    );
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("step 5"), "{err}");
+    assert!(err.contains("a tag with a weak bind"), "{err}");
+    assert!(out.contains("SD621"), "{out}");
+    assert!(r.dir.join(FOLDER).exists());
+}

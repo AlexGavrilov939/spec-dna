@@ -1,0 +1,8 @@
+# A made-up crate with no dependency. `[workspace]` stops cargo at this folder.
+[package]
+name = "gate-core"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]

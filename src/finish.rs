@@ -670,12 +670,12 @@ pub fn plan(cx: &Ctx) -> Result<Plan, Failure> {
     let mut missing = lifecycle::evidence_missing(&rebuilt, base, head, ch, &scope, reliable);
     // SD617, SD620 and SD621 are results of the test reports. A project that
     // turned one off keeps the tags as evidence. SD621 stops `finish` only where
-    // its severity is an error: in `standard` it is a warning and never stops.
+    // the level of its line is an error (`check::level`): in `standard` it is a
+    // warning and never stops, and in `strict` a line stops only where a setting
+    // of the runner removes the weak link.
     missing.retain(|d| match d.code {
         Code::ChangeUnproven | Code::ProofNotReliable => !cx.config.is_off(d.code),
-        Code::CaseBoundByName => {
-            cx.config.severity(d.code, cx.config.root_of(&d.path)) == Some(Severity::Error)
-        }
+        Code::CaseBoundByName => crate::check::level(cx.config, d) == Some(Severity::Error),
         _ => true,
     });
     if !missing.is_empty() {

@@ -1270,6 +1270,16 @@ fn rules_table(v: &Value, key: &str) -> Result<Rules, String> {
     Ok(out)
 }
 
+/// Where the severity of a code comes from, for a file of a root.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setting {
+    /// A rule of the root or of `[rules]`, by the code or by its group. `None`
+    /// turns the code off.
+    Rule(Option<Severity>),
+    /// No rule: the profile of the root, or else of the project, gives it.
+    Default(Profile),
+}
+
 /// Returns the override of a code in one rules table. A code rule has priority
 /// over a group rule.
 fn rule_for(rules: &Rules, code: Code) -> Option<Option<Severity>> {
@@ -1961,22 +1971,31 @@ impl Config {
         if matches!(code.code(), "SD936" | "SD937") && !self.change_invariants {
             return None;
         }
-        let root = root.map(|r| &self.roots[r]);
-        if let Some(s) = root.and_then(|r| rule_for(&r.rules, code)) {
-            return s;
-        }
-        if let Some(s) = rule_for(&self.rules, code) {
-            return s;
-        }
+        let profile = match self.setting(code, root) {
+            Setting::Rule(s) => return s,
+            Setting::Default(profile) => profile,
+        };
         // SD910 follows the gate, and the gate follows no profile.
         if code.code() == "SD910"
             && let Some(g) = self.change_gate
         {
             return g.severity();
         }
-        root.and_then(|r| r.profile)
-            .unwrap_or(self.profile)
-            .severity(code)
+        profile.severity(code)
+    }
+
+    /// Tells a rule for a code from the default of the profile, for a file of
+    /// a root. The rules of the root come before `[rules]`, and a rule for the
+    /// code before a rule for its group. With no rule, the profile of the root
+    /// comes before the one of the project.
+    pub fn setting(&self, code: Code, root: Option<usize>) -> Setting {
+        let root = root.map(|r| &self.roots[r]);
+        root.and_then(|r| rule_for(&r.rules, code))
+            .or_else(|| rule_for(&self.rules, code))
+            .map_or_else(
+                || Setting::Default(root.and_then(|r| r.profile).unwrap_or(self.profile)),
+                Setting::Rule,
+            )
     }
 
     /// Returns true if a code is off in every root and outside the roots.
@@ -4124,6 +4143,44 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         let c = with("profile = \"strict\"", "[rules]\nSD621 = \"warning\"\n").unwrap();
         assert_eq!(c.severity(code, None), Some(W));
         assert_eq!(c.severity(Code::RequirementUnproven, None), Some(E));
+    }
+
+    #[test]
+    fn a_rule_for_a_code_or_its_group_is_told_from_the_default_of_the_profile() {
+        use Severity::{Error as E, Warning as W};
+        let code = Code::CaseBoundByName;
+        let c = with("profile = \"strict\"", "").unwrap();
+        assert_eq!(c.setting(code, None), Setting::Default(Profile::Strict));
+        assert_eq!(c.setting(code, Some(0)), Setting::Default(Profile::Strict));
+        // A rule for the code, for its group, and one that turns it off.
+        for (rules, want) in [
+            ("SD621 = \"error\"", Some(E)),
+            ("reports = \"warning\"", Some(W)),
+            ("reports = \"off\"", None),
+        ] {
+            let c = with("profile = \"strict\"", &format!("[rules]\n{rules}\n")).unwrap();
+            assert_eq!(c.setting(code, None), Setting::Rule(want), "{rules}");
+            assert_eq!(c.setting(code, Some(0)), Setting::Rule(want), "{rules}");
+            // The rules of a root come before `[rules]`.
+            let c = with(
+                "profile = \"strict\"",
+                &format!("rules = {{ {rules} }}\n[rules]\nSD621 = \"off\"\n"),
+            )
+            .unwrap();
+            assert_eq!(c.setting(code, Some(0)), Setting::Rule(want), "{rules}");
+            assert_eq!(c.setting(code, None), Setting::Rule(None), "{rules}");
+        }
+        // A rule for another code or group is no rule for this one.
+        let c = with(
+            "profile = \"strict\"",
+            "[rules]\nSD616 = \"warning\"\nlint = \"off\"\n",
+        )
+        .unwrap();
+        assert_eq!(c.setting(code, None), Setting::Default(Profile::Strict));
+        // The profile of a root comes before the one of the project.
+        let c = with("profile = \"standard\"", "profile = \"strict\"\n").unwrap();
+        assert_eq!(c.setting(code, Some(0)), Setting::Default(Profile::Strict));
+        assert_eq!(c.setting(code, None), Setting::Default(Profile::Standard));
     }
 
     #[test]

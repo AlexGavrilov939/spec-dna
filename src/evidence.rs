@@ -21,10 +21,11 @@ use crate::diag::{Code, Diag};
 use crate::model::{Corpus, Doc, Res, canonical};
 use crate::repo::{Fatal, Repo};
 use crate::report::{Case, Outcome, Reads};
-use std::cell::{OnceCell, RefCell};
+use std::borrow::Cow;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
-use std::hash::{BuildHasher, RandomState};
+use std::hash::{BuildHasher, Hash, RandomState};
 use std::rc::Rc;
 
 /// The text that starts a tag in a test file.
@@ -136,6 +137,10 @@ pub struct Bind {
     /// The cause of a weak bind. `None` for `case:` and for a bind that is not
     /// weak.
     pub why: Option<Why>,
+    /// For a weak bind in which a documented setting of the runner gives each
+    /// weak case a full locator: that setting (design 0.8.1, part B, section 4).
+    /// `None` where one weak case has no such setting.
+    pub setting: Option<RunnerSetting>,
     /// The reason for no bound case. `None` with a bound case.
     pub reason: Option<Reason>,
     /// The line (from 1) of the first line below the tag that is code and no
@@ -144,6 +149,36 @@ pub struct Bind {
     /// For `case:` with no bound case: the names of cases that end with the
     /// value. The fix of a `case:` with a part of a name.
     pub near: Vec<String>,
+    /// The rule that decided with a case that is not of the set, for the texts
+    /// of SD616 and SD617 only (design 0.8.1, part B, section 8.14, R7). It is
+    /// no field of the JSON output.
+    pub decided: Option<Decided>,
+}
+
+/// The case that decided a proof by a rule beside the set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Decided {
+    pub by: DecidedBy,
+    pub classname: Option<String>,
+    pub file: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecidedBy {
+    /// A case of a second name of the test failed (section 8.13).
+    SecondName,
+    /// A weak pass beside a case of the name (section 8.11).
+    WeakPass,
+}
+
+impl Decided {
+    fn of(by: DecidedBy, case: &Case) -> Option<Decided> {
+        Some(Decided {
+            by,
+            classname: case.classname.clone(),
+            file: case.file.clone(),
+        })
+    }
 }
 
 /// Why a bind is weak (SD621). When the weak cases of a tag have more than one
@@ -170,6 +205,18 @@ impl Why {
             Why::ByName => "by-name",
         }
     }
+}
+
+/// A setting of a runner that removes a weak link: with it, the case is an
+/// own case or another test. The list is closed (docs/test-report.md, "The
+/// settings that give a strong bind").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunnerSetting {
+    /// The path of the test file in the report of jest-junit or Vitest, for a
+    /// case of the row of the defaults of jest-junit.
+    TestPath,
+    /// The import path in the report of gotestsum, for a word of Go.
+    ImportPath,
 }
 
 /// How the bound cases fit the test file of the tag (design 0.8.1, D82 item 6).
@@ -373,7 +420,8 @@ pub fn tags(line: &str) -> Vec<(String, bool)> {
 /// The word `case:<name>` or `case:"<name with spaces>"` after the ids names
 /// the test case of the tag (design 0.8.0, D1). It ends the tag, as any other
 /// word does, so a binary of 0.7.1 reads the same ids. It applies to each id of
-/// the tag.
+/// the tag. One tag takes one `case:`: a second one before the next `covers:`
+/// of the line makes the name not valid.
 pub fn tags_with_case(line: &str) -> Vec<Tag> {
     let mut out = Vec::new();
     let mut rest = line;
@@ -440,11 +488,22 @@ pub fn tags_with_case(line: &str) -> Vec<Tag> {
     out
 }
 
+/// True if the text after the name of a `case:` has another word `case:`
+/// before the next tag of the line.
+fn second_case(after: &str) -> bool {
+    let next_tag = after.match_indices(TAG).find(|(at, _)| {
+        !after[..*at].ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-')
+    });
+    after[..next_tag.map_or(after.len(), |(at, _)| at)]
+        .split_whitespace()
+        .any(|word| word.starts_with("case:"))
+}
+
 /// The name after `case:`: a word, or a text in double quotes. A name that is not
 /// valid gives the empty name `Some("")`: no name or a space after the colon, a
-/// quote that is not closed, an empty quoted name, and a `"` inside the name or
-/// in the rest of the line. That tag binds no case, and it never falls back to
-/// the test under it.
+/// quote that is not closed, an empty quoted name, a `"` inside the name or in
+/// the rest of the line, and a second `case:` of the tag. That tag binds no
+/// case, and it never falls back to the test under it.
 fn case_name(value: &str) -> Option<String> {
     // No name, or a space after the colon: not valid.
     if value.is_empty() || value.starts_with(char::is_whitespace) {
@@ -462,17 +521,18 @@ fn case_name(value: &str) -> Option<String> {
                 .next()
                 .is_some_and(|c| c.is_alphanumeric() || c == '_')
                 || after.contains('"');
-            if broken || name.is_empty() {
+            if broken || name.is_empty() || second_case(after) {
                 return Some(String::new());
             }
             name.to_string()
         }
-        None => value
-            .split(char::is_whitespace)
-            .next()
-            .unwrap_or("")
-            .trim_end_matches([',', ';'])
-            .to_string(),
+        None => {
+            let (word, after) = value.split_once(char::is_whitespace).unwrap_or((value, ""));
+            if second_case(after) {
+                return Some(String::new());
+            }
+            word.trim_end_matches([',', ';']).to_string()
+        }
     };
     (!name.is_empty()).then_some(name)
 }
@@ -1219,11 +1279,71 @@ fn group_title(line: &str) -> Option<Option<Title>> {
     Some(bare.then(|| title(GroupKind::Describe, &s[..m], true)))
 }
 
+/// The group of a template that a line opens, with its literal as its title:
+/// `describe.each(rows)('%s', ...)`, or a `describe` whose literal has a
+/// placeholder of its language. `None` for another line, and for a table on
+/// more than one line.
+fn template_group(line: &str) -> Option<Title> {
+    let body = strip_modifiers(line);
+    let body = body.strip_prefix("RSpec.").unwrap_or(body);
+    let body = body.strip_prefix("test.").unwrap_or(body);
+    let n = ident_end(body);
+    let (word, rest) = body.split_at(n);
+    if !matches!(word, "describe" | "context" | "suite") {
+        return None;
+    }
+    let text = if rest.contains(".each(") {
+        table_title(&[line], 0)?
+    } else {
+        let after = rest.trim_start();
+        let quoted = after.strip_prefix('(').unwrap_or(after).trim_start();
+        let text = literal(quoted)?;
+        let interpolated = !text.contains('\\')
+            && (quoted.starts_with('`') && text.contains("${")
+                || quoted.starts_with('"') && text.contains("#{"));
+        if !interpolated || !ends_title(&quoted[text.len() + 2..]) {
+            return None;
+        }
+        text.to_string()
+    };
+    Some(Title {
+        kind: GroupKind::Describe,
+        text,
+        constant: false,
+        partial: false,
+    })
+}
+
 /// The groups that hold the definition at `lines[def]`, the outermost first.
 /// `None` when the scanner cannot read them: a line with less indent is no
 /// group or has a title that is not a literal or a bare constant, or a group at
 /// the indent of the definition stays open above it (no indent).
 fn ancestors(lines: &[&str], def: usize) -> Option<Vec<Title>> {
+    ancestors_by(lines, def, group_title)
+}
+
+/// `ancestors` of the twin check: the group of a template reads as a group whose
+/// title is its literal, with each placeholder as any text (design 0.8.1, part
+/// B, section 8.12). With it, true when such a group is in the chain.
+fn twin_ancestors(lines: &[&str], def: usize) -> Option<(Vec<Title>, bool)> {
+    let templates = Cell::new(false);
+    let chain = ancestors_by(lines, def, |line| match group_title(line) {
+        Some(None) => {
+            let group = template_group(line);
+            templates.set(templates.get() || group.is_some());
+            Some(group)
+        }
+        other => other,
+    })?;
+    Some((chain, templates.get()))
+}
+
+/// `ancestors`, with `group` for the group that a line opens.
+fn ancestors_by(
+    lines: &[&str],
+    def: usize,
+    group: impl Fn(&str) -> Option<Option<Title>>,
+) -> Option<Vec<Title>> {
     #[cfg(test)]
     calls::count(calls::ANCESTORS);
     let mut want = indent(lines[def]);
@@ -1250,7 +1370,7 @@ fn ancestors(lines: &[&str], def: usize) -> Option<Vec<Title>> {
             continue;
         }
         if ind < want {
-            out.push(group_title(t)??);
+            out.push(group(t)??);
             want = ind;
             closed = 0;
             brace = false;
@@ -1278,23 +1398,66 @@ fn ancestors(lines: &[&str], def: usize) -> Option<Vec<Title>> {
 mod calls {
     use std::cell::Cell;
     thread_local! {
-        static COUNTS: Cell<[usize; 3]> = const { Cell::new([0; 3]) };
+        static COUNTS: Cell<[usize; 11]> = const { Cell::new([0; 11]) };
     }
     pub const TESTS_OF: usize = 0;
     pub const ANCESTORS: usize = 1;
     pub const JUDGE: usize = 2;
+    /// The files of tests that a bind looks for.
+    pub const FIND: usize = 3;
+    /// The cases that a bind checks beside a weak pass (section 8.11).
+    pub const BESIDE: usize = 4;
+    /// The test files whose class and import lines a run reads (section 8.13).
+    pub const HEADER_FILES: usize = 5;
+    /// The bytes of the headers and imports that the read parses.
+    pub const HEADER_BYTES: usize = 6;
+    /// The cases that the lookup of the second names reads (R5).
+    pub const SECOND_CASES: usize = 7;
+    /// The imports and their names that the table keeps.
+    pub const IMPORTS_KEPT: usize = 8;
+    /// The bytes that the read of the class lines and the imports scans.
+    pub const SCANNED: usize = 9;
+    /// The texts that the table keeps.
+    pub const TEXTS: usize = 10;
     pub fn count(of: usize) {
+        add(of, 1);
+    }
+    pub fn add(of: usize, more: usize) {
         COUNTS.with(|c| {
             let mut n = c.get();
-            n[of] += 1;
+            n[of] += more;
             c.set(n);
         });
     }
     pub fn reset() {
-        COUNTS.with(|c| c.set([0; 3]));
+        COUNTS.with(|c| c.set([0; 11]));
     }
-    pub fn get() -> [usize; 3] {
+    pub fn get() -> [usize; 11] {
         COUNTS.with(Cell::get)
+    }
+    thread_local! {
+        static TABLE_BOUND: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+    /// The bound of the table of the second names in the tests of this thread,
+    /// in place of 1,000,000.
+    pub fn set_table_bound(bound: Option<usize>) {
+        TABLE_BOUND.with(|c| c.set(bound));
+    }
+    #[allow(dead_code)]
+    pub fn table_bound() -> Option<usize> {
+        TABLE_BOUND.with(Cell::get)
+    }
+    thread_local! {
+        static SET_ALONE: Cell<bool> = const { Cell::new(false) };
+    }
+    /// With `true`, a bind of this thread gives the proof of the set alone,
+    /// with no rule of section 8.11. A failed case that wrongly leaves the set
+    /// of a weak pass shows only then.
+    pub fn set_alone(on: bool) {
+        SET_ALONE.with(|c| c.set(on));
+    }
+    pub fn is_set_alone() -> bool {
+        SET_ALONE.with(Cell::get)
     }
 }
 
@@ -1304,6 +1467,8 @@ struct Found {
     /// The first line of the items of the definition.
     first: usize,
     form: Form,
+    /// False for a title of a call that is not the whole literal.
+    plain: bool,
     test: TestName,
 }
 
@@ -1368,6 +1533,7 @@ fn tests_of(lines: &[&str]) -> (Vec<Found>, Vec<(usize, String)>) {
                 line: d.line,
                 first: d.first,
                 form: form_of(&test, d.text),
+                plain: !test.call || test.bt || plain_call(d.text, &test.name),
                 test,
             });
         }
@@ -1424,6 +1590,12 @@ fn template_makes(literal: &str, title: &str) -> bool {
 /// A line, to the groups around it (`ancestors`).
 type Chains = RefCell<HashMap<usize, Option<Rc<[Title]>>>>;
 
+/// `twin_ancestors` of a line.
+type TwinChain = Option<(Rc<[Title]>, bool)>;
+
+/// A line, to its chain of the twin check.
+type TwinChains = RefCell<HashMap<usize, TwinChain>>;
+
 /// What a bind reads of one test file. It is built once for all tags of the
 /// file.
 struct Facts {
@@ -1440,6 +1612,8 @@ struct Facts {
     displays: HashMap<String, Vec<usize>>,
     /// The chain of each line that a bind asked for.
     chains: Chains,
+    /// The chain of the twin check of each line that a bind asked for.
+    twin_chains: TwinChains,
 }
 
 impl Facts {
@@ -1486,7 +1660,19 @@ impl Facts {
             modules,
             displays,
             chains: RefCell::new(HashMap::new()),
+            twin_chains: RefCell::new(HashMap::new()),
         }
+    }
+
+    /// `twin_ancestors` of a line, once for each line.
+    fn twin_chain(&self, lines: &[&str], line: usize) -> TwinChain {
+        self.twin_chains
+            .borrow_mut()
+            .entry(line)
+            .or_insert_with(|| {
+                twin_ancestors(lines, line).map(|(chain, templates)| (Rc::from(chain), templates))
+            })
+            .clone()
     }
 
     /// `ancestors` of a line, once for each line.
@@ -1507,6 +1693,1561 @@ impl Facts {
             .map(|i| &self.tests[*i])
     }
 }
+
+/// A language where a test can run again under another name (design 0.8.1,
+/// part B, section 8.13).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lang {
+    Python,
+    /// Java, Kotlin and C#: the files of the class index.
+    Jvm,
+    Php,
+}
+
+fn lang_of(path: &str) -> Option<Lang> {
+    if path.ends_with(".py") {
+        Some(Lang::Python)
+    } else if is_indexed(path) {
+        Some(Lang::Jvm)
+    } else {
+        path.ends_with(".php").then_some(Lang::Php)
+    }
+}
+
+/// The most lines and bytes of a class header (design 0.8.1, part B, section
+/// 8.14, R6.4). A header with no end within them names each class as a base.
+const HEADER_LINES: usize = 64;
+const HEADER_BYTES: usize = 16_384;
+/// The most lines and bytes of a statement of Python, and of the parameters of a
+/// method. An import with no end within them is no import (R6.1).
+const IMPORT_LINES: usize = 200;
+const IMPORT_BYTES: usize = 65_536;
+/// The most groups around a class line that the read keeps.
+const NESTED_CLASSES: usize = 32;
+/// The most class lines, and the most names of imports, definitions and
+/// bindings, that the table of 1 language holds (R6.3).
+const TABLE_BOUND: usize = 1_000_000;
+
+/// The bound of the table. The tests set a lower one.
+fn table_bound() -> usize {
+    #[cfg(test)]
+    if let Some(bound) = calls::table_bound() {
+        return bound;
+    }
+    TABLE_BOUND
+}
+
+/// A line that declares a class with a base.
+struct ClassLine {
+    /// The classes around it, then its own name.
+    chain: Vec<String>,
+    /// The package of Java or Kotlin, or the namespace of C#.
+    package: Option<String>,
+    /// The last part of the name of each base.
+    bases: Vec<String>,
+    /// True for a header with no end within its bound: its bases name each
+    /// class.
+    each_base: bool,
+    /// The names that the body of the class defines, each with the types of the
+    /// parameters of a method of Java, Kotlin or C#. `None` where the language
+    /// has no overloads.
+    defines: Vec<(String, Option<String>)>,
+}
+
+/// One name of a line `from <module> import <names>` of Python at the module
+/// level, with no later binding of the name at the top level (R2). `*` is a
+/// name.
+struct ImportLine {
+    module: String,
+    name: String,
+    /// The place of the import among the statements of the module level.
+    order: usize,
+}
+
+/// What the table reads of one test file.
+#[derive(Default)]
+struct FileFacts {
+    classes: Vec<ClassLine>,
+    imports: Vec<ImportLine>,
+    /// For a file with `import *`: each name that a statement of the top level
+    /// of the module binds, with the place of the last one.
+    bindings: HashMap<String, usize>,
+}
+
+/// The lines of a file, and for a language with braces, true for each line that
+/// starts inside a string that no rule skips.
+type CodeLines<'t> = (Vec<Cow<'t, str>>, Vec<bool>);
+
+/// The lines with no text that cannot hold code (R4): a block string of Python,
+/// a text block of Java or Kotlin, and a `/* */` comment of Java, Kotlin, C# or
+/// PHP. A block that does not close skips nothing. It keeps the indent of each
+/// line. A line inside another string reads as code: it can give a class line or
+/// an import, so a false fail is possible. It gives no definition and no
+/// binding, which would take a second name away.
+fn without_blocks<'t>(lang: Lang, path: &str, lines: &[&'t str]) -> CodeLines<'t> {
+    let out = match lang {
+        Lang::Python => without_python_blocks(lines).map(|out| (out, Vec::new())),
+        Lang::Jvm | Lang::Php => without_brace_blocks(lang, path, lines),
+    };
+    out.unwrap_or_else(|| {
+        let all = lines.iter().map(|l| Cow::Borrowed(*l)).collect();
+        (all, Vec::new())
+    })
+}
+
+/// The place of the quotes of a line that opens a block of Python: a triple
+/// quote at the start of a statement, also after `<name> =`, `(`, `return` or a
+/// prefix of a string.
+fn block_quote(line: &str) -> Option<(usize, &'static str)> {
+    let at = line.find(['"', '\''])?;
+    let quote = ["\"\"\"", "'''"]
+        .into_iter()
+        .find(|q| line[at..].starts_with(q))?;
+    let before = &line[..at];
+    if before.contains('#') {
+        return None;
+    }
+    let prefix = before.len().checked_sub(
+        before
+            .chars()
+            .rev()
+            .take_while(|c| "rRbBuUfF".contains(*c))
+            .count(),
+    )?;
+    let before = before[..prefix].trim();
+    let name = |s: &str| {
+        let s = s.split(':').next().unwrap_or("").trim();
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+    };
+    let assigned = before
+        .strip_suffix('=')
+        .is_some_and(|target| name(target.trim()));
+    let opens = before.is_empty() || before == "return" || before.ends_with('(') || assigned;
+    opens.then_some((at, quote))
+}
+
+fn without_python_blocks<'t>(lines: &[&'t str]) -> Option<Vec<Cow<'t, str>>> {
+    let mut out = Vec::with_capacity(lines.len());
+    let mut open: Option<&str> = None;
+    for &line in lines {
+        #[cfg(test)]
+        calls::add(calls::SCANNED, line.len());
+        if let Some(quote) = open {
+            if line.contains(quote) {
+                open = None;
+            }
+            out.push(Cow::Borrowed(""));
+            continue;
+        }
+        match block_quote(line) {
+            Some((at, quote)) if !line[at + 3..].contains(quote) => {
+                open = Some(quote);
+                // The statement before the quotes stays, such as a binding.
+                out.push(Cow::Owned(format!("{}''", &line[..at])));
+            }
+            _ => out.push(Cow::Borrowed(line)),
+        }
+    }
+    open.is_none().then_some(out)
+}
+
+/// Where the scan of a line of Java, Kotlin, C# or PHP is.
+enum Inside {
+    Code,
+    /// A `/* */` comment: its lines are skipped.
+    Comment,
+    /// A text block of Java or Kotlin: its lines are skipped.
+    TextBlock,
+    /// A string over more lines that no rule skips: a `/*` in it opens no
+    /// comment. Its end: 3 quotes, a quote of C# verbatim, or a quote of PHP.
+    Raw,
+    Verbatim,
+    Quoted(u8),
+    /// A heredoc of PHP, with its label.
+    Heredoc(String),
+}
+
+fn without_brace_blocks<'t>(lang: Lang, path: &str, lines: &[&'t str]) -> Option<CodeLines<'t>> {
+    let lower = path.to_ascii_lowercase();
+    let (java, kotlin) = (lower.ends_with(".java"), lower.ends_with(".kt"));
+    let csharp = lower.ends_with(".cs");
+    let mut inside = Inside::Code;
+    let mut out = Vec::with_capacity(lines.len());
+    let mut in_strings = Vec::with_capacity(lines.len());
+    for &line in lines {
+        #[cfg(test)]
+        calls::add(calls::SCANNED, line.len());
+        in_strings.push(matches!(
+            inside,
+            Inside::Raw | Inside::Verbatim | Inside::Quoted(_) | Inside::Heredoc(_)
+        ));
+        let bytes = line.as_bytes();
+        // The parts of the line that hold no code.
+        let mut skipped: Vec<(usize, usize)> = Vec::new();
+        let mut from = 0;
+        let mut i = 0;
+        let end_of_quote = |at: usize, quote: u8| {
+            let mut k = at;
+            while k < bytes.len() {
+                if bytes[k] == b'\\' {
+                    k += 2;
+                } else if bytes[k] == quote {
+                    return Some(k + 1);
+                } else {
+                    k += 1;
+                }
+            }
+            None
+        };
+        while i < bytes.len() {
+            let rest = &bytes[i..];
+            match &inside {
+                Inside::Comment => match find_bytes(rest, b"*/") {
+                    Some(at) => {
+                        i += at + 2;
+                        skipped.push((from, i));
+                        inside = Inside::Code;
+                    }
+                    None => i = bytes.len(),
+                },
+                Inside::TextBlock | Inside::Raw => match find_bytes(rest, b"\"\"\"") {
+                    Some(at) => {
+                        i += at + 3;
+                        if matches!(inside, Inside::TextBlock) {
+                            skipped.push((from, i));
+                        }
+                        inside = Inside::Code;
+                    }
+                    None => i = bytes.len(),
+                },
+                Inside::Verbatim => {
+                    if rest.starts_with(b"\"\"") {
+                        i += 2;
+                    } else {
+                        if rest[0] == b'"' {
+                            inside = Inside::Code;
+                        }
+                        i += 1;
+                    }
+                }
+                Inside::Quoted(quote) => match end_of_quote(i, *quote) {
+                    Some(end) => {
+                        i = end;
+                        inside = Inside::Code;
+                    }
+                    None => i = bytes.len(),
+                },
+                Inside::Heredoc(label) => {
+                    let at = line.trim_start();
+                    let closes = at
+                        .strip_prefix(label.as_str())
+                        .is_some_and(|after| ident_end(after) == 0);
+                    if closes {
+                        i = line.len() - at.len() + label.len();
+                        inside = Inside::Code;
+                    } else {
+                        i = bytes.len();
+                    }
+                }
+                Inside::Code => {
+                    if rest.starts_with(b"//")
+                        || lang == Lang::Php && rest[0] == b'#' && !rest.starts_with(b"#[")
+                    {
+                        break;
+                    }
+                    if rest.starts_with(b"/*") {
+                        inside = Inside::Comment;
+                        from = i;
+                        i += 2;
+                    } else if rest.starts_with(b"\"\"\"") && (java || kotlin || csharp) {
+                        let at_the_end = line[i + 3..].trim().is_empty();
+                        if at_the_end && (java || kotlin) {
+                            inside = Inside::TextBlock;
+                            from = i + 3;
+                        } else {
+                            inside = Inside::Raw;
+                        }
+                        i += 3;
+                    } else if csharp && (rest.starts_with(b"@\"") || rest.starts_with(b"$@\"")) {
+                        inside = Inside::Verbatim;
+                        i += if rest[0] == b'$' { 3 } else { 2 };
+                    } else if lang == Lang::Php && rest.starts_with(b"<<<") {
+                        let after = line[i + 3..].trim_start().trim_start_matches(['"', '\'']);
+                        let label = &after[..ident_end(after)];
+                        if !label.is_empty() {
+                            inside = Inside::Heredoc(label.to_string());
+                        }
+                        i = bytes.len();
+                    } else if rest[0] == b'"' || rest[0] == b'\'' {
+                        match end_of_quote(i + 1, rest[0]) {
+                            Some(end) => i = end,
+                            None => {
+                                if lang == Lang::Php {
+                                    inside = Inside::Quoted(rest[0]);
+                                }
+                                i = bytes.len();
+                            }
+                        }
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+        }
+        if matches!(inside, Inside::Comment | Inside::TextBlock) {
+            skipped.push((from, line.len()));
+        }
+        if skipped.is_empty() {
+            out.push(Cow::Borrowed(line));
+        } else {
+            let mut next = 0;
+            let blank = line.char_indices().map(|(at, c)| {
+                while skipped.get(next).is_some_and(|&(_, end)| at >= end) {
+                    next += 1;
+                }
+                let hidden = skipped.get(next).is_some_and(|&(start, _)| at >= start);
+                if hidden && c != '\t' { ' ' } else { c }
+            });
+            out.push(Cow::Owned(blank.collect::<String>().trim_end().to_string()));
+        }
+    }
+    (!matches!(inside, Inside::Comment | Inside::TextBlock)).then_some((out, in_strings))
+}
+
+fn find_bytes(text: &[u8], what: &[u8]) -> Option<usize> {
+    text.windows(what.len()).position(|w| w == what)
+}
+
+/// The words that can stand before `class` or before the name of a method.
+const DECLARATION_WORDS: [&str; 33] = [
+    "public",
+    "private",
+    "protected",
+    "internal",
+    "abstract",
+    "final",
+    "sealed",
+    "static",
+    "open",
+    "data",
+    "inner",
+    "partial",
+    "export",
+    "annotation",
+    "value",
+    "enum",
+    "strictfp",
+    "readonly",
+    "unsafe",
+    "override",
+    "new",
+    "virtual",
+    "async",
+    "extern",
+    "suspend",
+    "inline",
+    "operator",
+    "infix",
+    "tailrec",
+    "external",
+    "synchronized",
+    "native",
+    "default",
+];
+
+/// A line after its annotations, attributes and declaration words. `None` when
+/// an annotation does not close on the line.
+fn after_prefixes(line: &str) -> Option<&str> {
+    let skip = |s: &str, open: char, close: char| {
+        let mut depth = 0usize;
+        for (i, c) in s.char_indices() {
+            if c == open {
+                depth += 1;
+            } else if c == close {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(i + c.len_utf8());
+                }
+            }
+        }
+        None
+    };
+    let mut s = line;
+    for _ in 0..16 {
+        if let Some(after) = s.strip_prefix('@') {
+            let end = after
+                .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.' || c == ':'))
+                .unwrap_or(after.len());
+            s = &after[end..];
+            if s.starts_with('(') {
+                s = &s[skip(s, '(', ')')?..];
+            }
+        } else if s.starts_with('[') || s.starts_with("#[") {
+            s = &s[skip(s, '[', ']')?..];
+        } else {
+            let (word, after) = s.split_at(ident_end(s));
+            if !DECLARATION_WORDS.contains(&word) || !after.starts_with(char::is_whitespace) {
+                return Some(s);
+            }
+            s = after;
+        }
+        s = s.trim_start();
+    }
+    None
+}
+
+/// The text after the word `class` of a line that declares a class: the line
+/// starts with it, after annotations, attributes and modifiers.
+fn class_start(line: &str) -> Option<&str> {
+    let after = after_prefixes(line)?.strip_prefix("class")?;
+    after
+        .starts_with(char::is_whitespace)
+        .then(|| after.trim_start())
+}
+
+/// The head of a class line after its name: up to the `:` of Python, or to the
+/// `{` of the other languages, also over more lines while a bracket stays open
+/// or the head goes on. With the head, its last line, and false when it has no
+/// end within its bound.
+fn header(lang: Lang, lines: &[Cow<str>], at: usize, first: &str) -> (String, usize, bool) {
+    let mut out = String::new();
+    let mut depth = 0usize;
+    let mut quote = None;
+    let goes_on = ["extends", "implements", "where"];
+    let end = lines.len().min(at + HEADER_LINES);
+    let mut last = at;
+    let mut ended = false;
+    'lines: for k in at..end {
+        let text: &str = if k == at { first } else { &lines[k] };
+        last = k;
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            if out.len() >= HEADER_BYTES {
+                break 'lines;
+            }
+            if let Some(q) = quote {
+                if c == '\\' {
+                    chars.next();
+                } else if c == q {
+                    quote = None;
+                }
+                continue;
+            }
+            match c {
+                '"' | '\'' => quote = Some(c),
+                '#' if lang == Lang::Python => break,
+                '/' if lang != Lang::Python && chars.peek() == Some(&'/') => break,
+                '<' | '>' if lang == Lang::Python => {}
+                '(' | '[' | '<' => depth += 1,
+                ')' | ']' | '>' | '}' => depth = depth.saturating_sub(1),
+                '{' if lang != Lang::Python && depth == 0 => {
+                    ended = true;
+                    break 'lines;
+                }
+                '{' => depth += 1,
+                ':' if lang == Lang::Python && depth == 0 => {
+                    ended = true;
+                    break 'lines;
+                }
+                ';' if depth == 0 => {
+                    ended = true;
+                    break 'lines;
+                }
+                _ => {}
+            }
+            out.push(c);
+        }
+        if depth == 0 {
+            let here = out.trim_end();
+            let open = here.ends_with([':', ',']) || goes_on.iter().any(|w| here.ends_with(w));
+            let next = lines.get(k + 1).map_or("", |l| l.trim_start());
+            let next =
+                next.starts_with([':', ',', '{']) || goes_on.iter().any(|w| next.starts_with(w));
+            if lang == Lang::Python || !(open || next) {
+                ended = true;
+                break;
+            }
+        }
+        out.push(' ');
+    }
+    #[cfg(test)]
+    calls::add(calls::HEADER_BYTES, out.len());
+    (out, last, ended)
+}
+
+/// The byte offsets of a text outside each bracket, with their characters. A
+/// text of Python has no pair of angle brackets: its `<` and `>` compare.
+fn outside(text: &str, angles: bool) -> impl Iterator<Item = (usize, char)> {
+    let mut depth = 0usize;
+    text.char_indices().filter(move |&(_, c)| match c {
+        '<' | '>' if !angles => depth == 0,
+        '(' | '[' | '<' | '{' => {
+            depth += 1;
+            depth == 1
+        }
+        ')' | ']' | '>' | '}' => {
+            depth = depth.saturating_sub(1);
+            false
+        }
+        _ => depth == 0,
+    })
+}
+
+/// The bytes of a text of Java, Kotlin, C# or PHP outside each bracket.
+fn outside_brackets(text: &str) -> impl Iterator<Item = (usize, char)> {
+    outside(text, true)
+}
+
+/// The parts of a text at each `mark` outside brackets.
+fn split_outside(text: &str, mark: char, angles: bool) -> Vec<&str> {
+    let mut from = 0;
+    let mut out = Vec::new();
+    for (at, c) in outside(text, angles) {
+        if c == mark {
+            out.push(&text[from..at]);
+            from = at + c.len_utf8();
+        }
+    }
+    out.push(&text[from..]);
+    out
+}
+
+/// The first place of a word outside each bracket.
+fn word_outside(text: &str, word: &str) -> Option<usize> {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    outside_brackets(text).map(|(i, _)| i).find(|&i| {
+        text[i..].starts_with(word)
+            && !text[..i].chars().next_back().is_some_and(ident)
+            && !text[i + word.len()..].starts_with(ident)
+    })
+}
+
+/// The names of the bases of a head: the arguments of the class of Python, the
+/// class after `extends` of Java and PHP, and the list after `:` of Kotlin and
+/// C#.
+fn bases_of(lang: Lang, path: &str, head: &str) -> Vec<String> {
+    let list = match lang {
+        Lang::Python => {
+            let mut after = head.trim_start();
+            // The type parameters of Python 3.12.
+            if after.starts_with('[') {
+                let close = outside(after, false).nth(1).map(|(i, _)| i);
+                after = close.map_or("", |i| &after[i..]).trim_start();
+            }
+            let Some(inner) = after.strip_prefix('(') else {
+                return Vec::new();
+            };
+            &inner[..closing(inner).unwrap_or(inner.len())]
+        }
+        Lang::Jvm if !path.to_ascii_lowercase().ends_with(".java") => {
+            let colon = outside_brackets(head).find(|(_, c)| *c == ':');
+            let Some((at, _)) = colon else {
+                return Vec::new();
+            };
+            let after = &head[at + 1..];
+            &after[..word_outside(after, "where").unwrap_or(after.len())]
+        }
+        Lang::Jvm | Lang::Php => {
+            let Some(at) = word_outside(head, "extends") else {
+                return Vec::new();
+            };
+            let after = &head[at + "extends".len()..];
+            let end = ["implements", "permits"]
+                .iter()
+                .filter_map(|w| word_outside(after, w))
+                .min();
+            &after[..end.unwrap_or(after.len())]
+        }
+    };
+    let mut out = Vec::new();
+    for item in split_outside(list, ',', lang != Lang::Python) {
+        let item = item.trim();
+        // A keyword argument of Python (`metaclass=M`) is no base.
+        let end = item.find(['<', '(', '[', ' ', '{']).unwrap_or(item.len());
+        if lang == Lang::Python && item.contains('=') {
+            continue;
+        }
+        let name = item[..end].rsplit(['.', '\\', ':']).next().unwrap_or("");
+        if !name.is_empty() && ident_end(name) == name.len() {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
+/// The place of the `)` that closes a text after its `(`.
+fn closing(inner: &str) -> Option<usize> {
+    let mut depth = 1usize;
+    inner.char_indices().find_map(|(i, c)| {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        (depth == 0).then_some(i)
+    })
+}
+
+/// A method that a line of the body of a class declares: its name, and the text
+/// in the brackets of its parameters.
+fn method_line<S: AsRef<str>>(
+    lang: Lang,
+    path: &str,
+    lines: &[S],
+    at: usize,
+) -> Option<(String, String)> {
+    let line = lines.get(at)?.as_ref().trim_start();
+    let s = after_prefixes(line)?;
+    let lower = path.to_ascii_lowercase();
+    let (name, open) = if lang == Lang::Php {
+        let after = s.strip_prefix("function")?;
+        let after = after.trim_start().trim_start_matches('&').trim_start();
+        let name = &after[..ident_end(after)];
+        let rest = after[name.len()..].trim_start();
+        rest.starts_with('(').then_some((name, rest))?
+    } else if lower.ends_with(".kt") {
+        let mut after = s.strip_prefix("fun")?;
+        if !after.starts_with([' ', '<']) {
+            return None;
+        }
+        after = after.trim_start();
+        if after.starts_with('<') {
+            let close = outside_brackets(after).nth(1).map(|(i, _)| i)?;
+            after = after[close..].trim_start();
+        }
+        let (name, rest) = match after.strip_prefix('`') {
+            Some(quoted) => quoted.split_once('`')?,
+            None => after.split_at(ident_end(after)),
+        };
+        let rest = rest.trim_start();
+        rest.starts_with('(').then_some((name, rest))?
+    } else {
+        let (open, _) = outside_brackets(s).find(|(_, c)| *c == '(')?;
+        let head = s[..open].trim_end();
+        // The type parameters of a method of C#.
+        let head = match head.strip_suffix('>') {
+            Some(inner) if lower.ends_with(".cs") => {
+                &inner[..inner.rfind('<').unwrap_or(inner.len())]
+            }
+            _ => head,
+        };
+        let ident = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+        let start = head
+            .char_indices()
+            .rev()
+            .take_while(|&(_, c)| ident(c))
+            .last()
+            .map(|(i, _)| i)?;
+        let before = head[..start].trim_end();
+        // A method has a type before its name. An assignment and a call of the
+        // name are no method.
+        let a_type = before.ends_with(|c: char| ident(c) || ">]?.".contains(c));
+        let first = &before[..ident_end(before)];
+        let a_call = ["return", "throw", "else", "await", "yield", "new"].contains(&first)
+            || before.ends_with(" new")
+            || before.ends_with('.')
+            || before.contains('=');
+        (a_type && !a_call).then_some((&head[start..], &s[open..]))?
+    };
+    if name.is_empty() {
+        return None;
+    }
+    // The parameters can go over more lines.
+    let mut text = open[1..].to_string();
+    let mut k = at + 1;
+    while closing(&text).is_none() {
+        if k >= lines.len() || k > at + HEADER_LINES || text.len() > HEADER_BYTES {
+            return None;
+        }
+        text.push(' ');
+        text.push_str(lines[k].as_ref());
+        k += 1;
+    }
+    text.truncate(closing(&text)?);
+    Some((name.to_string(), text))
+}
+
+/// The type and the name of each parameter of a method of Java, Kotlin or C#,
+/// with no annotation, modifier or default value. `None` where a parameter is
+/// not read.
+fn parameters(path: &str, inner: &str) -> Option<Vec<(String, String)>> {
+    let kotlin = path.to_ascii_lowercase().ends_with(".kt");
+    let mut out = Vec::new();
+    for item in split_outside(inner, ',', true) {
+        let item = split_outside(item, '=', true)
+            .first()
+            .copied()
+            .unwrap_or("");
+        let mut item = after_prefixes(item.trim())?;
+        loop {
+            let (word, rest) = item.split_at(ident_end(item));
+            let modifier = ["final", "ref", "out", "in", "params", "this", "scoped"];
+            let kotlin_modifier = ["noinline", "crossinline"];
+            let skip =
+                modifier.contains(&word) && !kotlin || kotlin && kotlin_modifier.contains(&word);
+            if !skip || !rest.starts_with(' ') {
+                break;
+            }
+            item = rest.trim_start();
+        }
+        if item.is_empty() {
+            continue;
+        }
+        let squeeze = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+        if kotlin {
+            let (many, item) = match item.strip_prefix("vararg ") {
+                Some(rest) => ("vararg ", rest),
+                None => ("", item),
+            };
+            let (name, kind) = item.split_once(':')?;
+            out.push((format!("{many}{}", squeeze(kind)), name.trim().to_string()));
+        } else {
+            let (item, array) = match item.strip_suffix("[]") {
+                Some(rest) if !rest.ends_with(char::is_whitespace) && rest.contains(' ') => {
+                    (rest, "[]")
+                }
+                _ => (item, ""),
+            };
+            let at = item.rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '@'))?;
+            let (kind, name) = item.split_at(at + 1);
+            let kind = squeeze(kind);
+            if kind.is_empty() || name.is_empty() {
+                return None;
+            }
+            out.push((format!("{kind}{array}"), name.to_string()));
+        }
+    }
+    Some(out)
+}
+
+/// The types of the parameters of a method, as 1 text: 2 methods with the same
+/// text override each other (R1.2).
+fn types_of(parameters: &[(String, String)]) -> String {
+    let types: Vec<&str> = parameters.iter().map(|p| p.0.as_str()).collect();
+    types.join(",")
+}
+
+/// A type with no type argument and no package, as JUnit writes it in a name.
+fn simple_type(kind: &str) -> String {
+    let mut depth = 0usize;
+    let bare: String = kind
+        .chars()
+        .filter(|&c| {
+            match c {
+                '<' => depth += 1,
+                '>' => {
+                    depth = depth.saturating_sub(1);
+                    return false;
+                }
+                _ => {}
+            }
+            depth == 0 && c != '?' && !c.is_whitespace()
+        })
+        .collect();
+    let bare = bare.trim_start_matches("vararg").replace("...", "[]");
+    bare.rsplit('.').next().unwrap_or("").to_string()
+}
+
+/// True if the tail of a case of a class with only an overload of the test is
+/// the tail of the tagged method (R1.4): with no parameter, a name with no `(`
+/// or with `()`; else the types of JUnit, or the names that xUnit writes. A
+/// tail that the bind cannot compare counts, so no failed run is lost.
+fn has_the_parameter_tail(path: &str, tagged: &[(String, String)], rest: &str) -> bool {
+    let tail = rest
+        .strip_prefix('(')
+        .map(|r| &r[..closing(r).unwrap_or(r.len())]);
+    if tagged.is_empty() {
+        return tail.is_none_or(|t| t.trim().is_empty());
+    }
+    let Some(tail) = tail else {
+        return true;
+    };
+    let items: Vec<&str> = split_outside(tail, ',', true)
+        .into_iter()
+        .map(str::trim)
+        .collect();
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(".cs") {
+        let names: Option<Vec<&str>> = items
+            .iter()
+            .map(|i| i.split_once(':').map(|(name, _)| name.trim()))
+            .collect();
+        return names.is_none_or(|names| names.iter().eq(tagged.iter().map(|p| &p.1)));
+    }
+    let kotlin = lower.ends_with(".kt");
+    // The JVM type of a Kotlin type with `?` or of a function type can differ
+    // from its name.
+    if kotlin
+        && tagged
+            .iter()
+            .any(|p| p.0.contains(['?', '(']) || p.0.contains("->"))
+    {
+        return true;
+    }
+    items.len() == tagged.len()
+        && items.iter().zip(tagged).all(|(item, p)| {
+            let (item, want) = (simple_type(item), simple_type(&p.0));
+            item == want || kotlin && item.eq_ignore_ascii_case(&want)
+        })
+}
+
+/// The names that a statement of Python binds: a `def`, a `class`, an
+/// assignment, a `del` or an import.
+fn bound_names(statement: &str) -> Vec<String> {
+    let s = statement.trim();
+    let one = |text: &str| {
+        let name = &text.trim_start()[..ident_end(text.trim_start())];
+        (!name.is_empty()).then(|| name.to_string())
+    };
+    if let Some(after) = s
+        .strip_prefix("async def ")
+        .or_else(|| s.strip_prefix("def "))
+    {
+        return one(after).into_iter().collect();
+    }
+    if let Some(after) = s.strip_prefix("class ") {
+        return one(after).into_iter().collect();
+    }
+    let whole = |text: &str| {
+        let text = text.trim();
+        (!text.is_empty() && ident_end(text) == text.len()).then(|| text.to_string())
+    };
+    if let Some(after) = s.strip_prefix("del ") {
+        return after.split(',').filter_map(whole).collect();
+    }
+    let imported = s
+        .strip_prefix("from ")
+        .and_then(|after| after.split_once("import"))
+        .map(|(_, names)| (names, false))
+        .or_else(|| s.strip_prefix("import ").map(|names| (names, true)));
+    if let Some((names, module)) = imported {
+        let names = names.trim().trim_start_matches('(').trim_end_matches(')');
+        return names
+            .split(',')
+            .filter_map(|item| {
+                let words: Vec<&str> = item.split_whitespace().collect();
+                match words.as_slice() {
+                    [_, "as", alias] => whole(alias),
+                    [name] if module => whole(name.split('.').next().unwrap_or("")),
+                    [name] => whole(name),
+                    _ => None,
+                }
+            })
+            .collect();
+    }
+    // The targets of each `=` outside brackets that is no part of `==`, `<=`,
+    // `+=`, `:=` and the like.
+    let bytes = s.as_bytes();
+    let mut targets = Vec::new();
+    let mut from = 0;
+    for (at, c) in outside(s, false) {
+        let before = at.checked_sub(1).map_or(b' ', |i| bytes[i]);
+        if c == '=' && !b"=!<>+-*/%&|^:@".contains(&before) && bytes.get(at + 1) != Some(&b'=') {
+            targets.push(&s[from..at]);
+            from = at + 1;
+        }
+    }
+    let lambda = |t: &str| {
+        let mut words = t.split(|c: char| !(c.is_alphanumeric() || c == '_'));
+        words.any(|w| w == "lambda")
+    };
+    targets
+        .into_iter()
+        // After `lambda`, an `=` gives a default of a parameter.
+        .take_while(|t| !lambda(t))
+        .map(|t| split_outside(t, ':', false).first().copied().unwrap_or(""))
+        .flat_map(|t| split_outside(t, ',', false))
+        .filter_map(|t| {
+            let t = t.trim().trim_start_matches(['*', '(', '[']);
+            whole(t.trim_end_matches([')', ']']))
+        })
+        .collect()
+}
+
+/// The module and the names of a statement `from <module> import <names>`. A
+/// name with `as` is an alias, and it is not in the names.
+fn import_statement(statement: &str) -> Option<(String, Vec<String>)> {
+    let after = statement.trim().strip_prefix("from ")?.trim_start();
+    let end = after
+        .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))
+        .unwrap_or(after.len());
+    let (module, after) = after.split_at(end);
+    let after = after.trim_start().strip_prefix("import")?;
+    if !after.starts_with([' ', '(', '*']) {
+        return None;
+    }
+    let names = after
+        .trim()
+        .trim_start_matches('(')
+        .trim_end_matches([')', ' ']);
+    let names = names
+        .split(',')
+        .map(str::trim)
+        .filter(|n| *n == "*" || !n.is_empty() && ident_end(n) == n.len())
+        .map(str::to_string)
+        .collect();
+    Some((module.to_string(), names))
+}
+
+/// A line of Python with each string as `''` and with no comment. It counts the
+/// brackets outside strings. A triple quote that opens no block leaves its
+/// lines as code, and their brackets do not count.
+fn python_line(line: &str, depth: &mut usize, triple: &mut Option<&'static str>) -> (String, bool) {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(c) = rest.chars().next() {
+        if let Some(quote) = *triple {
+            if let Some(after) = rest.strip_prefix(quote) {
+                *triple = None;
+                rest = after;
+            } else {
+                out.push(c);
+                rest = &rest[c.len_utf8()..];
+            }
+            continue;
+        }
+        if c == '#' {
+            break;
+        }
+        if c == '"' || c == '\'' {
+            let long = ["\"\"\"", "'''"].into_iter().find(|q| rest.starts_with(q));
+            out.push_str("''");
+            if let Some(quote) = long {
+                match rest[3..].find(quote) {
+                    Some(at) => rest = &rest[3 + at + 3..],
+                    None => {
+                        *triple = Some(quote);
+                        rest = &rest[3..];
+                    }
+                }
+                continue;
+            }
+            let mut chars = rest[1..].char_indices();
+            let mut end = rest.len();
+            while let Some((i, d)) = chars.next() {
+                if d == '\\' {
+                    chars.next();
+                } else if d == c {
+                    end = 1 + i + 1;
+                    break;
+                }
+            }
+            rest = &rest[end..];
+            continue;
+        }
+        match c {
+            '(' | '[' | '{' => *depth += 1,
+            ')' | ']' | '}' => *depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    match out.trim_end().strip_suffix('\\') {
+        Some(head) => (head.to_string(), true),
+        None => (out, false),
+    }
+}
+
+/// A block of a `def` or a `class` of Python around a statement.
+struct Block {
+    indent: usize,
+    class: bool,
+    /// The class line of the table, for a class with a base.
+    line: Option<usize>,
+    /// The indent of the first line of the body.
+    body: Option<usize>,
+}
+
+/// A statement after each condition, loop or `try` on its line, which stays at
+/// its level (R2.1), and true when it stood after one. `None` for a head with
+/// nothing after it.
+fn after_conditions(statement: &str) -> Option<(&str, bool)> {
+    let mut s = statement.trim();
+    let mut under = false;
+    loop {
+        let word = &s[..ident_end(s)];
+        let compound = [
+            "if", "elif", "else", "try", "except", "finally", "with", "for", "while",
+        ]
+        .contains(&word)
+            || word == "async" && !s.starts_with("async def ");
+        if !compound {
+            break;
+        }
+        let (at, _) = outside(s, false).find(|(_, c)| *c == ':')?;
+        s = s[at + 1..].trim();
+        under = true;
+    }
+    (!s.is_empty()).then_some((s, under))
+}
+
+/// The statements of a file of Python, for the definitions in a class (R1) and
+/// the imports and bindings of the module level (R2).
+#[derive(Default)]
+struct Statements {
+    blocks: Vec<Block>,
+    /// True after a statement with no end within its bound: the scan then
+    /// reads no definition and no binding, so no second name goes. It still
+    /// reads the imports.
+    lost: bool,
+    order: usize,
+    bindings: HashMap<String, usize>,
+    imports: Vec<ImportLine>,
+}
+
+impl Statements {
+    /// The names of a `from` import of the module level.
+    fn import(&mut self, statement: &str) {
+        if let Some((module, names)) = import_statement(statement) {
+            let order = self.order;
+            self.imports
+                .extend(names.into_iter().map(|name| ImportLine {
+                    module: module.clone(),
+                    name,
+                    order,
+                }));
+        }
+    }
+
+    /// A statement that starts inside a string which opens no block: its lines
+    /// read as code, so it can give an import. It gives no definition and no
+    /// binding, and it opens and closes no block.
+    fn read_in_string(&mut self, statement: &str) {
+        if let Some((s, _)) = after_conditions(statement)
+            && self.blocks.is_empty()
+        {
+            self.order += 1;
+            self.import(s);
+        }
+    }
+
+    /// 1 statement, or a part of a line with `;`. `class` is the class line of
+    /// the table that starts at its line. `top_level` is true for a line at the
+    /// left margin that no condition, loop, `try` or `with` starts.
+    fn read(
+        &mut self,
+        statement: &str,
+        indent: usize,
+        class: Option<usize>,
+        top_level: bool,
+        defines: &mut [ClassLine],
+    ) {
+        let Some((s, under_a_condition)) = after_conditions(statement) else {
+            return;
+        };
+        let function = s.starts_with("def ") || s.starts_with("async def ");
+        let a_class = s.starts_with("class ");
+        let names = bound_names(s);
+        // A binding after a condition on its line is no definition: it can
+        // fail to run, so the second name stays.
+        if !self.lost
+            && !under_a_condition
+            && let Some(block) = self.blocks.last_mut()
+            && block.class
+            && *block.body.get_or_insert(indent) == indent
+            && let Some(line) = block.line
+        {
+            let found = names.iter().map(|n| (n.clone(), None));
+            defines[line].defines.extend(found);
+        }
+        if self.blocks.is_empty() {
+            self.order += 1;
+            // A binding in a block can fail to run, so it takes no second name
+            // away (R2.2).
+            if !self.lost && top_level {
+                for name in &names {
+                    self.bindings.insert(name.clone(), self.order);
+                }
+            }
+            // Also after a statement with no end: an import only adds a second
+            // name.
+            self.import(s);
+        }
+        if function || a_class {
+            self.blocks.push(Block {
+                indent,
+                class: a_class,
+                line: class.filter(|_| a_class),
+                body: None,
+            });
+            // The body can start on the line of the head.
+            if let Some((at, _)) = outside(s, false).find(|(_, c)| *c == ':') {
+                let rest = s[at + 1..].trim();
+                if !rest.is_empty() {
+                    self.read(rest, indent + 1, None, false, defines);
+                }
+            }
+        }
+    }
+}
+
+/// A group around a class line of a language with braces, by the indent.
+struct Around {
+    indent: usize,
+    namespace: bool,
+    name: String,
+    /// The class line of the table, for a class with a base.
+    line: Option<usize>,
+    /// The last line of its head, and the indent of the first line of its body.
+    head_end: usize,
+    body: Option<usize>,
+}
+
+/// The class lines and the import lines of a test file. It reads the file once,
+/// and each header, statement and parameter list in a bounded count of lines
+/// and bytes. The groups around a class come from the indent, as the rest of the
+/// scan reads them.
+fn header_lines(lang: Lang, path: &str, raw: &[&str]) -> FileFacts {
+    let (lines, in_strings) = without_blocks(lang, path, raw);
+    let mut classes: Vec<ClassLine> = Vec::new();
+    let package = match lang {
+        Lang::Jvm => {
+            let code: Vec<&str> = lines.iter().map(AsRef::as_ref).collect();
+            package_line(&code)
+        }
+        Lang::Python | Lang::Php => None,
+    };
+    let mut around: Vec<Around> = Vec::new();
+    let mut python = Statements::default();
+    // A statement of Python that goes on, its indent, its lines, the class line
+    // that starts it, and true when it starts inside a string.
+    let mut pending: Option<(String, usize, usize, Option<usize>, bool)> = None;
+    let mut depth = 0usize;
+    let mut triple = None;
+    for i in 0..lines.len() {
+        let line: &str = &lines[i];
+        let t = line.trim_start().trim_start_matches('\u{feff}');
+        let skip = t.is_empty() || is_comment(t);
+        if skip && (lang != Lang::Python || pending.is_none()) {
+            continue;
+        }
+        let ind = indent(line);
+        // A line that goes on with the head above it closes no group.
+        let goes_on = t.starts_with(['{', '}', ')', ':', ',', '('])
+            || ["extends ", "implements ", "where "]
+                .iter()
+                .any(|w| t.starts_with(w));
+        if !goes_on {
+            while around.last().is_some_and(|g| g.indent >= ind) {
+                around.pop();
+            }
+        }
+        // A method in the body of a class (R1).
+        if lang != Lang::Python
+            && !goes_on
+            && !in_strings.get(i).is_some_and(|&inside| inside)
+            && let Some(group) = around.last_mut()
+            && !group.namespace
+            && i > group.head_end
+            && *group.body.get_or_insert(ind) == ind
+            && let Some(at) = group.line
+            && let Some((name, inner)) = method_line(lang, path, &lines, i)
+        {
+            let types = (lang == Lang::Jvm)
+                .then(|| parameters(path, &inner).map(|p| types_of(&p)))
+                .flatten();
+            // A method of Java whose parameters are not read removes no second
+            // name.
+            if lang == Lang::Php || types.is_some() {
+                classes[at].defines.push((name, types));
+            }
+        }
+        let name = |text: &str| text[..ident_end(text)].to_string();
+        if lang == Lang::Jvm
+            && let Some(after) = t.strip_prefix("namespace ")
+            && !after.trim_end().ends_with(';')
+        {
+            let end = after
+                .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))
+                .unwrap_or(after.len());
+            if end > 0 && around.len() < NESTED_CLASSES {
+                around.push(Around {
+                    indent: ind,
+                    namespace: true,
+                    name: after[..end].to_string(),
+                    line: None,
+                    head_end: i,
+                    body: None,
+                });
+            }
+            continue;
+        }
+        // The class line comes first: each line reads as code, also one that
+        // the statements read as a part of another.
+        let mut stored = None;
+        if let Some(after) = class_start(t)
+            && !name(after).is_empty()
+        {
+            let own = name(after);
+            let (head, head_end, ended) = header(lang, &lines, i, &after[own.len()..]);
+            let bases = bases_of(lang, path, &head);
+            let of = |namespace: bool| {
+                let of = around.iter().filter(move |g| g.namespace == namespace);
+                of.map(|g| g.name.clone()).collect::<Vec<_>>()
+            };
+            let namespaces = of(true);
+            let mut chain = of(false);
+            chain.push(own.clone());
+            // A class with no base is no subclass: it is not in the table.
+            if !bases.is_empty() || !ended {
+                stored = Some(classes.len());
+                classes.push(ClassLine {
+                    chain,
+                    package: if namespaces.is_empty() {
+                        package.clone()
+                    } else {
+                        Some(namespaces.join("."))
+                    },
+                    bases,
+                    each_base: !ended,
+                    defines: Vec::new(),
+                });
+            }
+            if around.len() < NESTED_CLASSES {
+                around.push(Around {
+                    indent: ind,
+                    namespace: false,
+                    name: own,
+                    line: stored,
+                    head_end,
+                    body: None,
+                });
+            }
+        }
+        if lang != Lang::Python {
+            continue;
+        }
+        #[cfg(test)]
+        calls::add(calls::SCANNED, line.len());
+        let in_string = triple.is_some();
+        let (code, more) = python_line(line, &mut depth, &mut triple);
+        let (text, _, count, ..) =
+            pending.get_or_insert((String::new(), ind, 0, stored, in_string));
+        text.push_str(&code);
+        text.push(' ');
+        *count += 1;
+        let too_long = *count >= IMPORT_LINES || text.len() >= IMPORT_BYTES;
+        if depth == 0 && !more {
+            if let Some((text, indent, _, class, in_string)) = pending.take()
+                && !text.trim().is_empty()
+            {
+                if in_string {
+                    for part in split_outside(&text, ';', false) {
+                        python.read_in_string(part);
+                    }
+                    continue;
+                }
+                while python.blocks.last().is_some_and(|b| b.indent >= indent) {
+                    python.blocks.pop();
+                }
+                // Each part of a line with `;` stands in the block that the
+                // start of the line opens.
+                let top_level = indent == 0 && after_conditions(&text).is_some_and(|(_, u)| !u);
+                for part in split_outside(&text, ';', false) {
+                    python.read(part, indent, class, top_level, &mut classes);
+                }
+            }
+        } else if too_long {
+            pending = None;
+            depth = 0;
+            python.lost = true;
+        }
+    }
+    let Statements {
+        bindings, imports, ..
+    } = python;
+    let mut out = FileFacts {
+        classes,
+        ..FileFacts::default()
+    };
+    // An import counts only when no later line binds its name (R2.2). The
+    // names of `*` are known only for a tag, so its file keeps its bindings.
+    out.imports = imports
+        .into_iter()
+        .filter(|i| i.name == "*" || bindings.get(&i.name).is_none_or(|&last| last <= i.order))
+        .collect();
+    if out.imports.iter().any(|i| i.name == "*") {
+        out.bindings = bindings;
+    }
+    out
+}
+
+/// The texts of the table, each kept once (R6.2).
+#[derive(Default)]
+struct Texts {
+    ids: HashMap<Rc<str>, u32>,
+    list: Vec<Rc<str>>,
+}
+
+impl Texts {
+    fn intern(&mut self, text: &str) -> u32 {
+        if let Some(&id) = self.ids.get(text) {
+            return id;
+        }
+        #[cfg(test)]
+        calls::count(calls::TEXTS);
+        let id = self.list.len() as u32;
+        let text: Rc<str> = Rc::from(text);
+        self.list.push(text.clone());
+        self.ids.insert(text, id);
+        id
+    }
+
+    fn get(&self, id: u32) -> &str {
+        &self.list[id as usize]
+    }
+}
+
+/// A class line of the table.
+struct ClassEntry {
+    /// The place of its file in the files of the table.
+    file: u32,
+    /// Its class chain, joined by `.`.
+    chain: u32,
+    package: Option<u32>,
+    defines: Box<[(u32, Option<u32>)]>,
+}
+
+/// A name of an import of the table.
+struct Imported {
+    file: u32,
+    module: u32,
+    name: u32,
+    order: usize,
+}
+
+/// The cases of 1 name of a test that did not pass, by their `classname` and
+/// by each end of it at a `.`.
+#[derive(Default)]
+struct HeadCases {
+    full: HashMap<String, Vec<u32>>,
+    ends: HashMap<String, Vec<u32>>,
+    all: Vec<u32>,
+}
+
+/// The class lines and the import lines of the test files of a language, read
+/// once in a run. It keeps no other text of a file.
+#[derive(Default)]
+struct SecondTable<'a> {
+    texts: Texts,
+    files: Vec<&'a str>,
+    classes: Vec<ClassEntry>,
+    /// The name of a base, to the class lines that name it.
+    derived: HashMap<u32, Vec<u32>>,
+    /// The class lines whose bases name each class.
+    each_base: Vec<u32>,
+    /// The last part of the module of an import, to the imports.
+    imports: HashMap<u32, Vec<Imported>>,
+    /// A file with `import *`, to the bindings of its module level.
+    bindings: HashMap<u32, HashMap<u32, usize>>,
+    /// The count of the names of imports, definitions and bindings.
+    names: usize,
+    /// True when the read stopped at a bound (R6.3).
+    full: bool,
+}
+
+impl<'a> SecondTable<'a> {
+    /// Adds a file. It stops at a bound, and the table is then full.
+    fn add(&mut self, path: &'a str, facts: FileFacts) {
+        let bound = table_bound();
+        let file = self.files.len() as u32;
+        self.files.push(path);
+        for class in facts.classes {
+            if self.classes.len() >= bound || self.names + class.defines.len() > bound {
+                self.full = true;
+                return;
+            }
+            self.names += class.defines.len();
+            let at = self.classes.len() as u32;
+            for base in &class.bases {
+                let base = self.texts.intern(base);
+                self.derived.entry(base).or_default().push(at);
+            }
+            if class.each_base {
+                self.each_base.push(at);
+            }
+            let chain = self.texts.intern(&class.chain.join("."));
+            let package = class.package.map(|p| self.texts.intern(&p));
+            let defines = class
+                .defines
+                .iter()
+                .map(|(name, types)| {
+                    let types = types.as_ref().map(|t| self.texts.intern(t));
+                    (self.texts.intern(name), types)
+                })
+                .collect();
+            self.classes.push(ClassEntry {
+                file,
+                chain,
+                package,
+                defines,
+            });
+        }
+        let more = facts.imports.len() + facts.bindings.len();
+        if self.names + more > bound {
+            self.full = true;
+            return;
+        }
+        self.names += more;
+        for import in facts.imports {
+            let last = import.module.rsplit('.').next().unwrap_or("");
+            if last.is_empty() {
+                continue;
+            }
+            #[cfg(test)]
+            calls::count(calls::IMPORTS_KEPT);
+            let last = self.texts.intern(last);
+            let entry = Imported {
+                file,
+                module: self.texts.intern(&import.module),
+                name: self.texts.intern(&import.name),
+                order: import.order,
+            };
+            self.imports.entry(last).or_default().push(entry);
+        }
+        if !facts.bindings.is_empty() {
+            let bound = facts
+                .bindings
+                .iter()
+                .map(|(name, &order)| (self.texts.intern(name), order))
+                .collect();
+            self.bindings.insert(file, bound);
+        }
+    }
+}
+
+/// True if the module of an import in the file `from` is the module of the tag
+/// file. A relative module, read from the folder of `from`, names the tag file.
+/// An absolute one names the file beside `from` when `exists` has it (R3), else
+/// its dotted path relates to that of the tag file.
+fn imports_the_file(module: &str, from: &str, tag: &str, exists: &dyn Fn(&str) -> bool) -> bool {
+    let dots = module.len() - module.trim_start_matches('.').len();
+    let mut folder = folder_of(from);
+    let file_of = |folder: &str, rest: &str| {
+        let rest = rest.replace('.', "/");
+        if folder.is_empty() {
+            format!("{rest}.py")
+        } else {
+            format!("{folder}/{rest}.py")
+        }
+    };
+    if dots == 0 {
+        let beside = file_of(folder, module);
+        return if exists(&beside) {
+            beside == tag
+        } else {
+            relates(module, &dotted(tag))
+        };
+    }
+    for _ in 1..dots.min(NESTED_CLASSES) {
+        folder = folder_of(folder);
+    }
+    file_of(folder, &module[dots..]) == tag
+}
+
+/// The second names of a test: the full names under which it runs again. Each
+/// holds true when only an overload of the test stands there (R1.4).
+#[derive(Default)]
+struct SecondNames<'a> {
+    /// The `classname` of each second name of pytest, Java, Kotlin or C#.
+    classnames: HashMap<String, bool>,
+    /// Each end of a second name of pytest at a `.`, with the whole name: a
+    /// `classname` relates to a name when it is one of them, or when one of its
+    /// own ends is a whole name.
+    ends: HashMap<String, bool>,
+    /// The file of a subclass of PHP, with its class chain.
+    php: Vec<(&'a str, String)>,
+    /// True when the table is full: a failed case of the name under another
+    /// `classname` then counts too (R6.3).
+    full: bool,
+}
+
+impl<'a> SecondNames<'a> {
+    fn is_empty(&self) -> bool {
+        self.classnames.is_empty() && self.php.is_empty() && !self.full
+    }
+
+    fn add(&mut self, full: String, overload: bool) {
+        let flag = self.classnames.entry(full).or_insert(overload);
+        *flag &= overload;
+    }
+
+    /// The `classname` of a case, and for PHPUnit its `file`, against the
+    /// second names: `Some(true)` when only an overload stands there.
+    fn holds(&self, lang: Lang, case: &Case) -> Option<bool> {
+        let cn = case.classname.as_deref()?;
+        match lang {
+            Lang::Python => {
+                let own = self.ends.get(cn).copied();
+                let after = cn
+                    .match_indices('.')
+                    .take(NESTED_CLASSES)
+                    .filter_map(|(i, _)| self.classnames.get(&cn[i + 1..]).copied());
+                own.into_iter().chain(after).reduce(|a, b| a && b)
+            }
+            Lang::Jvm => self.classnames.get(&cn.replace(['$', '+'], ".")).copied(),
+            Lang::Php => {
+                let cn = cn.replace('\\', ".");
+                let file = report_path(case.file.as_deref()?);
+                let found = self
+                    .php
+                    .iter()
+                    .any(|(of, chain)| same_file(&file, of) && ends_in_segments(&cn, chain));
+                found.then_some(false)
+            }
+        }
+    }
+}
+
+/// The rest of the name of a case after the name of a test, when the rest is a
+/// row tail. A tag of C# also reads the class or the full class name before the
+/// name, as xUnit writes it, with `+` for a nested class.
+fn row_tail(lang: Lang, path: &str, test: &str, case: &Case) -> Option<String> {
+    let fits = |name: &str| {
+        name.strip_prefix(test)
+            .filter(|rest| {
+                rest.is_empty()
+                    || match lang {
+                        Lang::Python => rest.starts_with('['),
+                        Lang::Jvm => {
+                            rest.starts_with(['(', '['])
+                                || rest.starts_with(" [")
+                                || tail_at(rest, 0)
+                        }
+                        Lang::Php => rest.starts_with(" with data set") || tail_at(rest, 0),
+                    }
+            })
+            .map(str::to_string)
+    };
+    if let Some(rest) = fits(&case.name) {
+        return Some(rest);
+    }
+    if !path.to_ascii_lowercase().ends_with(".cs") {
+        return None;
+    }
+    let cn = case.classname.as_deref()?.replace('+', ".");
+    let class = cn.rsplit('.').next().unwrap_or("");
+    let name = case.name.replace('+', ".");
+    // The name can start with the class, with the full class name, or with the
+    // classes around a nested class.
+    let around = cn.match_indices('.').map(|(i, _)| &cn[i + 1..]);
+    [cn.as_str(), class]
+        .into_iter()
+        .chain(around)
+        .find_map(|of| fits(name.strip_prefix(of)?.strip_prefix('.')?))
+}
+
+/// The letters and digits of a text: a separator of jest-junit with no letter
+/// and no digit does not change them.
+fn letters_and_digits(text: &str) -> String {
+    text.chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+/// The most bytes of a separator of jest-junit that the bind reads.
+const SEPARATOR_BYTES: usize = 64;
 
 /// The dotted path of a file: the path without its extension, with `.` for `/`.
 fn dotted(path: &str) -> String {
@@ -1997,9 +3738,9 @@ struct Declared {
     /// The names of the `package` line of a JVM file, or of the `namespace`
     /// lines of a .NET file, in their order.
     namespaces: Vec<String>,
-    /// The name of each `class` and `interface`, of each `object` of Kotlin and
-    /// of each bare `record` of Java and C#, with true when no namespace comes
-    /// before it.
+    /// The name of each `class` and `interface`, of each `object` of Kotlin, of
+    /// each `enum` of Java and C#, of each `struct` of C# and of each bare
+    /// `record` of Java and C#, with true when no namespace comes before it.
     classes: Vec<(String, bool)>,
 }
 
@@ -2018,11 +3759,12 @@ impl Declared {
         // `record` is a plain word of Kotlin.
         let records = matches!(extension, Some("java" | "cs"));
         let keyword = if csharp { "namespace" } else { "package" };
-        // `object` of C# is the name of a type, not of a declaration.
-        let kinds: &[&str] = if csharp {
-            &["class", "interface"]
-        } else {
-            &["class", "object", "interface"]
+        // `object` of C# is the name of a type, not of a declaration. `enum` of
+        // Kotlin is a modifier of `class`, and it has no `struct`.
+        let kinds: &[&str] = match extension {
+            Some("cs") => &["class", "interface", "struct", "enum"],
+            Some("java") => &["class", "object", "interface", "enum"],
+            _ => &["class", "object", "interface"],
         };
         let mut out = Declared::default();
         // The keyword that waits for its name: true for a namespace. A class
@@ -2176,6 +3918,29 @@ impl<'t> ClassIndex<'t> {
         out
     }
 
+    /// The files that declare the class `class` in the namespace `package`,
+    /// which is empty for the default one.
+    fn declaring<'s>(
+        &'s self,
+        package: &'s str,
+        class: &str,
+    ) -> impl Iterator<Item = &'t str> + 's {
+        let name = self.hasher.hash_one(class);
+        let from = self.classes.partition_point(|c| c.0 < name);
+        self.classes[from..]
+            .iter()
+            .take_while(move |c| c.0 == name)
+            .filter(move |&&(_, at, global)| {
+                let file = &self.files[at as usize];
+                if package.is_empty() {
+                    global || file.namespaces.is_empty()
+                } else {
+                    gives_namespace(&file.namespaces, package)
+                }
+            })
+            .map(|c| self.files[c.1 as usize].path)
+    }
+
     /// True if a file other than `tag` declares the class `class` in the
     /// namespace `package`, which is empty for the default one. The count is
     /// not 2 or more, so that a tag file that the reader cannot read hides no
@@ -2199,9 +3964,9 @@ impl<'t> ClassIndex<'t> {
 }
 
 /// What the files of the code tree name, with the test files that git does not
-/// track: their paths, the ends of their paths and of their dotted paths, their
-/// stems and folders, the folders of Go and the targets of Rust. Each count is
-/// the number of the files, for the rule that an identity must be unique.
+/// track: their paths, the ends of their paths and of their dotted paths, the
+/// folders of Go and the targets of Rust. Each count is the number of the files,
+/// for the rule that an identity must be unique.
 struct Names<'t> {
     whole: HashSet<&'t str>,
     ends: HashMap<&'t str, usize>,
@@ -2209,17 +3974,95 @@ struct Names<'t> {
     dotted: HashMap<String, Vec<Dotted<'t>>>,
     /// (family) to the number of files.
     families: HashMap<&'t str, usize>,
-    /// The stem of each file, and the folder of a file with the stem `main`.
-    stems: HashSet<&'t str>,
-    folders: HashSet<&'t str>,
-    folder_names: HashSet<&'t str>,
     go_folders: Vec<&'t str>,
+    /// The number of `go.mod` files: each one is the root of a Go module.
+    modules: usize,
     /// A folder, to its `_test.go` files.
     go_tests: HashMap<&'t str, Vec<&'t str>>,
     /// The key of a Rust target to the folders of the crates that have it.
     rust: HashMap<String, HashSet<String>>,
     /// The files that the class index reads, in the order of the path list.
     sources: Vec<&'t str>,
+    /// Each file, in the order of the path list.
+    files: Vec<&'t str>,
+    /// Built for the first locator that needs the files that it names.
+    naming: OnceCell<Naming<'t>>,
+}
+
+/// The files of the code tree by the names that a locator can give them.
+#[derive(Default)]
+struct Naming<'t> {
+    /// An end of a path at a `/`, to its files.
+    ends: HashMap<&'t str, Vec<&'t str>>,
+    /// An end of a dotted path at a `.`, and the whole dotted path, to the files.
+    dotted_ends: HashMap<String, Vec<&'t str>>,
+    dotted_whole: HashMap<String, Vec<&'t str>>,
+    /// A stem as a binary id writes it (`binary_stem`), to its files.
+    stems: HashMap<&'t str, Vec<&'t str>>,
+    /// The Rust files of a binary of `tests/` or of `src/bin/`, by its name, and
+    /// the files that another binary can have: `src/main.rs` and the modules.
+    test_targets: HashMap<String, Vec<&'t str>>,
+    bin_targets: HashMap<String, Vec<&'t str>>,
+    bin_roots: Vec<&'t str>,
+}
+
+impl<'t> Names<'t> {
+    fn naming(&self) -> &Naming<'t> {
+        self.naming.get_or_init(|| {
+            let mut out = Naming::default();
+            for &f in &self.files {
+                for end in path_ends(f) {
+                    out.ends.entry(end).or_default().push(f);
+                }
+                let whole = dotted(f);
+                for end in dotted_ends(&whole) {
+                    out.dotted_ends.entry(end.to_string()).or_default().push(f);
+                }
+                out.dotted_whole.entry(whole).or_default().push(f);
+                out.stems.entry(binary_stem(f)).or_default().push(f);
+                match rust_target(f, &self.whole).map(|t| t.part) {
+                    Some(Part::Test(name)) => out.test_targets.entry(name).or_default().push(f),
+                    Some(Part::Bin(name)) => out.bin_targets.entry(name).or_default().push(f),
+                    Some(Part::Main | Part::Module) => out.bin_roots.push(f),
+                    Some(Part::Lib) | None => {}
+                }
+            }
+            out
+        })
+    }
+
+    /// The files that a path of a report names, by the path rule (`same_file`).
+    fn files_of_path(&self, path: &str) -> Vec<&'t str> {
+        let naming = self.naming();
+        let shorter = path_ends(path)
+            .skip(1)
+            .filter_map(|end| self.whole.get(end).copied());
+        naming
+            .ends
+            .get(path)
+            .into_iter()
+            .flatten()
+            .copied()
+            .chain(shorter)
+            .collect()
+    }
+
+    /// The files whose dotted path ends with `name`, or whose whole dotted path
+    /// ends it: the files that a dotted name relates to.
+    fn files_of_dotted<'s>(&'s self, name: &'s str) -> impl Iterator<Item = &'t str> + 's {
+        let naming = self.naming();
+        let whole = dotted_ends(name)
+            .skip(1)
+            .filter_map(|end| naming.dotted_whole.get(end))
+            .flatten();
+        naming
+            .dotted_ends
+            .get(name)
+            .into_iter()
+            .flatten()
+            .chain(whole)
+            .copied()
+    }
 }
 
 /// The stem of a file as the binary id of nextest writes it: the name of the
@@ -2255,17 +4098,17 @@ impl<'t> Names<'t> {
             ends: HashMap::new(),
             dotted: HashMap::new(),
             families: HashMap::new(),
-            stems: HashSet::new(),
-            folders: HashSet::new(),
-            folder_names: HashSet::new(),
             go_folders: Vec::new(),
+            modules: 0,
             go_tests: HashMap::new(),
             rust: HashMap::new(),
             sources: Vec::new(),
+            files: Vec::new(),
+            naming: OnceCell::new(),
         };
         let mut go = HashSet::new();
-        let files: Vec<&'t str> = paths.iter().map(String::as_str).collect();
-        for f in files {
+        n.files = paths.iter().map(String::as_str).collect();
+        for f in n.files.clone() {
             if is_indexed(f) {
                 n.sources.push(f);
             }
@@ -2289,15 +4132,11 @@ impl<'t> Names<'t> {
                 counts[at].ends += 1;
                 counts[at].whole += usize::from(end.len() == d.len());
             }
-            n.stems.insert(binary_stem(f));
             let folder = folder_of(f);
-            if !folder.is_empty() {
-                n.folders.insert(folder);
-                n.folder_names.insert(base_name(folder));
-            }
             if fam == "go" && go.insert(folder) {
                 n.go_folders.push(folder);
             }
+            n.modules += usize::from(base_name(f) == "go.mod");
             if f.ends_with("_test.go") {
                 n.go_tests.entry(folder).or_default().push(f);
             }
@@ -2340,48 +4179,52 @@ impl<'t> Names<'t> {
             .sum();
         self.dotted_ending(path, name) + shorter
     }
+}
 
-    /// True if the `classname` of a case names a file of the tree in full and
-    /// does not name the test file `path`, by the file test of its shape
-    /// (design 0.8.1, D82 item 6). A text with a space is a title, which names
-    /// no file.
-    fn names_another_file(&self, classname: &str, path: &str) -> bool {
-        if let Some((_, rest)) = classname.rsplit_once("::") {
-            let stem = base_name(rest);
-            return self.stems.contains(stem) && binary_stem(path) != stem;
-        }
-        let slashed = report_path(classname);
-        if is_script(&slashed) || classname.contains('/') && base_name(&slashed).contains('.') {
-            return self.files_named(&slashed) > 0 && !same_file(&slashed, path);
-        }
-        if classname.contains('/') {
-            let ends = |folder: &str| {
-                slashed == folder
-                    || slashed
-                        .strip_suffix(folder)
-                        .is_some_and(|r| r.ends_with('/'))
-            };
-            let own = folder_of(path);
-            return path_ends(&slashed).any(|e| self.folders.contains(e))
-                && (own.is_empty() || !ends(own));
-        }
-        if classname.contains(char::is_whitespace) {
-            return false;
-        }
-        let name = classname.replace(['$', '+', '\\'], ".");
-        let head = name.rsplit_once('.').map(|(head, _)| head);
-        // A name of one segment also names a file of a folder with the name.
-        let in_folder = head.is_none() && self.folder_names.contains(name.as_str());
-        let named = self.dotted.contains_key(&name)
-            || head.is_some_and(|h| self.dotted.contains_key(h))
-            || in_folder;
-        if !named {
-            return false;
-        }
-        let own = dotted(path);
-        let own_folder = head.is_none() && base_name(folder_of(path)) == name;
-        !(relates(&own, &name) || head.is_some_and(|h| relates(&own, h)) || own_folder)
+/// What the `classname` of a case says of the file or the suite of the case
+/// (design 0.8.1, part B, section 1). A `file` is the locator of a case that has
+/// one, and `Identity::file_field` reads it first.
+#[derive(Debug, PartialEq, Eq)]
+enum Locator<'c> {
+    /// A path of a file, with forward slashes.
+    Path(String),
+    /// The last part of a binary id of nextest (`package::stem`).
+    Binary(&'c str),
+    /// A folder path: a Go import path, or a folder of gotestsum `relative`.
+    Folder(String),
+    /// A dotted name of 2 or more segments, with `.` for `$`, `+` and `\`.
+    Dotted(String),
+    /// A word, or `.`: a name below a root that the report does not give.
+    Word,
+    /// A `classname` with a space, or equal to the name: no locator.
+    Title,
+}
+
+/// True for a `classname` that is a title by its shape: equal to the name of
+/// the case, or with a space.
+fn is_title(classname: &str, name: &str) -> bool {
+    classname == name || classname.contains(char::is_whitespace)
+}
+
+fn locator<'c>(classname: &'c str, name: &str) -> Locator<'c> {
+    if is_title(classname, name) {
+        return Locator::Title;
     }
+    if let Some((_, rest)) = classname.rsplit_once("::") {
+        return Locator::Binary(base_name(rest));
+    }
+    let slashed = report_path(classname);
+    if is_script(&slashed) || classname.contains('/') && base_name(&slashed).contains('.') {
+        return Locator::Path(slashed);
+    }
+    if classname.contains('/') {
+        return Locator::Folder(slashed);
+    }
+    let dotted = classname.replace(['$', '+', '\\'], ".");
+    if dotted == "." || !dotted.contains('.') {
+        return Locator::Word;
+    }
+    Locator::Dotted(dotted)
 }
 
 /// The most bytes and separators of a name that has all its keys.
@@ -2468,6 +4311,16 @@ fn segments(text: &str) -> Vec<&str> {
 ///
 /// A name has at most 67 keys, and one more with a project prefix.
 fn case_keys(name: &str) -> Vec<&str> {
+    let (mut keys, segments) = key_parts(name);
+    keys.extend(segments);
+    keys.sort_unstable();
+    keys
+}
+
+/// The keys of `case_keys` in 2 parts, with no key in both: the keys of the head
+/// map (the whole name, also without a project prefix, and the prefixes), and
+/// the keys of the segment map (the segments of the head and the last words).
+fn key_parts(name: &str) -> (Vec<&str>, Vec<&str>) {
     let base = without_project(name);
     let mut keys = vec![name, base];
     let mut prefixes = 0;
@@ -2496,17 +4349,21 @@ fn case_keys(name: &str) -> Vec<&str> {
     }
     let parameters = base[head..].trim_start().starts_with(['(', '[']);
     let head = base[..head].trim_end();
+    let mut parts = Vec::new();
     if !is_long(head) {
-        keys.extend(segments(head));
+        parts.extend(segments(head));
     }
-    keys.push(last_word(base));
+    parts.push(last_word(base));
     if parameters {
-        keys.push(last_word(head));
+        parts.push(last_word(head));
     }
-    keys.retain(|k| !k.is_empty());
-    keys.sort_unstable();
-    keys.dedup();
-    keys
+    for list in [&mut keys, &mut parts] {
+        list.retain(|k| !k.is_empty());
+        list.sort_unstable();
+        list.dedup();
+    }
+    parts.retain(|k| keys.binary_search(k).is_err());
+    (keys, parts)
 }
 
 /// The keys of a name that is too long to read. They serve the reason
@@ -2549,7 +4406,7 @@ struct Index {
 }
 
 impl Index {
-    fn add(&mut self, key: &str, case: u32) {
+    fn add<K: Hash + ?Sized>(&mut self, key: &K, case: u32) {
         match self.keys.entry(self.hasher.hash_one(key)) {
             Entry::Vacant(slot) => {
                 slot.insert(Posting::One(case));
@@ -2564,7 +4421,7 @@ impl Index {
         }
     }
 
-    fn get(&self, key: &str) -> &[u32] {
+    fn get<K: Hash + ?Sized>(&self, key: &K) -> &[u32] {
         match self.keys.get(&self.hasher.hash_one(key)) {
             None => &[],
             Some(Posting::One(case)) => std::slice::from_ref(case),
@@ -2580,9 +4437,191 @@ impl Index {
     }
 }
 
+/// Adds a case to the class of its shape, under the keys of its name. With a
+/// `base`, each key has that base name.
+fn add_to_classes<'a>(classes: &mut Vec<Class<'a>>, i: u32, c: &'a Case, base: Option<&'a str>) {
+    let name = c.name.as_str();
+    let shape = shape_of(c);
+    let at = classes.iter().position(|class| class.shape == shape);
+    let at = at.unwrap_or_else(|| {
+        classes.push(Class {
+            shape,
+            first: i,
+            heads: Index::default(),
+            segments: Index::default(),
+            bases: HashSet::new(),
+        });
+        classes.len() - 1
+    });
+    let class = &mut classes[at];
+    class.bases.extend(base);
+    let (mut heads, segments) = key_parts(name);
+    // The head of the name is a key also beyond the first prefixes.
+    let head = head_of(without_project(name));
+    if !heads.contains(&head) && !segments.contains(&head) {
+        heads.push(head);
+    }
+    for (keys, is_head) in [(heads, true), (segments, false)] {
+        for key in keys {
+            class.add(key, base, is_head, i);
+        }
+    }
+}
+
+/// The cases that did not pass, by what makes one count beside a weak pass
+/// (`counts_beside`).
+#[derive(Default)]
+struct Unpassed<'a> {
+    /// By their shape and the keys of their names, with no base name.
+    classes: Vec<Class<'a>>,
+    /// The base name of a `file`, to the cases with such a `file`.
+    of_file: HashMap<&'a str, Vec<u32>>,
+    /// A file of the code tree, to the cases with no `file` whose `classname`
+    /// rule 1 reads as a name of it.
+    named: HashMap<&'a str, Vec<u32>>,
+    /// The `classname` of a case, alone and followed by a space and the name,
+    /// to the case.
+    titled: Index,
+    /// The letters and digits of the name of a case, to the case.
+    squeezed: Index,
+}
+
+/// The facts of a case that its row reads (`row_of`), and whether the locator
+/// of its `classname` is a path: 2 cases of one shape have one row for each form
+/// of a tag.
+fn shape_of(case: &Case) -> u16 {
+    let file = u16::from(case.file.is_some()) << 1;
+    let Some(cn) = case.classname.as_deref() else {
+        return file;
+    };
+    let binary = cn.contains("::");
+    let facts = [
+        true,
+        false,
+        cn == case.name,
+        binary,
+        !binary && cn.contains(['/', '\\']),
+        !binary && is_script(cn),
+        ext_path(cn),
+        cn.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+        matches!(locator(cn, &case.name), Locator::Path(_)),
+        matches!(locator(cn, &case.name), Locator::Title),
+    ];
+    facts
+        .iter()
+        .enumerate()
+        .fold(file, |out, (bit, on)| out | u16::from(*on) << bit)
+}
+
+/// True if a `classname` is a path of a file for `row_of`: the extension of a
+/// script, or a `/` or `\` and a `.` in the last segment.
+fn ext_path(classname: &str) -> bool {
+    if classname.contains("::") {
+        return false;
+    }
+    is_script(classname) || classname.contains(['/', '\\']) && last_of_path(classname).contains('.')
+}
+
+/// The base name of a path of a report, with `/` or `\`.
+fn last_of_path(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// The base name of the `file` of a case: a case with a `file` of another base
+/// name is another test.
+fn file_base(case: &Case) -> Option<&str> {
+    case.file.as_deref().map(last_of_path)
+}
+
+/// The cases of one shape (`shape_of`), by the keys of their names. A case is in
+/// one class, so the 2 maps hold no more entries than one map of all keys. In a
+/// class of cases with a `file`, each key has the base name of the file.
+struct Class<'a> {
+    shape: u16,
+    /// One case of the class: its row is the row of each case of the class.
+    first: u32,
+    heads: Index,
+    segments: Index,
+    /// The base names of the files of the class. Empty for a class with none.
+    bases: HashSet<&'a str>,
+}
+
+impl Class<'_> {
+    fn add(&mut self, key: &str, base: Option<&str>, head: bool, case: u32) {
+        let map = if head {
+            &mut self.heads
+        } else {
+            &mut self.segments
+        };
+        match base {
+            Some(base) => map.add(&(base, key), case),
+            None => map.add(key, case),
+        }
+    }
+
+    /// The cases that have `key` as a head.
+    fn head(&self, key: &str, base: Option<&str>) -> &[u32] {
+        match base {
+            Some(base) => self.heads.get(&(base, key)),
+            None => self.heads.get(key),
+        }
+    }
+
+    /// The cases that have `key` as a head or as a segment.
+    fn wide<'s>(&'s self, key: &str, base: Option<&str>) -> impl Iterator<Item = u32> + 's {
+        let segments = match base {
+            Some(base) => self.segments.get(&(base, key)),
+            None => self.segments.get(key),
+        };
+        self.head(key, base).iter().chain(segments).copied()
+    }
+
+    /// True if the judgment of each case of the class does not depend on the
+    /// tag file, for a tag whose row `row` has no full name: no case has a
+    /// locator, and the row reads no field of the tag file.
+    fn summed(&self, row: Row, first: &Case) -> bool {
+        self.bases.is_empty()
+            && matches!(row, Row::Lines | Row::Unlisted | Row::JestDefaults)
+            && first
+                .classname
+                .as_deref()
+                .is_none_or(|cn| matches!(locator(cn, &first.name), Locator::Title))
+    }
+}
+
+/// What the judgment of a case with no locator depends on, for a class whose
+/// row has no full name: the name of the test, the form, the flags of a call and
+/// of a name in backticks, the receiver with its suite functions, and the class.
+/// It does not depend on the tag file.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Signature {
+    name: String,
+    form: Form,
+    call: bool,
+    bt: bool,
+    recv: Option<String>,
+    funcs: Vec<String>,
+    class: usize,
+}
+
+/// The cases of one class that each tag of one signature reads, judged once.
+/// Each of them is a weak link, and its cause comes from the identity of the
+/// tag (`Identity::cause_of_summary`).
+struct Summary<'a> {
+    /// The judged cases, in the order of the reports.
+    covered: Vec<u32>,
+    /// The totals of the judged cases.
+    worst: Worst<'a>,
+    /// The cases that the signature reads and does not judge: a case with a
+    /// project prefix, and a case that does not name the test by the signature
+    /// alone. Each tag judges them.
+    rest: Vec<u32>,
+}
+
 /// The form of a definition (design 0.8.1, D82 item 2). With the shape of a
 /// case, it gives the row of the identity rule.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Form {
     Def,
     Fn,
@@ -2679,6 +4718,19 @@ fn row_of(form: Form, case: &Case) -> Row {
         Form::Call if extension => Row::PathTitles,
         Form::Call if !binary && !path => Row::JestDefaults,
         _ => Row::Unlisted,
+    }
+}
+
+/// True if `path` is a test file in the language of the runner of a row whose
+/// field can differ: only such a file has the identity that the row reads. Each
+/// other row has no such field.
+fn of_the_runner(row: Row, path: &str) -> bool {
+    match row {
+        Row::PytestXunit2 | Row::PytestXunit1 => path.ends_with(".py"),
+        Row::Nextest => path.ends_with(".rs"),
+        Row::Go => path.ends_with(".go"),
+        Row::Jvm => is_indexed(path),
+        _ => true,
     }
 }
 
@@ -2797,28 +4849,30 @@ impl GoModule {
     }
 }
 
+/// True if a word reads as the folder of a package of a module: the folder
+/// below the module root (gotestsum `relative`, with `.` for the root), or the
+/// last segment of the import path (gotestsum `short`), for the root too.
+fn go_word_names(word: &str, folder: &str, module: &GoModule) -> bool {
+    let rel = module.relative(folder);
+    let import = module.import(folder);
+    word == import
+        || (!rel.is_empty() && word == rel)
+        || (rel.is_empty() && word == ".")
+        || import.rsplit('/').next() == Some(word)
+}
+
 /// The `classname` of a Go case against the folder of the tag. With a `go.mod`,
-/// it is the import path or the folder below the module (gotestsum
-/// `relative`). With none, the folder must end it.
+/// it is the import path, the folder below the module (gotestsum `relative`)
+/// or, for a word, a reading of `go_word_names`. With none, the folder must end
+/// it, and a word that is the last segment of the folder is not read in full.
 fn go_field(classname: &str, folder: &str, module: Option<&GoModule>) -> Field {
     let short = |of: &str| {
         !classname.contains('/') && of.contains('/') && of.rsplit('/').next() == Some(classname)
     };
     let ends = |long: &str, end: &str| long.strip_suffix(end).is_some_and(|r| r.ends_with('/'));
     match module {
-        Some(m) => {
-            let rel = m.relative(folder);
-            if classname == m.import(folder)
-                || (!rel.is_empty() && classname == rel)
-                || (rel.is_empty() && classname == ".")
-            {
-                Field::Same
-            } else if short(rel) {
-                Field::Unread
-            } else {
-                Field::Differs
-            }
-        }
+        Some(m) if !classname.contains('/') => Field::of(go_word_names(classname, folder, m)),
+        Some(m) => Field::of(classname == m.import(folder) || classname == m.relative(folder)),
         None if folder.is_empty() => Field::Unread,
         None if classname == folder || ends(classname, folder) => Field::Same,
         None if short(folder) || ends(folder, classname) => Field::Unread,
@@ -2893,10 +4947,15 @@ struct Identity<'p> {
     /// cases to read, so each one is built once.
     heads: [Vec<String>; Row::ALL.len()],
     lookups: Vec<String>,
+    /// The title readings of the test of a call (`title_readings`).
+    titles: HashSet<String>,
     /// The `classname` of pytest: the dotted path and the classes.
     pytest: Option<String>,
     /// What the other definitions build.
     twins: Twins,
+    /// The types and names of the parameters of a tagged method of Java,
+    /// Kotlin or C#. `None` where they are not read.
+    parameters: Option<Vec<(String, String)>>,
 }
 
 /// The identities that other definitions of the project build too (design
@@ -2938,6 +4997,9 @@ struct Judged<'a> {
     own: Option<Fit>,
     /// For a weak case, the cause.
     why: Option<Why>,
+    /// For a weak case that a documented setting of its runner removes: that
+    /// setting.
+    setting: Option<RunnerSetting>,
     /// True when the runner writes the same case more than once in one report
     /// (the projects of Playwright).
     repeats: bool,
@@ -2950,6 +5012,7 @@ impl<'a> Judged<'a> {
             name,
             own: result.ok(),
             why: result.err(),
+            setting: None,
             repeats: false,
         }
     }
@@ -3007,7 +5070,95 @@ fn full_titles(chain: &[Title], name: &str) -> [String; 3] {
     ]
 }
 
+/// The names that a runner writes for a test of a call: the 3 full titles,
+/// and for a test outside a group the title after one space, as jest-junit
+/// joins an empty `classname` and the title.
+fn call_names(chain: &[Title], name: &str) -> Vec<String> {
+    let mut out = full_titles(chain, name).to_vec();
+    if chain.is_empty() {
+        out.push(format!(" {name}"));
+    }
+    out
+}
+
+/// The names that jest-junit writes for a test of a call: `call_names`, and
+/// the groups joined with ` > ` or ` \u{203a} ` with 1 space before the title,
+/// as it writes them with that `ancestorSeparator`.
+fn jest_names(chain: &[Title], name: &str) -> Vec<String> {
+    let mut out = call_names(chain, name);
+    if let Some((last, above)) = chain.split_last()
+        && !above.is_empty()
+    {
+        for sep in [" > ", " \u{203a} "] {
+            out.push(format!("{} {name}", joined(above, &last.text, sep)));
+        }
+    }
+    out
+}
+
 impl Identity<'_> {
+    /// The titles of a test of a call in 2 or more groups, each read in full.
+    fn groups_of_a_call(&self) -> Option<&[Title]> {
+        self.groups().filter(|chain| {
+            self.form == Form::Call
+                && self.plain
+                && chain.len() >= 2
+                && chain.iter().all(|t| !t.partial)
+        })
+    }
+
+    /// The letters and digits of each name that `has_another_separator` takes.
+    fn separator_key(&self) -> Option<String> {
+        let chain = self.groups_of_a_call()?;
+        let mut out = chain.iter().map(|t| t.text.as_str()).collect::<String>();
+        out.push_str(&self.test.name);
+        Some(letters_and_digits(&out))
+    }
+
+    /// True if a name is the titles of the groups joined by 1 separator, then 1
+    /// space and the title of the test, as jest-junit writes it with that
+    /// `ancestorSeparator` (section 8.13). The separator is the text between
+    /// the first 2 titles: not empty, with no letter and no digit.
+    fn has_another_separator(&self, name: &str) -> bool {
+        let Some([first, second, ..]) = self.groups_of_a_call() else {
+            return false;
+        };
+        let chain = self.groups_of_a_call().unwrap_or_default();
+        let Some(rest) = name.strip_prefix(first.text.as_str()) else {
+            return false;
+        };
+        let titles: Vec<&str> = chain.iter().map(|t| t.text.as_str()).collect();
+        let ends = rest.char_indices().skip(1);
+        for (end, _) in ends.take_while(|(i, _)| *i <= SEPARATOR_BYTES) {
+            let separator = &rest[..end];
+            if separator.chars().any(char::is_alphanumeric) {
+                break;
+            }
+            if rest[end..].starts_with(second.text.as_str()) {
+                let want = format!("{} {}", titles.join(separator), self.test.name);
+                if name == want {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// True if the `classname` of a case, alone or followed by one space and the
+    /// name of the case, is a full title of the test of a call: a built head of
+    /// the row of the defaults of jest-junit. With a title template, jest-junit
+    /// writes the name without the titles of the groups.
+    fn is_full_title_of(&self, case: &Case) -> bool {
+        self.form == Form::Call
+            && case.classname.as_deref().is_some_and(|cn| {
+                self.heads(Row::JestDefaults).iter().any(|title| {
+                    title.strip_prefix(cn).is_some_and(|rest| {
+                        rest.is_empty() || rest.strip_prefix(' ') == Some(case.name.as_str())
+                    })
+                })
+            })
+    }
+
     /// The groups, when each of them is of a kind that the form allows.
     fn groups(&self) -> Option<&[Title]> {
         let chain = self.chain.as_deref()?;
@@ -3046,6 +5197,26 @@ impl Identity<'_> {
         Some(path.join("::"))
     }
 
+    /// The cause of a weak link of a row with no full field: the line format,
+    /// or a pair that no row lists.
+    fn cause_with_no_field(&self) -> Why {
+        if self.groups().is_some() && self.plain && self.display.is_none() {
+            Why::ByName
+        } else {
+            Why::NoIdentity
+        }
+    }
+
+    /// The cause of the cases of a summary in this row, from the identity of the
+    /// tag. The row of the defaults of jest-junit has a summary only where it
+    /// has no built name, so the identity is not built there.
+    fn cause_of_summary(&self, row: Row) -> Why {
+        match row {
+            Row::Lines | Row::Unlisted => self.cause_with_no_field(),
+            _ => Why::NoIdentity,
+        }
+    }
+
     /// True when the scanner builds the whole identity.
     fn built(&self, row: Row) -> bool {
         self.groups().is_some()
@@ -3065,6 +5236,11 @@ impl Identity<'_> {
     }
 
     fn build_heads(&self, row: Row) -> Vec<String> {
+        // A runner of another language writes another name, so the row builds
+        // no full name for the tag.
+        if !of_the_runner(row, self.path) {
+            return Vec::new();
+        }
         let name = &self.test.name;
         match row {
             Row::PytestXunit2 | Row::PytestXunit1 => vec![name.clone()],
@@ -3085,17 +5261,12 @@ impl Identity<'_> {
                 out
             }
             Row::Nextest => self.module_path().into_iter().collect(),
-            Row::FileTitles | Row::PathTitles | Row::JestDefaults if self.plain => {
-                let Some(chain) = self.groups() else {
-                    return Vec::new();
-                };
-                let titles = full_titles(chain, name);
-                if row == Row::JestDefaults {
-                    titles[..1].to_vec()
-                } else {
-                    titles.to_vec()
-                }
-            }
+            Row::PathTitles if self.plain => self
+                .groups()
+                .map_or_else(Vec::new, |chain| call_names(chain, name)),
+            Row::FileTitles | Row::JestDefaults if self.plain => self
+                .groups()
+                .map_or_else(Vec::new, |chain| jest_names(chain, name)),
             _ => Vec::new(),
         }
     }
@@ -3115,7 +5286,7 @@ impl Identity<'_> {
             }
             Form::Call => {
                 if let Some(chain) = self.groups() {
-                    out.extend(full_titles(chain, name));
+                    out.extend(call_names(chain, name));
                 }
             }
         }
@@ -3153,17 +5324,35 @@ impl Identity<'_> {
         .then_some(short)
     }
 
-    /// True if the name of the case can name the test: only such a case is read.
-    fn names(&self, case: &str) -> bool {
-        if self.test.recv.is_some() {
-            // Only a case of a function that runs the suite.
+    /// True if the signature alone says that a case with no project prefix can
+    /// name the test: `names` also gives true, whatever the groups are.
+    fn named_by_signature(&self, case: &str) -> bool {
+        self.of_the_suite(case) && name_match(case, &self.test)
+    }
+
+    /// False for a case of a function that does not run the Go suite of the
+    /// method.
+    fn of_the_suite(&self, case: &str) -> bool {
+        self.test.recv.is_none() || {
             let first = case.split('/').next().unwrap_or("");
-            if !self.funcs.iter().any(|f| f == first) {
-                return false;
-            }
+            self.funcs.iter().any(|f| f == first)
+        }
+    }
+
+    /// True if the name of a case of the row `row` can name the test: only such
+    /// a case is read.
+    fn names(&self, row: Row, case: &str) -> bool {
+        // Only a case of a function that runs the suite.
+        if !self.of_the_suite(case) {
+            return false;
         }
         name_match(case, &self.test)
             || self.lookups.iter().any(|l| l == without_project(case))
+            // A name with the separator of jest-junit is a built head of its
+            // rows only.
+            || self.form == Form::Call
+                && matches!(row, Row::FileTitles | Row::JestDefaults)
+                && self.hit(row, case).is_some()
             || [
                 Row::PytestXunit2,
                 Row::Nextest,
@@ -3190,6 +5379,11 @@ impl Identity<'_> {
         // A case with the `file` of another file is another test in each row.
         if file.as_deref().is_some_and(|f| !same_file(f, self.path)) {
             return Field::Differs;
+        }
+        // The other fields of a row decide only for a tag file of the language
+        // of its runner.
+        if !of_the_runner(row, self.path) {
+            return Field::Unread;
         }
         let cn = case.classname.as_deref().unwrap_or("");
         match row {
@@ -3242,21 +5436,43 @@ impl Identity<'_> {
         }
     }
 
-    /// True if the built identity of the row ties a `classname` to the tag file,
-    /// also where the field is not read in full: the class chain of the JVM and
-    /// .NET, and the manifest of Rust and Go.
-    fn ties(&self, row: Row, classname: &str) -> bool {
-        match row {
-            Row::Nextest | Row::Go => true,
-            Row::Jvm => {
-                let cn = classname.replace(['$', '+'], ".");
-                // An unreadable chain gives nothing to compare.
-                self.classes()
-                    .is_none_or(|classes| ends_in_segments(&cn, &classes))
-                    || matches!(&self.package, Package::Line(p) if cn == self.outer(p))
-            }
-            _ => false,
+    /// The title readings of the test of a call (rule 4): the chain of groups
+    /// with each of the 3 joins, the first title of the chain, the title of the
+    /// test, and the full title. A runner can write each of them as the
+    /// `classname` with a template, so such a `classname` is a title and no
+    /// locator. It is empty for another form, and where the scanner cannot read
+    /// the groups.
+    fn title_readings(&self) -> HashSet<String> {
+        let Some(chain) = self.groups().filter(|_| self.form == Form::Call) else {
+            return HashSet::new();
+        };
+        let name = self.test.name.as_str();
+        let mut out: HashSet<String> = call_names(chain, name).into_iter().collect();
+        out.insert(name.to_string());
+        if let Some((last, above)) = chain.split_last() {
+            out.insert(chain[0].text.clone());
+            // The space join of RSpec joins the groups as `full_titles` does.
+            let [spaced, ..] = full_titles(chain, "");
+            out.extend(spaced.strip_suffix(' ').map(str::to_string));
+            out.insert(joined(above, &last.text, " > "));
+            out.insert(joined(above, &last.text, " \u{203a} "));
         }
+        out
+    }
+
+    /// The row of a case and its field that names the test file. A script path
+    /// as a `classname` can be a title, such as `describe('format.js')`. So
+    /// where the row of Vitest and Playwright reads it as the path of another
+    /// file, the case has the row of the defaults of jest-junit, and only rule 1
+    /// can leave it out. A `file` stays decisive.
+    fn row_and_file(&self, case: &Case) -> (Row, Field) {
+        let row = row_of(self.form, case);
+        let field = self.file_field(row, case);
+        if row == Row::PathTitles && field == Field::Differs && case.file.is_none() {
+            let row = Row::JestDefaults;
+            return (row, self.file_field(row, case));
+        }
+        (row, field)
     }
 
     /// True for a test of a class inside a class.
@@ -3293,8 +5509,10 @@ impl Identity<'_> {
             let Some(mine) = &mine else {
                 return twins;
             };
-            let heads = self.groups().map(|c| full_titles(c, name));
+            let heads = self.groups().map(|c| jest_names(c, name));
             let heads = heads.iter().flatten();
+            let own = self.groups().map(|c| jest_names(c, name));
+            let own = own.unwrap_or_default();
             // A title can end a full title only after a space.
             let mut ends: HashSet<&str> = heads
                 .clone()
@@ -3307,24 +5525,38 @@ impl Identity<'_> {
             for t in ends {
                 for o in facts.named(t).filter(|o| o.line != tagged && o.test.call) {
                     let literal = o.test.name.as_str();
-                    match facts.chain(lines, o.line) {
+                    match facts.twin_chain(lines, o.line) {
                         // A group that the scanner cannot read can build it.
                         None => twins.all |= literal == name,
-                        Some(chain) => twins.names.extend(
-                            full_titles(&chain, literal)
+                        // Below the group of a template, each full title is a
+                        // pattern.
+                        Some((chain, true)) => {
+                            let can =
+                                |full: &String| own.iter().any(|title| template_makes(full, title));
+                            twins.all |= jest_names(&chain, literal).iter().any(can);
+                        }
+                        Some((chain, false)) => twins.names.extend(
+                            jest_names(&chain, literal)
                                 .into_iter()
                                 .filter(|f| heads.clone().any(|h| h == without_project(f))),
                         ),
                     }
                 }
             }
-            // A template of the same chain, and examples of another file in a
-            // group of the chain.
-            twins.all |= facts.templates.iter().any(|(line, literal)| {
-                *line != tagged
-                    && template_makes(literal, name)
-                    && theirs(*line).is_none_or(|c| &c == mine)
-            });
+            // A template that can give a full title of the test, in any group,
+            // and examples of another file in a group of the chain.
+            twins.all |= facts
+                .templates
+                .iter()
+                .filter(|(line, _)| *line != tagged)
+                .any(|(line, literal)| match facts.twin_chain(lines, *line) {
+                    // A chain that the scanner cannot read can be the chain of
+                    // the test.
+                    None => template_makes(literal, name),
+                    Some((chain, _)) => jest_names(&chain, literal)
+                        .iter()
+                        .any(|full| own.iter().any(|title| template_makes(full, title))),
+                });
             twins.all |= facts
                 .includes
                 .iter()
@@ -3414,8 +5646,8 @@ fn name_keys(name: &str) -> Vec<&str> {
 /// of its test, and not the number of cases times the number of test files.
 pub struct Binder<'a> {
     cases: &'a [Case],
-    /// A key of a name (`case_keys`), to the cases that have it.
-    index: Index,
+    /// The cases by their shape, and by the keys of their names (`key_parts`).
+    classes_of_shape: Vec<Class<'a>>,
     /// A key of a name that is too long to read (`long_keys`), for the reason
     /// `long-name` only.
     long: Index,
@@ -3426,12 +5658,75 @@ pub struct Binder<'a> {
     manifests: RefCell<HashMap<String, Option<Rc<str>>>>,
     /// The folder of a `Cargo.toml`, to its package: each is parsed once.
     packages: RefCell<HashMap<String, Option<String>>>,
+    /// A `classname`, to the files that it names.
+    named_by_classname: RefCell<HashMap<String, Rc<Vec<&'a str>>>>,
+    /// A test file, to the tests of it that spec-dna can read.
+    definitions: RefCell<HashMap<&'a str, Rc<Definitions<'a>>>>,
+    /// The cases that did not pass. A tag with a weak pass reads them, and a
+    /// tag of a test that can run again under another name. The first such tag
+    /// builds this.
+    unpassed: OnceCell<Unpassed<'a>>,
+    /// The paths of the code tree, and the test files that git does not track.
+    paths: &'a [String],
+    /// The test files of the code tree. `None`: each path of `paths`.
+    tests: Option<&'a HashSet<String>>,
+    /// The class lines and the import lines of each language, in the order of
+    /// `Lang`.
+    second_tables: [OnceCell<SecondTable<'a>>; 3],
+    /// The tag file, and the class chain, the name and the types of the
+    /// parameters of its test, to its second names. R1 reads the definitions
+    /// of the name, so the name is a part of the key.
+    second_names: RefCell<HashMap<[String; 4], Rc<SecondNames<'a>>>>,
+    /// A name of a test, to the cases that did not pass with it, by their
+    /// `classname` (R5).
+    second_heads: RefCell<HashMap<String, Rc<HeadCases>>>,
+    /// A word, to the one place that its readings name.
+    places_of_word: RefCell<HashMap<String, Option<Place<'a>>>>,
+    /// A case, to the file of its test.
+    found: RefCell<HashMap<u32, Option<&'a str>>>,
+    /// A class, a base name and a head, to the cases of the head by the files
+    /// of their tests.
+    heads_by_file: RefCell<HashMap<HeadOf, Rc<ByTestFile<'a>>>>,
+    /// A folder of Go test files, to its module.
+    go_module_by_folder: RefCell<HashMap<String, Option<GoModule>>>,
+    /// The summaries of the signatures that a bind asked for.
+    summaries: RefCell<HashMap<Signature, Rc<Summary<'a>>>>,
     /// A `classname` of Go, to the number of folders that it names.
     go_counts: RefCell<HashMap<(String, bool), usize>>,
     /// A test file, to what its tags read of it.
     files: RefCell<HashMap<String, Rc<Facts>>>,
     /// A folder, to what a Go tag reads of its `_test.go` files.
     go_folders: RefCell<HashMap<String, Rc<GoFolder>>>,
+}
+
+/// The cases of a head by the file of their test.
+#[derive(Default)]
+struct ByTestFile<'a> {
+    /// A file, or `None` for no one file, to the cases whose test is there.
+    files: HashMap<Option<&'a str>, Vec<u32>>,
+    /// A folder of Go or a module of pytest, to the cases whose `classname` is
+    /// a word that names it. A word names no file for rule 1.
+    places: HashMap<Place<'a>, Vec<u32>>,
+    /// A word, to the modules of pytest in `places` that it names.
+    modules_of_word: HashMap<&'a str, Place<'a>>,
+}
+
+/// What a word names (rule 2): a folder of Go, or a module of pytest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Place<'a> {
+    Folder(&'a str),
+    Module(&'a str),
+}
+
+/// A head of the head map: the class, the base name and the head.
+type HeadOf = (usize, Option<String>, String);
+
+/// The tests of one file that spec-dna can read, and the places of the tests
+/// by each name that they build.
+#[derive(Default)]
+struct Definitions<'a> {
+    tests: Vec<Identity<'a>>,
+    by_head: HashMap<String, Vec<usize>>,
 }
 
 /// Reads a file of the working tree, by its path from the root of the
@@ -3446,7 +5741,7 @@ impl<'a> Binder<'a> {
     /// `paths` are the files of the code tree, and the test files that git does
     /// not track.
     pub fn new(cases: &'a [Case], paths: &'a [String]) -> Binder<'a> {
-        let mut index = Index::default();
+        let mut classes: Vec<Class<'a>> = Vec::new();
         let mut long = Index::default();
         for (i, c) in cases.iter().enumerate() {
             let i = i as u32;
@@ -3456,26 +5751,66 @@ impl<'a> Binder<'a> {
                     long.add(k, i);
                 }
             }
-            for k in case_keys(name) {
-                index.add(k, i);
-            }
+            add_to_classes(&mut classes, i, c, file_base(c));
         }
         Binder {
             cases,
-            index,
+            classes_of_shape: classes,
             long,
             names: Names::new(paths),
             classes: OnceCell::new(),
             manifests: RefCell::new(HashMap::new()),
             packages: RefCell::new(HashMap::new()),
+            named_by_classname: RefCell::new(HashMap::new()),
+            definitions: RefCell::new(HashMap::new()),
+            unpassed: OnceCell::new(),
+            paths,
+            tests: None,
+            second_tables: Default::default(),
+            second_names: RefCell::new(HashMap::new()),
+            second_heads: RefCell::new(HashMap::new()),
+            places_of_word: RefCell::new(HashMap::new()),
+            found: RefCell::new(HashMap::new()),
+            heads_by_file: RefCell::new(HashMap::new()),
+            go_module_by_folder: RefCell::new(HashMap::new()),
+            summaries: RefCell::new(HashMap::new()),
             go_counts: RefCell::new(HashMap::new()),
             files: RefCell::new(HashMap::new()),
             go_folders: RefCell::new(HashMap::new()),
         }
     }
 
-    fn lookup(&self, key: &str) -> &[u32] {
-        self.index.get(key)
+    /// Reads the class lines and the import lines from these test files only:
+    /// the test files of the code tree.
+    pub fn with_test_files(mut self, tests: &'a HashSet<String>) -> Binder<'a> {
+        self.tests = Some(tests);
+        self
+    }
+
+    /// The cases that have `key` as a head or as a segment, in the order of
+    /// the reports.
+    fn lookup(&self, key: &str) -> Vec<u32> {
+        let mut out = Vec::new();
+        for class in &self.classes_of_shape {
+            if class.bases.is_empty() {
+                out.extend(class.wide(key, None));
+            }
+            for base in &class.bases {
+                out.extend(class.wide(key, Some(base)));
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The pairs of a key and a case in the maps.
+    #[cfg(test)]
+    fn entries(&self) -> usize {
+        self.classes_of_shape
+            .iter()
+            .map(|c| c.heads.entries() + c.segments.entries())
+            .sum()
     }
 
     /// What the tags of a test file read of it, built for the first tag.
@@ -3602,6 +5937,9 @@ impl<'a> Binder<'a> {
 
     /// The number of folders of Go test files that a `classname` can name.
     fn go_folders_named(&self, classname: &str, with_module: bool, read: Read) -> usize {
+        if classname == "." && with_module {
+            return self.names.modules;
+        }
         let key = (classname.to_string(), with_module);
         if let Some(n) = self.go_counts.borrow().get(&key) {
             return *n;
@@ -3622,6 +5960,7 @@ impl<'a> Binder<'a> {
                     None
                 };
                 match &module {
+                    Some(m) if !classname.contains('/') => go_word_names(classname, folder, m),
                     // An import path names one folder. A shorter `classname`
                     // can also be the short form of another folder.
                     Some(m) if classname == m.import(folder) => true,
@@ -3762,6 +6101,469 @@ impl<'a> Binder<'a> {
         n > 1
     }
 
+    /// The files of the code tree that the `classname` of a case names, when it
+    /// is a full locator, read once for each `classname`. A path names files by
+    /// the path rule. A dotted name names files by their dotted paths, by a
+    /// module of pytest before its classes and by the class index. A binary id
+    /// names files by its stem and by the Rust targets that can write it. A
+    /// folder path names the `_test.go` files of each folder that it can read as.
+    /// A word, `.` and a title name no file.
+    fn named_files(&self, case: &Case, read: Read) -> Rc<Vec<&'a str>> {
+        let Some(cn) = case.classname.as_deref() else {
+            return Rc::default();
+        };
+        let locator = locator(cn, &case.name);
+        if matches!(locator, Locator::Word | Locator::Title) {
+            return Rc::default();
+        }
+        if let Some(known) = self.named_by_classname.borrow().get(cn) {
+            return known.clone();
+        }
+        let naming = self.names.naming();
+        let mut out: Vec<&'a str> = Vec::new();
+        match &locator {
+            Locator::Path(path) => out = self.names.files_of_path(path),
+            Locator::Dotted(name) => {
+                out.extend(self.names.files_of_dotted(name));
+                // A class of pytest follows its module.
+                for (at, _) in name.match_indices('.') {
+                    let module = &name[..at];
+                    out.extend(
+                        self.names
+                            .files_of_dotted(module)
+                            .filter(|f| f.ends_with(".py")),
+                    );
+                }
+                let index = self.classes(read);
+                let starts = std::iter::once(0).chain(name.match_indices('.').map(|(i, _)| i + 1));
+                for start in starts {
+                    let class = name[start..].split('.').next().unwrap_or_default();
+                    out.extend(index.declaring(&name[..start.saturating_sub(1)], class));
+                }
+            }
+            Locator::Binary(stem) => {
+                out.extend(naming.stems.get(stem).into_iter().flatten());
+                let (package, part) = binary_id(cn);
+                let targets: Vec<&&str> = match &part {
+                    Some(Part::Test(name)) => naming
+                        .test_targets
+                        .get(name)
+                        .into_iter()
+                        .flatten()
+                        .collect(),
+                    Some(Part::Bin(name)) => naming
+                        .bin_targets
+                        .get(name)
+                        .into_iter()
+                        .flatten()
+                        .chain(&naming.bin_roots)
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                for &file in targets {
+                    let Some(target) = self.target(file, read) else {
+                        continue;
+                    };
+                    let cargo = self.cargo_package(file, read);
+                    if cargo.as_deref().is_none_or(|c| c == package)
+                        && part_field(&target, part.as_ref(), cargo.as_deref()) != Field::Differs
+                    {
+                        out.push(file);
+                    }
+                }
+            }
+            Locator::Folder(path) => {
+                for (folder, files) in &self.names.go_tests {
+                    let module = self.go_module_of(folder, read);
+                    if go_field(path, folder, module.as_ref()) != Field::Differs {
+                        out.extend(files);
+                    }
+                }
+            }
+            Locator::Word | Locator::Title => {}
+        }
+        out.sort_unstable();
+        out.dedup();
+        let out = Rc::new(out);
+        self.named_by_classname
+            .borrow_mut()
+            .insert(cn.to_string(), out.clone());
+        out
+    }
+
+    /// The Go module of the test files of a folder, found once.
+    fn go_module_of(&self, folder: &str, read: Read) -> Option<GoModule> {
+        if let Some(known) = self.go_module_by_folder.borrow().get(folder) {
+            return known.clone();
+        }
+        let file = if folder.is_empty() {
+            "x.go".to_string()
+        } else {
+            format!("{folder}/x.go")
+        };
+        let out = self.go_module(&file, read);
+        self.go_module_by_folder
+            .borrow_mut()
+            .insert(folder.to_string(), out.clone());
+        out
+    }
+
+    /// The tests of a file that spec-dna can read, each read once: a test whose
+    /// groups and title it reads in full. A file with no text has none.
+    fn tests_in(&self, file: &'a str, read: Read) -> Rc<Definitions<'a>> {
+        if let Some(known) = self.definitions.borrow().get(file) {
+            return known.clone();
+        }
+        let mut out = Definitions::default();
+        let text = self.text(file, read);
+        if let Some(text) = &text {
+            let lines: Vec<&str> = text.lines().collect();
+            let facts = self.facts(file, &lines);
+            for found in &facts.tests {
+                let id = self.built_identity(
+                    file,
+                    &lines,
+                    (found.line, found.first),
+                    (found.form, found.plain),
+                    found.test.clone(),
+                    read,
+                );
+                let readable = id.plain
+                    && id.display.is_none()
+                    && id
+                        .groups()
+                        .is_some_and(|chain| chain.iter().all(|t| !t.partial));
+                if !readable {
+                    continue;
+                }
+                let at = out.tests.len();
+                for head in id.heads.iter().flatten() {
+                    let of_head = out.by_head.entry(head.clone()).or_default();
+                    if of_head.last() != Some(&at) {
+                        of_head.push(at);
+                    }
+                }
+                out.tests.push(id);
+            }
+        }
+        let out = Rc::new(out);
+        self.definitions.borrow_mut().insert(file, out.clone());
+        out
+    }
+
+    /// True if a readable test of a file builds the head of a case, in the row
+    /// of the case for the form of that test.
+    fn builds(&self, file: &'a str, case: &Case, read: Read) -> bool {
+        let tests = self.tests_in(file, read);
+        let name = case.name.as_str();
+        // The heads that the name can have: the whole name, and its parts before
+        // a row tail.
+        let tails = name.char_indices().skip(1).filter(|&(i, _)| {
+            let rest = &name[i..];
+            tail_at(name, i) || rest.starts_with(['(', '/']) || rest.starts_with("::")
+        });
+        let heads = [name, without_project(name)]
+            .into_iter()
+            .chain(tails.flat_map(|(i, _)| [&name[..i], name[..i].trim_end()]));
+        let mut found = heads.filter_map(|head| tests.by_head.get(head)).flatten();
+        found.any(|&at| {
+            let id = &tests.tests[at];
+            id.hit(row_of(id.form, case), name).is_some()
+        })
+    }
+
+    /// The file of the test of a case (design 0.8.1, part B, section 8). It does
+    /// not depend on a tag. With a `file`, it is the one file that the path
+    /// names. Else the `classname` is a full locator that names 1 file, and a
+    /// test of that file builds the head of the case. A folder path names a
+    /// package of Go: 1 folder, and 1 of its test files has such a test. It is
+    /// `None` in each other case.
+    fn test_file(&self, case: &Case, read: Read) -> Option<&'a str> {
+        #[cfg(test)]
+        calls::count(calls::FIND);
+        if let Some(file) = &case.file {
+            let named = self.names.files_of_path(&report_path(file));
+            return match named[..] {
+                [one] => Some(one),
+                _ => None,
+            };
+        }
+        let named = self.named_files(case, read);
+        let first = *named.first()?;
+        let package = case
+            .classname
+            .as_deref()
+            .is_some_and(|cn| matches!(locator(cn, &case.name), Locator::Folder(_)));
+        if !package {
+            return (named.len() == 1 && self.builds(first, case, read)).then_some(first);
+        }
+        let folder = folder_of(first);
+        if named.iter().any(|f| folder_of(f) != folder) {
+            return None;
+        }
+        let mut defining = named.iter().filter(|f| self.builds(f, case, read));
+        let one = defining.next()?;
+        defining.next().is_none().then_some(*one)
+    }
+
+    /// `test_file` of the case at `at`, found once in a run.
+    fn test_file_at(&self, at: u32, read: Read) -> Option<&'a str> {
+        if let Some(known) = self.found.borrow().get(&at) {
+            return *known;
+        }
+        let case: &'a Case = &self.cases[at as usize];
+        let out = self.test_file(case, read);
+        self.found.borrow_mut().insert(at, out);
+        out
+    }
+
+    /// Rule 1, verdict (c): true when spec-dna finds the test of a case with no
+    /// `file` in another file, and its `classname` does not name the tag file. A
+    /// `classname` that is a title reading of the test of the tag never leaves
+    /// the case out.
+    #[cfg(test)]
+    fn leaves_by_locator(&self, id: &Identity, case: &Case, read: Read) -> bool {
+        self.leaves(id, case, read, || self.test_file(case, read))
+    }
+
+    /// `leaves_by_locator`, with `file` for the file of the test of the case.
+    fn leaves(
+        &self,
+        id: &Identity,
+        case: &Case,
+        read: Read,
+        file: impl FnOnce() -> Option<&'a str>,
+    ) -> bool {
+        case.file.is_none()
+            && case
+                .classname
+                .as_deref()
+                .is_some_and(|cn| !id.titles.contains(cn))
+            && file().is_some_and(|file| {
+                file != id.path && !self.named_files(case, read).contains(&id.path)
+            })
+    }
+
+    /// The folder of Go or the module of pytest that the word of a case names,
+    /// where a readable test there builds the head of the case (design 0.8.1,
+    /// part B, section 8.12, finding 5). `None` for more than 1 place, or none.
+    fn place_of_word(&self, case: &Case, read: Read) -> Option<Place<'a>> {
+        let word = case.classname.as_deref()?;
+        if case.file.is_some() || !matches!(locator(word, &case.name), Locator::Word) {
+            return None;
+        }
+        let known = self.places_of_word.borrow().get(word).copied();
+        let place = match known {
+            Some(known) => known?,
+            None => {
+                let named = self.read_place(word, read);
+                let mut known = self.places_of_word.borrow_mut();
+                known.insert(word.to_string(), named);
+                named?
+            }
+        };
+        let builds = match place {
+            Place::Module(file) => self.builds(file, case, read),
+            Place::Folder(folder) => {
+                let files = self.names.go_tests.get(folder).into_iter().flatten();
+                files.copied().any(|file| self.builds(file, case, read))
+            }
+        };
+        builds.then_some(place)
+    }
+
+    /// The one place that the readings of a word name: a folder with tests of
+    /// Go (`go_field`), or the module of pytest with the word as its stem.
+    fn read_place(&self, word: &str, read: Read) -> Option<Place<'a>> {
+        let names: &Names<'a> = &self.names;
+        let folders = names.go_tests.keys().copied().filter(|folder| {
+            let module = self.go_module_of(folder, read);
+            go_field(word, folder, module.as_ref()) != Field::Differs
+        });
+        let module = format!("{word}.py");
+        let modules = names.naming().stems.get(word).into_iter().flatten();
+        let modules = modules.copied().filter(|f| last_of_path(f) == module);
+        let mut named = folders.map(Place::Folder).chain(modules.map(Place::Module));
+        let first = named.next()?;
+        named.next().is_none().then_some(first)
+    }
+
+    /// The word cases of a head that the tag of `id` can keep. `judge` drops
+    /// each case of another place, because its field differs: for a tag of Go
+    /// in a test file, a word that names 1 other folder, and for a tag of
+    /// pytest, a word that is not the last part of its module and class chain.
+    /// Each other tag reads the cases of each place.
+    fn read_places<'s>(
+        &self,
+        id: &Identity,
+        row: Row,
+        grouped: &'s ByTestFile<'a>,
+        out: &mut Vec<u32>,
+    ) {
+        if grouped.places.is_empty() {
+            return;
+        }
+        let names: &Names<'a> = &self.names;
+        let of_the_language = of_the_runner(row, id.path);
+        let folder = names
+            .go_tests
+            .get_key_value(folder_of(id.path))
+            .filter(|(_, files)| files.contains(&id.path));
+        let mut places = Vec::new();
+        match (row, folder, &id.pytest) {
+            (Row::Go, Some((folder, _)), _) if of_the_language => {
+                places.push(Place::Folder(folder));
+            }
+            (Row::PytestXunit2, _, Some(want)) if of_the_language => {
+                let own = names.whole.get(id.path).copied();
+                places.extend(own.map(Place::Module));
+                let last = want.rsplit('.').next().unwrap_or(want);
+                places.extend(grouped.modules_of_word.get(last).copied());
+            }
+            _ => out.extend(grouped.places.values().flatten()),
+        }
+        for place in places {
+            out.extend(grouped.places.get(&place).into_iter().flatten());
+        }
+    }
+
+    /// The cases of a head of a class, by the file of the test of each one,
+    /// found when a tag first reads the head.
+    fn by_test_file(
+        &self,
+        class: usize,
+        base: Option<&str>,
+        head: &str,
+        read: Read,
+    ) -> Rc<ByTestFile<'a>> {
+        let key = (class, base.map(str::to_string), head.to_string());
+        if let Some(known) = self.heads_by_file.borrow().get(&key) {
+            return known.clone();
+        }
+        let mut out = ByTestFile::default();
+        let cases: &'a [Case] = self.cases;
+        for &at in self.classes_of_shape[class].head(head, base) {
+            let file = self.test_file_at(at, read);
+            let case = &cases[at as usize];
+            let place = match file {
+                Some(_) => None,
+                None => self.place_of_word(case, read),
+            };
+            let Some(place) = place else {
+                out.files.entry(file).or_default().push(at);
+                continue;
+            };
+            if let (Place::Module(_), Some(word)) = (place, case.classname.as_deref()) {
+                out.modules_of_word.insert(word, place);
+            }
+            out.places.entry(place).or_default().push(at);
+        }
+        let out = Rc::new(out);
+        self.heads_by_file.borrow_mut().insert(key, out.clone());
+        out
+    }
+
+    /// The test files whose cases the tag of `id` reads, beside the cases whose
+    /// test spec-dna finds in no file: its own file and, for a Go test file, the
+    /// test files of its folder, because a folder path names them too.
+    fn files_of_a_tag(&self, id: &Identity) -> Vec<&'a str> {
+        let names = &self.names;
+        let own = names.whole.get(id.path).copied();
+        let package = names
+            .go_tests
+            .get(folder_of(id.path))
+            .filter(|files| files.contains(&id.path));
+        let mut out: Vec<&'a str> = own
+            .into_iter()
+            .chain(package.into_iter().flatten().copied())
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The setting that removes a weak link of the test of a tag (design 0.8.1,
+    /// part B, section 4): the case is weak only by its locator, the identity of
+    /// the test is built and unique, and with the setting the case has a full
+    /// locator.
+    fn setting_of(
+        &self,
+        id: &Identity,
+        row: Row,
+        case: &Case,
+        name: &str,
+        why: Why,
+        read: Read,
+    ) -> Option<RunnerSetting> {
+        // Another definition builds the test: no setting tells them apart.
+        let twin = || {
+            id.groups().is_some_and(|c| c.iter().any(|t| t.partial))
+                || id.twins.builds(&case.name, name)
+        };
+        match (row, why) {
+            // The cause `by-name` says that the identity is built. Only a title
+            // or a title reading is a `classname` that jest-junit or a template
+            // of Vitest writes in this row.
+            (Row::JestDefaults, Why::ByName)
+                if !twin()
+                    && case
+                        .classname
+                        .as_deref()
+                        .is_some_and(|cn| is_title(cn, &case.name) || id.titles.contains(cn)) =>
+            {
+                Some(RunnerSetting::TestPath)
+            }
+            (Row::Go, Why::NotUnique) if !twin() => {
+                self.import_path_setting(id.path, case, id.go.as_ref(), read)
+            }
+            _ => None,
+        }
+    }
+
+    /// The import path in place of a word of Go, when the import path of the
+    /// package of the tag file names one folder.
+    fn import_path_setting(
+        &self,
+        path: &str,
+        case: &Case,
+        module: Option<&GoModule>,
+        read: Read,
+    ) -> Option<RunnerSetting> {
+        let word = case
+            .classname
+            .as_deref()
+            .is_some_and(|cn| !cn.contains('/'));
+        let import = module?.import(folder_of(path));
+        (word && self.go_folders_named(&import, true, read) <= 1)
+            .then_some(RunnerSetting::ImportPath)
+    }
+
+    /// The same for a case that `case:` names, which has no identity of a
+    /// test and so no title reading: a case of the row of the defaults of
+    /// jest-junit in a file of a script, whose `classname` is a title, or a word
+    /// of Go that 2 folders share.
+    fn setting_of_case(
+        &self,
+        path: &str,
+        case: &Case,
+        why: Why,
+        read: Read,
+    ) -> Option<RunnerSetting> {
+        if why == Why::NotUnique && path.ends_with(".go") {
+            let module = self.go_module(path, read);
+            return self.import_path_setting(path, case, module.as_ref(), read);
+        }
+        let defaults = why == Why::ByName
+            && is_script(path)
+            && case.file.is_none()
+            && row_of(Form::Call, case) == Row::JestDefaults
+            && case
+                .classname
+                .as_deref()
+                .is_some_and(|cn| is_title(cn, &case.name));
+        defaults.then_some(RunnerSetting::TestPath)
+    }
+
     /// What case `i` is for the identity of the tag: `None` for another test.
     fn judge(
         &self,
@@ -3773,22 +6575,15 @@ impl<'a> Binder<'a> {
         #[cfg(test)]
         calls::count(calls::JUDGE);
         let case: &'a Case = &self.cases[i];
-        let row = row_of(id.form, case);
         // The file field comes first: it is cheap, and it leaves out most cases
         // of a name that many files have.
-        let file = id.file_field(row, case);
-        if file == Field::Differs || !id.names(&case.name) {
+        let (row, file) = id.row_and_file(case);
+        if file == Field::Differs || !id.names(row, &case.name) {
             return None;
         }
-        // A case of any runner whose `classname` names another file in full is
-        // another test, also where no row pairs it with the form of the tag. The
-        // `classname` of the title of jest-junit names no file.
-        if (file == Field::Unread || row == Row::JestDefaults)
-            && case.file.is_none()
-            && case.classname.as_deref().is_some_and(|cn| {
-                cn != case.name && !id.ties(row, cn) && self.names.names_another_file(cn, id.path)
-            })
-        {
+        // Rule 1: a case whose test spec-dna finds in another file is another
+        // test, in each row.
+        if self.leaves(id, case, read, || self.test_file_at(i as u32, read)) {
             return None;
         }
         let hit = id.hit(row, &case.name);
@@ -3805,8 +6600,7 @@ impl<'a> Binder<'a> {
             }
         });
         let result = if matches!(row, Row::Lines | Row::Unlisted) {
-            let built = id.groups().is_some() && id.plain && id.display.is_none();
-            Err(if built { Why::ByName } else { Why::NoIdentity })
+            Err(id.cause_with_no_field())
         } else if !id.built(row) {
             Err(Why::NoIdentity)
         } else if file == Field::Unread || !full_name || row == Row::JestDefaults {
@@ -3825,6 +6619,9 @@ impl<'a> Binder<'a> {
             })
         };
         let mut judged = Judged::new(case, name, result);
+        judged.setting = judged
+            .why
+            .and_then(|why| self.setting_of(id, row, case, name, why, read));
         // Playwright runs one test once for each of its projects. Its title
         // shows the row: the join with ` \u{203a} `, or the prefix of a project.
         judged.repeats = row == Row::PathTitles
@@ -3960,6 +6757,9 @@ impl<'a> Binder<'a> {
             })
             .map(|c| {
                 let mut judged = Judged::new(c, &c.name, tie(c));
+                judged.setting = judged
+                    .why
+                    .and_then(|why| self.setting_of_case(path, c, why, read));
                 // The projects of Playwright run one test more than once.
                 judged.repeats =
                     judged.own.is_some() && c.file.is_none() && c.name.contains(" \u{203a} ");
@@ -3981,30 +6781,661 @@ impl<'a> Binder<'a> {
         out
     }
 
-    /// The cases that can name the test: the cases with its name or its last
-    /// segment as a key and, for a title, the cases of the bucket of its last
-    /// word that end with it, as a whole or before the parameters of a name in
-    /// backticks. The index is wide, and `Identity::names` decides.
-    fn named_by(&self, test: &TestName) -> Vec<usize> {
-        let name = test.name.as_str();
-        let whole = [name, last_segment(name)];
-        let ends = |case: &str| {
-            case.ends_with(name) || test.bt && tail_variants(case).iter().any(|v| v.ends_with(name))
-        };
-        let last_words = name_keys(name)
-            .into_iter()
-            .filter(|key| test.call && !whole.contains(key))
-            .flat_map(|key| self.lookup(key))
-            .filter(|i| ends(&self.cases[**i as usize].name));
-        let mut out: Vec<usize> = whole
+    /// The class lines and the import lines of the test files of a language,
+    /// read once, the first time a tag needs them. At a bound the read stops,
+    /// and the table is full.
+    fn second_table(&self, lang: Lang, read: Read) -> &SecondTable<'a> {
+        self.second_tables[lang as usize].get_or_init(|| {
+            let paths: &'a [String] = self.paths;
+            let mut out = SecondTable::default();
+            let of_the_language = paths
+                .iter()
+                .filter(|p| lang_of(p) == Some(lang) && self.tests.is_none_or(|t| t.contains(*p)));
+            for path in of_the_language {
+                if out.full {
+                    break;
+                }
+                // Not `text`: the read keeps no text of a file.
+                let Some(text) = read(path) else {
+                    continue;
+                };
+                #[cfg(test)]
+                calls::count(calls::HEADER_FILES);
+                let lines: Vec<&str> = text.lines().collect();
+                out.add(path, header_lines(lang, path, &lines));
+            }
+            out
+        })
+    }
+
+    /// The second names of the test of `id` (design 0.8.1, part B, sections
+    /// 8.13 and 8.14). A class that defines the test is no second name, and no
+    /// class below it is one through it (R1).
+    fn second_names(&self, id: &Identity, lang: Lang, read: Read) -> Rc<SecondNames<'a>> {
+        let chain: Vec<&str> = id
+            .groups()
+            .unwrap_or_default()
             .iter()
-            .flat_map(|key| self.lookup(key))
-            .chain(last_words)
-            .map(|i| *i as usize)
+            .filter(|t| t.kind == GroupKind::Class)
+            .map(|t| t.text.as_str())
             .collect();
+        let of_chain = chain.join(".");
+        let test = id.test.name.as_str();
+        let types = id.parameters.as_deref().map(types_of);
+        let key = [
+            id.path.to_string(),
+            of_chain.clone(),
+            test.to_string(),
+            types.clone().unwrap_or_else(|| "?".to_string()),
+        ];
+        if let Some(known) = self.second_names.borrow().get(&key) {
+            return known.clone();
+        }
+        let mut out = SecondNames::default();
+        if id.groups().is_some() && (lang == Lang::Python || !chain.is_empty()) {
+            let table = self.second_table(lang, read);
+            out.full = table.full;
+            let texts = &table.texts;
+            // The classes of the test, and true where only an overload of the
+            // test stands: a case then counts by its tail.
+            let mut classes: HashMap<&str, bool> = HashMap::new();
+            let mut next: Vec<(&str, bool)> = Vec::new();
+            if let Some(&own) = chain.last() {
+                classes.insert(own, false);
+                next.push((own, false));
+            }
+            // A class line to the best flag that reached it, so a cycle ends.
+            let mut seen: HashMap<u32, bool> = HashMap::new();
+            let mut wanted: Vec<(String, bool)> = Vec::new();
+            let mut starts: Vec<(u32, bool)> =
+                table.each_base.iter().map(|&at| (at, false)).collect();
+            loop {
+                for (at, inherited) in starts.drain(..) {
+                    let class = &table.classes[at as usize];
+                    let file = table.files[class.file as usize];
+                    let class_chain = texts.get(class.chain);
+                    if file == id.path && class_chain == of_chain {
+                        continue;
+                    }
+                    let mut defined = class
+                        .defines
+                        .iter()
+                        .filter(|(name, _)| texts.get(*name) == test)
+                        .peekable();
+                    let overload = if defined.peek().is_none() {
+                        false
+                    } else if lang != Lang::Jvm {
+                        continue;
+                    } else if let Some(tagged) = &types {
+                        if defined.any(|(_, t)| t.is_some_and(|t| texts.get(t) == tagged)) {
+                            continue;
+                        }
+                        true
+                    } else {
+                        // The types of the tagged method are not read, so the
+                        // class stays a second name.
+                        false
+                    };
+                    let flag = inherited || overload;
+                    if seen.get(&at).is_some_and(|&before| !before || flag) {
+                        continue;
+                    }
+                    seen.insert(at, flag);
+                    match lang {
+                        Lang::Python => {
+                            wanted.push((format!("{}.{class_chain}", dotted(file)), flag));
+                        }
+                        Lang::Jvm => wanted.push((
+                            match class.package {
+                                Some(package) => {
+                                    format!("{}.{class_chain}", texts.get(package))
+                                }
+                                None => class_chain.to_string(),
+                            },
+                            flag,
+                        )),
+                        Lang::Php => out.php.push((file, class_chain.to_string())),
+                    }
+                    let own_name = class_chain.rsplit('.').next().unwrap_or(class_chain);
+                    if classes.get(own_name).is_none_or(|&before| before && !flag) {
+                        classes.insert(own_name, flag);
+                        next.push((own_name, flag));
+                    }
+                }
+                let Some((base, flag)) = next.pop() else {
+                    break;
+                };
+                if let Some(base) = texts.ids.get(base) {
+                    let derived = table.derived.get(base).into_iter().flatten();
+                    starts.extend(derived.map(|&at| (at, flag)));
+                }
+            }
+            if lang == Lang::Python {
+                let stem = base_name(id.path).trim_end_matches(".py");
+                let imports = texts.ids.get(stem).and_then(|stem| table.imports.get(stem));
+                for import in imports.into_iter().flatten() {
+                    let file = table.files[import.file as usize];
+                    let exists = |path: &str| self.names.whole.contains(path);
+                    let module = texts.get(import.module);
+                    if file == id.path || !imports_the_file(module, file, id.path, &exists) {
+                        continue;
+                    }
+                    // A later binding of the module level replaces a name of
+                    // `*` (R2.2).
+                    let rebound = |name: &str| {
+                        let bound = table.bindings.get(&import.file);
+                        bound
+                            .zip(texts.ids.get(name))
+                            .and_then(|(bound, name)| bound.get(name))
+                            .is_some_and(|&last| last > import.order)
+                    };
+                    let module = dotted(file);
+                    let name = texts.get(import.name);
+                    if chain.is_empty() {
+                        if name == test || name == "*" && !rebound(test) {
+                            wanted.push((module, false));
+                        }
+                    } else if name == "*" {
+                        for (class, &flag) in &classes {
+                            if !rebound(class) {
+                                wanted.push((format!("{module}.{class}"), flag));
+                            }
+                        }
+                        if !rebound(chain[0]) {
+                            wanted.push((format!("{module}.{of_chain}"), false));
+                        }
+                    } else if let Some(&flag) = classes.get(name) {
+                        wanted.push((format!("{module}.{name}"), flag));
+                    }
+                }
+            }
+            for (full, flag) in wanted {
+                if lang == Lang::Python {
+                    let ends = full.match_indices('.').map(|(i, _)| &full[i + 1..]);
+                    for end in std::iter::once(full.as_str()).chain(ends) {
+                        let known = out.ends.entry(end.to_string()).or_insert(flag);
+                        *known &= flag;
+                    }
+                }
+                out.add(full, flag);
+            }
+        }
+        let out = Rc::new(out);
+        self.second_names.borrow_mut().insert(key, out.clone());
+        out
+    }
+
+    /// True if a case is a case of one of these second names: the name of the
+    /// test with a row tail, the `classname`, and where only an overload
+    /// stands, the tail of the parameters of the tagged method.
+    fn of_these_names(&self, id: &Identity, names: &SecondNames, lang: Lang, case: &Case) -> bool {
+        let Some(tail) = row_tail(lang, id.path, &id.test.name, case) else {
+            return false;
+        };
+        names.holds(lang, case).is_some_and(|overload| {
+            !overload
+                || id
+                    .parameters
+                    .as_deref()
+                    .is_none_or(|tagged| has_the_parameter_tail(id.path, tagged, &tail))
+        })
+    }
+
+    /// True if a case is a case of a second name of the test of `id`.
+    fn is_second_name(&self, id: &Identity, case: &Case, read: Read) -> bool {
+        lang_of(id.path).is_some_and(|lang| {
+            row_tail(lang, id.path, &id.test.name, case).is_some()
+                && self.of_these_names(id, &self.second_names(id, lang, read), lang, case)
+        })
+    }
+
+    /// The cases that did not pass with the name `test`, keyed once for each
+    /// name by their `classname` and by each end of it at a `.` (R5).
+    fn head_cases(&self, test: &str, read: Read) -> Rc<HeadCases> {
+        if let Some(known) = self.second_heads.borrow().get(test) {
+            return known.clone();
+        }
+        let classes = &self.unpassed(read).classes;
+        let mut all: Vec<u32> = classes
+            .iter()
+            .flat_map(|class| [class.heads.get(test), class.segments.get(test)])
+            .flatten()
+            .copied()
+            .collect();
+        all.sort_unstable();
+        all.dedup();
+        let mut out = HeadCases::default();
+        for &i in &all {
+            #[cfg(test)]
+            calls::count(calls::SECOND_CASES);
+            let Some(cn) = self.cases[i as usize].classname.as_deref() else {
+                continue;
+            };
+            let cn = cn.replace(['$', '+', '\\'], ".");
+            for (at, _) in cn.match_indices('.').take(NESTED_CLASSES) {
+                out.ends
+                    .entry(cn[at + 1..].to_string())
+                    .or_default()
+                    .push(i);
+            }
+            out.full.entry(cn).or_default().push(i);
+        }
+        out.all = all;
+        let out = Rc::new(out);
+        self.second_heads
+            .borrow_mut()
+            .insert(test.to_string(), out.clone());
+        out
+    }
+
+    /// The first failed case of a second name of the test of `id` (section
+    /// 8.13, item 6). The second names come first: with none, the tag reads no
+    /// case. Else it looks up each second name among the cases of the name of
+    /// its test (R5).
+    fn second_failed(&self, id: &Identity, read: Read) -> Option<&'a Case> {
+        let lang = lang_of(id.path)?;
+        if matches!(id.form, Form::Call | Form::Fn | Form::Func) {
+            return None;
+        }
+        let names = self.second_names(id, lang, read);
+        if names.is_empty() {
+            return None;
+        }
+        let cases: &'a [Case] = self.cases;
+        let of_head = self.head_cases(&id.test.name, read);
+        let mut found: Vec<u32> = Vec::new();
+        let mut look = |map: &HashMap<String, Vec<u32>>, key: &str| {
+            found.extend(map.get(key).into_iter().flatten());
+        };
+        for full in names.classnames.keys() {
+            look(&of_head.full, full);
+            if lang == Lang::Python {
+                look(&of_head.ends, full);
+            }
+        }
+        if lang == Lang::Python {
+            for end in names.ends.keys() {
+                look(&of_head.full, end);
+            }
+        }
+        for (_, chain) in &names.php {
+            look(&of_head.full, chain);
+            look(&of_head.ends, chain);
+        }
+        if names.full {
+            found.extend(&of_head.all);
+        }
+        found.sort_unstable();
+        found.dedup();
+        let mut found = found.into_iter().map(|i| &cases[i as usize]);
+        found.find(|case| {
+            case.outcome == Outcome::Fail
+                && (self.of_these_names(id, &names, lang, case)
+                    // A full table: each case of the name under another
+                    // `classname` than that of the test counts (R6.3).
+                    || names.full
+                        && row_tail(lang, id.path, &id.test.name, case).is_some()
+                        && id.row_and_file(case).1 != Field::Same)
+        })
+    }
+
+    /// The cases that did not pass, read once.
+    fn unpassed(&self, read: Read) -> &Unpassed<'a> {
+        self.unpassed.get_or_init(|| {
+            let cases: &'a [Case] = self.cases;
+            let mut out = Unpassed::default();
+            for (i, c) in cases.iter().enumerate() {
+                if c.outcome == Outcome::Pass {
+                    continue;
+                }
+                let i = i as u32;
+                add_to_classes(&mut out.classes, i, c, None);
+                out.squeezed.add(letters_and_digits(&c.name).as_str(), i);
+                if let Some(cn) = c.classname.as_deref() {
+                    out.titled.add(cn, i);
+                    out.titled.add(format!("{cn} {}", c.name).as_str(), i);
+                }
+                match file_base(c) {
+                    Some(base) => out.of_file.entry(base).or_default().push(i),
+                    None => {
+                        for &file in self.named_files(c, read).iter() {
+                            out.named.entry(file).or_default().push(i);
+                        }
+                    }
+                }
+            }
+            out
+        })
+    }
+
+    /// The lists of the cases that can count for the test of `id` beside a weak
+    /// pass, each in the order of the reports. A case counts only when its head
+    /// is a built head, when its `file` or its locator names the tag file, when
+    /// its `classname` gives the full title of the test, or when its row is one
+    /// where the name form is enough. `counts_beside` decides each case.
+    fn lists_beside<'s>(&'s self, id: &'s Identity, read: Read) -> Vec<&'s [u32]> {
+        let unpassed = self.unpassed(read);
+        let mut heads: Vec<&str> = id.heads.iter().flatten().map(String::as_str).collect();
+        heads.sort_unstable();
+        heads.dedup();
+        let name = id.test.name.as_str();
+        let mut wide = vec![name, last_segment(name)];
+        if id.test.call {
+            wide.extend(name_keys(name));
+        }
+        wide.extend(id.lookups.iter().map(String::as_str));
+        wide.extend(&heads);
+        let mut out = Vec::new();
+        for class in &unpassed.classes {
+            let row = row_of(id.form, &self.cases[class.first as usize]);
+            // A script title of a call takes the row of the defaults of
+            // jest-junit (`row_and_file`).
+            let other = (row == Row::PathTitles).then_some(Row::JestDefaults);
+            let name_form = [Some(row), other]
+                .into_iter()
+                .flatten()
+                .any(|row| matches!(row, Row::Lines | Row::Unlisted) || id.heads(row).is_empty());
+            let keys = if name_form { &wide } else { &heads };
+            for &key in keys {
+                out.push(class.heads.get(key));
+                if name_form {
+                    out.push(class.segments.get(key));
+                }
+            }
+        }
+        let tag_file = [
+            unpassed.of_file.get(base_name(id.path)),
+            unpassed.named.get(id.path),
+        ];
+        out.extend(tag_file.into_iter().flatten().map(Vec::as_slice));
+        if id.form == Form::Call {
+            let full_titles = id.heads(Row::JestDefaults).iter();
+            out.extend(full_titles.map(|title| unpassed.titled.get(title.as_str())));
+        }
+        if let Some(key) = id.separator_key() {
+            out.push(unpassed.squeezed.get(key.as_str()));
+        }
+        out
+    }
+
+    /// The lists of the cases with the name of a `case:` that did not pass.
+    fn lists_of_value<'s>(&'s self, value: &str, read: Read) -> Vec<&'s [u32]> {
+        let classes = &self.unpassed(read).classes;
+        classes
+            .iter()
+            .flat_map(|class| [class.heads.get(value), class.segments.get(value)])
+            .collect()
+    }
+
+    /// The case that decides beside a weak pass (design 0.8.1, part B, section
+    /// 8.11): the first failed case of the `lists` that counts, else the first
+    /// skipped one, also one that left the set.
+    fn beside(&self, lists: Vec<&[u32]>, counts: impl Fn(&Case) -> bool) -> Option<&'a Case> {
+        let cases: &'a [Case] = self.cases;
+        let (mut failed, mut skipped) = (u32::MAX, u32::MAX);
+        for list in lists {
+            for &i in list {
+                if i >= failed {
+                    break;
+                }
+                let case = &cases[i as usize];
+                // A skipped case after the first one decides nothing.
+                if case.outcome == Outcome::Skip && i >= skipped || !counts(case) {
+                    continue;
+                }
+                if case.outcome == Outcome::Fail {
+                    failed = i;
+                    break;
+                }
+                skipped = i;
+            }
+        }
+        let first = [failed, skipped].into_iter().find(|&i| i != u32::MAX);
+        first.map(|i| &cases[i as usize])
+    }
+
+    /// True if a case counts for the test of `id` beside a weak pass (section
+    /// 8.11): its name has a name form of the test, and its head is a built head
+    /// of the test in the row of the case. The name form is enough where the row
+    /// reads no field or holds no full name, where the `file` or the locator of
+    /// the case names the tag file, and where its `classname` gives the full
+    /// title of the test.
+    fn counts_beside(&self, id: &Identity, case: &Case, read: Read) -> bool {
+        #[cfg(test)]
+        calls::count(calls::BESIDE);
+        if id.has_another_separator(&case.name) {
+            return true;
+        }
+        let (row, _) = id.row_and_file(case);
+        if !id.names(row, &case.name) {
+            return false;
+        }
+        matches!(row, Row::Lines | Row::Unlisted)
+            || id.heads(row).is_empty()
+            || id.hit(row, &case.name).is_some()
+            || id.is_full_title_of(case)
+            || match &case.file {
+                Some(file) => same_file(&report_path(file), id.path),
+                None => self.named_files(case, read).contains(&id.path),
+            }
+    }
+
+    /// The cases that the tag of `id` reads, in the order of the reports. Each
+    /// other case is another test by its name or its `file`. `Identity::names`
+    /// and `judge` decide on each one.
+    ///
+    /// For a class whose row has a full name, the tag reads the head map with
+    /// each built head: a case with no such head is another test. For each other
+    /// class, it reads both maps (`read_wide`). In a class of cases with a
+    /// `file`, it reads the base name of its file only. Where the judgment of a
+    /// class does not depend on the tag file (`Class::summed`), the tag adds the
+    /// summary of its signature, with the cause of its identity, and judges the
+    /// other cases only. With no `summed`, it judges each case that it reads.
+    fn candidates(
+        &self,
+        id: &Identity,
+        summed: bool,
+        read: Read,
+    ) -> (Vec<usize>, Vec<(Rc<Summary<'a>>, Why)>) {
+        let mut out: Vec<u32> = Vec::new();
+        let mut summaries = Vec::new();
+        // Rule 1 never leaves out a case whose `classname` is a title reading, so
+        // a tag with a title reading that reads as a full locator reads each
+        // case of its heads.
+        let own_files = id
+            .titles
+            .iter()
+            .all(|t| matches!(locator(t, ""), Locator::Word | Locator::Title))
+            .then(|| self.files_of_a_tag(id));
+        for (at, class) in self.classes_of_shape.iter().enumerate() {
+            let first = &self.cases[class.first as usize];
+            let row = row_of(id.form, first);
+            let bases: Vec<Option<&str>> = if class.bases.is_empty() {
+                vec![None]
+            } else {
+                vec![Some(base_name(id.path))]
+            };
+            // A title that is a path takes the row of the defaults of
+            // jest-junit (`row_and_file`), so a shape of the row of Vitest also
+            // reads the heads of that row.
+            let mut heads: Vec<&String> = id.heads(row).iter().collect();
+            if row == Row::PathTitles {
+                let more = id.heads(Row::JestDefaults);
+                heads.extend(more.iter().filter(|h| !id.heads(row).contains(h)));
+            }
+            if summed && heads.is_empty() && class.summed(row, first) {
+                let summary = self.summary(id, at, read);
+                out.extend_from_slice(&summary.rest);
+                // A name to look up can find a case that the signature does not
+                // read, such as a full title of this tag.
+                let name = id.test.name.as_str();
+                for key in &id.lookups {
+                    if key == name || key == last_segment(name) {
+                        continue;
+                    }
+                    out.extend(
+                        class
+                            .wide(key, None)
+                            .filter(|i| summary.covered.binary_search(i).is_err()),
+                    );
+                }
+                if summary.worst.cases > 0 {
+                    summaries.push((summary, id.cause_of_summary(row)));
+                }
+                continue;
+            }
+            for base in bases {
+                if heads.is_empty() {
+                    self.read_wide(class, base, &id.test, &id.lookups, &mut out);
+                    continue;
+                }
+                for &head in &heads {
+                    let cases = class.head(head, base);
+                    // A case whose test is in another file leaves each tag by
+                    // its `file` or by rule 1, so the tag does not read it.
+                    let Some(own) = own_files.as_ref().filter(|_| cases.len() > 1) else {
+                        out.extend_from_slice(cases);
+                        continue;
+                    };
+                    let by_file = self.by_test_file(at, base, head, read);
+                    let files = std::iter::once(None).chain(own.iter().copied().map(Some));
+                    for file in files {
+                        out.extend(by_file.files.get(&file).into_iter().flatten());
+                    }
+                    self.read_places(id, row, &by_file, &mut out);
+                }
+            }
+        }
         out.sort_unstable();
         out.dedup();
+        (out.into_iter().map(|i| i as usize).collect(), summaries)
+    }
+
+    /// The summary of a class for the signature of the test of `id`, built for
+    /// the first tag of the signature.
+    fn summary(&self, id: &Identity, class: usize, read: Read) -> Rc<Summary<'a>> {
+        let signature = Signature {
+            name: id.test.name.clone(),
+            form: id.form,
+            call: id.test.call,
+            bt: id.test.bt,
+            recv: id.test.recv.clone(),
+            funcs: id.funcs.clone(),
+            class,
+        };
+        if let Some(known) = self.summaries.borrow().get(&signature) {
+            return known.clone();
+        }
+        let mut found = Vec::new();
+        self.read_wide(
+            &self.classes_of_shape[class],
+            None,
+            &id.test,
+            &[],
+            &mut found,
+        );
+        found.sort_unstable();
+        found.dedup();
+        let mut covered = Vec::new();
+        let mut rest = Vec::new();
+        let mut clashes = Clashes::new();
+        for i in found {
+            let name = self.cases[i as usize].name.as_str();
+            if without_project(name) != name || !id.named_by_signature(name) {
+                rest.push(i);
+            } else if self.judge(i as usize, id, &mut clashes, read).is_some() {
+                covered.push(i);
+            }
+        }
+        // The cases of one identity side by side, in the order of the reports:
+        // one `classname` and one name, because no case has a `file`.
+        let mut same = covered.clone();
+        let key = |i: u32| {
+            let case: &'a Case = &self.cases[i as usize];
+            (case.name.as_str(), case.classname.as_deref())
+        };
+        same.sort_unstable_by(|a, b| key(*a).cmp(&key(*b)).then(a.cmp(b)));
+        let mut worst = Worst::default();
+        for runs in same.chunk_by(|a, b| key(*a) == key(*b)) {
+            let cases: Vec<Run<'a>> = runs
+                .iter()
+                .map(|i| (&self.cases[*i as usize], false, false))
+                .collect();
+            worst.add(Worst::identity(runs[0], &cases));
+        }
+        let out = Rc::new(Summary {
+            covered,
+            worst,
+            rest,
+        });
+        self.summaries.borrow_mut().insert(signature, out.clone());
         out
+    }
+
+    /// True if a case of a summary has the identity of a judged case: then the
+    /// totals do not add up, and the tag judges its whole set.
+    fn in_a_summary(&self, set: &[(u32, Judged)], summaries: &[(Rc<Summary>, Why)]) -> bool {
+        if summaries.is_empty() {
+            return false;
+        }
+        set.iter().any(|(_, j)| {
+            j.case.file.is_none()
+                && self.lookup(j.name).iter().any(|i| {
+                    let case = &self.cases[*i as usize];
+                    case.name == j.name
+                        && case.classname == j.case.classname
+                        && summaries
+                            .iter()
+                            .any(|(s, _)| s.covered.binary_search(i).is_ok())
+                })
+        })
+    }
+
+    /// The cases of a class that can name a test, for a row with no full name:
+    /// the cases with its name, its last segment or a name to look up and, for a
+    /// title, the bucket of its last word with the cases that end with it, as a
+    /// whole or before the parameters of a name in backticks.
+    fn read_wide(
+        &self,
+        class: &Class,
+        base: Option<&str>,
+        test: &TestName,
+        lookups: &[String],
+        out: &mut Vec<u32>,
+    ) {
+        let name = test.name.as_str();
+        let whole = [name, last_segment(name)];
+        let ends = |case: u32| {
+            let case = &self.cases[case as usize].name;
+            case.ends_with(name) || test.bt && tail_variants(case).iter().any(|v| v.ends_with(name))
+        };
+        for key in whole.into_iter().chain(lookups.iter().map(String::as_str)) {
+            out.extend(class.wide(key, base));
+        }
+        if test.call {
+            for key in name_keys(name).into_iter().filter(|k| !whole.contains(k)) {
+                out.extend(class.wide(key, base).filter(|i| ends(*i)));
+            }
+        }
+    }
+
+    /// The wide read of each class and each base name, with no name to look up.
+    #[cfg(test)]
+    fn named_by(&self, test: &TestName) -> Vec<usize> {
+        let mut out = Vec::new();
+        for class in &self.classes_of_shape {
+            let bases: Vec<Option<&str>> = if class.bases.is_empty() {
+                vec![None]
+            } else {
+                class.bases.iter().copied().map(Some).collect()
+            };
+            for base in bases {
+                self.read_wide(class, base, test, &[], &mut out);
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out.into_iter().map(|i| i as usize).collect()
     }
 
     /// The identity of the test that `scan` found under a tag.
@@ -4017,8 +7448,41 @@ impl<'a> Binder<'a> {
         read: Read,
     ) -> Identity<'p> {
         let form = form_of(&test, scan.text);
+        let plain = !test.call || test.bt || plain_call(scan.text, &test.name);
         let facts = self.facts(path, lines);
-        let chain = facts.chain(lines, scan.line);
+        let mut identity = self.built_identity(
+            path,
+            lines,
+            (scan.line, scan.first),
+            (form, plain),
+            test,
+            read,
+        );
+        let folder = (form == Form::Func).then(|| self.go_folder(path, lines, read));
+        identity.twins = identity.build_twins(&facts, lines, scan.line, folder.as_deref());
+        if lang_of(path) == Some(Lang::Jvm) {
+            identity.parameters = method_line(Lang::Jvm, path, lines, scan.line)
+                .filter(|(name, _)| *name == identity.test.name)
+                .and_then(|(_, inner)| parameters(path, &inner));
+        }
+        identity
+    }
+
+    /// The identity of a definition of the file `path`, with no twins. `at` is
+    /// the line of the definition and the first line of its items, and `shape` is
+    /// its form and true for a plain title.
+    fn built_identity<'p>(
+        &self,
+        path: &'p str,
+        lines: &[&str],
+        at: (usize, usize),
+        shape: (Form, bool),
+        test: TestName,
+        read: Read,
+    ) -> Identity<'p> {
+        let ((line, first), (form, plain)) = (at, shape);
+        let facts = self.facts(path, lines);
+        let chain = facts.chain(lines, line);
         let method = form == Form::Method;
         let package = if method {
             package_of(lines, chain.as_deref())
@@ -4026,7 +7490,7 @@ impl<'a> Binder<'a> {
             Package::Absent
         };
         let display = if method {
-            display_name(lines, scan.first, scan.line)
+            display_name(lines, first, line)
         } else {
             None
         };
@@ -4045,9 +7509,10 @@ impl<'a> Binder<'a> {
             .then(|| self.go_module(path, read))
             .flatten();
         let mut identity = Identity {
+            parameters: None,
             path,
             pytest: None,
-            plain: !test.call || test.bt || plain_call(scan.text, &test.name),
+            plain,
             form,
             chain,
             funcs,
@@ -4058,6 +7523,7 @@ impl<'a> Binder<'a> {
             go,
             heads: Default::default(),
             lookups: Vec::new(),
+            titles: HashSet::new(),
             twins: Twins::default(),
             test,
         };
@@ -4071,7 +7537,7 @@ impl<'a> Binder<'a> {
         });
         identity.heads = Row::ALL.map(|row| identity.build_heads(row));
         identity.lookups = identity.build_lookups();
-        identity.twins = identity.build_twins(&facts, lines, scan.line, folder.as_deref());
+        identity.titles = identity.title_readings();
         identity
     }
 
@@ -4094,11 +7560,12 @@ impl<'a> Binder<'a> {
     /// Like `bind`. `read` gives the text of another file that the bind reads:
     /// a manifest, a root file of a crate, or a `_test.go` file of the folder.
     ///
-    /// The rule: a case that names the test is another test only when a field
-    /// that the report and the built identity both hold in full differs. It is
-    /// an own case when each field is equal and the identity is unique. Each
-    /// other case stays in the set as a weak link. No case leaves the set
-    /// because another case fits better.
+    /// The rule: a case that names the test is another test only when its
+    /// `file` names another file, when a field differs that the report and the
+    /// built identity both hold in full, or when spec-dna finds its test in
+    /// another file (`leaves_by_locator`). It is an own case when each field is
+    /// equal and the identity is unique. Each other case stays in the set as a
+    /// weak link. No case leaves the set because another case fits better.
     pub fn bind_with(
         &self,
         path: &str,
@@ -4109,7 +7576,8 @@ impl<'a> Binder<'a> {
     ) -> (Proof, Bind) {
         let mut bind = Bind::default();
         let mut ident: Option<Identity> = None;
-        let set: Vec<Judged> = match case {
+        let mut summaries: Vec<(Rc<Summary>, Why)> = Vec::new();
+        let set: Vec<(u32, Judged)> = match case {
             Some("") => {
                 // A broken `case:` binds no case, and not the test under the tag.
                 bind.by = By::Case;
@@ -4122,7 +7590,8 @@ impl<'a> Binder<'a> {
                 if set.is_empty() {
                     bind.near = self.near(name);
                 }
-                set
+                // The set is in the order of the reports.
+                (0..).zip(set).collect()
             }
             None => {
                 let scan = if tag < lines.len() {
@@ -4143,31 +7612,36 @@ impl<'a> Binder<'a> {
                     Under::Test(test) => {
                         bind.test = Some(test.name.clone());
                         let id = self.identity(path, lines, &scan, test, read);
-                        let mut cand = self.named_by(&id.test);
-                        for key in &id.lookups {
-                            cand.extend(self.lookup(key).iter().map(|i| *i as usize));
-                        }
-                        cand.sort_unstable();
-                        cand.dedup();
                         let mut clashes = Clashes::new();
-                        let set = cand
-                            .into_iter()
-                            .filter_map(|i| self.judge(i, &id, &mut clashes, read))
-                            .collect();
+                        let mut judge = |(cases, found): (Vec<usize>, Vec<_>)| {
+                            let set: Vec<(u32, Judged)> = cases
+                                .into_iter()
+                                .filter_map(|i| {
+                                    let judged = self.judge(i, &id, &mut clashes, read)?;
+                                    Some((i as u32, judged))
+                                })
+                                .collect();
+                            (set, found)
+                        };
+                        let (mut set, found) = judge(self.candidates(&id, true, read));
+                        summaries = found;
+                        if self.in_a_summary(&set, &summaries) {
+                            (set, summaries) = judge(self.candidates(&id, false, read));
+                        }
                         ident = Some(id);
                         set
                     }
                 }
             }
         };
-        if set.is_empty() {
+        if set.is_empty() && summaries.is_empty() {
             // A case with a long name has not each key of its name.
             let long = ident.as_ref().is_some_and(|id| {
                 name_keys(&id.test.name).iter().any(|key| {
                     self.long.get(key).iter().any(|&i| {
                         let c = &self.cases[i as usize];
                         c.name.contains(id.test.name.as_str())
-                            && id.file_field(row_of(id.form, c), c) != Field::Differs
+                            && id.row_and_file(c).1 != Field::Differs
                     })
                 })
             });
@@ -4178,8 +7652,12 @@ impl<'a> Binder<'a> {
             };
             return (Proof::Unbound, bind.unbound(reason));
         }
-        bind.cases = set.len();
-        let owned = |fit: Fit| set.iter().any(|j| j.own == Some(fit));
+        let mut worst = worst_of(&set);
+        for (summary, _) in &summaries {
+            worst.add(summary.worst);
+        }
+        bind.cases = worst.cases;
+        let owned = |fit: Fit| set.iter().any(|(_, j)| j.own == Some(fit));
         bind.fit = Some(if owned(Fit::File) {
             Fit::File
         } else if owned(Fit::Classname) {
@@ -4190,9 +7668,60 @@ impl<'a> Binder<'a> {
         // The worst cause of the weak links: SD621 names it.
         bind.why = [Why::NoIdentity, Why::NotUnique, Why::ByName]
             .into_iter()
-            .find(|why| set.iter().any(|j| j.why == Some(*why)));
+            .find(|why| {
+                set.iter().any(|(_, j)| j.why == Some(*why))
+                    || summaries.iter().any(|(_, cause)| cause == why)
+            });
         bind.by_name = bind.why.is_some();
-        let (proof, shared) = decide(&set);
+        // No case of a summary has a setting: each of them is in the line
+        // format, in a pair that no row lists, or of an identity not built.
+        bind.setting =
+            common_setting(&mut set.iter().map(|(_, j)| j)).filter(|_| summaries.is_empty());
+        let (mut proof, mut shared) = worst.decide();
+        // A weak pass does not stand beside a failed or skipped case of the name
+        // (section 8.11). The count of the cases, the fit and the cause of SD621
+        // stay those of the set.
+        #[cfg(test)]
+        let set_alone = calls::is_set_alone();
+        #[cfg(not(test))]
+        let set_alone = false;
+        let weak = !set_alone && set.iter().all(|(_, j)| j.own.is_none());
+        // A failed run of the test under a second name fails the tag, also
+        // beside a passed case of its own (section 8.13). It is no case of the
+        // set.
+        let second = ident
+            .as_ref()
+            .filter(|_| !set_alone)
+            .and_then(|id| self.second_failed(id, read));
+        if let Some(other) = second {
+            proof = Proof::Failed(other.name.clone());
+            shared = true;
+            bind.decided = Decided::of(DecidedBy::SecondName, other);
+        } else if weak && matches!(proof, Proof::Passed(..)) {
+            let other = match &ident {
+                Some(id) => {
+                    // A skipped case of a second name changes nothing (section
+                    // 8.13, item 6).
+                    let counts = |c: &Case| {
+                        self.counts_beside(id, c, read)
+                            && !(c.outcome == Outcome::Skip && self.is_second_name(id, c, read))
+                    };
+                    self.beside(self.lists_beside(id, read), counts)
+                }
+                // With `case:`, each case of the name counts, in any file.
+                None => case.and_then(|value| {
+                    self.beside(self.lists_of_value(value, read), |c| c.name == value)
+                }),
+            };
+            if let Some(other) = other {
+                proof = match other.outcome {
+                    Outcome::Fail => Proof::Failed(other.name.clone()),
+                    _ => Proof::Skipped(other.name.clone()),
+                };
+                shared = true;
+                bind.decided = Decided::of(DecidedBy::WeakPass, other);
+            }
+        }
         bind.shared = shared;
         bind.case = match &proof {
             Proof::Passed(n, _) | Proof::Skipped(n) | Proof::Failed(n) => Some(n.clone()),
@@ -4211,10 +7740,10 @@ impl<'a> Binder<'a> {
                 && !head.contains(" \u{203a} ")
                 && head.strip_suffix(value).is_some_and(|p| p.ends_with(' '))
         };
-        let mut names: Vec<&String> = self
-            .lookup(value)
+        let (of_value, of_word) = (self.lookup(value), self.lookup(last_word(value)));
+        let mut names: Vec<&String> = of_value
             .iter()
-            .chain(self.lookup(last_word(value)))
+            .chain(&of_word)
             .map(|i| &self.cases[*i as usize].name)
             .filter(|name| name.contains(value) && (ends(name) || case_keys(name).contains(&value)))
             .collect();
@@ -4224,79 +7753,139 @@ impl<'a> Binder<'a> {
     }
 }
 
-/// The proof of the set, and true when the worst of more than one identity
-/// decided. A case that is own and comes more than once, once in each report or
-/// once for each project of Playwright, is one test that ran again: it passed
-/// when a run passed and none failed. Each other repeat is a case of its own.
-/// The worst case then decides: a failed case, a skipped case, a passed case.
-fn decide(set: &[Judged]) -> (Proof, bool) {
-    let mut order: Vec<Vec<&Judged>> = Vec::new();
-    let mut at = HashMap::new();
-    for j in set {
-        let k = *at.entry(j.key()).or_insert_with(|| {
-            order.push(Vec::new());
-            order.len() - 1
-        });
-        order[k].push(j);
-    }
-    // One result for each identity, or for each of its repeats.
-    let mut results: Vec<(Outcome, &str)> = Vec::new();
-    for runs in &order {
-        let reports: HashSet<&str> = runs.iter().map(|j| j.case.report.as_str()).collect();
-        let one = runs.iter().all(|j| j.own.is_some())
-            && (reports.len() == runs.len() || runs.iter().all(|j| j.repeats));
-        if one {
-            let run = [Outcome::Fail, Outcome::Pass, Outcome::Skip]
-                .into_iter()
-                .find_map(|o| runs.iter().find(|j| j.case.outcome == o));
-            results.extend(run.map(|j| (j.case.outcome, j.case.name.as_str())));
-        } else {
-            results.extend(runs.iter().map(|j| (j.case.outcome, j.case.name.as_str())));
-        }
-    }
-    // 2 reports can each hold the case once: that is one case, also when it is
-    // weak.
-    let alone = order.len() == 1
-        && order[0]
-            .iter()
-            .map(|j| j.case.report.as_str())
-            .collect::<HashSet<_>>()
-            .len()
-            == order[0].len();
-    let shared = results.len() > 1 && !alone;
-    let first = |o: Outcome| results.iter().find(|r| r.0 == o).map(|r| r.1.to_string());
-    let proof = if let Some(n) = first(Outcome::Fail) {
-        Proof::Failed(n)
-    } else if let Some(n) = first(Outcome::Skip) {
-        Proof::Skipped(n)
-    } else if let Some(n) = first(Outcome::Pass) {
-        let (name, runs) = least_passes(set).unwrap_or((n, 0));
-        Proof::Passed(name, runs)
-    } else {
-        Proof::Unbound
-    };
-    (proof, shared)
+/// One case of an identity: the case, true for an own case, and true when its
+/// runner writes one test more than once in a report.
+type Run<'a> = (&'a Case, bool, bool);
+
+/// What the worst of a set needs: the totals of its identities. The totals of
+/// 2 sets with no identity in both add up to the totals of their union.
+#[derive(Clone, Copy, Default)]
+struct Worst<'a> {
+    cases: usize,
+    identities: usize,
+    /// One result for each identity, or for each of its repeats.
+    results: usize,
+    /// With one identity: each of its runs is in a report of its own.
+    once_each: bool,
+    /// The first failed, skipped and passed result, in the order of the first
+    /// case of each identity: that case, and the name of the result.
+    failed: Option<(u32, &'a str)>,
+    skipped: Option<(u32, &'a str)>,
+    passed: Option<(u32, &'a str)>,
+    /// The identity that passed least: its passes (the reports in which it
+    /// passed), and its name. The name decides a tie.
+    least: Option<(usize, &'a str)>,
 }
 
-/// The identity of the set that passed least, with its passes: the reports in
-/// which it passed (D2). An identity that never passed does not count. `None`
-/// when no case passed.
-fn least_passes(set: &[Judged]) -> Option<(String, usize)> {
-    let mut passes: HashMap<_, (&str, HashSet<&str>)> = HashMap::new();
-    for j in set.iter().filter(|j| j.case.outcome == Outcome::Pass) {
-        passes
-            .entry(j.key())
-            .or_insert_with(|| (j.case.name.as_str(), HashSet::new()))
-            .1
-            .insert(j.case.report.as_str());
+impl<'a> Worst<'a> {
+    /// The totals of one identity. `first` is its first case, and `runs` are its
+    /// cases in the order of the reports. A case that is own and comes more than
+    /// once, once in each report or once for each project of Playwright, is one
+    /// test that ran again: it passed when a run passed and none failed. Each
+    /// other repeat is a case of its own.
+    fn identity(first: u32, runs: &[Run<'a>]) -> Worst<'a> {
+        let reports: HashSet<&str> = runs.iter().map(|r| r.0.report.as_str()).collect();
+        let once_each = reports.len() == runs.len();
+        let one = runs.iter().all(|r| r.1) && (once_each || runs.iter().all(|r| r.2));
+        let results: Vec<&'a Case> = if one {
+            [Outcome::Fail, Outcome::Pass, Outcome::Skip]
+                .into_iter()
+                .find_map(|o| runs.iter().find(|r| r.0.outcome == o))
+                .map(|r| r.0)
+                .into_iter()
+                .collect()
+        } else {
+            runs.iter().map(|r| r.0).collect()
+        };
+        let at = |o: Outcome| {
+            results
+                .iter()
+                .find(|c| c.outcome == o)
+                .map(|c| (first, c.name.as_str()))
+        };
+        let passes: HashSet<&str> = runs
+            .iter()
+            .filter(|r| r.0.outcome == Outcome::Pass)
+            .map(|r| r.0.report.as_str())
+            .collect();
+        let passed_run = runs.iter().find(|r| r.0.outcome == Outcome::Pass);
+        Worst {
+            cases: runs.len(),
+            identities: 1,
+            results: results.len(),
+            once_each,
+            failed: at(Outcome::Fail),
+            skipped: at(Outcome::Skip),
+            passed: at(Outcome::Pass),
+            least: passed_run.map(|r| (passes.len(), r.0.name.as_str())),
+        }
     }
-    // The least count first, and the name decides a tie, so the result does
-    // not depend on the order of a hash map.
-    passes
-        .into_values()
-        .map(|(name, reports)| (reports.len(), name))
-        .min()
-        .map(|(n, name)| (name.to_string(), n))
+
+    fn add(&mut self, other: Worst<'a>) {
+        if self.identities == 0 {
+            self.once_each = other.once_each;
+        }
+        self.cases += other.cases;
+        self.identities += other.identities;
+        self.results += other.results;
+        let first = |a: Option<(u32, &'a str)>, b: Option<(u32, &'a str)>| match (a, b) {
+            (Some(a), Some(b)) => Some(if b.0 < a.0 { b } else { a }),
+            (a, b) => a.or(b),
+        };
+        self.failed = first(self.failed, other.failed);
+        self.skipped = first(self.skipped, other.skipped);
+        self.passed = first(self.passed, other.passed);
+        self.least = match (self.least, other.least) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+    }
+
+    /// The proof of the set, and true when the worst of more than one identity
+    /// decided. The worst case decides: a failed case, a skipped case, a passed
+    /// case.
+    fn decide(&self) -> (Proof, bool) {
+        // 2 reports can each hold the case once: that is one case, also when it
+        // is weak.
+        let alone = self.identities == 1 && self.once_each;
+        let shared = self.results > 1 && !alone;
+        let proof = if let Some((_, n)) = self.failed {
+            Proof::Failed(n.to_string())
+        } else if let Some((_, n)) = self.skipped {
+            Proof::Skipped(n.to_string())
+        } else if let Some((_, n)) = self.passed {
+            let (runs, name) = self.least.unwrap_or((0, n));
+            Proof::Passed(name.to_string(), runs)
+        } else {
+            Proof::Unbound
+        };
+        (proof, shared)
+    }
+}
+
+/// The setting of the first weak case of a set, where each weak case has one.
+fn common_setting<'s>(set: &mut dyn Iterator<Item = &'s Judged<'s>>) -> Option<RunnerSetting> {
+    let weak: Vec<_> = set.filter(|j| j.why.is_some()).collect();
+    let first = weak.first()?.setting;
+    first.filter(|_| weak.iter().all(|j| j.setting.is_some()))
+}
+
+/// The totals of the judged cases of a tag, each with its place in the reports.
+fn worst_of<'a>(set: &[(u32, Judged<'a>)]) -> Worst<'a> {
+    let mut at = HashMap::new();
+    let mut order: Vec<(u32, Vec<Run<'a>>)> = Vec::new();
+    for (i, j) in set {
+        let k = *at.entry(j.key()).or_insert_with(|| {
+            order.push((*i, Vec::new()));
+            order.len() - 1
+        });
+        order[k].1.push((j.case, j.own.is_some(), j.repeats));
+    }
+    let mut out = Worst::default();
+    for (first, runs) in &order {
+        out.add(Worst::identity(*first, runs));
+    }
+    out
 }
 
 /// Sets the result of the bind on each full tag of `covers`. It reads the test
@@ -4320,7 +7909,7 @@ pub fn bind_covers(root: &std::path::Path, covers: &mut [Cover], reads: &Reads) 
         }
         return;
     }
-    let binder = Binder::new(&reads.cases, &reads.paths);
+    let binder = Binder::new(&reads.cases, &reads.paths).with_test_files(&reads.in_tree);
     let mut texts: HashMap<String, Option<String>> = HashMap::new();
     for cv in covers.iter_mut().filter(|c| !c.partial) {
         // The stamp covers the code tree only (design 0.8.1, D85).
@@ -4453,6 +8042,28 @@ pub fn bind_object(
 
 /// The text of the reason why a tag binds no case (design 0.8.1, D82, "Formats").
 /// `at` is `<path>:<line>` of the tag.
+/// The text of a proof that a rule beside the set decided (R7): it names the
+/// `classname`, and the `file` where the report has one, of the case.
+fn decided_text(at: &str, test: &str, case: &str, decided: &Decided, what: &str) -> String {
+    let file = decided
+        .file
+        .as_ref()
+        .map_or_else(String::new, |f| format!(" in {f}"));
+    let classname = decided.classname.as_deref();
+    match decided.by {
+        DecidedBy::SecondName => format!(
+            "the test `{test}` of the tag at {at} runs again as `{}`{file} (a subclass or an import), and that case `{case}` failed",
+            classname.unwrap_or("")
+        ),
+        DecidedBy::WeakPass => {
+            let of = classname.map_or_else(String::new, |cn| format!(" of `{cn}`"));
+            format!(
+                "the tag at {at} has no passed case of its own test `{test}`, and the case `{case}`{of}{file} with the name of the test {what}"
+            )
+        }
+    }
+}
+
 fn unbound_text(at: &str, bind: &Bind) -> String {
     let name = bind.test.as_deref().unwrap_or("");
     match bind.reason {
@@ -4472,7 +8083,7 @@ fn unbound_text(at: &str, bind: &Bind) -> String {
             "the test under the tag at {at} has a template name; add `case:\"<name>\"` with one name of the report"
         ),
         Some(Reason::NoCase) if bind.by == By::Case && bind.test.is_none() => format!(
-            "the `case:` of the tag at {at} is not valid: write `case:\"<name>\"` with the whole name of a case between 2 double quotes, and no `\"` inside the name"
+            "the `case:` of the tag at {at} is not valid: write one `case:\"<name>\"` in the tag, with the whole name of a case between 2 double quotes and no `\"` inside the name"
         ),
         Some(Reason::NoCase) if bind.by == By::Case => {
             let near = if bind.near.is_empty() {
@@ -4623,7 +8234,11 @@ impl Evidence {
         let binds = self.binds.get(&(di, r));
         // The text of a failed or skipped case. A shared set names its tests.
         let text = |i: usize, n: &str, plain: String, what: &str| -> String {
-            match binds.and_then(|b| b.get(i)).filter(|b| b.shared) {
+            let bind = binds.and_then(|b| b.get(i));
+            if let Some((b, d)) = bind.and_then(|b| Some((b, b.decided.as_ref()?))) {
+                return decided_text(&proofs[i].0, b.test.as_deref().unwrap_or(n), n, d, what);
+            }
+            match bind.filter(|b| b.shared) {
                 Some(b) => {
                     let at = &proofs[i].0;
                     let path = at.rsplit_once(':').map_or(at.as_str(), |x| x.0);
@@ -4962,6 +8577,166 @@ mod tests {
         assert_eq!(ids("# covers: a#b case:x"), ["a#b"]);
         // A partial tag can have a name too.
         assert!(t("# covers: partial a#b case:x")[0].partial);
+    }
+
+    /// The setting of a weak bind, for the level of SD621 in `strict` (design
+    /// 0.8.1, part B, section 4).
+    #[test]
+    fn a_bind_names_its_setting_only_where_a_setting_fixes_each_weak_case() {
+        use RunnerSetting::{ImportPath, TestPath};
+        const JS: &str = "// covers: a#b\nit('closes', () => {\n});\n";
+        const TWIN: &str =
+            "// covers: a#b\nit('closes', () => {\n});\n\nit('closes', () => {\n});\n";
+        const GO: &str = "package valves\n\n// covers: a#b\nfunc TestClose(t *testing.T) {\n}\n";
+        const PY: &str = "# covers: a#b\ndef test_closes():\n    pass\n";
+        const BY_CASE: &str = "// covers: a#b case:\"closes\"\n";
+        let jest = || case("closes", Some("closes"), None, Outcome::Pass);
+        let of = |path: &str, text: &str, cases: &[Case], files: &[&str], modules: &[&str]| {
+            let lines: Vec<&str> = text.lines().collect();
+            let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
+            let read = |p: &str| {
+                let folder = p.strip_suffix("go.mod")?.trim_end_matches('/');
+                modules
+                    .iter()
+                    .filter_map(|m| m.split_once('='))
+                    .find(|(dir, _)| *dir == folder)
+                    .map(|(_, path)| format!("module {path}\n"))
+            };
+            let tag = lines.iter().position(|l| l.contains("covers:")).unwrap();
+            let value = tags_with_case(lines[tag])[0].case.clone();
+            let binder = Binder::new(cases, &files);
+            let (_, bind) = binder.bind_with(path, &lines, tag, value.as_deref(), &read);
+            (bind.why, bind.setting)
+        };
+        // The 2 fixable rows: the defaults of jest-junit, and a word of Go.
+        assert_eq!(
+            of("t/v.test.js", JS, &[jest()], &["t/v.test.js"], &[]),
+            (Some(Why::ByName), Some(TestPath))
+        );
+        let dot = case("TestClose", Some("."), None, Outcome::Pass);
+        let two = ["go.mod", "solo/go.mod", "v_test.go", "solo/s_test.go"];
+        let modules = ["=example.test/app", "solo=solo"];
+        assert_eq!(
+            of("v_test.go", GO, std::slice::from_ref(&dot), &two, &modules),
+            (Some(Why::NotUnique), Some(ImportPath))
+        );
+        let short = case("TestClose", Some("entry"), None, Outcome::Pass);
+        let folders = ["go.mod", "a/entry/x_test.go", "b/entry/y_test.go"];
+        assert_eq!(
+            of(
+                "a/entry/x_test.go",
+                GO,
+                &[short],
+                &folders,
+                &["=example.test/app"]
+            ),
+            (Some(Why::NotUnique), Some(ImportPath))
+        );
+        // The same with `case:`.
+        assert_eq!(
+            of("t/v.test.js", BY_CASE, &[jest()], &["t/v.test.js"], &[]),
+            (Some(Why::ByName), Some(TestPath))
+        );
+        assert_eq!(
+            of(
+                "v_test.go",
+                "// covers: a#b case:TestClose\n",
+                std::slice::from_ref(&dot),
+                &two,
+                &modules
+            ),
+            (Some(Why::NotUnique), Some(ImportPath))
+        );
+        // No setting: the line format, a pair that no row lists, pytest.
+        let line = case("closes", None, None, Outcome::Pass);
+        assert_eq!(
+            of("t/v.test.js", JS, &[line], &["t/v.test.js"], &[]),
+            (Some(Why::ByName), None)
+        );
+        let unlisted = case("closes", Some("a::b"), None, Outcome::Pass);
+        assert_eq!(
+            of("t/b.test.js", JS, &[unlisted], &["t/b.test.js"], &[]).1,
+            None
+        );
+        let py = case("test_closes", Some("test_v"), None, Outcome::Pass);
+        let modules_of_py = ["a/test_v.py", "b/test_v.py"];
+        assert_eq!(
+            of("a/test_v.py", PY, &[py], &modules_of_py, &[]),
+            (Some(Why::NotUnique), None)
+        );
+        // The row of the defaults of jest-junit is fixable only where the
+        // `classname` is a title or a title reading of the test. A word can
+        // also be a module of pytest, which no setting of jest-junit changes.
+        const GROUP: &str =
+            "describe('Valves', () => {\n  // covers: a#b\n  it('closes', () => {\n  });\n});\n";
+        let title = case("Valves closes", Some("Valves"), None, Outcome::Pass);
+        assert_eq!(
+            of("t/v.test.js", GROUP, &[title], &["t/v.test.js"], &[]),
+            (Some(Why::ByName), Some(TestPath))
+        );
+        let module = case("Valves closes", Some("test_v"), None, Outcome::Pass);
+        assert_eq!(
+            of("t/v.test.js", GROUP, &[module], &["t/v.test.js"], &[]),
+            (Some(Why::ByName), None)
+        );
+        let named = case("closes", Some("test_v"), None, Outcome::Pass);
+        assert_eq!(
+            of("t/v.test.js", BY_CASE, &[named], &["t/v.test.js"], &[]),
+            (Some(Why::ByName), None)
+        );
+        // A twin: the identity of the test is not unique.
+        assert_eq!(
+            of("t/v.test.js", TWIN, &[jest()], &["t/v.test.js"], &[]),
+            (Some(Why::ByName), None)
+        );
+        // A word of Go that 2 files of one import path share: the full path
+        // does not tell them apart either. And Go with no `go.mod`.
+        let copies = ["go.mod", "copy/go.mod", "v_test.go", "copy/v_test.go"];
+        let same = ["=example.test/app", "copy=example.test/app"];
+        assert_eq!(
+            of("v_test.go", GO, std::slice::from_ref(&dot), &copies, &same),
+            (Some(Why::NotUnique), None)
+        );
+        let plain = case("TestClose", Some("valves"), None, Outcome::Pass);
+        assert_eq!(
+            of(
+                "a/valves/x_test.go",
+                GO,
+                &[plain],
+                &["a/valves/x_test.go"],
+                &[]
+            ),
+            (Some(Why::ByName), None)
+        );
+        // One weak case with no setting in the set: no setting for the bind.
+        let mixed = [jest(), case("closes", None, None, Outcome::Pass)];
+        assert_eq!(
+            of("t/v.test.js", JS, &mixed, &["t/v.test.js"], &[]),
+            (Some(Why::ByName), None)
+        );
+    }
+
+    /// Note 3: a second `case:` of one tag is not lost in silence.
+    #[test]
+    fn a_second_case_of_a_tag_makes_the_case_not_valid() {
+        let cases = |l: &str| {
+            let of = |t: Tag| t.case.unwrap_or_default();
+            tags_with_case(l).into_iter().map(of).collect::<Vec<_>>()
+        };
+        assert_eq!(cases("# covers: a#b case:test_x case:test_y"), [""]);
+        assert_eq!(
+            cases("# covers: a#b, c#d case:test_x, case:test_y"),
+            ["", ""]
+        );
+        // Guard: the quoted form with a second `case:` stays not valid.
+        assert_eq!(cases("# covers: a#b case:\"a\" case:\"c\""), [""]);
+        // Guard: 2 tags of one line, with one `case:` each, bind both.
+        assert_eq!(
+            cases("# covers: a#b case:test_x covers: c#d case:test_y"),
+            ["test_x", "test_y"]
+        );
+        // Guard: the text `case:` inside a quoted name is a part of the name.
+        assert_eq!(cases("# covers: a#b case:\"a case: b\""), ["a case: b"]);
     }
 
     #[test]
@@ -5481,9 +9256,19 @@ mod tests {
                 Some(Fit::Name),
             ),
         ];
+        // The other test file of Vitest defines the test of the tag: rule 1
+        // leaves its case out only where it can read the definition.
+        let read = |p: &str| {
+            (p == "tests/pumps.test.ts")
+                .then(|| "describe('V', () => {\n  it('x', () => {\n  });\n});\n".to_string())
+        };
         for (path, text, files, name, classname, file, want) in rows {
             let cases = [case(name, classname, file, Outcome::Pass)];
-            let (proof, bind) = bind_of(path, text, None, &cases, files);
+            let lines: Vec<&str> = text.lines().collect();
+            let tag = lines.iter().position(|l| l.contains("covers:")).unwrap();
+            let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
+            let (proof, bind) =
+                Binder::new(&cases, &files).bind_with(path, &lines, tag, None, &read);
             assert_eq!(bind.fit, want, "{path} / {classname:?} / {file:?}");
             assert_eq!(
                 proof != Proof::Unbound,
@@ -6030,7 +9815,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_case_name_is_read_in_less_than_2_seconds() {
+    fn a_long_case_name_has_few_keys() {
         // 8,000 dots, and 1,200 times `(a.`: the keys of such a name grew with
         // the square of its separators (73 s and 65 s before the cap).
         let text = "# covers: a#b\ndef test_closes():\n    pass\n";
@@ -6041,10 +9826,14 @@ mod tests {
         for name in names {
             assert!(is_long(&name));
             let cases = [case(&name, Some("tests.test_a"), None, Outcome::Pass)];
-            let start = std::time::Instant::now();
+            // The maps of the names hold at most 67 keys of a name, and the map
+            // of the long names holds the first and the last 33 segments of its
+            // head, and 2 last words.
+            let binder = Binder::new(&cases, &[]);
+            let (keys, long) = (binder.entries(), binder.long.entries());
+            assert!(keys <= 67 && long <= 68, "{keys} keys and {long} long keys");
             let (proof, bind) =
                 bind_of("tests/test_a.py", text, None, &cases, &["tests/test_a.py"]);
-            assert!(start.elapsed().as_secs_f64() < 2.0, "{:?}", start.elapsed());
             assert_eq!(proof, Proof::Unbound);
             assert_eq!(bind.reason, Some(Reason::LongName));
             // The whole name still binds by `case:`.
@@ -6269,9 +10058,9 @@ mod tests {
         // The cost of a naive bind is tags x cases x files: for 300 files it
         // is more than 10 s in a debug build. The index makes it a few ms.
         let (dir, mut covers, reads) = scale(300);
-        let start = std::time::Instant::now();
+        calls::reset();
         bind_covers(&dir, &mut covers, &reads);
-        let took = start.elapsed();
+        let judged = calls::get()[calls::JUDGE];
         let _ = std::fs::remove_dir_all(&dir);
         assert!(
             covers
@@ -6280,7 +10069,7 @@ mod tests {
                 .all(|(i, c)| c.proof == Some(Proof::Passed(format!("test_a{i}"), 1))),
             "each tag binds to the first test below it"
         );
-        assert!(took.as_secs_f64() < 2.0, "the bind took {took:?}");
+        assert!((300..=600).contains(&judged), "judged {judged}");
     }
 
     /// Run it with `cargo test --release -- --ignored bind_of_5000`.
@@ -7012,6 +10801,31 @@ mod matrix {
         ]
     }
 
+    /// The texts of the other test files of the neighbors. Rule 1 leaves a case
+    /// of such a file out only where a definition of it builds the case.
+    const NEIGHBOR_TEXTS: &[(&str, &str)] = &[
+        (
+            "web/pumps.test.ts",
+            "describe('Valves', () => {\n  it('closes', () => {\n  });\n  it('test_closes', () => {\n  });\n});\n",
+        ),
+        (
+            "tests/pumps.test.ts",
+            "describe('Valves', () => {\n  it('closes', () => {\n  });\n});\n",
+        ),
+        (
+            "e2e/pumps.spec.ts",
+            "test.describe('Valves', () => {\n  test('closes', async () => {\n  });\n});\n",
+        ),
+    ];
+
+    /// A neighbor that no definition of its file can build stays a weak link
+    /// (the amendment of ADR 0034 of 2026-11-28): the `def` of pytest in
+    /// `tools/test_pumps.py` cannot have the name `Valves closes`, which has a
+    /// space.
+    fn no_definition_builds(runner: &str, neighbor: &str) -> bool {
+        runner == "vitest" && neighbor == "other-runner-pytest"
+    }
+
     fn case_of(shape: Shape, name: &str, outcome: Outcome) -> Case {
         Case {
             name: name.to_string(),
@@ -7041,7 +10855,12 @@ mod matrix {
                 .map(|(_, t)| t.to_string())
         };
         // ADAPTER
-        Binder::new(cases, &files).bind_with(path, &lines, tag, case_name, &read)
+        let binder = Binder::new(cases, &files);
+        let got = binder.bind_with(path, &lines, tag, case_name, &read);
+        let reference = super::reference::Reference::new(&binder);
+        let want = reference.bind_with(path, &lines, tag, case_name, &read);
+        assert_eq!(got, want, "the same result: {path} {cases:?}");
+        got
     }
 
     fn word(proof: &Proof, bind: &Bind) -> String {
@@ -7060,7 +10879,19 @@ mod matrix {
 
     #[test]
     fn no_cell_of_the_matrix_gives_a_silent_false_proof_or_hides_a_fail() {
-        let start = std::time::Instant::now();
+        grid();
+    }
+
+    /// The grid with the proof of each set alone, as
+    /// `the_set_alone_gives_the_result_of_each_cell_older_than_8_11` says why.
+    #[test]
+    fn no_set_of_the_matrix_loses_the_case_of_its_failed_test() {
+        calls::set_alone(true);
+        grid();
+        calls::set_alone(false);
+    }
+
+    fn grid() {
         let mut binds = 0;
         let mut red: Vec<String> = Vec::new();
         for r in runners() {
@@ -7103,13 +10934,18 @@ mod matrix {
                             cases.push(case_of(n.case, n.case.0, result));
                             files.extend(n.file);
                         }
-                        let (proof, bind) = run(r.path, r.text, None, &cases, &files, r.manifests);
+                        let manifests: Vec<(&str, &str)> =
+                            r.manifests.iter().chain(NEIGHBOR_TEXTS).copied().collect();
+                        calls::reset();
+                        let (proof, bind) = run(r.path, r.text, None, &cases, &files, &manifests);
+                        let judged = calls::get()[calls::JUDGE];
+                        assert!(judged <= 4, "{}: judged {judged} of {cases:?}", r.label);
                         binds += 1;
                         // A6: the step of the other file never removes an own
                         // case.
                         if outcome.is_some() {
                             let mine = &cases[..cases.len() - usize::from(n.is_some())];
-                            let (_, alone) = run(r.path, r.text, None, mine, &files, r.manifests);
+                            let (_, alone) = run(r.path, r.text, None, mine, &files, &manifests);
                             if alone.cases != mine.len() {
                                 let label = n.map_or("none", |n| n.label);
                                 red.push(format!("A6 {} near={label}", r.label));
@@ -7131,11 +10967,14 @@ mod matrix {
                         if matches!(own, Own::Failed | Own::Skipped) && passed {
                             red.push(format!("A2 {id}"));
                         }
-                        // A3: the counter-constraint.
-                        if r.silent && own == Own::Passed && !(passed && !bind.by_name) {
+                        // A3: the counter-constraint. A neighbor that no
+                        // definition builds is a weak link.
+                        let silent =
+                            r.silent && !n.is_some_and(|n| no_definition_builds(r.label, n.label));
+                        if silent && own == Own::Passed && !(passed && !bind.by_name) {
                             red.push(format!("A3 {id}"));
                         }
-                        if r.silent
+                        if silent
                             && own == Own::Absent
                             && !(proof == Proof::Unbound
                                 && bind.reason == Some(Reason::NoCase)
@@ -7159,7 +10998,6 @@ mod matrix {
                 }
             }
         }
-        let took = start.elapsed();
         assert!(
             red.is_empty(),
             "{} red of {binds} binds\n{}",
@@ -7167,7 +11005,6 @@ mod matrix {
             red.join("\n")
         );
         assert!(binds >= 450, "{binds}");
-        assert!(took.as_secs_f64() < 1.0, "{binds} binds took {took:?}");
     }
 
     /// A named cell: the tag file, the cases, the other test files, the
@@ -7688,7 +11525,2206 @@ mod matrix {
         more.extend(trigger_cells());
         more.extend(crate_cells());
         more.extend(namespace_cells());
+        more.extend(identity_cells());
+        more.extend(invariant_cells());
+        more.extend(no_passed_own_cells());
+        more.extend(checker_cells());
+        more.extend(second_name_cells());
+        more.extend(second_name_form_cells());
+        more.extend(second_check_cells());
         more
+    }
+
+    /// The cells of section 8.12 of the design of part B: the separator of
+    /// jest-junit (finding 1) and the twin of a template group (i6b).
+    fn checker_cells() -> Vec<Named> {
+        use Outcome::{Fail, Pass};
+        const JS: &str = "tests/valves.test.js";
+        const OTHER: &str = "tests/pumps.test.js";
+        const NESTED: &str = "describe('Valves', () => {\n  describe('timeout', () => {\n    // covers: a#b\n    it('closes', () => {\n    });\n  });\n});\n";
+        const SCRIPT: &str = "describe('format.js', () => {\n  describe('timeout', () => {\n    // covers: a#b\n    it('closes', () => {\n    });\n  });\n});\n";
+        const TITLED: &str = "describe('Valves', () => {\n  describe('timeout', () => {\n    // covers: a#b\n    it('closes', () => {\n    });\n  });\n});\ndescribe('Valves > timeout', () => {\n  it('closes', () => {\n  });\n});\n";
+        const I6B: &str = "describe('Valves', () => {\n  // covers: a#b\n  it('closes', () => {\n  });\n});\ndescribe('Pumps', () => {\n  describe.each(['Valves'])('%s', () => {\n    it('closes', () => {\n    });\n  });\n});\n";
+        const TOP_EACH: &str = "describe('Valves', () => {\n  // covers: a#b\n  it('closes', () => {\n  });\n});\ndescribe.each(['Valves'])('%s', () => {\n  it('closes', () => {\n  });\n});\n";
+        // With `ancestorSeparator`, jest-junit joins the groups with it, and
+        // it puts 1 space before the title.
+        let sep = |file, o| {
+            c(
+                "Valves > timeout closes",
+                Some("Valves > timeout closes"),
+                file,
+                o,
+            )
+        };
+        let line = || second(c("Valves timeout closes", None, None, Pass));
+        let nested = |id, cases, want| Named {
+            files: &["tests/valves.test.js", "tests/pumps.test.js"],
+            ..cell(id, JS, NESTED, cases, want)
+        };
+        let named = |name, o| c(name, Some(name), Some(JS), o);
+        vec![
+            // Finding 5, 2 paths of the read of a word that must keep a case
+            // of another place: a tag of another language than the row, and a
+            // class of the tag with the name of another module.
+            Named {
+                files: &["tests/v.test.js", "go.mod", "w1/v_test.go"],
+                manifests: &[
+                    ("go.mod", "module example.org/app\n"),
+                    (
+                        "w1/v_test.go",
+                        "package v\n\nfunc TestCloses(t *testing.T) {\n}\n",
+                    ),
+                ],
+                ..cell(
+                    "8.12: a tag of another row reads the cases of a Go word",
+                    "tests/v.test.js",
+                    "// covers: a#b\ntest('TestCloses', () => {\n});\n",
+                    vec![
+                        c("TestCloses", Some("w1"), None, Fail),
+                        second(c("TestCloses", Some("w1"), None, Fail)),
+                        second(c(" TestCloses", Some(" TestCloses"), None, Pass)),
+                    ],
+                    "failed+by-name",
+                )
+            },
+            Named {
+                files: &["tests/test_valves.py", "py/TestGate.py"],
+                manifests: &[("py/TestGate.py", "def test_closes():\n    pass\n")],
+                ..cell(
+                    "8.12: a class of the tag with the name of another module reads its word",
+                    "tests/test_valves.py",
+                    "class TestGate:\n    # covers: a#b\n    def test_closes(self):\n        pass\n",
+                    vec![
+                        c("test_closes", Some("TestGate"), None, Fail),
+                        second(c("test_closes", Some("TestGate"), None, Fail)),
+                        second(c("test_closes", None, None, Pass)),
+                    ],
+                    "failed+not-unique",
+                )
+            },
+            nested(
+                "8.12 sep2: a failed case with the separator `>`",
+                vec![sep(None, Fail), line()],
+                "failed+by-name",
+            ),
+            nested(
+                "8.12 sep4: sep2 with the `file` of the tag file",
+                vec![sep(Some(JS), Fail), line()],
+                "failed+by-name",
+            ),
+            nested(
+                "8.12 sep6: sep2, and the name passed with the `file` of another file",
+                vec![sep(None, Fail), line(), second(sep(Some(OTHER), Pass))],
+                "failed+by-name",
+            ),
+            nested(
+                "8.12 sep8: the own case with the `file` and the separator `>`",
+                vec![sep(Some(JS), Pass)],
+                "passed",
+            ),
+            nested(
+                "8.12 sep2 with the separator of 1 angle quote",
+                vec![
+                    c(
+                        "Valves \u{203a} timeout closes",
+                        Some("Valves \u{203a} timeout closes"),
+                        None,
+                        Fail,
+                    ),
+                    line(),
+                ],
+                "failed+by-name",
+            ),
+            cell(
+                "8.12: another definition builds the name with the separator",
+                JS,
+                TITLED,
+                vec![sep(Some(JS), Pass)],
+                "passed+not-unique",
+            ),
+            cell(
+                "8.12: a script title of the first group with the separator",
+                JS,
+                SCRIPT,
+                vec![
+                    c("format.js > timeout closes", Some("format.js"), None, Fail),
+                    second(c("format.js timeout closes", None, None, Pass)),
+                ],
+                "failed+by-name",
+            ),
+            nested(
+                "8.12 guard: the line format has no row of jest-junit",
+                vec![c("Valves > timeout closes", None, None, Pass)],
+                "unbound",
+            ),
+            cell(
+                "8.12 i6b: a template group below another group is no twin",
+                JS,
+                I6B,
+                vec![
+                    named("Valves closes", Pass),
+                    named("Pumps Valves closes", Fail),
+                ],
+                "passed",
+            ),
+            cell(
+                "8.12 guard: a template group at the top can give the full title",
+                JS,
+                TOP_EACH,
+                vec![named("Valves closes", Pass)],
+                "passed+not-unique",
+            ),
+        ]
+    }
+
+    const PY_VALVE: &str =
+        "class TestValve:\n    # covers: a#b\n    def test_closes(self):\n        pass\n";
+    const PY_FAST: &str =
+        "from tests.test_valves import TestValve\n\n\nclass TestFastValve(TestValve):\n    pass\n";
+    const PY_FUNCTION: &str = "# covers: a#b\ndef test_closes():\n    pass\n";
+    const JAVA_VALVE: &str = "package com.example;\n\nclass ValveTest {\n    // covers: a#b\n    @Test\n    void closes() {\n    }\n}\n";
+    const JAVA_FAST: &str = "package com.example;\n\nclass FastValveTest extends ValveTest {\n}\n";
+    const TWO_GROUPS: &str = "describe('Valves', () => {\n  describe('timeout', () => {\n    // covers: a#b\n    it('closes', () => {\n    });\n  });\n});\n";
+
+    /// A case of the test `name` with the `classname` `cn`.
+    fn of(cn: &str, name: &str, outcome: Outcome) -> Case {
+        c(name, Some(cn), None, outcome)
+    }
+
+    /// The cells of section 8.13 of the design of part B: the second names of
+    /// a test that runs again (Q7) and another separator of jest-junit (Q8).
+    fn second_name_cells() -> Vec<Named> {
+        use Outcome::{Fail, Pass, Skip};
+        const PY: &str = "tests/test_valves.py";
+        const PY_SAME: &str = "class TestValve:\n    # covers: a#b\n    def test_closes(self):\n        pass\n\n\nclass TestFastValve(TestValve):\n    pass\n";
+        const PY_FASTER: &str = "from tests.test_fast import TestFastValve\n\n\nclass TestFasterValve(TestFastValve):\n    pass\n";
+        const JAVA: &str = "src/test/java/com/example/ValveTest.java";
+        const KT: &str = "src/test/kotlin/com/example/ValveTest.kt";
+        const KT_VALVE: &str = "package com.example\n\nopen class ValveTest {\n    // covers: a#b\n    @Test\n    fun closes() {\n    }\n}\n";
+        const KT_FAST: &str = "package com.example\n\nclass FastValveTest : ValveTest()\n";
+        const CS: &str = "tests/ValveTest.cs";
+        const CS_VALVE: &str = "namespace Valves.Tests\n{\n    public class ValveTest\n    {\n        // covers: a#b\n        [Fact]\n        public void Closes()\n        {\n        }\n    }\n}\n";
+        const CS_FAST: &str = "namespace Valves.Tests\n{\n    public class FastValveTest : ValveTest\n    {\n    }\n}\n";
+        const PHP: &str = "tests/ValveTest.php";
+        const PHP_VALVE: &str = "<?php\n\nclass ValveTest extends TestCase\n{\n    // covers: a#b\n    public function testCloses(): void\n    {\n    }\n}\n";
+        const PHP_FAST: &str = "<?php\n\nfinal class FastValveTest extends ValveTest\n{\n}\n";
+        let own = |cn: &str| of(cn, "test_closes", Pass);
+        let fails = |cn: &str| of(cn, "test_closes", Fail);
+        type Texts = &'static [(&'static str, &'static str)];
+        type Files = &'static [&'static str];
+        // A tag with the other test files and their texts.
+        fn two(
+            id: &'static str,
+            path: &'static str,
+            text: &'static str,
+            files: Files,
+            manifests: Texts,
+            cases: Vec<Case>,
+            want: &'static str,
+        ) -> Named {
+            Named {
+                files,
+                manifests,
+                ..cell(id, path, text, cases, want)
+            }
+        }
+        // A tag in `tests/test_valves.py`.
+        let py = |id, text, files, texts, cases, want| two(id, PY, text, files, texts, cases, want);
+        let of_the_class = |cn: &str, name: &str, o| of(cn, name, o);
+        let php = |class: &str, o| {
+            c(
+                "testCloses",
+                Some(class),
+                Some(&format!("/app/tests/{class}.php")),
+                o,
+            )
+        };
+        let sep = |name: &str, o| c(name, Some(name), None, o);
+        let sep_pass = || second(c("Valves timeout closes", None, None, Pass));
+        vec![
+            py(
+                "8.13 py-sub: a subclass in the file of the test failed",
+                PY_SAME,
+                &[PY],
+                &[(PY, PY_SAME)],
+                vec![
+                    own("tests.test_valves.TestValve"),
+                    fails("tests.test_valves.TestFastValve"),
+                ],
+                "failed",
+            ),
+            py(
+                "8.13 py-sub-file: a subclass in another file failed",
+                PY_VALVE,
+                &[PY, "tests/test_fast.py"],
+                &[("tests/test_fast.py", PY_FAST)],
+                vec![
+                    own("tests.test_valves.TestValve"),
+                    fails("tests.test_fast.TestFastValve"),
+                ],
+                "failed",
+            ),
+            py(
+                "8.13 py-sub-2: a subclass of a subclass failed",
+                PY_VALVE,
+                &[PY, "tests/test_fast.py", "tests/test_faster.py"],
+                &[
+                    ("tests/test_fast.py", PY_FAST),
+                    ("tests/test_faster.py", PY_FASTER),
+                ],
+                vec![
+                    own("tests.test_valves.TestValve"),
+                    fails("tests.test_faster.TestFasterValve"),
+                ],
+                "failed",
+            ),
+            py(
+                "8.13 py-import: a module that imports the test failed",
+                PY_FUNCTION,
+                &[PY, "tests/test_again.py"],
+                &[(
+                    "tests/test_again.py",
+                    "from tests.test_valves import (\n    other,\n    test_closes,\n)\n",
+                )],
+                vec![own("tests.test_valves"), fails("tests.test_again")],
+                "failed",
+            ),
+            py(
+                "8.13 py-import-star: a relative import of each name failed",
+                PY_FUNCTION,
+                &[PY, "tests/test_again.py"],
+                &[("tests/test_again.py", "from .test_valves import *\n")],
+                vec![own("tests.test_valves"), fails("tests.test_again")],
+                "failed",
+            ),
+            two(
+                "8.13 java-sub: a Java subclass failed",
+                JAVA,
+                JAVA_VALVE,
+                &[JAVA, "src/test/java/com/example/FastValveTest.java"],
+                &[("src/test/java/com/example/FastValveTest.java", JAVA_FAST)],
+                vec![
+                    of_the_class("com.example.ValveTest", "closes", Pass),
+                    of_the_class("com.example.FastValveTest", "closes", Fail),
+                ],
+                "failed",
+            ),
+            two(
+                "8.13 kotlin-sub: a Kotlin subclass failed",
+                KT,
+                KT_VALVE,
+                &[KT, "src/test/kotlin/com/example/FastValveTest.kt"],
+                &[("src/test/kotlin/com/example/FastValveTest.kt", KT_FAST)],
+                vec![
+                    of_the_class("com.example.ValveTest", "closes", Pass),
+                    of_the_class("com.example.FastValveTest", "closes", Fail),
+                ],
+                "failed",
+            ),
+            two(
+                "8.13 cs-sub: a C# subclass failed",
+                CS,
+                CS_VALVE,
+                &[CS, "tests/FastValveTest.cs"],
+                &[("tests/FastValveTest.cs", CS_FAST)],
+                vec![
+                    of_the_class("Valves.Tests.ValveTest", "Closes", Pass),
+                    of_the_class("Valves.Tests.FastValveTest", "Closes", Fail),
+                ],
+                "failed",
+            ),
+            two(
+                "8.13 php-sub: a PHP subclass failed",
+                PHP,
+                PHP_VALVE,
+                &[PHP, "tests/FastValveTest.php"],
+                &[("tests/FastValveTest.php", PHP_FAST)],
+                vec![php("ValveTest", Pass), php("FastValveTest", Fail)],
+                "failed",
+            ),
+            // The cost: a class of the same name in another module counts too.
+            py(
+                "8.13 cost: a subclass of another class of the name counts",
+                PY_VALVE,
+                &[PY, "other/test_pumps.py"],
+                &[(
+                    "other/test_pumps.py",
+                    "class TestValve:\n    pass\n\n\nclass TestFastValve(TestValve):\n    pass\n",
+                )],
+                vec![
+                    own("tests.test_valves.TestValve"),
+                    fails("other.test_pumps.TestFastValve"),
+                ],
+                "failed",
+            ),
+            two(
+                "8.13 guard: a passed case of a subclass proves no abstract base",
+                JAVA,
+                JAVA_VALVE,
+                &[JAVA, "src/test/java/com/example/FastValveTest.java"],
+                &[("src/test/java/com/example/FastValveTest.java", JAVA_FAST)],
+                vec![of_the_class("com.example.FastValveTest", "closes", Pass)],
+                "unbound",
+            ),
+            py(
+                "8.13 guard: a skipped case of a second name beside a passed own case",
+                PY_SAME,
+                &[PY],
+                &[(PY, PY_SAME)],
+                vec![
+                    own("tests.test_valves.TestValve"),
+                    of("tests.test_valves.TestFastValve", "test_closes", Skip),
+                ],
+                "passed",
+            ),
+            // Item 6: a skipped case of a second name changes nothing, also for
+            // a tag with weak links only, so the skip of section 8.11 does not
+            // read it.
+            py(
+                "8.13 guard: a skipped case of a second name beside a weak pass",
+                PY_SAME,
+                &[PY],
+                &[(PY, PY_SAME)],
+                vec![
+                    of("tests.test_valves.TestFastValve", "test_closes", Skip),
+                    second(c("test_closes", None, None, Pass)),
+                ],
+                "passed+by-name",
+            ),
+            py(
+                "8.13 guard: an alias of a base is a limit",
+                PY_VALVE,
+                &[PY, "tests/test_fast.py"],
+                &[(
+                    "tests/test_fast.py",
+                    "from tests.test_valves import TestValve as V\n\n\nclass TestFastValve(V):\n    pass\n",
+                )],
+                vec![
+                    own("tests.test_valves.TestValve"),
+                    fails("tests.test_fast.TestFastValve"),
+                ],
+                "passed",
+            ),
+            two(
+                "8.13 sep-colons: a failed case with another separator",
+                "tests/valves.test.js",
+                TWO_GROUPS,
+                &["tests/valves.test.js"],
+                &[],
+                vec![sep("Valves :: timeout closes", Fail), sep_pass()],
+                "failed+by-name",
+            ),
+            two(
+                "8.13 sep-colons with a passed own case beside it",
+                "tests/valves.test.js",
+                TWO_GROUPS,
+                &["tests/valves.test.js"],
+                &[],
+                vec![
+                    sep("Valves :: timeout closes", Fail),
+                    c(
+                        "Valves timeout closes",
+                        Some("Valves timeout closes"),
+                        Some("tests/valves.test.js"),
+                        Pass,
+                    ),
+                ],
+                "passed",
+            ),
+            two(
+                "8.13 guard: a separator with a letter does not count",
+                "tests/valves.test.js",
+                TWO_GROUPS,
+                &["tests/valves.test.js"],
+                &[],
+                vec![sep("Valves and timeout closes", Fail), sep_pass()],
+                "passed+by-name",
+            ),
+        ]
+    }
+
+    /// A tag file and 1 other test file, each with its text: the cells of the
+    /// forms of the class lines and the import lines.
+    #[allow(clippy::too_many_arguments)]
+    fn second_file(
+        id: &'static str,
+        files: &'static [&'static str; 2],
+        texts: &'static [(&'static str, &'static str); 2],
+        cases: Vec<Case>,
+        want: &'static str,
+    ) -> Named {
+        Named {
+            files,
+            manifests: texts,
+            ..cell(id, files[0], texts[0].1, cases, want)
+        }
+    }
+
+    /// The forms of the class lines of section 8.13 (items 2 and 5): each
+    /// subclass makes a second name, so its failed case fails the tag.
+    fn second_name_form_cells() -> Vec<Named> {
+        use Outcome::{Fail, Pass};
+        macro_rules! form {
+            ($id:expr, $tag:expr, $tag_text:expr, $other:expr, $other_text:expr, $own:expr, $failed:expr) => {{
+                const FILES: &[&str; 2] = &[$tag, $other];
+                const TEXTS: &[(&str, &str); 2] = &[($tag, $tag_text), ($other, $other_text)];
+                second_file($id, FILES, TEXTS, vec![$own, $failed], "failed")
+            }};
+        }
+        macro_rules! python {
+            ($id:expr, $other_text:expr, $name:expr) => {
+                form!(
+                    $id,
+                    "tests/test_valves.py",
+                    "class TestValve:\n    # covers: a#b\n    def test_closes(self):\n        pass\n",
+                    "tests/test_fast.py",
+                    $other_text,
+                    of("tests.test_valves.TestValve", "test_closes", Pass),
+                    of("tests.test_fast.TestFastValve", $name, Fail)
+                )
+            };
+        }
+        macro_rules! java {
+            ($id:expr, $other_text:expr, $name:expr) => {
+                form!(
+                    $id,
+                    "src/test/java/com/example/ValveTest.java",
+                    "package com.example;\n\nclass ValveTest<T> {\n    // covers: a#b\n    @Test\n    void closes() {\n    }\n}\n",
+                    "src/test/java/com/example/FastValveTest.java",
+                    $other_text,
+                    of("com.example.ValveTest", "closes", Pass),
+                    of("com.example.FastValveTest", $name, Fail)
+                )
+            };
+        }
+        macro_rules! csharp {
+            ($id:expr, $name:expr) => {
+                form!(
+                    $id,
+                    "tests/ValveTest.cs",
+                    "namespace Valves.Tests;\n\npublic class ValveTest\n{\n    // covers: a#b\n    [Fact]\n    public void Closes()\n    {\n    }\n}\n",
+                    "tests/FastValveTest.cs",
+                    "namespace Valves.Tests;\n\npublic class FastValveTest : ValveTest, IDisposable\n    where T : class\n{\n}\n",
+                    of("Valves.Tests.ValveTest", "Closes", Pass),
+                    of("Valves.Tests.FastValveTest", $name, Fail)
+                )
+            };
+        }
+        vec![
+            python!(
+                "8.13 form: a Python header over 3 lines, a dotted base second in the list",
+                "from tests import test_valves\n\n\nclass TestFastValve(\n    OtherBase,\n    test_valves.TestValve,\n):\n    pass\n",
+                "test_closes"
+            ),
+            python!(
+                "8.13 form: a generic base and a keyword argument",
+                "from tests import test_valves\n\n\nclass TestFastValve(test_valves.TestValve[int], metaclass=Meta):\n    pass\n",
+                "test_closes"
+            ),
+            python!(
+                "8.13 form: a row tail of pytest",
+                "from tests.test_valves import TestValve\n\n\nclass TestFastValve(TestValve):\n    pass\n",
+                "test_closes[1]"
+            ),
+            python!(
+                "8.13 form: a decorated class with a comment after its head",
+                "from tests.test_valves import TestValve\n\n\n@mark\nclass TestFastValve(TestValve):  # slow\n    pass\n",
+                "test_closes"
+            ),
+            java!(
+                "8.13 form: Java generics with extends and implements",
+                "package com.example;\n\nclass FastValveTest<T> extends ValveTest<T> implements Closeable {\n}\n",
+                "closes"
+            ),
+            java!(
+                "8.13 form: extends on the next line, an annotation on the class line",
+                "package com.example;\n\n@Nested public final class FastValveTest\n        extends com.example.ValveTest\n{\n}\n",
+                "closes"
+            ),
+            java!(
+                "8.13 form: a row tail of JUnit",
+                "package com.example;\n\nclass FastValveTest extends ValveTest {\n}\n",
+                "closes(int)[1]"
+            ),
+            form!(
+                "8.13 form: a Kotlin primary constructor, the base second in the list",
+                "src/test/kotlin/com/example/ValveTest.kt",
+                "package com.example\n\nopen class ValveTest(x: Int) {\n    // covers: a#b\n    @Test\n    fun closes() {\n    }\n}\n",
+                "src/test/kotlin/com/example/FastValveTest.kt",
+                "package com.example\n\nclass FastValveTest(x: Int) : Closeable, ValveTest(x)\n",
+                of("com.example.ValveTest", "closes", Pass),
+                of("com.example.FastValveTest", "closes", Fail)
+            ),
+            csharp!(
+                "8.13 form: the class before the name of xUnit",
+                "FastValveTest.Closes"
+            ),
+            csharp!(
+                "8.13 form: the full class before the name of xUnit",
+                "Valves.Tests.FastValveTest.Closes"
+            ),
+            csharp!("8.13 form: a row tail of xUnit", "Closes(seconds: 3)"),
+            form!(
+                "8.13 form: a namespaced base of PHP and a data set",
+                "tests/ValveTest.php",
+                "<?php\n\nclass ValveTest extends TestCase\n{\n    // covers: a#b\n    public function testCloses(): void\n    {\n    }\n}\n",
+                "tests/FastValveTest.php",
+                "<?php\n\nfinal class FastValveTest extends \\App\\Tests\\ValveTest implements Slow\n{\n}\n",
+                c(
+                    "testCloses",
+                    Some("ValveTest"),
+                    Some("tests/ValveTest.php"),
+                    Pass
+                ),
+                c(
+                    "testCloses with data set #0",
+                    Some("FastValveTest"),
+                    Some("tests/FastValveTest.php"),
+                    Fail
+                )
+            ),
+        ]
+    }
+
+    /// The tag file and the other test files, each with its text, the tag file
+    /// first.
+    fn with_files(
+        id: &'static str,
+        files: &'static [&'static str],
+        texts: &'static [(&'static str, &'static str)],
+        cases: Vec<Case>,
+        want: &'static str,
+    ) -> Named {
+        Named {
+            files,
+            manifests: texts,
+            ..cell(id, files[0], texts[0].1, cases, want)
+        }
+    }
+
+    macro_rules! of_files {
+        ($id:expr, [$(($path:expr, $text:expr)),+], [$($case:expr),+], $want:expr) => {{
+            const FILES: &[&str] = &[$($path),+];
+            const TEXTS: &[(&str, &str)] = &[$(($path, $text)),+];
+            with_files($id, FILES, TEXTS, vec![$($case),+], $want)
+        }};
+    }
+
+    const V_PY: &str = "tests/test_valves.py";
+    const V_CLASS: &str =
+        "class TestValve:\n    # covers: a#b\n    def test_closes(self):\n        pass\n";
+    const V_FUNCTION: &str = "# covers: a#b\ndef test_closes():\n    pass\n";
+    const AGAIN: &str = "tests/test_again.py";
+    const V_JAVA: &str = "src/test/java/com/example/ValveTest.java";
+    const J_TAG: &str = "package com.example;\n\nclass ValveTest {\n    // covers: a#b\n    @Test\n    void closes() {\n    }\n}\n";
+    const J_FAST: &str = "src/test/java/com/example/FastValveTest.java";
+    const V_KT: &str = "src/test/kotlin/com/example/ValveTest.kt";
+    const KT_TAG: &str = "package com.example\n\nopen class ValveTest {\n    // covers: a#b\n    @Test\n    open fun closes() {\n    }\n}\n";
+    const KT_FAST: &str = "src/test/kotlin/com/example/FastValveTest.kt";
+
+    fn py_own() -> Case {
+        of("tests.test_valves.TestValve", "test_closes", Outcome::Pass)
+    }
+    fn py_fast() -> Case {
+        of(
+            "tests.test_valves.TestFastValve",
+            "test_closes",
+            Outcome::Fail,
+        )
+    }
+    fn fn_own() -> Case {
+        of("tests.test_valves", "test_closes", Outcome::Pass)
+    }
+    fn fn_again() -> Case {
+        of("tests.test_again", "test_closes", Outcome::Fail)
+    }
+    fn j_own() -> Case {
+        of("com.example.ValveTest", "closes", Outcome::Pass)
+    }
+    fn j_fast(name: &str) -> Case {
+        of("com.example.FastValveTest", name, Outcome::Fail)
+    }
+
+    /// A subclass of the tag file, with its body, below the class of the tag.
+    macro_rules! below_the_tag {
+        ($id:expr, $body:expr, $want:expr) => {
+            of_files!(
+                $id,
+                [(
+                    V_PY,
+                    concat!(
+                        "class TestValve:\n    # covers: a#b\n    def test_closes(self):\n        pass\n\n\n",
+                        "class TestFastValve(TestValve):\n",
+                        $body
+                    )
+                )],
+                [py_own(), py_fast()],
+                $want
+            )
+        };
+    }
+
+    /// A tag above a pytest function, and a module that imports it.
+    macro_rules! imported {
+        ($id:expr, $again:expr, $want:expr) => {
+            of_files!(
+                $id,
+                [(V_PY, V_FUNCTION), (AGAIN, $again)],
+                [fn_own(), fn_again()],
+                $want
+            )
+        };
+    }
+
+    /// A tag above a Java method, and the subclass in a file of its own.
+    macro_rules! java_sub {
+        ($id:expr, $sub:expr, $name:expr, $want:expr) => {
+            of_files!(
+                $id,
+                [(V_JAVA, J_TAG), (J_FAST, $sub)],
+                [j_own(), j_fast($name)],
+                $want
+            )
+        };
+    }
+
+    /// The cells of section 8.14 of the design, with its guards. R1 and R2
+    /// remove second names, so each guard of them keeps one that must stay.
+    fn second_check_cells() -> Vec<Named> {
+        use Outcome::{Fail, Pass};
+        vec![
+            // R1: a class that defines the test runs its own test.
+            below_the_tag!(
+                "8.14 o1: a subclass overrides the test",
+                "    def test_closes(self):\n        assert False\n",
+                "passed"
+            ),
+            below_the_tag!(
+                "8.14 o2: a decorated override",
+                "    @pytest.mark.slow\n    def test_closes(self):\n        assert False\n",
+                "passed"
+            ),
+            below_the_tag!(
+                "8.14 o3: an async override",
+                "    async def test_closes(self):\n        assert False\n",
+                "passed"
+            ),
+            below_the_tag!(
+                "8.14 R1: a binding of the name in the body",
+                "    test_closes = None\n",
+                "passed"
+            ),
+            of_files!(
+                "8.14 o4: a class below a class that overrides the test",
+                [(
+                    V_PY,
+                    "class TestValve:\n    # covers: a#b\n    def test_closes(self):\n        pass\n\n\nclass TestMid(TestValve):\n    def test_closes(self):\n        pass\n\n\nclass TestLeaf(TestMid):\n    pass\n"
+                )],
+                [
+                    py_own(),
+                    of("tests.test_valves.TestLeaf", "test_closes", Fail)
+                ],
+                "passed"
+            ),
+            java_sub!(
+                "8.14 o5: a Java override",
+                "package com.example;\n\nclass FastValveTest extends ValveTest {\n    @Override\n    void closes() {\n    }\n}\n",
+                "closes",
+                "passed"
+            ),
+            java_sub!(
+                "8.14 o6: a Java override with no annotation",
+                "package com.example;\n\nclass FastValveTest extends ValveTest {\n    public void closes() {\n    }\n}\n",
+                "closes",
+                "passed"
+            ),
+            java_sub!(
+                "8.14 o7: a Java overload, and only its case failed",
+                "package com.example;\n\nclass FastValveTest extends ValveTest {\n    @ParameterizedTest\n    void closes(int x) {\n    }\n}\n",
+                "closes(int)[1]",
+                "passed"
+            ),
+            of_files!(
+                "8.14 o8: a Kotlin override",
+                [
+                    (V_KT, KT_TAG),
+                    (
+                        KT_FAST,
+                        "package com.example\n\nclass FastValveTest : ValveTest() {\n    override fun closes() {\n    }\n}\n"
+                    )
+                ],
+                [j_own(), j_fast("closes")],
+                "passed"
+            ),
+            of_files!(
+                "8.14 o9: a PHP override",
+                [
+                    (
+                        "tests/ValveTest.php",
+                        "<?php\n\nclass ValveTest extends TestCase\n{\n    // covers: a#b\n    public function testClosesOnTimeout(): void\n    {\n    }\n}\n"
+                    ),
+                    (
+                        "tests/FastValveTest.php",
+                        "<?php\n\nclass FastValveTest extends ValveTest\n{\n    public function testClosesOnTimeout(): void\n    {\n    }\n}\n"
+                    )
+                ],
+                [
+                    c(
+                        "testClosesOnTimeout",
+                        Some("ValveTest"),
+                        Some("tests/ValveTest.php"),
+                        Pass
+                    ),
+                    c(
+                        "testClosesOnTimeout",
+                        Some("FastValveTest"),
+                        Some("tests/FastValveTest.php"),
+                        Fail
+                    )
+                ],
+                "passed"
+            ),
+            // R2: the module level and the last binding of an import.
+            imported!(
+                "8.14 i1: a later definition replaces the imported test",
+                "from tests.test_valves import *\n\n\ndef test_closes():\n    assert False\n",
+                "passed"
+            ),
+            imported!(
+                "8.14 i2: an import in a function",
+                "def helper():\n    from tests.test_valves import test_closes\n\n\ndef test_closes():\n    assert False\n",
+                "passed"
+            ),
+            imported!(
+                "8.14 i2: an import in a function on 1 line",
+                "def helper(): from tests.test_valves import test_closes\n\n\ndef test_closes():\n    assert False\n",
+                "passed"
+            ),
+            // R3: an absolute import names the file beside it first.
+            of_files!(
+                "8.14 i3: an import of the module beside the file",
+                [
+                    (V_PY, V_FUNCTION),
+                    (
+                        "tests/other/test_valves.py",
+                        "def test_closes():\n    pass\n"
+                    ),
+                    (
+                        "tests/other/test_x.py",
+                        "from test_valves import test_closes\n"
+                    )
+                ],
+                [fn_own(), of("tests.other.test_x", "test_closes", Fail)],
+                "passed"
+            ),
+            // R4: no class line in a string or a comment.
+            of_files!(
+                "8.14 i4: a class line in a string of Python",
+                [(
+                    V_PY,
+                    "class TestValve:\n    # covers: a#b\n    def test_closes(self):\n        pass\n\n\nEXAMPLE = '''\nclass TestFastValve(TestValve):\n    pass\n'''\n"
+                )],
+                [py_own(), py_fast()],
+                "passed"
+            ),
+            of_files!(
+                "8.14 i5: a class line in a text block of Java",
+                [(
+                    V_JAVA,
+                    "package com.example;\n\nclass ValveTest {\n    // covers: a#b\n    @Test\n    void closes() {\n    }\n\n    static final String EXAMPLE = \"\"\"\nclass FastValveTest extends ValveTest {}\n\"\"\";\n}\n"
+                )],
+                [j_own(), j_fast("closes")],
+                "passed"
+            ),
+            java_sub!(
+                "8.14 i5: a class line in a comment with no star",
+                "package com.example;\n\n/*\nclass FastValveTest extends ValveTest {\n}\n*/\n",
+                "closes",
+                "passed"
+            ),
+            // R2.3: a line that goes on, and 2 statements on 1 line.
+            imported!(
+                "8.14 m1: an import over 2 lines with a backslash",
+                "from tests.test_valves \\\nimport test_closes\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 m2: a statement before the import on its line",
+                "import os; from tests.test_valves import test_closes\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 m2: a statement after the import on its line",
+                "from tests.test_valves import test_closes; import os\n",
+                "failed"
+            ),
+            of_files!(
+                "8.14 m3: C# writes a nested subclass with `+` in the name",
+                [
+                    (
+                        "tests/ValveTest.cs",
+                        "namespace Valves.Tests;\n\npublic class ValveTest\n{\n    // covers: a#b\n    [Fact]\n    public void Closes()\n    {\n    }\n}\n"
+                    ),
+                    (
+                        "tests/Outer.cs",
+                        "namespace Valves.Tests;\n\npublic class Outer\n{\n    public class FastValveTest : ValveTest\n    {\n    }\n}\n"
+                    )
+                ],
+                [
+                    of("Valves.Tests.ValveTest", "Closes", Pass),
+                    of(
+                        "Valves.Tests.Outer+FastValveTest",
+                        "Outer+FastValveTest.Closes",
+                        Fail
+                    )
+                ],
+                "failed"
+            ),
+            // R6.4: a long header.
+            of_files!(
+                "8.14 b1: a Kotlin header of 30 lines before its base",
+                [
+                    (V_KT, KT_TAG),
+                    (
+                        KT_FAST,
+                        concat!(
+                            "package com.example\n\nclass FastValveTest(\n",
+                            "    val a: Int,\n    val b: Int,\n    val c: Int,\n    val d: Int,\n    val e: Int,\n    val f: Int,\n    val g: Int,\n    val h: Int,\n    val i: Int,\n    val j: Int,\n    val k: Int,\n    val l: Int,\n    val m: Int,\n    val n: Int,\n    val o: Int,\n    val p: Int,\n    val q: Int,\n    val r: Int,\n    val s: Int,\n    val t: Int,\n    val u: Int,\n    val v: Int,\n    val w: Int,\n    val x: Int,\n    val y: Int,\n    val z: Int,\n    val aa: Int,\n    val bb: Int,\n",
+                            ") : ValveTest()\n"
+                        )
+                    )
+                ],
+                [j_own(), j_fast("closes")],
+                "failed"
+            ),
+            // The guards of R1: only a definition in the body of the class
+            // removes its second name.
+            below_the_tag!(
+                "8.14 guard: a def in a docstring of the subclass",
+                "    \"\"\"\n    def test_closes(self):\n    \"\"\"\n",
+                "failed"
+            ),
+            // In a file of its own: a `def` in the tag file makes the tag weak,
+            // and then the rule of 8.11 hides a second name that wrongly goes.
+            of_files!(
+                "8.14 guard: a def nested in a method of the subclass",
+                [
+                    (V_PY, V_CLASS),
+                    (
+                        "tests/test_fast.py",
+                        "from tests.test_valves import TestValve\n\n\nclass TestFastValve(TestValve):\n    def helper(self):\n        def test_closes():\n            pass\n"
+                    )
+                ],
+                [
+                    py_own(),
+                    of("tests.test_fast.TestFastValve", "test_closes", Fail)
+                ],
+                "failed"
+            ),
+            below_the_tag!(
+                "8.14 guard: a def with a longer name",
+                "    def test_closes_fast(self):\n        pass\n",
+                "failed"
+            ),
+            below_the_tag!(
+                "8.14 guard: a keyword argument over 2 lines is no binding",
+                "    cases = dict(\n    test_closes=1,\n    )\n",
+                "failed"
+            ),
+            of_files!(
+                "8.14 guard: a class with a second base that defines the test",
+                [(
+                    V_PY,
+                    "class TestValve:\n    # covers: a#b\n    def test_closes(self):\n        pass\n\n\nclass TestMid(TestValve):\n    def test_closes(self):\n        pass\n\n\nclass TestBoth(TestMid, TestValve):\n    pass\n"
+                )],
+                [
+                    py_own(),
+                    of("tests.test_valves.TestBoth", "test_closes", Fail)
+                ],
+                "failed"
+            ),
+            java_sub!(
+                "8.14 guard: the inherited test of an overload failed",
+                "package com.example;\n\nclass FastValveTest extends ValveTest {\n    @ParameterizedTest\n    void closes(int x) {\n    }\n}\n",
+                "closes",
+                "failed"
+            ),
+            java_sub!(
+                "8.14 guard: a name with empty brackets has no parameter",
+                "package com.example;\n\nclass FastValveTest extends ValveTest {\n    @ParameterizedTest\n    void closes(int x) {\n    }\n}\n",
+                "closes()",
+                "failed"
+            ),
+            java_sub!(
+                "8.14 guard: a method of another name",
+                "package com.example;\n\nclass FastValveTest extends ValveTest {\n    void closesFast() {\n    }\n}\n",
+                "closes",
+                "failed"
+            ),
+            java_sub!(
+                "8.14 guard: a call of the name in a field is no method",
+                "package com.example;\n\nclass FastValveTest extends ValveTest {\n    int x = closes();\n}\n",
+                "closes",
+                "failed"
+            ),
+            // The 2 ends of the lookup of R5: a `classname` that is longer
+            // than the second name, and one that is shorter, as pytest writes
+            // them from another rootdir.
+            of_files!(
+                "8.14 R5: a classname with more folders than the second name",
+                [
+                    (V_PY, V_CLASS),
+                    (
+                        "tests/test_fast.py",
+                        "from tests.test_valves import TestValve\n\n\nclass TestFastValve(TestValve):\n    pass\n"
+                    )
+                ],
+                [
+                    py_own(),
+                    of("app.tests.test_fast.TestFastValve", "test_closes", Fail)
+                ],
+                "failed"
+            ),
+            of_files!(
+                "8.14 R5: a classname with fewer folders than the second name",
+                [
+                    (V_PY, V_CLASS),
+                    (
+                        "tests/test_fast.py",
+                        "from tests.test_valves import TestValve\n\n\nclass TestFastValve(TestValve):\n    pass\n"
+                    )
+                ],
+                [py_own(), of("test_fast.TestFastValve", "test_closes", Fail)],
+                "failed"
+            ),
+            // In a file of its own: a `def` in the tag file makes the tag weak,
+            // and then the rule of 8.11 hides a second name that wrongly goes.
+            of_files!(
+                "8.14 guard: a def under a condition in the body of the subclass",
+                [
+                    (V_PY, V_CLASS),
+                    (
+                        "tests/test_fast.py",
+                        "from tests.test_valves import TestValve\n\n\nclass TestFastValve(TestValve):\n    value = 1\n    if value:\n        def test_closes(self):\n            pass\n"
+                    )
+                ],
+                [
+                    py_own(),
+                    of("tests.test_fast.TestFastValve", "test_closes", Fail)
+                ],
+                "failed"
+            ),
+            java_sub!(
+                "8.14 guard: a method of an anonymous class in the subclass",
+                "package com.example;\n\nclass FastValveTest extends ValveTest {\n    Runnable run = new Runnable() {\n        public void closes() {\n        }\n    };\n}\n",
+                "closes",
+                "failed"
+            ),
+            of_files!(
+                "8.14 R1.4: a name with no tail cannot be compared with the types",
+                [
+                    (
+                        V_JAVA,
+                        "package com.example;\n\nclass ValveTest {\n    // covers: a#b\n    @ParameterizedTest\n    void closes(int x) {\n    }\n}\n"
+                    ),
+                    (
+                        J_FAST,
+                        "package com.example;\n\nclass FastValveTest extends ValveTest {\n    @ParameterizedTest\n    void closes(String s) {\n    }\n}\n"
+                    )
+                ],
+                [
+                    of("com.example.ValveTest", "closes(int)[1]", Pass),
+                    j_fast("closes [1] value")
+                ],
+                "failed"
+            ),
+            // Where the scan reads a line as code that holds none, or a line
+            // binds a name only under a condition, no second name goes.
+            of_files!(
+                "8.14 guard: a def in a string of Python that opens no block",
+                [
+                    (V_PY, V_CLASS),
+                    (
+                        "tests/test_fast.py",
+                        "from tests.test_valves import TestValve\n\n\nclass TestFastValve(TestValve):\n    value = 1 + \"\"\"\n    def test_closes(self):\n    \"\"\"\n"
+                    )
+                ],
+                [
+                    py_own(),
+                    of("tests.test_fast.TestFastValve", "test_closes", Fail)
+                ],
+                "failed"
+            ),
+            of_files!(
+                "8.14 guard: a binding after a condition on its line in the subclass",
+                [
+                    (V_PY, V_CLASS),
+                    (
+                        "tests/test_fast.py",
+                        "from tests.test_valves import TestValve\n\n\nclass TestFastValve(TestValve):\n    value = 1\n    if value: test_closes = None\n"
+                    )
+                ],
+                [
+                    py_own(),
+                    of("tests.test_fast.TestFastValve", "test_closes", Fail)
+                ],
+                "failed"
+            ),
+            imported!(
+                "8.14 guard: a binding in a string of Python that opens no block",
+                "from tests.test_valves import test_closes\nvalue = 1 + \"\"\"\ntest_closes = 1\n\"\"\"\n",
+                "failed"
+            ),
+            of_files!(
+                "8.14 guard: a method in a raw string of C#",
+                [
+                    (
+                        "tests/ValveTest.cs",
+                        "namespace Valves.Tests;\n\npublic class ValveTest\n{\n    // covers: a#b\n    [Fact]\n    public void Closes()\n    {\n    }\n}\n"
+                    ),
+                    (
+                        "tests/FastValveTest.cs",
+                        "namespace Valves.Tests;\n\npublic class FastValveTest : ValveTest\n{\n    const string Code = \"\"\"\n    public void Closes()\n    \"\"\";\n}\n"
+                    )
+                ],
+                [
+                    of("Valves.Tests.ValveTest", "Closes", Pass),
+                    of("Valves.Tests.FastValveTest", "Closes", Fail)
+                ],
+                "failed"
+            ),
+            of_files!(
+                "8.14 guard: a method in a heredoc of PHP",
+                [
+                    (
+                        "tests/ValveTest.php",
+                        "<?php\n\nclass ValveTest extends TestCase\n{\n    // covers: a#b\n    public function testCloses(): void\n    {\n    }\n}\n"
+                    ),
+                    (
+                        "tests/FastValveTest.php",
+                        "<?php\n\nclass FastValveTest extends ValveTest\n{\n    private $code = <<<EOT\n    public function testCloses(): void\n    EOT;\n}\n"
+                    )
+                ],
+                [
+                    c(
+                        "testCloses",
+                        Some("ValveTest"),
+                        Some("tests/ValveTest.php"),
+                        Pass
+                    ),
+                    c(
+                        "testCloses",
+                        Some("FastValveTest"),
+                        Some("tests/FastValveTest.php"),
+                        Fail
+                    )
+                ],
+                "failed"
+            ),
+            of_files!(
+                "8.14 guard: a method in a raw string of Kotlin that opens within a line",
+                [
+                    (V_KT, KT_TAG),
+                    (
+                        KT_FAST,
+                        "package com.example\n\nclass FastValveTest : ValveTest() {\n    val code = \"\"\"x\n    fun closes()\n    \"\"\"\n}\n"
+                    )
+                ],
+                [j_own(), j_fast("closes")],
+                "failed"
+            ),
+            // R2.2: a later binding takes an import away only as a statement of
+            // the top level of the module. A binding in a block can fail to run,
+            // so the second name stays.
+            imported!(
+                "8.14 block: a binding under an if",
+                "from tests.test_valves import test_closes\nif SKIP:\n    test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a binding after an if on its line",
+                "from tests.test_valves import test_closes\nif SKIP: test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a second statement after an if on its line",
+                "from tests.test_valves import test_closes\nif SKIP: pass; test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a def under an if",
+                "from tests.test_valves import test_closes\nif SKIP:\n    def test_closes():\n        pass\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: the else of the if that holds the import",
+                "if FAST:\n    from tests.test_valves import test_closes\nelse:\n    test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a binding after an else on its line",
+                "from tests.test_valves import test_closes\nif SKIP:\n    pass\nelse: test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a binding under a for",
+                "from tests.test_valves import test_closes\nfor item in SKIPPED:\n    test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a binding under a while",
+                "from tests.test_valves import test_closes\nwhile SKIP:\n    test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a binding under a with",
+                "from tests.test_valves import test_closes\nwith guard():\n    test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a binding under a match",
+                "from tests.test_valves import test_closes\nmatch MODE:\n    case 1:\n        test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a default of a lambda",
+                "from tests.test_valves import test_closes\ncheck = lambda value, test_closes=None: value\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a star import, and a binding under an if",
+                "from tests.test_valves import *\nif SKIP:\n    test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a later line in the try block",
+                "try:\n    from tests.test_valves import test_closes\n    test_closes = None\nexcept ImportError:\n    pass\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a binding in the else block of a try",
+                "try:\n    from tests.test_valves import test_closes\nexcept ImportError:\n    pass\nelse:\n    test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a binding in the finally block",
+                "try:\n    from tests.test_valves import test_closes\nexcept ImportError:\n    pass\nfinally:\n    test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: the except block of a try that does not hold the import",
+                "from tests.test_valves import test_closes\ntry:\n    import pumps\nexcept ImportError:\n    test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: the except block of a second try",
+                "try:\n    from tests.test_valves import test_closes\nexcept ImportError:\n    pass\ntry:\n    import pumps\nexcept ImportError:\n    test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block: a star import, and the except block of a second try",
+                "try:\n    from tests.test_valves import *\nexcept ImportError:\n    pass\ntry:\n    import pumps\nexcept ImportError:\n    test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 try: a binding in the except block of the import",
+                "try:\n    from tests.test_valves import test_closes\nexcept ImportError:\n    test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 try: the try and its except each on 1 line",
+                "try: from tests.test_valves import test_closes\nexcept ImportError: test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 try: a def in the except block of the import",
+                "try:\n    from tests.test_valves import test_closes\nexcept ImportError:\n    def test_closes():\n        pass\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 try: a star import, and a binding in its except block",
+                "try:\n    from tests.test_valves import *\nexcept ImportError:\n    test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 try: a binding deeper in the except block of an outer try",
+                "try:\n    try:\n        from tests.test_valves import test_closes\n    except ValueError:\n        pass\nexcept ImportError:\n    if True:\n        test_closes = None\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 block guard: a later line at the top level",
+                "from tests.test_valves import test_closes\ntest_closes = None\n",
+                "passed"
+            ),
+            imported!(
+                "8.14 block guard: a later def at the top level",
+                "from tests.test_valves import test_closes\n\n\ndef test_closes():\n    assert False\n",
+                "passed"
+            ),
+            imported!(
+                "8.14 block guard: a second statement on a line of the top level",
+                "from tests.test_valves import test_closes\ncount = 0; test_closes = None\n",
+                "passed"
+            ),
+            imported!(
+                "8.14 block guard: a lambda that is bound to the name",
+                "from tests.test_valves import test_closes\ntest_closes = lambda: None\n",
+                "passed"
+            ),
+            imported!(
+                "8.14 block guard: a line of the top level after a block",
+                "from tests.test_valves import test_closes\nif SKIP:\n    pass\ntest_closes = None\n",
+                "passed"
+            ),
+            imported!(
+                "8.14 block guard: a star import, and a later line at the top level",
+                "from tests.test_valves import *\ntest_closes = None\n",
+                "passed"
+            ),
+            imported!(
+                "8.14 try guard: a later line after the whole try",
+                "try:\n    from tests.test_valves import test_closes\nexcept ImportError:\n    pass\ntest_closes = None\n",
+                "passed"
+            ),
+            imported!(
+                "8.14 try guard: a later def after the whole try",
+                "try:\n    from tests.test_valves import test_closes\nexcept ImportError:\n    pass\n\n\ndef test_closes():\n    assert False\n",
+                "passed"
+            ),
+            // The guards of R2.
+            imported!(
+                "8.14 guard: a definition before the import",
+                "def test_closes():\n    pass\n\n\nfrom tests.test_valves import *\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 guard: a binding of the name in a function",
+                "from tests.test_valves import test_closes\n\n\ndef helper():\n    test_closes = 1\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 guard: a binding of a longer name",
+                "from tests.test_valves import test_closes\ntest_closes_x = 1\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 guard: a keyword argument after the import",
+                "from tests.test_valves import test_closes\nsetup(\ntest_closes=1,\n)\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 guard: an import under a condition",
+                "import sys\nif sys:\n    from tests.test_valves import test_closes\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 guard: an import after a condition on its line",
+                "if True: from tests.test_valves import test_closes\n",
+                "failed"
+            ),
+            imported!(
+                "8.14 guard: a later star import of another module",
+                "from tests.test_valves import test_closes\nfrom tests.pumps import *\n",
+                "failed"
+            ),
+            // The guards of R3 and R4.
+            of_files!(
+                "8.14 guard: an import with no module beside the file",
+                [
+                    (V_PY, V_FUNCTION),
+                    (
+                        "tests/other/test_x.py",
+                        "from test_valves import test_closes\n"
+                    )
+                ],
+                [fn_own(), of("tests.other.test_x", "test_closes", Fail)],
+                "failed"
+            ),
+            of_files!(
+                "8.14 guard: a string on 1 line above a class",
+                [(
+                    V_PY,
+                    "class TestValve:\n    # covers: a#b\n    def test_closes(self):\n        pass\n\n\n\"\"\"One line.\"\"\"\n\n\nclass TestOther(TestValve):\n    \"\"\"Two.\"\"\"\n"
+                )],
+                [
+                    py_own(),
+                    of("tests.test_valves.TestOther", "test_closes", Fail)
+                ],
+                "failed"
+            ),
+            of_files!(
+                "8.14 guard: a Java string that holds the start of a comment",
+                [
+                    (V_JAVA, J_TAG),
+                    (
+                        J_FAST,
+                        "package com.example;\n\nclass Paths {\n    String all = \"src/*\";\n}\n\nclass FastValveTest extends ValveTest {\n}\n/* end */\n"
+                    )
+                ],
+                [j_own(), j_fast("closes")],
+                "failed"
+            ),
+            of_files!(
+                "8.14 guard: a block that does not close skips no line",
+                [(
+                    V_PY,
+                    "class TestValve:\n    # covers: a#b\n    def test_closes(self):\n        pass\n\n\nEXAMPLE = '''\nclass TestFastValve(TestValve):\n    pass\n"
+                )],
+                [py_own(), py_fast()],
+                "failed"
+            ),
+            of_files!(
+                "8.14 guard: a triple quote inside an expression opens no block",
+                [(
+                    V_PY,
+                    "class TestValve:\n    # covers: a#b\n    def test_closes(self):\n        pass\n\n\nEXAMPLE = 1 + '''\nclass TestFastValve(TestValve):\n    pass\n'''\n"
+                )],
+                [py_own(), py_fast()],
+                "failed"
+            ),
+            // R1.4 with a tagged method that has parameters.
+            of_files!(
+                "8.14 R1.4: the tail of other types is the overload",
+                [
+                    (
+                        V_JAVA,
+                        "package com.example;\n\nclass ValveTest {\n    // covers: a#b\n    @ParameterizedTest\n    void closes(int x) {\n    }\n}\n"
+                    ),
+                    (
+                        J_FAST,
+                        "package com.example;\n\nclass FastValveTest extends ValveTest {\n    @ParameterizedTest\n    void closes(String s) {\n    }\n}\n"
+                    )
+                ],
+                [
+                    of("com.example.ValveTest", "closes(int)[1]", Pass),
+                    j_fast("closes(String)[1]")
+                ],
+                "passed"
+            ),
+            of_files!(
+                "8.14 R1.4: the tail of the tagged types is the inherited test",
+                [
+                    (
+                        V_JAVA,
+                        "package com.example;\n\nclass ValveTest {\n    // covers: a#b\n    @ParameterizedTest\n    void closes(final java.util.List<String> all, int x) {\n    }\n}\n"
+                    ),
+                    (
+                        J_FAST,
+                        "package com.example;\n\nclass FastValveTest extends ValveTest {\n    @ParameterizedTest\n    void closes(String s) {\n    }\n}\n"
+                    )
+                ],
+                [
+                    of("com.example.ValveTest", "closes(List, int)[1]", Pass),
+                    j_fast("closes(List, int)[2]")
+                ],
+                "failed"
+            ),
+        ]
+    }
+
+    /// R6.3: a table at its bound is full. A failed case of the name under
+    /// another class then fails the tag, and with no such case the tag passes.
+    /// The bound of the tests is lower than 1,000,000, for both binders.
+    #[test]
+    fn a_full_table_never_gives_a_silent_pass() {
+        use Outcome::{Fail, Pass};
+        const OTHERS: &str = "class A(X):\n    pass\n\n\nclass B(X):\n    pass\n\n\nclass C(X):\n    pass\n\n\nclass D(X):\n    pass\n";
+        let texts: &[(&str, &str)] = &[(V_PY, V_CLASS), ("tests/test_a.py", OTHERS)];
+        let files = [V_PY, "tests/test_a.py"];
+        calls::set_table_bound(Some(2));
+        let other = of("tests.test_far.TestFar", "test_closes", Fail);
+        let (full, bind) = run(V_PY, V_CLASS, None, &[py_own(), other], &files, texts);
+        let skipped_other = of("tests.test_far.TestFar", "test_opens", Fail);
+        let (quiet, _) = run(
+            V_PY,
+            V_CLASS,
+            None,
+            &[py_own(), skipped_other],
+            &files,
+            texts,
+        );
+        let own_fails = of("tests.test_valves.TestValve", "test_closes", Fail);
+        let (own, own_bind) = run(V_PY, V_CLASS, None, &[own_fails], &files, texts);
+        calls::set_table_bound(None);
+        assert_eq!(full, Proof::Failed("test_closes".to_string()), "{bind:?}");
+        assert!(bind.shared, "{bind:?}");
+        assert!(matches!(quiet, Proof::Passed(..)), "{quiet:?}");
+        assert!(
+            matches!(own, Proof::Failed(_)) && !own_bind.shared,
+            "{own_bind:?}"
+        );
+        let _ = Pass;
+    }
+
+    /// A statement with no end within its bound is not read, and it must not
+    /// hide an import after it: an import only adds a second name.
+    #[test]
+    fn a_long_statement_hides_no_import_after_it() {
+        let lines = format!("DATA = [\n{}]\n{FROM_AGAIN}", "    1,\n".repeat(250));
+        let bytes = format!("DATA = [\n    {}\n]\n{FROM_AGAIN}", "1, ".repeat(30_000));
+        let mut red = Vec::new();
+        for (what, again) in [("250 lines", lines), ("90,000 bytes", bytes)] {
+            let texts: &[(&str, &str)] = &[(V_PY, V_FUNCTION), (AGAIN, &again)];
+            let cases = [fn_own(), fn_again()];
+            let (proof, _) = run(V_PY, V_FUNCTION, None, &cases, &[V_PY, AGAIN], texts);
+            if !matches!(proof, Proof::Failed(_)) {
+                red.push(format!("after a statement of {what}: {proof:?}"));
+            }
+        }
+        assert!(red.is_empty(), "{}", red.join("\n"));
+    }
+
+    const FROM_AGAIN: &str = "from tests.test_valves import test_closes\n";
+
+    /// R6.4: a header with no end within its bound names each class, and R1
+    /// still removes it where it defines the test.
+    #[test]
+    fn a_header_past_its_bound_names_each_class() {
+        use Outcome::{Fail, Pass};
+        let long = |body: &str| {
+            format!(
+                "package com.example\n\nclass FastValveTest(\n{}) : Other(){body}\n",
+                "    val a: Int,\n".repeat(80)
+            )
+        };
+        for (body, failed) in [
+            ("", true),
+            (" {\n    override fun closes() {\n    }\n}", false),
+        ] {
+            let sub = long(body);
+            let texts: &[(&str, &str)] = &[(V_KT, KT_TAG), (KT_FAST, &sub)];
+            let cases = [j_own(), j_fast("closes")];
+            let (proof, _) = run(V_KT, KT_TAG, None, &cases, &[V_KT, KT_FAST], texts);
+            assert_eq!(
+                matches!(proof, Proof::Failed(_)),
+                failed,
+                "{body}: {proof:?}"
+            );
+        }
+        let _ = (Fail, Pass);
+    }
+
+    /// A failed case of a second name makes the proof failed and the set
+    /// shared; it is no case of the set.
+    #[test]
+    fn a_failed_case_of_a_second_name_is_shared_and_outside_the_set() {
+        for n in second_name_cells()
+            .into_iter()
+            .filter(|n| n.want == "failed")
+        {
+            let (proof, bind) = run(n.path, n.text, None, &n.cases, n.files, n.manifests);
+            assert!(
+                matches!(proof, Proof::Failed(_)) && bind.shared && bind.cases == 1,
+                "{}: {proof:?} {bind:?}",
+                n.id
+            );
+        }
+    }
+
+    #[test]
+    fn the_own_case_with_a_separator_of_jest_junit_ties_by_its_file() {
+        let cell = checker_cells()
+            .into_iter()
+            .find(|n| n.id.starts_with("8.12 sep8"))
+            .unwrap();
+        let (_, bind) = run(cell.path, cell.text, None, &cell.cases, &[cell.path], &[]);
+        assert_eq!(bind.fit, Some(Fit::File), "{bind:?}");
+    }
+
+    /// The cells of section 8.11 of the design of part B (Q6): where the set of
+    /// a tag gives passed and has no passed own case, a failed or skipped case
+    /// that names its test decides, also one that left the set. The guards keep
+    /// their result.
+    fn no_passed_own_cells() -> Vec<Named> {
+        use Outcome::{Fail, Pass, Skip};
+        const TS: &str = "tests/valves.test.ts";
+        const VALVES: &str =
+            "describe('Valves', () => {\n  // covers: a#b\n  it('closes', () => {\n  });\n});\n";
+        const SAME: &str = "describe('Valves', () => {\n  it('closes', () => {\n  });\n});\n";
+        const PUMP: &str = "describe('Pump', () => {\n  it('closes', () => {\n  });\n});\n";
+        const GATE: &str = "// covers: a#b\n#[test]\nfn closes() {\n}\n";
+        let defaults = |o| c("Valves closes", Some("Valves closes"), None, o);
+        let templated = |o| c("Valves closes", Some("Valves.spec.js"), None, o);
+        let weak = |id, cases, want| cell(id, TS, VALVES, cases, want);
+        // `e2e/Valves.spec.js` defines the same test as the tag file.
+        let s1 = |id, cases, want| Named {
+            files: &["tests/valves.test.ts", "e2e/Valves.spec.js"],
+            manifests: &[("e2e/Valves.spec.js", SAME)],
+            ..weak(id, cases, want)
+        };
+        vec![
+            s1(
+                "8.11 S1: a template names another file that defines the test",
+                vec![templated(Fail), second(defaults(Pass))],
+                "failed+by-name",
+            ),
+            s1(
+                "8.11 S1: the case of the template is skipped",
+                vec![templated(Skip), second(defaults(Pass))],
+                "skipped+by-name",
+            ),
+            weak(
+                "8.11 S3: a title template drops the titles of the groups",
+                vec![
+                    c("closes", Some("Valves"), Some(TS), Fail),
+                    second(defaults(Pass)),
+                ],
+                "failed+by-name",
+            ),
+            weak(
+                "8.11 S3b: both templates leave the titles of the groups out of the name",
+                vec![
+                    c("closes", Some("Valves"), None, Fail),
+                    second(defaults(Pass)),
+                ],
+                "failed+by-name",
+            ),
+            // `titleTemplate: "{filename} {title}"`: the name is no built head
+            // of any row, so only the list by the `classname` finds the case.
+            weak(
+                "8.11: a title template writes a text before the title",
+                vec![
+                    c("valves.test.ts closes", Some("Valves closes"), None, Fail),
+                    second(defaults(Pass)),
+                ],
+                "failed+by-name",
+            ),
+            Named {
+                files: &["rust/tests/gate.rs"],
+                manifests: &[("rust/Cargo.toml", "[package]\nname = \"gate-core\"\n")],
+                ..cell(
+                    "8.11 S4: a runner of Rust writes `_` for the `-` of the package",
+                    "rust/tests/gate.rs",
+                    GATE,
+                    vec![
+                        c("closes", Some("gate_core::gate"), None, Fail),
+                        second(c("closes", None, None, Pass)),
+                    ],
+                    "failed+by-name",
+                )
+            },
+            Named {
+                case: Some("Valves closes"),
+                text: "// covers: a#b case:\"Valves closes\"\n",
+                ..s1(
+                    "8.11: `case:` counts a failed case with the `file` of another file",
+                    vec![
+                        c(
+                            "Valves closes",
+                            Some("Valves closes"),
+                            Some("e2e/Valves.spec.js"),
+                            Fail,
+                        ),
+                        second(defaults(Pass)),
+                    ],
+                    "failed+by-name",
+                )
+            },
+            s1(
+                "8.11 guard: a passed own case keeps its result",
+                vec![
+                    c("Valves closes", Some("Valves closes"), Some(TS), Pass),
+                    second(templated(Fail)),
+                ],
+                "passed",
+            ),
+            weak(
+                "8.11 guard: a weak pass with no failed case of the name",
+                vec![
+                    defaults(Pass),
+                    second(c("closes", Some("Valves closes"), None, Pass)),
+                ],
+                "passed+by-name",
+            ),
+            Named {
+                files: &["tests/valves.test.ts", "e2e/pumps.spec.js"],
+                manifests: &[("e2e/pumps.spec.js", PUMP)],
+                ..weak(
+                    "8.11 guard: a failed case of another full name does not count",
+                    vec![
+                        defaults(Pass),
+                        second(c("Pump closes", Some("e2e/pumps.spec.js"), None, Fail)),
+                    ],
+                    "passed+by-name",
+                )
+            },
+            weak(
+                "8.11 guard: the full title of another test as a `classname` does not count",
+                vec![
+                    defaults(Pass),
+                    second(c("closes", Some("Pumps closes"), None, Fail)),
+                ],
+                "passed+by-name",
+            ),
+            weak(
+                "8.11 guard: a tag with no case keeps no case",
+                vec![c("Valves opens", Some("Valves opens"), None, Fail)],
+                "unbound",
+            ),
+        ]
+    }
+
+    /// S3 of section 8.10 with the one setting `titleTemplate: "{title}"`:
+    /// jest-junit keeps its default `classname` `Valves closes`, and it writes
+    /// no `file`. The `name` of the case is no built head, so the case leaves
+    /// the set. Its `classname` is the full title of the test, so it counts
+    /// beside the weak pass.
+    #[test]
+    fn a_title_template_alone_does_not_hide_the_failed_case() {
+        use Outcome::{Fail, Pass};
+        let cases = [
+            c("closes", Some("Valves closes"), None, Fail),
+            second(c("Valves closes", Some("Valves closes"), None, Pass)),
+        ];
+        let (proof, bind) = run(
+            "tests/valves.test.ts",
+            "describe('Valves', () => {\n  // covers: a#b\n  it('closes', () => {\n  });\n});\n",
+            None,
+            &cases,
+            &["tests/valves.test.ts"],
+            &[],
+        );
+        assert_eq!(proof, Proof::Failed("closes".to_string()));
+        assert!(bind.shared && bind.by_name && bind.cases == 1, "{bind:?}");
+    }
+
+    /// The cells of section 8 of the design of part B. In each shape of the
+    /// invariant, the case of the tagged test failed in one report, and a case
+    /// of the same name passed in a second report. The control cells keep a
+    /// case of another file out of the set.
+    fn invariant_cells() -> Vec<Named> {
+        use Outcome::{Fail, Pass};
+        const FLAT: &str =
+            "describe('format.js', () => {\n// covers: a#b\nit('formats', () => {\n});\n});\n";
+        const EACH: &str = "describe.each([1])('lane %s', () => {\n  describe('format.js', () => {\n    // covers: a#b\n    it('formats', () => {\n    });\n  });\n});\n";
+        const SWIFT: &str = "final class ValveTests: XCTestCase {\n    // covers: a#b\n    func testCloses() {\n    }\n}\n";
+        const SCALA: &str =
+            "class ValveSpec {\n  // covers: a#b\n  @Test def closes(): Unit = {\n  }\n}\n";
+        let shape = |id, path, text, own: Case, namesake: Case, want| {
+            cell(id, path, text, vec![own, second(namesake)], want)
+        };
+        const VALVES: &str =
+            "describe('Valves', () => {\n  // covers: a#b\n  it('closes', () => {\n  });\n});\n";
+        const MINITEST: &str = "module Valves\n  class ValveTest < Minitest::Test\n    # covers: a#b\n    def test_closes\n      assert true\n    end\n  end\nend\n";
+        // A template of jest-junit writes a `classname` of any shape.
+        let template = |id, classname| {
+            shape(
+                id,
+                "tests/valves.test.js",
+                VALVES,
+                c("Valves closes", Some(classname), None, Fail),
+                c("Valves closes", Some("Valves closes"), None, Pass),
+                "failed+by-name",
+            )
+        };
+        const TWO_GO: &[&str] = &[
+            "tests/v.test.js",
+            "go.mod",
+            "pumps/a_test.go",
+            "pumps/b_test.go",
+        ];
+        // A package of Go is 1 folder: a folder path names all its test files.
+        let go_package = |id, other: &'static str, want| Named {
+            files: TWO_GO,
+            manifests: if other.is_empty() {
+                &[
+                    ("go.mod", "module example.org/app\n"),
+                    (
+                        "pumps/a_test.go",
+                        "package pumps\n\nfunc TestCloses(t *testing.T) {\n}\n",
+                    ),
+                    ("pumps/b_test.go", "package pumps\n"),
+                ]
+            } else {
+                &[
+                    ("go.mod", "module example.org/app\n"),
+                    (
+                        "pumps/a_test.go",
+                        "//go:build linux\n\npackage pumps\n\nfunc TestCloses(t *testing.T) {\n}\n",
+                    ),
+                    (
+                        "pumps/b_test.go",
+                        "//go:build !linux\n\npackage pumps\n\nfunc TestCloses(t *testing.T) {\n}\n",
+                    ),
+                ]
+            },
+            ..cell(
+                id,
+                "tests/v.test.js",
+                "// covers: a#b\ntest('TestCloses', () => {\n});\n",
+                vec![
+                    c(
+                        " TestCloses",
+                        Some(" TestCloses"),
+                        Some("tests/v.test.js"),
+                        Pass,
+                    ),
+                    c("TestCloses", Some("example.org/app/pumps"), None, Fail),
+                ],
+                want,
+            )
+        };
+        vec![
+            template("8.1: a template of a classname with a dot", "Valves.closes"),
+            template(
+                "8.1: a template of a classname with 2 colons",
+                "Valves::closes",
+            ),
+            template(
+                "8.1: a template of a classname with a slash",
+                "Valves/closes",
+            ),
+            template(
+                "8.1: a template of the file path and the title",
+                "tests/valves.test.js/closes",
+            ),
+            Named {
+                files: &["tests/valves.test.js", "src/Valves.js"],
+                manifests: &[("src/Valves.js", "x\n")],
+                ..template(
+                    "8.1: a template that writes a file of the tree",
+                    "Valves.js",
+                )
+            },
+            shape(
+                "8.1: a class of minitest in a module",
+                "test/valve_test.rb",
+                MINITEST,
+                c("test_closes", Some("Valves::ValveTest"), None, Fail),
+                c("test_closes", None, None, Pass),
+                "failed+no-identity",
+            ),
+            go_package(
+                "8.2.1: a case of a Go package with 1 file that defines the test",
+                "",
+                "passed",
+            ),
+            go_package(
+                "8.2.1: a case of a Go package with 2 files that define the test",
+                "2",
+                "failed+by-name",
+            ),
+            Named {
+                files: &["tests/format.test.js", "src/format.js"],
+                ..shape(
+                    "8.1: a script title in a file with no indent",
+                    "tests/format.test.js",
+                    FLAT,
+                    c("format.js formats", Some("format.js"), None, Fail),
+                    c("format.js formats", Some("format.js formats"), None, Pass),
+                    "failed+no-identity",
+                )
+            },
+            Named {
+                files: &["tests/format.test.js", "src/format.js"],
+                ..shape(
+                    "8.1: a script title in a group of describe.each",
+                    "tests/format.test.js",
+                    EACH,
+                    c("lane 1 format.js formats", Some("format.js"), None, Fail),
+                    c("lane 1 format.js formats", None, None, Pass),
+                    "failed+no-identity",
+                )
+            },
+            shape(
+                "8.1: a func of Swift in a class",
+                "Tests/AppTests/ValveTests.swift",
+                SWIFT,
+                c("testCloses", Some("AppTests.ValveTests"), None, Fail),
+                c("testCloses", None, None, Pass),
+                "failed+no-identity",
+            ),
+            shape(
+                "8.1: a def of Scala with no folder of its package",
+                "src/test/scala/ValveSpec.scala",
+                SCALA,
+                c("closes", Some("com.example.ValveSpec"), None, Fail),
+                c("closes", None, None, Pass),
+                "failed+by-name",
+            ),
+            // A row of another language builds no name for the tag. The row
+            // of pytest would build `closes` and leave out the case of this
+            // name.
+            shape(
+                "8.2.2: a row of another language builds no name for the tag",
+                "src/test/scala/ValveSpec.scala",
+                SCALA,
+                c(
+                    "ValveSpec.closes",
+                    Some("com.example.ValveSpec"),
+                    None,
+                    Fail,
+                ),
+                c("closes", None, None, Pass),
+                "failed+by-name",
+            ),
+            // A title reading never leaves the set, also where another file
+            // defines its test. The read of the head must not skip that file.
+            Named {
+                files: &["tests/format.test.ts", "src/format.js"],
+                manifests: &[(
+                    "src/format.js",
+                    "describe('format.js', () => {\n  it('formats', () => {\n  });\n});\n",
+                )],
+                ..shape(
+                    "8.2.3: a title reading whose test another file defines",
+                    "tests/format.test.ts",
+                    "describe('format.js', () => {\n  // covers: a#b\n  it('formats', () => {\n  });\n});\n",
+                    c("format.js > formats", Some("format.js"), None, Fail),
+                    c("format.js > formats", Some("format.js"), None, Pass),
+                    "failed+by-name",
+                )
+            },
+            // The 3 control cells: a case of another file that defines the
+            // test never fails the tag.
+            Named {
+                files: &["tests/valves.rs", "src/test/kotlin/ValveV1Test.kt"],
+                manifests: &[
+                    ("Cargo.toml", "[package]\nname = \"app\"\n"),
+                    (
+                        "src/test/kotlin/ValveV1Test.kt",
+                        "package com.example\n\nclass ValveV1Test {\n    @Test fun closesv1() {\n    }\n}\n",
+                    ),
+                ],
+                ..cell(
+                    "8.7 control: a Kotlin case of a class of the code tree",
+                    "tests/valves.rs",
+                    "// covers: a#b\n#[test]\nfn closesv1() {\n}\n",
+                    vec![
+                        c("closesv1", Some("app::valves"), None, Pass),
+                        c("closesv1", Some("com.example.ValveV1Test"), None, Fail),
+                    ],
+                    "passed",
+                )
+            },
+            Named {
+                files: &["tests/valves.rs", "py/test_gate.py"],
+                manifests: &[
+                    ("Cargo.toml", "[package]\nname = \"app\"\n"),
+                    (
+                        "py/test_gate.py",
+                        "def test_closes_on_timeout():\n    pass\n",
+                    ),
+                ],
+                ..cell(
+                    "8.7 control: a pytest case of a module that defines the test",
+                    "tests/valves.rs",
+                    "// covers: a#b\n#[test]\nfn test_closes_on_timeout() {\n}\n",
+                    vec![
+                        c("test_closes_on_timeout", Some("app::valves"), None, Pass),
+                        c("test_closes_on_timeout", Some("py.test_gate"), None, Fail),
+                    ],
+                    "passed",
+                )
+            },
+            Named {
+                files: &["tests/entry.test.ts", "tests/exit.test.ts"],
+                manifests: &[(
+                    "tests/exit.test.ts",
+                    "describe('Gate', () => {\n  it('closes on timeout', () => {\n  });\n});\n",
+                )],
+                ..cell(
+                    "8.7 control: a Vitest case of another file that defines the full title",
+                    "tests/entry.test.ts",
+                    "describe('Gate', () => {\n  // covers: a#b\n  it('closes on timeout', () => {\n  });\n});\n",
+                    vec![
+                        c(
+                            "Gate > closes on timeout",
+                            Some("tests/entry.test.ts"),
+                            None,
+                            Pass,
+                        ),
+                        c(
+                            "Gate > closes on timeout",
+                            Some("tests/exit.test.ts"),
+                            None,
+                            Fail,
+                        ),
+                    ],
+                    "passed",
+                )
+            },
+        ]
+    }
+
+    /// The cells of the identity of a case: its locator and its head (design
+    /// 0.8.1, part B, section 1).
+    fn identity_cells() -> Vec<Named> {
+        use Outcome::{Fail, Pass};
+        const JS: &str = "tests/valves.test.js";
+        const TOP: &str = "// covers: a#b\ntest('alarms', () => {\n});\n";
+        const JOIN: &str =
+            "describe('Valves', () => {\n  // covers: a#b\n  it('closes', () => {\n  });\n});\n";
+        const FORMAT: &str = "describe('format.js', () => {\n  // covers: a#b\n  it('formats', () => {\n  });\n});\n";
+        const DOTTED: &str = "describe('Valves.open', () => {\n  // covers: a#b\n  it('closes', () => {\n  });\n});\n";
+        const GO_ROOT: &str =
+            "package gatesolo\n\n// covers: a#b\nfunc TestAlarms(t *testing.T) {\n}\n";
+        const PY: &str = "# covers: a#b\ndef test_closes():\n    pass\n";
+        vec![
+            Named {
+                files: &["tests/button.test.tsx", "src/Button.tsx"],
+                ..cell(
+                    "identity B2: a classname of one word does not hide the failed case",
+                    "tests/button.test.tsx",
+                    "describe('Button', () => {\n  // covers: a#b\n  it('renders', () => {\n  });\n});\n",
+                    vec![
+                        c("Button renders", Some("Button"), None, Fail),
+                        c("Button renders", Some("Button renders"), None, Pass),
+                    ],
+                    "failed+by-name",
+                )
+            },
+            Named {
+                files: &["tests/valves.rs", "src/test/kotlin/ValveV1Test.kt"],
+                manifests: &[
+                    ("Cargo.toml", "[package]\nname = \"app\"\n"),
+                    (
+                        "src/test/kotlin/ValveV1Test.kt",
+                        "package com.example\n\nclass ValveV1Test {\n    @Test fun closesv1() {\n    }\n}\n",
+                    ),
+                ],
+                ..cell(
+                    "identity B3: a failed namesake of another language fails no test",
+                    "tests/valves.rs",
+                    "// covers: a#b\n#[test]\nfn closesv1() {\n}\n",
+                    vec![
+                        c("closesv1", Some("app::valves"), None, Pass),
+                        c("closesv1", Some("com.example.ValveV1Test"), None, Fail),
+                    ],
+                    "passed",
+                )
+            },
+            Named {
+                files: &["go.mod", "solo/go.mod", "root_test.go", "solo/solo_test.go"],
+                manifests: &[
+                    ("go.mod", "module example.org/app\n"),
+                    ("solo/go.mod", "module gatesolo\n"),
+                ],
+                ..cell(
+                    "identity E2c: the dot is the root of each module",
+                    "solo/solo_test.go",
+                    GO_ROOT,
+                    vec![c("TestAlarms", Some("."), None, Pass)],
+                    "passed+not-unique",
+                )
+            },
+            Named {
+                files: &["go.mod", "root_test.go", "tools/gatectl/other_test.go"],
+                manifests: &[("go.mod", "module example.test/gatectl\n")],
+                ..cell(
+                    "identity: the short name of the root package can name a folder too",
+                    "root_test.go",
+                    GO_ROOT,
+                    vec![c("TestAlarms", Some("gatectl"), None, Pass)],
+                    "passed+not-unique",
+                )
+            },
+            Named {
+                files: &["go.mod", "a/entry/x_test.go", "b/entry/y_test.go"],
+                manifests: &[("go.mod", "module example.test/gatectl\n")],
+                ..cell(
+                    "identity: a short word of 2 folders is not unique",
+                    "a/entry/x_test.go",
+                    GO_ROOT,
+                    vec![c("TestAlarms", Some("entry"), None, Pass)],
+                    "passed+not-unique",
+                )
+            },
+            cell(
+                "identity: jest-junit writes a space before a test outside a group",
+                JS,
+                TOP,
+                vec![c(" alarms", Some(" alarms"), None, Fail)],
+                "failed+by-name",
+            ),
+            cell(
+                "identity: the same name with the file of jest-junit",
+                JS,
+                TOP,
+                vec![c(" alarms", Some(" alarms"), Some(JS), Fail)],
+                "failed",
+            ),
+            cell(
+                "identity: jest-junit joins the titles with an angle",
+                JS,
+                JOIN,
+                vec![c("Valves > closes", Some("Valves > closes"), None, Fail)],
+                "failed+by-name",
+            ),
+            cell(
+                "identity: jest-junit joins the titles with a single angle quote",
+                JS,
+                JOIN,
+                vec![c(
+                    "Valves \u{203a} closes",
+                    Some("Valves \u{203a} closes"),
+                    None,
+                    Fail,
+                )],
+                "failed+by-name",
+            ),
+            cell(
+                "identity: a dotted classname that is the title of a group",
+                "tests/valves.test.ts",
+                DOTTED,
+                vec![c("Valves.open > closes", Some("Valves.open"), None, Fail)],
+                "failed+by-name",
+            ),
+            cell(
+                "note 1: a template in a nested group can give the full title",
+                JS,
+                "describe('Valves', () => {\n  // covers: a#b\n  it.skip('cold opens', () => {\n  });\n\n  describe('cold', () => {\n    it.each(['opens'])('%s', () => {\n    });\n  });\n});\n",
+                vec![c(
+                    "Valves cold opens",
+                    Some("Valves cold opens"),
+                    Some(JS),
+                    Pass,
+                )],
+                "passed+not-unique",
+            ),
+            cell(
+                "note 1: a template in another group cannot give the full title",
+                JS,
+                "describe('Valves', () => {\n  // covers: a#b\n  it.skip('cold opens', () => {\n  });\n\n  describe('hot', () => {\n    it.each(['opens'])('%s', () => {\n    });\n  });\n});\n",
+                vec![c(
+                    "Valves cold opens",
+                    Some("Valves cold opens"),
+                    Some(JS),
+                    Pass,
+                )],
+                "passed",
+            ),
+            // A title that reads as the path of a script is a title too: the
+            // path of the row of Vitest does not leave it out.
+            cell(
+                "identity: a classname that is a title reads as no script",
+                "tests/format.test.ts",
+                FORMAT,
+                vec![
+                    c("format.js > formats", Some("format.js"), None, Fail),
+                    c("format.js formats", Some("format.js formats"), None, Pass),
+                ],
+                "failed+by-name",
+            ),
+            cell(
+                "identity: a title of a script alone binds its failed case",
+                "tests/format.test.ts",
+                FORMAT,
+                vec![c("format.js > formats", Some("format.js"), None, Fail)],
+                "failed+by-name",
+            ),
+            cell(
+                "identity: a classname that is a title reads as no path",
+                "tests/api.test.ts",
+                "describe('v1.0/users.get', () => {\n  // covers: a#b\n  it('gets', () => {\n  });\n});\n",
+                vec![
+                    c("v1.0/users.get > gets", Some("v1.0/users.get"), None, Fail),
+                    c(
+                        "v1.0/users.get gets",
+                        Some("v1.0/users.get gets"),
+                        None,
+                        Pass,
+                    ),
+                ],
+                "failed+by-name",
+            ),
+            // The guard: a `file` of another file stays decisive.
+            cell(
+                "identity: the file of another file leaves out a title reading",
+                "tests/format.test.ts",
+                FORMAT,
+                vec![c(
+                    "format.js > formats",
+                    Some("format.js"),
+                    Some("tests/other.test.ts"),
+                    Fail,
+                )],
+                "unbound",
+            ),
+            // A title of a group can read as a full locator of any kind.
+            cell(
+                "identity: a classname that is a title reads as no folder",
+                "tests/button.test.ts",
+                "describe('components/Button', () => {\n  // covers: a#b\n  it('renders', () => {\n  });\n});\n",
+                vec![
+                    c(
+                        "components/Button > renders",
+                        Some("components/Button"),
+                        None,
+                        Fail,
+                    ),
+                    c(
+                        "components/Button renders",
+                        Some("components/Button renders"),
+                        None,
+                        Pass,
+                    ),
+                ],
+                "failed+by-name",
+            ),
+            cell(
+                "identity: a classname that is a title reads as no binary id",
+                "tests/valves.test.ts",
+                "describe('Valve::open', () => {\n  // covers: a#b\n  it('opens', () => {\n  });\n});\n",
+                vec![
+                    c("Valve::open > opens", Some("Valve::open"), None, Fail),
+                    c("Valve::open opens", Some("Valve::open opens"), None, Pass),
+                ],
+                "failed+by-name",
+            ),
+            // The title of the test and the full title are title readings too.
+            cell(
+                "identity: 2 top-level tests of one title are no unique case",
+                JS,
+                "// covers: a#b\ntest('alarms', () => {\n});\n\ntest('alarms', () => {\n});\n",
+                vec![c(" alarms", Some(" alarms"), Some(JS), Pass)],
+                "passed+not-unique",
+            ),
+            Named {
+                files: &["a/tests/test_valves.py", "b/tests/test_valves.py"],
+                ..cell(
+                    "identity: one pytest stem in 2 rootdirs is not unique",
+                    "a/tests/test_valves.py",
+                    PY,
+                    vec![c("test_closes", Some("test_valves"), None, Pass)],
+                    "passed+not-unique",
+                )
+            },
+            // The `classname` can be the title of a group that the scanner
+            // cannot read, so it does not hold the tag side of the reading.
+            cell(
+                "identity A6: a call with unreadable groups keeps a dotted title",
+                "tests/fs.test.js",
+                "describe('fs.readFile', () => {\n// covers: a#b\nit('reads', () => {\n});\n});\n",
+                vec![
+                    c("fs.readFile reads", Some("fs.readFile"), None, Fail),
+                    c("fs.readFile reads", Some("fs.readFile reads"), None, Pass),
+                ],
+                "failed+no-identity",
+            ),
+            // A6 of part A: rule 1 never makes the own case another test.
+            cell(
+                "identity A6: a Go root package with no go.mod keeps its import path",
+                "sensor_test.go",
+                "package valves\n\n// covers: a#b\nfunc TestClose(t *testing.T) {\n}\n",
+                vec![c("TestClose", Some("example.org/app"), None, Fail)],
+                "failed+by-name",
+            ),
+            cell(
+                "identity A6: a .NET tag with an unreadable namespace keeps its case",
+                "tests/ValveTest.cs",
+                "namespace Plant.Cold\n{\npublic class ValveTest\n{\n    // covers: a#b\n    [Fact]\n    public void Closes()\n    {\n    }\n}\n}\n",
+                vec![c("Closes", Some("Plant.Cold.ValveTest"), None, Fail)],
+                "failed+no-identity",
+            ),
+            cell(
+                "identity A6: a JVM tag with an unreadable chain keeps its case",
+                "src/test/java/com/example/ValveTest.java",
+                "package com.example;\n\nclass ValveTest {\n// covers: a#b\n@Test\nvoid closes() {\n}\n}\n",
+                vec![c("closes", Some("com.example.ValveTest"), None, Fail)],
+                "failed+no-identity",
+            ),
+        ]
     }
 
     /// One cell with the text of a test file and its cases. With no list of
@@ -7892,6 +13928,10 @@ mod matrix {
         }
         out.push(Named {
             files: &["src/test/java/ValveTest.java", "web/pumps.test.ts"],
+            manifests: &[(
+                "web/pumps.test.ts",
+                "describe('Valves', () => {\n  it('closes', () => {\n  });\n});\n",
+            )],
             ..cell(
                 "a failed case of Vitest is another test for a JVM file with no package",
                 "src/test/java/ValveTest.java",
@@ -8252,10 +14292,52 @@ mod matrix {
                 "namespace Plant.Cold;\n\n[Tag] public sealed record ValveTest<T> : Base;\n",
             ),
             net(
-                false,
-                "GAP .NET: a twin `record struct`, because `struct` is unread",
+                true,
+                ".NET: a twin `record struct`",
                 "other/Specs.cs",
                 "namespace Plant.Cold;\n\npublic record struct ValveTest(int Id);\n",
+            ),
+            net(
+                true,
+                ".NET: a twin `struct`",
+                "other/Specs.cs",
+                "namespace Plant.Cold;\n\npublic struct ValveTest\n{\n}\n",
+            ),
+            net(
+                true,
+                ".NET: a twin `readonly struct`",
+                "other/Specs.cs",
+                "namespace Plant.Cold;\n\ninternal readonly struct ValveTest : IEquatable<ValveTest>;\n",
+            ),
+            net(
+                true,
+                ".NET: a twin `ref struct`",
+                "other/Specs.cs",
+                "namespace Plant.Cold;\n\nref struct ValveTest { }\n",
+            ),
+            net(
+                true,
+                ".NET: a twin `enum`",
+                "other/Specs.cs",
+                "namespace Plant.Cold;\n\npublic enum ValveTest\n{\n    Open,\n}\n",
+            ),
+            net(
+                false,
+                ".NET: a constraint `struct` declares nothing",
+                "other/Uses.cs",
+                "namespace Plant.Cold;\n\npublic class Uses<T> where T : struct\n{\n    public ValveTest Last;\n}\n",
+            ),
+            jvm(
+                true,
+                "JVM: a twin Java `enum`",
+                "b/Specs.java",
+                "package com.cold;\n\npublic enum ValveTest {\n    OPEN\n}\n",
+            ),
+            jvm(
+                false,
+                "JVM: `enum` of a Kotlin file is a plain word",
+                "b/Uses.kt",
+                "package com.cold\n\nval enum ValveTest = 1\n",
             ),
             jvm(
                 true,
@@ -8671,8 +14753,34 @@ mod matrix {
 
     #[test]
     fn each_named_cell_of_the_rule_has_its_result() {
+        red_cells(named_cells(), "");
+    }
+
+    /// The rule of section 8.11 reads a failed case of the name beside a weak
+    /// pass, also one that left the set. So it hides a case that wrongly leaves
+    /// such a set. Each cell that is older than that rule thus has its result
+    /// from the set alone too.
+    #[test]
+    fn the_set_alone_gives_the_result_of_each_cell_older_than_8_11() {
+        let later: HashSet<&str> = no_passed_own_cells()
+            .iter()
+            .chain(&second_name_cells())
+            .chain(&second_name_form_cells())
+            .chain(&second_check_cells())
+            .map(|n| n.id)
+            .collect();
+        let older: Vec<Named> = named_cells()
+            .into_iter()
+            .filter(|n| !later.contains(n.id))
+            .collect();
+        calls::set_alone(true);
+        red_cells(older, "the set alone: ");
+        calls::set_alone(false);
+    }
+
+    fn red_cells(cells: Vec<Named>, at: &str) {
         let mut red = Vec::new();
-        for n in named_cells() {
+        for n in cells {
             let only = [n.path];
             let files = if n.files.is_empty() {
                 &only[..]
@@ -8682,7 +14790,7 @@ mod matrix {
             let (proof, bind) = run(n.path, n.text, n.case, &n.cases, files, n.manifests);
             let got = word(&proof, &bind);
             if got != n.want {
-                red.push(format!("{}: want {}, got {got}", n.id, n.want));
+                red.push(format!("{at}{}: want {}, got {got}", n.id, n.want));
             }
         }
         assert!(red.is_empty(), "{} red\n{}", red.len(), red.join("\n"));
@@ -8748,7 +14856,7 @@ mod index_cost {
             assert!(matches!(proof, Proof::Passed(..)) && !bind.by_name);
             assert_eq!(bind.cases, 10_000);
         }
-        let [tests_of, ancestors, judged] = calls::get();
+        let [tests_of, ancestors, judged, ..] = calls::get();
         assert_eq!(tests_of, 1, "tests_of for one file and 2 tags");
         assert!(ancestors <= 1, "ancestors ran {ancestors} times");
         assert!(judged <= 20_000, "judged {judged}");
@@ -8776,7 +14884,7 @@ mod index_cost {
             })
             .collect();
         let binder = Binder::new(&names, &[]);
-        let entries = binder.index.entries();
+        let entries = binder.entries();
         assert!(entries <= 6 * names.len(), "{entries}");
     }
 
@@ -8802,6 +14910,641 @@ mod index_cost {
         assert_eq!(calls::get()[calls::JUDGE], 0);
     }
 
+    /// The binds of each tag of a load, checked against the reference binder.
+    fn same_on(binder: &Binder, tags: &[(String, String)], read: &dyn Fn(&str) -> Option<String>) {
+        let reference = super::reference::Reference::new(binder);
+        for (path, text) in tags {
+            let lines: Vec<&str> = text.lines().collect();
+            for (tag, line) in lines.iter().enumerate() {
+                for covers in tags_with_case(line) {
+                    let case = covers.case.as_deref();
+                    let got = binder.bind_with(path, &lines, tag, case, read);
+                    let want = reference.bind_with(path, &lines, tag, case, read);
+                    assert_eq!(got, want, "{path}:{}", tag + 1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_binder_gives_the_result_of_the_reference_on_each_real_report() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/runners");
+        fn walk(at: &std::path::Path, rel: &str, out: &mut Vec<(String, String)>) {
+            for entry in std::fs::read_dir(at).unwrap() {
+                let entry = entry.unwrap();
+                let name = entry.file_name().into_string().unwrap();
+                if entry.file_type().unwrap().is_dir() {
+                    walk(&entry.path(), &format!("{rel}{name}/"), out);
+                } else {
+                    let real = name.strip_suffix(".fixture").unwrap_or(&name);
+                    let text = std::fs::read_to_string(entry.path()).unwrap();
+                    out.push((format!("{rel}{real}"), text));
+                }
+            }
+        }
+        let mut reports = 0;
+        for folder in ["go", "jest", "namesake", "nextest", "pytest", "vitest"] {
+            let mut sources = Vec::new();
+            walk(&root.join(folder).join("project"), "", &mut sources);
+            sources.sort();
+            let paths: Vec<String> = sources.iter().map(|s| s.0.clone()).collect();
+            let read = |p: &str| sources.iter().find(|s| s.0 == p).map(|s| s.1.clone());
+            let tags: Vec<(String, String)> = sources
+                .iter()
+                .filter(|s| s.1.contains("covers:"))
+                .cloned()
+                .collect();
+            let mut all = Vec::new();
+            for entry in std::fs::read_dir(root.join(folder).join("reports")).unwrap() {
+                let file = entry.unwrap().path();
+                let (_, mut cases) = crate::report::parse(&std::fs::read(&file).unwrap()).unwrap();
+                for c in &mut cases {
+                    c.report = file.display().to_string();
+                }
+                reports += 1;
+                same_on(&Binder::new(&cases, &paths), &tags, &read);
+                all.extend(cases);
+            }
+            // The reports of a folder together: more cases, and more reports.
+            same_on(&Binder::new(&all, &paths), &tags, &read);
+        }
+        assert_eq!(reports, 24);
+    }
+
+    #[test]
+    fn the_binder_gives_the_result_of_the_reference_on_the_loads() {
+        use super::loads;
+        let own = [
+            Some(Outcome::Pass),
+            Some(Outcome::Fail),
+            Some(Outcome::Skip),
+            None,
+        ];
+        for load in loads::ALL {
+            for mixed in [false, true] {
+                let built = loads::build(load, 60_000, &own, mixed);
+                same_on(
+                    &Binder::new(&built.cases, &built.paths),
+                    &built.tags,
+                    &|p| built.read(p),
+                );
+            }
+        }
+    }
+
+    /// A small generator of numbers, the same on each run.
+    struct Dice(u64);
+
+    impl Dice {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (self.0 >> 33) as usize % n
+        }
+
+        fn pick<'a>(&mut self, of: &[&'a str]) -> &'a str {
+            of[self.below(of.len())]
+        }
+    }
+
+    /// Reports of odd names and of each shape of a `classname`, against tags of
+    /// 6 forms: the same result as the reference. It reaches what the loads do
+    /// not: a project prefix, a name that only a full title names, 2 cases of
+    /// one identity on both sides of a summary, and each locator.
+    #[test]
+    fn the_binder_gives_the_result_of_the_reference_on_odd_reports() {
+        let tags: Vec<(String, String)> = [
+            ("t/a.test.js", "// covers: a#b\ntest('renders', () => {\n});\n"),
+            ("t/b.test.js", "describe('Tab', () => {\n  // covers: a#b\n  it('renders', () => {\n  });\n});\n"),
+            ("t/c.test.js", "describe('a > b', () => {\n  // covers: a#b\n  it('renders', () => {\n  });\n});\n"),
+            ("t/d.test.js", "describe('Tab', () => {\n// covers: a#b\nit('renders', () => {\n});\n});\n"),
+            ("t/e.test.js", "// covers: a#b\ntest('[smoke] renders', () => {\n});\n"),
+            ("t/f.test.ts", "describe('format.js', () => {\n  // covers: a#b\n  it('renders', () => {\n  });\n});\n"),
+            ("t/test_g.py", "# covers: a#b\ndef renders():\n    pass\n"),
+            ("src/test/java/T.java", "class T {\n    // covers: a#b\n    @Test\n    void renders() {\n    }\n}\n"),
+            ("tests/h.rs", "// covers: a#b\n#[test]\nfn renders() {\n}\n"),
+            ("t/i_test.go", "// covers: a#b\nfunc TestTab(t *testing.T) {\n}\n"),
+            ("t/j.test.js", "// covers: a#b case:renders\n"),
+            (
+                "pumps/z_test.go",
+                "func helper() {\n\t// covers: a#b\n\tfunc TestTab(t *testing.T) {\n\t}\n}\n",
+            ),
+            // Only a name to look up finds the case of a display name.
+            ("tests/K.cs", "class T {\n    // covers: a#b\n    [Fact(DisplayName = \"tab shows\")]\n    public void renders()\n    {\n    }\n}\n"),
+        ]
+        .iter()
+        .map(|(p, t)| (p.to_string(), t.to_string()))
+        .collect();
+        // Other files that define tests of these names. The tag `t/d.test.js`
+        // has an unreadable chain, and `t/w/a.test.js` defines its title.
+        let others = [
+            (
+                "t/w/a.test.js",
+                "describe('Tab', () => {\n  it('renders', () => {\n  });\n});\ntest('renders', () => {\n});\n",
+            ),
+            (
+                "src/format.js",
+                "describe('format.js', () => {\n  it('renders', () => {\n  });\n});\n",
+            ),
+            ("t/test_w.py", "def renders():\n    pass\n"),
+            ("other/w.rs", "x\n"),
+            ("tests/w.rs", "#[test]\nfn renders() {\n}\n"),
+            ("pumps/x_test.go", "func TestTab(t *testing.T) {\n}\n"),
+            ("pumps/y_test.go", "package pumps\n"),
+            ("go.mod", "module example.org/t\n"),
+            (
+                "w/src/test/java/p/W.java",
+                "package p;\n\nclass W {\n    @Test\n    void renders() {\n    }\n}\n",
+            ),
+        ];
+        let paths: Vec<String> = tags
+            .iter()
+            .map(|t| t.0.clone())
+            .chain(others.iter().map(|o| o.0.to_string()))
+            .collect();
+        let read = |p: &str| {
+            let tag = tags.iter().find(|t| t.0 == p).map(|t| t.1.clone());
+            tag.or_else(|| others.iter().find(|o| o.0 == p).map(|o| o.1.to_string()))
+        };
+        let names = [
+            "renders",
+            " renders",
+            "Tab renders",
+            "Tab > renders",
+            "a > b renders",
+            "a > b > renders",
+            "x > renders",
+            "x renders",
+            "[smoke] renders",
+            "[web] Tab renders",
+            "x[1] > renders",
+            "renders(web)",
+            "T.renders [1]",
+            "T.renders",
+            "renders[1]",
+            "t::renders",
+            "TestTab",
+            "TestTab/renders",
+            "format.js > renders",
+            "format.js renders",
+            "x \u{203a} renders",
+            "tab shows",
+        ];
+        let classnames = [
+            "",
+            "=",
+            "Tab",
+            "t.test_g",
+            "x y",
+            "t/w/a.test.js",
+            "t/f.test.ts",
+            "format.js",
+            "app::h",
+            "app",
+            "example.org/t",
+            "example.org/t/pumps",
+            "t.test_w",
+            "app::w",
+            "p.W",
+            "t/w/a",
+            "t/test_w.py",
+            "a > b",
+            "T",
+            "[smoke] renders",
+        ];
+        let files = ["", "", "", "t/a.test.js", "t/w/a.test.js"];
+        let mut dice = Dice(1);
+        for round in 0..600 {
+            let mut few: Vec<String> = (0..3).map(|_| dice.pick(&names).to_string()).collect();
+            // A name with a project prefix can have the identity of the name
+            // without it: a case of a summary and a judged case of one identity.
+            let bare = dice.below(2) == 0;
+            if bare {
+                few[1] = format!("[smoke] {}", few[0]);
+                few[2] = few[0].clone();
+            }
+            let cases: Vec<Case> = (0..1 + dice.below(9))
+                .map(|_| {
+                    let name = few[dice.below(3)].as_str();
+                    let picked = dice.pick(&classnames);
+                    // Half of these rounds have no `classname`.
+                    let picked = if bare && round % 4 < 2 { "" } else { picked };
+                    let classname = match picked {
+                        "" => None,
+                        "=" => Some(name.to_string()),
+                        cn => Some(cn.to_string()),
+                    };
+                    let file = Some(dice.pick(&files))
+                        .filter(|f| !f.is_empty() && !(bare && round % 4 < 2));
+                    Case {
+                        name: name.to_string(),
+                        classname,
+                        file: file.map(str::to_string),
+                        outcome: match dice.below(4) {
+                            0 => Outcome::Fail,
+                            1 => Outcome::Skip,
+                            _ => Outcome::Pass,
+                        },
+                        report: format!("r{}.xml", dice.below(3)),
+                    }
+                })
+                .collect();
+            let binder = Binder::new(&cases, &paths);
+            let reference = super::reference::Reference::new(&binder);
+            // Each tag 2 times, so that the second bind reads the summaries.
+            for (path, text) in tags.iter().chain(&tags) {
+                let lines: Vec<&str> = text.lines().collect();
+                let tag = lines.iter().position(|l| l.contains("covers:")).unwrap();
+                let case = tags_with_case(lines[tag])[0].case.clone();
+                let got = binder.bind_with(path, &lines, tag, case.as_deref(), &read);
+                let want = reference.bind_with(path, &lines, tag, case.as_deref(), &read);
+                assert_eq!(got, want, "round {round} {path}: {cases:#?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_binder_gives_the_result_of_the_reference_on_the_loads_of_one_name() {
+        use super::loads;
+        let own = [
+            Some(Outcome::Pass),
+            Some(Outcome::Fail),
+            Some(Outcome::Skip),
+            None,
+        ];
+        for kind in loads::NAMESAKES {
+            for mixed in [false, true] {
+                let built = loads::namesakes(kind, 2_000, &own, mixed);
+                let binder = Binder::new(&built.cases, &built.paths);
+                same_on(&binder, &built.tags, &|p| built.read(p));
+            }
+        }
+    }
+
+    /// The judgments and the finds of the binds of 200 tags of one name, with
+    /// 60,000 cases of that name in 1,000 other files.
+    fn judged_and_found(kind: super::loads::Namesake) -> (usize, usize) {
+        let own = [Some(Outcome::Pass); 200];
+        let built = super::loads::namesakes(kind, 60_000, &own, true);
+        let binder = Binder::new(&built.cases, &built.paths);
+        calls::reset();
+        for (path, text) in &built.tags {
+            let lines: Vec<&str> = text.lines().collect();
+            let tag = lines.iter().position(|l| l.contains("covers:")).unwrap();
+            let (proof, bind) = binder.bind_with(path, &lines, tag, None, &|p| built.read(p));
+            assert!(
+                matches!(proof, Proof::Passed(..)) && !bind.by_name,
+                "{kind:?} {path}: {proof:?} {bind:?}"
+            );
+        }
+        let counts = calls::get();
+        (counts[calls::JUDGE], counts[calls::FIND])
+    }
+
+    fn at_most_2_judgments_for_each_tag(kind: super::loads::Namesake) {
+        let (judged, found) = judged_and_found(kind);
+        assert!(
+            judged <= 2 * 200 && found <= 60_000 + 200,
+            "judged {judged}, found {found}"
+        );
+    }
+
+    #[test]
+    fn the_work_of_pytest_namesakes_does_not_grow_with_other_files() {
+        at_most_2_judgments_for_each_tag(super::loads::Namesake::Pytest);
+    }
+
+    #[test]
+    fn the_work_of_go_namesakes_does_not_grow_with_other_files() {
+        at_most_2_judgments_for_each_tag(super::loads::Namesake::Go);
+    }
+
+    #[test]
+    fn the_work_of_nextest_namesakes_does_not_grow_with_other_files() {
+        at_most_2_judgments_for_each_tag(super::loads::Namesake::Nextest);
+    }
+
+    #[test]
+    fn the_work_of_junit_namesakes_does_not_grow_with_other_files() {
+        at_most_2_judgments_for_each_tag(super::loads::Namesake::Junit);
+    }
+
+    #[test]
+    fn the_work_of_one_full_title_in_many_files_does_not_grow_with_them() {
+        at_most_2_judgments_for_each_tag(super::loads::Namesake::Vitest);
+    }
+
+    /// gotestsum `short` writes 1 word as the `classname`.
+    #[test]
+    fn the_work_of_go_words_does_not_grow_with_the_other_folders() {
+        at_most_2_judgments_for_each_tag(super::loads::Namesake::GoWord);
+    }
+
+    /// pytest with a rootdir below writes the module as 1 word.
+    #[test]
+    fn the_work_of_pytest_words_does_not_grow_with_the_other_modules() {
+        at_most_2_judgments_for_each_tag(super::loads::Namesake::PytestWord);
+    }
+
+    /// A read of the class lines and the import lines (section 8.13) reads
+    /// each test file once in a run, and adds no judgment.
+    fn judged_and_read_once(kind: super::loads::Namesake) {
+        let (judged, found) = judged_and_found(kind);
+        let read = calls::get()[calls::HEADER_FILES];
+        assert!(
+            judged <= 2 * 200 && found <= 60_000 + 200 && read == 1_200,
+            "judged {judged}, found {found}, read {read} files"
+        );
+    }
+
+    #[test]
+    fn the_read_of_second_names_of_pytest_functions_reads_each_file_once() {
+        judged_and_read_once(super::loads::Namesake::Pytest);
+    }
+
+    #[test]
+    fn the_read_of_second_names_of_pytest_classes_reads_each_file_once() {
+        judged_and_read_once(super::loads::Namesake::PytestClass);
+    }
+
+    /// A hostile test file must not make the read of the class lines slow or
+    /// make it panic, and a cycle of base classes ends. The read parses each
+    /// header and import in a bounded count of lines and bytes.
+    #[test]
+    fn hostile_class_lines_are_read_with_bounded_work_and_cycles_end() {
+        let long = format!("class A({}", "Bäse, ".repeat(300_000));
+        let mut many = String::new();
+        for i in 1..20_000 {
+            many.push_str(&format!("class C{i}(C{}):\n    pass\n", i - 1));
+        }
+        many.push_str("class C0(C19999):\n    pass\nclass Self_(Self_):\n    pass\n");
+        let mut deep = String::new();
+        for i in 0..2_000 {
+            deep.push_str(&format!("{}class D{i}(D{i}, C0):\n", " ".repeat(i)));
+        }
+        let open = "class E(\n".repeat(20_000);
+        let import = format!(
+            "from tests.test_valves import (\n{}",
+            "    é,\n".repeat(100_000)
+        );
+        let tag = "class C0:\n    # covers: a#b\n    def test_closes(self):\n        pass\n";
+        let files = [
+            ("tests/test_valves.py", tag.to_string()),
+            ("tests/long.py", long),
+            ("tests/many.py", many),
+            ("tests/deep.py", deep),
+            ("tests/open.py", open),
+            ("tests/import.py", import),
+        ];
+        let total: usize = files.iter().map(|f| f.1.len()).sum();
+        let paths: Vec<String> = files.iter().map(|f| f.0.to_string()).collect();
+        let case = |classname: &str, outcome| Case {
+            name: "test_closes".to_string(),
+            classname: Some(classname.to_string()),
+            file: None,
+            outcome,
+            report: "r.xml".to_string(),
+        };
+        let cases = [
+            case("tests.test_valves.C0", Outcome::Pass),
+            case("tests.many.C19999", Outcome::Fail),
+        ];
+        let read = |p: &str| {
+            let found = files.iter().find(|f| f.0 == p);
+            found.map(|f| f.1.clone())
+        };
+        let binder = Binder::new(&cases, &paths);
+        calls::reset();
+        let lines: Vec<&str> = tag.lines().collect();
+        let (proof, _) = binder.bind_with("tests/test_valves.py", &lines, 1, None, &read);
+        assert_eq!(proof, Proof::Failed("test_closes".to_string()));
+        let parsed = calls::get()[calls::HEADER_BYTES];
+        assert!(
+            parsed > 0 && parsed <= 25 * total,
+            "parsed {parsed} bytes of {total}"
+        );
+    }
+
+    /// Finding 4 of section 8.14: with no subclass anywhere, the lookup of the
+    /// second names reads no case, also where 20,000 failed cases have the name.
+    #[test]
+    fn a_tag_with_no_second_name_reads_no_case_of_its_name() {
+        use super::loads;
+        let own = [Some(Outcome::Pass); 200];
+        let mut built = loads::namesakes(loads::Namesake::PytestClass, 20_000, &own, false);
+        for case in built.cases.iter_mut().take(20_000) {
+            case.outcome = Outcome::Fail;
+        }
+        let binder = Binder::new(&built.cases, &built.paths);
+        calls::reset();
+        for (path, text) in &built.tags {
+            let lines: Vec<&str> = text.lines().collect();
+            let tag = lines.iter().position(|l| l.contains("covers:")).unwrap();
+            let (proof, _) = binder.bind_with(path, &lines, tag, None, &|p| built.read(p));
+            assert!(matches!(proof, Proof::Passed(..)), "{path}: {proof:?}");
+        }
+        let read = calls::get()[calls::SECOND_CASES];
+        assert_eq!(read, 0, "cases read for second names");
+    }
+
+    /// The tag of a pytest function, with 1 failed case, bound against these
+    /// test files.
+    fn bound_with(files: &[(String, String)]) -> Proof {
+        let tag = "# covers: a#b\ndef test_closes():\n    pass\n";
+        let mut paths = vec!["tests/test_valves.py".to_string()];
+        paths.extend(files.iter().map(|f| f.0.clone()));
+        let case = |classname: &str, outcome| Case {
+            name: "test_closes".to_string(),
+            classname: Some(classname.to_string()),
+            file: None,
+            outcome,
+            report: "r.xml".to_string(),
+        };
+        let cases = [
+            case("tests.test_valves", Outcome::Pass),
+            case("tests.test_far", Outcome::Fail),
+        ];
+        let read = |p: &str| {
+            if p == "tests/test_valves.py" {
+                return Some(tag.to_string());
+            }
+            files.iter().find(|f| f.0 == p).map(|f| f.1.clone())
+        };
+        let binder = Binder::new(&cases, &paths);
+        calls::reset();
+        let lines: Vec<&str> = tag.lines().collect();
+        binder
+            .bind_with("tests/test_valves.py", &lines, 0, None, &read)
+            .0
+    }
+
+    /// Finding 5: an import with no end is no import, so the table keeps none
+    /// of its names, and the read scans each byte a bounded count of times.
+    #[test]
+    fn an_import_with_no_end_keeps_no_name() {
+        let mut names = "from tests.test_valves import (\n".to_string();
+        for i in 0..100_000 {
+            names.push_str(&format!("    name_{i},\n"));
+        }
+        let opens = "from tests.test_valves import (\n".repeat(65_000);
+        let total = names.len() + opens.len();
+        bound_with(&[
+            ("tests/names.py".to_string(), names),
+            ("tests/opens.py".to_string(), opens),
+        ]);
+        let counts = calls::get();
+        assert_eq!(counts[calls::IMPORTS_KEPT], 0, "imports and names kept");
+        assert!(
+            counts[calls::SCANNED] <= 4 * total,
+            "scanned {} bytes of {total}",
+            counts[calls::SCANNED]
+        );
+    }
+
+    /// Findings 7 and R6.2: the table keeps each text once, also from 5,000
+    /// files of 400 lines.
+    #[test]
+    fn the_table_keeps_each_text_once() {
+        let mut body = "from tests.base import TestBase\n".to_string();
+        for k in 0..100 {
+            body.push_str(&format!(
+                "class TestSub{k}(TestBase):\n    def test_a(self):\n        pass\n\n"
+            ));
+        }
+        let files: Vec<(String, String)> = (0..5_000)
+            .map(|i| (format!("tests/test_f{i}.py"), body.clone()))
+            .collect();
+        bound_with(&files);
+        let texts = calls::get()[calls::TEXTS];
+        assert!((100..=120).contains(&texts), "texts kept: {texts}");
+    }
+
+    /// A word that 2 folders share names no one folder, so each tag of the name
+    /// reads its cases.
+    #[test]
+    fn a_word_of_2_folders_stays_in_the_read_of_each_tag() {
+        use super::loads;
+        let own = [Some(Outcome::Pass); 20];
+        let mut built = loads::namesakes(loads::Namesake::GoWord, 0, &own, false);
+        for folder in ["a/shared", "b/shared"] {
+            let path = format!("{folder}/v_test.go");
+            built.paths.push(path.clone());
+            built.texts.insert(
+                path,
+                "package v\n\nfunc TestRenders(t *testing.T) {\n}\n".to_string(),
+            );
+        }
+        for _ in 0..100 {
+            built.cases.push(Case {
+                name: "TestRenders".to_string(),
+                classname: Some("shared".to_string()),
+                file: None,
+                outcome: Outcome::Pass,
+                report: "r.xml".to_string(),
+            });
+        }
+        let binder = Binder::new(&built.cases, &built.paths);
+        calls::reset();
+        for (path, text) in &built.tags {
+            let lines: Vec<&str> = text.lines().collect();
+            let tag = lines.iter().position(|l| l.contains("covers:")).unwrap();
+            binder.bind_with(path, &lines, tag, None, &|p| built.read(p));
+        }
+        let judged = calls::get()[calls::JUDGE];
+        assert!(judged >= 20 * 100, "judged {judged}");
+    }
+
+    /// A weak tag reads the failed and skipped cases that can count beside its
+    /// pass (section 8.11), not each one that shares a word of its name. The
+    /// load is L9 with mixed results: 200 tags of the defaults of jest-junit,
+    /// each with a passed case of its own, and about 1,300 other cases of the
+    /// last word `renders` that failed or were skipped.
+    #[test]
+    fn the_work_beside_a_weak_pass_does_not_grow_with_the_cases_of_other_names() {
+        use super::loads;
+        let own = [Some(Outcome::Pass); 200];
+        let built = loads::build(loads::Load::Jest, 60_000, &own, true);
+        let binder = Binder::new(&built.cases, &built.paths);
+        calls::reset();
+        for (path, text) in &built.tags {
+            let lines: Vec<&str> = text.lines().collect();
+            let tag = lines.iter().position(|l| l.contains("covers:")).unwrap();
+            let (proof, bind) = binder.bind_with(path, &lines, tag, None, &|p| built.read(p));
+            assert!(
+                matches!(proof, Proof::Passed(..)) && bind.by_name,
+                "{path}: {proof:?} {bind:?}"
+            );
+        }
+        let checked = calls::get()[calls::BESIDE];
+        assert!(checked <= 2 * 200, "checked {checked}");
+    }
+
+    /// The list of another separator (section 8.13) reads the cases with the
+    /// letters and digits of a full title only, not each one that ends with the
+    /// last word. The load is L9 with mixed results, in 2 groups.
+    #[test]
+    fn the_work_beside_a_weak_pass_in_2_groups_does_not_grow_with_other_names() {
+        use super::loads;
+        let own = [Some(Outcome::Pass); 200];
+        let mut built = loads::build(loads::Load::Jest, 60_000, &own, true);
+        for case in &mut built.cases {
+            case.name = case.name.replace(" renders", " deep renders");
+            case.classname = Some(case.name.clone());
+        }
+        for (j, (_, text)) in built.tags.iter_mut().enumerate() {
+            *text = format!(
+                "describe('T{j}', () => {{\n  describe('deep', () => {{\n    // covers: a#b\n    it('renders', () => {{\n    }});\n  }});\n}});\n"
+            );
+        }
+        let binder = Binder::new(&built.cases, &built.paths);
+        calls::reset();
+        for (path, text) in &built.tags {
+            let lines: Vec<&str> = text.lines().collect();
+            let tag = lines.iter().position(|l| l.contains("covers:")).unwrap();
+            let (proof, bind) = binder.bind_with(path, &lines, tag, None, &|p| built.read(p));
+            assert!(
+                matches!(proof, Proof::Passed(..)) && bind.by_name,
+                "{path}: {proof:?} {bind:?}\n{text}"
+            );
+        }
+        let checked = calls::get()[calls::BESIDE];
+        assert!(checked <= 2 * 200, "checked {checked}");
+    }
+
+    /// The judgments of the binds of 200 tags of a load with 60,000 cases.
+    fn judged(load: super::loads::Load) -> usize {
+        let own = [Some(Outcome::Pass); 200];
+        let built = super::loads::build(load, 60_000, &own, true);
+        let binder = Binder::new(&built.cases, &built.paths);
+        calls::reset();
+        for (path, text) in &built.tags {
+            let lines: Vec<&str> = text.lines().collect();
+            let (proof, _) = binder.bind(path, &lines, 1, None);
+            assert_ne!(proof, Proof::Unbound, "{path}");
+        }
+        calls::get()[calls::JUDGE]
+    }
+
+    #[test]
+    fn the_judgments_of_l8_do_not_grow_with_the_cases_of_other_files() {
+        let judged = judged(super::loads::Load::Vitest);
+        assert!(judged <= 2 * 200, "judged {judged}");
+    }
+
+    #[test]
+    fn the_judgments_of_l9_do_not_grow_with_the_cases_of_other_names() {
+        let judged = judged(super::loads::Load::Jest);
+        assert!(judged <= 2 * 200, "judged {judged}");
+    }
+
+    #[test]
+    fn the_judgments_of_l10_are_one_for_each_case_and_2_for_each_tag() {
+        let judged = judged(super::loads::Load::Lines);
+        assert!(judged <= 60_000 + 2 * 200, "judged {judged}");
+    }
+
     /// A test name with more words than a case keeps ends of finds its case.
     #[test]
     fn a_test_with_more_than_32_words_still_finds_a_longer_case() {
@@ -8817,5 +15560,938 @@ mod index_cost {
         }];
         let (proof, _) = Binder::new(&cases, &[]).bind("t/v.test.js", &lines, 0, None);
         assert_eq!(proof, Proof::Failed(cases[0].name.clone()));
+    }
+}
+
+/// The reference binder of the test of the same result (design 0.8.1, part B,
+/// section 2). It is a frozen copy of the read of 475d8a8 with the rule of the
+/// identity of a case: it reads each case of the wide union, by an index of its
+/// own, and it judges each one with no cache between 2 tags. The binder must give
+/// the same `Proof` and `Bind`. The identity of a tag is not a part of the read,
+/// so both use one code for it.
+#[cfg(test)]
+mod reference {
+    use super::*;
+
+    pub struct Reference<'r, 'a> {
+        binder: &'r Binder<'a>,
+        /// A key of a name (`case_keys`), to the cases that have it.
+        wide: Index,
+    }
+
+    impl<'a> std::ops::Deref for Reference<'_, 'a> {
+        type Target = Binder<'a>;
+
+        fn deref(&self) -> &Binder<'a> {
+            self.binder
+        }
+    }
+
+    impl<'r, 'a> Reference<'r, 'a> {
+        pub fn new(binder: &'r Binder<'a>) -> Reference<'r, 'a> {
+            let mut wide = Index::default();
+            for (i, c) in binder.cases.iter().enumerate() {
+                for k in case_keys(&c.name) {
+                    wide.add(k, i as u32);
+                }
+            }
+            Reference { binder, wide }
+        }
+
+        fn lookup(&self, key: &str) -> &[u32] {
+            self.wide.get(key)
+        }
+
+        /// The second names of sections 8.13 and 8.14, from their text: each
+        /// test file is read again for each case, and the closure repeats until
+        /// no class changes. Only the parse of a file is shared. It gives true
+        /// when the case is a case of a second name of the test of `id`, and
+        /// with `full`, also for a full table (R6.3).
+        fn second_name(&self, id: &Identity, c: &Case, read: Read, full_counts: bool) -> bool {
+            let Some(lang) = lang_of(id.path) else {
+                return false;
+            };
+            let test = id.test.name.as_str();
+            let Some(tail) = row_tail(lang, id.path, test, c) else {
+                return false;
+            };
+            let Some(groups) = id.groups() else {
+                return false;
+            };
+            let chain: Vec<String> = groups
+                .iter()
+                .filter(|t| t.kind == GroupKind::Class)
+                .map(|t| t.text.clone())
+                .collect();
+            if chain.is_empty() && lang != Lang::Python {
+                return false;
+            }
+            // R6.3: the read stops at a bound.
+            let bound = table_bound();
+            let (mut class_count, mut names_count, mut full) = (0, 0, false);
+            let mut files = Vec::new();
+            for path in self.paths {
+                let of_the_tree = self.tests.is_none_or(|t| t.contains(path));
+                if full || lang_of(path) != Some(lang) || !of_the_tree {
+                    continue;
+                }
+                let Some(text) = read(path) else {
+                    continue;
+                };
+                let lines: Vec<&str> = text.lines().collect();
+                let mut facts = header_lines(lang, path, &lines);
+                let mut kept = 0;
+                for class in &facts.classes {
+                    if class_count >= bound || names_count + class.defines.len() > bound {
+                        full = true;
+                        break;
+                    }
+                    class_count += 1;
+                    names_count += class.defines.len();
+                    kept += 1;
+                }
+                facts.classes.truncate(kept);
+                let more = facts.imports.len() + facts.bindings.len();
+                if full || names_count + more > bound {
+                    full = true;
+                    facts.imports.clear();
+                    facts.bindings.clear();
+                } else {
+                    names_count += more;
+                }
+                files.push((path.as_str(), facts));
+            }
+            let types = id.parameters.as_deref().map(types_of);
+            let of_chain = chain.join(".");
+            // The classes of the test, with true where only an overload stands.
+            let mut set: HashMap<String, bool> = HashMap::new();
+            set.extend(chain.last().map(|c| (c.clone(), false)));
+            let mut taken: HashMap<(usize, usize), bool> = HashMap::new();
+            loop {
+                let mut changed = false;
+                for (f, (file, facts)) in files.iter().enumerate() {
+                    for (k, class) in facts.classes.iter().enumerate() {
+                        if *file == id.path && class.chain == chain {
+                            continue;
+                        }
+                        let from_bases = class.bases.iter().filter_map(|b| set.get(b).copied());
+                        let each = class.each_base.then_some(false);
+                        let Some(inherited) = from_bases.chain(each).reduce(|a, b| a && b) else {
+                            continue;
+                        };
+                        let defined: Vec<&Option<String>> = class
+                            .defines
+                            .iter()
+                            .filter(|(name, _)| name == test)
+                            .map(|(_, types)| types)
+                            .collect();
+                        let overload = if defined.is_empty() {
+                            false
+                        } else if lang != Lang::Jvm {
+                            continue;
+                        } else {
+                            match &types {
+                                Some(tagged)
+                                    if defined.iter().any(|t| t.as_ref() == Some(tagged)) =>
+                                {
+                                    continue;
+                                }
+                                Some(_) => true,
+                                None => false,
+                            }
+                        };
+                        let flag = inherited || overload;
+                        let now = taken.get(&(f, k)).map_or(flag, |&before| before && flag);
+                        if taken.insert((f, k), now) != Some(now) {
+                            changed = true;
+                        }
+                        if let Some(own) = class.chain.last() {
+                            let known = set.get(own).map_or(now, |&before| before && now);
+                            if set.insert(own.clone(), known) != Some(known) {
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+            // Each second name: its full name, its file, and the overload flag.
+            let mut names: Vec<(String, &str, bool)> = Vec::new();
+            for (&(f, k), &flag) in &taken {
+                let (file, facts) = &files[f];
+                let class = &facts.classes[k];
+                let of_class = class.chain.join(".");
+                let full = match (lang, &class.package) {
+                    (Lang::Python, _) => format!("{}.{of_class}", dotted(file)),
+                    (Lang::Jvm, Some(package)) => format!("{package}.{of_class}"),
+                    _ => of_class,
+                };
+                names.push((full, file, flag));
+            }
+            for (file, facts) in files.iter().filter(|_| lang == Lang::Python) {
+                for import in &facts.imports {
+                    // R3: the module beside the importing file comes first.
+                    let beside = |path: &str| self.paths.iter().any(|p| p == path);
+                    if *file == id.path || !imports_the_file(&import.module, file, id.path, &beside)
+                    {
+                        continue;
+                    }
+                    let module = dotted(file);
+                    let rebound =
+                        |name: &str| facts.bindings.get(name).is_some_and(|&l| l > import.order);
+                    let name = import.name.as_str();
+                    if chain.is_empty() {
+                        if name == test || name == "*" && !rebound(test) {
+                            names.push((module, file, false));
+                        }
+                    } else if name == "*" {
+                        for (class, &flag) in &set {
+                            if !rebound(class) {
+                                names.push((format!("{module}.{class}"), file, flag));
+                            }
+                        }
+                        if !rebound(&chain[0]) {
+                            names.push((format!("{module}.{of_chain}"), file, false));
+                        }
+                    } else if let Some(&flag) = set.get(name) {
+                        names.push((format!("{module}.{name}"), file, flag));
+                    }
+                }
+            }
+            let cn = c.classname.as_deref().unwrap_or("");
+            // The flag of each second name that the case fits: a name with no
+            // overload flag decides.
+            let fits = names
+                .iter()
+                .filter(|(full, file, _)| match lang {
+                    Lang::Python => relates(cn, full),
+                    Lang::Jvm => cn.replace(['$', '+'], ".") == *full,
+                    Lang::Php => {
+                        c.file
+                            .as_deref()
+                            .is_some_and(|f| same_file(&report_path(f), file))
+                            && ends_in_segments(&cn.replace('\\', "."), full)
+                    }
+                })
+                .map(|(_, _, overload)| *overload)
+                .reduce(|a, b| a && b);
+            let counted = fits.is_some_and(|overload| {
+                !overload
+                    || id
+                        .parameters
+                        .as_deref()
+                        .is_none_or(|tagged| has_the_parameter_tail(id.path, tagged, &tail))
+            });
+            counted || full && full_counts && id.row_and_file(c).1 != Field::Same
+        }
+
+        /// What case `i` is for the identity of the tag: `None` for another test.
+        fn judge(
+            &self,
+            i: usize,
+            id: &Identity,
+            clashes: &mut Clashes<'a>,
+            read: Read,
+        ) -> Option<Judged<'a>> {
+            let case: &'a Case = &self.cases[i];
+            // The file field comes first: it is cheap, and it leaves out most cases
+            // of a name that many files have.
+            let (row, file) = id.row_and_file(case);
+            if file == Field::Differs || !id.names(row, &case.name) {
+                return None;
+            }
+            if self.leaves_by_locator(id, case, read) {
+                return None;
+            }
+            let hit = id.hit(row, &case.name);
+            let full_name = !id.heads(row).is_empty();
+            if full_name && hit.is_none() && !matches!(row, Row::Lines | Row::Unlisted) {
+                return None;
+            }
+            let name = hit.unwrap_or_else(|| {
+                let short = without_project(&case.name);
+                if id.form == Form::Call && id.lookups.iter().any(|l| l == short) {
+                    short
+                } else {
+                    &case.name
+                }
+            });
+            let result = if matches!(row, Row::Lines | Row::Unlisted) {
+                let built = id.groups().is_some() && id.plain && id.display.is_none();
+                Err(if built { Why::ByName } else { Why::NoIdentity })
+            } else if !id.built(row) {
+                Err(Why::NoIdentity)
+            } else if file == Field::Unread || !full_name || row == Row::JestDefaults {
+                Err(Why::ByName)
+            } else if id.groups().is_some_and(|c| c.iter().any(|t| t.partial))
+                || id.twins.builds(&case.name, name)
+                || *clashes
+                    .entry((row, case.file.as_deref(), case.classname.as_deref()))
+                    .or_insert_with(|| self.ambiguous(id, row, case, read))
+            {
+                Err(Why::NotUnique)
+            } else {
+                Ok(match row {
+                    Row::PytestXunit1 | Row::Phpunit | Row::FileTitles => Fit::File,
+                    _ => Fit::Classname,
+                })
+            };
+            let mut judged = Judged::new(case, name, result);
+            judged.setting = judged
+                .why
+                .and_then(|why| self.setting_of(id, row, case, name, why, read));
+            // Playwright runs one test once for each of its projects. Its title
+            // shows the row: the join with ` \u{203a} `, or the prefix of a project.
+            judged.repeats = row == Row::PathTitles
+                && (name.contains(" \u{203a} ") || name.len() != case.name.len());
+            Some(judged)
+        }
+
+        /// The cases that `case:` names: the cases with this whole name. A case
+        /// with the `file` of another file is another test. Each other case is in
+        /// the set, and it is own only when a full field ties it to the tag file.
+        fn named(&self, path: &str, lines: &[&str], value: &str, read: Read) -> Vec<Judged<'a>> {
+            let file = TagFile {
+                path,
+                classes: lines
+                    .iter()
+                    .filter_map(|l| group_title(l.trim()).flatten())
+                    .filter(|t| t.kind == GroupKind::Class)
+                    .map(|t| t.text)
+                    .collect(),
+                package: package_line(lines),
+            };
+            let own_classes: HashSet<String> = if is_indexed(path) {
+                Declared::read(path, &lines.join("\n"))
+                    .classes
+                    .into_iter()
+                    .map(|(name, _)| name)
+                    .collect()
+            } else {
+                HashSet::new()
+            };
+            // A `classname` to the answer of the class index, read once for each.
+            let mut declared: HashMap<&str, bool> = HashMap::new();
+            let mut tie = |c: &'a Case| {
+                let fit = self.tie(&file, c, read)?;
+                let twin = is_indexed(path)
+                    && c.file.is_none()
+                    && c.classname.as_deref().is_some_and(|cn| {
+                        *declared.entry(cn).or_insert_with(|| {
+                            self.classname_elsewhere(path, &own_classes, cn, read)
+                        })
+                    });
+                if twin { Err(Why::NotUnique) } else { Ok(fit) }
+            };
+            let mut out: Vec<Judged> = self
+                .lookup(value)
+                .iter()
+                .map(|i| &self.cases[*i as usize])
+                .filter(|c| c.name == value)
+                .filter(|c| {
+                    c.file
+                        .as_deref()
+                        .is_none_or(|f| same_file(&report_path(f), path))
+                })
+                .map(|c| {
+                    let mut judged = Judged::new(c, &c.name, tie(c));
+                    judged.setting = judged
+                        .why
+                        .and_then(|why| self.setting_of_case(path, c, why, read));
+                    // The projects of Playwright run one test more than once.
+                    judged.repeats =
+                        judged.own.is_some() && c.file.is_none() && c.name.contains(" \u{203a} ");
+                    judged
+                })
+                .collect();
+            // The name does not tell 2 own cases of 2 identities apart.
+            let own: HashSet<_> = out
+                .iter()
+                .filter(|j| j.own.is_some())
+                .map(Judged::key)
+                .collect();
+            if own.len() > 1 {
+                for j in out.iter_mut().filter(|j| j.own.is_some()) {
+                    j.own = None;
+                    j.why = Some(Why::NotUnique);
+                }
+            }
+            out
+        }
+
+        /// The cases that can name the test: the cases with its name or its last
+        /// segment as a key and, for a title, the cases of the bucket of its last
+        /// word that end with it, as a whole or before the parameters of a name in
+        /// backticks. The index is wide, and `Identity::names` decides.
+        fn named_by(&self, test: &TestName) -> Vec<usize> {
+            let name = test.name.as_str();
+            let whole = [name, last_segment(name)];
+            let ends = |case: &str| {
+                case.ends_with(name)
+                    || test.bt && tail_variants(case).iter().any(|v| v.ends_with(name))
+            };
+            let last_words = name_keys(name)
+                .into_iter()
+                .filter(|key| test.call && !whole.contains(key))
+                .flat_map(|key| self.lookup(key))
+                .filter(|i| ends(&self.cases[**i as usize].name));
+            let mut out: Vec<usize> = whole
+                .iter()
+                .flat_map(|key| self.lookup(key))
+                .chain(last_words)
+                .map(|i| *i as usize)
+                .collect();
+            out.sort_unstable();
+            out.dedup();
+            out
+        }
+
+        /// Like `bind`. `read` gives the text of another file that the bind reads:
+        /// a manifest, a root file of a crate, or a `_test.go` file of the folder.
+        ///
+        /// The rule: a case that names the test is another test only when a field
+        /// that the report and the built identity both hold in full differs. It is
+        /// an own case when each field is equal and the identity is unique. Each
+        /// other case stays in the set as a weak link. No case leaves the set
+        /// because another case fits better.
+        pub fn bind_with(
+            &self,
+            path: &str,
+            lines: &[&str],
+            tag: usize,
+            case: Option<&str>,
+            read: &dyn Fn(&str) -> Option<String>,
+        ) -> (Proof, Bind) {
+            let mut bind = Bind::default();
+            let mut ident: Option<Identity> = None;
+            let set: Vec<Judged> = match case {
+                Some("") => {
+                    // A broken `case:` binds no case, and not the test under the tag.
+                    bind.by = By::Case;
+                    return (Proof::Unbound, bind.unbound(Reason::NoCase));
+                }
+                Some(name) => {
+                    bind.by = By::Case;
+                    bind.test = Some(name.to_string());
+                    let set = self.named(path, lines, name, read);
+                    if set.is_empty() {
+                        bind.near = self.near(name);
+                    }
+                    set
+                }
+                None => {
+                    let scan = if tag < lines.len() {
+                        under_tag_line(lines, tag)
+                    } else {
+                        Scan::none(tag)
+                    };
+                    match scan.under.clone() {
+                        Under::NoTest(line) => {
+                            bind.line = line;
+                            return (Proof::Unbound, bind.unbound(Reason::NoTest));
+                        }
+                        Under::Group => return (Proof::Unbound, bind.unbound(Reason::Group)),
+                        Under::Template(name) => {
+                            bind.test = (!name.is_empty()).then_some(name);
+                            return (Proof::Unbound, bind.unbound(Reason::Template));
+                        }
+                        Under::Test(test) => {
+                            bind.test = Some(test.name.clone());
+                            let id = self.identity(path, lines, &scan, test, read);
+                            let mut cand = self.named_by(&id.test);
+                            for key in &id.lookups {
+                                cand.extend(self.lookup(key).iter().map(|i| *i as usize));
+                            }
+                            cand.sort_unstable();
+                            cand.dedup();
+                            let mut clashes = Clashes::new();
+                            let set = cand
+                                .into_iter()
+                                .filter_map(|i| self.judge(i, &id, &mut clashes, read))
+                                .collect();
+                            ident = Some(id);
+                            set
+                        }
+                    }
+                }
+            };
+            if set.is_empty() {
+                // A case with a long name has not each key of its name.
+                let long = ident.as_ref().is_some_and(|id| {
+                    name_keys(&id.test.name).iter().any(|key| {
+                        self.long.get(key).iter().any(|&i| {
+                            let c = &self.cases[i as usize];
+                            c.name.contains(id.test.name.as_str())
+                                && id.row_and_file(c).1 != Field::Differs
+                        })
+                    })
+                });
+                let reason = if long {
+                    Reason::LongName
+                } else {
+                    Reason::NoCase
+                };
+                return (Proof::Unbound, bind.unbound(reason));
+            }
+            bind.cases = set.len();
+            let owned = |fit: Fit| set.iter().any(|j| j.own == Some(fit));
+            bind.fit = Some(if owned(Fit::File) {
+                Fit::File
+            } else if owned(Fit::Classname) {
+                Fit::Classname
+            } else {
+                Fit::Name
+            });
+            // The worst cause of the weak links: SD621 names it.
+            bind.why = [Why::NoIdentity, Why::NotUnique, Why::ByName]
+                .into_iter()
+                .find(|why| set.iter().any(|j| j.why == Some(*why)));
+            bind.by_name = bind.why.is_some();
+            bind.setting = common_setting(&mut set.iter());
+            let (mut proof, mut shared) = decide(&set);
+            // Section 8.13, item 6: after `decide`, and before 8.11.
+            let second = ident
+                .as_ref()
+                .filter(|id| !calls::is_set_alone() && lang_of(id.path).is_some())
+                .filter(|id| !matches!(id.form, Form::Call | Form::Fn | Form::Func))
+                .and_then(|id| {
+                    self.cases
+                        .iter()
+                        .find(|c| c.outcome == Outcome::Fail && self.second_name(id, c, read, true))
+                });
+            // Section 8.11 of the design, items 1 to 3.
+            let weak = !calls::is_set_alone() && !set.iter().any(|j| j.own.is_some());
+            // R7: the mark of the rule that decided.
+            if let Some(c) = second {
+                (proof, shared) = (Proof::Failed(c.name.clone()), true);
+                bind.decided = Decided::of(DecidedBy::SecondName, c);
+            } else if weak && matches!(proof, Proof::Passed(..)) {
+                let counted = |c: &Case| match &ident {
+                    None => Some(c.name.as_str()) == case,
+                    Some(id) => {
+                        let (row, _) = id.row_and_file(c);
+                        let names_the_file = match c.file.as_deref() {
+                            Some(file) => same_file(&report_path(file), id.path),
+                            None => self.named_files(c, read).contains(&id.path),
+                        };
+                        let full_title = id.form == Form::Call
+                            && c.classname.as_deref().is_some_and(|cn| {
+                                let joined = format!("{cn} {}", c.name);
+                                let heads = id.heads(Row::JestDefaults);
+                                heads.iter().any(|h| h == cn || *h == joined)
+                            });
+                        let titles: Vec<&str> = id
+                            .groups()
+                            .filter(|_| id.form == Form::Call && id.plain)
+                            .filter(|chain| chain.iter().all(|t| !t.partial))
+                            .map(|chain| chain.iter().map(|t| t.text.as_str()).collect())
+                            .unwrap_or_default();
+                        let separator = titles.len() >= 2
+                            && c.name.strip_prefix(titles[0]).is_some_and(|rest| {
+                                rest.char_indices().skip(1).any(|(end, _)| {
+                                    let s = &rest[..end];
+                                    s.len() <= SEPARATOR_BYTES
+                                        && !s.chars().any(char::is_alphanumeric)
+                                        && c.name == format!("{} {}", titles.join(s), id.test.name)
+                                })
+                            });
+                        // A skipped case of a second name changes nothing.
+                        let skips =
+                            c.outcome == Outcome::Skip && self.second_name(id, c, read, false);
+                        let names = id.names(row, &c.name)
+                            && (id.hit(row, &c.name).is_some()
+                                || full_title
+                                || row == Row::Lines
+                                || row == Row::Unlisted
+                                || id.heads(row).is_empty()
+                                || names_the_file);
+                        (separator || names) && !skips
+                    }
+                };
+                let first = |outcome: Outcome| {
+                    let mut all = self.cases.iter();
+                    all.find(|c| c.outcome == outcome && counted(c))
+                };
+                if let Some(c) = first(Outcome::Fail) {
+                    (proof, shared) = (Proof::Failed(c.name.clone()), true);
+                    bind.decided = Decided::of(DecidedBy::WeakPass, c);
+                } else if let Some(c) = first(Outcome::Skip) {
+                    (proof, shared) = (Proof::Skipped(c.name.clone()), true);
+                    bind.decided = Decided::of(DecidedBy::WeakPass, c);
+                }
+            }
+            bind.shared = shared;
+            bind.case = match &proof {
+                Proof::Passed(n, _) | Proof::Skipped(n) | Proof::Failed(n) => Some(n.clone()),
+                Proof::Unbound => None,
+            };
+            (proof, bind)
+        }
+
+        /// The names of the cases that have `value` as a key: the cases that a
+        /// `case:` with a part of a name meant. At most 3.
+        fn near(&self, value: &str) -> Vec<String> {
+            // A value of more than one word can end a name after a space.
+            let ends = |name: &str| {
+                let head = head_of(without_project(name));
+                !head.contains(" > ")
+                    && !head.contains(" \u{203a} ")
+                    && head.strip_suffix(value).is_some_and(|p| p.ends_with(' '))
+            };
+            let mut names: Vec<&String> = self
+                .lookup(value)
+                .iter()
+                .chain(self.lookup(last_word(value)))
+                .map(|i| &self.cases[*i as usize].name)
+                .filter(|name| {
+                    name.contains(value) && (ends(name) || case_keys(name).contains(&value))
+                })
+                .collect();
+            names.sort();
+            names.dedup();
+            names.into_iter().take(3).cloned().collect()
+        }
+    }
+
+    /// The proof of the set, and true when the worst of more than one identity
+    /// decided. A case that is own and comes more than once, once in each report or
+    /// once for each project of Playwright, is one test that ran again: it passed
+    /// when a run passed and none failed. Each other repeat is a case of its own.
+    /// The worst case then decides: a failed case, a skipped case, a passed case.
+    fn decide(set: &[Judged]) -> (Proof, bool) {
+        let mut order: Vec<Vec<&Judged>> = Vec::new();
+        let mut at = HashMap::new();
+        for j in set {
+            let k = *at.entry(j.key()).or_insert_with(|| {
+                order.push(Vec::new());
+                order.len() - 1
+            });
+            order[k].push(j);
+        }
+        // One result for each identity, or for each of its repeats.
+        let mut results: Vec<(Outcome, &str)> = Vec::new();
+        for runs in &order {
+            let reports: HashSet<&str> = runs.iter().map(|j| j.case.report.as_str()).collect();
+            let one = runs.iter().all(|j| j.own.is_some())
+                && (reports.len() == runs.len() || runs.iter().all(|j| j.repeats));
+            if one {
+                let run = [Outcome::Fail, Outcome::Pass, Outcome::Skip]
+                    .into_iter()
+                    .find_map(|o| runs.iter().find(|j| j.case.outcome == o));
+                results.extend(run.map(|j| (j.case.outcome, j.case.name.as_str())));
+            } else {
+                results.extend(runs.iter().map(|j| (j.case.outcome, j.case.name.as_str())));
+            }
+        }
+        // 2 reports can each hold the case once: that is one case, also when it is
+        // weak.
+        let alone = order.len() == 1
+            && order[0]
+                .iter()
+                .map(|j| j.case.report.as_str())
+                .collect::<HashSet<_>>()
+                .len()
+                == order[0].len();
+        let shared = results.len() > 1 && !alone;
+        let first = |o: Outcome| results.iter().find(|r| r.0 == o).map(|r| r.1.to_string());
+        let proof = if let Some(n) = first(Outcome::Fail) {
+            Proof::Failed(n)
+        } else if let Some(n) = first(Outcome::Skip) {
+            Proof::Skipped(n)
+        } else if let Some(n) = first(Outcome::Pass) {
+            let (name, runs) = least_passes(set).unwrap_or((n, 0));
+            Proof::Passed(name, runs)
+        } else {
+            Proof::Unbound
+        };
+        (proof, shared)
+    }
+
+    /// The identity of the set that passed least, with its passes: the reports in
+    /// which it passed (D2). An identity that never passed does not count. `None`
+    /// when no case passed.
+    fn least_passes(set: &[Judged]) -> Option<(String, usize)> {
+        let mut passes: HashMap<_, (&str, HashSet<&str>)> = HashMap::new();
+        for j in set.iter().filter(|j| j.case.outcome == Outcome::Pass) {
+            passes
+                .entry(j.key())
+                .or_insert_with(|| (j.case.name.as_str(), HashSet::new()))
+                .1
+                .insert(j.case.report.as_str());
+        }
+        // The least count first, and the name decides a tie, so the result does
+        // not depend on the order of a hash map.
+        passes
+            .into_values()
+            .map(|(name, reports)| (reports.len(), name))
+            .min()
+            .map(|(n, name)| (name.to_string(), n))
+    }
+}
+
+/// The loads L8, L9 and L10 of the design of part B (section 2): many tags above
+/// tests of one title, and many cases of that title in other files. Each tag is
+/// in a file of its own, and its own case is in the report, as in the loads of
+/// `bench/tool/bind.py`. All names are made up.
+#[cfg(test)]
+mod loads {
+    use super::*;
+
+    #[derive(Clone, Copy, Debug)]
+    pub enum Load {
+        /// L8: Vitest. The `classname` is the path of one of 1,000 other files.
+        Vitest,
+        /// L9: the defaults of jest-junit. The `classname` equals the name.
+        Jest,
+        /// L10: the line format, with the path `-`.
+        Lines,
+    }
+
+    pub const ALL: [Load; 3] = [Load::Vitest, Load::Jest, Load::Lines];
+
+    pub struct Built {
+        pub cases: Vec<Case>,
+        pub paths: Vec<String>,
+        /// The test file of each tag: its path and its text.
+        pub tags: Vec<(String, String)>,
+        /// The text of each other file that a bind can read.
+        pub texts: HashMap<String, String>,
+    }
+
+    impl Built {
+        pub fn read(&self, path: &str) -> Option<String> {
+            let tag = self.tags.iter().find(|t| t.0 == path);
+            tag.map(|t| t.1.clone())
+                .or_else(|| self.texts.get(path).cloned())
+        }
+    }
+
+    /// `cases` cases of other files, and one tag for each of `own`, with the
+    /// result of its own case, or `None` for a report with none. With `mixed`,
+    /// some other cases fail, are skipped or come in a second report.
+    pub fn build(load: Load, cases: usize, own: &[Option<Outcome>], mixed: bool) -> Built {
+        let (extension, sep) = match load {
+            Load::Vitest => ("ts", " > "),
+            Load::Jest | Load::Lines => ("js", " "),
+        };
+        let case = |name: String, file: String, outcome, report: &str| {
+            let classname = match load {
+                Load::Vitest => Some(file),
+                Load::Jest => Some(name.clone()),
+                Load::Lines => None,
+            };
+            Case {
+                name,
+                classname,
+                file: None,
+                outcome,
+                report: report.to_string(),
+            }
+        };
+        let mut out = Built {
+            cases: Vec::new(),
+            paths: (0..1000)
+                .map(|k| format!("tests/w{k}.test.{extension}"))
+                .collect(),
+            tags: Vec::new(),
+            texts: HashMap::new(),
+        };
+        for path in &out.paths {
+            let text = "describe('W', () => {\n  it('renders', () => {\n  });\n});\n";
+            out.texts.insert(path.clone(), text.to_string());
+        }
+        for i in 0..cases {
+            let outcome = match i {
+                _ if !mixed => Outcome::Pass,
+                _ if i % 997 == 500 => Outcome::Fail,
+                _ if i % 991 == 400 => Outcome::Skip,
+                _ => Outcome::Pass,
+            };
+            // Some names come twice, and some of them in a second report.
+            let twice = mixed && i % 13 == 0;
+            let n = if twice { i / 26 } else { i };
+            let report = if twice && i % 26 == 0 {
+                "r2.xml"
+            } else {
+                "r.xml"
+            };
+            out.cases.push(case(
+                format!("W{n}{sep}renders"),
+                format!("tests/w{}.test.{extension}", n % 1000),
+                outcome,
+                report,
+            ));
+        }
+        for (j, outcome) in own.iter().enumerate() {
+            let path = format!("tests/t{j}.test.{extension}");
+            let text = format!(
+                "describe('T{j}', () => {{\n  // covers: a#b\n  it('renders', () => {{\n  }});\n}});\n"
+            );
+            if let Some(outcome) = outcome {
+                let name = format!("T{j}{sep}renders");
+                out.cases.push(case(name, path.clone(), *outcome, "r.xml"));
+            }
+            out.paths.push(path.clone());
+            out.tags.push((path, text));
+        }
+        out
+    }
+
+    /// The loads of section 8.4 of the design: tests of one name, where the
+    /// `classname` tells 2 tests apart, or the path does, in 1,000 other files
+    /// whose texts define the test.
+    #[derive(Clone, Copy, Debug)]
+    pub enum Namesake {
+        Pytest,
+        Go,
+        Nextest,
+        Junit,
+        /// Vitest tests with one full title in many files.
+        Vitest,
+        /// Go tests whose `classname` is the word of their folder.
+        GoWord,
+        /// pytest modules whose `classname` is the word of the module.
+        PytestWord,
+        /// pytest tests of one name in classes with no subclass.
+        PytestClass,
+    }
+
+    pub const NAMESAKES: [Namesake; 8] = [
+        Namesake::Pytest,
+        Namesake::Go,
+        Namesake::Nextest,
+        Namesake::Junit,
+        Namesake::Vitest,
+        Namesake::GoWord,
+        Namesake::PytestWord,
+        Namesake::PytestClass,
+    ];
+
+    /// The test file number `n` of a kind (`t` for a tag, `w` for another
+    /// file): its path, its text with the line `tag` before the test, and the
+    /// name and the `classname` of the case of its test.
+    fn namesake_file(kind: Namesake, group: &str, n: usize, tag: &str) -> [String; 4] {
+        let (path, text, name, classname) = match kind {
+            Namesake::Pytest => (
+                format!("tests/test_{group}{n}.py"),
+                format!("{tag}def test_renders():\n    pass\n"),
+                "test_renders",
+                format!("tests.test_{group}{n}"),
+            ),
+            Namesake::Go => (
+                format!("{group}{n}/v_test.go"),
+                format!("package v\n\n{tag}func TestRenders(t *testing.T) {{\n}}\n"),
+                "TestRenders",
+                format!("example.org/app/{group}{n}"),
+            ),
+            Namesake::Nextest => (
+                format!("tests/{group}{n}.rs"),
+                format!("{tag}#[test]\nfn renders() {{\n}}\n"),
+                "renders",
+                format!("app::{group}{n}"),
+            ),
+            Namesake::Junit => {
+                let class = format!("{}{n}Test", group.to_uppercase());
+                (
+                    format!("src/test/java/com/example/{class}.java"),
+                    format!(
+                        "package com.example;\n\nclass {class} {{\n    {tag}    @Test\n    void renders() {{\n    }}\n}}\n"
+                    ),
+                    "renders",
+                    format!("com.example.{class}"),
+                )
+            }
+            Namesake::Vitest => {
+                let path = format!("tests/{group}{n}.test.ts");
+                (
+                    path.clone(),
+                    format!(
+                        "describe('Gate', () => {{\n  {tag}  it('renders', () => {{\n  }});\n}});\n"
+                    ),
+                    "Gate > renders",
+                    path,
+                )
+            }
+            Namesake::GoWord => (
+                format!("{group}{n}/v_test.go"),
+                format!("package v\n\n{tag}func TestRenders(t *testing.T) {{\n}}\n"),
+                "TestRenders",
+                format!("{group}{n}"),
+            ),
+            Namesake::PytestClass => {
+                let class = format!("TestRenders{}{n}", group.to_uppercase());
+                (
+                    format!("tests/test_{group}{n}.py"),
+                    format!("class {class}:\n    {tag}    def test_renders(self):\n        pass\n"),
+                    "test_renders",
+                    format!("tests.test_{group}{n}.{class}"),
+                )
+            }
+            Namesake::PytestWord => (
+                format!("tests/test_{group}{n}.py"),
+                format!("{tag}def test_renders():\n    pass\n"),
+                "test_renders",
+                format!("test_{group}{n}"),
+            ),
+        };
+        [path, text, name.to_string(), classname]
+    }
+
+    /// `cases` cases of tests of one name in 1,000 other files, and one tag for
+    /// each of `own`, with the result of its own case, or `None` for a report
+    /// with none. With `mixed`, some other cases fail or are skipped.
+    pub fn namesakes(kind: Namesake, cases: usize, own: &[Option<Outcome>], mixed: bool) -> Built {
+        let mut out = Built {
+            cases: Vec::new(),
+            paths: Vec::new(),
+            tags: Vec::new(),
+            texts: HashMap::new(),
+        };
+        let manifest = match kind {
+            Namesake::Go | Namesake::GoWord => Some(("go.mod", "module example.org/app\n")),
+            Namesake::Nextest => Some(("Cargo.toml", "[package]\nname = \"app\"\n")),
+            _ => None,
+        };
+        if let Some((path, text)) = manifest {
+            out.paths.push(path.to_string());
+            out.texts.insert(path.to_string(), text.to_string());
+        }
+        let others: Vec<[String; 4]> = (0..1000).map(|k| namesake_file(kind, "w", k, "")).collect();
+        for [path, text, _, _] in &others {
+            out.paths.push(path.clone());
+            out.texts.insert(path.clone(), text.clone());
+        }
+        let case = |name: &str, classname: &str, outcome| Case {
+            name: name.to_string(),
+            classname: Some(classname.to_string()),
+            file: None,
+            outcome,
+            report: "r.xml".to_string(),
+        };
+        for i in 0..cases {
+            let [_, _, name, classname] = &others[i % 1000];
+            let outcome = match i {
+                _ if !mixed => Outcome::Pass,
+                _ if i % 97 == 50 => Outcome::Fail,
+                _ if i % 91 == 40 => Outcome::Skip,
+                _ => Outcome::Pass,
+            };
+            out.cases.push(case(name, classname, outcome));
+        }
+        let tag = match kind {
+            Namesake::Pytest | Namesake::PytestWord | Namesake::PytestClass => "# covers: a#b\n",
+            _ => "// covers: a#b\n",
+        };
+        for (j, outcome) in own.iter().enumerate() {
+            let [path, text, name, classname] = namesake_file(kind, "t", j, tag);
+            if let Some(outcome) = outcome {
+                out.cases.push(case(&name, &classname, *outcome));
+            }
+            out.paths.push(path.clone());
+            out.tags.push((path, text));
+        }
+        out
     }
 }

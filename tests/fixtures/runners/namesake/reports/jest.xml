@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="1" failures="1" errors="0" time="0.001">
+  <testsuite name="undefined" errors="0" failures="1" skipped="0" timestamp="2026-01-01T00:00:00" time="0.001" tests="1">
+    <testcase classname=" test_closes_on_timeout" name=" test_closes_on_timeout" time="0.001">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 2
+Received: 1
+    at Object.toBe (web/gate.test.js:3:13)
+    at Promise.finally.completed (../node_modules/jest-circus/build/jestAdapterInit.js:1834:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (../node_modules/jest-circus/build/jestAdapterInit.js:1774:10)
+    at _callCircusTest (../node_modules/jest-circus/build/jestAdapterInit.js:1167:40)
+    at _runTestInContext (../node_modules/jest-circus/build/jestAdapterInit.js:1103:3)
+    at runTestWithContext (../node_modules/jest-circus/build/jestAdapterInit.js:996:5)
+    at _runTestsForDescribeBlockOnce (../node_modules/jest-circus/build/jestAdapterInit.js:1008:11)
+    at _runTestsForDescribeBlock (../node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at run (../node_modules/jest-circus/build/jestAdapterInit.js:789:3)
+    at runAndTransformResultsToJestFormat (../node_modules/jest-circus/build/jestAdapterInit.js:2300:21)
+    at jestAdapter (../node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (../node_modules/jest-runner/build/index.js:247:16)
+    at runTest (../node_modules/jest-runner/build/index.js:315:7)</failure>
+    </testcase>
+  </testsuite>
+</testsuites>
