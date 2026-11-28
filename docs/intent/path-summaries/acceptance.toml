@@ -4,7 +4,7 @@ scope = ["CHANGELOG.md", "docs/README.md", "docs/adr/0035-summaries-for-a-source
 paths = ["src/context.rs", "tests/context_layers.rs"]
 tree = "a58145f1de5eaf47"
 result = "accepted"
-acknowledged-by = []
+acknowledged-by = ["alexgavrilov939@gmail.com"]
 
 [[acceptor]]
 roles = ["acceptor"]
