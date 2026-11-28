@@ -37,3 +37,12 @@ These rules apply to a request that has a code path and no document target, when
 ADR 0028 is accepted, so this ADR does not edit it. For the requests of the section "Decision Outcome", its rules apply in place of the section "`context`" of ADR 0028 and of the item "`context`" of its amendment of 2026-11-24, except the fill order.
 
 ## Amendments
+
+### 2026-11-28: the share under `--query`, and what the rules lose
+
+Status: accepted by the answer of the owner of 2026-11-28 (option P).
+
+These rules apply in place of the named text of "Decision Outcome".
+
+- The item on the share, the sentence "In these limits, the share is the room that the first tier and the best detail section leave": the share is the room that the packing leaves after the best detail section and after each section up to the last section of the first tier, in the packing order without the tier. With no query, the first tier comes right after the best detail section, so the share and the output do not change. Under `--query`, the rank can put other sections above a section of the first tier. They get their room before that section, so the share leaves their room too.
+- The item on the floor, the sentence "Its rules lose at most the room of the best detail section and of the floor": the loss of the rules is the room that their sections have in the output, against the same tree with no roll-up. A rule section that is a stub line in place of its full text keeps that line, so the line is no part of its loss. The bound is not exact, because a section is in full or not. In the measurement of the build on made-up trees, the rules lose more in 3 of 1,350 cells, by at most 126 characters. With no query, 1 of 225 cells is over, by 5 characters.
