@@ -1,0 +1,208 @@
+format = 2
+change = "bind-holes"
+scope = [".editorconfig", "CHANGELOG.md", "bench/results/tool-bind.json", "bench/tool/README.md", "bench/tool/bind.py", "docs/README.md", "docs/adr/0017-profiles.md", "docs/adr/0034-the-identity-of-a-test-case.md", "docs/commands.md", "docs/design/0.8.1-a-lifecycle-and-harness.md", "docs/design/0.8.1-b-binding.md", "docs/diagnostics.md", "docs/profiles.md", "docs/test-report.md", "generate.sh", "src/check.rs", "src/config.rs", "src/diag.rs", "src/evidence.rs", "src/finish.rs", "tests/evidence_reports.rs", "tests/finish.rs", "tests/fixtures/runners/**", "tests/golden/check-binds.json"]
+paths = ["bench/results/tool-bind.json", "bench/tool/bind.py", "src/check.rs", "src/config.rs", "src/diag.rs", "src/evidence.rs", "src/finish.rs", "tests/evidence_reports.rs", "tests/finish.rs", "tests/fixtures/runners/.editorconfig", "tests/fixtures/runners/generate.sh", "tests/fixtures/runners/go/project/entry/gate_test.go", "tests/fixtures/runners/go/project/exit/gate_test.go", "tests/fixtures/runners/go/project/go.mod.fixture", "tests/fixtures/runners/go/project/root_test.go", "tests/fixtures/runners/go/project/solo/go.mod.fixture", "tests/fixtures/runners/go/project/solo/solo_test.go", "tests/fixtures/runners/go/project/tables/tables_test.go", "tests/fixtures/runners/go/reports/default.xml", "tests/fixtures/runners/go/reports/go-junit-report.xml", "tests/fixtures/runners/go/reports/relative.xml", "tests/fixtures/runners/go/reports/short.xml", "tests/fixtures/runners/go/reports/solo-default.xml", "tests/fixtures/runners/go/reports/solo-go-junit-report.xml", "tests/fixtures/runners/go/versions.txt", "tests/fixtures/runners/jest/project/jest.config.js", "tests/fixtures/runners/jest/project/root.test.js", "tests/fixtures/runners/jest/project/tests/entry.test.js", "tests/fixtures/runners/jest/project/tests/exit.test.js", "tests/fixtures/runners/jest/project/tests/tables.test.js", "tests/fixtures/runners/jest/reports/classname-describe.xml", "tests/fixtures/runners/jest/reports/classname-filepath.xml", "tests/fixtures/runners/jest/reports/cwd-above.xml", "tests/fixtures/runners/jest/reports/default.xml", "tests/fixtures/runners/jest/reports/separator.xml", "tests/fixtures/runners/jest/reports/strong.xml", "tests/fixtures/runners/jest/reports/title-only.xml", "tests/fixtures/runners/jest/versions.txt", "tests/fixtures/runners/namesake/project/py/test_gate.py", "tests/fixtures/runners/namesake/project/pytest.ini", "tests/fixtures/runners/namesake/project/rust/.config/nextest.toml", "tests/fixtures/runners/namesake/project/rust/Cargo.toml.fixture", "tests/fixtures/runners/namesake/project/rust/src/lib.rs", "tests/fixtures/runners/namesake/project/rust/tests/gate.rs", "tests/fixtures/runners/namesake/project/web/gate.test.js", "tests/fixtures/runners/namesake/project/web/jest.config.js", "tests/fixtures/runners/namesake/reports/jest.xml", "tests/fixtures/runners/namesake/reports/nextest.xml", "tests/fixtures/runners/namesake/reports/pytest.xml", "tests/fixtures/runners/nextest/project/.config/nextest.toml", "tests/fixtures/runners/nextest/project/Cargo.toml.fixture", "tests/fixtures/runners/nextest/project/src/arm.rs", "tests/fixtures/runners/nextest/project/src/bin/gate-probe.rs", "tests/fixtures/runners/nextest/project/src/lib.rs", "tests/fixtures/runners/nextest/project/src/main.rs", "tests/fixtures/runners/nextest/project/tests/arm/limits.rs", "tests/fixtures/runners/nextest/project/tests/arm/main.rs", "tests/fixtures/runners/nextest/project/tests/entry.rs", "tests/fixtures/runners/nextest/project/tests/exit.rs", "tests/fixtures/runners/nextest/project/tests/tables.rs", "tests/fixtures/runners/nextest/reports/default.xml", "tests/fixtures/runners/nextest/reports/report-skipped.xml", "tests/fixtures/runners/nextest/versions.txt", "tests/fixtures/runners/pytest/project/pytest.ini", "tests/fixtures/runners/pytest/project/test_root.py", "tests/fixtures/runners/pytest/project/tests/test_entry.py", "tests/fixtures/runners/pytest/project/tests/test_exit.py", "tests/fixtures/runners/pytest/project/tests/test_tables.py", "tests/fixtures/runners/pytest/reports/default.xml", "tests/fixtures/runners/pytest/reports/rootdir-below.xml", "tests/fixtures/runners/pytest/reports/strong.xml", "tests/fixtures/runners/pytest/versions.txt", "tests/fixtures/runners/vitest/project/root.test.ts", "tests/fixtures/runners/vitest/project/tests/entry.test.ts", "tests/fixtures/runners/vitest/project/tests/exit.test.ts", "tests/fixtures/runners/vitest/project/tests/tables.test.ts", "tests/fixtures/runners/vitest/project/vitest.config.mjs", "tests/fixtures/runners/vitest/reports/classname-describe.xml", "tests/fixtures/runners/vitest/reports/default.xml", "tests/fixtures/runners/vitest/reports/strong.xml", "tests/fixtures/runners/vitest/versions.txt", "tests/golden/check-binds.json"]
+tree = "1ea0924ef8cf2d30"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "ad4a2e716718eeb5"
+session = "5c4d3fe5-7173-495d-a590-ea1849350359"
+agent = "claude-code"
+result = "accepted"
+model = "claude-opus-5-5"
+
+[[deviation]]
+id = "d1"
+kind = "plan"
+text = "Rule 1 of t4 and the condition of t6 that the scanner holds each title of a call change after the build. A case leaves its set by its locator only when spec-dna finds its test in another file of the code tree, a field of a row is decisive only in a file of the language of its runner, and a script path of a call leaves only by rule 1 (section 8.2 of the design). The reason: the build and a probe found false proofs through templates of jest-junit, titles that look like files, and the forms `def` and `func` of other languages (section 8.1). The amendment of ADR 0034 of 2026-11-28 holds these rules (section 8.9)."
+verdict = "accepted"
+
+[[deviation]]
+id = "d2"
+kind = "plan"
+text = "The expected bind of the variant E2f of t2 (the 3 reports of `namesake/`, with no `py/test_gate.py` in the code tree) changes from passed to failed with SD621 `by-name` for the 2 Rust tags. The case of a test file outside the code tree stays as a weak link (section 8.3)."
+verdict = "accepted"
+
+[[deviation]]
+id = "d3"
+kind = "plan"
+text = "The head map of t8 also keys each case by the file of its test, with a new count test, because 200 pytest tags made 12,040,000 judgments (section 8.4)."
+verdict = "accepted"
+
+[[deviation]]
+id = "d4"
+kind = "plan"
+text = "The baseline of the target of t19 is the same project with each `covers:` line removed, with the 2,000 test files: the answer of the owner of 2026-11-28 to Q5 of section 8.8, which reads \"with no tag\" of concern 7 of the spec and of t19. The numbers of both readings were known when the owner chose. t19 reports the cost of the files (the project with no tagged test file) apart from the target, keeps the pass rule, and runs on the final code after the head map of d3 (section 8.9)."
+verdict = "accepted"
+
+[[deviation]]
+id = "d5"
+kind = "plan"
+text = "A tag with no passed own case reads failed when a case that names its test failed, and skipped when one was skipped, also when that case left the set. No task of the plan had this rule. It comes from the answer of the owner of 2026-11-28 to Q6 of section 8.10, and the amendment of ADR 0034 of that date holds it (section 8.11)."
+verdict = "accepted"
+
+[[deviation]]
+id = "d6"
+kind = "plan"
+text = "The rules of section 8.12 of the design came after t22 and no task of the plan has them: the 2 built heads of the separator of jest-junit, the key of a word by the file of its test, and the twin of a group of a template."
+verdict = "accepted"
+
+[[deviation]]
+id = "d7"
+kind = "plan"
+text = "The rules of the answers of the owner of 2026-11-28 to Q7 and Q8 (section 8.13) came after t22 and no task of the plan has them: the second names of a test (a subclass or a Python import), and a separator of jest-junit other than ` > ` and ` › `."
+verdict = "accepted"
+
+[[deviation]]
+id = "d8"
+kind = "plan"
+text = "The rules R1 to R7 of section 8.14 change the second names of d7 after the second check: a subclass that defines the test gives no second name, an import counts only at the module level and as the last binding, strings and comments are skipped, the second names come before the read of the cases, the read has bounds, and the texts of SD616 and SD617 name the case that decided."
+verdict = "accepted"
+
+[[deviation]]
+id = "d9"
+kind = "plan"
+text = "R5.1 of section 8.14: the code keeps the second names for each class chain with the name of the test and its parameter types."
+verdict = "accepted"
+
+[[deviation]]
+id = "d10"
+kind = "plan"
+text = "R6.3 of section 8.14: the bound of 1,000,000 names also counts the definitions and the bindings."
+verdict = "accepted"
+
+[[deviation]]
+id = "d11"
+kind = "plan"
+text = "R6.2 of section 8.14: a repeated `*` import, or a name that one statement repeats, is stored 2 times."
+verdict = "accepted"
+
+[[deviation]]
+id = "d12"
+kind = "plan"
+text = "R6.1 of section 8.14: the bound of 200 lines or 64 KiB applies to each Python statement. After a statement with no end within it, the read takes the imports of the module level, and no definition and no later binding."
+verdict = "accepted"
+
+[[deviation]]
+id = "d13"
+kind = "plan"
+text = "After R4 of section 8.14, a line that starts inside a string that R4 does not skip gives class lines and imports, but no definition and no binding, and a statement after a condition on its line is no definition (a40ba509996a0444, 6722c2f4eabf9a04)."
+verdict = "accepted"
+
+[[deviation]]
+id = "d14"
+kind = "plan"
+text = "R4 of section 8.14: no comment opens inside a string of C# or PHP."
+verdict = "accepted"
+
+[[deviation]]
+id = "d15"
+kind = "plan"
+text = "R1.4 of section 8.14: `()` reads as no parameters, and a tail that the code cannot compare with the parameter types counts."
+verdict = "accepted"
+
+[[deviation]]
+id = "d16"
+kind = "plan"
+text = "R2.2 of section 8.14, as built: a later binding takes the second name of an import away only as a statement of the top level of the module, at the left margin and after no condition, loop, `try` or `with` on its line. A binding in a block keeps it, so a fallback import in an `except` block and a binding under a condition can give a false fail. The tracking of `try` statements and its 2 bounds are gone."
+verdict = "accepted"
+
+[[deviation]]
+id = "d17"
+kind = "plan"
+text = "the rule of section 8.11 of the design changes what the field `shared` of `binds` means, so the change edits `docs/commands.md`. `Files` of t20 did not name that page, and t20 now names it. t20 now has 4 paths, more than `max-task-files = 3`."
+verdict = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo fmt --check, clippy -D warnings, cargo test (85 suites, 0 failed, evidence_reports 126, finish 105), pre-commit --all-files: all pass."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "t1: diff -r with pb-fix prints nothing; 72 files; no /Users/, /home/, /private/, user or host name in a report; each time 0.001, timestamp 2026-01-01T00:00:00, hostname host."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "B2: classname Button, src/Button.js, own case failed, a passed case of the defaults: failed, SD621."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "B3: nextest passed, Kotlin com.example.ValveV1Test failed with its file: passed, no SD621. With no such test in the Kotlin file: failed, SD621."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "pytest word test_valves in 2 folders, own case failed: failed, not-unique. Go word entry in 2 modules, strict: error SD621 with the import-path fix."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Weak pass beside a failed or skipped case of the name (Vitest e2e file, line format): failed or skipped, shared. describe('gate.ts') with src/gate.ts: failed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "strict: jest defaults alone give an error; with a line-format weak case in the set, a warning. Go dot with a line-format case: warning."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "case: 2 words, a tab between them, quoted then bare: not valid, unbound. 2 tags with one case: each on one line bind both. case:\"Valves case:closes\" binds."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Second names: Python subclass (generic base, header on 3 lines, nested def), import, import then ; or walrus or attribute; Java FQN, annotated, nested static; C# block namespace: each fails the tag."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Load: a chain of 8,000 subclasses in reverse order, 3,000 files of a chain, 50,000 quote lines, 30,000 open imports: each run under 5 s, second name found."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "bench/tool/bind.py on the final code, 2 rounds, 600,000 cases, load 21 to 39: CPU medians L8 -0.15 s, L9 0.95 s, L10 0.22 s; RSS ratio at most 1.09."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "from tests.test_valves import test_closes as test_closes, and that run failed: passed, no SD621 (finding 1)."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "17 annotations before class FastValveTest extends ValveTest, its case failed: passed, no SD621 (finding 2)."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/evidence.rs"
+line = 2588
+text = "import_statement drops each name with `as`, also `x as x`. That form binds the same name, pytest collects the test under it, and a failed run there gives a silent pass. Limit 5 names `as` as an alias, so this is in the docs, but it is no rename."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/evidence.rs"
+line = 1726
+text = "3 bounds read nothing with no message (16 words before `class`, 32 groups, 32 dots), so a second name is lost and a pass is silent. R6 says no silent pass at a bound. Limit 5 and design 8.14 list them, but no deviation of the plan does."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/design/0.8.1-b-binding.md"
+text = "Section 8 and 9, and d13 of the plan, cite commits (7cb05a4, dea2bef, a40ba509996a0444, 6722c2f4eabf9a04, c9332c0859b84c91 and more) of the branch feat/bind-holes. This branch holds them as 1 commit, so the hashes leave the history after the merge."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "bench/results/tool-bind.json"
+text = "The result is of 7cb05a4, not of the final code. A rerun of 2 rounds on the final code holds the target, but L9 is 0.95 s against the limit of 1 s at a load of 34."
