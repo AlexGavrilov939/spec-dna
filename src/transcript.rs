@@ -1,19 +1,23 @@
 //! `spec-dna transcript` reads agent transcripts. For each session and each
 //! episode, it reports token usage, tool calls, and the documents that the
-//! agent read, as spec-dna ids and sections.
+//! agent read, as spec-dna ids and sections. With `--cost`, it reports the
+//! list price in USD by change, model and role.
 //!
-//! A transcript can contain secrets. Thus this module prints counts, names of
-//! tools and models, and spec-dna ids only. It never prints prompt, command,
-//! path or file text. It reads that text in memory to find document reads,
-//! and then discards it. A session id, agent id, origin, model name or tool name
-//! that does not match the strict pattern of its field prints as
-//! `<redacted>` (`safe`).
+//! A transcript can contain secrets. Thus this module prints counts, USD
+//! values, names of tools, models and roles, spec-dna ids and names of changes
+//! only. It never prints prompt, command, path or file text. It reads that
+//! text in memory to find document reads and the changes that an episode
+//! names, and then discards it. A session id, agent id, origin, model name,
+//! tool name or role that does not match the strict pattern of its field prints
+//! as `<redacted>` (`safe`). The name of a change prints only if the
+//! repository has that change (`Ties`).
 //!
 //! An adapter converts one transcript format into `Record`s. The analysis does
 //! not depend on the format. `ClaudeCode` reads Claude Code JSONL files.
 
 use crate::json::{self, Obj, Value};
 use crate::model::{Corpus, Res};
+use crate::prices::{Prices, Rates, Source};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The text that replaces a value that does not match its pattern.
@@ -40,10 +44,30 @@ enum Field {
 /// Thus a malformed or hostile transcript cannot put free text into the
 /// output.
 fn safe(field: Field, v: &str) -> String {
+    if fits(field, v) {
+        v.to_string()
+    } else {
+        REDACTED.to_string()
+    }
+}
+
+/// True if `v` can be the name of a change: a name that the commands of a
+/// change take (`finish::valid_slug`), with no space and no control character,
+/// so that it cannot break a line of the report.
+pub fn is_change_name(v: &str) -> bool {
+    crate::finish::valid_slug(v) && !v.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// True if the value has the pattern of a model name.
+pub fn is_model_id(v: &str) -> bool {
+    fits(Field::Model, v)
+}
+
+fn fits(field: Field, v: &str) -> bool {
     let b = v.as_bytes();
     let len = |max: usize| (1..=max).contains(&b.len());
     let hex = |c: &u8| c.is_ascii_digit() || (b'a'..=b'f').contains(c);
-    let ok = match field {
+    match field {
         Field::Session => {
             b.len() == 36
                 && b.iter().enumerate().all(|(i, c)| match i {
@@ -68,11 +92,6 @@ fn safe(field: Field, v: &str) -> String {
                 && b.iter()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
         }
-    };
-    if ok {
-        v.to_string()
-    } else {
-        REDACTED.to_string()
     }
 }
 
@@ -109,7 +128,13 @@ pub enum Event {
         request: String,
         model: String,
         tokens: Tokens,
+        billing: Billing,
+        /// The type of the subagent, if the record of a subagent names it.
+        role: Option<String>,
     },
+    /// A call of the advisor in a request. It is not a tool call of the read
+    /// report. Calls with the same `id` are one call.
+    AdvisorCall { request: String, id: String },
     Call {
         id: String,
         name: String,
@@ -145,19 +170,26 @@ pub struct Tokens {
     pub output: u64,
 }
 
+/// The sum of the values. A sum that does not fit is `u64::MAX`, which the
+/// cost report takes as a sum that lacks a part.
+fn total_of(values: impl Iterator<Item = u64>) -> u64 {
+    values.fold(0, u64::saturating_add)
+}
+
 impl Tokens {
+    /// A sum that does not fit stays at `u64::MAX`.
     fn add(&mut self, o: &Tokens) {
-        self.input += o.input;
-        self.cache_creation += o.cache_creation;
-        self.cache_read += o.cache_read;
-        self.output += o.output;
+        self.input = self.input.saturating_add(o.input);
+        self.cache_creation = self.cache_creation.saturating_add(o.cache_creation);
+        self.cache_read = self.cache_read.saturating_add(o.cache_read);
+        self.output = self.output.saturating_add(o.output);
     }
 
     fn sub(&mut self, o: &Tokens) {
-        self.input -= o.input;
-        self.cache_creation -= o.cache_creation;
-        self.cache_read -= o.cache_read;
-        self.output -= o.output;
+        self.input = self.input.saturating_sub(o.input);
+        self.cache_creation = self.cache_creation.saturating_sub(o.cache_creation);
+        self.cache_read = self.cache_read.saturating_sub(o.cache_read);
+        self.output = self.output.saturating_sub(o.output);
     }
 
     fn json(&self) -> String {
@@ -175,6 +207,30 @@ impl Tokens {
             self.input, self.cache_creation, self.cache_read, self.output
         )
     }
+}
+
+/// The 5-minute part and the 1-hour part of the cache writes.
+pub type Split = (u64, u64);
+
+/// What `--cost` reads of the usage of a request, besides its 4 token counts.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Billing {
+    /// `None`: the usage does not split the cache writes.
+    pub split: Option<Split>,
+    /// The input, cache read and cache write tokens of the context before the
+    /// first call of the advisor. It gives the lower limit of a call with no
+    /// entry in `advice`.
+    pub context: u64,
+    /// The usage of the advisor, for each call that the transcript records
+    /// with its tokens. The 4 counts of the request do not include them.
+    pub advice: Vec<Advice>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Advice {
+    pub model: String,
+    pub tokens: Tokens,
+    pub split: Option<Split>,
 }
 
 /// Converts the records of one transcript format.
@@ -242,32 +298,35 @@ impl Adapter for ClaudeCode {
             // Claude Code writes `<synthetic>` messages itself: they are not
             // model requests.
             if !request.is_empty() && u != &Value::Null && model != "<synthetic>" {
+                let role = o
+                    .get("isSidechain")
+                    .is_true()
+                    .then(|| o.get("attributionAgent").as_str())
+                    .flatten();
                 push(
                     out,
                     Event::Usage {
                         request: request.to_string(),
                         model: model.to_string(),
-                        tokens: Tokens {
-                            input: u.get("input_tokens").as_u64(),
-                            cache_creation: u.get("cache_creation_input_tokens").as_u64(),
-                            cache_read: u.get("cache_read_input_tokens").as_u64(),
-                            output: u.get("output_tokens").as_u64(),
-                        },
+                        tokens: claude_tokens(u),
+                        billing: claude_billing(u),
+                        role: role.map(str::to_string),
                     },
                 );
             }
             for b in msg.get("content").as_arr() {
-                if b.get("type").as_str() == Some("tool_use") {
-                    let name = b.get("name").as_str().unwrap_or("").to_string();
-                    let target = claude_target(&name, b.get("input"));
-                    push(
-                        out,
-                        Event::Call {
-                            id: b.get("id").as_str().unwrap_or("").to_string(),
-                            name,
-                            target,
-                        },
-                    );
+                let id = b.get("id").as_str().unwrap_or("").to_string();
+                match b.get("type").as_str() {
+                    Some("tool_use") => {
+                        let name = b.get("name").as_str().unwrap_or("").to_string();
+                        let target = claude_target(&name, b.get("input"));
+                        push(out, Event::Call { id, name, target });
+                    }
+                    Some("server_tool_use") if b.get("name").as_str() == Some("advisor") => {
+                        let request = request.to_string();
+                        push(out, Event::AdvisorCall { request, id });
+                    }
+                    _ => {}
                 }
             }
             return;
@@ -330,6 +389,55 @@ impl Adapter for ClaudeCode {
                 },
             );
         }
+    }
+}
+
+/// The 4 token counts of a usage object, or of one of its iterations.
+fn claude_tokens(u: &Value) -> Tokens {
+    Tokens {
+        input: u.get("input_tokens").as_u64(),
+        cache_creation: u.get("cache_creation_input_tokens").as_u64(),
+        cache_read: u.get("cache_read_input_tokens").as_u64(),
+        output: u.get("output_tokens").as_u64(),
+    }
+}
+
+fn claude_split(u: &Value) -> Option<Split> {
+    let parts = u.get("cache_creation");
+    let part = |key: &str| {
+        let v = parts.get(key);
+        matches!(v, Value::Num(_)).then(|| v.as_u64())
+    };
+    Some((
+        part("ephemeral_5m_input_tokens")?,
+        part("ephemeral_1h_input_tokens")?,
+    ))
+}
+
+/// `usage.iterations` lists the steps of a request: `message` for the model of
+/// the request, and `advisor_message` for a call of the advisor. The 4 counts
+/// of the usage are the sums of the `message` entries.
+fn claude_billing(u: &Value) -> Billing {
+    let iterations = u.get("iterations").as_arr();
+    let of_type = |t: &'static str| {
+        iterations
+            .iter()
+            .filter(move |i| i.get("type").as_str() == Some(t))
+    };
+    let first = claude_tokens(of_type("message").next().unwrap_or(u));
+    Billing {
+        split: claude_split(u),
+        context: first
+            .input
+            .saturating_add(first.cache_read)
+            .saturating_add(first.cache_creation),
+        advice: of_type("advisor_message")
+            .map(|i| Advice {
+                model: i.get("model").as_str().unwrap_or("").to_string(),
+                tokens: claude_tokens(i),
+                split: claude_split(i),
+            })
+            .collect(),
     }
 }
 
@@ -424,10 +532,29 @@ struct DocStat {
     first_ms: Option<i64>,
 }
 
+/// A request, with its kept usage.
+struct Request {
+    /// Index into `Session::episodes` of its first record.
+    episode: usize,
+    model: String,
+    tokens: Tokens,
+    billing: Billing,
+    /// The role of its first record.
+    role: Option<String>,
+    /// The distinct calls of the advisor in its content.
+    calls: u64,
+}
+
 #[derive(Default)]
 struct Episode {
+    /// The agent as the transcript names it. The report never prints it:
+    /// `agent` is its printed form.
+    raw_agent: String,
     agent: String,
     origin: String,
+    /// The slugs that a call names or edits, in the order of the calls. Only
+    /// `--cost` reads them, and it prints one only if it names a change.
+    mentions: Vec<String>,
     start: Option<i64>,
     end: Option<i64>,
     requests: u32,
@@ -471,10 +598,11 @@ struct Session {
     adapter: &'static str,
     episodes: Vec<Episode>,
     agents: BTreeMap<String, AgentState>,
-    /// Request id to its episode and its last usage.
-    requests: HashMap<String, (usize, Tokens)>,
-    /// Ids of prompts, tool calls and tool results already counted. A forked
-    /// subagent file can repeat records of its parent.
+    requests: HashMap<String, Request>,
+    /// For each subagent, the first role that a record of it names.
+    agent_roles: HashMap<String, String>,
+    /// Ids of prompts, tool calls, tool results and advisor calls already
+    /// counted. A forked subagent file can repeat records of its parent.
     seen: HashSet<(u8, String)>,
 }
 
@@ -482,6 +610,8 @@ struct Session {
 pub struct Analysis<'a> {
     corpus: Option<&'a Corpus>,
     root: Option<String>,
+    /// The folders of the `intent` layer, from the repository root.
+    intent_dirs: Vec<String>,
     sessions: BTreeMap<String, Session>,
 }
 
@@ -492,8 +622,24 @@ impl<'a> Analysis<'a> {
         Analysis {
             corpus,
             root: root.map(|r| r.to_string_lossy().trim_end_matches('/').to_string()),
+            intent_dirs: Vec::new(),
             sessions: BTreeMap::new(),
         }
+    }
+
+    /// With these folders, an edit below `<folder>/<slug>/` names the slug.
+    pub fn set_intent_dirs(&mut self, dirs: Vec<String>) {
+        self.intent_dirs = dirs;
+    }
+
+    /// Each slug that a call names or edits. A slug is not a change until the
+    /// repository has a change of that name ([`Ties::known`]).
+    pub fn slug_candidates(&self) -> BTreeSet<String> {
+        self.sessions
+            .values()
+            .flat_map(|s| &s.episodes)
+            .flat_map(|e| e.mentions.iter().cloned())
+            .collect()
     }
 
     pub fn feed(&mut self, adapter: &'static str, r: Record) {
@@ -503,6 +649,7 @@ impl<'a> Analysis<'a> {
             Event::Prompt { id, .. } => Some((0, id)),
             Event::Call { id, .. } => Some((1, id)),
             Event::Result { id, .. } => Some((2, id)),
+            Event::AdvisorCall { id, .. } => Some((3, id)),
             Event::Usage { .. } => None,
         };
         if let Some((kind, id)) = key
@@ -511,16 +658,44 @@ impl<'a> Analysis<'a> {
         {
             return;
         }
-        // A request id that the analysis knows replaces its earlier usage, in
-        // the episode of its first record (streamed lines and forked copies).
+        // The usage of its request comes first, on the same line.
+        if let Event::AdvisorCall { request, .. } = &r.event {
+            if let Some(q) = s.requests.get_mut(request) {
+                q.calls += 1;
+            }
+            return;
+        }
         if let Event::Usage {
-            request, tokens, ..
+            role: Some(role), ..
         } = &r.event
-            && let Some((old_ei, old)) = s.requests.get(request).copied()
         {
-            s.episodes[old_ei].tokens.sub(&old);
-            s.episodes[old_ei].tokens.add(tokens);
-            s.requests.insert(request.clone(), (old_ei, *tokens));
+            s.agent_roles
+                .entry(r.agent.clone())
+                .or_insert_with(|| role.clone());
+        }
+        // A request id that the analysis knows is the same request (streamed
+        // lines and forked copies). Its later usage replaces the kept one as
+        // one unit, unless it has fewer output tokens: the file of a forked
+        // subagent can hold an early copy. Its episode and its role stay those
+        // of the first record.
+        if let Event::Usage {
+            request,
+            model,
+            tokens,
+            billing,
+            ..
+        } = &r.event
+            && let Some(q) = s.requests.get_mut(request)
+        {
+            if tokens.output >= q.tokens.output {
+                s.episodes[q.episode].tokens.sub(&q.tokens);
+                s.episodes[q.episode].tokens.add(tokens);
+                q.tokens = *tokens;
+                q.billing = billing.clone();
+                if !model.is_empty() {
+                    q.model = model.clone();
+                }
+            }
             return;
         }
         let agent = s
@@ -533,6 +708,7 @@ impl<'a> Analysis<'a> {
         let start_new = matches!(r.event, Event::Prompt { .. }) || agent.current.is_none();
         if start_new {
             s.episodes.push(Episode {
+                raw_agent: r.agent.clone(),
                 agent: safe(Field::Agent, &r.agent),
                 origin: match &r.event {
                     Event::Prompt { origin, .. } => safe(Field::Origin, origin),
@@ -550,27 +726,48 @@ impl<'a> Analysis<'a> {
                 request,
                 model,
                 tokens,
+                billing,
+                role,
             } => {
                 let e = &mut s.episodes[ei];
                 e.requests += 1;
                 e.tokens.add(&tokens);
-                s.requests.insert(request, (ei, tokens));
                 if !model.is_empty() {
-                    s.episodes[ei].models.insert(safe(Field::Model, &model));
+                    e.models.insert(safe(Field::Model, &model));
                 }
+                s.requests.insert(
+                    request,
+                    Request {
+                        episode: ei,
+                        model,
+                        tokens,
+                        billing,
+                        role,
+                        calls: 0,
+                    },
+                );
             }
+            // `feed` counts it above, before it opens an episode.
+            Event::AdvisorCall { .. } => {}
             Event::Call { id, name, target } => {
                 let e = &mut s.episodes[ei];
                 *e.tools.entry(safe(Field::Tool, &name)).or_default() += 1;
                 match &target {
                     Target::Search => e.searches += 1,
                     Target::Shell { command } => {
+                        e.mentions.extend(command_slugs(command));
                         e.searches += shell_searches(command);
                         for sub in spec_dna_runs(command) {
                             *e.spec_dna.entry(sub).or_default() += 1;
                         }
                     }
                     Target::Write { path } => {
+                        e.mentions.extend(edit_slug(
+                            &self.intent_dirs,
+                            self.root.as_deref(),
+                            r.cwd.as_deref(),
+                            path,
+                        ));
                         let c = self.corpus;
                         if let Some(d) = map_path(c, self.root.as_deref(), r.cwd.as_deref(), path)
                             && let Some(c) = c
@@ -731,6 +928,489 @@ impl<'a> Analysis<'a> {
         );
         format!("{head}{out}")
     }
+}
+
+/// What ties an episode to a change of the repository. Each slug of `forced`,
+/// `known` and `sessions` names such a change, so the report can print it.
+#[derive(Debug, Default)]
+pub struct Ties {
+    /// `--change <slug>`: the change of each session.
+    pub forced: Option<String>,
+    /// The changes of the repository. They include each slug of a call that
+    /// names one.
+    pub known: BTreeSet<String>,
+    /// The session of each acceptor entry of a record, and its change.
+    pub sessions: BTreeMap<String, String>,
+}
+
+/// Returns the change of each episode of a session, by the first of these
+/// rules that gives one (design 0.8.1, item 21, step 5):
+///
+/// 1. `--change`
+/// 2. the first slug of a change that the episode names or edits
+/// 3. the record that has the session as an acceptor
+/// 4. the change of the episode before it in the same agent. For the first
+///    episode of a subagent: the change of the main agent at its start.
+fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
+    if ties.forced.is_some() {
+        return vec![ties.forced.clone(); s.episodes.len()];
+    }
+    let own = |e: &Episode| {
+        e.mentions
+            .iter()
+            .find(|m| ties.known.contains(*m))
+            .or_else(|| ties.sessions.get(id))
+            .cloned()
+    };
+    let mut out: Vec<Option<String>> = vec![None; s.episodes.len()];
+    // The files of a session can come in any order, so the order of the
+    // episodes is the order of their start times.
+    let mut order: Vec<usize> = (0..s.episodes.len()).collect();
+    order.sort_by_key(|&i| s.episodes[i].start);
+    let (main, subagents): (Vec<usize>, Vec<usize>) = order
+        .into_iter()
+        .partition(|&i| s.episodes[i].raw_agent == "main");
+    let mut before = None;
+    for &i in &main {
+        before = own(&s.episodes[i]).or(before);
+        out[i] = before.clone();
+    }
+    let mut previous: HashMap<&str, Option<String>> = HashMap::new();
+    for i in subagents {
+        let e = &s.episodes[i];
+        let before = match previous.get(e.raw_agent.as_str()) {
+            Some(change) => change.clone(),
+            None => e.start.and_then(|start| {
+                let open = main
+                    .iter()
+                    .rfind(|&&m| s.episodes[m].start.is_some_and(|t| t <= start));
+                open.and_then(|&m| out[m].clone())
+            }),
+        };
+        let change = own(e).or(before);
+        previous.insert(&e.raw_agent, change.clone());
+        out[i] = change;
+    }
+    out
+}
+
+/// What `--cost` needs besides the transcripts.
+pub struct CostInput<'a> {
+    pub prices: &'a Prices,
+    pub ties: &'a Ties,
+    /// The model of the role `advisor` of `[harness.roles]`, if the role is
+    /// on. It prices a call of the advisor with no entry in `Billing::advice`.
+    pub advisor: Option<&'a str>,
+}
+
+/// The output of `--cost`: `out` for stdout, and a note for stderr.
+pub struct CostReport {
+    pub out: String,
+    pub note: Option<String>,
+}
+
+/// The role of the cost of the advisor.
+const ADVISOR: &str = "advisor";
+
+/// The tokens that one price applies to.
+#[derive(Default)]
+struct Count {
+    requests: u64,
+    tokens: Tokens,
+    five: u64,
+    hour: u64,
+    /// The cache writes in neither part. They take the 5-minute rate, so the
+    /// price is an estimate.
+    other_writes: u64,
+    /// True if at least one request splits its cache writes.
+    split: bool,
+}
+
+impl Count {
+    fn add(&mut self, t: &Tokens, split: Option<Split>) {
+        self.requests += 1;
+        self.tokens.add(t);
+        self.split |= split.is_some();
+        let (five, hour) = split.unwrap_or_default();
+        self.five = self.five.saturating_add(five);
+        self.hour = self.hour.saturating_add(hour);
+        let other = t.cache_creation.saturating_sub(five.saturating_add(hour));
+        self.other_writes = self.other_writes.saturating_add(other);
+    }
+
+    /// True if a count is `u64::MAX`: it did not fit.
+    fn clipped(&self) -> bool {
+        let t = &self.tokens;
+        [
+            t.input,
+            t.cache_creation,
+            t.cache_read,
+            t.output,
+            self.five,
+            self.hour,
+            self.other_writes,
+        ]
+        .contains(&u64::MAX)
+    }
+
+    /// The price in millionths of a USD: a rate is in USD for 1 million tokens.
+    fn micro_usd(&self, r: &Rates) -> f64 {
+        self.tokens.input as f64 * r.input
+            + self.tokens.output as f64 * r.output
+            + self.tokens.cache_read as f64 * r.read
+            + (self.five as f64 + self.other_writes as f64) * r.write_5m
+            + self.hour as f64 * r.write_1h
+    }
+
+    fn json(&self) -> String {
+        let part = |v: u64| match self.split {
+            true => v.to_string(),
+            false => "null".into(),
+        };
+        Obj::new()
+            .num("input", self.tokens.input)
+            .num("cache_creation", self.tokens.cache_creation)
+            .raw("cache_write_5m", &part(self.five))
+            .raw("cache_write_1h", &part(self.hour))
+            .num("cache_read", self.tokens.cache_read)
+            .num("output", self.tokens.output)
+            .end()
+    }
+}
+
+/// The tokens of one change, before the prices. Each model name has its printed
+/// form.
+#[derive(Default)]
+struct ChangeCost<'s> {
+    sessions: BTreeSet<&'s str>,
+    /// The requests and the advisor entries, by model.
+    models: BTreeMap<String, Count>,
+    /// The requests, by role and model.
+    roles: BTreeMap<String, BTreeMap<String, Count>>,
+    /// The advisor entries, by model.
+    advice: BTreeMap<String, Count>,
+    advisor_calls: u64,
+    /// The calls with no entry, and the sum of the contexts before them.
+    limit_calls: u64,
+    limit_context: u64,
+}
+
+/// One priced change. Each USD value is in millionths. A `None` has no price.
+/// A USD value of `u64::MAX` did not fit.
+struct Priced<'a> {
+    change: &'a Option<String>,
+    cost: &'a ChangeCost<'a>,
+    models: Vec<(&'a str, &'a Count, Option<u64>)>,
+    roles: BTreeMap<&'a str, u64>,
+    /// The sum of the rounded roles, so that the printed values add up.
+    usd: u64,
+    /// The advisor part. `None`: a part of it has no price.
+    advisor: Option<u64>,
+}
+
+impl Priced<'_> {
+    /// True if a count or a USD value of the change did not fit. The true
+    /// value is then more than the printed one.
+    fn clipped(&self) -> bool {
+        let max = Some(u64::MAX);
+        self.usd == u64::MAX
+            || self.advisor == max
+            || self.models.iter().any(|m| m.2 == max || m.1.clipped())
+            || self.cost.limit_context == u64::MAX
+    }
+}
+
+/// The role of a request: `main`, or the type of the subagent that made it.
+fn role_of(s: &Session, q: &Request) -> String {
+    let agent = &s.episodes[q.episode].raw_agent;
+    if agent == "main" {
+        return "main".into();
+    }
+    match q.role.as_ref().or_else(|| s.agent_roles.get(agent)) {
+        Some(role) => safe(Field::Tool, role),
+        None => "subagent".into(),
+    }
+}
+
+impl Analysis<'_> {
+    fn count_costs(&self, ties: &Ties) -> BTreeMap<Option<String>, ChangeCost<'_>> {
+        let mut changes: BTreeMap<Option<String>, ChangeCost> = BTreeMap::new();
+        for (id, s) in &self.sessions {
+            let tied = tie_episodes(id, s, ties);
+            // The sums are of integers, so the order of the requests has no
+            // effect on a price.
+            for q in s.requests.values() {
+                let c = changes.entry(tied[q.episode].clone()).or_default();
+                c.sessions.insert(id);
+                let model = safe(Field::Model, &q.model);
+                let split = q.billing.split;
+                c.models
+                    .entry(model.clone())
+                    .or_default()
+                    .add(&q.tokens, split);
+                c.roles
+                    .entry(role_of(s, q))
+                    .or_default()
+                    .entry(model)
+                    .or_default()
+                    .add(&q.tokens, split);
+                for a in &q.billing.advice {
+                    let model = safe(Field::Model, &a.model);
+                    c.models
+                        .entry(model.clone())
+                        .or_default()
+                        .add(&a.tokens, a.split);
+                    c.advice.entry(model).or_default().add(&a.tokens, a.split);
+                }
+                let entries = q.billing.advice.len() as u64;
+                let rest = q.calls.saturating_sub(entries);
+                c.advisor_calls += q.calls.max(entries);
+                c.limit_calls += rest;
+                c.limit_context = c
+                    .limit_context
+                    .saturating_add(rest.saturating_mul(q.billing.context));
+            }
+        }
+        changes
+    }
+
+    /// Returns the cost report: the list price in USD, by change, model and
+    /// role.
+    pub fn cost(&self, input: &CostInput, as_json: bool) -> CostReport {
+        let changes = self.count_costs(input.ties);
+        let mut unpriced = BTreeSet::new();
+        let mut partial = false;
+        let priced: Vec<Priced> = changes
+            .iter()
+            .map(|(change, cost)| price(input, change, cost, &mut unpriced))
+            .collect();
+        for p in &priced {
+            partial |= p.advisor.is_none() || p.models.iter().any(|m| m.2.is_none()) || p.clipped();
+        }
+        let estimated = changes
+            .values()
+            .any(|c| c.models.values().any(|m| m.other_writes > 0));
+        let total = total_of(priced.iter().map(|p| p.usd));
+        partial |= total == u64::MAX;
+        let requests: u64 = priced
+            .iter()
+            .flat_map(|p| p.models.iter().map(|m| m.1.requests))
+            .sum();
+        let unpriced: Vec<String> = unpriced.into_iter().collect();
+        let out = if as_json {
+            cost_json(
+                input.prices,
+                &priced,
+                total,
+                requests,
+                estimated,
+                partial,
+                &unpriced,
+            )
+        } else {
+            let mut flags = String::from("list price");
+            if estimated {
+                flags.push_str(", estimated");
+            }
+            if partial {
+                flags.push_str(", partial");
+            }
+            let prices = match (input.prices.source, &input.prices.date) {
+                (Source::BuiltIn, date) => format!("built-in {}", date.as_deref().unwrap_or("-")),
+                (Source::File, Some(date)) => format!("file {date}"),
+                (Source::File, None) => "file".into(),
+            };
+            let mut out = format!(
+                "cost: {} USD for {requests} requests ({flags}); prices: {prices}\n",
+                usd_text(total)
+            );
+            for p in &priced {
+                out.push_str(&cost_text(p));
+            }
+            let list = match unpriced.is_empty() {
+                true => "none".into(),
+                false => unpriced.join(", "),
+            };
+            out.push_str(&format!("unpriced: {list}\n"));
+            out
+        };
+        // A session file alone does not hold the requests of its subagents.
+        let alone = self
+            .sessions
+            .values()
+            .filter(|s| {
+                s.agents.keys().all(|a| a == "main")
+                    && s.episodes.iter().any(|e| e.tools.contains_key("Agent"))
+            })
+            .count();
+        let note = (alone > 0).then(|| {
+            format!(
+                "note: {alone} sessions call the tool Agent and have no file of a subagent; give the folder of the session"
+            )
+        });
+        CostReport { out, note }
+    }
+}
+
+fn price<'a>(
+    input: &CostInput,
+    change: &'a Option<String>,
+    cost: &'a ChangeCost<'a>,
+    unpriced: &mut BTreeSet<String>,
+) -> Priced<'a> {
+    let micro = |model: &str, n: &Count| input.prices.rates(model).map(|r| n.micro_usd(r));
+    let models: Vec<(&str, &Count, Option<u64>)> = cost
+        .models
+        .iter()
+        .map(|(m, n)| (m.as_str(), n, micro(m, n).map(round)))
+        .collect();
+    for (model, _, usd) in &models {
+        if usd.is_none() {
+            unpriced.insert(model.to_string());
+        }
+    }
+    // The lower limit of the calls with no entry: their context at the input
+    // rate of the advisor model.
+    let limit = match cost.limit_calls {
+        0 => Some(0.0),
+        _ => input
+            .advisor
+            .and_then(|m| input.prices.rates(m))
+            .map(|r| cost.limit_context as f64 * r.input),
+    };
+    if let (None, Some(model)) = (limit, input.advisor) {
+        unpriced.insert(safe(Field::Model, model));
+    }
+    // A part with no price adds nothing to a sum.
+    let mut roles: BTreeMap<&str, f64> = cost
+        .roles
+        .iter()
+        .map(|(role, models)| {
+            let sum = models.iter().filter_map(|(m, n)| micro(m, n)).sum();
+            (role.as_str(), sum)
+        })
+        .collect();
+    let advice: f64 = cost.advice.iter().filter_map(|(m, n)| micro(m, n)).sum();
+    let advisor = advice + limit.unwrap_or(0.0);
+    if cost.advisor_calls > 0 {
+        *roles.entry(ADVISOR).or_default() += advisor;
+    }
+    let known = limit.is_some() && cost.advice.keys().all(|m| input.prices.rates(m).is_some());
+    let roles: BTreeMap<&str, u64> = roles.into_iter().map(|(r, v)| (r, round(v))).collect();
+    Priced {
+        change,
+        cost,
+        models,
+        usd: total_of(roles.values().copied()),
+        roles,
+        advisor: known.then(|| round(advisor)),
+    }
+}
+
+fn round(micro: f64) -> u64 {
+    // A cast from a float saturates.
+    micro.round() as u64
+}
+
+/// A USD value with 6 decimals, from millionths.
+fn usd_text(micro: u64) -> String {
+    format!("{}.{:06}", micro / 1_000_000, micro % 1_000_000)
+}
+
+/// A USD value of the JSON: at most 6 decimals, with no trailing zero.
+fn usd_json(micro: u64) -> String {
+    let text = usd_text(micro);
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn cost_text(p: &Priced) -> String {
+    let mut out = format!(
+        "change {}: {} sessions, {} USD\n",
+        p.change.as_deref().unwrap_or("-"),
+        p.cost.sessions.len(),
+        usd_text(p.usd)
+    );
+    for (model, n, usd) in &p.models {
+        let usd = usd.map_or("no price".into(), |v| format!("{} USD", usd_text(v)));
+        out.push_str(&format!(
+            "  model {model}: {} requests, {usd}\n",
+            n.requests
+        ));
+    }
+    for (role, usd) in &p.roles {
+        out.push_str(&format!("  role {role}: {} USD\n", usd_text(*usd)));
+    }
+    let usd = p.advisor.map_or("no price".into(), |v| {
+        format!("at least {} USD", usd_text(v))
+    });
+    out.push_str(&format!(
+        "  advisor: {} calls, {usd}\n",
+        p.cost.advisor_calls
+    ));
+    out
+}
+
+fn cost_json(
+    prices: &Prices,
+    priced: &[Priced],
+    total: u64,
+    requests: u64,
+    estimated: bool,
+    partial: bool,
+    unpriced: &[String],
+) -> String {
+    let usd = |v: Option<u64>| v.map_or("null".into(), usd_json);
+    let changes = priced.iter().map(|p| {
+        let models = p.models.iter().map(|(model, n, v)| {
+            Obj::new()
+                .str("model", model)
+                .num("requests", n.requests)
+                .raw("tokens", &n.json())
+                .raw("usd", &usd(*v))
+                .end()
+        });
+        let roles = p
+            .roles
+            .iter()
+            .map(|(role, v)| Obj::new().str("role", role).raw("usd", &usd_json(*v)).end());
+        let advisor = Obj::new()
+            .num("calls", p.cost.advisor_calls)
+            .raw("usd_lower_limit", &usd(p.advisor))
+            .end();
+        Obj::new()
+            .opt_str("change", p.change.as_deref())
+            .num("sessions", p.cost.sessions.len())
+            .raw("usd", &usd_json(p.usd))
+            .raw("models", &json::array(models))
+            .raw("roles", &json::array(roles))
+            .raw("advisor", &advisor)
+            .end()
+    });
+    let source = match prices.source {
+        Source::BuiltIn => "built-in",
+        Source::File => "file",
+    };
+    let prices = Obj::new()
+        .str("source", source)
+        .opt_str("date", prices.date.as_deref())
+        .end();
+    let total = Obj::new()
+        .raw("usd", &usd_json(total))
+        .num("requests", requests)
+        .bool("estimated", estimated)
+        .bool("partial", partial)
+        .end();
+    format!(
+        "{}\n",
+        Obj::new()
+            .str("version", crate::adapters::VERSION)
+            .str("currency", "USD")
+            .raw("prices", &prices)
+            .raw("total", &total)
+            .raw("changes", &json::array(changes))
+            .strs("unpriced", unpriced)
+            .end()
+    )
 }
 
 fn duration(e: &Episode) -> String {
@@ -917,6 +1597,32 @@ fn format_time(ms: i64) -> String {
     )
 }
 
+/// The path with `/` separators. A relative path starts at `cwd`.
+fn absolute(cwd: Option<&str>, path: &str) -> String {
+    let path = path.replace('\\', "/");
+    if !path.starts_with('/')
+        && let Some(abs) = cwd.and_then(|c| crate::model::join(c, &path))
+    {
+        return abs;
+    }
+    path
+}
+
+/// The forms of a path relative to the repository: below `root`, below `cwd`,
+/// and the path itself if it is relative.
+fn path_tries(root: Option<&str>, cwd: Option<&str>, path: &str) -> Vec<String> {
+    let mut tries: Vec<String> = Vec::new();
+    for base in [root, cwd].into_iter().flatten() {
+        if let Some(rest) = path.strip_prefix(base).and_then(|r| r.strip_prefix('/')) {
+            tries.push(rest.to_string());
+        }
+    }
+    if !path.starts_with('/') {
+        tries.push(path.trim_start_matches("./").to_string());
+    }
+    tries
+}
+
 /// Maps a file path from a transcript to a document id. The order of tries:
 ///
 /// - the path relative to the repository root, or to the working directory of
@@ -932,22 +1638,8 @@ fn map_path(
     path: &str,
 ) -> Option<u32> {
     let c = corpus?;
-    let mut path = path.replace('\\', "/");
-    if !path.starts_with('/')
-        && let Some(abs) = cwd.and_then(|c| crate::model::join(c, &path))
-    {
-        path = abs;
-    }
-    let mut tries: Vec<String> = Vec::new();
-    for base in [root, cwd].into_iter().flatten() {
-        if let Some(rest) = path.strip_prefix(base).and_then(|r| r.strip_prefix('/')) {
-            tries.push(rest.to_string());
-        }
-    }
-    if !path.starts_with('/') {
-        tries.push(path.trim_start_matches("./").to_string());
-    }
-    for t in &tries {
+    let path = absolute(cwd, path);
+    for t in &path_tries(root, cwd, &path) {
         if let Some(&d) = c.by_path.get(t) {
             return Some(d);
         }
@@ -1159,7 +1851,15 @@ fn shell_commands(command: &str) -> Vec<Vec<String>> {
 /// assignments, without its directory.
 /// The spec-dna subcommands that the report names. Any other word counts as
 /// `other`, so the report never prints text from a command.
-const SPEC_DNA_COMMANDS: &[&str] = &["init", "check", "context", "show", "mv", "transcript"];
+const SPEC_DNA_COMMANDS: &[&str] = &[
+    "init",
+    "check",
+    "context",
+    "show",
+    "outline",
+    "mv",
+    "transcript",
+];
 
 /// Returns the subcommand of each spec-dna run in a shell command.
 fn spec_dna_runs(command: &str) -> Vec<&'static str> {
@@ -1190,6 +1890,59 @@ fn spec_dna_runs(command: &str) -> Vec<&'static str> {
             }
         })
         .collect()
+}
+
+/// Returns the slugs that the spec-dna runs of a shell command can name: the
+/// slug of `new intent`, and each word of `next`, `accept`, `approve` or
+/// `finish`. Such a word can be the value of an option, so the report keeps
+/// only the name of a change of the repository.
+fn command_slugs(command: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for cmd in shell_commands(command) {
+        if program(&cmd) != Some("spec-dna") {
+            continue;
+        }
+        let at = cmd.iter().position(|w| !w.contains('=')).unwrap_or(0);
+        let mut words = cmd
+            .iter()
+            .skip(at + 1)
+            .map(String::as_str)
+            .filter(|w| !w.starts_with('-'));
+        match words.next() {
+            Some("new") if words.next() == Some("intent") => {
+                out.extend(
+                    words
+                        .next()
+                        .filter(|w| is_change_name(w))
+                        .map(str::to_string),
+                );
+            }
+            Some("next" | "accept" | "approve" | "finish") => {
+                out.extend(words.filter(|w| is_change_name(w)).map(str::to_string));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Returns the slug of an edit below `<intent folder>/<slug>/`. The path
+/// starts at the repository root or at the working directory of the agent, so a
+/// run in a copy of the repository gives the same slug.
+fn edit_slug(
+    intent_dirs: &[String],
+    root: Option<&str>,
+    cwd: Option<&str>,
+    path: &str,
+) -> Option<String> {
+    let path = absolute(cwd, path);
+    path_tries(root, cwd, &path).iter().find_map(|rest| {
+        intent_dirs.iter().find_map(|dir| {
+            let below = rest.strip_prefix(dir.as_str())?.strip_prefix('/')?;
+            let (slug, _) = below.split_once('/')?;
+            is_change_name(slug).then(|| slug.to_string())
+        })
+    })
 }
 
 fn program(cmd: &[String]) -> Option<&str> {

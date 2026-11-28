@@ -280,21 +280,43 @@ fn init_gives_a_project_of_0_8_0_with_the_advisor_the_new_line() {
     assert_eq!(code, 0, "{out}{err}");
 }
 
-#[test]
-fn the_skill_of_the_adapter_matches_its_golden_file() {
-    let r = Repo::new();
-    let (code, out, err) = init_with(&r, "adapters = [\"skill\"]\n", &[]);
-    assert_eq!(code, 0, "{out}{err}");
-    // The version of the begin marker is not part of the golden file.
+/// The adapter skill of a project, with `{VERSION}` for the version of the
+/// begin marker. A golden file does not hold a version.
+fn adapter_skill(r: &Repo) -> String {
     let text = r.read(".claude/skills/spec-dna/SKILL.md");
     let (head, tail) = text
         .split_once("<!-- spec-dna:begin skill v")
         .expect("begin marker");
     let (_, tail) = tail.split_once(" h:").expect("hash");
-    let normalized = format!("{head}<!-- spec-dna:begin skill v{{VERSION}} h:{tail}");
+    format!("{head}<!-- spec-dna:begin skill v{{VERSION}} h:{tail}")
+}
+
+#[test]
+fn the_skill_of_the_adapter_matches_its_golden_file() {
+    let r = Repo::new();
+    let (code, out, err) = init_with(&r, "adapters = [\"skill\"]\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
     let want = golden("skills/spec-dna.md");
-    assert_eq!(normalized, want);
+    assert_eq!(adapter_skill(&r), want);
     assert_eq!(md_lint(&want), [], "skills/spec-dna.md");
+}
+
+/// Guard: a new project of `lite` writes the adapter skill of 0.8.0, which is
+/// also the text of 0.7.1. The golden file holds the hash of the text.
+#[test]
+fn lite_writes_the_adapter_skill_of_0_7_1() {
+    let r = Repo::new();
+    let (code, out, err) = init_with(&r, "profile = \"lite\"\nadapters = [\"skill\"]\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    let want = golden("skills-0.7.1/spec-dna.md");
+    assert!(
+        want.contains(" h:0c3c279efe7cb458 -->"),
+        "the golden file of `lite` must not change"
+    );
+    assert_eq!(adapter_skill(&r), want);
+    assert_eq!(md_lint(&want), [], "skills-0.7.1/spec-dna.md");
+    let (code, out, err) = r.run(&["check"]);
+    assert_eq!(code, 0, "{out}{err}");
 }
 
 #[test]

@@ -71,6 +71,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | `moves-to` | An edge of the layer graph: the text of the source layer matures into the target layer | | [concepts](concepts.md#layers-and-the-graph) |
 | follow-up | An entry `[[follow-up]]` of an acceptance record: a short check of the fix of a note by an agent that did not write the fix. It binds the new tree of `paths`. It needs no full run | | [commands](commands.md#accept) |
 | note | A finding of an acceptance record that is no blocker: the fix can wait. A note never gives the result `rejected` | | [commands](commands.md#accept) |
+| outline | The list of the definitions in a code file, each with its range of lines. `spec-dna outline` prints it. It finds each definition by a line rule, so a range can be wrong | | [commands](commands.md#outline) |
 | owner role | A role name that a glob of `[owners]` gives to a path, such as `security-reviewer`. An acceptor entry of the record names it in `roles`, and SD933 needs it. It is no harness role | | [config](config.md#the-table-owners) |
 | partial tag | A tag `covers: partial <doc-id>#<key>` in a test. It records that the test proves a part of a requirement. It is not evidence | | [config](config.md#a-partial-tag) |
 | pass rate | The share of evals that pass | | [evals](evals.md) |

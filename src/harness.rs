@@ -1130,7 +1130,7 @@ Write only `acceptance.toml`. Report each defect as a finding. Do not fix it."#,
         body: r"You find information and report it. Do not change files.
 
 - Search with `git grep`, `git ls-files` or the search tools. Use Bash only for commands that read.
-- Read a large file in parts.
+- Read a large file in parts. For a code file, run `spec-dna outline <file>` first, and read only the lines of the item that you need.
 - Do not print secrets. For a file that holds keys or tokens, give the path only.
 - Stop when you can answer the question of the brief.
 
@@ -2869,6 +2869,21 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn explore_grows_by_the_sentence_on_outline_except_in_lite() {
+        let def = AGENT_DEFS
+            .iter()
+            .find(|d| d.role == Role::Researcher)
+            .unwrap();
+        let lite = harness_text::agent_body(def.role, Profile::Lite, def.body);
+        for profile in [Profile::Standard, Profile::Strict] {
+            let body = harness_text::agent_body(def.role, profile, def.body);
+            assert_eq!(body.len(), lite.len() + 105, "{profile:?}");
+            assert!(body.contains("`spec-dna outline <file>`"), "{body}");
+        }
+        assert!(!lite.contains("outline"), "{lite}");
+    }
+
     /// All files of a clean install of the configuration.
     fn installed(h: &Harness) -> Vec<(String, String)> {
         let mut v = files(h);
@@ -3749,14 +3764,20 @@ opus = "xhigh"
         // The two generated lines stay apart, in any order.
         let both = crate::adapters::upsert_line(&t);
         assert_eq!(upsert_claude(&both, &h), both);
-        assert!(crate::adapters::check(&[(CLAUDE, both.clone())], &[]).is_empty());
+        assert!(
+            crate::adapters::check_for(&[(CLAUDE, both.clone())], &[], Profile::Standard)
+                .is_empty()
+        );
         assert_eq!(crate::adapters::remove_line(&both), t);
         assert_eq!(
             remove_claude_line(&both),
             format!("# Rules\n\n{}\n", crate::adapters::line())
         );
         let only_ours = upsert_claude("", &h);
-        assert!(crate::adapters::check(&[(CLAUDE, only_ours.clone())], &[]).is_empty());
+        assert!(
+            crate::adapters::check_for(&[(CLAUDE, only_ours.clone())], &[], Profile::Standard)
+                .is_empty()
+        );
         // Prose that quotes the form of the marker is not the line.
         let prose = "The line ends with `<!-- spec-dna harness v<version> h:<hash> -->`.\n";
         assert!(find_line(prose).is_none());
@@ -4620,7 +4641,8 @@ opus = "xhigh"
         let adapter = crate::adapters::line();
         assert!(find_line(&adapter).is_none());
         let ours = claude_line(&lean()).unwrap();
-        assert!(crate::adapters::check(&[(CLAUDE, format!("{ours}\n"))], &[]).is_empty());
+        let one = [(CLAUDE, format!("{ours}\n"))];
+        assert!(crate::adapters::check_for(&one, &[], Profile::Standard).is_empty());
         assert!(
             crate::adapters::has_own_text(&format!("{ours}\n")),
             "adapters see a harness line as own text"

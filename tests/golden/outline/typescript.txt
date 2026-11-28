@@ -1,0 +1,17 @@
+tests/fixtures/outline/sample.ts: typescript, 71 lines
+1-7 (header)
+9-9 export const LIMIT = 3;
+10-11 const pattern = /[`'"]\/*/g;
+13-16 export interface Greeting
+18-20 export type Level =
+22-24 enum Mode
+26-32 const banner = `
+34-65 export class Greeter
+  38-38 private readonly seen: Map<string, number> = new Map();
+  39-40 static count = 0;
+  42-42 constructor(private clock: Clock) {}
+  44-46 get size(): number
+  48-59 async greet<T extends Greeting>(
+  61-64 reset(): void
+67-69 export default function greet(name: string)
+71-71 export async function load() {}
