@@ -112,6 +112,7 @@ Each example runs in a temporary folder. A test compares each page with the real
 | `spec-dna next <slug>` | see the next step of a change |
 | `spec-dna finish <slug>` | apply a change and delete its folder |
 | `spec-dna show <id>` | read a document and its tests |
+| `spec-dna outline <file>` | get the line ranges of the definitions in a code file |
 | `spec-dna mv <from> <to>` | move a document and keep its old id |
 
 [Commands](docs/commands.md) gives each option. [Troubleshooting](docs/troubleshooting.md) gives the fixes for common errors.

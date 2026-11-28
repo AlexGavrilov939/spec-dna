@@ -1,6 +1,6 @@
 # Transcripts: `spec-dna transcript`
 
-`spec-dna transcript` reads the session files of a coding agent. It reports, for each session and each episode, the token usage, the tool calls and the documents that the agent read. Use it to measure what an agent setup costs, or to compare 2 arms of an experiment with real usage instead of document sizes.
+`spec-dna transcript` reads the session files of a coding agent. It reports, for each session and each episode, the token usage, the tool calls and the documents that the agent read. Use it to measure what an agent setup costs, or to compare 2 arms of an experiment with real usage instead of document sizes. With `--cost`, it reports the list price in USD instead ([Cost](#cost)).
 
 An adapter reads the format of one agent ([Adapters](#adapters)). The examples read Claude Code sessions:
 
@@ -26,8 +26,11 @@ The names and ids that the command prints come from the transcript. Each one mus
 | Origin | 1 to 32 lowercase ASCII letters and hyphens |
 | Model name | 1 to 64 lowercase ASCII letters, digits and `.`, `-`, `_`, `:`, `@`, with a letter first |
 | Tool name | 1 to 64 ASCII letters, digits, `_` and `-`, with a letter first (the tool name pattern of the Anthropic API) |
+| Role, in the cost report | The pattern of a tool name |
 
 Thus a malformed or hostile transcript cannot put free text into the report.
+
+The cost report keeps the same rule. It prints USD values, counts, model names, roles and change slugs. A slug prints only if it names a change of the repository ([Changes](#changes)). Else the change is `null`. A model name that does not match its pattern has no price, and it prints as `<redacted>`, also in `unpriced`. A test with secret text in each field that the cost report reads checks this rule.
 
 ## Terms
 
@@ -45,7 +48,7 @@ Thus a malformed or hostile transcript cannot put free text into the report.
 | `tokens.input`, `cache_creation`, `cache_read`, `output` | The usage record of each request | Measured |
 | `requests`, `tool_calls`, `tools`, `errors` | Tool calls and their results | Measured |
 | `searches` | Search tools, and shell commands that start with `grep`, `rg`, `find`, `ag` or `fd` (not after a `\|`) | Measured for tools, heuristic for shell commands |
-| `spec_dna_commands` | Shell runs of spec-dna, by subcommand: `init`, `check`, `context`, `show`, `mv`, `transcript`, `help`, `version`. Any other word counts as `other` | Measured |
+| `spec_dna_commands` | Shell runs of spec-dna, by subcommand: `init`, `check`, `context`, `show`, `mv`, `transcript`, `outline`, `help`, `version`. Any other word counts as `other` | Measured |
 | `documents`, `doc_reads`, `repeated_reads` | See "Document reads" | Measured for read tools and spec-dna output, heuristic for shell commands |
 | `spec_chars` | Characters of the tool results that the report gives to documents | Measured for read tools. Estimated for a shell result that names more than one document (the command divides the size evenly) |
 | `spec_tokens_estimated` | `ceil(spec_chars / 4)` | Estimated. The same estimator applies to every arm. |
@@ -71,9 +74,104 @@ A path maps to a document in this order:
 
 Thus a session in an exported copy of the repository maps to the same ids.
 
+## Cost
+
+With `--cost`, the command prints the list price of the transcripts in USD, by change, model and role. It uses the same adapters, the same count of each request by its id and the same privacy rule. It prints this report instead of the read report. [commands.md](commands.md#transcript) gives the options and the exit codes.
+
+```sh
+spec-dna transcript <dir> --cost
+spec-dna transcript <dir> --cost --change sensor-timeout --prices prices.toml --json
+```
+
+Give the folder of a session, so that the command also reads the files of the subagents. Run the command in the repository of the project. There it reads the changes and the advisor model.
+
+### Prices
+
+The binary has a price table with one row for each model id that the harness gives a role alias. A row gives the USD for 1 million tokens of input, output, a 5-minute cache write, a 1-hour cache write and a cache read. The rows come from the [price page of Anthropic](https://platform.claude.com/docs/en/about-claude/pricing), as it was on 2026-11-25. The page shows no date of its own. [src/prices.rs](../src/prices.rs) holds the rows, and the first line of the report names their date. A model with no row has no price.
+
+`--prices <file>` reads a TOML file with one table for each model id. Each of its rows replaces the row of that model, and the other rows of the binary still apply. Quote a model id that has a `.`, a `:` or an `@`. The top key `date` is optional, with the form `YYYY-MM-DD`. It must be a day of the calendar. A table needs all 5 keys, and each value is from 0 to 1,000,000. Another key is an error.
+
+```toml
+# USD for 1 million tokens. These values are an example, not prices.
+date = "2026-01-31"
+
+[model-x]
+input = 1.0
+output = 5.0
+cache-write-5m = 1.25
+cache-write-1h = 2.0
+cache-read = 0.1
+```
+
+### Count
+
+The command counts each request once, by its id. A later usage of a request replaces the earlier one, unless it has fewer output tokens.
+
+| Part | Price |
+| --- | --- |
+| Input, output and cache read of a request | The rates of the model of the request, in the role of its agent |
+| Cache writes with a split | Each part at its own rate |
+| Cache writes with no split, or in neither part of a split | The 5-minute rate. The report has the mark `estimated` |
+| An advisor entry: the advisor tokens that the transcript records | The rates of the model of the entry, with the split of the entry, in the role `advisor`. It is 1 more request in the row of that model |
+| A call of the advisor with no entry | A lower limit: the input, cache read and cache write tokens of the context before the first call, at the input rate of the advisor model |
+
+The advisor calls of a request are the larger of 2 counts: its distinct advisor calls and its advisor entries. A request with 2 calls and no entry gets 2 times the lower limit. The advisor model of the lower limit is `advisor` of `[harness.roles]`, if the harness has the role on ([harness.md](harness.md)). A table with no `advisor` entry reads as `fable`. There is no such model with no `[harness]` table, with the role off, with `inherit`, or with a value that has no model id, such as `opus[1m]`.
+
+### Roles
+
+The role of a request of the main agent is `main`. The role of a request of a subagent is the type of that subagent. If its record names no type, the command takes the first type that a record of the same agent names, else `subagent`. The cost of the advisor has the role `advisor`. A subagent type with the name `advisor` shares that row, but it has no effect on `usd_lower_limit`.
+
+### Changes
+
+The command ties each episode to a change. The first of these rules that gives a change applies:
+
+1. `--change <slug>` puts each session on that change.
+2. The episode names the change. The first such name counts: a slug in a `spec-dna new intent`, `next`, `accept`, `approve` or `finish` command, or an edit below `<intent folder>/<slug>/`.
+3. A record of a change has the session as an acceptor (`accept --session`). If 2 changes have it, the command takes the first change folder by name, else the first archive file.
+4. The episode gets the change of the episode before it in the same agent. The first episode of a subagent gets the change of the main agent at its start.
+
+With no such rule, the change is `null`, and the text output shows `-`. A name is a change only in 3 cases:
+
+- It is a change folder of the working tree: a folder of the `intent` layer with `intent.md`, `spec.md` or `plan.md`.
+- An archive file under `.spec-dna/accepted/` belongs to it.
+- `spec-dna log` lists it.
+
+A name is the name of one folder, with no space and no leading `.`. A name that is no change has no effect on a rule. The command does not read a record through a link, or a record of more than 256 KiB. With no `spec-dna.toml`, each change is `null`.
+
+### Output
+
+```text
+cost: <usd> USD for <n> requests (list price[, estimated][, partial]); prices: built-in <date> | file [<date>]
+change <slug or ->: <n> sessions, <usd> USD
+  model <model id>: <n> requests, <usd> USD | no price
+  role <role>: <usd> USD
+  advisor: <n> calls, at least <usd> USD | no price
+unpriced: <model ids, or none>
+```
+
+`--json` prints one object with the keys `version`, `currency`, `prices` (`source`, `date`), `total` (`usd`, `requests`, `estimated`, `partial`), `changes` and `unpriced`. Each item of `changes` has `change`, `sessions`, `usd`, `models` (`model`, `requests`, `tokens`, `usd`), `roles` (`role`, `usd`) and `advisor` (`calls`, `usd_lower_limit`).
+
+- The text output has USD values with 6 decimals. A USD value of the JSON has at most 6 decimals and no trailing zero.
+- The command rounds the cost of each role to 6 decimals. The cost of a change is the sum of its rounded roles, and the total is the sum of the changes. Thus the printed values add up.
+- A model row has its own rounded value. The sum of the model rows leaves out the lower limit, and it can differ in the last decimal.
+- `total.requests` is the sum of the model rows, so it includes 1 request for each advisor entry.
+- `sessions` counts the sessions with a request in the change. A session can be in more than 1 change.
+- `tokens.cache_creation` is all cache writes. `cache_write_5m` and `cache_write_1h` are the sums of the parts of the requests that have a split. They are `null` if no request of the row has one.
+- A model with no price has the USD value `null`, and `unpriced` lists it. `usd_lower_limit` is `null` if a part of the advisor cost has no price. A part with no price adds nothing to a sum, and the report has the mark `partial`.
+- A token count or a sum of USD that does not fit in 64 bits stops at the largest value. The true value is then more than the printed one, and the report has the mark `partial`. The read report stops at the same value, with no mark.
+- If a session calls the tool `Agent` and no file of a subagent is there, the command writes a note to stderr. It does this with and without `--json`.
+
+### What the cost report cannot prove
+
+- The invoice. The result is a list price. The table has no fixed fee and no discount. It has no price for a tier, a speed or a long request. The price page has a higher price for a `claude-haiku-5-5` prompt of more than 100,000 tokens. The report gives such a request too low a price.
+- The cost of the advisor. For a call with no entry, the report gives a lower limit only.
+- The exact price of an advisor entry in a session file. It rests on a shape of `usage.iterations` that was seen only in `tool_use_result.usage` of headless stream files of Claude Code 2.1.325 and 2.1.330 ([Facts of the Claude Code format](#facts-of-the-claude-code-format)). No session file with an advisor call confirmed it yet.
+- The count of the advisor calls. In a stream file, an `advisor` block can stand for several billed calls.
+- That the tie to a change is complete. A session that names no change, and that comes after no such episode, has the change `null`.
+
 ## Adapters
 
-An adapter converts the transcript format of one agent into a small set of records: prompt, usage, tool call and tool result. The analysis does not depend on the format, so a new agent needs only a new adapter. The first line that parses selects the adapter of a file. `--format <name>` selects one adapter for all files.
+An adapter converts the transcript format of one agent into a small set of records: prompt, usage, tool call, tool result and advisor call. The analysis does not depend on the format, so a new agent needs only a new adapter. The first line that parses selects the adapter of a file. `--format <name>` selects one adapter for all files.
 
 | Adapter | Format |
 | --- | --- |
@@ -81,8 +179,33 @@ An adapter converts the transcript format of one agent into a small set of recor
 
 To add a format, implement the `Adapter` trait in `src/transcript.rs` and add it to `ADAPTERS`. Map the tools of the agent to the targets `Read`, `Write`, `Search` and `Shell`.
 
+### Facts of the Claude Code format
+
+The cost report reads these keys. Local session files of Claude Code 2.1.319 showed them on 2026-11-25.
+
+| Key | What the adapter takes | Seen in these files |
+| --- | --- | --- |
+| `message.usage.cache_creation.ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens` | The split of the cache writes | Both keys in each request. Their sum was `cache_creation_input_tokens` |
+| `attributionAgent`, on a line with `isSidechain: true` | The type of the subagent | In each subagent file, but not on each assistant line. The same type was also in `agentType` of `agent-<id>.meta.json` and in `input.subagent_type` of the `Agent` call. The adapter does not read these 2 places |
+| `message.usage.iterations` | The advisor entries (type `advisor_message`) and the first entry of type `message` | In almost each request |
+| A `server_tool_use` block with the name `advisor` | A call of the advisor | No session file had one |
+
+The file of a forked subagent can repeat a request of its parent as an early copy. In Claude Code 2.1.319, such a copy had the same input and cache counts, fewer output tokens, and no `iterations` and no `server_tool_use`. The command keeps the usage of the parent ([Count](#count)).
+
+A comparison used headless sessions of Claude Code 2.1.319 with no call of the advisor. For each session, the total of `--cost` agreed with the cost record of Claude Code. Without the rule for an early copy, the only difference came from such a copy.
+
+None of these session files had a call of the advisor. Headless stream files of Claude Code 2.1.325 and 2.1.330 had usage objects with such a call, in `tool_use_result.usage`:
+
+- `iterations` listed `message`, `advisor_message` and `message`.
+- Each top count was the sum of the `message` entries. Thus the top counts had no advisor tokens.
+- Each `advisor_message` entry had its model and its tokens. In some files, their sums were the advisor counts of the result of the run.
+- The context of the first `message` entry was smaller than the input of the advisor in each object. The context of both entries together was larger.
+
+In a stream file, `message.usage` has no `iterations`, and its counts are not final. So a stream file is not the format that the adapter reads.
+
 ## Limits
 
 - The command does not map a shell command that reads a file through a variable, a glob or a wrapper program.
 - A read of a long file that a tool truncates without a line range counts as a full read.
+- The cost report does not see a spec-dna command that runs through another program, such as `cargo run`, so it names no change.
 - The format of agent transcripts can change without notice. A test with synthetic transcripts covers the fields that the adapter reads.

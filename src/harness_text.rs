@@ -18,7 +18,8 @@
 //! - `skill_body(name, profile)`: `body` for a bare name (`write-plan`), for the
 //!   command `spec-dna skill show`.
 //! - `agent_body(role, profile, current)`: the body of an agent file. The profile
-//!   `lite` gets the frozen body of `code-simplifier` of 0.7.1 (D76).
+//!   `lite` gets the frozen bodies of `Explore` and `code-simplifier` of 0.7.1
+//!   (D76).
 //!
 //! The golden file of a skill is `tests/golden/harness/skills/spec-dna-<name>.md`
 //! for `standard` and `strict`, and `tests/golden/harness/skills-0.7.1/` holds the
@@ -546,12 +547,30 @@ pub fn review_md() -> String {
     )
 }
 
+/// The body of the agent `Explore` as 0.7.1 wrote it (design 0.8.0, D76).
+/// 0.8.1 added a sentence on `outline`, and the profile `lite` does not take
+/// that change. The golden file `tests/golden/harness/agents-0.7.1/Explore.md`
+/// holds the file of the tag `v0.7.1`. Never change this constant: a change of
+/// `lite` needs a decision of the owner.
+const V071_EXPLORE_BODY: &str = r"You find information and report it. Do not change files.
+
+- Search with `git grep`, `git ls-files` or the search tools. Use Bash only for commands that read.
+- Read a large file in parts.
+- Do not print secrets. For a file that holds keys or tokens, give the path only.
+- Stop when you can answer the question of the brief.
+
+Answer:
+
+- Result: 1 or 2 lines.
+- Evidence: `path:line` with a short quote, or a URL.
+- Not found: what you did not find or did not search.";
+
 /// The body of the agent `code-simplifier` as 0.7.1 wrote it (design 0.8.0,
 /// D76). 0.8.0 put the body in Simplified Technical English, and the profile
 /// `lite` does not take that change. The golden file
 /// `tests/golden/harness/agents-0.7.1/code-simplifier.md` holds the file of the
 /// tag `v0.7.1`. Never change this constant: a change of `lite` needs a decision
-/// of the owner. The other 4 agent files of 0.7.1 have the text of this release.
+/// of the owner. The other 3 agent files of 0.7.1 have the text of this release.
 const V071_CODE_SIMPLIFIER_BODY: &str = r"You simplify the code of the diff that the brief names. Keep the behavior. Do not change a test. Do not add a feature.
 
 1. Read the diff: `git status` and `git diff`. Edit only the files of the diff.
@@ -597,10 +616,11 @@ pub fn subagent_card(agent_type: &str) -> String {
 }
 
 /// The body of an agent file: `current`, the text of this release, or the
-/// frozen text of 0.7.1 for the profile `lite` (D76), when 0.8.0 changed the
-/// text of the role.
+/// frozen text of 0.7.1 for the profile `lite` (D76), when a later release
+/// changed the text of the role.
 pub fn agent_body(role: Role, profile: Profile, current: &'static str) -> &'static str {
     match (profile, role) {
+        (Profile::Lite, Role::Researcher) => V071_EXPLORE_BODY,
         (Profile::Lite, Role::CodeSimplifier) => V071_CODE_SIMPLIFIER_BODY,
         _ => current,
     }

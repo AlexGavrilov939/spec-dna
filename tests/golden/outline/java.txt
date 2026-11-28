@@ -1,0 +1,16 @@
+tests/fixtures/outline/Sample.java: java, 71 lines
+1-5 (header)
+7-44 public final class Desk
+  16-20 public Desk(int size)
+  22-31 public synchronized <T> List<T> give(
+  33-38 @Override public String toString()
+  40-43 static int count()
+46-50 interface Counter
+  47-47 int next();
+  49-49 default void reset() {}
+52-61 public enum Color
+  58-60 Color(String code)
+63-67 public record Ticket(String name, int number)
+  64-66 public String label()
+69-69 sealed interface Shape permits Square {}
+71-71 non-sealed class Square implements Shape {}

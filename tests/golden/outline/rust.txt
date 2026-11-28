@@ -1,0 +1,17 @@
+tests/fixtures/outline/sample.rs: rust, 79 lines
+1-4 (header)
+6-10 pub const LIMIT: u32 = 3;
+12-16 pub struct Pump
+18-21 pub enum State
+23-28 pub trait Start
+  24-25 fn start(&mut self) -> State;
+  27-27 fn stop(&mut self) {}
+30-36 impl Start for Pump
+  31-35 fn start(&mut self) -> State
+38-42 impl fmt::Display for Pump
+  39-41 fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result
+44-48 const HELP: &str = r#"
+50-60 pub(crate) async fn run<T>(devices: &mut [T]) -> u32
+62-79 mod tests
+  66-72 fn a_new_pump_has_no_run()
+  74-78 fn helper() -> &'static str

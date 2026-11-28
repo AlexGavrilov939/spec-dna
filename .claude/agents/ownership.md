@@ -199,11 +199,13 @@ src/evidence.rs, src/lint.rs         DIA
 src/report.rs                        DIA: the 2 readers of a test report (JUnit XML subset and the line format), the stamp and the read of the reports (D1)
 src/tree.rs                          COR: the code tree and its hash, the second compare of the pinned hashes (D1). DIA is C for the paths that it excludes
 src/context.rs, src/rank.rs          CTX
+src/outline.rs                       CTX
 src/mv.rs, src/split.rs              HYG
 src/registry.rs                      HYG
 src/init.rs, src/detect.rs           INI
 src/adapters.rs                      INI
 src/transcript.rs                    TRN
+src/prices.rs                        TRN
 src/release.rs                       REL
 schema/spec-dna.schema.json          COR
 docs/config.md, docs/types.md        COR. REL: the version in docs/config.md
@@ -256,6 +258,8 @@ tests/fixtures/eval-records/         COR
 tests/eval_pack.rs, tests/eval_pack_rest.rs   INI
 tests/eval_pack_pilot/, tests/fixtures/eval-solutions/   INI: the reference and the wrong solutions that prove the checks of the pack
 tests/context_layers.rs              CTX
+tests/outline.rs                     CTX
+tests/fixtures/outline/, tests/golden/outline/   CTX
 tests/common/import.rs               TST: the fixture projects of `import`
 tests/import_cli.rs                  INI
 tests/import_speckit.rs, tests/import_openspec.rs   HYG

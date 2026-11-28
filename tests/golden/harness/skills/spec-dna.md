@@ -3,11 +3,11 @@ name: spec-dna
 description: Loads and checks the specs for a task. Use it before you change code or docs, and before a commit.
 ---
 
-<!-- spec-dna:begin skill v{VERSION} h:0c3c279efe7cb458 -->
+<!-- spec-dna:begin skill v{VERSION} h:68065897479291bd -->
 # spec-dna
 
 1. If the task changes code or docs, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). Do not run it for a question without edits. The output gives the sections in priority order: rules, the entry, the sections that cite the files, their decisions. Each section has an id.
-2. Read a listed section with `spec-dna show <id>#<anchor>` only if the task needs it.
+2. Read a listed section with `spec-dna show <id>#<anchor>` only if the task needs it. Before you read a long code file, run `spec-dna outline <file>`, and read only the line range that you need.
 3. Before you edit a document, run `spec-dna show --conventions <type>` once for its type. Follow the project conventions that it prints. `context` serves them first when a target is a document of that type.
 4. Keep the documents true in the same change. Write a requirement as `- **<key>**: <sentence>`. Use a lowercase slug key, an EARS pattern and an uppercase BCP 14 keyword. Cite it as `<doc-id>#<key>`. To link a test to a requirement, write `covers: <doc-id>#<key>` in the test.
 5. For a new document, run `spec-dna new <type> <id>`. The folder of a layer gives the type, so write no `type:` line there. A top file has no id (`spec-dna new terms`), and a change has a folder (`spec-dna new intent <slug>`). Then replace each placeholder. Types of this project: product, system, terms, roadmap, questions, rule, requirements, decision, incident, intent, spec, plan.

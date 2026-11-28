@@ -723,7 +723,11 @@ fn after(tree: &Tree, plan: &Plan) -> Result<After, Fatal> {
         .collect();
     diags.extend(check::apply_severity(
         fin,
-        adapters::check(&ad, &adapters::project_types(&fin.layers, &fin.types)),
+        adapters::check_for(
+            &ad,
+            &adapters::project_types(&fin.layers, &fin.types),
+            fin.profile,
+        ),
     ));
     if let Some(h) = fin.harness.as_ref().filter(|h| h.level != Level::None) {
         let mut hf: Vec<(String, String)> = texts
@@ -1745,7 +1749,7 @@ mod tests {
             .collect();
         let types = adapters::project_types(&fin.layers, &fin.types);
         out.extend(
-            adapters::check(&adapter_files, &types)
+            adapters::check_for(&adapter_files, &types, fin.profile)
                 .into_iter()
                 .map(|d| (d.code, d.path)),
         );
@@ -1842,9 +1846,9 @@ mod tests {
     fn an_unedited_agent_file_changes_only_its_marker() {
         // The marker has the version, so the file is written again. The text
         // above the marker is the text of 0.5, except for a blank line between
-        // `Answer:` and its list (0.6.1, for markdownlint MD032), and the
-        // paragraph `Scratch folder:` (0.7.1). The test ignores blank lines
-        // and this paragraph.
+        // `Answer:` and its list (0.6.1, for markdownlint MD032), the
+        // paragraph `Scratch folder:` (0.7.1) and the sentence on `outline` of
+        // `Explore` (0.8.1). The test ignores blank lines and the paragraph.
         let c = case(&["harness-full"]);
         let p = plan_of(&c);
         let above = |t: &str| {
@@ -1858,7 +1862,12 @@ mod tests {
             let path = format!(".claude/agents/{name}.md");
             let old = text(&c.blobs, &path);
             assert_ne!(old, p.writes[&path], "{name}");
-            assert_eq!(above(&old), above(&p.writes[&path]), "{name}");
+            // Only `Explore` has the line.
+            let want = above(&old).replace(
+                "- Read a large file in parts.",
+                "- Read a large file in parts. For a code file, run `spec-dna outline <file>` first, and read only the lines of the item that you need.",
+            );
+            assert_eq!(want, above(&p.writes[&path]), "{name}");
         }
     }
 
@@ -2017,7 +2026,7 @@ mod tests {
         assert!(p.writes["CLAUDE.md"].contains(&line));
         let skill = &p.writes[".claude/skills/spec-dna/SKILL.md"];
         let types = adapters::project_types(&c.fin.layers, &c.fin.types);
-        assert_eq!(*skill, adapters::skill_file(&types));
+        assert_eq!(*skill, adapters::skill_file_for(&types, c.fin.profile));
         assert_eq!(findings(&applied(&c, &p), &c.fin), []);
     }
 

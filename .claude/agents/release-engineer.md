@@ -35,9 +35,10 @@ Reads: read a file of more than about 1,000 lines by symbol or by line range: fi
 1. Make sure that the branch is not `master`, and that the tree has only the release changes.
 2. Set the version in `Cargo.toml`. Run `cargo build` to update `Cargo.lock`.
 3. Add the dated section to `CHANGELOG.md`, Update the version in `README.md`, `docs/quickstart.md` and `docs/config.md`.
-4. Run the commands of `AGENTS.md`, section "Done means checked", and `scripts/demo-replay.sh`.
-5. Give the owner the diff, the commands and their results. Wait for the approval.
-6. After the owner publishes the release, run `scripts/verify-release.sh --download v<version>`. Give the whole output. If the output has no line `<n> of <n>` with 9 assets, or the exit code is not 0, the release failed. Never read the result of `gh attestation verify` from a file or a pipe: it prints nothing on success there.
+4. Compare the price table of `src/prices.rs` with the public price page. Put each new or changed row in the release pull request for the owner.
+5. Run the commands of `AGENTS.md`, section "Done means checked", and `scripts/demo-replay.sh`.
+6. Give the owner the diff, the commands and their results. Wait for the approval.
+7. After the owner publishes the release, run `scripts/verify-release.sh --download v<version>`. Give the whole output. If the output has no line `<n> of <n>` with 9 assets, or the exit code is not 0, the release failed. Never read the result of `gh attestation verify` from a file or a pipe: it prints nothing on success there.
 
 ## Never
 

@@ -1506,6 +1506,1147 @@ fn transcript_reports_counts_and_ids_only() {
     );
 }
 
+#[test]
+fn transcript_counts_outline_as_a_spec_dna_command() {
+    let r = Repo::empty();
+    r.write(
+        "s.jsonl",
+        "{\"sessionId\":\"5a1c9f0e-3b7d-4e2a-8c6f-0d9b1a2e3f45\",\"type\":\"assistant\",\"isSidechain\":false,\"timestamp\":\"2026-01-03T00:00:01.000Z\",\"message\":{\"id\":\"m1\",\"model\":\"model-x\",\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"spec-dna outline src/a.rs\"}}],\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n",
+    );
+    let (code, json, err) = r.run(&["transcript", "s.jsonl", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        json.contains("\"spec_dna_commands\":{\"outline\":1}"),
+        "{json}"
+    );
+}
+
+/// The path of a transcript fixture.
+fn transcript_fixture(path: &str) -> String {
+    format!("{}/tests/fixtures/{path}", env!("CARGO_MANIFEST_DIR"))
+}
+
+/// The prices file of design 0.8.1, item 21. The values are not prices.
+const EXAMPLE_PRICES: &str = "# USD for 1 million tokens. These values are an example, not prices.\n[model-x]\ninput = 1.0\noutput = 5.0\ncache-write-5m = 1.25\ncache-write-1h = 2.0\ncache-read = 0.1\n";
+
+/// Made-up rows for the synthetic cases of `transcript --cost`. Each of them
+/// replaces or adds a row, so no case depends on the table of the release.
+const CASE_PRICES: &str = "[model-x]\ninput = 1.0\noutput = 5.0\ncache-write-5m = 1.25\ncache-write-1h = 2.0\ncache-read = 0.1\n[model-adv]\ninput = 3.0\noutput = 7.0\ncache-write-5m = 4.0\ncache-write-1h = 6.0\ncache-read = 0.5\n[claude-fable-5-2]\ninput = 10.0\noutput = 50.0\ncache-write-5m = 12.5\ncache-write-1h = 20.0\ncache-read = 1.0\n[model-t]\ninput = 0.4\noutput = 0.4\ncache-write-5m = 0.4\ncache-write-1h = 0.4\ncache-read = 0.4\n";
+
+/// A repository with `prices.toml`. `advisor` is the value of the role in
+/// `[harness.roles]`. `None`: the folder has no `spec-dna.toml`.
+fn cost_repo(advisor: Option<&str>) -> Repo {
+    let r = Repo::empty();
+    r.write("prices.toml", CASE_PRICES);
+    if let Some(advisor) = advisor {
+        r.write(
+            "spec-dna.toml",
+            &format!(
+                "spec-dna = \"0.1.0\"\n\n[harness]\nlevel = \"lean\"\n\n[harness.roles]\nadvisor = {{ claude-code = \"{advisor}\" }}\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
+            ),
+        );
+    }
+    r
+}
+
+const COST_SESSION: &str = "5a1c9f0e-3b7d-4e2a-8c6f-0d9b1a2e3f45";
+
+/// One line of a synthetic assistant message. `agent` is the id of a subagent
+/// and its `attributionAgent`. `attributed` sets that key on a main line.
+fn cost_line(
+    agent: Option<(&str, Option<&str>)>,
+    attributed: Option<&str>,
+    message: &str,
+    model: &str,
+    usage: &str,
+    content: &str,
+) -> String {
+    let (side, role) = match agent {
+        Some((id, role)) => (format!("true,\"agentId\":\"{id}\""), role),
+        None => ("false".into(), attributed),
+    };
+    let role = role.map_or(String::new(), |r| format!(",\"attributionAgent\":\"{r}\""));
+    format!(
+        "{{\"sessionId\":\"{COST_SESSION}\",\"type\":\"assistant\",\"isSidechain\":{side}{role},\"timestamp\":\"2026-01-03T00:00:01.000Z\",\"message\":{{\"id\":\"{message}\",\"model\":\"{model}\",\"content\":[{content}],\"usage\":{usage}}}}}\n"
+    )
+}
+
+/// The usage of a request with no split: input, cache writes, cache read and
+/// output, with `more` as further keys.
+fn cost_usage(input: u64, writes: u64, read: u64, output: u64, more: &str) -> String {
+    format!(
+        "{{\"input_tokens\":{input},\"cache_creation_input_tokens\":{writes},\"cache_read_input_tokens\":{read},\"output_tokens\":{output}{more}}}"
+    )
+}
+
+fn split(five: u64, hour: u64) -> String {
+    format!(
+        ",\"cache_creation\":{{\"ephemeral_5m_input_tokens\":{five},\"ephemeral_1h_input_tokens\":{hour}}}"
+    )
+}
+
+fn advisor_block(id: &str) -> String {
+    format!("{{\"type\":\"server_tool_use\",\"id\":\"{id}\",\"name\":\"advisor\",\"input\":{{}}}}")
+}
+
+/// Millionths of a USD from the text form with 6 decimals.
+fn micro_usd(text: &str) -> u64 {
+    let (whole, frac) = text.split_once('.').expect("6 decimals");
+    assert_eq!(frac.len(), 6, "{text}");
+    whole.parse::<u64>().unwrap() * 1_000_000 + frac.parse::<u64>().unwrap()
+}
+
+/// In each change of a text report, the USD of the roles add up to the USD of
+/// the change, and the changes add up to the total.
+fn assert_cost_adds_up(out: &str) {
+    let usd = |line: &str| {
+        let before = line.split(" USD").next().unwrap();
+        micro_usd(before.rsplit(' ').next().unwrap())
+    };
+    let total = out.lines().next().map(usd).unwrap();
+    let mut changes = Vec::new();
+    for line in out.lines() {
+        if line.starts_with("change ") {
+            changes.push((usd(line), 0));
+        } else if line.starts_with("  role ") {
+            changes.last_mut().unwrap().1 += usd(line);
+        }
+    }
+    for (change, roles) in &changes {
+        assert_eq!(change, roles, "{out}");
+    }
+    assert_eq!(total, changes.iter().map(|c| c.0).sum::<u64>(), "{out}");
+}
+
+/// Runs `transcript --cost` on the synthetic lines, in text and in JSON.
+fn cost_of(r: &Repo, lines: &str) -> (String, String) {
+    r.write("s.jsonl", lines);
+    let args = ["transcript", "s.jsonl", "--cost", "--prices", "prices.toml"];
+    let (code, text, err) = r.run(&args);
+    assert_eq!(code, 0, "{err}");
+    assert_cost_adds_up(&text);
+    let mut args = args.to_vec();
+    args.push("--json");
+    let (code, json, err) = r.run(&args);
+    assert_eq!(code, 0, "{err}");
+    (text, json)
+}
+
+#[track_caller]
+fn assert_has(out: &str, parts: &[&str]) {
+    for p in parts {
+        assert!(out.contains(p), "missing {p:?} in\n{out}");
+    }
+}
+
+#[test]
+fn transcript_cost_gives_the_json_of_the_design() {
+    let r = Repo::empty();
+    r.write("example.toml", EXAMPLE_PRICES);
+    let session = transcript_fixture("transcripts/session-1.jsonl");
+    let args = ["transcript", &session, "--cost", "--prices", "example.toml"];
+    let (code, text, err) = r.run(&args);
+    assert_eq!(code, 0, "{err}");
+    assert_cost_adds_up(&text);
+    let mut args = args.to_vec();
+    args.push("--json");
+    let (code, json, err) = r.run(&args);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(
+        json,
+        format!(
+            "{{\"version\":\"{VERSION}\",\"currency\":\"USD\",\"prices\":{{\"source\":\"file\",\"date\":null}},\"total\":{{\"usd\":0.003466,\"requests\":9,\"estimated\":true,\"partial\":false}},\"changes\":[{{\"change\":null,\"sessions\":1,\"usd\":0.003466,\"models\":[{{\"model\":\"model-x\",\"requests\":9,\"tokens\":{{\"input\":23,\"cache_creation\":1200,\"cache_write_5m\":null,\"cache_write_1h\":null,\"cache_read\":10930,\"output\":170}},\"usd\":0.003466}}],\"roles\":[{{\"role\":\"main\",\"usd\":0.003466}}],\"advisor\":{{\"calls\":0,\"usd_lower_limit\":0}}}}],\"unpriced\":[]}}\n"
+        )
+    );
+}
+
+#[test]
+fn transcript_cost_counts_the_split_the_advisor_and_the_subagent() {
+    let r = cost_repo(Some("fable"));
+    let dir = transcript_fixture("transcripts-cost");
+    let args = ["transcript", &dir, "--cost", "--prices", "prices.toml"];
+    let (code, text, err) = r.run(&args);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(err, "");
+    // The advisor call has no `advisor_message` entry, so it gets the lower
+    // limit: the context of its request (23,550 tokens) at the input rate.
+    assert_eq!(
+        text,
+        concat!(
+            "cost: 0.252995 USD for 4 requests (list price, partial); prices: file\n",
+            "change -: 1 sessions, 0.252995 USD\n",
+            "  model model-unpriced: 1 requests, no price\n",
+            "  model model-x: 3 requests, 0.017495 USD\n",
+            "  role advisor: 0.235500 USD\n",
+            "  role main: 0.015325 USD\n",
+            "  role reviewer: 0.002170 USD\n",
+            "  advisor: 1 calls, at least 0.235500 USD\n",
+            "unpriced: model-unpriced\n",
+        )
+    );
+    let mut args = args.to_vec();
+    args.push("--json");
+    let (_, json, _) = r.run(&args);
+    assert_has(
+        &json,
+        &[
+            "\"total\":{\"usd\":0.252995,\"requests\":4,\"estimated\":false,\"partial\":true}",
+            "{\"model\":\"model-unpriced\",\"requests\":1,\"tokens\":{\"input\":10,\"cache_creation\":0,\"cache_write_5m\":0,\"cache_write_1h\":0,\"cache_read\":100,\"output\":20},\"usd\":null}",
+            "{\"model\":\"model-x\",\"requests\":3,\"tokens\":{\"input\":170,\"cache_creation\":4300,\"cache_write_5m\":2300,\"cache_write_1h\":2000,\"cache_read\":47000,\"output\":1150},\"usd\":0.017495}",
+            "{\"role\":\"reviewer\",\"usd\":0.00217}",
+            "\"advisor\":{\"calls\":1,\"usd_lower_limit\":0.2355}",
+            "\"unpriced\":[\"model-unpriced\"]",
+        ],
+    );
+    assert!(!json.contains("SECRET"), "{json}");
+    // With no key `--prices`, the table of the release prices the report.
+    let (_, built_in, _) = r.run(&["transcript", &dir, "--cost"]);
+    assert_has(&built_in, &["prices: built-in 2026-11-25\n"]);
+}
+
+/// 3 iterations: the executor, the advisor, and the executor again.
+fn exact_iterations(entry_model: &str) -> String {
+    format!(
+        ",\"iterations\":[{{\"type\":\"message\",\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50}},{{\"type\":\"advisor_message\",\"model\":\"{entry_model}\",\"input_tokens\":2000,\"cache_creation_input_tokens\":40,\"cache_read_input_tokens\":0,\"output_tokens\":300{}}},{{\"type\":\"message\",\"input_tokens\":20,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":2000,\"output_tokens\":150}}]",
+        split(0, 40)
+    )
+}
+
+#[test]
+fn transcript_cost_prices_an_advisor_entry_at_its_model() {
+    let r = cost_repo(Some("fable"));
+    let usage = cost_usage(
+        30,
+        100,
+        3000,
+        200,
+        &format!("{}{}", split(100, 0), exact_iterations("model-adv")),
+    );
+    // One request on 2 lines, and a copy of the line with the block: the
+    // request, the block and the entry count once.
+    let first = cost_line(None, None, "m1", "model-x", &usage, &advisor_block("a1"));
+    let second = cost_line(None, None, "m1", "model-x", &usage, "");
+    let (text, json) = cost_of(&r, &format!("{first}{second}{first}"));
+    // The top counts once at the rates of `model-x` (1,455), and the entry at
+    // the rates of its model with its own split (8,340).
+    assert_eq!(
+        text,
+        concat!(
+            "cost: 0.009795 USD for 2 requests (list price); prices: file\n",
+            "change -: 1 sessions, 0.009795 USD\n",
+            "  model model-adv: 1 requests, 0.008340 USD\n",
+            "  model model-x: 1 requests, 0.001455 USD\n",
+            "  role advisor: 0.008340 USD\n",
+            "  role main: 0.001455 USD\n",
+            "  advisor: 1 calls, at least 0.008340 USD\n",
+            "unpriced: none\n",
+        )
+    );
+    assert_has(
+        &json,
+        &[
+            "{\"model\":\"model-adv\",\"requests\":1,\"tokens\":{\"input\":2000,\"cache_creation\":40,\"cache_write_5m\":0,\"cache_write_1h\":40,\"cache_read\":0,\"output\":300},\"usd\":0.00834}",
+        ],
+    );
+    // An entry counts also with no block, and an entry model that has a
+    // request of its own gets 1 more request.
+    let own = cost_line(
+        None,
+        None,
+        "m2",
+        "model-adv",
+        &cost_usage(1, 0, 0, 0, ""),
+        "",
+    );
+    let (text, _) = cost_of(
+        &r,
+        &format!(
+            "{}{own}",
+            cost_line(None, None, "m1", "model-x", &usage, "")
+        ),
+    );
+    assert_has(
+        &text,
+        &[
+            "  model model-adv: 2 requests, 0.008343 USD\n",
+            "  advisor: 1 calls, at least 0.008340 USD\n",
+        ],
+    );
+    // An entry with no split takes the 5-minute rate: estimated.
+    let unsplit = usage.replace(&split(0, 40), "");
+    let (text, _) = cost_of(&r, &cost_line(None, None, "m1", "model-x", &unsplit, ""));
+    assert_has(
+        &text,
+        &[
+            "(list price, estimated)",
+            "advisor: 1 calls, at least 0.008260 USD",
+        ],
+    );
+}
+
+/// The prompt line of the main agent of a synthetic session.
+fn cost_prompt() -> String {
+    format!(
+        "{{\"sessionId\":\"{COST_SESSION}\",\"type\":\"user\",\"isSidechain\":false,\"uuid\":\"u1\",\"timestamp\":\"2026-01-03T00:00:00.000Z\",\"message\":{{\"role\":\"user\",\"content\":\"SECRET-PROMPT-TEXT\"}}}}\n"
+    )
+}
+
+/// A synthetic session of 2 files in `t/`: the file of the main agent, and the
+/// file of a forked subagent that repeats the request `m1`.
+fn write_fork(r: &Repo, main_usage: &str, fork_usage: &str) {
+    let main = cost_line(None, None, "m1", "model-x", main_usage, "");
+    r.write("t/s.jsonl", &format!("{}{main}", cost_prompt()));
+    let fork = Some(("a1b2", Some("fork")));
+    r.write(
+        "t/s/subagents/agent-a1b2.jsonl",
+        &cost_line(fork, None, "m1", "model-x", fork_usage, ""),
+    );
+}
+
+/// The usage of a full request, and of the early copy of it that the file of a
+/// forked subagent holds: the same input and cache counts, fewer output
+/// tokens, and no `iterations`.
+fn full_and_early() -> (String, String) {
+    let iterations = ",\"iterations\":[{\"type\":\"message\",\"input_tokens\":10,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":100}]";
+    (
+        cost_usage(10, 0, 0, 100, iterations),
+        cost_usage(10, 0, 0, 8, ""),
+    )
+}
+
+/// Runs a report on the folder `t` and returns stdout.
+fn fork_report(r: &Repo, more: &[&str]) -> String {
+    let mut args = vec!["transcript", "t"];
+    args.extend_from_slice(more);
+    let (code, out, err) = r.run(&args);
+    assert_eq!(code, 0, "{err}");
+    out
+}
+
+#[test]
+fn transcript_keeps_the_usage_of_the_parent_over_an_early_copy_of_a_fork() {
+    let (full, early) = full_and_early();
+    let r = cost_repo(Some("fable"));
+    write_fork(&r, &full, &early);
+    // The read report: the episode and the totals.
+    let out = fork_report(&r, &[]);
+    assert_has(
+        &out,
+        &[
+            "spec-dna transcript: 1 session, 1 agent, 1 episode, 1 request\n",
+            "  episode 1 (main, human)",
+        ],
+    );
+    let tokens = "tokens: input 10, cache creation 0, cache read 0, output 100\n";
+    assert_eq!(out.matches(tokens).count(), 2, "{out}");
+    assert!(!out.contains("output 8\n"), "{out}");
+    // The cost report: 10 input tokens at 1.0 and 100 output tokens at 5.0.
+    let cost = ["--cost", "--prices", "prices.toml"];
+    let text = fork_report(&r, &cost);
+    assert_cost_adds_up(&text);
+    assert_has(&text, &["  model model-x: 1 requests, 0.000510 USD\n"]);
+    let json = fork_report(&r, &["--cost", "--prices", "prices.toml", "--json"]);
+    assert_has(
+        &json,
+        &[
+            "\"cache_read\":0,\"output\":100},\"usd\":0.00051}",
+            "\"roles\":[{\"role\":\"main\",\"usd\":0.00051}]",
+        ],
+    );
+    assert!(!json.contains("SECRET"), "{json}");
+}
+
+#[test]
+fn transcript_counts_a_fuller_copy_in_a_fork_for_the_main_agent() {
+    // The episode and the role stay those of the first record (a guard).
+    let (full, early) = full_and_early();
+    let r = cost_repo(Some("fable"));
+    write_fork(&r, &early, &full);
+    let out = fork_report(&r, &[]);
+    assert_has(
+        &out,
+        &[
+            "1 agent, 1 episode, 1 request\n",
+            "  episode 1 (main, human)",
+        ],
+    );
+    let tokens = "tokens: input 10, cache creation 0, cache read 0, output 100\n";
+    assert_eq!(out.matches(tokens).count(), 2, "{out}");
+    let text = fork_report(&r, &["--cost", "--prices", "prices.toml"]);
+    assert_cost_adds_up(&text);
+    assert_has(&text, &["  role main: 0.000510 USD\n"]);
+    assert!(!text.contains("role fork"), "{text}");
+}
+
+#[test]
+fn transcript_keeps_the_copy_of_a_request_with_the_most_output_tokens() {
+    let (full, early) = full_and_early();
+    let r = cost_repo(Some("fable"));
+    let line = |usage: &str| cost_line(None, None, "m1", "model-x", usage, "");
+    for (first, second) in [(&full, &early), (&early, &full)] {
+        let (text, _) = cost_of(&r, &format!("{}{}", line(first), line(second)));
+        assert_has(&text, &["  model model-x: 1 requests, 0.000510 USD\n"]);
+    }
+}
+
+#[test]
+fn transcript_takes_the_later_copy_of_equal_output_tokens() {
+    let r = cost_repo(Some("fable"));
+    let line = |usage: &str| cost_line(None, None, "m1", "model-x", usage, "");
+    let first = cost_usage(30, 100, 3000, 100, "");
+    let more = format!("{}{}", split(0, 100), exact_iterations("model-adv"));
+    let later = cost_usage(30, 100, 3000, 100, &more);
+    let (text, json) = cost_of(&r, &format!("{}{}", line(&first), line(&later)));
+    assert_has(
+        &text,
+        &[
+            "(list price); prices: file",
+            "  model model-adv: 1 requests, 0.008340 USD\n",
+            "  model model-x: 1 requests, 0.001030 USD\n",
+            "  advisor: 1 calls, at least 0.008340 USD\n",
+        ],
+    );
+    assert_has(&json, &["\"cache_write_5m\":0,\"cache_write_1h\":100"]);
+}
+
+/// A usage with an advisor entry. The entry has more output tokens (300) than
+/// the top count of each copy in the cases below. Only the top counts decide.
+fn usage_with_entry(output: u64) -> String {
+    let more = format!("{}{}", split(100, 0), exact_iterations("model-adv"));
+    cost_usage(30, 100, 3000, output, &more)
+}
+
+#[test]
+fn transcript_does_not_merge_2_copies_of_a_request() {
+    let r = cost_repo(Some("fable"));
+    let line = |model: &str, usage: &str, content: &str| {
+        cost_line(None, None, "m1", model, usage, content)
+    };
+    let plain = cost_usage(30, 100, 3000, 100, "");
+    // The fuller copy has no entry: no entry is priced, and the model stays.
+    let higher = line("model-x", &plain, "");
+    let lower = line("model-t", &usage_with_entry(8), "");
+    for lines in [format!("{higher}{lower}"), format!("{lower}{higher}")] {
+        let (text, _) = cost_of(&r, &lines);
+        assert_eq!(
+            text,
+            concat!(
+                "cost: 0.000955 USD for 1 requests (list price, estimated); prices: file\n",
+                "change -: 1 sessions, 0.000955 USD\n",
+                "  model model-x: 1 requests, 0.000955 USD\n",
+                "  role main: 0.000955 USD\n",
+                "  advisor: 0 calls, at least 0.000000 USD\n",
+                "unpriced: none\n",
+            )
+        );
+    }
+    // The context of the lower limit comes from the kept usage too: its top
+    // counts (3,130), not the first entry of the lower copy (1,110).
+    let called = line("model-x", &plain, &advisor_block("a1"));
+    let lower = line("model-x", &usage_with_entry(8), "");
+    let (text, _) = cost_of(&r, &format!("{called}{lower}"));
+    assert_has(&text, &["  advisor: 1 calls, at least 0.031300 USD\n"]);
+}
+
+#[test]
+fn transcript_keeps_the_entry_of_the_fuller_copy() {
+    let r = cost_repo(Some("fable"));
+    let line = |usage: &str| cost_line(None, None, "m1", "model-x", usage, "");
+    let higher = line(&usage_with_entry(100));
+    let lower = line(&cost_usage(30, 100, 3000, 8, ""));
+    for lines in [format!("{higher}{lower}"), format!("{lower}{higher}")] {
+        let (text, _) = cost_of(&r, &lines);
+        assert_has(
+            &text,
+            &[
+                "  model model-adv: 1 requests, 0.008340 USD\n",
+                "  model model-x: 1 requests, 0.000955 USD\n",
+                "  advisor: 1 calls, at least 0.008340 USD\n",
+            ],
+        );
+    }
+}
+
+#[test]
+fn transcript_cost_gives_a_lower_limit_for_a_call_with_no_entry() {
+    let r = cost_repo(Some("fable"));
+    let line = |usage: &str, blocks: &[&str]| {
+        let content: Vec<String> = blocks.iter().map(|b| advisor_block(b)).collect();
+        cost_line(None, None, "m1", "model-x", usage, &content.join(","))
+    };
+    // 2 entries of the type `message`: the context of the first one counts
+    // (10 + 100 + 1,000), not the top counts.
+    let message = |input: u64, writes: u64, read: u64| {
+        format!(
+            "{{\"type\":\"message\",\"input_tokens\":{input},\"cache_creation_input_tokens\":{writes},\"cache_read_input_tokens\":{read},\"output_tokens\":1}}"
+        )
+    };
+    let two = format!(
+        ",\"iterations\":[{},{}]",
+        message(10, 100, 1000),
+        message(20, 0, 2000)
+    );
+    let with = cost_usage(30, 100, 3000, 200, &two);
+    let (text, _) = cost_of(&r, &line(&with, &["a1"]));
+    assert_has(&text, &["  advisor: 1 calls, at least 0.011100 USD\n"]);
+    // No `iterations`: the context of the top counts (30 + 3,000 + 100).
+    let without = cost_usage(30, 100, 3000, 200, "");
+    let (text, _) = cost_of(&r, &line(&without, &["a1"]));
+    assert_has(&text, &["  advisor: 1 calls, at least 0.031300 USD\n"]);
+    // 2 calls: 2 times the limit.
+    let (text, json) = cost_of(&r, &line(&with, &["a1", "a2"]));
+    assert_has(&text, &["  advisor: 2 calls, at least 0.022200 USD\n"]);
+    assert_has(
+        &json,
+        &["\"advisor\":{\"calls\":2,\"usd_lower_limit\":0.0222}"],
+    );
+    // 2 blocks and 1 entry: the exact entry (8,340) and 1 limit (11,100).
+    let one = cost_usage(30, 100, 3000, 200, &exact_iterations("model-adv"));
+    let (text, _) = cost_of(&r, &line(&one, &["a1", "a2"]));
+    assert_has(&text, &["  advisor: 2 calls, at least 0.019440 USD\n"]);
+}
+
+#[test]
+fn transcript_cost_marks_an_advisor_with_no_price_as_partial() {
+    let usage = cost_usage(30, 100, 3000, 200, "");
+    let line = cost_line(None, None, "m1", "model-x", &usage, &advisor_block("a1"));
+    let executor = "change -: 1 sessions, 0.001455 USD\n";
+    // The advisor is off, or the folder has no configuration: no model.
+    for advisor in [Some("none"), None] {
+        let (text, json) = cost_of(&cost_repo(advisor), &line);
+        assert_has(
+            &text,
+            &[
+                "(list price, estimated, partial)",
+                executor,
+                "  role advisor: 0.000000 USD\n",
+                "  advisor: 1 calls, no price\n",
+                "unpriced: none\n",
+            ],
+        );
+        assert_has(
+            &json,
+            &["\"advisor\":{\"calls\":1,\"usd_lower_limit\":null}"],
+        );
+    }
+    // An advisor model with no row is in `unpriced`.
+    let (text, _) = cost_of(&cost_repo(Some("model-none")), &line);
+    assert_has(
+        &text,
+        &[
+            "partial",
+            "  advisor: 1 calls, no price\n",
+            "unpriced: model-none\n",
+        ],
+    );
+    // An entry model with no row: its row and the limit have no price. The
+    // priced call stays in the sum of the role.
+    let entry = cost_usage(30, 100, 3000, 200, &exact_iterations("model-none"));
+    let both = format!("{},{}", advisor_block("a1"), advisor_block("a2"));
+    let (text, json) = cost_of(
+        &cost_repo(Some("fable")),
+        &cost_line(None, None, "m1", "model-x", &entry, &both),
+    );
+    assert_has(
+        &text,
+        &[
+            "partial",
+            "  model model-none: 1 requests, no price\n",
+            "  role advisor: 0.011100 USD\n",
+            "  advisor: 2 calls, no price\n",
+            "unpriced: model-none\n",
+        ],
+    );
+    assert_has(&json, &["\"usd_lower_limit\":null"]);
+}
+
+#[test]
+fn transcript_cost_takes_the_role_of_a_subagent_from_its_lines() {
+    let r = cost_repo(Some("fable"));
+    let usage = cost_usage(1000, 0, 0, 0, "");
+    let line =
+        |agent, attributed, message| cost_line(agent, attributed, message, "model-x", &usage, "");
+    let lines = [
+        // A main line keeps the role `main`.
+        line(None, Some("reviewer"), "m1"),
+        // The first line of the agent has no value. A later one has it.
+        line(Some(("aaaa", None)), None, "s1"),
+        line(Some(("aaaa", Some("planner"))), None, "s2"),
+        line(Some(("bbbb", Some("bad role"))), None, "s3"),
+        line(Some(("cccc", None)), None, "s4"),
+        // A forked file repeats a request of the main agent: the role stays.
+        line(Some(("dddd", Some("fork"))), None, "m1"),
+    ]
+    .concat();
+    let (text, _) = cost_of(&r, &lines);
+    assert_has(
+        &text,
+        &[
+            "  role <redacted>: 0.001000 USD\n",
+            "  role main: 0.001000 USD\n",
+            "  role planner: 0.002000 USD\n",
+            "  role subagent: 0.001000 USD\n",
+        ],
+    );
+    assert!(
+        !text.contains("bad role") && !text.contains("fork"),
+        "{text}"
+    );
+    assert!(!text.contains("reviewer"), "{text}");
+}
+
+#[test]
+fn transcript_cost_rounds_each_role_and_adds_the_rounded_values() {
+    // Each role costs 0.4 millionths of a USD. The change is the sum of the
+    // rounded roles, so the printed values add up.
+    let usage = cost_usage(1, 0, 0, 0, "");
+    let lines = cost_line(None, None, "m1", "model-t", &usage, "")
+        + &cost_line(
+            Some(("aaaa", Some("planner"))),
+            None,
+            "s1",
+            "model-t",
+            &usage,
+            "",
+        );
+    let (text, _) = cost_of(&cost_repo(None), &lines);
+    assert_has(
+        &text,
+        &[
+            "change -: 1 sessions, 0.000000 USD\n",
+            "  model model-t: 2 requests, 0.000001 USD\n",
+        ],
+    );
+}
+
+#[test]
+fn transcript_cost_sums_the_split_of_the_requests_that_have_it() {
+    let with = cost_usage(0, 100, 0, 0, &split(60, 40));
+    let without = cost_usage(0, 1000, 0, 0, "");
+    let lines = cost_line(None, None, "m1", "model-x", &with, "")
+        + &cost_line(None, None, "m2", "model-x", &without, "");
+    let (text, json) = cost_of(&cost_repo(None), &lines);
+    // 60 and 1,000 at the 5-minute rate, 40 at the 1-hour rate.
+    assert_has(
+        &text,
+        &["cost: 0.001405 USD for 2 requests (list price, estimated)"],
+    );
+    assert_has(
+        &json,
+        &["\"cache_creation\":1100,\"cache_write_5m\":60,\"cache_write_1h\":40"],
+    );
+}
+
+/// A count or a sum that does not fit stops at the maximum, and the report
+/// has the mark `partial`.
+#[test]
+fn transcript_cost_marks_a_sum_that_does_not_fit_as_partial() {
+    let r = cost_repo(None);
+    let max = u64::MAX;
+    // The tokens of 2 requests do not fit.
+    let tokens: String = ["a", "b"]
+        .iter()
+        .map(|id| {
+            let usage = cost_usage(max, max, max, max, &split(max, max));
+            cost_line(None, None, id, "model-x", &usage, "")
+        })
+        .collect();
+    // The tokens fit. The USD of the 2 roles does not fit in 1 sum.
+    let usage = cost_usage(10_000_000_000_000, 0, 0, 0, "");
+    let usd = cost_line(None, None, "a", "model-big", &usage, "")
+        + &cost_line(
+            Some(("a1", Some("Explore"))),
+            None,
+            "b",
+            "model-big",
+            &usage,
+            "",
+        );
+    r.write(
+        "prices.toml",
+        &format!(
+            "{CASE_PRICES}[model-big]\ninput = 1000000\noutput = 0\ncache-write-5m = 0\ncache-write-1h = 0\ncache-read = 0\n"
+        ),
+    );
+    for (lines, usd) in [(tokens, None), (usd, Some("18446744073709.551615"))] {
+        r.write("s.jsonl", &lines);
+        let args = ["transcript", "s.jsonl", "--cost", "--prices", "prices.toml"];
+        let (code, text, err) = r.run(&args);
+        assert_eq!(code, 0, "{err}");
+        assert_has(&text, &["(list price", ", partial)"]);
+        let mut args = args.to_vec();
+        args.push("--json");
+        let (code, json, err) = r.run(&args);
+        assert_eq!(code, 0, "{err}");
+        assert_has(&json, &["\"partial\":true"]);
+        if let Some(usd) = usd {
+            assert_has(&text, &[&format!("cost: {usd} USD")]);
+        }
+        // The read report adds the same tokens, and it does not stop.
+        let (code, _, err) = r.run(&["transcript", "s.jsonl"]);
+        assert_eq!(code, 0, "{err}");
+    }
+}
+
+#[test]
+fn transcript_cost_reports_calls_of_agent_with_no_file_on_stderr() {
+    let r = cost_repo(None);
+    let call = "{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Agent\",\"input\":{}}";
+    let usage = cost_usage(1, 0, 0, 0, "");
+    r.write(
+        "s.jsonl",
+        &cost_line(None, None, "m1", "model-x", &usage, call),
+    );
+    let note = "note: 1 sessions call the tool Agent and have no file of a subagent; give the folder of the session\n";
+    for json in [false, true] {
+        let mut args = vec!["transcript", "s.jsonl", "--cost", "--prices", "prices.toml"];
+        if json {
+            args.push("--json");
+        }
+        let (code, out, err) = r.run(&args);
+        assert_eq!((code, err.as_str()), (0, note), "{out}");
+        assert!(!out.contains("note"), "{out}");
+    }
+    // With a file of a subagent, there is no note.
+    r.write(
+        "sub.jsonl",
+        &cost_line(Some(("aaaa", None)), None, "s1", "model-x", &usage, ""),
+    );
+    let (code, _, err) = r.run(&["transcript", "s.jsonl", "sub.jsonl", "--cost"]);
+    assert_eq!((code, err.as_str()), (0, ""));
+}
+
+/// A repository with a configuration and a change folder for each slug.
+fn tie_repo(changes: &[&str]) -> Repo {
+    let r = cost_repo(Some("fable"));
+    for slug in changes {
+        r.write(
+            &format!("docs/intent/{slug}/intent.md"),
+            "---\nstatus: draft\n---\n# A change\n",
+        );
+    }
+    r
+}
+
+/// A synthetic line at the second `at` of the minute.
+fn at(line: String, at: u32) -> String {
+    line.replace("00:00:01.000Z", &format!("00:00:{at:02}.000Z"))
+}
+
+/// A prompt of the main agent, or of a subagent: it starts an episode.
+fn prompt_line(agent: Option<&str>, id: &str) -> String {
+    let side = match agent {
+        Some(a) => format!("true,\"agentId\":\"{a}\""),
+        None => "false".into(),
+    };
+    format!(
+        "{{\"sessionId\":\"{COST_SESSION}\",\"type\":\"user\",\"isSidechain\":{side},\"uuid\":\"{id}\",\"timestamp\":\"2026-01-03T00:00:01.000Z\",\"message\":{{\"role\":\"user\",\"content\":\"x\"}}}}\n"
+    )
+}
+
+fn bash_block(id: &str, command: &str) -> String {
+    format!(
+        "{{\"type\":\"tool_use\",\"id\":\"{id}\",\"name\":\"Bash\",\"input\":{{\"command\":\"{command}\"}}}}"
+    )
+}
+
+/// The input tokens of the one model row of a change in the JSON.
+fn input_of_change(json: &str, change: &str) -> u64 {
+    let head = format!("{{\"change\":{change},");
+    let at = json
+        .find(&head)
+        .unwrap_or_else(|| panic!("no change {change} in {json}"));
+    let rest = &json[at..];
+    let rest = &rest[rest.find("\"input\":").unwrap() + 8..];
+    rest[..rest.find(',').unwrap()].parse().unwrap()
+}
+
+#[test]
+fn transcript_cost_ties_session_2_to_the_change_that_it_names() {
+    let dir = transcript_fixture("transcripts-cost");
+    let run = |r: &Repo, more: &[&str]| {
+        let mut args = vec!["transcript", &dir, "--cost", "--json"];
+        args.extend_from_slice(more);
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out.matches("\"change\":").count(), 1, "{out}");
+        out
+    };
+    // The main agent names the change, and its subagent starts with it.
+    let r = tie_repo(&["sensor-timeout", "other"]);
+    let json = run(&r, &[]);
+    assert_has(&json, &["\"changes\":[{\"change\":\"sensor-timeout\","]);
+    let text = r.run(&["transcript", &dir, "--cost"]).1;
+    assert_has(&text, &["\nchange sensor-timeout: 1 sessions, "]);
+    // `--change` puts each session on its slug.
+    let json = run(&r, &["--change", "other"]);
+    assert_has(&json, &["\"changes\":[{\"change\":\"other\","]);
+    // A repository with no such change, and a folder with no configuration.
+    let json = run(&tie_repo(&["other"]), &[]);
+    assert_has(&json, &["\"changes\":[{\"change\":null,"]);
+    let bare = cost_repo(None);
+    bare.write("docs/intent/sensor-timeout/intent.md", "# A change\n");
+    assert_has(&run(&bare, &[]), &["\"changes\":[{\"change\":null,"]);
+}
+
+#[test]
+fn transcript_cost_ties_each_episode_by_the_order_of_the_rules() {
+    let r = tie_repo(&["first-change", "second-change", "third-change"]);
+    // Each request has its own power of 2 of input tokens.
+    let request = |agent: Option<&str>, id: &str, input: u64, content: &str| {
+        let usage = cost_usage(input, 0, 0, 0, "");
+        let agent = agent.map(|a| (a, None));
+        cost_line(agent, None, id, "model-x", &usage, content)
+    };
+    let edit = "{\"type\":\"tool_use\",\"id\":\"t4\",\"name\":\"Edit\",\"input\":{\"file_path\":\"/work/copy/docs/intent/second-change/plan.md\"}}";
+    let lines = [
+        // Before the first mention: no change. A subagent that starts here
+        // has none either.
+        at(prompt_line(None, "p1"), 1),
+        at(request(None, "m1", 1, ""), 2),
+        at(request(Some("aaaa"), "s1", 2, ""), 3),
+        // An unknown slug does not count. The first change of the repository
+        // does.
+        at(prompt_line(None, "p2"), 10),
+        at(
+            request(
+                None,
+                "m2",
+                4,
+                &bash_block(
+                    "t1",
+                    "spec-dna next not-a-change; spec-dna next first-change",
+                ),
+            ),
+            11,
+        ),
+        at(request(Some("bbbb"), "s2", 8, ""), 12),
+        // An episode with no mention keeps the change before it, also after
+        // an unknown slug.
+        at(prompt_line(None, "p3"), 20),
+        at(
+            request(None, "m3", 16, &bash_block("t2", "spec-dna next typo")),
+            21,
+        ),
+        // An edit below the folder of a change, in a copy of the repository.
+        at(prompt_line(None, "p4"), 30),
+        at(request(None, "m4", 32, edit), 31).replace(
+            "\"type\":\"assistant\"",
+            "\"type\":\"assistant\",\"cwd\":\"/work/copy\"",
+        ),
+        // A subagent keeps its own change. A new one takes the change of the
+        // main agent at its start.
+        at(prompt_line(Some("bbbb"), "p5"), 40),
+        at(request(Some("bbbb"), "s3", 64, ""), 41),
+        at(request(Some("cccc"), "s4", 128, ""), 42),
+        at(prompt_line(None, "p6"), 50),
+        at(
+            request(
+                None,
+                "m5",
+                256,
+                &bash_block("t3", "spec-dna new intent third-change"),
+            ),
+            51,
+        ),
+        at(prompt_line(None, "p7"), 55),
+        at(
+            request(
+                None,
+                "m6",
+                512,
+                &bash_block(
+                    "t5",
+                    "X=1 spec-dna --json accept --session ab12 first-change",
+                ),
+            ),
+            56,
+        ),
+    ]
+    .concat();
+    let (_, json) = cost_of(&r, &lines);
+    for (change, input) in [
+        ("null", 1 + 2),
+        ("\"first-change\"", 4 + 8 + 16 + 64 + 512),
+        ("\"second-change\"", 32 + 128),
+        ("\"third-change\"", 256),
+    ] {
+        assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
+    }
+}
+
+#[test]
+fn transcript_cost_ties_a_session_by_a_record_an_archive_and_the_history() {
+    let r = tie_repo(&["in-review", "named", "done-change"]);
+    r.commit("changes");
+    fs::remove_dir_all(r.dir.join("docs/intent/done-change")).unwrap();
+    r.commit("finish a change");
+    let session = |n: u32| COST_SESSION.replace("3f45", &format!("3f4{n}"));
+    let record = |change: &str, n: u32| {
+        format!(
+            "format = 2\nchange = \"{change}\"\nscope = []\npaths = []\ntree = \"\"\nresult = \"accepted\"\nacknowledged-by = []\n\n[[acceptor]]\nroles = [\"acceptor\"]\nbrief = \"b\"\nsession = \"{}\"\nagent = \"a\"\nresult = \"accepted\"\n",
+            session(n)
+        )
+    };
+    r.write(
+        "docs/intent/in-review/acceptance.toml",
+        &record("in-review", 6),
+    );
+    r.write(
+        ".spec-dna/accepted/old-change-2.toml",
+        &record("old-change", 7),
+    );
+    // The field `change` of an archive file is free text. Only a slug counts.
+    r.write(".spec-dna/accepted/junk.toml", &record("SECRET text", 9));
+    let request = |n: u32, id: &str, input: u64, content: &str| {
+        let usage = cost_usage(input, 0, 0, 0, "");
+        cost_line(None, None, id, "model-x", &usage, content).replace(COST_SESSION, &session(n))
+    };
+    let prompt = |n: u32, id: &str| prompt_line(None, id).replace(COST_SESSION, &session(n));
+    let lines = [
+        // The record gives the change. A slug that the episode names comes
+        // first, and the record comes before the episode before.
+        request(6, "a1", 1, ""),
+        prompt(6, "p2"),
+        request(6, "a2", 2, &bash_block("t1", "spec-dna next named")),
+        prompt(6, "p3"),
+        request(6, "a3", 4, ""),
+        // The archive file gives the change of its field `change`.
+        request(7, "b1", 8, ""),
+        // A change that `spec-dna log` lists. A slug that no commit had gives
+        // no change.
+        request(
+            8,
+            "c1",
+            16,
+            &bash_block("t2", "spec-dna finish done-change"),
+        ),
+        request(9, "d1", 32, &bash_block("t3", "spec-dna next never-was")),
+    ]
+    .concat();
+    let (text, json) = cost_of(&r, &lines);
+    for (change, input) in [
+        ("null", 32),
+        ("\"in-review\"", 1 + 4),
+        ("\"named\"", 2),
+        ("\"old-change\"", 8),
+        ("\"done-change\"", 16),
+    ] {
+        assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
+    }
+    assert!(!text.contains("SECRET"), "{text}");
+    assert!(!text.contains("never-was"), "{text}");
+    // `--change` takes a change of each of the 3 kinds.
+    for slug in ["named", "old-change", "done-change"] {
+        let args = ["transcript", "s.jsonl", "--cost", "--change", slug];
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 0, "{err}");
+        assert_has(&out, &[&format!("\nchange {slug}: 4 sessions, ")]);
+    }
+}
+
+#[test]
+fn transcript_cost_exit_codes_and_help() {
+    let r = tie_repo(&["sensor-timeout"]);
+    let dir = transcript_fixture("transcripts-cost");
+    let run = |more: &[&str]| {
+        let mut args = vec!["transcript", &dir];
+        args.extend_from_slice(more);
+        r.run(&args)
+    };
+    for option in [["--change", "sensor-timeout"], ["--prices", "prices.toml"]] {
+        let (code, out, err) = run(&option);
+        assert_eq!(code, 2, "{option:?}: {out}");
+        assert!(err.contains("need `--cost`"), "{err}");
+    }
+    // The cost report has no list of expected documents.
+    let (code, out, err) = run(&["--cost", "--expect", "adr/0001-x"]);
+    assert_eq!((code, out.as_str()), (2, ""), "{err}");
+    assert!(
+        err.contains("`--expect` does not combine with `--cost`"),
+        "{err}"
+    );
+    for slug in ["a/b", "../a", "", ".hidden", "a b", "a\nb"] {
+        let (code, _, err) = run(&["--cost", "--change", slug]);
+        assert_eq!(code, 2, "{slug:?}: {err}");
+        assert!(err.contains("is not a name of a change"), "{err}");
+    }
+    r.write("bad.toml", "[model-x]\ninput = -1\n");
+    r.write(
+        "high.toml",
+        "[model-x]\ninput = 1000001\noutput = 1\ncache-write-5m = 1\ncache-write-1h = 1\ncache-read = 1\n",
+    );
+    for (file, part) in [
+        ("bad.toml", "`model-x."),
+        (
+            "high.toml",
+            "`model-x.input` must be a number from 0 to 1000000",
+        ),
+        ("none.toml", "none.toml"),
+    ] {
+        let (code, _, err) = run(&["--cost", "--prices", file]);
+        assert_eq!(code, 2, "{file}: {err}");
+        assert!(err.contains(part), "{err}");
+    }
+    let (code, out, err) = run(&["--cost", "--change", "no-such-change"]);
+    assert_eq!((code, out.as_str()), (5, ""), "{err}");
+    assert!(err.contains("`no-such-change` names no change"), "{err}");
+    // Without a configuration, a slug names no change.
+    let bare = cost_repo(None);
+    let args = ["transcript", &dir, "--cost", "--change", "sensor-timeout"];
+    assert_eq!(bare.run(&args).0, 5);
+    assert_eq!(run(&["--cost", "--change", "sensor-timeout"]).0, 0);
+    let (code, help, _) = r.run(&["transcript", "--help"]);
+    assert_eq!(code, 0);
+    assert_has(
+        &help,
+        &[
+            "--cost [--change <slug>] [--prices <file>]",
+            "Exit codes: 2",
+        ],
+    );
+}
+
+/// A guard: the profile has no effect on the cost report.
+#[test]
+fn transcript_cost_is_the_same_in_lite_and_standard() {
+    let dir = transcript_fixture("transcripts-cost");
+    let outputs: Vec<(i32, String, String)> = ["lite", "standard"]
+        .iter()
+        .map(|profile| {
+            let r = tie_repo(&["sensor-timeout"]);
+            let config = r.read("spec-dna.toml");
+            r.write(
+                "spec-dna.toml",
+                &config.replace(
+                    "\n[harness]\n",
+                    &format!("profile = \"{profile}\"\n\n[harness]\n"),
+                ),
+            );
+            assert!(r.read("spec-dna.toml").contains(profile));
+            r.run(&["transcript", &dir, "--cost", "--json"])
+        })
+        .collect();
+    assert_eq!(outputs[0], outputs[1]);
+    assert_has(&outputs[0].1, &["\"change\":\"sensor-timeout\""]);
+    assert_has(&outputs[0].1, &["\"role\":\"advisor\""]);
+}
+
+/// A guard of the privacy rule: `unsafe-transcripts` holds secret text in each
+/// field that the cost report reads (a model id, a role, a slug, a tool name,
+/// a command, a path and an advisor entry).
+#[test]
+fn transcript_cost_prints_no_secret_text() {
+    let dir = transcript_fixture("transcripts-unsafe");
+    // The repository has a change, so the report checks each slug.
+    let r = tie_repo(&["sensor-timeout"]);
+    for more in [
+        vec![],
+        vec!["--json"],
+        vec!["--change", "sensor-timeout"],
+        vec!["--json", "--prices", "prices.toml"],
+    ] {
+        let mut args = vec!["transcript", &dir, "--cost"];
+        args.extend(more);
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 0, "{err}");
+        for text in [&out, &err] {
+            for secret in ["SECRET", "sk-", "/work"] {
+                assert!(!text.contains(secret), "{secret} in {text}");
+            }
+        }
+        assert!(out.contains("<redacted>"), "{out}");
+    }
+    let (_, text, _) = r.run(&["transcript", &dir, "--cost"]);
+    assert_has(
+        &text,
+        &[
+            "\nchange -: 2 sessions, ",
+            "  model <redacted>: ",
+            "  role <redacted>: ",
+            "unpriced: <redacted>\n",
+        ],
+    );
+    let (_, json, _) = r.run(&["transcript", &dir, "--cost", "--json"]);
+    assert_has(
+        &json,
+        &[
+            "\"change\":null",
+            "\"role\":\"<redacted>\"",
+            "\"unpriced\":[\"<redacted>\"]",
+        ],
+    );
+}
+
+#[test]
+fn transcript_cost_takes_each_name_that_the_change_commands_take() {
+    let r = tie_repo(&["Fix_Timeout"]);
+    // A folder with no `intent.md`, `spec.md` or `plan.md` is no change.
+    fs::create_dir_all(r.dir.join("docs/intent/empty-folder")).unwrap();
+    let usage = cost_usage(1, 0, 0, 0, "");
+    let call = bash_block(
+        "t1",
+        "spec-dna next empty-folder; spec-dna next Fix_Timeout",
+    );
+    r.write(
+        "s.jsonl",
+        &cost_line(None, None, "m1", "model-x", &usage, &call),
+    );
+    let run = |more: &[&str]| {
+        let mut args = vec!["transcript", "s.jsonl", "--cost"];
+        args.extend_from_slice(more);
+        r.run(&args)
+    };
+    for more in [vec![], vec!["--change", "Fix_Timeout"]] {
+        let (code, out, err) = run(&more);
+        assert_eq!(code, 0, "{err}");
+        assert_has(&out, &["\nchange Fix_Timeout: 1 sessions, "]);
+    }
+    assert_eq!(run(&["--change", "empty-folder"]).0, 5);
+}
+
+#[cfg(unix)]
+#[test]
+fn transcript_cost_reads_no_record_through_a_link() {
+    let r = tie_repo(&["linked"]);
+    r.write(
+        "elsewhere.toml",
+        &format!(
+            "format = 2\nchange = \"linked\"\nscope = []\npaths = []\ntree = \"\"\nresult = \"accepted\"\nacknowledged-by = []\n\n[[acceptor]]\nroles = [\"acceptor\"]\nbrief = \"b\"\nsession = \"{COST_SESSION}\"\nagent = \"a\"\nresult = \"accepted\"\n"
+        ),
+    );
+    std::os::unix::fs::symlink(
+        r.dir.join("elsewhere.toml"),
+        r.dir.join("docs/intent/linked/acceptance.toml"),
+    )
+    .unwrap();
+    let usage = cost_usage(1, 0, 0, 0, "");
+    let (text, _) = cost_of(&r, &cost_line(None, None, "m1", "model-x", &usage, ""));
+    assert_has(&text, &["\nchange -: 1 sessions, "]);
+}
+
+#[test]
+fn transcript_cost_orders_the_episodes_of_an_agent_by_time() {
+    let r = tie_repo(&["first-change"]);
+    let usage = cost_usage(1, 0, 0, 0, "");
+    let named = bash_block("t1", "spec-dna next first-change");
+    // The command reads the file of the later episode first.
+    r.write(
+        "a.jsonl",
+        &(at(prompt_line(None, "p2"), 10)
+            + &at(cost_line(None, None, "m2", "model-x", &usage, ""), 11)),
+    );
+    r.write(
+        "b.jsonl",
+        &(at(prompt_line(None, "p1"), 1)
+            + &at(cost_line(None, None, "m1", "model-x", &usage, &named), 2)),
+    );
+    let (code, out, err) = r.run(&["transcript", "a.jsonl", "b.jsonl", "--cost"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out.matches("\nchange ").count(), 1, "{out}");
+    assert_has(&out, &["\nchange first-change: 1 sessions, "]);
+}
+
 /// Reads the byte counts from the `init` summary line.
 fn prefix_bytes(out: &str) -> usize {
     let line = out

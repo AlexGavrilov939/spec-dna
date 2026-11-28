@@ -1715,6 +1715,7 @@ pub(crate) fn adapter_changes(
     src: &ReadText,
     chosen: &[Adapter],
     types: &[DocType],
+    profile: Profile,
 ) -> Result<Vec<Change>, Fatal> {
     let read = |p: &str| src(p).unwrap_or_default();
     let exists = |p: &str| src(p).is_some();
@@ -1766,12 +1767,13 @@ pub(crate) fn adapter_changes(
                 adapters::SKILL
             )));
         }
-        if skill != adapters::skill_file(types) {
+        let new = adapters::skill_file_for(types, profile);
+        if skill != new {
             out.push(Change {
                 path: adapters::SKILL.into(),
                 created: skill.is_empty(),
                 remove: false,
-                text: adapters::skill_file(types),
+                text: new,
                 note: "the skill".into(),
             });
         }
@@ -4054,7 +4056,12 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         });
     }
     let types = adapters::project_types(&plan.layers(), &plan.kept_types);
-    changes.extend(adapter_changes(&disk(repo), &plan.adapters, &types)?);
+    changes.extend(adapter_changes(
+        &disk(repo),
+        &plan.adapters,
+        &types,
+        parsed.profile,
+    )?);
     let (ci, manual) = ci_changes(repo, &plan);
     changes.extend(ci);
     // A new configuration and `--reconfigure` both replace the harness.
@@ -4772,7 +4779,7 @@ pub(crate) fn adapters_of(
         chosen.insert(0, Adapter::AgentsMd);
     }
     let types = adapters::project_types(&cfg.layers, &cfg.types);
-    let mut changes = adapter_changes(src, &chosen, &types)?;
+    let mut changes = adapter_changes(src, &chosen, &types, cfg.profile)?;
     for path in HOOK_FILES {
         changes.extend(hook_upgrade(src, path));
     }

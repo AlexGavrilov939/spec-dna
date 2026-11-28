@@ -1,0 +1,218 @@
+format = 2
+change = "harness-tools"
+scope = [".claude/agents/ownership.md", ".claude/agents/release-engineer.md", "CHANGELOG.md", "README.md", "docs/adr/0004-harness.md", "docs/commands.md", "docs/design/0.8.1-harness-additions.md", "docs/evals.md", "docs/glossary.md", "docs/harness.md", "docs/transcript.md", "src/adapters.rs", "src/harness.rs", "src/harness_text.rs", "src/init.rs", "src/main.rs", "src/outline.rs", "src/prices.rs", "src/transcript.rs", "src/upgrade.rs", "tests/cli.rs", "tests/fixtures/outline/Sample.java", "tests/fixtures/outline/sample.go", "tests/fixtures/outline/sample.py", "tests/fixtures/outline/sample.rs", "tests/fixtures/outline/sample.ts", "tests/fixtures/transcripts-cost/session-2.jsonl", "tests/fixtures/transcripts-cost/session-2/subagents/agent-a1b2c3d4e5f6a7b8.jsonl", "tests/fixtures/transcripts-cost/session-2/subagents/agent-a1b2c3d4e5f6a7b8.meta.json", "tests/fixtures/transcripts-unsafe/cost-unsafe.jsonl", "tests/golden/harness/Explore.md", "tests/golden/harness/skills-0.7.1/spec-dna.md", "tests/golden/harness/skills/spec-dna.md", "tests/golden/outline/go.txt", "tests/golden/outline/java.txt", "tests/golden/outline/python.txt", "tests/golden/outline/rust.txt", "tests/golden/outline/typescript.txt", "tests/harness_roles.rs", "tests/outline.rs"]
+paths = ["src/adapters.rs", "src/harness.rs", "src/harness_text.rs", "src/init.rs", "src/main.rs", "src/outline.rs", "src/prices.rs", "src/transcript.rs", "src/upgrade.rs", "tests/cli.rs", "tests/fixtures/outline/Sample.java", "tests/fixtures/outline/sample.go", "tests/fixtures/outline/sample.py", "tests/fixtures/outline/sample.rs", "tests/fixtures/outline/sample.ts", "tests/fixtures/transcripts-cost/session-2.jsonl", "tests/fixtures/transcripts-cost/session-2/subagents/agent-a1b2c3d4e5f6a7b8.jsonl", "tests/fixtures/transcripts-cost/session-2/subagents/agent-a1b2c3d4e5f6a7b8.meta.json", "tests/fixtures/transcripts-unsafe/cost-unsafe.jsonl", "tests/golden/outline/go.txt", "tests/golden/outline/java.txt", "tests/golden/outline/python.txt", "tests/golden/outline/rust.txt", "tests/golden/outline/typescript.txt", "tests/harness_roles.rs", "tests/outline.rs"]
+tree = "0ddc4fe9bd761858"
+result = "accepted"
+acknowledged-by = ["alexgavrilov939@gmail.com"]
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "352553c786206266"
+session = "5c4d3fe5-7173-495d-a590-ea1849350359"
+agent = "unknown"
+result = "accepted"
+model = "claude-opus-5-5"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo fmt --check, clippy -D warnings and pre-commit run --all-files pass. cargo test: each integration test passes. The bin tests pass with --test-threads=4; the full parallel run failed 1 timing guard in src/evidence.rs (see the finding). check --all gives no SD102; its only errors are SD928 of this record before its write."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "outline paths: `..`, /etc/passwd, an absolute path outside the root, a folder and a link to /etc/hosts give 5. An absolute path below the root, a link inside the repository and a run from a subfolder give the outline. A file with mode 000 gives 4. No path gives 2, outside git gives 3."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "outline rules on hostile code: a fake fn in a Rust raw string and in a block comment, a char literal of a quote, a lifetime, impl with generics, where and for; a Go raw string and a method receiver; a TS regex with /*, a template with ${\"}\"}, get, static async *gen; Java bodiless method, default method, @interface, enum constructor; a Python string with a fake def and a decorator on 2 lines. Each range is right and each line that is not blank is in a range of depth 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "outline limits: 302 items give `2 more items` and more = 2; a line of 200 two-byte characters is cut at 120 characters; CRLF, a BOM, an empty file and a file of blank lines give correct output."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "--cost on session-2 in a repository with docs/intent/sensor-timeout and advisor fable: change sensor-timeout, split priced, lower limit 23550 x 8 = 0.188400 USD, role reviewer, partial with model-unpriced in unpriced, roles add up to the change. Outside git: change -, advisor no price, partial, the Agent note on stderr only. session-1 with the prices of the design gives the JSON of the design, with the version of the binary."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Privacy: the text and the JSON of cost-unsafe.jsonl hold no byte of SECRET or sk-; the main line with attributionAgent stays main, and the bad role and models print as <redacted>."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Exit codes: --change with no --cost, `../x`, `.x`, --expect with --cost, an unknown key, a rate of 1e7, a missing rate, 2026-02-30 and a missing prices file give 2; an unknown slug gives 5; an empty prices file uses the built-in rows with source file."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Code review of tie_episodes (rule order, subagent at its start), the d5 rule in feed, max(blocks, entries) for the calls, the null lower limit with no advisor model, saturation and rounding, change_ties (only names that pass is_change_name and exist reach the output; ended_changes compares and runs no pathspec), and the profile in init, check, layer add and upgrade."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/evidence.rs"
+line = 7170
+text = "The wall-clock guard `took < 1.0 s` of evidence::matrix::no_cell_of_the_matrix_gives_a_silent_false_proof_or_hides_a_fail failed twice in a full parallel `cargo test --bin spec-dna` (675 binds took 1.31 s) at a load average of 33 to 47 from other sessions. It passes alone and with --test-threads=4. The file is outside the change, so this is not a defect of the change, but the guard makes `cargo test` of Proof unstable on a loaded machine."
+
+[[deviation]]
+id = "d1"
+kind = "plan"
+text = "t1a matched neither result. No session file of the lab has an advisor call. In stream files of the lab, `usage.iterations` lists `message`, `advisor_message`, `message`. The 4 top counts equal the sum of the `message` entries, and each `advisor_message` has its model and tokens. Decision of `architect`, 2026-11-25. (1) Price the 4 top counts and the cache split of a request at the rates of its model, in the role of its agent, as before. (2) Price each `advisor_message` entry at the rates of its `model`, with its own `cache_creation` split (no split: the 5-minute rate and `estimated`). Add it to the row of that model in `models` (1 request for each entry) and to the role `advisor`. (3) The calls of a request are its `server_tool_use` blocks with the name `advisor`, or its `advisor_message` entries if there are more of them. (4) A call with no entry gets the lower limit: the context (input, cache read and cache write) of the first `message` entry of `iterations`, else of the top counts, at the input rate of the advisor model of `[harness.roles]`. A request with N such calls gets N times that limit."
+verdict = "accepted"
+
+[[deviation]]
+id = "d2"
+kind = "plan"
+text = "`advisor.usd_lower_limit` is the sum of (2) and (4). It is `null` if a call of (4) has no advisor model or an entry of (2) has no price row. `total.usd`, `changes[].usd` and `roles` include the advisor part, so the sum of `roles[].usd` equals `changes[].usd`. The sum of `models[].usd` leaves out only the part of (4). A `null` part adds nothing to a sum, and it sets `partial`. The text line is `advisor: <n> calls, no price` for `null`. An entry model with no row is in `unpriced`."
+verdict = "accepted"
+
+[[deviation]]
+id = "d3"
+kind = "plan"
+text = "the role of a request of a subagent (a line with `isSidechain: true`) is its `attributionAgent`. If the line has none, the role is the first `attributionAgent` of the same agent id, else `subagent`. A value that does not match the pattern of a tool name is `<redacted>`. A main line keeps the role `main`, also with `attributionAgent`. The adapter reads no `.meta.json` file."
+verdict = "accepted"
+
+[[deviation]]
+id = "d4"
+kind = "plan"
+text = "the note on calls of the tool `Agent` with no subagent file goes to stderr, in the text output and with `--json`. The JSON on stdout keeps the shape of the design. A USD value of the JSON is rounded to 6 decimals and printed with no trailing zero (`0.003466`, `0`). The text output always has 6 decimals (`0.000000`)."
+verdict = "accepted"
+
+[[deviation]]
+id = "d5"
+kind = "plan"
+text = "t9 compared `--cost` with the cost record of the headless lab sessions. All but one agreed. In that one, the total was too low. The file of a forked subagent repeats a request of its parent as an early copy, with the same input and cache counts, only a part of the output tokens, and no `iterations` and no `server_tool_use`. The last usage replaced the full one. Decision of `architect`, 2026-11-25. (1) A later usage of a request id replaces the kept usage, unless its top `output_tokens` is lower. With equal output tokens, the later usage replaces it, as before. The output tokens of the `iterations` entries have no effect on this choice. (2) The kept usage is one unit: the 4 counts, the cache split, `iterations` (the advisor entries and the context of the first `message` entry) and the model, if it is not empty. The command does not merge 2 copies. (3) The episode and the role of the request stay those of its first record. The advisor calls stay the distinct `advisor` blocks. (4) The rule applies to the read report and to `--cost`, so both count the same tokens (Q10 (a)). The read report changes only for a file with a copy that has fewer output tokens. Each copy in the fixtures is identical, so no golden file changes. t9 is ticked when its rerun agrees for all the lab sessions."
+verdict = "accepted"
+
+[[deviation]]
+id = "d6"
+kind = "plan"
+text = "the `language` of `.js`, `.mjs`, `.cjs` and `.jsx` is `javascript`, and the `language` of `.ts` and `.tsx` is `typescript`. Item 22 of the design names one family."
+verdict = "accepted"
+
+[[deviation]]
+id = "d7"
+kind = "plan"
+text = "the `kind` of an item is `header` or the word of its definition. A member of a JavaScript or TypeScript class is `method`, `get`, `set` or `field`. A member of a Java type is `method` or `constructor`. The name of an `impl` block is the type after `for`, else the type of the block."
+verdict = "accepted"
+
+[[deviation]]
+id = "d8"
+kind = "plan"
+text = "the text output has no blank line between 2 files."
+verdict = "accepted"
+
+[[deviation]]
+id = "d9"
+kind = "plan"
+text = "in Java, a method with no body is an item, although the table of item 22 asks for `{`. `@interface` is also an item, with the kind `interface`."
+verdict = "accepted"
+
+[[deviation]]
+id = "d10"
+kind = "plan"
+text = "`const`, `let` and `var` in JavaScript and TypeScript need a name and then `=` or `:`, so a declaration with a type is an item. `type` needs `=` or `<`. The rule also accepts `declare`, `abstract` and `async` before a definition."
+verdict = "accepted"
+
+[[deviation]]
+id = "d11"
+kind = "plan"
+text = "a member also ends before the first line of code with a smaller indent. In Python, a line in open brackets has no effect."
+verdict = "accepted"
+
+[[deviation]]
+id = "d12"
+kind = "plan"
+text = "the scan looks at most 500 characters ahead for the end of an escaped character literal or of a regular expression literal."
+verdict = "accepted"
+
+[[deviation]]
+id = "d13"
+kind = "plan"
+text = "a file that `outline` cannot read gives exit code 4. Item 22 and the spec do not name this code."
+verdict = "accepted"
+
+[[deviation]]
+id = "d14"
+kind = "plan"
+text = "the commit `fix(outline): keep the time of a long line linear in its length` has no test, because the test would need a clock."
+verdict = "accepted"
+
+[[deviation]]
+id = "d15"
+kind = "plan"
+text = "t17 and t18 each have 1 more docs commit. One keeps the anchor of the exit codes in `docs/commands.md`. One adds `outline` to the list of counted commands in `docs/transcript.md`, which `Files` of t18 does not name."
+verdict = "accepted"
+
+[[deviation]]
+id = "d16"
+kind = "plan"
+text = "the lab note of t9 says that t9 used no result file of `eval run`, and that the main session allowed this. The note compares with the cost record of Claude Code in each headless session, not with `total_cost_usd`."
+verdict = "accepted"
+
+[[deviation]]
+id = "d17"
+kind = "plan"
+text = "the SD502 message of the adapter skill now names the profile, with a new unit test in `src/adapters.rs`. The text of the skill is now a function of the profile, and D76 item 6 of the design of 0.8.0 asks the message to name it."
+verdict = "accepted"
+
+[[deviation]]
+id = "d18"
+kind = "plan"
+text = "t26 and the section `Risks` expect the new text of the adapter skill in the copies of the built-in harness arms. The runner writes no adapter skill into such a copy. It writes `Explore.md` with the profile of the copy, not always with `standard`. `docs/evals.md` states these facts."
+verdict = "accepted"
+
+[[deviation]]
+id = "d19"
+kind = "plan"
+text = "the section `Risks` says that a project of `lite` gets no finding. `lite` gets no new text. But SD502 also compares the marker line, so after a new version it reports the adapter skill in each profile, as after each release."
+verdict = "accepted"
+
+[[deviation]]
+id = "d20"
+kind = "plan"
+text = "t27 adds the new files to `.claude/agents/ownership.md` only. The lists \"You own\" of `context-engineer.md` and `transcript-engineer.md` do not name them, because the plan allows no other change under `.claude/`."
+verdict = "accepted"
+
+[[deviation]]
+id = "d21"
+kind = "plan"
+text = "the change folders, their records and the archive files of the tie come from the working tree. The spec and item 21, step 6 of the design name the head tree. `docs/diagnostics.md` calls the working tree the head tree, or the git index with `--staged`, and `transcript` has no `--staged`. A folder that is not committed also counts."
+verdict = "accepted"
+
+[[deviation]]
+id = "d22"
+kind = "plan"
+text = "a token count or a sum of USD that does not fit in 64 bits stops at the largest value, and `--cost` then has the mark `partial`. The true value is more than the printed one. The read report stops at the same value, with no mark. A rate of a prices file above 1000000 gives exit code 2."
+verdict = "accepted"
+
+[[deviation]]
+id = "d23"
+kind = "plan"
+text = "the key `date` of a prices file must be a day of the calendar, else the command gives exit code 2."
+verdict = "accepted"
+
+[[deviation]]
+id = "d24"
+kind = "plan"
+text = "`transcript --expect` with `--cost` gives exit code 2. Before, the command ignored `--expect`."
+verdict = "accepted"
+
+[[deviation]]
+id = "d25"
+kind = "plan"
+text = "`outline` follows the links of a path. A target outside the repository gives exit code 5. A link that stays in the repository works."
+verdict = "accepted"
+
+[[deviation]]
+id = "d26"
+kind = "plan"
+text = "in the text output of `outline`, a tab in a path or in the text of an item prints as a space, and each other control character prints as an escape. The JSON output does not change."
+verdict = "accepted"

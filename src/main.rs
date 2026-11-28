@@ -61,8 +61,10 @@ mod lint;
 mod model;
 mod mv;
 mod out;
+mod outline;
 mod owners;
 mod parse;
+mod prices;
 mod rank;
 mod record;
 mod registry;
@@ -216,6 +218,17 @@ test reports as check --reports does, and each tag shows the result of its
 case. With --conventions, it prints the sections that state the project
 conventions for documents of the type (`conventions` in spec-dna.toml). It
 does not combine with --reports.",
+    ),
+    (
+        "outline",
+        "outline <path>... [--json]",
+        "Prints the definitions of each code file with their line ranges: Rust,
+Python, Go, JavaScript and TypeScript, and Java. Read then only the lines of
+the item that you need. A relative path starts at the root of the repository.
+For another file type, a binary file or a file above 4 MiB, it prints the
+line count and a note. It reads no spec-dna.toml. Exit codes: 2 no path, 3
+no git repository, 4 a read error, 5 a path that names no file of the
+repository.",
     ),
     (
         "new",
@@ -578,9 +591,16 @@ Exit codes: 2 usage or an unknown name, 3 configuration.",
     ),
     (
         "transcript",
-        "transcript <file or dir>... [--expect <id>]... [--format claude-code]",
+        "transcript <file or dir>... [--expect <id>]... [--format claude-code]\ntranscript <file or dir>... --cost [--change <slug>] [--prices <file>] [--format claude-code]",
         "Reports token usage, tool calls and document reads per session and
-episode of agent transcripts. It prints counts and ids only.",
+episode of agent transcripts. It prints counts and ids only. With --cost, it
+prints the list price of the transcripts in USD by change, model and role, in
+place of that report. --change <slug> puts each session on that change.
+--prices <file> reads a TOML file with rows that replace rows of the price
+table of the release. The cost is not an invoice.
+Exit codes: 2 usage, also --change or --prices with no --cost, --expect with
+--cost or a prices file that is not valid, 5 a --change that names no
+change.",
     ),
     (
         "hook",
@@ -699,6 +719,12 @@ struct Args {
     holds: bool,
     /// `--holds <id>` of `finish` (D54). It can come more than once.
     hold_ids: Vec<String>,
+    /// `--cost` of `transcript`.
+    cost: bool,
+    /// `--prices <file>` of `transcript --cost`.
+    prices: Option<String>,
+    /// `--change <slug>` of `transcript --cost`.
+    change: Option<String>,
 }
 
 /// The options of `layer add`.
@@ -793,6 +819,9 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
         session: None,
         holds: false,
         hold_ids: Vec::new(),
+        cost: false,
+        prices: None,
+        change: None,
     };
     let mut it = raw.into_iter();
     while let Some(arg) = it.next() {
@@ -816,6 +845,9 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
             "--reports" => a.reports = true,
             "--brief" => a.brief = true,
             "--follow-up" => a.follow_up = true,
+            "--cost" => a.cost = true,
+            "--prices" => a.prices = Some(value("--prices")?),
+            "--change" => a.change = Some(value("--change")?),
             // `refresh` takes the flag, and `finish` takes one id for each use.
             "--holds" if a.command == "finish" => {
                 let v = value("--holds")?;
@@ -1086,6 +1118,7 @@ fn run(a: Args) -> Result<u8, Fatal> {
         "evidence" => evidence_cmd(&Repo::discover(&cwd)?, &a),
         "context" => context(&Repo::discover(&cwd)?, &a),
         "show" => show(&Repo::discover(&cwd)?, &a),
+        "outline" => outline_cmd(&cwd, &a),
         "new" => new_doc(&Repo::discover(&cwd)?, &a),
         "layer" => layer_cmd(&Repo::discover(&cwd)?, &a),
         "mv" => mv(&Repo::discover(&cwd)?, &a),
@@ -1790,17 +1823,19 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     repo::trace("lifecycle", &mut t);
     let head_ad = check::apply_severity(
         &cfg,
-        adapters::check(
+        adapters::check_for(
             &adapter_texts(repo, &head_snap)?,
             &adapters::project_types(&cfg.layers, &cfg.types),
+            cfg.profile,
         ),
     );
     let base_ad: Vec<_> = if use_base {
         check::apply_severity(
             &cfg,
-            adapters::check(
+            adapters::check_for(
                 &adapter_texts(repo, &base_snap)?,
                 &adapters::project_types(&cfg.layers, &cfg.types),
+                cfg.profile,
             ),
         )
     } else {
@@ -2475,6 +2510,65 @@ fn show(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     Ok(0)
 }
 
+/// Prints the outline of each path. It reads no `spec-dna.toml`. A bad path
+/// stops the command before the first line of output.
+fn outline_cmd(cwd: &std::path::Path, a: &Args) -> Result<u8, Fatal> {
+    if a.positional.is_empty() {
+        return Err(Fatal::Usage("`outline` needs a path".into()));
+    }
+    let repo = Repo::discover(cwd)?;
+    let mut files = Vec::new();
+    for t in &a.positional {
+        let path = outline_path(&repo.root, t)
+            .ok_or_else(|| Fatal::NotFound(format!("`{t}` names no file of the repository")))?;
+        files.push(
+            outline::file(&repo.root.join(&path), &path)
+                .map_err(|e| Fatal::Io(format!("{path}: {e}")))?,
+        );
+    }
+    let render = if a.json {
+        outline::render_json
+    } else {
+        outline::render_text
+    };
+    print!("{}", render(&files));
+    Ok(0)
+}
+
+/// The path of a file of the working tree, from the root, by the path rule of
+/// `context`: no `..`. An absolute path below the root counts as its relative
+/// path. `None` if the path names no such file, also for a link whose target is
+/// outside the repository.
+fn outline_path(root: &std::path::Path, arg: &str) -> Option<String> {
+    use std::path::{Component, Path};
+    let given = Path::new(arg);
+    if given.components().any(|c| c == Component::ParentDir) {
+        return None;
+    }
+    let relative = if !given.is_absolute() {
+        given.to_path_buf()
+    } else if let Ok(rest) = given.strip_prefix(root) {
+        rest.to_path_buf()
+    } else {
+        // The root has no link in it. The given path can have one.
+        let folder = given.parent()?.canonicalize().ok()?;
+        folder
+            .join(given.file_name()?)
+            .strip_prefix(root)
+            .ok()?
+            .to_path_buf()
+    };
+    let parts: Vec<&str> = relative
+        .components()
+        .filter(|c| *c != Component::CurDir)
+        .map(|c| c.as_os_str().to_str())
+        .collect::<Option<_>>()?;
+    let path = parts.join("/");
+    // A link of the path can leave the repository, so the check follows it.
+    let target = root.join(&path).canonicalize().ok()?;
+    (target.is_file() && target.starts_with(root.canonicalize().ok()?)).then_some(path)
+}
+
 /// Prints the sections that state the project conventions for documents of a
 /// type (`conventions` in spec-dna.toml).
 fn show_conventions(repo: &Repo, a: &Args, name: &str) -> Result<u8, Fatal> {
@@ -2907,12 +3001,12 @@ fn layer_add(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     if adapters::project_types(&cfg.layers, &cfg.types) != new_types && skill_path.is_file() {
         let generated = std::fs::read_to_string(&skill_path).ok().filter(|t| {
             t.contains("<!-- spec-dna:begin skill ")
-                && !adapters::check(&[(adapters::SKILL, t.clone())], &new_types)
+                && !adapters::check_for(&[(adapters::SKILL, t.clone())], &new_types, read.profile)
                     .iter()
                     .any(|d| d.code == diag::Code::AdapterModified)
         });
         if let Some(old) = generated {
-            skill_write = Some((old, adapters::skill_file(&new_types)));
+            skill_write = Some((old, adapters::skill_file_for(&new_types, read.profile)));
             skill_updated = true;
         } else {
             skill_stays = true;
@@ -4858,7 +4952,26 @@ fn transcript(cwd: &std::path::Path, a: &Args) -> Result<u8, Fatal> {
             "`transcript` needs a transcript file or directory".into(),
         ));
     }
+    if !a.cost && (a.change.is_some() || a.prices.is_some()) {
+        return Err(Fatal::Usage(
+            "`--change` and `--prices` need `--cost`".into(),
+        ));
+    }
+    if a.cost && !a.expect.is_empty() {
+        return Err(Fatal::Usage(
+            "`--expect` does not combine with `--cost`".into(),
+        ));
+    }
+    let bad = |s: &&str| !transcript::is_change_name(s);
+    if let Some(slug) = a.change.as_deref().filter(bad) {
+        return Err(Fatal::Usage(format!(
+            "--change: `{slug}` is not a name of a change: one folder name, with no space and no leading `.`"
+        )));
+    }
     let files = transcript::collect_files(&a.positional).map_err(Fatal::Usage)?;
+    if a.cost {
+        return transcript_cost(cwd, a, &files);
+    }
     // Without a configured repository, the report has no document ids.
     let loaded = match Repo::discover(cwd) {
         Ok(repo) => match load_head(&repo, a) {
@@ -4887,6 +5000,166 @@ fn transcript(cwd: &std::path::Path, a: &Args) -> Result<u8, Fatal> {
     transcript::read_files(&files, a.format.as_deref(), &mut analysis).map_err(Fatal::Usage)?;
     print!("{}", analysis.report(&expect, a.json));
     Ok(0)
+}
+
+/// `transcript --cost`: the list price of the transcripts in USD.
+fn transcript_cost(
+    cwd: &std::path::Path,
+    a: &Args,
+    files: &[(std::path::PathBuf, bool)],
+) -> Result<u8, Fatal> {
+    let prices = match &a.prices {
+        Some(path) => {
+            let bad = |e: String| Fatal::Usage(format!("--prices {path}: {e}"));
+            let text = std::fs::read_to_string(cwd.join(path)).map_err(|e| bad(e.to_string()))?;
+            prices::Prices::read(&text).map_err(bad)?
+        }
+        None => prices::Prices::built_in(),
+    };
+    // Without a configured repository, no advisor model gives a lower limit.
+    let configured =
+        match Repo::discover(cwd).and_then(|repo| repo.load_config().map(|cfg| (repo, cfg))) {
+            Ok(found) => Some(found),
+            Err(Fatal::Config(_)) => None,
+            Err(e) => return Err(e),
+        };
+    if let Some((_, cfg)) = &configured {
+        warn_pin(cfg);
+    }
+    let advisor = configured.as_ref().and_then(|(_, cfg)| advisor_model(cfg));
+    let root = configured.as_ref().map(|(repo, _)| repo.root.as_path());
+    let mut analysis = transcript::Analysis::new(None, root);
+    if let Some((_, cfg)) = &configured {
+        analysis.set_intent_dirs(lifecycle::intent_dirs(cfg));
+    }
+    transcript::read_files(files, a.format.as_deref(), &mut analysis).map_err(Fatal::Usage)?;
+    // Without a configured repository, no session has a change.
+    let ties = match &configured {
+        Some((repo, cfg)) => {
+            let mut candidates = analysis.slug_candidates();
+            candidates.extend(a.change.clone());
+            let mut ties = change_ties(repo, cfg, &candidates)?;
+            ties.forced = a.change.clone().filter(|c| ties.known.contains(c));
+            ties
+        }
+        None => transcript::Ties::default(),
+    };
+    if let (Some(slug), None) = (&a.change, &ties.forced) {
+        return Err(Fatal::NotFound(format!(
+            "--change: `{slug}` names no change of the repository"
+        )));
+    }
+    let report = analysis.cost(
+        &transcript::CostInput {
+            prices: &prices,
+            ties: &ties,
+            advisor: advisor.as_deref(),
+        },
+        a.json,
+    );
+    print!("{}", report.out);
+    if let Some(note) = report.note {
+        eprintln!("{note}");
+    }
+    Ok(0)
+}
+
+/// The changes of the repository that `transcript --cost` can name: the
+/// change folders of the head tree, the archive files, and each of
+/// `candidates` that `log` lists. A change folder is a folder of the `intent`
+/// layer with `intent.md`, `spec.md` or `plan.md`. A record is read as `check`
+/// reads it: at most `acceptance::READ_LIMIT` bytes, and through no link. A
+/// session that is the acceptor of 2 changes gets the first one, in the order
+/// of the folders and then of the archive files.
+fn change_ties(
+    repo: &Repo,
+    cfg: &config::Config,
+    candidates: &std::collections::BTreeSet<String>,
+) -> Result<transcript::Ties, Fatal> {
+    // The names in a folder, sorted.
+    let names = |dir: &str| {
+        let mut names: Vec<String> = std::fs::read_dir(repo.root.join(dir))
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .collect();
+        names.sort();
+        names
+    };
+    let read = |path: &str| -> Result<Option<String>, Fatal> {
+        let got = repo.git.head_file_checked(path, acceptance::READ_LIMIT);
+        Ok(match got.map_err(Fatal::Io)? {
+            git::Limited::Bytes(b) => Some(String::from_utf8_lossy(&b).into_owned()),
+            _ => None,
+        })
+    };
+    // True if the entry is no link and has the type that `is` tests.
+    let entry = |path: &str, is: fn(&std::fs::Metadata) -> bool| {
+        std::fs::symlink_metadata(repo.root.join(path)).is_ok_and(|m| is(&m))
+    };
+    let mut ties = transcript::Ties::default();
+    // A name of a change is the only text of a record that can reach the report.
+    let mut add = |slug: &str, record: Option<String>| {
+        if !transcript::is_change_name(slug) {
+            return;
+        }
+        ties.known.insert(slug.to_string());
+        let record = record.and_then(|t| record::Record::parse(&t).ok());
+        for acceptor in record.iter().flat_map(|r| &r.acceptors) {
+            ties.sessions
+                .entry(acceptor.session.clone())
+                .or_insert_with(|| slug.to_string());
+        }
+    };
+    let dirs = lifecycle::intent_dirs(cfg);
+    for dir in &dirs {
+        for slug in names(dir) {
+            let folder = format!("{dir}/{slug}");
+            let artifacts = ["intent.md", "spec.md", "plan.md"];
+            if entry(&folder, std::fs::Metadata::is_dir)
+                && artifacts
+                    .iter()
+                    .any(|a| entry(&format!("{folder}/{a}"), std::fs::Metadata::is_file))
+            {
+                add(&slug, read(&format!("{folder}/{}", record::FILE_NAME))?);
+            }
+        }
+    }
+    for name in names(acceptance::ARCHIVE_DIR) {
+        let path = format!("{}/{name}", acceptance::ARCHIVE_DIR);
+        if name.ends_with(".toml")
+            && let Some(text) = read(&path)?
+        {
+            add(&acceptance::archive_owner(&path, &text), Some(text));
+        }
+    }
+    // The candidates are words of the transcripts. `ended_changes` compares
+    // them with the paths that git gives, and puts none of them in a command.
+    let missing: Vec<&String> = candidates
+        .iter()
+        .filter(|c| transcript::is_change_name(c) && !ties.known.contains(*c))
+        .collect();
+    if !missing.is_empty() && repo.head_commit().is_some() {
+        for dir in &dirs {
+            let folders: Vec<String> = missing.iter().map(|c| format!("{dir}/{c}")).collect();
+            for change in sdlc::ended_changes(&repo.git, dir, &folders).map_err(Fatal::Io)? {
+                if let Some((_, slug)) = change.folder.rsplit_once('/') {
+                    ties.known.insert(slug.to_string());
+                }
+            }
+        }
+    }
+    Ok(ties)
+}
+
+/// The model id of the role `advisor`, if the harness has the role on.
+fn advisor_model(cfg: &config::Config) -> Option<String> {
+    let role = harness::Role::Advisor;
+    let h = cfg.harness.as_ref().filter(|h| h.on(role))?;
+    match &h.cfg(role).model {
+        harness::Model::Id(model) => harness::model_id(model),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

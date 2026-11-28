@@ -1,0 +1,8 @@
+tests/fixtures/outline/sample.py: python, 64 lines
+1-10 (header)
+13-56 class Sensor(
+  28-30 def __init__(self, name):
+  32-34 def label(self) -> str:
+  36-52 async def read(
+59-60 def main():
+63-64 async def serve(port: int) -> None:

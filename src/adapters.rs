@@ -5,6 +5,7 @@
 //! imports another file, so it adds only its own bytes to the prefix of each
 //! agent request.
 
+use crate::config::Profile;
 use crate::diag::{Code, Diag};
 use crate::hash::{hash_normalized, hex};
 use crate::layer::Graph;
@@ -42,6 +43,29 @@ const SKILL_DESCRIPTION: &str = "Loads and checks the specs for a task. Use it b
 /// The skill body. The agent reads it once per session, and every later
 /// request carries it, so each line must change what the agent does.
 const SKILL_BODY: &str = "# spec-dna
+
+1. If the task changes code or docs, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). Do not run it for a question without edits. The output gives the sections in priority order: rules, the entry, the sections that cite the files, their decisions. Each section has an id.
+2. Read a listed section with `spec-dna show <id>#<anchor>` only if the task needs it. Before you read a long code file, run `spec-dna outline <file>`, and read only the line range that you need.
+3. Before you edit a document, run `spec-dna show --conventions <type>` once for its type. Follow the project conventions that it prints. `context` serves them first when a target is a document of that type.
+4. Keep the documents true in the same change. Write a requirement as `- **<key>**: <sentence>`. Use a lowercase slug key, an EARS pattern and an uppercase BCP 14 keyword. Cite it as `<doc-id>#<key>`. To link a test to a requirement, write `covers: <doc-id>#<key>` in the test.
+5. For a new document, run `spec-dna new <type> <id>`. The folder of a layer gives the type, so write no `type:` line there. A top file has no id (`spec-dna new terms`), and a change has a folder (`spec-dna new intent <slug>`). Then replace each placeholder. Types of this project: {types}.
+6. Do not change the text of an accepted decision outside its amendment and live sections (`show --conventions decision` names them. The default is `## Amendments`).
+    - Update a live section, such as a progress section, in place when your change makes it stale.
+    - Amend the decision if its outcome stays. Add the detail, the limit, the fix after an incident or the new code path under `## Amendments` of the same file. A task that says \"amend the decision\" means this.
+    - Supersede the decision if its outcome changes. Write a new decision with `supersedes: [<old id>]`. Set the status of the old decision to `superseded`.
+7. Before you finish, run `spec-dna check` once (or the project target that runs it). Fix each error, and each SD606 or SD607 warning (a document cites code that your change removed). For an accepted decision, name the new path or identifier in its amendment section. The output gives the fix of each code. Run `check` again only after a fix. Other warnings need no change.
+8. Do not split, move or shorten a document in a task for a size warning (SD701, SD703, SD704). For a size error (SD702), do one of these actions: put your new text into a new document and link it, or move whole sections with one `spec-dna mv <doc-id>#<section>... <to>`. Then the old ids stay as aliases.
+9. Do not edit `spec-dna.toml`. A configuration change is a change of its own, by the project owner. `check` reports a change of `spec-dna.toml` together with other files as SD503.
+
+{disciplines}
+
+{replace_rule}";
+
+/// The skill body of `lite`: the body that 0.7.1 and 0.8.0 wrote (D76). The
+/// golden file `tests/golden/harness/skills-0.7.1/spec-dna.md` holds the file
+/// of `lite`. Never change this constant: a change of `lite` needs a decision
+/// of the owner.
+const V071_SKILL_BODY: &str = "# spec-dna
 
 1. If the task changes code or docs, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). Do not run it for a question without edits. The output gives the sections in priority order: rules, the entry, the sections that cite the files, their decisions. Each section has an id.
 2. Read a listed section with `spec-dna show <id>#<anchor>` only if the task needs it.
@@ -101,34 +125,43 @@ pub fn project_types(graph: &Graph, types: &[DocType]) -> Vec<DocType> {
         .collect()
 }
 
+/// The text of the skill body of a profile, with its placeholders.
+fn skill_template(profile: Profile) -> &'static str {
+    match profile {
+        Profile::Lite => V071_SKILL_BODY,
+        Profile::Standard | Profile::Strict => SKILL_BODY,
+    }
+}
+
 /// The text of the skill body for a project. `types` are the types of the
 /// project ([`project_types`]). An empty list allows every type.
-fn skill_body(types: &[DocType]) -> String {
+fn skill_body(types: &[DocType], profile: Profile) -> String {
     let names: Vec<&str> = DocType::ALL
         .into_iter()
         .filter(|t| types.is_empty() || types.contains(t))
         .map(DocType::name)
         .collect();
-    SKILL_BODY
+    skill_template(profile)
         .replace("{types}", &names.join(", "))
         .replace("{disciplines}", DISCIPLINES)
         .replace("{replace_rule}", REPLACE_RULE)
 }
 
 /// The skill block, between begin and end markers.
-pub fn block(name: &str, types: &[DocType]) -> String {
-    let body = skill_body(types);
+fn block(name: &str, types: &[DocType], profile: Profile) -> String {
+    let body = skill_body(types, profile);
     format!(
         "<!-- spec-dna:begin {name} v{VERSION} h:{} -->\n{body}\n<!-- spec-dna:end {name} -->\n",
         hex(&hash_normalized(&body))
     )
 }
 
-/// The skill file of a project with the document types `types`.
-pub fn skill_file(types: &[DocType]) -> String {
+/// The skill file of a project with the document types `types` and the profile
+/// `profile`.
+pub fn skill_file_for(types: &[DocType], profile: Profile) -> String {
     format!(
         "---\nname: spec-dna\ndescription: {SKILL_DESCRIPTION}\n---\n\n{}",
-        block("skill", types)
+        block("skill", types, profile)
     )
 }
 
@@ -333,7 +366,8 @@ fn remove_old_blocks(text: &str) -> String {
 }
 
 /// Checks the adapters that are in a tree. `files` contains (path, text).
-pub fn check(files: &[(&str, String)], types: &[DocType]) -> Vec<Diag> {
+/// `types` and `profile` come from the configuration.
+pub fn check_for(files: &[(&str, String)], types: &[DocType], profile: Profile) -> Vec<Diag> {
     let mut out = Vec::new();
     for (path, text) in files {
         let at = |pos: usize| text[..pos].matches('\n').count() as u32 + 1;
@@ -357,8 +391,8 @@ pub fn check(files: &[(&str, String)], types: &[DocType]) -> Vec<Diag> {
                     "skill",
                     "the generated `skill` block was edited by hand".into(),
                 ));
-            } else if text.as_str() != skill_file(types) {
-                out.push(d(Code::AdapterOutdated, at(start), "skill", format!("the `skill` adapter (v{version}) differs from what spec-dna {VERSION} generates")));
+            } else if text.as_str() != skill_file_for(types, profile) {
+                out.push(d(Code::AdapterOutdated, at(start), "skill", format!("the `skill` adapter (v{version}) differs from what spec-dna {VERSION} generates for the profile `{}`", profile.name())));
             }
             continue;
         }
@@ -424,6 +458,16 @@ pub fn imports_agents(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The adapter skill of a project of `standard`.
+    fn skill_file(types: &[DocType]) -> String {
+        skill_file_for(types, Profile::Standard)
+    }
+
+    /// The check of a project of `standard`.
+    fn check(files: &[(&str, String)], types: &[DocType]) -> Vec<Diag> {
+        check_for(files, types, Profile::Standard)
+    }
 
     #[test]
     fn generated_line_passes_and_edits_fail() {
@@ -620,6 +664,36 @@ mod tests {
         let d = check(&files, &[]);
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].code, Code::AdapterOutdated);
+    }
+
+    #[test]
+    fn only_the_step_of_outline_differs_between_lite_and_the_other_profiles() {
+        const SENTENCE: &str = " Before you read a long code file, run `spec-dna outline <file>`, and read only the line range that you need.";
+        assert_eq!(SENTENCE.len(), 109);
+        let lite = skill_body(&[], Profile::Lite);
+        let standard = skill_body(&[], Profile::Standard);
+        assert_eq!(skill_body(&[], Profile::Strict), standard);
+        assert!(!lite.contains("outline"), "{lite}");
+        let step = "2. Read a listed section with `spec-dna show <id>#<anchor>` only if the task needs it.";
+        assert_eq!(standard, lite.replace(step, &format!("{step}{SENTENCE}")));
+        // The description is in each request, so no profile changes it.
+        assert!(!SKILL_DESCRIPTION.contains("outline"));
+    }
+
+    #[test]
+    fn sd502_of_the_skill_names_the_profile_after_a_change_of_the_profile() {
+        // D76 item 6: the text of the skill is a function of the profile, so
+        // the message says why a file that nobody edited is outdated.
+        let files = vec![(SKILL, skill_file_for(&[], Profile::Lite))];
+        assert!(check_for(&files, &[], Profile::Lite).is_empty());
+        let d = check_for(&files, &[], Profile::Standard);
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].code, Code::AdapterOutdated);
+        assert!(
+            d[0].message.ends_with("for the profile `standard`"),
+            "{}",
+            d[0].message
+        );
     }
 
     #[test]

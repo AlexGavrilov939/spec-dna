@@ -13,6 +13,7 @@ This page gives each command of spec-dna, its options, its behavior and the exit
 | `evidence stamp` | Stamp the test reports with the hash of the code tree | [evidence](#evidence) |
 | `context` | Print the sections that an agent needs | [context](#context) |
 | `show` | Print a document, a section or a requirement | [show](#show) |
+| `outline` | Print the definitions of a code file with their line ranges | [outline](#outline) |
 | `new` | Write a document from a template, also the 3 documents of a change | [new](#new) |
 | `refresh` | Write the pins of the roll-up documents (summaries, and `system` or `product` with `rests-on`), with a guard | [refresh](#refresh) |
 | `next` | Print the checklist to the next gate of a change | [next](#next) |
@@ -66,6 +67,7 @@ spec-dna evidence stamp             # after the tests: write <report>.stamp for 
 spec-dna context requirements/valves/closing --path src/valves.rs
 spec-dna context requirements/valves/closing --query "close a valve after a sensor timeout"
 spec-dna show requirements/valves/closing#sensor-timeout
+spec-dna outline src/valves.rs                       # the definitions of a code file with their line ranges
 spec-dna new summary valves                # the summary of requirements/valves/, with the pins of its requirements
 spec-dna refresh summaries/valves            # write the pins again, after the text of the summary changed
 spec-dna refresh summaries/valves --holds    # the same, with the claim that the text still holds
@@ -328,6 +330,103 @@ With `--json`, each item of `evidence` has the field `binds`: one object for eac
 For example: `{"tag":"tests/test_loans.py:12","test":"test_period","by":"definition","case":"test_period","cases":1,"fit":"classname","shared":false,"result":"passed","reason":null}`. `check --reports --json` gives the same object for each tag, with the field `requirement` first.
 
 `show --conventions <type>` prints the conventions for documents of the type. These are the sections of project documents that `[conventions]` in `spec-dna.toml` names. The output also gives the names of the amendment and live sections of the type. When a target of `context` is a document of that type, `context` serves the same sections first.
+
+## outline
+
+```text
+spec-dna outline <path>... [--json]
+```
+
+`outline` prints the definitions of each code file with their line ranges. It is the map of a long file. Read the map, and then read only the lines of the item that you need, for example with the `offset` and `limit` of a read tool.
+
+A path is one of these:
+
+- A relative path with no `..` that names a file of the working tree. It starts at the root of the repository, also when you run the command in a subfolder.
+- An absolute path below the root of the repository. It counts as its relative path.
+
+A path with a symbolic link counts by the target of the link. A link to a file or a folder outside the repository gives exit code 5.
+
+`outline` reads no document and no `spec-dna.toml`. Thus it works in each git repository, with each profile and each pin.
+
+For a file `src/valve.rs` of 19 lines, the output is:
+
+```text
+src/valve.rs: rust, 19 lines
+1-1 (header)
+3-6 pub struct Valve
+8-17 impl Valve
+  9-11 pub fn open(&mut self)
+  13-16 pub fn close(&mut self, wait: Duration)
+19-19 fn main() {}
+```
+
+A range gives its first and its last line, and the first line of a file is line 1. An item of depth 1 has 2 spaces before it. `(header)` holds the lines before the first definition. The text of an item is the line that starts the definition, with no indent and no final `{`, of at most 120 characters.
+
+In the text output, a tab in a path or in the text of an item prints as a space. Each other control character prints as an escape, such as `\n` or `\u{1b}`. The limit of 120 characters applies before this change. The JSON output keeps each character, with the escapes of JSON.
+
+With `--json`, the output is one object: `{"files":[{"path","language","lines","items":[{"start","end","depth","kind","name","text"}],"more","note"}]}`.
+
+| Field | Value |
+| --- | --- |
+| `language` | `rust`, `python`, `go`, `javascript`, `typescript` or `java`. `null` for a file with a note |
+| `depth` | `0` or `1` |
+| `kind` | `header`, or the word of the definition. A Python function gives `def`, also with `async`. A Rust macro gives `macro_rules`. A member of a JavaScript or TypeScript class gives `method`, `get`, `set` or `field`. A member in Java gives `method` or `constructor`. `@interface` gives `interface` |
+| `name` | The name, or `null`: for the header and for a definition with no name, such as a Go block `var (`. For an `impl` block of Rust: the type after `for`, else the type of the block |
+| `text` | The text of the item. `null` for the header |
+| `more` | The count of the items that the output leaves out |
+| `note` | The reason for no items, or `null` |
+
+### Languages
+
+| Family | Extensions | Depth 0: a line with no indent | Depth 1: a line with one indent level |
+| --- | --- | --- | --- |
+| Rust | `.rs` | `fn`, `struct`, `enum`, `union`, `trait`, `impl`, `mod`, `type`, `const`, `static` or `macro_rules!`, after `pub` and other modifiers | The same words, in an `impl`, `trait` or `mod` block |
+| Python | `.py` | `def`, `async def` or `class` | `def` or `async def`, in a class |
+| Go | `.go` | `func`, `type`, `var` or `const`. A method `func (r T) Name` is of depth 0 | None |
+| JavaScript and TypeScript | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx` | `function`, `class`, `interface` or `enum`. `type` with a name and then `=` or `<`. `const`, `let` or `var` with a name and then `=` or `:`. Also after `export`, `export default`, `declare`, `abstract` or `async` | In a class: a method, `get`, `set`, or a field with a modifier |
+| Java | `.java` | `class`, `interface`, `enum` or `record`, after its modifiers | In such a type: a method or a constructor, also a method with no body |
+
+### The ranges
+
+- The comments, the doc comments, the attributes and the decorators directly above a definition belong to it.
+- A definition ends before the next definition of the same or a lower depth, and before the comments and attributes of that definition. Blank lines at its end do not belong to it.
+- One indent level is the smallest indent of the code in the container.
+- A member ends at the end of its container at the latest. A line that only closes the container belongs to the container. A member also ends before the first line of code with a smaller indent.
+- The rules skip the lines in a comment or in a string that has more than 1 line.
+- Thus each line that is not blank is in a range of depth 0. When a rule does not see the start of a definition, its lines are in the definition before it. A false start splits one definition into 2 adjacent ranges.
+
+### Files with no outline and limits
+
+For a file type with no rule, `outline` prints the line count and a note, and the exit code is 0:
+
+```text
+config/pumps.yaml: 40 lines; no outline rule for this file type; read it by ranges
+```
+
+A file with a NUL byte in its first 8 KiB gets the reason `binary file`. A file above 4 MiB gets the reason `file above 4 MiB`. With `--json`, `language` is `null` and `items` is empty.
+
+The output gives at most 300 items for each file. A longer list ends with the line `<n> more items`. The ranges that the output prints then do not cover the last part of the file.
+
+### outline, context and show
+
+[`context <file>`](#context) gives the documents that cite the file: the reason for the code. `outline <file>` gives the map of the code. [`show`](#show) reads a document by its id. Run `context`, then `outline`, then read one range. `outline` reads no document, so a change of the documents does not change its output.
+
+### What outline cannot prove
+
+- That a range is exact. A signature on many lines, a macro that makes definitions, generated code, a minified file and code in a string can move a boundary. Check the first and the last line of a range. For example, the rule does not see a Java method when its result type is on the line before its name.
+- That a list is complete. A rule reads depth 0 and depth 1 only. A field with no modifier in a JavaScript class is not an item. A test file that has only calls such as `describe` and `it` gives only `(header)`.
+- That an agent uses the command. The count `spec_dna_commands` of [`transcript`](transcript.md#metrics) can show it.
+- That a read by range lowers the cost of a task. An agent can read many ranges. Only a measure of the reads of code files in transcripts, before and after, can show it.
+
+`outline` has these exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | An outline or a note for each path |
+| 2 | Usage error: no path |
+| 3 | The folder is in no git repository |
+| 4 | A file system error: `outline` cannot read a file |
+| 5 | A path has `..`, is outside the repository, also through a link, or names no file. A folder is no file. The command then prints no outline, also for the other paths |
 
 ## new
 
@@ -1241,6 +1340,7 @@ A stop by the cap or by the floor of free space keeps the complete waves. The co
 
 ```text
 spec-dna transcript <file or dir>... [--expect <id>]... [--format <name>]
+spec-dna transcript <file or dir>... --cost [--change <slug>] [--prices <file>] [--format <name>]
 ```
 
 `transcript` reads agent transcripts. The format comes from an adapter. The adapter `claude-code` reads Claude Code JSONL. For each session and episode, it reports these counts:
@@ -1250,6 +1350,21 @@ spec-dna transcript <file or dir>... [--expect <id>]... [--format <name>]
 - the documents and sections that the agent read.
 
 It prints counts and ids only. It never prints the text of a prompt, a command or a file. [transcript.md](transcript.md) gives the details.
+
+With `--cost`, the command prints the list price of the transcripts in USD, by change, model and role, in place of the report. It does not take `--expect`. [transcript.md](transcript.md) gives the count, the price table, the output and the limits.
+
+| Option | Effect |
+| --- | --- |
+| `--cost` | Print the cost report. `--json` gives it as one JSON object |
+| `--change <slug>` | Put each session on this change. It needs `--cost` |
+| `--prices <file>` | Read a TOML file of prices. Each of its rows replaces the row of that model in the price table of the release. It needs `--cost` |
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The command printed a report |
+| 2 | Usage error: no file, a file that is absent or that no adapter reads, an unknown `--format`, `--change` or `--prices` with no `--cost`, `--expect` with `--cost`, a `--change` that is not a name of a change (one folder name, with no space and no leading `.`), or a prices file that is absent or not valid |
+| 4 | A git or file system error |
+| 5 | `--change` names no change folder, no archive file under `.spec-dna/accepted/` and no change that `spec-dna log` lists. With no `spec-dna.toml` that the command can read, no slug names a change |
 
 ## hook
 
@@ -1571,10 +1686,10 @@ An unknown layout stops with exit code 3 and writes nothing: `.specify/` or `spe
 | --- | --- |
 | 0 | Success. For `check`: no new error (with `--all`: no error). For `eval run`: the pass rate is at least `min-pass-rate`. `hook` always exits with 0 |
 | 1 | `check` found a new error (with `--all`: any error), `evidence stamp` found an unreadable report or no report, the preservation check of `mv`, `history` or `index` refused the change, the guard of `refresh` refused a document, a step of `finish` stopped, `approve` refused (steps 3 to 7), `accept` refused (an edit that `HEAD` does not have, a change with no plan or no intent, or a changed code), `upgrade` or `import` refused or its proof failed, or the pass rate of `eval run` is below `min-pass-rate` |
-| 2 | Usage error. Also a refusal of `layer add` (it changes nothing), an unknown `--group` of `status`, `stats` or `context`, `stats` without `--sdlc`, an unknown id or an unknown harness arm of `eval run`, `--arms` with no arm or more than 3, `--arms` with `--ab`, `--no-isolate` with `--arms` or `--harness`, a `--compare` that is not 2 arms of its files, an `index` of a place that gives no type, a `refresh` with `--all` and `--holds`, with no id, or with an id that is not a roll-up document, a `finish` with a `--holds` id that is no due roll-up document, a `new summary` of an area that has no folder, a `new` or `mv` into an area that differs from a name of `areas` only in case, and an `import` with a missing layer for a type that it writes or for `--keep research` |
+| 2 | Usage error. Also `outline` with no path, `transcript --change` or `--prices` with no `--cost`, `transcript --expect` with `--cost`, a `transcript --change` that is not a name of a change, a prices file of `transcript` that is not valid, a refusal of `layer add` (it changes nothing), an unknown `--group` of `status`, `stats` or `context`, `stats` without `--sdlc`, an unknown id or an unknown harness arm of `eval run`, `--arms` with no arm or more than 3, `--arms` with `--ab`, `--no-isolate` with `--arms` or `--harness`, a `--compare` that is not 2 arms of its files, an `index` of a place that gives no type, a `refresh` with `--all` and `--holds`, with no id, or with an id that is not a roll-up document, a `finish` with a `--holds` id that is no due roll-up document, a `new summary` of an area that has no folder, a `new` or `mv` into an area that differs from a name of `areas` only in case, and an `import` with a missing layer for a type that it writes or for `--keep research` |
 | 3 | Configuration error: no valid `spec-dna.toml` (also 2 names in `areas` that differ only in case, `evidence stamp` with no `[evidence] reports`, a glob of `[evidence] reports` that is absolute or has `..`, or `[evidence] reliable-for` other than `none` with no `reports`), a different version pin, an unknown base revision (for `log`: an unknown `--since`), or no git repository. For `check`: also a base that pins a version before 0.4.0, or that `upgrade` cannot plan. For `upgrade`: also a form that it cannot edit, or a bad `--pin-file`. For `finish`: also an `accepted` change with no base. For `import`: no project, an unknown layout or a bad file of `--areas`. For `eval run`, `--ab` and `--arms`: also an invalid eval, an estimate above the cap, a stop by the cap or by the floor of free space, or a `claude` that is absent. For `eval verdict --compare`: a file that is no result of `eval run --arms`, or a run of one eval in one arm that 2 files hold |
 | 4 | Git or file system error. For `finish`: a write failed, and the message lists the files. For `approve`: the commit failed, and the file has its old text. For `import`: a failed `git mv` or write, and the message gives the commands that restore the tree. For `eval run`: the temporary folder, the copy, the base commit or the result file. For `evidence stamp` and `check --reports`: a folder of reports that exists and cannot be read |
-| 5 | A target names no document, section or requirement. For `refresh`: an id names no document. For `finish`, `next`, `approve` and `accept`: no folder for the slug, and for `approve` also no file of the artifact |
+| 5 | A target names no document, section or requirement. For `refresh`: an id names no document. For `finish`, `next`, `approve` and `accept`: no folder for the slug, and for `approve` also no file of the artifact. For `transcript --cost`: `--change` names no change. For `outline`: a path has `..`, is outside the repository, or names no file |
 
 A command that writes to a closed pipe, such as `spec-dna check --json | head -1`, ignores the write error. It ends with its own exit code, and it prints no error. This applies to every command.
 
