@@ -79,15 +79,28 @@ impl Repo {
     fn run(&self, args: &[&str]) -> (i32, String, String) {
         git(&self.dir, &["add", "-A"]);
         git(&self.dir, &["commit", "-q", "--allow-empty", "-m", "x"]);
+        self.run_committed(args)
+    }
+
+    /// Runs the binary with no commit before it, for a sweep of many budgets
+    /// over a tree that does not change.
+    fn run_committed(&self, args: &[&str]) -> (i32, String, String) {
         let out = Command::new(BIN)
             .args(args)
             .current_dir(&self.dir)
             .output()
             .expect("binary runs");
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        // A child that a signal ends has no exit code. `status` names the
+        // signal.
+        let code = out
+            .status
+            .code()
+            .unwrap_or_else(|| panic!("{args:?}: no exit code, {}\n{stderr}", out.status));
         (
-            out.status.code().unwrap_or(-1),
+            code,
             String::from_utf8_lossy(&out.stdout).into_owned(),
-            String::from_utf8_lossy(&out.stderr).into_owned(),
+            stderr,
         )
     }
 
@@ -1431,36 +1444,194 @@ fn crowded() -> Repo {
 #[test]
 fn the_tier_never_takes_the_room_of_the_entry_or_of_a_citing_section() {
     let r = crowded();
-    for args in [
-        vec!["context", "requirements/pumps/drive"],
-        vec!["context", "src/drive.py"],
-    ] {
-        for budget in ["8000", "4000", "2000", "1000", "300"] {
-            let mut a = args.clone();
-            a.extend(["--budget", budget]);
-            let (code, out, err) = r.run(&a);
-            assert_eq!(code, 0, "{out}{err}");
-            let b: usize = budget.parse().unwrap();
-            // The long section is in full or listed: the tier does not push
-            // it out. At 8,000 characters, it is in full.
+    for budget in ["8000", "4000", "2000", "1000", "300"] {
+        let a = ["context", "requirements/pumps/drive", "--budget", budget];
+        let (code, out, err) = r.run(&a);
+        assert_eq!(code, 0, "{out}{err}");
+        let b: usize = budget.parse().unwrap();
+        // The long section is in full or listed: the tier does not push it
+        // out. At 8,000 characters, it is in full.
+        assert!(
+            out.contains("requirements/pumps/drive#requirements"),
+            "{a:?}: {out}"
+        );
+        if b == 8000 {
             assert!(
-                out.contains("requirements/pumps/drive#requirements"),
+                full_ids(&out)
+                    .iter()
+                    .any(|i| i == "requirements/pumps/drive#requirements"),
                 "{a:?}: {out}"
             );
-            if b == 8000 {
+        }
+        // The tier, in full and in stubs, has at most a half.
+        assert!(
+            tier_total(&out) <= b / 2,
+            "{a:?} {budget}: {}",
+            tier_total(&out)
+        );
+    }
+}
+
+/// The ids of the sections that `context <args> --json` serves in full, on a
+/// tree that has its commit.
+fn full_units(r: &Repo, args: &[&str], budget: u32) -> Vec<String> {
+    let b = budget.to_string();
+    let mut all = vec!["context"];
+    all.extend(args);
+    all.extend(["--budget", &b, "--json"]);
+    let (code, json, err) = r.run_committed(&all);
+    assert_eq!(code, 0, "{json}{err}");
+    parse_units(&json)
+        .into_iter()
+        .filter(|u| u.2)
+        .map(|u| u.0)
+        .collect()
+}
+
+/// For each budget of a sweep: if `plain`, the tree with no roll-up, serves
+/// a section of `ids` in full, `with` serves it in full too. The sweep must
+/// have more than 10 such budgets for each section.
+fn assert_no_loss(
+    with: &Repo,
+    plain: &Repo,
+    args: &[&str],
+    ids: &[&str],
+    budgets: impl Iterator<Item = u32>,
+) {
+    let mut served = vec![0; ids.len()];
+    for budget in budgets {
+        let a = full_units(plain, args, budget);
+        let b = full_units(with, args, budget);
+        for (k, id) in ids.iter().enumerate() {
+            if a.iter().any(|x| x == id) {
+                served[k] += 1;
                 assert!(
-                    full_ids(&out)
-                        .iter()
-                        .any(|i| i == "requirements/pumps/drive#requirements"),
-                    "{a:?}: {out}"
+                    b.iter().any(|x| x == id),
+                    "{args:?} {budget}: the tree with the roll-up loses {id}"
                 );
             }
-            // The tier, in full and in stubs, has at most a half.
-            assert!(
-                tier_total(&out) <= b / 2,
-                "{a:?} {budget}: {}",
-                tier_total(&out)
-            );
+        }
+    }
+    assert!(served.iter().all(|&n| n > 10), "{args:?}: {served:?}");
+}
+
+/// The first section of one tier in the plan of `args`.
+fn first_of(r: &Repo, args: &[&str], tier: &str) -> String {
+    units_of(r, args, 1_000_000)
+        .into_iter()
+        .find(|u| u.1 == tier)
+        .map(|u| u.0)
+        .unwrap_or_else(|| panic!("{args:?}: no section of the tier {tier}"))
+}
+
+/// The mature graph of `shape`, and the same documents with no roll-up, each
+/// with its commit.
+fn with_and_without_rollup(shape: Shape) -> (Repo, Repo) {
+    let with = mature_graph(shape);
+    let plain = mature_graph(Shape {
+        no_rollup: true,
+        ..shape
+    });
+    (with, plain)
+}
+
+/// The budgets of a sweep over a project: 1,000 to 24,000.
+fn sweep() -> impl Iterator<Item = u32> {
+    (1_000..=24_000).step_by(250)
+}
+
+#[test]
+fn the_tier_never_takes_the_room_of_the_best_detail_section() {
+    let (with, plain) = with_and_without_rollup(Shape::default());
+    // With no query, the best detail section is the first section of the
+    // best citing document.
+    let args = ["--path", SLEW];
+    let best = first_of(&plain, &args, "cites");
+    assert_no_loss(&with, &plain, &args, &[&best], sweep());
+    // 2 code paths. The `applies-to` of one document reaches the second one.
+    let (with, plain) = with_and_without_rollup(Shape {
+        applies: true,
+        ..Shape::default()
+    });
+    let args = ["--path", SLEW, "--path", LAMP];
+    let best = first_of(&plain, &args, "cites");
+    assert_no_loss(&with, &plain, &args, &[&best], sweep());
+    // A best section of about 4,900 characters, over a half of many budgets:
+    // the stub lines of a tier with 80 sections must leave its room.
+    let (with, plain) = (crowded(), crowded());
+    for (path, title) in [
+        ("docs/system.md", "Irrigation system"),
+        ("docs/product.md", "Product"),
+    ] {
+        plain.write(path, &format!("# {title}\n\nThe product waters beds.\n"));
+    }
+    let args = ["src/drive.py"];
+    let best = "requirements/pumps/drive#requirements";
+    assert_eq!(first_of(&plain, &args, "cites"), best);
+    // `first_of` commits the tree. `with` needs its commit too.
+    assert_eq!(first_of(&with, &args, "cites"), best);
+    // The room matters only where the section just fits, in a window of
+    // about 200 characters: the step is small.
+    assert_no_loss(&with, &plain, &args, &[best], (4_800..=6_000).step_by(25));
+    // The tier for a code path, in full and in stubs, has at most a half.
+    for budget in [8_000, 4_000, 2_000, 1_000, 300] {
+        let b = budget.to_string();
+        let (code, out, err) = with.run(&["context", "src/drive.py", "--budget", &b]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(
+            tier_total(&out) <= budget / 2,
+            "{budget}: {}",
+            tier_total(&out)
+        );
+    }
+}
+
+#[test]
+fn a_top_file_of_the_first_tier_is_not_the_best_detail_section() {
+    // `terms` applies to the source file, so it is in the first tier, before
+    // the citing sections in the plan. The room of the best citing section
+    // stays.
+    let (with, plain) = with_and_without_rollup(Shape::default());
+    for r in [&with, &plain] {
+        r.write(
+            "docs/terms.md",
+            "---\napplies-to: [\"src/mount/**\"]\n---\n# Terms\n\n- **slew**: a fast motion of the mount to a target.\n",
+        );
+    }
+    let args = ["--path", SLEW];
+    // `units_of` commits the new text of both trees.
+    assert!(first_of(&with, &args, "applies").starts_with("terms"));
+    let best = first_of(&plain, &args, "cites");
+    assert_no_loss(&with, &plain, &args, &[&best], sweep());
+}
+
+#[test]
+fn a_document_target_with_a_code_path_keeps_the_entry_and_the_best_citing_section() {
+    let (with, plain) = with_and_without_rollup(Shape::default());
+    let args = ["requirements/telescopes/pointing", "--path", SLEW];
+    let entry = first_of(&plain, &args, "entry");
+    let cite = first_of(&plain, &args, "cites");
+    assert_no_loss(&with, &plain, &args, &[&entry, &cite], sweep());
+}
+
+#[test]
+fn the_3_forms_of_a_code_path_give_the_same_bytes() {
+    let r = mature_graph(Shape::default());
+    let dotted = format!("./{SLEW}");
+    for budget in ["4000", "8000", "20000"] {
+        for format in [&[][..], &["--json"][..]] {
+            let run = |path: &[&str]| {
+                let mut a = vec!["context"];
+                a.extend(path);
+                a.extend(["--budget", budget]);
+                a.extend(format);
+                let (code, out, err) = r.run(&a);
+                assert_eq!(code, 0, "{out}{err}");
+                out
+            };
+            let plain = run(&[SLEW]);
+            assert_eq!(plain, run(&[&dotted]), "{budget} {format:?}");
+            assert_eq!(plain, run(&["--path", SLEW]), "{budget} {format:?}");
         }
     }
 }
@@ -1681,10 +1852,18 @@ impl Measured {
 }
 
 fn measure(r: &Repo, target: &str, budget: u32) -> Measured {
+    measure_args(r, &[target], budget)
+}
+
+fn measure_args(r: &Repo, args: &[&str], budget: u32) -> Measured {
     let b = budget.to_string();
-    let (code, out, err) = r.run(&["context", target, "--budget", &b]);
+    let mut all = vec!["context"];
+    all.extend(args);
+    all.extend(["--budget", &b]);
+    let (code, out, err) = r.run(&all);
     assert_eq!(code, 0, "{out}{err}");
-    let (code, json, err) = r.run(&["context", target, "--budget", &b, "--json"]);
+    all.push("--json");
+    let (code, json, err) = r.run(&all);
     assert_eq!(code, 0, "{json}{err}");
     let head = out.lines().next().unwrap();
     let tokens = head
@@ -2039,4 +2218,879 @@ fn a_layer_with_decisions_and_notes_and_no_key_serves_the_chain_of_0_8_0() {
             "{target}: {out}"
         );
     }
+}
+
+// The tier `summary` for a source file (design 0.8.1, part B, D101).
+
+/// The sentences of the made-up observatory of the mature layer graph.
+const POOL: [&str; 22] = [
+    "The controller logs each order with the time, the source and the result of the order.",
+    "An operator can stop each motion at any time from the console or from the hand pad.",
+    "The site file gives the limits, and the controller reads them once at start.",
+    "A fault in one axis stops both axes, and the console shows the axis and the fault code.",
+    "The night log keeps each event for 30 days, and the archive keeps it after that.",
+    "The dome follows the telescope with a lag of at most 2 degrees in azimuth.",
+    "Each schedule entry names a target, a start time, an exposure and a filter.",
+    "The weather station reports wind, humidity and cloud cover every 10 seconds.",
+    "An order that arrives during a park is refused with the reason \"parking\".",
+    "The hand pad has priority over the queue while its enable switch is pressed.",
+    "The encoder values are read at 50 Hz and filtered before the control loop uses them.",
+    "An alert goes to the duty astronomer by the console, by mail and by the pager.",
+    "A frame keeps its pointing, its tracking state and the weather at the start of exposure.",
+    "The mount reports its state as one of idle, slewing, tracking, parking or parked.",
+    "A limit that is reached stops the motion in the direction of the limit only.",
+    "The controller keeps the last 1000 orders in memory for the support team.",
+    "A restart of the controller leaves the mount parked and the dome shutter closed.",
+    "The queue skips a target that is below 20 degrees of altitude at its start time.",
+    "Each value with a unit names the unit in its field name, for example the altitude in degrees.",
+    "The operator console shows the next 5 targets of the queue and their start times.",
+    "A slew to a target near the zenith goes through a safe path that the site file gives.",
+    "The tracking rate is sidereal unless the target is a solar system body.",
+];
+
+/// The source file that the documents of the mature graph cite.
+const SLEW: &str = "src/mount/slew.rs";
+
+/// The source file that only the `applies-to` of one document reaches.
+const LAMP: &str = "src/dome/lamp.rs";
+
+const SLEW_CODE: &str = "pub struct MountError;\n\npub fn slew_to(alt_deg: f64, az_deg: f64) -> Result<(), MountError> {\n    let _ = (alt_deg, az_deg);\n    Ok(())\n}\n\npub fn park_mount() {}\n\npub fn track_rate(sidereal: bool) -> f64 {\n    if sidereal { 15.041 } else { 0.0 }\n}\n";
+
+const GRAPH_HEAD: &str = "areas = [\"telescopes\", \"domes\", \"schedules\", \"alerts\", \"archive\"]\n\n[layers.foundation]\ntypes = [\"product\", \"system\", \"terms\"]\nfiles = [\"product.md\", \"system.md\", \"terms.md\"]\n\n[layers.rules]\ntypes = [\"rule\"]\n\n[layers.requirements]\ntypes = [\"requirements\"]\n\n[layers.decisions]\ntypes = [\"decision\"]\n\n[layers.summaries]\ntypes = [\"summary\"]\n\n";
+
+/// Each citing document of the mature graph: its path, its title, its slug,
+/// the text of its first requirement and the first sentence of its text. That
+/// requirement names `SLEW` or an identifier of it.
+const CITING: [(&str, &str, &str, &str, usize); 10] = [
+    (
+        "telescopes/mounts/slewing",
+        "Slewing",
+        "slewing",
+        "move the mount with `src/mount/slew.rs` only.",
+        0,
+    ),
+    (
+        "telescopes/mounts/parking",
+        "Parking",
+        "parking",
+        "park the mount with `park_mount()` at dawn.",
+        2,
+    ),
+    (
+        "telescopes/mounts/tracking",
+        "Tracking",
+        "tracking",
+        "set the rate with `track_rate()` after each slew.",
+        4,
+    ),
+    (
+        "telescopes/pointing",
+        "Pointing",
+        "pointing",
+        "apply the pointing model before `src/mount/slew.rs` moves the mount.",
+        6,
+    ),
+    (
+        "telescopes/limits",
+        "Limits",
+        "limits",
+        "check each limit before `slew_to()` starts.",
+        8,
+    ),
+    (
+        "domes/shutter",
+        "Shutter",
+        "shutter",
+        "close the shutter after `park_mount()` ends.",
+        10,
+    ),
+    (
+        "domes/rotation",
+        "Rotation",
+        "rotation",
+        "follow each motion of `src/mount/slew.rs`.",
+        12,
+    ),
+    (
+        "schedules/queue",
+        "Queue",
+        "queue",
+        "start each target with `slew_to()`.",
+        14,
+    ),
+    (
+        "alerts/weather",
+        "Weather",
+        "weather",
+        "call `park_mount()` when the wind is over 15 m/s.",
+        16,
+    ),
+    (
+        "archive/frames",
+        "Frames",
+        "frames",
+        "store the value of `track_rate()` in each frame.",
+        18,
+    ),
+];
+
+/// The documents that cite no source file.
+const QUIET: [(&str, &str, &str, usize); 4] = [
+    ("archive/retention", "Retention", "retention", 20),
+    ("schedules/windows", "Windows", "windows", 1),
+    ("alerts/channels", "Channels", "channels", 3),
+    ("domes/lights", "Lights", "lights", 5),
+];
+
+/// The options of the mature graph. The default is the shape fx-s7 of D101.
+#[derive(Clone, Copy, Default)]
+struct Shape {
+    /// 10 rules of 4 sections in place of 4 rules of 2 sections, and 2 citing
+    /// documents (both in `telescopes/mounts`) in place of 10. Each document
+    /// has one requirement section in place of 7 (the shape fx-r10c2).
+    many_rules: bool,
+    /// The title section of the deepest summary has about 3,000 characters.
+    large_title: bool,
+    /// One more document, whose `applies-to` matches `LAMP`.
+    applies: bool,
+    /// The same documents with no layer of summaries and no `rests-on`.
+    no_rollup: bool,
+}
+
+const MANY_RULES: Shape = Shape {
+    many_rules: true,
+    large_title: false,
+    applies: false,
+    no_rollup: false,
+};
+
+fn para(sentences: usize, seed: usize) -> String {
+    (0..sentences)
+        .map(|i| POOL[(seed + i) % POOL.len()])
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A requirement document of the mature graph. With `subsections`, it has 7
+/// requirement subsections of 2 items. Else it has one section of 4 items.
+/// Only the first item has the text `cite`.
+fn graph_doc(title: &str, slug: &str, cite: &str, seed: usize, subsections: bool) -> String {
+    let first = if cite.is_empty() {
+        "The controller SHALL accept the order.".to_string()
+    } else {
+        format!("The controller SHALL {cite}")
+    };
+    let mut text = format!(
+        "---\nstatus: active\n---\n# {title}\n\n{}\n\n## Requirements\n\n",
+        para(3, seed)
+    );
+    if subsections {
+        let parts = [
+            "Motion", "Reports", "Faults", "Timing", "Ranges", "Records", "Safety",
+        ];
+        let blocks: Vec<String> = parts
+            .iter()
+            .enumerate()
+            .map(|(j, part)| {
+                let low = part.to_lowercase();
+                let items: String = ["a", "b"]
+                    .iter()
+                    .map(|k| {
+                        let say = if j == 0 && *k == "a" {
+                            first.clone()
+                        } else {
+                            format!("The controller SHALL keep the {low} rule {k}.")
+                        };
+                        format!("- **{slug}-{low}-{k}**: {say} {}\n", para(2, seed + j + 1))
+                    })
+                    .collect();
+                format!("### {part}\n\n{items}")
+            })
+            .collect();
+        text.push_str(&blocks.join("\n"));
+    } else {
+        text.push_str(&format!(
+            "- **{slug}-order**: {first} {}\n",
+            para(2, seed + 1)
+        ));
+        for k in ["limit", "report", "fault"] {
+            text.push_str(&format!(
+                "- **{slug}-{k}**: The controller SHALL keep the {k} rule. {}\n",
+                para(2, seed + k.len())
+            ));
+        }
+    }
+    text.push_str(&format!(
+        "\n## Rationale\n\n{}\n\n## Notes\n\n{}\n",
+        para(6, seed + 7),
+        para(4, seed + 13)
+    ));
+    text
+}
+
+/// A project with the layer graph of a mature project (the fixtures of D101):
+/// 4 rules of the whole project, 14 active requirement documents in 5 areas
+/// and 1 sub-area, 2 accepted decisions, and 6 summaries, `system` and
+/// `product` with current pins.
+fn mature_graph(shape: Shape) -> Repo {
+    let head = if shape.no_rollup {
+        GRAPH_HEAD.replace("[layers.summaries]\ntypes = [\"summary\"]\n\n", "")
+    } else {
+        GRAPH_HEAD.to_string()
+    };
+    let r = Repo::with(&head, ROLL_ROOTS);
+    r.write(SLEW, SLEW_CODE);
+    let citers = if shape.many_rules { 2 } else { CITING.len() };
+    for (i, (path, title, slug, cite, seed)) in CITING.into_iter().enumerate() {
+        let cite = if i < citers { cite } else { "" };
+        r.write(
+            &format!("docs/requirements/{path}.md"),
+            &graph_doc(title, slug, cite, seed, !shape.many_rules),
+        );
+    }
+    for (path, title, slug, seed) in QUIET {
+        r.write(
+            &format!("docs/requirements/{path}.md"),
+            &graph_doc(title, slug, "", seed, !shape.many_rules),
+        );
+    }
+    if shape.applies {
+        r.write(LAMP, "pub fn lamp_on() {}\n");
+        let text = graph_doc("Lamps", "lamps", "", 7, !shape.many_rules).replacen(
+            "status: active\n",
+            "status: active\napplies-to: [\"src/dome/**\"]\n",
+            1,
+        );
+        r.write("docs/requirements/domes/lamps.md", &text);
+    }
+    let names = [
+        "units", "logging", "errors", "safety", "naming", "testing", "timing", "config",
+        "security", "storage",
+    ];
+    let (rules, cases) = if shape.many_rules { (10, 2) } else { (4, 0) };
+    for (k, name) in names.iter().take(rules).enumerate() {
+        let seed = 5 + 4 * k;
+        let more: String = (0..cases)
+            .map(|j| {
+                format!(
+                    "\n## Case {n}\n\n- **{name}-case-{n}**: Each module SHALL keep case {n}. {}\n",
+                    para(1, seed + 6 + j),
+                    n = j + 1
+                )
+            })
+            .collect();
+        r.write(
+            &format!("docs/rules/{name}.md"),
+            &format!(
+                "---\ntype: rule\nstatus: active\n---\n# {name}\n\n{}\n\n## Rules\n\n- **{name}-one**: Each module SHALL keep this rule. {}\n- **{name}-two**: Each module SHALL keep this rule too. {}\n{more}",
+                para(2, seed),
+                para(2, seed + 2),
+                para(2, seed + 4)
+            ),
+        );
+    }
+    for (name, seed) in [("0001-alt-az-mount", 2), ("0002-queue-store", 8)] {
+        r.write(
+            &format!("docs/decisions/{name}.md"),
+            &format!(
+                "---\nstatus: accepted\n---\n# {name}\n\n## Context\n\n{}\n\n## Decision\n\n{}\n",
+                para(3, seed),
+                para(2, seed + 3)
+            ),
+        );
+    }
+    r.write(
+        "docs/terms.md",
+        "---\n---\n# Terms\n\n- **slew**: a fast motion of the mount to a target.\n- **park**: the safe rest position of the mount.\n",
+    );
+    let tops = [
+        ("docs/system.md", "system", "Starfield control system", 1),
+        ("docs/product.md", "product", "Starfield observatory", 7),
+    ];
+    let top_body = |seed: usize| {
+        format!(
+            "{}\n\n## Users\n\n{}\n\n## Parts\n\n{}\n\n## Limits\n\n{}\n\n## Operation\n\n{}",
+            para(4, seed),
+            para(5, seed + 4),
+            para(5, seed + 9),
+            para(5, seed + 14),
+            para(5, seed + 19)
+        )
+    };
+    if shape.no_rollup {
+        for (path, _, title, seed) in tops {
+            r.write(path, &format!("# {title}\n\n{}\n", top_body(seed)));
+        }
+        return r;
+    }
+    for (area, sentences, seed) in [
+        ("telescopes/mounts", 9, 0),
+        ("telescopes", 11, 3),
+        ("domes", 7, 6),
+        ("schedules", 6, 9),
+        ("alerts", 6, 12),
+        ("archive", 6, 15),
+    ] {
+        // 37 sentences give a title section of about 3,000 characters.
+        let title = if shape.large_title && area == "telescopes/mounts" {
+            para(37, seed)
+        } else {
+            para(sentences, seed)
+        };
+        summary(
+            &r,
+            area,
+            &format!(
+                "{title}\n\n## Motion\n\n{}\n\n## Safety\n\n{}",
+                para(sentences, seed + 5),
+                para(sentences, seed + 9)
+            ),
+        );
+    }
+    for (path, id, title, seed) in tops {
+        top(&r, path, id, title, &top_body(seed));
+    }
+    let (code, out, err) = r.run(&["check", "--all"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r
+}
+
+/// The units of `context <args> --budget <budget> --json`: id, tier and true
+/// if in full.
+fn units_of(r: &Repo, args: &[&str], budget: u32) -> Vec<(String, String, bool)> {
+    let b = budget.to_string();
+    let mut all = vec!["context"];
+    all.extend(args);
+    all.extend(["--budget", &b, "--json"]);
+    let (code, json, err) = r.run(&all);
+    assert_eq!(code, 0, "{json}{err}");
+    parse_units(&json)
+}
+
+/// The number of sections of one tier in full, or as stubs.
+fn count(units: &[(String, String, bool)], tier: &str, full: bool) -> usize {
+    units.iter().filter(|u| u.1 == tier && u.2 == full).count()
+}
+
+/// The sizes of `context --path <path>` at one budget, as one line for the
+/// test log: the bytes, the used characters and the tokens of the head, the
+/// sections of 4 tiers as `full+stubs`, and the tier `summary`.
+fn size_line(r: &Repo, label: &str, path: &str, budget: u32) -> String {
+    let m = measure_args(r, &["--path", path], budget);
+    let units = units_of(r, &["--path", path], budget);
+    let of = |tier: &str| {
+        format!(
+            "{}+{}",
+            count(&units, tier, true),
+            count(&units, tier, false)
+        )
+    };
+    let modes: Vec<String> = m
+        .tier
+        .iter()
+        .map(|(id, full)| format!("{id}:{}", if *full { "full" } else { "stub" }))
+        .collect();
+    format!(
+        "{label} budget={budget} bytes={} used={} tokens={} summary={} rule={} cites={} applies={} tier: {}",
+        m.bytes,
+        m.used,
+        m.tokens,
+        of("summary"),
+        of("rule"),
+        of("cites"),
+        of("applies"),
+        modes.join(" ")
+    )
+}
+
+#[test]
+fn the_mature_graph_prints_its_sizes_for_a_code_path() {
+    for (label, shape, path) in [
+        ("fx-s7", Shape::default(), SLEW),
+        ("fx-r10c2", MANY_RULES, SLEW),
+        (
+            "fx-r10c2-large-title",
+            Shape {
+                large_title: true,
+                ..MANY_RULES
+            },
+            SLEW,
+        ),
+        (
+            "fx-applies",
+            Shape {
+                applies: true,
+                ..Shape::default()
+            },
+            LAMP,
+        ),
+    ] {
+        let r = mature_graph(shape);
+        for budget in [4_000, 8_000, 12_000, 20_000] {
+            // `cargo test -- --nocapture` shows the line of each budget.
+            println!("{}", size_line(&r, label, path, budget));
+        }
+    }
+}
+
+/// The first title section of the fill order for `SLEW`: the deepest summary.
+const MOUNTS: &str = "summaries/telescopes/mounts#mounts";
+
+/// The title sections of the chain of `MANY_RULES` for `SLEW`, in the order
+/// of the output.
+const TITLES: [&str; 4] = [
+    "product#starfield-observatory",
+    "system#starfield-control-system",
+    "summaries/telescopes#telescopes",
+    MOUNTS,
+];
+
+#[test]
+fn a_code_path_of_a_mature_project_gets_the_summary_of_its_area_at_each_budget() {
+    let r = mature_graph(Shape::default());
+    for budget in [4_000, 8_000, 12_000, 20_000] {
+        let m = measure_args(&r, &["--path", SLEW], budget);
+        assert!(m.is_full(MOUNTS), "{budget}: {:?}", m.tier);
+    }
+}
+
+#[test]
+fn a_code_path_gets_the_summary_of_its_area_with_40_rule_sections() {
+    let r = mature_graph(MANY_RULES);
+    for budget in [4_000, 8_000, 12_000] {
+        let m = measure_args(&r, &["--path", SLEW], budget);
+        assert!(m.is_full(MOUNTS), "{budget}: {:?}", m.tier);
+        if budget > 4_000 {
+            for title in TITLES {
+                assert!(m.has(title), "{budget} {title}: {:?}", m.tier);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_code_path_that_only_applies_to_reaches_keeps_its_first_section_in_full() {
+    let r = mature_graph(Shape {
+        applies: true,
+        ..Shape::default()
+    });
+    let units = units_of(&r, &["--path", LAMP], 8_000);
+    assert!(
+        units
+            .iter()
+            .any(|(id, _, full)| id == "requirements/domes/lamps#motion" && *full),
+        "{units:?}"
+    );
+    assert!(units.iter().any(|u| u.1 == "summary"), "{units:?}");
+}
+
+#[test]
+fn a_title_over_a_quarter_of_the_budget_gives_the_floor_of_the_stub_lines() {
+    let r = mature_graph(Shape {
+        large_title: true,
+        ..MANY_RULES
+    });
+    // The title section of `mounts` is over 2,000 characters, a quarter of
+    // 8,000. The floor then has the room of the 4 stub lines only.
+    let tier = measure_args(&r, &["--path", SLEW], 8_000).tier;
+    assert_eq!(tier, TITLES.map(|id| (id.to_string(), false)));
+    // The size of that title section, from an output that has each section.
+    let (_, json, _) = r.run(&["context", "--path", SLEW, "--budget", "1000000", "--json"]);
+    let chars: usize = json
+        .split_once(&format!("{{\"id\":\"{MOUNTS}\""))
+        .and_then(|(_, rest)| rest.split_once("\"chars\":"))
+        .and_then(|(_, rest)| rest.split([',', '}']).next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("{json}"));
+    assert!((2_950..3_050).contains(&chars), "{chars}: {json}");
+}
+
+/// The source file of the trees with sections of chosen sizes.
+const DRIVE: &str = "src/core/drive.rs";
+
+/// A section text of about `chars` characters that starts with `start`.
+fn filled(start: &str, chars: usize) -> String {
+    filled_with(start, "The drive keeps the speed.", chars)
+}
+
+/// A section text of about `chars` characters: `start`, then `sentence` again
+/// and again.
+fn filled_with(start: &str, sentence: &str, chars: usize) -> String {
+    let more = format!(" {sentence}").repeat(chars / sentence.len() + 1);
+    format!("{start}{more}")
+        .chars()
+        .take(chars.max(start.len()))
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
+/// The parts of a tree with sections of chosen sizes.
+#[derive(Clone, Copy)]
+struct DriveTree<'a> {
+    /// About how many characters the requirement section of each citing
+    /// document has.
+    citing: &'a [usize],
+    /// The number of rule sections, and about their size.
+    rules: (usize, usize),
+    /// The areas, each with a summary.
+    areas: &'a [&'a str],
+    /// About how many characters the title section of each citing document
+    /// has. With 0, its text is one short line.
+    intro: usize,
+    /// The sentence that fills each citing section.
+    detail: &'a str,
+    /// The verb of the requirement of each rule section, and the sentence
+    /// that fills it.
+    rule: (&'a str, &'a str),
+    /// About how many characters the title section of the summary of the
+    /// first area has.
+    first_title: usize,
+}
+
+const DRIVE_TREE: DriveTree = DriveTree {
+    citing: &[],
+    rules: (2, 100),
+    areas: &["alpha", "beta", "gamma"],
+    intro: 0,
+    detail: "The drive keeps the speed.",
+    rule: ("keep", "The drive keeps the speed."),
+    first_title: 500,
+};
+
+/// A tree with the areas, `system` and `product`, one rule, and one
+/// requirement document for each item of `citing`. The one requirement section
+/// of such a document names `DRIVE`. The documents are in the order of the
+/// rank with no query: they have equal points, so that rank goes by path.
+/// With no `rollup`, the tree has no summary and no `rests-on`.
+fn drive_tree(shape: DriveTree, rollup: bool) -> Repo {
+    let head = if rollup {
+        D83_HEAD.to_string()
+    } else {
+        D83_HEAD.replace("[layers.summaries]\ntypes = [\"summary\"]\n\n", "")
+    };
+    let r = Repo::with(&head, ROLL_ROOTS);
+    r.write(DRIVE, "pub fn spin_up() {}\n");
+    let (verb, sentence) = shape.rule;
+    let cases: String = (0..shape.rules.0)
+        .map(|n| {
+            let text = filled_with(
+                &format!("- **rule-{n}**: Each module SHALL {verb} rule {n}."),
+                sentence,
+                shape.rules.1,
+            );
+            let heading = if n == 0 {
+                "Rules".to_string()
+            } else {
+                format!("Case {n}")
+            };
+            format!("\n## {heading}\n\n{text}\n")
+        })
+        .collect();
+    r.write(
+        "docs/rules/drive.md",
+        &format!("---\ntype: rule\nstatus: active\n---\n# Drive rules\n{cases}"),
+    );
+    for (i, &chars) in shape.citing.iter().enumerate() {
+        let area = shape.areas[i * shape.areas.len() / shape.citing.len()];
+        let text = filled_with(
+            &format!("- **part-{i}**: The drive SHALL keep part {i}. See `{DRIVE}`."),
+            shape.detail,
+            chars,
+        );
+        let intro = if shape.intro == 0 {
+            format!("The part {i} of the drive.")
+        } else {
+            filled_with(
+                &format!("The part {i} of the drive."),
+                shape.detail,
+                shape.intro,
+            )
+        };
+        r.write(
+            &format!("docs/requirements/{area}/c{i}.md"),
+            &format!("---\nstatus: active\n---\n# C{i}\n\n{intro}\n\n## Requirements\n\n{text}\n"),
+        );
+    }
+    let tops = [
+        ("docs/system.md", "system", "Drive system"),
+        ("docs/product.md", "product", "Drive product"),
+    ];
+    if !rollup {
+        for (path, _, title) in tops {
+            r.write(path, &format!("# {title}\n\nThe drive turns.\n"));
+        }
+        return r;
+    }
+    for (k, area) in shape.areas.iter().enumerate() {
+        let body = filled("The area turns the drive.", 500);
+        let title = if k == 0 {
+            filled("The area turns the drive.", shape.first_title)
+        } else {
+            body.clone()
+        };
+        summary(&r, area, &format!("{title}\n\n## Limits\n\n{body}"));
+    }
+    for (path, id, title) in tops {
+        let body = filled("The drive turns.", 350);
+        top(
+            &r,
+            path,
+            id,
+            title,
+            &format!("{body}\n\n## Parts\n\n{body}"),
+        );
+    }
+    let (code, out, err) = r.run(&["check", "--all"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r
+}
+
+/// A `drive_tree` of the 3 areas, with the sizes of the citing sections and of
+/// the rule sections.
+fn sized_tree(citing: &[usize], rules: (usize, usize), rollup: bool) -> Repo {
+    drive_tree(
+        DriveTree {
+            citing,
+            rules,
+            ..DRIVE_TREE
+        },
+        rollup,
+    )
+}
+
+/// The first section after the first tier that `context <args>` serves in
+/// full. With no query, the order of the output below the tier `summary` is
+/// the order of the packing. The trees here have no top file in the first
+/// tier.
+fn first_detail(r: &Repo, args: &[&str], budget: u32) -> Option<String> {
+    let b = budget.to_string();
+    let mut all = vec!["context"];
+    all.extend(args);
+    all.extend(["--budget", &b, "--json"]);
+    let (code, json, err) = r.run_committed(&all);
+    assert_eq!(code, 0, "{json}{err}");
+    parse_units(&json)
+        .into_iter()
+        .find(|u| u.2 && u.1 != "rule" && u.1 != "summary")
+        .map(|u| u.0)
+}
+
+/// The budgets of a sweep where the tree with no roll-up serves a first
+/// detail section in full and the tree with the roll-up does not serve that
+/// section in full. Also the number of budgets that have such a section.
+fn lost_first_detail(
+    with: &Repo,
+    plain: &Repo,
+    budgets: impl Iterator<Item = u32>,
+) -> (usize, Vec<u32>) {
+    // `run` commits each tree once.
+    with.run(&["check", "--all"]);
+    plain.run(&["check", "--all"]);
+    let (mut served, mut lost) = (0, Vec::new());
+    for budget in budgets {
+        let Some(id) = first_detail(plain, &[DRIVE], budget) else {
+            continue;
+        };
+        served += 1;
+        if !full_units(with, &[DRIVE], budget).contains(&id) {
+            lost.push(budget);
+        }
+    }
+    (served, lost)
+}
+
+#[test]
+fn a_section_too_large_to_fit_is_not_the_best_detail_section() {
+    // The requirement section of the best citing document does not fit. The
+    // next one does, and it must stay in full.
+    let with = sized_tree(&[3_024, 510, 406], (2, 130), true);
+    let plain = sized_tree(&[3_024, 510, 406], (2, 130), false);
+    let budgets = [2_000, 2_500, 3_000];
+    let (served, lost) = lost_first_detail(&with, &plain, budgets.into_iter());
+    assert_eq!(served, 3);
+    assert!(lost.is_empty(), "{lost:?}");
+}
+
+/// The trees of the sweep of the best detail section: the sizes of the citing
+/// sections in the order of the rank, and the rule sections as number and
+/// size.
+const SIZED: [(&[usize], (usize, usize)); 5] = [
+    (&[3_000, 450, 350], (2, 100)),
+    (&[1_500, 300, 1_200, 250], (4, 300)),
+    (&[5_000, 4_000, 600], (8, 310)),
+    (&[700, 3_000, 450, 2_000, 350], (40, 150)),
+    (&[3_000, 3_500, 2_800], (2, 100)),
+];
+
+#[test]
+fn the_first_detail_section_that_a_tree_with_no_rollup_serves_stays_in_full() {
+    let mut all = Vec::new();
+    for (citing, rules) in SIZED {
+        let with = sized_tree(citing, rules, true);
+        let plain = sized_tree(citing, rules, false);
+        let (served, lost) = lost_first_detail(&with, &plain, (500..=14_000).step_by(50));
+        // `cargo test -- --nocapture` shows the count of each tree.
+        println!(
+            "{citing:?} {rules:?}: served at {served} budgets, lost at {}: {lost:?}",
+            lost.len()
+        );
+        assert!(served > 100, "{citing:?}: {served}");
+        if !lost.is_empty() {
+            all.push((citing, lost.len()));
+        }
+    }
+    assert!(all.is_empty(), "budgets with a loss, by tree: {all:?}");
+}
+
+#[test]
+fn where_the_rules_leave_no_room_a_section_that_fits_comes_before_them() {
+    // The first and the last citing section are too large. Where the rules
+    // leave no room for a detail section, the second one comes before them.
+    let with = sized_tree(&[9_000, 450, 9_000], (40, 150), true);
+    let plain = sized_tree(&[9_000, 450, 9_000], (40, 150), false);
+    with.run(&["check", "--all"]);
+    plain.run(&["check", "--all"]);
+    let next = "requirements/beta/c1#requirements".to_string();
+    let mut cases = 0;
+    let mut lost = Vec::new();
+    for budget in (1_500..=6_000).step_by(250) {
+        if first_detail(&plain, &[DRIVE], budget).is_some() {
+            continue;
+        }
+        cases += 1;
+        if !full_units(&with, &[DRIVE], budget).contains(&next) {
+            lost.push(budget);
+        }
+    }
+    assert!(cases > 5, "{cases}");
+    assert!(lost.is_empty(), "{lost:?} of {cases}");
+}
+
+#[test]
+fn where_no_detail_section_fits_the_tier_gets_the_room_that_the_rules_leave() {
+    // Each citing section is larger than the budget: there is no best detail
+    // section, and no room to keep for one.
+    let r = sized_tree(&[3_000, 3_500, 2_800], (2, 100), true);
+    let units = units_of(&r, &[DRIVE], 2_000);
+    assert!(units.iter().any(|u| u.1 == "summary" && u.2), "{units:?}");
+    assert_eq!(count(&units, "rule", false), 0, "{units:?}");
+}
+
+/// The shape of the first repro of the checker: 8 rule sections, 6 citing
+/// documents and 8 roll-up documents. Each detail section has about the same
+/// size, and no rule has a word of the query.
+const QUERY_REPRO_1: DriveTree = DriveTree {
+    citing: &[680; 6],
+    rules: (8, 220),
+    areas: &["alpha", "beta", "delta", "gamma", "kappa", "sigma"],
+    intro: 680,
+    detail: "Keep this unit.",
+    rule: ("log", "The module logs the case."),
+    first_title: 150,
+};
+
+/// The shape of the second repro: a first title section of about 5,000
+/// characters and 40 rule sections.
+const QUERY_REPRO_2: DriveTree = DriveTree {
+    citing: &[500; 8],
+    rules: (40, 170),
+    areas: &["alpha", "beta", "delta", "gamma", "kappa", "sigma"],
+    intro: 500,
+    detail: "Keep this unit.",
+    rule: ("log", "The module logs the case."),
+    first_title: 4_950,
+};
+
+/// FNV-1a with 64 bits: the state `state` after the bytes of `text`.
+fn fnv(state: u64, text: &str) -> u64 {
+    text.bytes().fold(state, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// One digest of what `context <args> --query <query>` prints, in text and
+/// with `--json`, for 5 queries and 11 budgets. The last query has no term.
+/// The version in the `--json` output does not count.
+fn digest_under_query(r: &Repo, args: &[&str]) -> u64 {
+    // `run` commits the tree once.
+    r.run(&["check", "--all"]);
+    let mut state = 0xcbf2_9ce4_8422_2325;
+    for query in ["faults", "dawn", "keep this", "unit", ""] {
+        for budget in [
+            300, 1_000, 1_250, 2_000, 4_000, 8_000, 12_000, 16_000, 16_500, 20_500, 24_000,
+        ] {
+            let b = budget.to_string();
+            for json in [false, true] {
+                let mut all = vec!["context"];
+                all.extend(args);
+                all.extend(["--query", query, "--budget", &b]);
+                if json {
+                    all.push("--json");
+                }
+                let (code, out, err) = r.run_committed(&all);
+                assert_eq!(code, 0, "{all:?}: {out}{err}");
+                state = fnv(state, &out.replace(VERSION, "VERSION"));
+            }
+        }
+    }
+    state
+}
+
+/// The digests that spec-dna gave before D101 (ADR 0035, amendment of
+/// 2026-11-28): a request with `--query` keeps that output. A change of the
+/// output of `context` that is meant for these requests changes these values.
+/// The test prints each value.
+const BEFORE_D101: [(&str, u64); 12] = [
+    ("mature, path", 0xc82f_147c_4e43_8f91),
+    ("mature, positional path", 0xc82f_147c_4e43_8f91),
+    ("mature, folder", 0x6eda_b50d_5f18_091d),
+    ("mature, target and path", 0x8f49_1f3d_4969_7628),
+    ("mature, target", 0x9c47_d755_b54b_0fce),
+    ("many rules, path", 0x9095_7d45_4085_117e),
+    ("applies, path with no citation", 0x5e0a_8835_0a77_771b),
+    ("applies, 2 paths", 0x1f0c_4126_32b3_525b),
+    ("sized, path", 0x0ec6_5a4b_65ea_5e05),
+    ("crowded, path", 0xcbec_66a8_c68c_24ea),
+    ("repro-1 of a query, path", 0x6d5b_37a3_30b7_0673),
+    ("repro-2 of a query, path", 0x2249_6e72_3675_e390),
+];
+
+#[test]
+fn a_request_with_a_query_gets_the_output_from_before_d101() {
+    let mature = mature_graph(Shape::default());
+    let many = mature_graph(MANY_RULES);
+    let applies = mature_graph(Shape {
+        applies: true,
+        ..Shape::default()
+    });
+    let sized = sized_tree(&[3_024, 510, 406], (2, 130), true);
+    let crowded = crowded();
+    let repro_1 = drive_tree(QUERY_REPRO_1, true);
+    let repro_2 = drive_tree(QUERY_REPRO_2, true);
+    let target = "requirements/telescopes/pointing";
+    let requests: [(&Repo, &[&str]); 12] = [
+        (&mature, &["--path", SLEW]),
+        (&mature, &[SLEW]),
+        (&mature, &["--path", "src/mount/"]),
+        (&mature, &[target, "--path", SLEW]),
+        (&mature, &[target]),
+        (&many, &["--path", SLEW]),
+        (&applies, &["--path", LAMP]),
+        (&applies, &["--path", SLEW, "--path", LAMP]),
+        (&sized, &[DRIVE]),
+        (&crowded, &["src/drive.py"]),
+        (&repro_1, &[DRIVE]),
+        (&repro_2, &[DRIVE]),
+    ];
+    let got: Vec<(&str, u64)> = requests
+        .iter()
+        .zip(BEFORE_D101)
+        .map(|((r, args), (name, _))| (name, digest_under_query(r, args)))
+        .collect();
+    // `cargo test -- --nocapture` shows each value.
+    for (name, digest) in &got {
+        println!("    (\"{name}\", {digest:#018x}),");
+    }
+    assert_eq!(got, BEFORE_D101);
 }

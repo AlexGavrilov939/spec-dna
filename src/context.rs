@@ -33,21 +33,33 @@
 //! only linked does not count. The order is top down:
 //! `product`, `system`, then the summaries from the shallow folder to the deep
 //! one, with the title section of each document first. The tier, in full text
-//! and in stubs together, uses at most a half of the budget, and never the
-//! room that the entry and the citing sections need in full (design 0.8.1,
-//! D83). It is filled in its own order: the title section of each document
-//! first, from the deepest summary up to `product`, then the other sections in
-//! the same order of the documents. The first sections are in full, the next
-//! ones are stubs, and the last ones are cut. The output keeps the order from
-//! the top down. The packing order puts the tier after the sections of the
-//! entry and of the citing documents, and `room_without_tier` keeps their
-//! room. The map pass caps all stub lines at a half of the budget and lists the
-//! stubs of the tier before the stubs of the tiers after it, so at a small
-//! budget the tier can leave fewer stub lines of linked documents. A document
-//! of the tier is in no other tier, but a target or a convention can name it.
-//! A stale document (SD641 or SD642) has the word `stale` after the tier. A
-//! tree with no roll-up document has no tier, and the output is the output of
-//! 0.7.1.
+//! and in stubs together, uses at most a half of the budget. It is filled in
+//! its own order: the title section of each document first, from the deepest
+//! summary up to `product`, then the other sections in the same order of the
+//! documents. The first sections are in full, the next ones are stubs, and the
+//! last ones are cut. The output keeps the order from the top down.
+//!
+//! The packing order and the share of the tier depend on the request:
+//!
+//! - With a document target or with `--query`, also with a code path, the
+//!   tier comes after the sections of the entry and of the citing documents,
+//!   and it never takes the room that they need in full (design 0.8.1, D83).
+//!   Under a query, the order is the order of the rank
+//! - With a code path, no document target and no `--query`, the tier comes
+//!   after the best detail section and before all other sections, the first
+//!   tier too (design 0.8.1, D101; ADR 0035). It never takes the room of the
+//!   best detail section. The goal is that it takes room of the first tier
+//!   only up to the room of the title sections. This is no guarantee: the
+//!   stub lines of the tier come first in the map pass, and a section is in
+//!   full or not. At a tight budget, a section of the first tier can thus get
+//!   no line and be absent from the output
+//!
+//! The map pass caps all stub lines at a half of the budget and lists the
+//! stubs of the tier before the stubs of the sections after it, so at a small
+//! budget the tier can leave fewer stub lines of those sections. A document of
+//! the tier is in no other tier, but a target or a convention can name it. A
+//! stale document (SD641 or SD642) has the word `stale` after the tier. A tree
+//! with no roll-up document has no tier, and the output is the output of 0.7.1.
 //!
 //! The order of the layers is the order of the graph: by level from 0 up, and
 //! the order of the configuration inside one level (`Graph::context_order`).
@@ -529,8 +541,9 @@ const CITING_SUMMARIES: usize = 5;
 /// The tier `summary`, in full text and in stubs together, uses at most
 /// `budget / SUMMARY_SHARE` characters (D83): a half, 4,000 of the 8,000 of
 /// the default. A summary at its soft budget of 3,000 characters fits. The
-/// half is a cap: the tier also leaves the room that the sections before it
-/// need in full (`room_without_tier`).
+/// half is a cap. The tier also leaves room for other sections: see
+/// `summary_after_best_detail` for a code path with no document target and no
+/// query, and `summary_after_entry` for each other request.
 const SUMMARY_SHARE: u32 = 2;
 
 /// Plans and packs the sections for the targets and the code paths. `cited`
@@ -662,6 +675,12 @@ pub fn assemble(
         };
         normative_units(c, d, tier, &mut plan, &mut rest, &mut add);
     }
+    // The packing order for a code path needs the sections of step 0 (D101).
+    let first_tier: HashSet<(u32, usize)> = plan
+        .iter()
+        .filter(|p| p.2 != Tier::Convention)
+        .map(|p| (p.0, p.1))
+        .collect();
 
     // 1. Entries.
     for (d, frag) in targets {
@@ -898,12 +917,6 @@ pub fn assemble(
                 .collect::<Vec<bool>>(),
         ),
     };
-    // The tier `summary` is in the plan before the rules and the entry, and it
-    // has its place in the output there. In the packing order, it comes after
-    // the last section of the entry or of a citing document, so it never takes
-    // their room (D56: the other tiers keep the rest of the budget). Its
-    // sections have the fill order of D83, not the order of the output.
-    let order = summary_after_entry(c, places, &plan, order);
     // An inactive document that no target names is only listed.
     if !include_inactive {
         for (i, &(d, _, _)) in plan.iter().enumerate() {
@@ -948,8 +961,26 @@ pub fn assemble(
         .collect();
     let mut file_listed = vec![false; file_plan.len()];
     let mut listed = vec![false; plan.len()];
-    // The tier `summary` as a whole, in full and in stubs, has a half of the
-    // budget. It is filled in its fill order (`summary_fill_key`): the
+    // The tier `summary` is in the plan before the rules and the entry, and it
+    // has its place in the output there. Its place in the packing order and
+    // its share depend on the request. A request with a code path and no
+    // document target has no entry. With no `--query`, it uses D101. Each
+    // other request keeps D83, also a query with no term (ADR 0035, amendment
+    // of 2026-11-28).
+    let sizes = Sizes {
+        costs: &costs,
+        eligible: &eligible,
+        file_costs: &file_costs,
+        budget,
+    };
+    let for_path = targets.is_empty() && !paths.is_empty() && query.is_none();
+    let (order, share) = if for_path && plan.iter().any(|p| p.2 == Tier::Summary) {
+        summary_after_best_detail(c, places, &plan, order, &first_tier, &sizes)
+    } else {
+        summary_after_entry(c, places, &plan, order, &sizes)
+    };
+    // The tier `summary` as a whole, in full and in stubs, has `share`
+    // characters. It is filled in its fill order (`summary_fill_key`): the
     // first sections are in full, the next ones are stubs, and the last ones
     // are cut. `(fulls, listed)` is the number of sections of each kind. The
     // output keeps the order of the plan.
@@ -958,25 +989,8 @@ pub fn assemble(
         .copied()
         .filter(|&i| plan[i].2 == Tier::Summary)
         .collect();
-    // The half is a cap, not a promise: the tier never takes the room that the
-    // sections before it need in full (the entry and the citing sections).
-    // The reserve counts the stub lines of the sections after the tier too,
-    // because the map pass comes before the full text. It does not keep their
-    // room in the map pass: all stub lines share one cap of half the budget.
-    let others: Vec<usize> = order
-        .iter()
-        .copied()
-        .filter(|&i| plan[i].2 != Tier::Summary)
-        .collect();
-    let n_before = order
-        .iter()
-        .take_while(|&&i| plan[i].2 != Tier::Summary)
-        .count();
-    let reserve = room_without_tier(&others, n_before, &costs, &eligible, &file_costs, budget);
-    let (tier_full, tier_listed) = tier_share(
-        &tier.iter().map(|&i| costs[i]).collect::<Vec<_>>(),
-        (budget / SUMMARY_SHARE).min(budget.saturating_sub(reserve)),
-    );
+    let (tier_full, tier_listed) =
+        tier_share(&tier.iter().map(|&i| costs[i]).collect::<Vec<_>>(), share);
     let tier_pos = |i: usize| tier.iter().position(|&t| t == i);
     let mut tier_stop = false;
     let mut used = 0u32;
@@ -1124,21 +1138,35 @@ fn summary_chain(
     found.into_iter().map(|f| f.3).collect()
 }
 
-/// Moves the sections of the tier `summary` in the packing order to the place
-/// after the last section of the tier `entry` or `cites`. With no such
-/// section, they come after the conventions and the rules. The sections of the
-/// tier have the fill order of `summary_fill_key`, not the order of the
-/// output.
+/// What the packing needs to know about the sections: the full cost and the
+/// stub cost of each section of the plan and of each convention file, the
+/// sections that can be in full, and the budget.
+struct Sizes<'a> {
+    costs: &'a [(u32, u32)],
+    eligible: &'a [bool],
+    file_costs: &'a [(u32, u32)],
+    budget: u32,
+}
+
+/// The packing order and the share of the tier `summary` by D83, for a request
+/// with a document target, with a query or with no code path. The sections of
+/// the tier move to the place after the last section of the tier `entry` or
+/// `cites`. With no such section, they come after the conventions and the
+/// rules. The share is at most a half of the budget, and it leaves the room
+/// that the sections before the tier need in full. Thus the tier never takes
+/// the room of the entry or of a citing section. The sections of the tier have
+/// the fill order of `summary_fill_key`, not the order of the output.
 fn summary_after_entry(
     c: &Corpus,
     places: &Places,
     plan: &[(u32, usize, Tier)],
     order: Vec<usize>,
-) -> Vec<usize> {
-    let (tier, mut rest): (Vec<usize>, Vec<usize>) =
+    sizes: &Sizes,
+) -> (Vec<usize>, u32) {
+    let (mut tier, mut rest): (Vec<usize>, Vec<usize>) =
         order.into_iter().partition(|&i| plan[i].2 == Tier::Summary);
     if tier.is_empty() {
-        return rest;
+        return (rest, 0);
     }
     let after = rest
         .iter()
@@ -1148,10 +1176,113 @@ fn summary_after_entry(
                 .rposition(|&i| matches!(plan[i].2, Tier::Convention | Tier::Rule))
         })
         .map_or(0, |at| at + 1);
-    let mut tier = tier;
+    let (reserve, _) = room_without_tier(&rest, after, sizes);
+    let share = (sizes.budget / SUMMARY_SHARE).min(sizes.budget.saturating_sub(reserve));
     tier.sort_by_cached_key(|&i| summary_fill_key(c, places, plan[i].0, plan[i].1, i));
     rest.splice(after..after, tier);
-    rest
+    (rest, share)
+}
+
+/// The packing order and the share of the tier `summary` by D101, for a request
+/// with a code path, no document target and no query. The order is the best
+/// detail section (`best_detail`), the tier in its fill order, and then the
+/// other sections in the order of `order`, which is the order of the plan.
+/// Such a request has no convention. `first_tier` has the sections of step 0.
+///
+/// The share is at most a half of the budget, and it never takes the room of
+/// the best detail section. In these limits, it is the room that the first tier
+/// and the best detail section leave, but never less than `title_floor`. With
+/// no best detail section, no section needs the room of one.
+fn summary_after_best_detail(
+    c: &Corpus,
+    places: &Places,
+    plan: &[(u32, usize, Tier)],
+    order: Vec<usize>,
+    first_tier: &HashSet<(u32, usize)>,
+    sizes: &Sizes,
+) -> (Vec<usize>, u32) {
+    let (mut tier, mut others): (Vec<usize>, Vec<usize>) =
+        order.into_iter().partition(|&i| plan[i].2 == Tier::Summary);
+    tier.sort_by_cached_key(|&i| summary_fill_key(c, places, plan[i].0, plan[i].1, i));
+    let is_first = |i: usize| first_tier.contains(&(plan[i].0, plan[i].1));
+    let best = best_detail(&others, is_first, sizes).map(|at| others.remove(at));
+    let head = usize::from(best.is_some());
+
+    // The room of the best detail section.
+    let with_best: Vec<usize> = best.into_iter().chain(others.iter().copied()).collect();
+    let (room_of_best, _) = room_without_tier(&with_best, head, sizes);
+    // The room of the best detail section and of the first tier. In the order
+    // of the plan, the first tier is at the start of the other sections.
+    let n_first = others.iter().take_while(|&&i| is_first(i)).count();
+    let (room_of_first, _) = room_without_tier(&with_best, head + n_first, sizes);
+
+    // The title sections come first in the fill order.
+    let titles: Vec<(u32, u32)> = tier
+        .iter()
+        .take_while(|&&i| title_first(&c.docs[plan[i].0 as usize]).first() == Some(&plan[i].1))
+        .map(|&i| sizes.costs[i])
+        .collect();
+    let budget = sizes.budget;
+    let share = (budget / SUMMARY_SHARE)
+        .min(budget.saturating_sub(room_of_best))
+        .min(
+            budget
+                .saturating_sub(room_of_first)
+                .max(title_floor(&titles, budget)),
+        );
+    let order = best.into_iter().chain(tier).chain(others).collect();
+    (order, share)
+}
+
+/// The place in `others`, the sections outside the tier in their order, of the
+/// best detail section (ADR 0035): the first section after the first tier that
+/// `context` can serve in full. "Can" is about the room that is there for it:
+///
+/// - It is the first such section that the packing with no tier serves in
+///   full. In that packing, the first tier takes its room first, and a section
+///   that is too large for the rest is skipped.
+/// - If that packing serves none, it is the first section that fits when it
+///   comes first. The first tier then gives it the room.
+///
+/// The result fits when it comes first, so the share can keep its room. The
+/// request has no query, so a section of the tier `more` or `linked` is never
+/// in full. `None`: no section fits.
+fn best_detail(others: &[usize], is_first: impl Fn(usize) -> bool, sizes: &Sizes) -> Option<usize> {
+    let fits_first = |at: usize| {
+        let mut moved = others.to_vec();
+        let section = moved.remove(at);
+        moved.insert(0, section);
+        room_without_tier(&moved, 1, sizes).1[0]
+    };
+    let (_, full) = room_without_tier(others, others.len(), sizes);
+    let details =
+        || (0..others.len()).filter(|&at| sizes.eligible[others[at]] && !is_first(others[at]));
+    details()
+        .filter(|&at| full[at])
+        .chain(details())
+        .find(|&at| fits_first(at))
+}
+
+/// The least share of the tier `summary` for a code path, if the best detail
+/// section leaves the room (D101, item 6): the first title section in full and
+/// one stub line for each other title section. A first title section over a
+/// quarter of the budget counts as a stub line. The result is at most a quarter
+/// of the budget. `titles` has the full cost and the stub cost of each title
+/// section, in the fill order.
+fn title_floor(titles: &[(u32, u32)], budget: u32) -> u32 {
+    let quarter = budget / 4;
+    let room: u32 = titles
+        .iter()
+        .enumerate()
+        .map(|(k, &(full, stub))| {
+            if k == 0 && full <= quarter {
+                full
+            } else {
+                stub
+            }
+        })
+        .sum();
+    room.min(quarter)
 }
 
 /// The key of the fill order of the tier `summary` for the section `chunk` of
@@ -1180,25 +1311,26 @@ fn summary_fill_key(
     (heading != 0, class, shallow, doc.id.clone(), heading, at)
 }
 
-/// The characters that the packing gives to the other sections when the tier
-/// `summary` is not there. `order` has the sections that are not in the tier,
-/// in the packing order, and the first `n_before` of them come before the
-/// tier. The map pass lists the stub lines of the convention files and of all
-/// these sections, also of the tiers after the tier, because the map pass
-/// comes before the full text. Then the full pass gives the full text of the
-/// convention files and of the first `n_before` sections, as far as it fits in
-/// the budget. The tier gets at most `budget - reserve`, so its stub lines
-/// never push a full section of the entry or of a citing document out. The
-/// result does not keep the stub lines of the later tiers: the real map pass
-/// caps all stub lines at half of the budget and lists those of the tier first.
-fn room_without_tier(
-    order: &[usize],
-    n_before: usize,
-    costs: &[(u32, u32)],
-    eligible: &[bool],
-    file_costs: &[(u32, u32)],
-    budget: u32,
-) -> u32 {
+/// The packing of the other sections when the tier `summary` is not there,
+/// with only the first `n_before` sections in full. It returns the characters
+/// that the packing uses, and for each of the first `n_before` sections of
+/// `order` whether it is in full. `order` has the sections that are not in the
+/// tier, in the order of the count. The map pass lists the stub lines of the
+/// convention files and of all these sections, also of those after the first
+/// `n_before`, because the map pass comes before the full text. Then the full
+/// pass gives the full text of the convention files and of the first
+/// `n_before` sections, as far as it fits in the budget. A share of at most
+/// `budget - used` thus never makes the tier push one of these full sections
+/// out. The count does not keep the stub lines of the later sections: the real
+/// map pass caps all stub lines at half of the budget and lists those of the
+/// tier before the later ones.
+fn room_without_tier(order: &[usize], n_before: usize, sizes: &Sizes) -> (u32, Vec<bool>) {
+    let &Sizes {
+        costs,
+        eligible,
+        file_costs,
+        budget,
+    } = sizes;
     let mut used = 0u32;
     let mut file_listed = vec![false; file_costs.len()];
     for (k, &(_, stub)) in file_costs.iter().enumerate() {
@@ -1224,14 +1356,16 @@ fn room_without_tier(
             used += extra;
         }
     }
+    let mut full = vec![false; n_before.min(order.len())];
     for (k, &i) in order.iter().enumerate().take(n_before) {
         let (f, stub) = costs[i];
         let extra = if listed[k] { f.saturating_sub(stub) } else { f };
         if eligible[i] && used + extra <= budget {
             used += extra;
+            full[k] = true;
         }
     }
-    used
+    (used, full)
 }
 
 /// The share of the tier `summary`: how many of its sections, in the fill

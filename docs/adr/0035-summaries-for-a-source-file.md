@@ -37,3 +37,12 @@ These rules apply to a request that has a code path and no document target, when
 ADR 0028 is accepted, so this ADR does not edit it. For the requests of the section "Decision Outcome", its rules apply in place of the section "`context`" of ADR 0028 and of the item "`context`" of its amendment of 2026-11-24, except the fill order.
 
 ## Amendments
+
+### 2026-11-28: no new rule under `--query`, and the bound on the rules as a goal
+
+Status: accepted by 3 answers of the owner of 2026-11-28: a request with `--query` keeps the behavior from before this ADR, and the bound on the rules is a goal.
+
+These rules apply in place of the named text of "Decision Outcome".
+
+- The sentence "These rules apply to a request that has a code path and no document target, when the chain of the tier is not empty": the request also has no `--query`. A request with `--query` keeps the rules of ADR 0028 and of its amendment of 2026-11-24, as a request with a document target does. Thus its tier gets only the room that the sections before it in the packing order leave.
+- The sentence "Its rules lose at most the room of the best detail section and of the floor": this is a goal, not a guarantee. The loss of the rules is the room that their sections have in the output, against the same tree with no roll-up. A stub line that a rule keeps is no part of its loss. The stub lines of the tier come first in the map, so at a tight budget a rule can get no line and be absent from the output. A section is also in full or not. With no query, the rules lose more than the goal in 7 of 225 cells of the made-up trees of the build, by at most 126 characters, and in 46 of 672 cells of the random trees of `checker`, by at most 347 characters. In some of these cells a rule is absent from the output.

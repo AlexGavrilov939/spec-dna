@@ -1,0 +1,101 @@
+format = 2
+change = "path-summaries"
+scope = ["CHANGELOG.md", "docs/README.md", "docs/adr/0035-summaries-for-a-source-file.md", "docs/commands.md", "docs/design/0.8.1-b.md", "src/context.rs", "tests/context_layers.rs"]
+paths = ["src/context.rs", "tests/context_layers.rs"]
+tree = "a58145f1de5eaf47"
+result = "accepted"
+acknowledged-by = ["alexgavrilov939@gmail.com"]
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "c17de1e25cbe1b3c"
+session = "5c4d3fe5-7173-495d-a590-ea1849350359"
+agent = "acceptor"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: pre-commit run --all-files, cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test (all suites) and cargo test --test context_layers (63 passed) on 8f2d8ce. All pass. No file of tests/golden/ changes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Fails before: the tests/context_layers.rs of HEAD run against the source of the merge base 6634111 (a copy in the scratch folder). 5 tests fail there: the 3 tests of t2, the title over a quarter (t4) and where_the_rules_leave_no_room_a_section_that_fits_comes_before_them (d2). Each guard passes there, also a_request_with_a_query_gets_the_output_from_before_d101, so its digests are the digests of the merge base."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Sizes of t1: the_mature_graph_prints_its_sizes_for_a_code_path with --nocapture. fx-s7 after: 4,242/8,216/12,165/20,171 bytes, used 3,978/7,949/11,896/19,901, tier 1+2, 2+0, 4+5, 10+6, rules in full 3, 7, 8, 8, citing in full 1, 1, 3, 4: the same as the simulation of the plan. The first title of the fill order (mounts) is in full at each budget. The numbers of CHANGELOG.md at 8,000 (8,216 and 8,173 bytes, rules 7 and 10, citing 1) match the log."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Byte identity with the merge base: a release build of 6634111 and of HEAD on 32 made-up trees (the 4 mature shapes and 24 random drive trees with 1 to 30 rules, 1 to 8 citing documents, 1 to 5 areas, with and with no roll-up). 14,000 requests: --query with 5 queries (also \"\"), a positional path and --path, a document target, a document target with --path, and on the trees with no roll-up a plain path, at budgets 0 to 20,000, text and --json. 0 differences, 0 errors."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Retrieval corpus: bench/gen medium, committed in a scratch repository, 40 tasks at 4,000, 8,000 and 12,000 with --json. The builds of 6634111 and of HEAD give the same bytes in 120 of 120 requests (t7 claims equal numbers)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Best detail section, no loss: on the same 32 trees, a positional path and --path (and 2 paths on the applies shape), budgets 500 to 24,000 step 125, 10,773 cells. In each cell where the tree with no roll-up serves a first section outside the rules in full, the tree with the roll-up serves it in full too. No output is over the budget."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Bound on the rules (a goal by d4): on the 5,292 cells of the random and mature trees, the full rule characters lost exceed the room of the largest full detail section plus a quarter of the budget in 70 cells, by at most about 500 characters (this count does not subtract the stub lines that the rules keep). A rule of the tree with no roll-up has no line in 571 cells, 511 of them below 4,000. ADR 0035, D101 and docs/commands.md call the bound a goal and name the absent rule, so this is no defect of the change."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Limits: --budget 0, 1, 2, 10, 100 and 4294967295 on the mature graph with a roll-up exit 0. 4294967296 gives the usage error. The 3 forms of a path give the same bytes (test). Time of one request at 300: about 0.1 s."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Code review of src/context.rs: summary_after_entry keeps the reserve of D83 (the same order and n_before as before), and the byte identity confirms it. summary_after_best_detail takes the tier and the best section out, and the first tier stays at the start of the other sections, because the plan puts the summary units after the conventions and the rules next. first_tier is a set of (doc, chunk), so the splice of the tier does not move it. The branch is taken only with no target, at least one path, no query and a tier in the plan. An inactive section is not eligible, so it is never the best detail section. No secret, no new input, no new dependency, and no file outside Files except the change folder."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Docs against code: docs/commands.md, CHANGELOG.md, ADR 0035 (amendment of 2026-11-28) and D101 of docs/design/0.8.1-b.md state the scope (code path, no target, no --query), the order, the share, the floor and the 2 limits as the code does. docs/README.md has the entry of the design page. spec-dna next lists no stale summary. The commit hashes of the design text were checked against the branch."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Deviations against the diff: d1 and d2 match best_detail (the 2 steps of the fit, and eligible sections only). d3 is history: the diff has no option P, and r2 is the room of the best detail section and the first tier, as t3 and d4 say. d4 matches the code: for_path needs query.is_none(), so a query with no term keeps D83, and the digest test and the byte identity hold."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/design/0.8.1-b.md"
+line = 138
+text = "The design cites commits that are not on the branch: 7bc6179, 3f20432, a821472, ab9102a, 77fa145 and f7df659 (lines 101, 138 to 141 and 144). They are the commits from before a rebase. On the branch they are cb792da, 0cb2630, d2deca2, 88e0e10, 5c590bf and f0ed306. After the merge, git can prune the old objects, and the references then lead nowhere. The deviations d1 and d2 of the plan also cite 7bc6179 and 3f20432, but finish deletes that folder."
+
+[[deviation]]
+id = "d1"
+kind = "plan"
+text = "The best detail section of t3 follows ADR 0035 and the words of t3 (\"can be in full\"), not item 3 of D101 in the design (\"not of the tiers `more` and `linked`\"). Under `--query`, a section of these tiers that matches can be in full, so it can be the best detail section. With the words of D101 (commit 7bc6179), the tier pushed out such a section at 23 of 471 budgets of fx-s7 with `--query dawn` where the base serves it in full. Commit 3f20432 follows ADR 0035 with no loss, and item 3 of D101 now gives the same rule."
+verdict = "accepted"
+
+[[deviation]]
+id = "d2"
+kind = "plan"
+text = "The best detail section of t3 must fit in the room that is there for it. It is the first section after the first tier that the packing with no tier serves in full. If there is none, it is the first section that fits when it comes before the first tier. Commit 3f20432 also took a section that was too large, so its room kept nothing. In a sweep of 5 made-up trees, it then lost the first detail section of the tree with no roll-up at 216 of 1,180 budgets. The new rule loses it at none. The rule \"the first section that fits when it comes first\", with no first step, still loses it at 173. The cost: the best citing section is in full at fewer budgets than with 3f20432, for example at 206 in place of 222 of 231 budgets of the lab fixture fx. At such a budget, the tree with no roll-up serves only a smaller section after its rules, often a title section, and the rule keeps that section. Item 3 of D101 and its lists of budgets with no tier do not yet give this rule."
+verdict = "accepted"
+
+[[deviation]]
+id = "d3"
+kind = "plan"
+text = "t3 set the share to `min(budget / 2, budget - r1, max(budget - r2, floor))`, where `r2` counts the first tier right after the best detail section. `r2` is now the room of the packing, in its order, up to the last section of the first tier. This is option P of the owner (2026-11-28, the amendment of ADR 0035). With the old `r2`, sections that the rank puts above a rule took the room that the share left for the rules. In a sweep of 3 made-up trees, the rules then lost more than the bound of ADR 0035 in 147 cells. Now they do in 9, by at most 43 characters, and the test lists each cell. The test of a query that ranks the rules low now expects a tier at its floor. With no query, `r2` and the output do not change."
+verdict = "accepted"
+
+[[deviation]]
+id = "d4"
+kind = "plan"
+text = "This item replaces d3, and also what d1 says about `--query`. The owner decided on 2026-11-28 that the order of t3 applies only to a request with a code path, no document target and no `--query` (the amendment of that day of ADR 0035). A request with `--query` keeps the order of D83, as before this change, also a query with no term. Option P is gone, and `r2` of t3 holds again. The guard of t4 \"also under `--query`\" has no case with a query now. In its place, a test compares digests of the output of requests with a query with the digests of a build of the merge-base. The owner also decided that the bound on the rules is a goal, not a guarantee. The tests of the bound of option P are gone, and no test checks the bound. The tests of d2 stay."
+verdict = "accepted"
