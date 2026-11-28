@@ -4,7 +4,7 @@ scope = [".claude/agents/ownership.md", ".claude/agents/release-engineer.md", "C
 paths = ["src/adapters.rs", "src/harness.rs", "src/harness_text.rs", "src/init.rs", "src/main.rs", "src/outline.rs", "src/prices.rs", "src/transcript.rs", "src/upgrade.rs", "tests/cli.rs", "tests/fixtures/outline/Sample.java", "tests/fixtures/outline/sample.go", "tests/fixtures/outline/sample.py", "tests/fixtures/outline/sample.rs", "tests/fixtures/outline/sample.ts", "tests/fixtures/transcripts-cost/session-2.jsonl", "tests/fixtures/transcripts-cost/session-2/subagents/agent-a1b2c3d4e5f6a7b8.jsonl", "tests/fixtures/transcripts-cost/session-2/subagents/agent-a1b2c3d4e5f6a7b8.meta.json", "tests/fixtures/transcripts-unsafe/cost-unsafe.jsonl", "tests/golden/outline/go.txt", "tests/golden/outline/java.txt", "tests/golden/outline/python.txt", "tests/golden/outline/rust.txt", "tests/golden/outline/typescript.txt", "tests/harness_roles.rs", "tests/outline.rs"]
 tree = "0ddc4fe9bd761858"
 result = "accepted"
-acknowledged-by = []
+acknowledged-by = ["alexgavrilov939@gmail.com"]
 
 [[acceptor]]
 roles = ["acceptor"]
