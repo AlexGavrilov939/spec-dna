@@ -4636,3 +4636,446 @@ vitest/strong|total|unbound|-|-|template|-
         );
     }
 }
+
+// `evidence run` and SD622 (design 0.8.2, D102 and D103)
+//
+// A test of a time sets each modification time with `File::set_modified`, so no
+// test reads the clock of the file system. The files that a program of the run
+// writes get the real time, and it is later than each fixed time.
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// A fixed time: `secs` seconds after a base in the past.
+fn at(secs: u64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(1_700_000_000 + secs)
+}
+
+fn set_time(r: &Repo, path: &str, secs: u64) {
+    let f = std::fs::OpenOptions::new()
+        .write(true)
+        .open(r.dir.join(path))
+        .unwrap();
+    f.set_modified(at(secs)).unwrap();
+}
+
+/// Gives each tracked file the time `at(0)`, so a file that a test edits and
+/// dates later is the only newer file.
+fn age_tracked(r: &Repo) {
+    for p in r.git_out(&["ls-files"]).lines() {
+        set_time(r, p, 0);
+    }
+}
+
+/// The report of the line format with one passed case.
+const LINE_REPORT: &str = "spec-dna-report 1\npass\ttests/test_valves.py\ttest_closes_on_timeout\n";
+
+/// A shell command that writes `LINE_REPORT` to `path`.
+fn write_report(path: &str) -> String {
+    format!(
+        "printf 'spec-dna-report 1\\npass\\ttests/test_valves.py\\ttest_closes_on_timeout\\n' > {path}"
+    )
+}
+
+fn line_pr(profile: &str) -> Repo {
+    pr(profile, REPORTS, &[("tests/test_valves.py", PY_TEST)])
+}
+
+/// `evidence run -- sh -c <script>`: exit code, stdout, stderr.
+fn run_sh(r: &Repo, script: &str) -> (i32, String, String) {
+    r.run(&["evidence", "run", "--", "sh", "-c", script])
+}
+
+/// The tree hash of a stamp file.
+fn stamp_tree(r: &Repo, report: &str) -> String {
+    r.read(&format!("{report}.stamp"))
+        .lines()
+        .find_map(|l| l.strip_prefix("tree "))
+        .expect("the stamp has a tree line")
+        .to_string()
+}
+
+#[test]
+fn an_old_report_with_no_earlier_stamp_gives_sd622() {
+    for profile in ["standard", "strict"] {
+        let r = line_pr(profile);
+        r.write("reports/r.txt", LINE_REPORT);
+        age_tracked(&r);
+        set_time(&r, "reports/r.txt", 10);
+        // The edit is the newest file of the code tree.
+        r.write("src/valves.py", "x = 2\n");
+        set_time(&r, "src/valves.py", 20);
+        let (code, out, err) = r.run(&["evidence", "stamp"]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        assert!(
+            err.contains("reused file src/valves.py"),
+            "{profile}: {err}"
+        );
+        assert!(
+            r.read("reports/r.txt.stamp")
+                .contains("reused file src/valves.py"),
+            "{profile}"
+        );
+        let (code, out) = check(&r, &[]);
+        let found = lines(&out, "SD622");
+        assert_eq!(found.len(), 1, "{profile}: {out}");
+        assert!(found[0].contains(": warning SD622 "), "{profile}: {out}");
+        assert!(
+            found[0].contains("reused file src/valves.py"),
+            "{profile}: {out}"
+        );
+        // The report still counts: no SD613 and no SD614. A warning gives code 0.
+        assert!(!has(&out, "SD613") && !has(&out, "SD614"), "{out}");
+        if profile == "standard" {
+            assert_eq!(code, 0, "{out}");
+        }
+    }
+}
+
+#[test]
+fn a_plain_stamp_of_an_old_report_gives_sd622() {
+    let r = line_pr("standard");
+    r.write("reports/r.txt", LINE_REPORT);
+    stamp(&r);
+    let first = stamp_tree(&r, "reports/r.txt");
+    // The code changes. The report is no newer than its stamp, and no file of
+    // the code tree is newer than the report: only the earlier stamp shows it.
+    age_tracked(&r);
+    r.write("src/valves.py", "x = 2\n");
+    set_time(&r, "src/valves.py", 5);
+    set_time(&r, "reports/r.txt", 10);
+    set_time(&r, "reports/r.txt.stamp", 20);
+    let (code, out, err) = r.run(&["evidence", "stamp"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains(&format!("reused stamp {first}")), "{err}");
+    let (code, out) = check(&r, &[]);
+    let found = lines(&out, "SD622");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains(&format!("reused stamp {first}")), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn the_documented_hook_gives_no_sd622() {
+    // Guard: the tests write the report after the edit, then the stamp runs.
+    let r = line_pr("standard");
+    r.write("reports/r.txt", LINE_REPORT);
+    stamp(&r);
+    age_tracked(&r);
+    set_time(&r, "reports/r.txt", 10);
+    set_time(&r, "reports/r.txt.stamp", 20);
+    r.write("src/valves.py", "x = 2\n");
+    set_time(&r, "src/valves.py", 30);
+    let hook = format!(
+        "{} && '{}' evidence stamp",
+        write_report("reports/r.txt"),
+        BIN
+    );
+    let out = std::process::Command::new("sh")
+        .args(["-c", &hook])
+        .current_dir(&r.dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(!err.contains("reused"), "{err}");
+    assert!(!r.read("reports/r.txt.stamp").contains("reused"));
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD622") && !has(&out, "SD614"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn a_deterministic_report_gives_no_sd622() {
+    // Guard of the compare of times in R1: a new run writes the same bytes.
+    let r = line_pr("standard");
+    r.write("reports/r.txt", LINE_REPORT);
+    stamp(&r);
+    age_tracked(&r);
+    r.write("src/valves.py", "x = 2\n");
+    set_time(&r, "src/valves.py", 5);
+    set_time(&r, "reports/r.txt.stamp", 20);
+    // The same bytes again, and a time that is later than the stamp.
+    r.write("reports/r.txt", LINE_REPORT);
+    set_time(&r, "reports/r.txt", 30);
+    let (code, out, err) = r.run(&["evidence", "stamp"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!err.contains("reused"), "{err}");
+    let (_, out) = check(&r, &[]);
+    assert!(!has(&out, "SD622"), "{out}");
+}
+
+#[test]
+fn a_stamp_of_version_1_gives_no_sd622() {
+    // Guard: 0.8.2 reads version 1 as a plain stamp with no `reused` line.
+    let r = line_pr("standard");
+    r.write("reports/r.txt", LINE_REPORT);
+    stamp(&r);
+    let text = r.read("reports/r.txt.stamp");
+    let keep: Vec<&str> = text
+        .lines()
+        .filter(|l| l.starts_with("tree ") || l.starts_with("report "))
+        .collect();
+    r.write(
+        "reports/r.txt.stamp",
+        &format!("spec-dna-stamp 1\n{}\n", keep.join("\n")),
+    );
+    // A file of the code tree is newer than the report, but a read of the
+    // stamp makes no such compare.
+    age_tracked(&r);
+    set_time(&r, "reports/r.txt", 10);
+    set_time(&r, "src/valves.py", 20);
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD622") && !has(&out, "SD615"), "{out}");
+    assert!(!has(&out, "SD614") && !has(&out, "SD613"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn sd622_is_off_in_lite() {
+    // Guard: the code is off in `lite`, and the stamp still warns on stderr.
+    let r = line_pr("lite");
+    r.write("reports/r.txt", LINE_REPORT);
+    age_tracked(&r);
+    set_time(&r, "reports/r.txt", 10);
+    set_time(&r, "src/valves.py", 20);
+    let (code, out, err) = r.run(&["evidence", "stamp"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD622"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn a_rule_makes_sd622_an_error_and_a_rule_turns_it_off() {
+    // Before the fix, the rule names no code: a configuration error.
+    let setup = |rules: &str| {
+        let r = pr_with(
+            "standard",
+            rules,
+            REPORTS,
+            &[("tests/test_valves.py", PY_TEST)],
+        );
+        r.write("reports/r.txt", LINE_REPORT);
+        age_tracked(&r);
+        set_time(&r, "reports/r.txt", 10);
+        r.write("src/valves.py", "x = 2\n");
+        set_time(&r, "src/valves.py", 20);
+        let (code, out, err) = r.run(&["evidence", "stamp"]);
+        assert_eq!(code, 0, "{out}{err}");
+        r
+    };
+    let r = setup("SD622 = \"error\"\n");
+    let (code, out) = check(&r, &[]);
+    let found = lines(&out, "SD622");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains(": error SD622 "), "{out}");
+    assert_eq!(code, 1, "{out}");
+    // The group `reports` sets it too, and `off` hides it.
+    let r = setup("reports = \"off\"\n");
+    let (_, out) = check(&r, &[]);
+    assert!(!has(&out, "SD622"), "{out}");
+}
+
+#[test]
+fn evidence_stamp_json_gives_the_field_reused() {
+    let r = line_pr("standard");
+    r.write("reports/r.txt", LINE_REPORT);
+    age_tracked(&r);
+    set_time(&r, "reports/r.txt", 10);
+    let (code, out, err) = r.run(&["evidence", "stamp", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("\"reused\":null"), "{out}");
+    r.write("src/valves.py", "x = 2\n");
+    set_time(&r, "src/valves.py", 20);
+    let (code, out, err) = r.run(&["evidence", "stamp", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("\"reused\":\"file src/valves.py\""), "{out}");
+}
+
+#[test]
+fn evidence_run_writes_a_stamp_of_the_kind_run_and_the_report_is_fresh() {
+    let r = line_pr("standard");
+    let (code, out, err) = run_sh(&r, &write_report("reports/r.txt"));
+    assert_eq!(code, 0, "{out}{err}");
+    let stamp_text = r.read("reports/r.txt.stamp");
+    assert_eq!(stamp_text.lines().next(), Some("spec-dna-stamp 2"));
+    assert!(stamp_text.contains("\nkind run\n"), "{stamp_text}");
+    assert!(stamp_text.contains("\nexit 0\n"), "{stamp_text}");
+    assert!(
+        stamp_text.contains("\ncommand sh -c printf "),
+        "{stamp_text}"
+    );
+    let tree = stamp_tree(&r, "reports/r.txt");
+    assert!(out.starts_with("ran `sh` (exit 0) at tree "), "{out}");
+    assert!(
+        out.contains(&format!(
+            "at tree {tree}; stamped 1 report(s): 1 pass, 0 fail, 0 skip"
+        )),
+        "{out}"
+    );
+    let (code, out) = check(&r, &[]);
+    assert!(
+        !has(&out, "SD613") && !has(&out, "SD614") && !has(&out, "SD615"),
+        "{out}"
+    );
+    assert!(!has(&out, "SD622"), "{out}");
+    assert_eq!(code, 0, "{out}");
+    // A code edit makes the report stale, as for a plain stamp.
+    r.write("src/valves.py", "x = 2\n");
+    let (code, out) = check(&r, &[]);
+    assert!(has(&out, "SD614"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn evidence_run_gives_the_arguments_after_the_double_dash_to_the_program() {
+    let r = line_pr("standard");
+    let script = format!(
+        "{}; test \"$1\" = --json && test \"$2\" = --all",
+        write_report("reports/r.txt")
+    );
+    let (code, out, err) = r.run(&[
+        "evidence", "run", "--", "sh", "-c", &script, "sh", "--json", "--all",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    // The flags are the flags of the program: the output is the text output.
+    assert!(out.starts_with("ran `sh` (exit 0)"), "{out}");
+}
+
+#[test]
+fn a_program_that_exits_with_1_gets_a_stamp_with_exit_1_and_evidence_run_exits_with_1() {
+    let r = line_pr("standard");
+    let script = format!("{}; exit 1", write_report("reports/r.txt"));
+    let (code, out, err) = run_sh(&r, &script);
+    assert_eq!(code, 1, "{out}{err}");
+    let stamp_text = r.read("reports/r.txt.stamp");
+    assert!(stamp_text.contains("\nkind run\n"), "{stamp_text}");
+    assert!(stamp_text.contains("\nexit 1\n"), "{stamp_text}");
+    assert!(err.contains("exit code 1"), "{err}");
+    assert!(out.contains("(exit 1)"), "{out}");
+}
+
+#[test]
+fn a_program_that_edits_a_tracked_code_file_gives_exit_1_and_no_stamp() {
+    let r = line_pr("standard");
+    r.write("reports/r.txt", LINE_REPORT);
+    stamp(&r);
+    let before = r.read("reports/r.txt.stamp");
+    set_time(&r, "reports/r.txt", 10);
+    let script = format!("echo y >> src/valves.py; {}", write_report("reports/r.txt"));
+    let (code, out, err) = run_sh(&r, &script);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("tree"), "{err}");
+    assert_eq!(r.read("reports/r.txt.stamp"), before);
+    // The same with a report that has no earlier stamp: no stamp appears.
+    let r = line_pr("standard");
+    let (code, out, err) = run_sh(&r, &script);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(!r.dir.join("reports/r.txt.stamp").exists());
+}
+
+#[test]
+fn a_program_that_writes_no_report_gives_exit_1_and_keeps_the_old_stamp() {
+    let r = line_pr("standard");
+    r.write("reports/r.txt", LINE_REPORT);
+    stamp(&r);
+    set_time(&r, "reports/r.txt", 10);
+    let before = r.read("reports/r.txt.stamp");
+    let (code, out, err) = run_sh(&r, ":");
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("no report"), "{err}");
+    assert_eq!(r.read("reports/r.txt.stamp"), before);
+    // After an edit of code, the old report is stale (SD614).
+    r.write("src/valves.py", "x = 2\n");
+    let (code, out) = check(&r, &[]);
+    assert!(has(&out, "SD614"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn a_program_that_writes_the_same_bytes_again_gets_a_new_stamp() {
+    let r = line_pr("standard");
+    r.write("reports/r.txt", LINE_REPORT);
+    stamp(&r);
+    let plain = r.read("reports/r.txt.stamp");
+    assert!(plain.contains("\nkind plain\n"), "{plain}");
+    // The old time differs from the time of a new write, whatever the clock.
+    set_time(&r, "reports/r.txt", 10);
+    let (code, out, err) = run_sh(&r, &write_report("reports/r.txt"));
+    assert_eq!(code, 0, "{out}{err}");
+    let run = r.read("reports/r.txt.stamp");
+    assert!(run.contains("\nkind run\n"), "{run}");
+}
+
+#[test]
+fn evidence_run_json_gives_the_fields_exit_and_kept() {
+    let r = line_pr("standard");
+    r.write("reports/old.txt", LINE_REPORT);
+    set_time(&r, "reports/old.txt", 10);
+    let (code, out, err) = run_sh(&r, &write_report("reports/new.txt"));
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("kept reports/old.txt: the run did not write it"),
+        "{out}"
+    );
+    assert!(r.dir.join("reports/new.txt.stamp").exists());
+    assert!(!r.dir.join("reports/old.txt.stamp").exists());
+    // The program shares stdout, so the JSON is the last line.
+    let (code, out, err) = r.run(&[
+        "evidence",
+        "run",
+        "--json",
+        "--",
+        "sh",
+        "-c",
+        &write_report("reports/new.txt"),
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let last = out.lines().last().unwrap();
+    assert!(last.contains("\"stamped\":1"), "{last}");
+    assert!(last.contains("\"exit\":0"), "{last}");
+    assert!(last.contains("\"kept\":[\"reports/old.txt\"]"), "{last}");
+}
+
+#[test]
+fn evidence_run_refuses_a_bad_command_line_or_a_bad_start() {
+    let r = line_pr("standard");
+    // No `--`, and no program after it: usage, exit code 2.
+    for args in [&["evidence", "run"][..], &["evidence", "run", "--"][..]] {
+        let (code, out, err) = r.run(args);
+        assert_eq!(code, 2, "{args:?}: {out}{err}");
+    }
+    // Another command keeps the old error for `--`.
+    let (code, _, err) = r.run(&["check", "--"]);
+    assert_eq!(code, 2, "{err}");
+    // A program that cannot start: exit code 4.
+    let (code, out, err) = r.run(&["evidence", "run", "--", "/nonexistent/program"]);
+    assert_eq!(code, 4, "{out}{err}");
+    // A program that a signal ends: exit code 1, and no stamp.
+    let script = format!("{}; kill -9 $$", write_report("reports/r.txt"));
+    let (code, out, err) = run_sh(&r, &script);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(!r.dir.join("reports/r.txt.stamp").exists());
+    // No `[evidence] reports`: exit code 3.
+    let r = Repo::with_config("[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n");
+    r.commit("base");
+    let (code, out, err) = run_sh(&r, ":");
+    assert_eq!(code, 3, "{out}{err}");
+}
+
+#[test]
+fn evidence_run_refuses_a_report_that_git_tracks_before_it_starts_the_program() {
+    let r = pr(
+        "standard",
+        "reports = [\"out/*\"]\n",
+        &[("tests/test_valves.py", PY_TEST)],
+    );
+    r.write("out/r.txt", LINE_REPORT);
+    r.commit("report");
+    let (code, out, err) = run_sh(&r, "touch ran");
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("git tracks"), "{err}");
+    assert!(!r.dir.join("ran").exists(), "the program started");
+}
