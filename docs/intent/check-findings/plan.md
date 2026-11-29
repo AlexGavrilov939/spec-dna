@@ -16,7 +16,8 @@ status: approved
 - `docs/profiles.md` The rows of the 2 codes.
 - `docs/test-report.md` Limit 3 of "Known limits" and the section "The test under the tag".
 - `docs/types.md` The summary with no pin.
-- `docs/commands.md` The links to the 2 headings of `docs/diagnostics.md` that now name SD623 and SD649.
+- `docs/commands.md` The links to the 2 headings of `docs/diagnostics.md` that now name SD623 and SD649, and the line of `check --reports`.
+- `src/finish.rs` The note of SD623 as a warning at step 5.
 
 ## Order
 

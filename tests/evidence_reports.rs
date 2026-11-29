@@ -5321,12 +5321,15 @@ fn finish_with_a_group_tag(rules: &str) -> Repo {
 }
 
 #[test]
-fn finish_goes_on_over_sd623_as_a_warning() {
-    // As SD621, a warning of the reports does not stop `finish`.
+fn finish_prints_sd623_as_a_warning_and_goes_on() {
     let r = finish_with_a_group_tag("");
     let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
     assert_eq!(code, 0, "{out}{err}");
-    assert!(!format!("{out}{err}").contains("SD623"), "{out}{err}");
+    let all = format!("{out}{err}");
+    assert!(
+        all.contains("warning SD623 tag-above-group: tests/test_valves.py:1: the tag stands above the group `class TestValves`"),
+        "{all}"
+    );
 }
 
 #[test]
