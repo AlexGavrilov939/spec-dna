@@ -3,7 +3,7 @@ change = "path-evidence"
 scope = ["CHANGELOG.md", "docs/adr/0035-summaries-for-a-source-file.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/profiles.md", "docs/types.md", "src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/glob.rs", "src/main.rs", "tests/context_evidence.rs", "tests/context_layers.rs", "tests/rollup_checks.rs"]
 paths = ["src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/glob.rs", "src/main.rs", "tests/context_evidence.rs", "tests/context_layers.rs", "tests/rollup_checks.rs"]
 tree = "b1faaac74a70c5cc"
-result = "accepted"
+result = "rejected"
 acknowledged-by = []
 
 [[acceptor]]
@@ -106,3 +106,12 @@ severity = "note"
 path = "CHANGELOG.md"
 line = 76
 text = "The SD648 entry says `empty, absolute, or with ..` and omits the backslash, which ADR 0035, docs/diagnostics.md and the fix text of SD648 name."
+
+[[follow-up]]
+brief = "832c490d468cbcfb"
+session = "4c8ccd02-ecff-4e64-8ad5-b8b94a79f4d6"
+agent = "unknown"
+tree = "d31bd009dec05045"
+closes = [3]
+result = "rejected"
+text = "Proof: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `pre-commit run --all-files` pass. `cargo test --test context_evidence --test context_layers --test rollup_checks` gives 16 passed and 1 ignored, 63 passed, and 52 passed. One full `cargo test`: 86 test binaries, 3,795 passed, 0 failed, 4 ignored. Note 3 is closed: the size test pins the sections and the sizes of the tier of each rule at 4,000, 8,000 and 20,000 (`TIERS`), and at 4,000 each other section that can be in full is in full, so the tier takes no room of them. Note 4: CHANGELOG.md now names the backslash, but CHANGELOG.md is not in `paths`, so the note stays open (D73, item 5). Notes 1 and 2 have no fix. Rejected, because the diff does more than fix note 3: src/context.rs (assemble, `if fallback { plan.retain(...) }`) changes the output of rule 4, and no note names this change. I ran tests/context_evidence.rs of HEAD against the source of 3cdf723 in my scratch folder: 16 passed and the `TIERS` table is the same, so no test fails without this code. In a scratch fixture where a rule cites packages/z/src/c.ts and has `depends-on: [product#users]`, 3cdf723 serves `product#control-product` as a stub of the tier `more`, and HEAD serves it in full in the tier `summary`. With `depends-on: [system#parts, summaries/valves#more]`, the head of `system` moves to the tier, and `valves` becomes a stub line of the tier, also with `[stale]`. Each try of the new code held: no section of the tiers `rule`, `cites` or `depends` is dropped, no section is in the text or the --json output 2 times, and 84 other requests (rules 1 to 3, document targets, --query, several paths, at 1,000, 4,000 and 8,000) are the same byte for byte. ADR 0035 (rule 4) and docs/commands.md still say that a section that another tier plans stays in its own tier, with no exception for the tier `more`. Next: a test that fails before this code, the rule in ADR 0035 and docs/commands.md, and a full run."
