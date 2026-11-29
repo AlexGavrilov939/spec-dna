@@ -1252,12 +1252,7 @@ fn dispatch_to_pin(a: &Args, cwd: &std::path::Path) -> Result<Option<u8>, Fatal>
     let Some(dir) = config::versions_dir() else {
         return Ok(None);
     };
-    let name = if cfg!(windows) {
-        "spec-dna.exe"
-    } else {
-        "spec-dna"
-    };
-    let target = dir.join(&pin).join("bin").join(name);
+    let target = dir.join(&pin).join("bin").join(config::program_name());
     let Some(canonical) = target
         .is_file()
         .then(|| target.canonicalize().ok())
@@ -1265,6 +1260,18 @@ fn dispatch_to_pin(a: &Args, cwd: &std::path::Path) -> Result<Option<u8>, Fatal>
     else {
         return Ok(None);
     };
+    // An empty file or a file of text would start `/bin/sh` and could pass in
+    // silence, so the file must start as a program.
+    let mut head = [0u8; 4];
+    let read = std::fs::File::open(&target)
+        .and_then(|mut f| std::io::Read::read(&mut f, &mut head))
+        .map_err(|e| Fatal::Io(format!("cannot read {}: {e}", repo::shown(&target))))?;
+    if !config::looks_like_program(&head[..read]) {
+        return Err(Fatal::Io(format!(
+            "cannot run {}: the file is not a program (it is empty, or it has no script line or program header)",
+            repo::shown(&target)
+        )));
+    }
     // A tree binary runs no other binary, so the gap between the commit of the
     // version and the commit of the pin still stops `check` (ADR 0013).
     let head = if staged { repo.staged() } else { repo };
@@ -1294,7 +1301,8 @@ fn dispatch_to_pin(a: &Args, cwd: &std::path::Path) -> Result<Option<u8>, Fatal>
         let status = child
             .status()
             .map_err(|e| Fatal::Io(format!("cannot run {}: {e}", repo::shown(&target))))?;
-        Ok(Some(status.code().unwrap_or(1) as u8))
+        // The exit code of Windows has 32 bits: `u8` would cut it.
+        std::process::exit(status.code().unwrap_or(1))
     }
 }
 

@@ -812,7 +812,8 @@ pub fn dispatch_pin(pin: &str, binary: &str) -> bool {
 /// is `<XDG_DATA_HOME>/spec-dna/versions`, else
 /// `<HOME>/.local/share/spec-dna/versions`. With `windows` it is
 /// `<LOCALAPPDATA>\spec-dna\versions`. An empty value counts as not set. A
-/// value of `XDG_DATA_HOME` that is not an absolute path counts as not set.
+/// value of `XDG_DATA_HOME`, `HOME` or `LOCALAPPDATA` that is not an
+/// absolute path counts as not set.
 /// A relative value of `SPEC_DNA_VERSIONS` gives no folder: the current folder
 /// is a folder of the repository, and a repository must not choose the file
 /// that runs. `None`: no folder is known.
@@ -825,12 +826,13 @@ pub fn versions_dir_from(
     if let Some(dir) = value("SPEC_DNA_VERSIONS") {
         return dir.is_absolute().then_some(dir);
     }
+    let absolute = |name: &str| value(name).filter(|p| p.is_absolute());
     let base = if windows {
-        value("LOCALAPPDATA")?
-    } else if let Some(xdg) = value("XDG_DATA_HOME").filter(|p| p.is_absolute()) {
+        absolute("LOCALAPPDATA")?
+    } else if let Some(xdg) = absolute("XDG_DATA_HOME") {
         xdg
     } else {
-        value("HOME")?.join(".local").join("share")
+        absolute("HOME")?.join(".local").join("share")
     };
     Some(base.join("spec-dna").join("versions"))
 }
@@ -844,31 +846,60 @@ pub fn versions_dir() -> Option<std::path::PathBuf> {
 /// a script line `#!`, or the magic bytes of ELF, Mach-O (thin and fat) or PE.
 /// An empty file, and a file of text, give `false`: `execvp` would start
 /// `/bin/sh` for them.
-// Stub of this step (tests first). The next commit writes the rule.
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn looks_like_program(_head: &[u8]) -> bool {
-    true
+pub fn looks_like_program(head: &[u8]) -> bool {
+    const MAGIC: [[u8; 4]; 9] = [
+        *b"\x7fELF",
+        // Mach-O: 32 and 64 bits, big and little endian.
+        [0xfe, 0xed, 0xfa, 0xce],
+        [0xfe, 0xed, 0xfa, 0xcf],
+        [0xce, 0xfa, 0xed, 0xfe],
+        [0xcf, 0xfa, 0xed, 0xfe],
+        // Mach-O fat file: 32 and 64 bit offsets.
+        [0xca, 0xfe, 0xba, 0xbe],
+        [0xbe, 0xba, 0xfe, 0xca],
+        [0xca, 0xfe, 0xba, 0xbf],
+        [0xbf, 0xba, 0xfe, 0xca],
+    ];
+    head.starts_with(b"#!")
+        || head.starts_with(b"MZ")
+        || head.get(..4).is_some_and(|h| MAGIC.iter().any(|m| m == h))
 }
 
 /// The line of the message of exit code 3 that names the folder of the binary
 /// of the pin (D104). `None` if `pin` is not an older pin of the minor line of
-/// `binary`. `dir` is the folder of the versions, or `None` if no folder is
-/// known.
+/// `binary`, or if the file of the pin is in the folder already: then the
+/// install step is not what is missing. `dir` is the folder of the versions, or
+/// `None` if no folder is known. The line ends with the case of a tree binary,
+/// because the message does not know the repository.
 pub fn install_hint(pin: &str, binary: &str, dir: Option<&std::path::Path>) -> Option<String> {
     if !dispatch_pin(pin, binary) {
         return None;
     }
     let place = match dir {
-        Some(dir) => format!(
-            "{}{}",
-            dir.join(pin).join("bin").display(),
-            std::path::MAIN_SEPARATOR
-        ),
+        Some(dir) => {
+            if dir.join(pin).join("bin").join(program_name()).is_file() {
+                return None;
+            }
+            format!(
+                "{}{}",
+                dir.join(pin).join("bin").display(),
+                std::path::MAIN_SEPARATOR
+            )
+        }
         None => format!("<versions>/{pin}/bin/"),
     };
     Some(format!(
-        "  Or install it in {place}, and spec-dna runs it for this tree (docs/quickstart.md#keep-2-versions)\n"
+        "  Or install it in {place}, and spec-dna runs it for this tree (docs/quickstart.md#keep-2-versions), unless this tree builds the binary of its own version\n"
     ))
+}
+
+/// The file name of the binary in `<versions>/<pin>/bin/`.
+pub fn program_name() -> &'static str {
+    if cfg!(windows) {
+        "spec-dna.exe"
+    } else {
+        "spec-dna"
+    }
 }
 
 /// Reads the key `spec-dna` of a configuration text with a line scan, for a
