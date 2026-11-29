@@ -48,5 +48,6 @@ This page lists each page of the documentation. The [README](../README.md) gives
 - [Harness additions of 0.8.1](design/0.8.1-harness-additions.md): the design of 5 harness additions: the subagent card, the limit of failed fixes, lessons, the cost report and `outline`.
 - [Design of 0.8.1, part B](design/0.8.1-b.md): the summaries of the areas in `context` for a source file (D101).
 - [Design of 0.8.1, part B: the holes of the bind](design/0.8.1-b-binding.md): the identity of a test case, many tags on one title, the notes of the acceptor, the level of SD621 in `strict`, and the tests on reports of real runners.
+- [Design of 0.8.2](design/0.8.2.md): `evidence run` and the kind of a stamp, the binary of the pin, the keys of the return states and of the card, a tag above a group, and the slices of the release.
 - [Research matrix](research/matrix.md): standards and prior art.
 - [Changelog](../CHANGELOG.md), [Contributing](../CONTRIBUTING.md), [Security](../SECURITY.md).
