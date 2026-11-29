@@ -1857,6 +1857,42 @@ fn upgrade_keeps_the_advisor_of_a_project_of_0_8_0() {
             assert!(r.dir.join(FALLBACK).exists(), "{what}");
             let claude = r.read("CLAUDE.md");
             assert!(claude.contains("The advisor (fable)"), "{what}\n{claude}");
+            // The advisor rule of the line changed: one note says so, with
+            // the files, and a second run is silent.
+            let notes: Vec<&str> = out
+                .lines()
+                .filter(|l| l.starts_with("note: the advisor rule changed in "))
+                .collect();
+            assert_eq!(notes.len(), 1, "{what}\n{out}");
+            assert!(notes[0].contains("`CLAUDE.md`"), "{what}\n{}", notes[0]);
+            r.commit("move to the new version");
+            let (code, out, err) = run(&r, &["upgrade"]);
+            assert_eq!(code, 0, "{what}: {out}{err}");
+            assert!(!out.contains("the advisor rule changed"), "{what}\n{out}");
         }
     }
+}
+
+#[test]
+fn the_ci_jobs_that_init_writes_install_the_version_of_the_binary() {
+    // GitLab: `init` prints the job, with the tag of its own version.
+    let r = repo();
+    let (code, out, err) = init_with(&r, "profile = \"standard\"\nci = \"gitlab\"\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains(&format!("--tag v{VERSION}\n")),
+        "the GitLab job installs the tag of this version:\n{out}"
+    );
+    // GitHub: the workflow builds the tag `v<pin>`, and the pin of the new
+    // `spec-dna.toml` is the version of the binary.
+    let r = repo();
+    let (code, out, err) = init_with(&r, "profile = \"standard\"\nci = \"github\"\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    let flow = r.read(".github/workflows/spec-dna.yml");
+    assert!(flow.contains("--tag \"v$pin\" spec-dna"), "{flow}");
+    assert!(
+        r.read("spec-dna.toml")
+            .contains(&format!("spec-dna = \"{VERSION}\"")),
+        "the pin is the version"
+    );
 }

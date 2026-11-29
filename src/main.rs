@@ -185,7 +185,9 @@ unreadable report (SD615), a requirement whose tag binds to no passed test
 case (SD616 with --all, SD617 for a change), and a tag that binds a case by
 its name only (SD621 with --all, and for a change). It does not combine with
 --staged. --json lists all diagnostics. With --reports, it also gives the
-field binds: the test and the result of each full tag.",
+field binds: the test and the result of each full tag. A report is JUnit XML
+or the line format `spec-dna-report 1`
+(docs/test-report.md#the-report-formats).",
     ),
     (
         "evidence",
@@ -196,7 +198,9 @@ hash of the report bytes. Run it after the tests, in the same job. It prints
 the count of reports and of passed, failed and skipped cases. Exit codes: 0
 stamped, 1 a report is unreadable (or git tracks it) or no file matches, so
 nothing got a stamp, 3 configuration (no [evidence] reports), 4 git or file
-error.",
+error. A report is JUnit XML or the line format `spec-dna-report 1`
+(docs/test-report.md#the-report-formats). A stamp does not prove that the
+tests ran on this tree: it proves that the report was stamped on this tree.",
     ),
     (
         "context",

@@ -452,4 +452,14 @@ A debt has no date and no expiry, because a check reads no clock. `status` and `
 - A definition line is not proof that the runner collects the test. A helper function with a name that no case has gives `no-case`, which is the correct result.
 - Without `--reports`, `check` keeps the rule of 0.7.1, so the hook `check --staged` needs no report.
 
+## Known limits of 0.8.1
+
+These limits stay in 0.8.1. `check` does not find them. The list holds 3 limits of the test reports and 2 limits of other commands, so that one page has all of them.
+
+1. A stamp on an old report makes the report read as fresh. `evidence stamp` writes the hash of the code tree now and the hash of the report bytes now. So the stamp proves that someone stamped the report on this tree. It does not prove that the tests ran on this tree. If you stamp a report that an old run wrote, `check --reports` finds no SD614. CI must run the tests and `spec-dna evidence stamp` in one step. Do not stamp a report in another step or by hand.
+2. An untracked source file is outside the tree hash ([The code tree and the stamp](#the-code-tree-and-the-stamp)). A change of such a file does not make a report stale. Run `git add` before the tests and the stamp.
+3. With reports on, a `covers:` tag above a group (`describe`, `context`, `suite` or `class`) binds to no case: the reason is `group` ([The test under the tag](#the-test-under-the-tag)). A test that a loop declares has no name that spec-dna reads, so its tag needs `case:<name>`.
+4. A roll-up summary over requirements that are all drafts gets no pins, and `check` gives no finding for it.
+5. `outline` reads Rust, Python, Go, JavaScript, TypeScript and Java only. For another file type it prints the line count and a note ([Files with no outline and limits](commands.md#files-with-no-outline-and-limits)).
+
 [Diagnostics](diagnostics.md#test-reports-sd613-to-sd617-and-sd621) lists the codes, and [commands](commands.md) gives `check --reports`, `show --reports` and the field `binds`.

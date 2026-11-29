@@ -228,7 +228,7 @@ tree 3f2a9c1b7e0d4a11
 report 9c1b7e0d4a113f2a
 ```
 
-`tree` is the hash of the code tree now. `report` is the hash of the bytes of the report. Run the command after the tests, in the same job, so the stamp is exact. It prints `stamped <n> report(s) at tree <hash>: <p> pass, <f> fail, <s> skip`. With `--json`, the output has `stamped`, `tree`, `pass`, `fail`, `skip` and `reports`: for each report, its `path`, `format` (`junit` or `lines`) and counts.
+`tree` is the hash of the code tree now. `report` is the hash of the bytes of the report. Run the command after the tests, in the same job, so the stamp is exact. A stamp proves that someone stamped the report on this tree. It does not prove that the tests ran on this tree, so a stamp on an old report makes it read as fresh ([Known limits of 0.8.1](test-report.md#known-limits-of-081)). It prints `stamped <n> report(s) at tree <hash>: <p> pass, <f> fail, <s> skip`. With `--json`, the output has `stamped`, `tree`, `pass`, `fail`, `skip` and `reports`: for each report, its `path`, `format` (`junit` or `lines`) and counts.
 
 It reads the whole set before it writes. If one report is unreadable, nothing gets a stamp. A report that git tracks is a refusal too, because a committed report can be a hand-written one. Exit codes: 0 stamped; 1 a report is unreadable, git tracks a report, or no file matches (nothing got a stamp); 2 usage (no `stamp`); 3 configuration (no `[evidence] reports`, a glob of it that is absolute or has `..`, or a different pin); 4 git or file error (also a folder of reports that exists and cannot be read).
 
@@ -1603,7 +1603,7 @@ to commit: git add -A -- :/spec-dna.toml :/docs/intent/dose-limit/intent.md
 
 The paths start with `:/`, so the command works from each folder. The command lists the new path of a move and not the old path, because `git mv` has already staged the rename.
 
-One `next:` line follows the command. SD503 does not count `spec-dna.toml` when only its pin, its table `[spec-dna-sha256]` and the new skill names in the list `skills` change to a later version ([diagnostics.md](diagnostics.md#files-that-sd503-counts)). In that case the line says that the commit can also hold other work. If `spec-dna.toml` has other edits, or the project is at 0.5 or earlier, the line says that the commit goes in a pull request of its own. A plan that leaves `spec-dna.toml` as it is has no `next:` line. If the project runs the pre-commit hook `typos` and has no setting for the hashes of the markers, a `note:` line follows ([init.md](init.md#spell-checkers)).
+One `next:` line follows the command. SD503 does not count `spec-dna.toml` when only its pin, its table `[spec-dna-sha256]` and the new skill names in the list `skills` change to a later version ([diagnostics.md](diagnostics.md#files-that-sd503-counts)). In that case the line says that the commit can also hold other work. If `spec-dna.toml` has other edits, or the project is at 0.5 or earlier, the line says that the commit goes in a pull request of its own. A plan that leaves `spec-dna.toml` as it is has no `next:` line. If the plan writes a file that holds an older advisor rule, one `note:` line names the files and the new rule: the model-team line and the team page ask for a consult only in a change of class `higher-risk`. The plan changes no role and no key, and a second run prints no such line. If the project runs the pre-commit hook `typos` and has no setting for the hashes of the markers, a `note:` line follows ([init.md](init.md#spell-checkers)).
 
 The report lists these items:
 

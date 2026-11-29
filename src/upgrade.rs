@@ -911,9 +911,44 @@ pub fn report(tree: &Tree, plan: &Plan, proof: &Proof) -> Result<Report, Fatal> 
             init::typos_note(&read)
                 .into_iter()
                 .chain(init::test_hook_notes(&read))
+                .chain(advisor_rule_note(&read, &plan.writes))
                 .collect()
         },
     })
+}
+
+/// The text of the advisor rule that the model-team line of `CLAUDE.md` and the
+/// team page of 0.8.1 hold. A file that has it holds the rule of 0.8.1.
+pub(crate) const ADVISOR_RULE: &str = "only in a change of class `higher-risk`";
+
+/// The one note for a change of the advisor rule. `writes` is the final text of
+/// each file that the plan writes, and `read` gives the text of a file now. A
+/// file that is in the project and has the advisor rule of 0.8.1 only after the
+/// plan holds an older rule: the model-team line asked for a consult in each
+/// change. The plan changes no key and no role, so a project with no advisor has
+/// no file of this kind.
+fn advisor_rule_note(
+    read: &dyn Fn(&str) -> Option<String>,
+    writes: &BTreeMap<String, String>,
+) -> Option<String> {
+    let files: Vec<&str> = writes
+        .iter()
+        .filter(|(path, text)| {
+            text.contains(ADVISOR_RULE) && read(path).is_some_and(|old| !old.contains(ADVISOR_RULE))
+        })
+        .map(|(path, _)| path.as_str())
+        .collect();
+    if files.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "the advisor rule changed in {}: the main session now consults the advisor only in a change of class `higher-risk`. Before, it consulted in each change. The rule is text: no gate checks it. The role `advisor` and the key `advisorModel` stay",
+        files
+            .iter()
+            .map(|f| format!("`{f}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
 }
 
 // --- the command ---
@@ -1755,6 +1790,57 @@ mod tests {
         );
         out.sort_by(|a, b| a.1.cmp(&b.1));
         out
+    }
+
+    fn writes_of(files: &[(&str, &str)]) -> BTreeMap<String, String> {
+        files
+            .iter()
+            .map(|(p, t)| (p.to_string(), t.to_string()))
+            .collect()
+    }
+
+    const OLD_LINE: &str = "Model team: opus builds. Consult the advisor before you choose an approach, before you say that a task is done, and when the same error occurs twice. ";
+    const NEW_LINE: &str = "Model team: opus builds. Consult the advisor only in a change of class `higher-risk` (the `class` of its `intent.md`): before you choose an approach. ";
+
+    #[test]
+    fn the_advisor_rule_note_names_each_file_that_changes_its_rule() {
+        let old: HashMap<&str, &str> = HashMap::from([
+            ("CLAUDE.md", OLD_LINE),
+            ("AGENTS.md", OLD_LINE),
+            (
+                ".claude/agents/model-team.md",
+                "At each consult, the advisor reads the whole context.",
+            ),
+        ]);
+        let read = |p: &str| old.get(p).map(|t| t.to_string());
+        let writes = writes_of(&[
+            ("CLAUDE.md", NEW_LINE),
+            ("AGENTS.md", NEW_LINE),
+            (".claude/agents/model-team.md", NEW_LINE),
+            (".claude/skills/spec-dna/SKILL.md", "no rule here"),
+        ]);
+        let note = advisor_rule_note(&read, &writes).expect("a note");
+        assert!(note.starts_with("the advisor rule changed in `.claude/agents/model-team.md`, `AGENTS.md`, `CLAUDE.md`: "), "{note}");
+        assert!(!note.contains('\n'), "{note}");
+    }
+
+    #[test]
+    fn the_advisor_rule_note_is_silent_when_the_rule_stays_or_the_file_is_new() {
+        // A file that has the rule already: the second run changes nothing.
+        let read = |p: &str| (p == "CLAUDE.md").then(|| NEW_LINE.to_string());
+        assert!(advisor_rule_note(&read, &writes_of(&[("CLAUDE.md", NEW_LINE)])).is_none());
+        // A new file has no older rule.
+        let none = |_: &str| None;
+        assert!(advisor_rule_note(&none, &writes_of(&[("CLAUDE.md", NEW_LINE)])).is_none());
+        // A text with no advisor rule, such as a project with no advisor.
+        let old = |_: &str| Some(OLD_LINE.to_string());
+        assert!(
+            advisor_rule_note(
+                &old,
+                &writes_of(&[("CLAUDE.md", "Model team: opus builds. ")])
+            )
+            .is_none()
+        );
     }
 
     const OWN_AGENT: &str = "---\nname: verifier\ndescription: My own.\n---\nMine.\n";

@@ -2,7 +2,7 @@
 
 This file lists the changes of each version. The project uses [Semantic Versioning](https://semver.org). Diagnostic codes are in [docs/diagnostics.md](docs/diagnostics.md).
 
-## 0.8.1 - 2026-11-28
+## 0.8.1 - 2026-11-29
 
 0.8.1 makes a `covers:` tag bind the test directly under it, by the full identity of the test. This fixes a false proof of 0.8.0: a tag above an import line could bind a case of another file through the word `it`. The release also serves the summaries of the areas for a source file, pins more sources in the roll-up, adds 3 hooks of the harness, and adds `transcript --cost` and `outline`. A new `lite` or `standard` project gets no advisor. It adds 5 diagnostic codes (SD621, SD646, SD647, SD648 and SD942), 1 command, 3 hooks and 4 configuration keys. A project of 0.8.0 moves with `spec-dna upgrade`. In `lite`, each new code is off.
 
@@ -131,12 +131,24 @@ Changes of output and of defaults:
 - The skill `execute` of `standard` and `strict` gives the 5 lines of the task brief and the actions of the return states. It no longer names the hook `protect-tests`, which gives the person its own reason. Its body has 2,485 bytes, from 2,263. The description does not change, so the bytes of each request of the main session do not change.
 - In `standard` and `strict`, the adapter skill and `Explore` tell an agent to run `outline` before it reads a long code file. The adapter skill grows by 109 bytes, and the file of `Explore` by 105 bytes. No description changes, so the prefix of each request of the main session stays at 509 bytes for the adapters. Each request that holds one of the 2 texts sends its new bytes again.
 - `transcript` counts `outline` as a spec-dna command. Before, such a call counted as `other`.
+- `upgrade` prints one `note:` line when it writes a file that holds an older advisor rule (the model-team line of `CLAUDE.md`, or the team page). The line names the files and the new rule: a consult only in a change of class `higher-risk`. A second run prints no such line. The plan still changes no role and no key.
+- The `--help` of `check` and of `evidence` names the line format of a test report, `spec-dna-report 1`, and links its page (`docs/test-report.md#the-report-formats`). The `--help` of `evidence` also says what a stamp proves.
 
 ### Fixed
 
 - `layer add --dry-run` writes nothing now. In 0.8.0, it wrote `spec-dna.toml`. It prints what it would write, and `--json` has the key `dry_run`.
 - `transcript` no longer replaces the usage of a request with a later copy that has fewer output tokens. The file of a forked subagent can hold such an early copy of a request of its parent. The read report changes only for a transcript that has such a copy.
 - The hook `context-meter` stopped a builder subagent at its level of 250,000 tokens. It had 2 candidate causes, and this version fixes both. First, the hook read the top-level `usage` of a line. A request that calls the advisor can have more than one iteration, and the top-level usage can be their sum, so a context of 130,000 tokens read as 260,000. In local transcripts, such a line has the form message, advisor, message or message, message, and its top-level usage equals the sum of the iterations of type `message`. The hook now reads the 3 token fields of the last iteration of type `message` in `usage.iterations` that has one of them, and the top-level `usage` when the line has no such iteration. With one iteration, the result is the result of 0.8.0. In a test, a line with a top-level sum of 260,000 and 2 iterations of 130,000 gives no notice at the level 250,000. Second, a line of the model `<synthetic>` has a usage of 0. It deleted the state of the meter, so the notice spoke again at the next crossing. The hook now skips such a line and reads the line before it. The hook is in the binary, so a project gets the fix with the binary, and no generated file changes.
+
+### Known limits of 0.8.1
+
+These limits stay in 0.8.1, and `check` does not find them. [docs/test-report.md](docs/test-report.md#known-limits-of-081) has the same list.
+
+- A stamp on an old report makes the report read as fresh. `evidence stamp` proves that someone stamped the report on this tree. It does not prove that the tests ran on this tree. CI must run the tests and the stamp in one step.
+- An untracked source file is outside the tree hash. A change of it does not make a report stale.
+- With reports on, a `covers:` tag above a group (`describe`) binds to no case. A test that a loop declares needs `case:`.
+- A summary over requirements that are all drafts gets no pins, and `check` says nothing.
+- `outline` reads Rust, Python, Go, JavaScript, TypeScript and Java only.
 
 ### Not in 0.8.1
 
