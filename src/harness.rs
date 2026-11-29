@@ -516,6 +516,15 @@ pub struct Harness {
     /// `[harness] fix-limit`: the limit of the hook `fix-limit`, and 0 turns it
     /// off. `None`: as for `subagent_card`.
     pub fix_limit: Option<u32>,
+    /// `[harness] return-states` (design 0.8.2, D105): the 4 lines of the return
+    /// states, in the order of the 4 meanings (complete, complete with concerns,
+    /// needs context, blocked), or `[]` for no state. `None`: the file has no
+    /// such key, and the lines are those of 0.8.1.
+    pub return_states: Option<Vec<String>>,
+    /// `[harness] card-agents` (D105): the agents that get the card and the
+    /// check of `return-state`. The entries are `*`, `spec-dna` and names.
+    /// `None`: the file has no such key, and the list is `["*"]`.
+    pub card_agents: Option<Vec<String>>,
     /// The folders of the `intent` layer, from the repository root, one for
     /// each root. `Config::parse` sets them, as it sets `tests`. `parse`
     /// leaves the list empty, and `toml_section` does not write it.
@@ -595,6 +604,104 @@ fn token(s: &str, key: &str, what: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The most bytes of one line of `[harness] return-states`.
+const STATE_LINE_MAX: usize = 40;
+/// The most bytes of the 4 lines of `[harness] return-states` together. The card
+/// of `acceptor` then has 800 bytes or fewer.
+const STATE_LINES_MAX: usize = 80;
+/// The most entries of `[harness] card-agents`, and the most characters of a name.
+const CARD_AGENTS_MAX: usize = 32;
+const AGENT_NAME_MAX: usize = 64;
+
+/// Reads `[harness] return-states` (design 0.8.2, D105): a list of 4 lines or
+/// `[]`. A line has 1 to 40 bytes of `A` to `Z`, `a` to `z`, `0` to `9`, a space,
+/// `_`, `-`, `:` and `.`, and no space at its 2 ends. The 4 lines are
+/// different, and they have 80 bytes or fewer together. The character set
+/// keeps each line safe in a quoted word of a shell command.
+fn parse_return_states(v: Option<&Toml>) -> Result<Option<Vec<String>>, String> {
+    let Some(v) = v else { return Ok(None) };
+    let key = "harness.return-states";
+    let list = v
+        .as_array()
+        .and_then(|a| a.iter().map(|x| x.as_str().map(str::to_string)).collect())
+        .ok_or_else(|| format!("`{key}` must be a list of 4 lines, or `[]`"))
+        .and_then(|l: Vec<String>| {
+            if l.is_empty() || l.len() == 4 {
+                Ok(l)
+            } else {
+                Err(format!(
+                    "`{key}` must hold 4 lines, or none; it holds {}",
+                    l.len()
+                ))
+            }
+        })?;
+    let ok_char = |c: char| c.is_ascii_alphanumeric() || " _-:.".contains(c);
+    for (i, line) in list.iter().enumerate() {
+        if line.is_empty() || line.len() > STATE_LINE_MAX {
+            return Err(format!(
+                "`{key}` line {} must have 1 to {STATE_LINE_MAX} bytes",
+                i + 1
+            ));
+        }
+        if !line.chars().all(ok_char) {
+            return Err(format!(
+                "`{key}` line {} has a character that is not allowed; use `A` to `Z`, `a` to `z`, `0` to `9`, a space, `_`, `-`, `:` and `.`",
+                i + 1
+            ));
+        }
+        if line.starts_with(' ') || line.ends_with(' ') {
+            return Err(format!(
+                "`{key}` line {} must have no space at its start or its end",
+                i + 1
+            ));
+        }
+        if list[..i].contains(line) {
+            return Err(format!("`{key}` line {} repeats an earlier line", i + 1));
+        }
+    }
+    if list.iter().map(String::len).sum::<usize>() > STATE_LINES_MAX {
+        return Err(format!(
+            "`{key}` has more than {STATE_LINES_MAX} bytes in the 4 lines together"
+        ));
+    }
+    Ok(Some(list))
+}
+
+/// Reads `[harness] card-agents` (design 0.8.2, D105): 1 to 32 entries. An entry
+/// is `*` (alone), `spec-dna` or a name of 1 to 64 characters of `A` to `Z`, `a`
+/// to `z`, `0` to `9`, `_` and `-`. `[]` is an error: `subagent-card = false`
+/// turns the card off.
+fn parse_card_agents(v: Option<&Toml>) -> Result<Option<Vec<String>>, String> {
+    let Some(v) = v else { return Ok(None) };
+    let key = "harness.card-agents";
+    let list: Vec<String> = v
+        .as_array()
+        .and_then(|a| a.iter().map(|x| x.as_str().map(str::to_string)).collect())
+        .ok_or_else(|| format!("`{key}` must be a list of agent names"))?;
+    if list.is_empty() || list.len() > CARD_AGENTS_MAX {
+        return Err(format!(
+            "`{key}` must have 1 to {CARD_AGENTS_MAX} entries; to turn the card off, set `subagent-card = false`"
+        ));
+    }
+    for name in &list {
+        let ok = name == "*"
+            || (!name.is_empty()
+                && name.len() <= AGENT_NAME_MAX
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+        if !ok {
+            return Err(format!(
+                "`{key}` entry `{name}` is not valid; use `*`, `spec-dna` or a name of 1 to {AGENT_NAME_MAX} characters of `A` to `Z`, `a` to `z`, `0` to `9`, `_` and `-`"
+            ));
+        }
+    }
+    if list.len() > 1 && list.iter().any(|n| n == "*") {
+        return Err(format!("`{key}`: the entry `*` must stand alone"));
+    }
+    Ok(Some(list))
+}
+
 impl Harness {
     /// The defaults for a level (ADR 0004, "Roles").
     pub fn new(level: Level) -> Harness {
@@ -613,6 +720,8 @@ impl Harness {
             protect_approvals: None,
             subagent_card: None,
             fix_limit: None,
+            return_states: None,
+            card_agents: None,
             intent_dirs: Vec::new(),
             tests: Vec::new(),
             no_change_class: false,
@@ -707,6 +816,55 @@ impl Harness {
         self.level != Level::None && self.fix_limit.is_some_and(|n| n > 0)
     }
 
+    /// The return states of the configuration (D105).
+    pub fn states(&self) -> harness_text::States {
+        harness_text::States::of(self.return_states.as_deref())
+    }
+
+    /// True if the configuration writes the hook `return-state`: the card hook
+    /// is on, and the return states are not off.
+    pub fn state_hook_on(&self) -> bool {
+        self.card_hook_on() && self.states() != harness_text::States::Off
+    }
+
+    /// The agent types that the commands of `subagent-card` and `return-state`
+    /// carry as `--agent` (D105). `spec-dna` stands for the agents whose file the
+    /// configuration writes, and `general-purpose`. No name: the key is absent or
+    /// `["*"]`, so the commands have no flag and the hooks act for each agent.
+    pub fn card_agent_names(&self) -> Vec<String> {
+        let Some(list) = self.card_agents.as_ref().filter(|l| l.as_slice() != ["*"]) else {
+            return Vec::new();
+        };
+        let mut out: Vec<String> = Vec::new();
+        let mut put = |name: &str| {
+            if !out.iter().any(|n| n == name) {
+                out.push(name.to_string());
+            }
+        };
+        for entry in list {
+            if entry == "spec-dna" {
+                for def in AGENT_DEFS.iter().filter(|d| self.writes_agent(d)) {
+                    put(def.name);
+                }
+                put("general-purpose");
+            } else {
+                put(entry);
+            }
+        }
+        out
+    }
+
+    /// True if `generated_files` has the agent file of `def`.
+    fn writes_agent(&self, def: &AgentDef) -> bool {
+        let c = self.cfg(def.role);
+        let model = if def.role == Role::Advisor {
+            &c.agent
+        } else {
+            &c.model
+        };
+        self.level != Level::None && self.on(def.role) && *model != Model::None
+    }
+
     /// Reads the `[harness]` table. With level `none`, it still reads the other
     /// keys, but it does not check the roles against the level.
     pub fn parse(v: &Toml) -> Result<Harness, String> {
@@ -795,6 +953,8 @@ impl Harness {
             Some(_) => return Err("`harness.subagent-card` must be true or false".into()),
         }
         h.fix_limit = f.opt_u32("fix-limit")?;
+        h.card_agents = parse_card_agents(f.take("card-agents"))?;
+        h.return_states = parse_return_states(f.take("return-states"))?;
         if let Some(v) = f.take("roles") {
             let roles = v.as_table().ok_or("`harness.roles` must be a table")?;
             // A role of 0.5 gives its own error, before any other key is read.
@@ -920,6 +1080,12 @@ impl Harness {
         }
         if let Some(n) = self.fix_limit {
             s += &format!("fix-limit = {n}\n");
+        }
+        if let Some(l) = &self.card_agents {
+            s += &format!("card-agents = [{}]\n", strs(l));
+        }
+        if let Some(l) = &self.return_states {
+            s += &format!("return-states = [{}]\n", strs(l));
         }
         s += "\n[harness.roles]\n";
         for r in Role::ALL
@@ -1314,11 +1480,17 @@ fn render_agent(
 /// The text is a function of the skill and the profile (D76), so the file is
 /// the same in each project of one profile.
 pub(crate) fn render_skill(skill: Skill, profile: Profile) -> String {
+    render_skill_with(skill, profile, &harness_text::States::Default)
+}
+
+/// `render_skill` for a configuration with the return states `states` (design
+/// 0.8.2, D105). Step 3 of the skill `execute` names them.
+fn render_skill_with(skill: Skill, profile: Profile, states: &harness_text::States) -> String {
     let s = format!(
         "---\nname: {}\ndescription: {}\n---\n\n{}\n",
         skill.name(),
         harness_text::description(skill),
-        harness_text::body(skill, profile)
+        harness_text::body_with(skill, profile, states)
     );
     format!("{s}\n{}\n", marker_text(&s))
 }
@@ -1453,9 +1625,22 @@ fn team_page(h: &Harness) -> String {
     }
     // The page prints the card, so a pull request shows each change of it.
     if h.card_hook_on() {
+        let agents = h.card_agent_names();
+        let who = if agents.is_empty() {
+            "gives each subagent".to_string()
+        } else {
+            format!(
+                "gives only these subagents ({})",
+                agents
+                    .iter()
+                    .map(|a| format!("`{a}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
         s += &format!(
-            "\n## Subagent card\n\nThe hook `subagent-card` gives each subagent this card when it starts. The agent file and the brief of the subagent have priority over it. The agent `acceptor` gets another line 3: commit only `acceptance.toml`, and do not push.\n\n```text\n{}\n```\n",
-            harness_text::SUBAGENT_CARD
+            "\n## Subagent card\n\nThe hook `subagent-card` {who} this card when it starts. The agent file and the brief of the subagent have priority over it. The agent `acceptor` gets another line 3: commit only `acceptance.toml`, and do not push.\n\n```text\n{}\n```\n",
+            harness_text::card_with("", &h.states())
         );
     }
     if h.context_hook_on()
@@ -1484,7 +1669,27 @@ fn team_page(h: &Harness) -> String {
             s += "`protect-approvals` denies a call that runs `spec-dna approve`, and a `git commit` that sets the status of an artifact of a change to `accepted` or `approved`. Only a person approves. ";
         }
         if h.card_hook_on() {
-            s += "`subagent-card` gives each subagent the card above when it starts. `return-state` asks a subagent once for the last line `State: <state>` when its report has none. ";
+            let (each, one) = if h.card_agent_names().is_empty() {
+                ("each subagent", "a subagent")
+            } else {
+                (
+                    "each subagent of `card-agents`",
+                    "a subagent of `card-agents`",
+                )
+            };
+            s += &format!("`subagent-card` gives {each} the card above when it starts. ");
+            if h.state_hook_on() {
+                // The words of 0.8.1 stay for the lines of 0.8.1.
+                let last = match h.states().list() {
+                    Some(list) if h.states() != harness_text::States::Default => {
+                        format!("a last line that is {list}")
+                    }
+                    _ => "the last line `State: <state>`".to_string(),
+                };
+                s += &format!(
+                    "`return-state` asks {one} once for {last} when its report has none. "
+                );
+            }
         }
         if let (true, Some(n)) = (h.fix_hook_on(), h.fix_limit) {
             s += &format!(
@@ -1580,7 +1785,7 @@ pub fn generated_files(h: &Harness) -> Vec<Generated> {
     for skill in &h.skills {
         out.push(Generated {
             path: skill.path(),
-            text: render_skill(*skill, h.profile),
+            text: render_skill_with(*skill, h.profile, &h.states()),
             agent: None,
             skill: Some(*skill),
             note: format!("skill {}", skill.name()),
@@ -1969,18 +2174,45 @@ fn approvals_command(h: &Harness) -> String {
     c + " 2>/dev/null || true"
 }
 
-/// The command of a hook with no flag.
-fn plain_command(name: &str) -> String {
-    format!("spec-dna hook {name} 2>/dev/null || true")
+/// The command of the hooks `subagent-card` and `return-state` (design 0.8.2,
+/// D105). A hook reads no `spec-dna.toml`, so the command carries the return
+/// states and the agents as flags: 4 `--state` for 4 lines, one empty `--state`
+/// for no state (only the card has it, because `[]` writes no `return-state`),
+/// and one `--agent` for each name of `card-agents`. With the lines of 0.8.1 and
+/// no `card-agents`, the command has no flag, as in 0.8.1.
+fn card_command(h: &Harness, name: &str) -> String {
+    let mut c = format!("spec-dna hook {name}");
+    match h.states() {
+        harness_text::States::Default => {}
+        harness_text::States::Off => c += " --state ''",
+        harness_text::States::Lines(lines) => {
+            for l in &lines {
+                c += &format!(" --state {}", shell_quote(l));
+            }
+        }
+    }
+    for a in h.card_agent_names() {
+        c += &format!(" --agent {a}");
+    }
+    c + " 2>/dev/null || true"
 }
 
-/// The command of the hook `fix-limit`: the limit, and one `--intent` for each
-/// folder of the `intent` layer. Its 2 entries have this one command.
+/// The command of the hook `fix-limit`: the limit, one `--intent` for each
+/// folder of the `intent` layer, and `--blocked` with the line of the state
+/// "blocked", or with an empty value when the states are off (D105). Its 2
+/// entries have this one command.
 fn fix_command(h: &Harness) -> String {
     let limit = h.fix_limit.unwrap_or(0);
     let mut c = format!("spec-dna hook fix-limit --limit {limit}");
     for d in &h.intent_dirs {
         c += &format!(" --intent {}", shell_quote(d));
+    }
+    match h.states() {
+        harness_text::States::Default => {}
+        harness_text::States::Off => c += " --blocked ''",
+        harness_text::States::Lines([_, _, _, blocked]) => {
+            c += &format!(" --blocked {}", shell_quote(&blocked));
+        }
     }
     c + " 2>/dev/null || true"
 }
@@ -2051,12 +2283,15 @@ fn wants(h: &Harness) -> Vec<Want> {
         command: h.approvals_hook_on().then(|| approvals_command(h)),
     });
     // The matcher `.+` skips an internal agent with an empty `agent_type`.
-    for (event, name) in [("SubagentStart", CARD_HOOK), ("SubagentStop", STATE_HOOK)] {
+    for (event, name, on) in [
+        ("SubagentStart", CARD_HOOK, h.card_hook_on()),
+        ("SubagentStop", STATE_HOOK, h.state_hook_on()),
+    ] {
         w.push(Want::Hook {
             event,
             matcher: ".+",
             name,
-            command: h.card_hook_on().then(|| plain_command(name)),
+            command: on.then(|| card_command(h, name)),
         });
     }
     // One entry for each event: the merge finds a handler by its event and its
@@ -2898,6 +3133,187 @@ mod tests {
             .into_iter()
             .map(|g| (g.path, g.text))
             .collect()
+    }
+
+    fn command_of(h: &Harness, name: &str) -> Option<String> {
+        wants(h).into_iter().find_map(|w| match w {
+            Want::Hook {
+                name: n, command, ..
+            } if n == name => command,
+            _ => None,
+        })
+    }
+
+    /// A configuration with the card on, and the 2 new keys as `extra` says.
+    fn card_on(extra: &str) -> Harness {
+        parse(&format!(
+            "level = \"lean\"\nsubagent-card = true\nfix-limit = 3\n{extra}"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_new_keys_read_and_write_back() {
+        let h = card_on(
+            "card-agents = [\"spec-dna\", \"builder\"]\nreturn-states = [\"A\", \"B 2\", \"C.\", \"D:\"]\n",
+        );
+        assert_eq!(
+            h.card_agents,
+            Some(vec!["spec-dna".into(), "builder".into()])
+        );
+        assert_eq!(h.return_states.as_ref().map(Vec::len), Some(4));
+        let t: toml::Table = h.toml_section().parse().unwrap();
+        assert_eq!(Harness::parse(&t["harness"]).unwrap(), h);
+        // `[]` stays `[]`, and a file with no key writes no key.
+        let off = card_on("return-states = []\n");
+        assert_eq!(off.return_states, Some(Vec::new()));
+        assert!(off.toml_section().contains("\nreturn-states = []\n"));
+        let none = card_on("");
+        assert!(!none.toml_section().contains("card-agents"));
+        assert!(!none.toml_section().contains("return-states"));
+    }
+
+    #[test]
+    fn a_value_of_the_new_keys_that_the_rules_refuse_is_an_error() {
+        let long = |c: &str, n: usize| c.repeat(n);
+        let states = |l: &[&str]| {
+            let q: Vec<String> = l.iter().map(|x| format!("\"{x}\"")).collect();
+            format!("level = \"lean\"\nreturn-states = [{}]\n", q.join(", "))
+        };
+        assert!(parse(&states(&["a", "b", "c", "d"])).is_ok());
+        let bad: Vec<String> = vec![
+            states(&["a", "b", "c"]),
+            states(&["a", "b", "c", "d", "e"]),
+            states(&["a", "b", "c", "it's"]),
+            states(&["a", "b", "c", "d\\\\"]),
+            states(&["a", "b", "c", "d\\n"]),
+            states(&["a", "b", "c", "é"]),
+            states(&["a", "b", "c", " d"]),
+            states(&["a", "b", "c", "d "]),
+            states(&["a", "b", "c", "a"]),
+            states(&["a", "b", "c", ""]),
+            states(&["a", "b", "c", &long("d", 41)]),
+            states(&[
+                &long("a", 20),
+                &long("b", 20),
+                &long("c", 20),
+                &long("d", 21),
+            ]),
+            "level = \"lean\"\nreturn-states = \"a\"\n".to_string(),
+            "level = \"lean\"\nreturn-states = [1, 2, 3, 4]\n".to_string(),
+        ];
+        for text in &bad {
+            let e = parse(text).unwrap_err();
+            assert!(e.contains("harness.return-states"), "{text}: {e}");
+        }
+        assert!(
+            parse(&states(&[
+                &long("a", 20),
+                &long("b", 20),
+                &long("c", 20),
+                &long("d", 20)
+            ]))
+            .is_ok()
+        );
+        assert!(parse(&states(&[&long("a", 40), "b", "c", "d"])).is_ok());
+        let agents = |l: &str| format!("level = \"lean\"\ncard-agents = {l}\n");
+        for ok in [
+            "[\"*\"]",
+            "[\"spec-dna\"]",
+            "[\"a\", \"b_c-1\"]",
+            &format!("[\"{}\"]", long("a", 64)),
+        ] {
+            assert!(parse(&agents(ok)).is_ok(), "{ok}");
+        }
+        let many = format!("[{}]", vec!["\"a\""; 33].join(", "));
+        let big = format!("[\"{}\"]", long("a", 65));
+        for no in [
+            "[]",
+            "[\"*\", \"a\"]",
+            "[\"a b\"]",
+            "[\"it's\"]",
+            "[\"\"]",
+            "\"a\"",
+            "[1]",
+            &many,
+            &big,
+        ] {
+            let e = parse(&agents(no)).unwrap_err();
+            assert!(e.contains("harness.card-agents"), "{no}: {e}");
+        }
+    }
+
+    #[test]
+    fn the_commands_of_the_card_hooks_carry_the_keys_as_flags() {
+        // No key: the commands of 0.8.1.
+        let h = card_on("");
+        let plain = |n: &str| format!("spec-dna hook {n} 2>/dev/null || true");
+        assert_eq!(
+            command_of(&h, "subagent-card"),
+            Some(plain("subagent-card"))
+        );
+        assert_eq!(command_of(&h, "return-state"), Some(plain("return-state")));
+        assert_eq!(
+            command_of(&h, "fix-limit").as_deref(),
+            Some("spec-dna hook fix-limit --limit 3 2>/dev/null || true")
+        );
+        // The lines of 0.8.1 and `["*"]` are no flag either.
+        let h = card_on(
+            "card-agents = [\"*\"]\nreturn-states = [\"State: COMPLETE\", \"State: COMPLETE_WITH_CONCERNS\", \"State: NEEDS_CONTEXT\", \"State: BLOCKED\"]\n",
+        );
+        assert_eq!(
+            command_of(&h, "subagent-card"),
+            Some(plain("subagent-card"))
+        );
+        assert_eq!(command_of(&h, "return-state"), Some(plain("return-state")));
+        // 4 lines: 4 `--state`, and `--blocked`.
+        let h = card_on(
+            "return-states = [\"FINISHED\", \"FINISHED WITH NOTES\", \"NEED_INFO\", \"STUCK\"]\n",
+        );
+        for n in ["subagent-card", "return-state"] {
+            assert_eq!(
+                command_of(&h, n).as_deref(),
+                Some(&*format!(
+                    "spec-dna hook {n} --state 'FINISHED' --state 'FINISHED WITH NOTES' --state 'NEED_INFO' --state 'STUCK' 2>/dev/null || true"
+                )),
+                "{n}"
+            );
+        }
+        assert_eq!(
+            command_of(&h, "fix-limit").as_deref(),
+            Some("spec-dna hook fix-limit --limit 3 --blocked 'STUCK' 2>/dev/null || true")
+        );
+        // No state: the card has an empty `--state`, and `return-state` has no entry.
+        let h = card_on("return-states = []\n");
+        assert_eq!(
+            command_of(&h, "subagent-card").as_deref(),
+            Some("spec-dna hook subagent-card --state '' 2>/dev/null || true")
+        );
+        assert_eq!(command_of(&h, "return-state"), None);
+        assert_eq!(
+            command_of(&h, "fix-limit").as_deref(),
+            Some("spec-dna hook fix-limit --limit 3 --blocked '' 2>/dev/null || true")
+        );
+        // `spec-dna` becomes the names of the agents that the configuration writes.
+        let h = card_on("card-agents = [\"spec-dna\", \"builder\", \"verifier\"]\n");
+        assert_eq!(
+            command_of(&h, "subagent-card").as_deref(),
+            Some(
+                "spec-dna hook subagent-card --agent fallback-advisor --agent verifier --agent Explore --agent general-purpose --agent builder 2>/dev/null || true"
+            )
+        );
+        assert_eq!(
+            command_of(&h, "return-state"),
+            command_of(&h, "subagent-card").map(|c| c.replace("subagent-card", "return-state"))
+        );
+        // A role that is off writes no file, so its name is not a name.
+        let h = card_on(
+            "card-agents = [\"spec-dna\"]\n[harness.roles]\nverifier = { claude-code = \"none\" }\n",
+        );
+        assert!(!h.card_agent_names().contains(&"verifier".to_string()));
+        // The key without the card writes no entry.
+        let h = parse("level = \"lean\"\ncard-agents = [\"spec-dna\"]\n").unwrap();
+        assert_eq!(command_of(&h, "subagent-card"), None);
     }
 
     #[test]

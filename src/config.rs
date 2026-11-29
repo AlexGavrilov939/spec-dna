@@ -5376,6 +5376,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         assert_eq!(
             hkeys,
             [
+                "card-agents",
                 "context-meter",
                 "deny",
                 "efforts",
@@ -5384,6 +5385,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
                 "level",
                 "protect-approvals",
                 "protect-tests",
+                "return-states",
                 "review-md",
                 "roles",
                 "skills",

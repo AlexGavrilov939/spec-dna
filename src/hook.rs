@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime};
 
 use sha2::{Digest, Sha256};
 
-use crate::harness_text;
+use crate::harness_text::{self, States};
 use crate::json::{self, Obj, Value};
 
 /// The most bytes that a hook reads from stdin or from a script file.
@@ -85,8 +85,8 @@ pub fn run(args: &[String]) {
                     &mut run_git,
                 )
             }
-            "subagent-card" => subagent_card(&input),
-            "return-state" => return_state(&input),
+            "subagent-card" => subagent_card(&input, &CardOpts::parse(flags)),
+            "return-state" => return_state(&input, &CardOpts::parse(flags)),
             "fix-limit" => {
                 let project = std::env::var_os("CLAUDE_PROJECT_DIR").map(PathBuf::from);
                 fix_limit(
@@ -379,12 +379,52 @@ fn subagent_type<'a>(v: &'a Value, event: &str) -> Option<&'a str> {
     v.get("agent_type").as_str().filter(|t| !t.is_empty())
 }
 
+/// The flags of `subagent-card` and `return-state` (design 0.8.2, D105). With
+/// no flag, the hooks act as in 0.8.1: the 4 states of 0.8.1, for each agent.
+#[derive(Default)]
+pub struct CardOpts {
+    /// The return states. 4 `--state` flags give 4 lines, and one empty
+    /// `--state` turns the states off. Any other set of flags gives the states
+    /// of 0.8.1.
+    pub states: States,
+    /// One `--agent <type>` for each agent that gets the card and the check. No
+    /// flag: each agent.
+    pub agents: Vec<String>,
+}
+
+impl CardOpts {
+    fn parse(args: &[String]) -> Self {
+        let lines = flag_values(args, "--state");
+        let states = match lines.as_slice() {
+            [""] => States::Off,
+            [_, _, _, _] if lines.iter().all(|l| !l.is_empty()) => {
+                let owned: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+                States::of(Some(&owned))
+            }
+            _ => States::Default,
+        };
+        CardOpts {
+            states,
+            agents: flag_values(args, "--agent")
+                .into_iter()
+                .filter(|a| !a.is_empty())
+                .map(str::to_string)
+                .collect(),
+        }
+    }
+
+    /// True if a subagent of the type `agent_type` gets the card and the check.
+    fn takes(&self, agent_type: &str) -> bool {
+        self.agents.is_empty() || self.agents.iter().any(|a| a == "*" || a == agent_type)
+    }
+}
+
 /// Handles one SubagentStart event. It returns the JSON that adds the card to
 /// the context of the subagent. The event cannot block.
-pub fn subagent_card(input: &str) -> Option<String> {
+pub fn subagent_card(input: &str, opts: &CardOpts) -> Option<String> {
     let v = json::parse(input).ok()?;
-    let agent_type = subagent_type(&v, "SubagentStart")?;
-    let card = harness_text::subagent_card(agent_type);
+    let agent_type = subagent_type(&v, "SubagentStart").filter(|t| opts.takes(t))?;
+    let card = harness_text::card_with(agent_type, &opts.states);
     Some(output("SubagentStart", "additionalContext", &card))
 }
 
@@ -397,24 +437,16 @@ pub fn subagent_card(input: &str) -> Option<String> {
 /// call.
 const HANDBACK: &str = "SubagentHandback";
 
-const RETURN_STATE_REASON: &str = "spec-dna return state: end your report with one line: `State: COMPLETE`, `State: COMPLETE_WITH_CONCERNS`, `State: NEEDS_CONTEXT` or `State: BLOCKED`.";
-
-const STATES: [&str; 4] = [
-    "State: COMPLETE",
-    "State: COMPLETE_WITH_CONCERNS",
-    "State: NEEDS_CONTEXT",
-    "State: BLOCKED",
-];
-
-/// True if the last line of a report that is not empty is a state line. The
-/// white space, `*` and `` ` `` at the 2 ends of the line do not count.
-fn ends_with_state(report: &str) -> bool {
+/// True if the last line of a report that is not empty is one of the lines in
+/// `states`. The white space, `*` and `` ` `` at the 2 ends of the line do not
+/// count.
+fn ends_with_state(report: &str, states: [&str; 4]) -> bool {
     report
         .lines()
         .rev()
         .find(|l| !l.trim().is_empty())
         .map(|l| l.trim_matches(|c: char| c.is_whitespace() || c == '*' || c == '`'))
-        .is_some_and(|l| STATES.contains(&l))
+        .is_some_and(|l| states.contains(&l))
 }
 
 /// Returns the `message` of the last handback call of a transcript line. The
@@ -448,12 +480,16 @@ fn line_handback(line: &[u8], text_after: &Cell<bool>) -> Option<String> {
 /// one more instruction, if its report has no state line. It blocks only when
 /// `stop_hook_active` is `false`, so a subagent gets one more request at most.
 /// An input with no such key never blocks. It stores nothing.
-pub fn return_state(input: &str) -> Option<String> {
+pub fn return_state(input: &str, opts: &CardOpts) -> Option<String> {
     let v = json::parse(input).ok()?;
-    subagent_type(&v, "SubagentStop")?;
+    subagent_type(&v, "SubagentStop").filter(|t| opts.takes(t))?;
     if v.get("stop_hook_active") != &Value::Bool(false) {
         return None;
     }
+    // With the states off, the harness writes no entry. A command that has the
+    // flag anyway asks for nothing.
+    let states = opts.states.lines()?;
+    let reason = opts.states.reason()?;
     let text_after = Cell::new(false);
     let sent = v
         .get("agent_transcript_path")
@@ -465,9 +501,10 @@ pub fn return_state(input: &str) -> Option<String> {
         // A text after the call is a later report, if it has a state line.
         // Else the message of the call stays the report.
         Some(message) => {
-            ends_with_state(message) || (text_after.get() && last.is_some_and(ends_with_state))
+            ends_with_state(message, states)
+                || (text_after.get() && last.is_some_and(|l| ends_with_state(l, states)))
         }
-        None => ends_with_state(last?),
+        None => ends_with_state(last?, states),
     };
     if has_state {
         return None;
@@ -475,7 +512,7 @@ pub fn return_state(input: &str) -> Option<String> {
     Some(
         Obj::new()
             .str("decision", "block")
-            .str("reason", RETURN_STATE_REASON)
+            .str("reason", &reason)
             .end(),
     )
 }
@@ -491,6 +528,10 @@ pub struct FixOpts {
     /// One `--intent <dir>` for each folder of the `intent` layer, from the
     /// repository root. An edit below one of them is no fix.
     pub intent: Vec<String>,
+    /// The line of the state "blocked" (design 0.8.2, D105): the value of
+    /// `--blocked`. `None`: no flag, so the line of 0.8.1. An empty value: the
+    /// states are off, and the message has no last sentence.
+    pub blocked: Option<String>,
 }
 
 impl FixOpts {
@@ -503,11 +544,26 @@ impl FixOpts {
                 .into_iter()
                 .map(str::to_string)
                 .collect(),
+            blocked: flag_value(args, "--blocked").map(str::to_string),
         }
+    }
+
+    /// The message at the limit: the 3 sentences, and the sentence on the state
+    /// "blocked" if the states are on.
+    fn message(&self) -> String {
+        let mut text = MSG_FIX_LIMIT.replace("{n}", &self.limit.to_string());
+        let blocked = self
+            .blocked
+            .as_deref()
+            .unwrap_or(harness_text::DEFAULT_STATES[3]);
+        if !blocked.is_empty() {
+            text += &format!(" A subagent ends its report with `{blocked}`.");
+        }
+        text
     }
 }
 
-const MSG_FIX_LIMIT: &str = "spec-dna fix limit: this command failed after {n} fixes. Stop the fixes of this problem. Tell the person the command, the cause that each fix assumed, the error now, and the next step that you propose. A subagent ends its report with `State: BLOCKED`.";
+const MSG_FIX_LIMIT: &str = "spec-dna fix limit: this command failed after {n} fixes. Stop the fixes of this problem. Tell the person the command, the cause that each fix assumed, the error now, and the next step that you propose.";
 
 /// The first 8 bytes of SHA-256 of the session id and the command, in
 /// hexadecimal. Each run of white space of the command counts as one space.
@@ -747,8 +803,11 @@ fn fix_limit_steps(
             if !claim(&path, step) {
                 return None;
             }
-            let text = MSG_FIX_LIMIT.replace("{n}", &opts.limit.to_string());
-            Some(output("PostToolUseFailure", "additionalContext", &text))
+            Some(output(
+                "PostToolUseFailure",
+                "additionalContext",
+                &opts.message(),
+            ))
         }
         ("PostToolUse", "Bash") => {
             let path = count_file()?;
@@ -2915,6 +2974,7 @@ mod tests {
         let opts = FixOpts {
             limit: 3,
             intent: Vec::new(),
+            blocked: None,
         };
         let event = |event: &str, tool: &str, input: &str| {
             format!(
@@ -3020,6 +3080,7 @@ mod tests {
         FixOpts {
             limit: 3,
             intent: Vec::new(),
+            blocked: None,
         }
     }
 
@@ -4148,5 +4209,139 @@ mod tests {
         let o = ProtectOpts::parse(&a(&["--mode=fix-branches"]));
         assert!(!o.always && o.tests.is_empty());
         assert!(!ProtectOpts::parse(&a(&["--mode", "x"])).always);
+    }
+
+    // ----- the flags of the card hooks (design 0.8.2, D105) -----
+
+    fn flags(s: &[&str]) -> Vec<String> {
+        s.iter().map(|x| x.to_string()).collect()
+    }
+
+    fn start(agent: &str) -> String {
+        format!(r#"{{"hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"{agent}"}}"#)
+    }
+
+    fn stop(agent: &str, report: &str) -> String {
+        format!(
+            r#"{{"hook_event_name":"SubagentStop","agent_id":"a1","agent_type":"{agent}","stop_hook_active":false,"last_assistant_message":"{report}"}}"#
+        )
+    }
+
+    #[test]
+    fn the_card_flags_default_to_the_hooks_of_0_8_1() {
+        let none = CardOpts::parse(&[]);
+        assert_eq!(none.states, States::Default);
+        assert!(none.agents.is_empty());
+        // A set of flags that is not 4 lines, and not one empty line, is the default.
+        for set in [
+            flags(&["--state", "A", "--state", "B", "--state", "C"]),
+            flags(&[
+                "--state", "A", "--state", "B", "--state", "C", "--state", "",
+            ]),
+            flags(&["--state", "A", "--state", ""]),
+            flags(&["--wat"]),
+        ] {
+            assert_eq!(CardOpts::parse(&set).states, States::Default, "{set:?}");
+        }
+        let o = CardOpts::parse(&flags(&["--state", ""]));
+        assert_eq!(o.states, States::Off);
+        let o = CardOpts::parse(&flags(&[
+            "--state=A",
+            "--state",
+            "B",
+            "--state",
+            "C",
+            "--state",
+            "D",
+        ]));
+        assert_eq!(
+            o.states.lines(),
+            Some(["A", "B", "C", "D"]),
+            "{:?}",
+            o.states
+        );
+        // The card and the check are the 0.8.1 ones with no flag.
+        assert_eq!(
+            subagent_card(&start("builder"), &none),
+            Some(output(
+                "SubagentStart",
+                "additionalContext",
+                &harness_text::subagent_card("builder")
+            ))
+        );
+    }
+
+    #[test]
+    fn the_agent_flags_limit_the_card_and_the_check() {
+        let o = CardOpts::parse(&flags(&["--agent", "verifier", "--agent=general-purpose"]));
+        assert_eq!(o.agents, ["verifier", "general-purpose"]);
+        for (agent, on) in [
+            ("verifier", true),
+            ("general-purpose", true),
+            ("builder", false),
+        ] {
+            assert_eq!(subagent_card(&start(agent), &o).is_some(), on, "{agent}");
+            assert_eq!(
+                return_state(&stop(agent, "Done."), &o).is_some(),
+                on,
+                "{agent}"
+            );
+        }
+        // `*` is each agent. An empty name counts for nothing.
+        let all = CardOpts::parse(&flags(&["--agent", "*"]));
+        assert!(subagent_card(&start("builder"), &all).is_some());
+        assert!(CardOpts::parse(&flags(&["--agent", ""])).agents.is_empty());
+    }
+
+    #[test]
+    fn return_state_uses_the_lines_of_the_flags() {
+        let o = CardOpts::parse(&flags(&[
+            "--state",
+            "FINISHED",
+            "--state",
+            "FINISHED_WITH_NOTES",
+            "--state",
+            "NEED_INFO",
+            "--state",
+            "STUCK",
+        ]));
+        assert_eq!(return_state(&stop("a", "Done.\\nFINISHED"), &o), None);
+        assert_eq!(return_state(&stop("a", "Done.\\n**`STUCK`**"), &o), None);
+        let block = return_state(&stop("a", "Done.\\nState: COMPLETE"), &o).unwrap();
+        assert!(
+            block.ends_with("`FINISHED`, `FINISHED_WITH_NOTES`, `NEED_INFO` or `STUCK`.\"}"),
+            "{block}"
+        );
+        // The lines of 0.8.1 give no block under the default.
+        let plain = CardOpts::default();
+        assert_eq!(
+            return_state(&stop("a", "Done.\\nState: BLOCKED"), &plain),
+            None
+        );
+        // With the states off, the hook asks for nothing.
+        let off = CardOpts::parse(&flags(&["--state", ""]));
+        assert_eq!(return_state(&stop("a", "Done."), &off), None);
+        let card = subagent_card(&start("a"), &off).unwrap();
+        assert!(!card.contains("State"), "{card}");
+    }
+
+    #[test]
+    fn the_message_of_fix_limit_follows_the_blocked_flag() {
+        let sentence = " A subagent ends its report with `";
+        let mut o = FixOpts::parse(&flags(&["--limit", "3"]));
+        assert_eq!(o.blocked, None);
+        assert!(
+            o.message()
+                .ends_with("A subagent ends its report with `State: BLOCKED`.")
+        );
+        assert!(
+            o.message()
+                .starts_with("spec-dna fix limit: this command failed after 3 fixes.")
+        );
+        o = FixOpts::parse(&flags(&["--limit", "3", "--blocked", "STUCK"]));
+        assert!(o.message().ends_with(&format!("{sentence}STUCK`.")));
+        o = FixOpts::parse(&flags(&["--limit", "3", "--blocked", ""]));
+        assert!(!o.message().contains(sentence), "{}", o.message());
+        assert!(o.message().ends_with("the next step that you propose."));
     }
 }

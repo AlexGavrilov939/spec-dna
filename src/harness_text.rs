@@ -1,8 +1,10 @@
 //! The text of the 11 skills of the workflow pack, of `REVIEW.md` and the frozen
 //! body of an agent file (ADR
-//! 0008, step 4 S3; ADR 0010; design 0.8.0, D71 and D76). The text is static: no
-//! value of the configuration goes into it, so its hash is the same in each
-//! project of one profile.
+//! 0008, step 4 S3; ADR 0010; design 0.8.0, D71 and D76). The text is static,
+//! with 1 exception: `[harness] return-states` (design 0.8.2, D105) changes step
+//! 3 of the skill `execute` and the card. With no such key, no value of the
+//! configuration goes into the text, so its hash is the same in each project of
+//! one profile.
 //!
 //! The layout of this file:
 //!
@@ -522,6 +524,13 @@ fn parts(skill: Skill) -> &'static str {
 /// is the text that `spec-dna skill show` prints. The profile `lite` gets the
 /// frozen text of 0.7.1 (D76). The other profiles get the text of this release.
 pub fn body(skill: Skill, profile: Profile) -> String {
+    body_with(skill, profile, &States::Default)
+}
+
+/// `body` for a configuration with the return states `states` (D105). Only step
+/// 3 of the skill `execute` of `standard` and `strict` names the states. For
+/// the default states, the result is `body`.
+pub fn body_with(skill: Skill, profile: Profile, states: &States) -> String {
     let (parts, rule) = match profile {
         Profile::Lite => (v071_parts(skill), V071_APPROVAL_RULE),
         Profile::Standard | Profile::Strict => (parts(skill), rule_of(skill)),
@@ -529,6 +538,12 @@ pub fn body(skill: Skill, profile: Profile) -> String {
     let mut s = format!("{parts}\n\n{rule}");
     if skill == Skill::Review {
         s += &format!("\n\n{REVIEW_POLICY}");
+    }
+    if skill == Skill::Execute
+        && profile != Profile::Lite
+        && let Some(step) = states.execute_step_3()
+    {
+        s = s.replacen(EXECUTE_STEP_3, &step, 1);
     }
     s
 }
@@ -606,12 +621,126 @@ const CARD_NO_COMMIT: &str = "3. Do not commit, push or change the git state.";
 /// Line 3 of the card for the agent `acceptor`, which commits its record.
 const CARD_ACCEPTOR_COMMIT: &str = "3. Commit only `acceptance.toml`, and do not push.";
 
-/// The card for a subagent of the type `agent_type`.
+/// The card for a subagent of the type `agent_type`, with the states of 0.8.1.
+#[cfg(test)]
 pub fn subagent_card(agent_type: &str) -> String {
-    if agent_type == "acceptor" {
+    card_with(agent_type, &States::Default)
+}
+
+/// The card for a subagent of the type `agent_type`, with the return states
+/// `states` (D105). With 4 lines, line 6 holds them. With no state, the card has
+/// no line 6, and line 5 ends the report in place of "before the last line".
+pub fn card_with(agent_type: &str, states: &States) -> String {
+    let card = if agent_type == "acceptor" {
         SUBAGENT_CARD.replacen(CARD_NO_COMMIT, CARD_ACCEPTOR_COMMIT, 1)
     } else {
         SUBAGENT_CARD.to_string()
+    };
+    match states {
+        States::Default => card,
+        States::Lines(_) => card.replacen(&States::Default.card_line_6(), &states.card_line_6(), 1),
+        States::Off => card
+            .replacen(&format!("\n{}", States::Default.card_line_6()), "", 1)
+            .replacen(CARD_LESSONS_DEFAULT, CARD_LESSONS_OFF, 1),
+    }
+}
+
+/// The words of line 5 of the card that name the end of the report.
+const CARD_LESSONS_DEFAULT: &str = "`Lessons:` before the last line,";
+
+/// The same words when the card has no state line.
+const CARD_LESSONS_OFF: &str = "`Lessons:` at the end of the report,";
+
+/// The 4 lines of the return states of 0.8.1, in the order of the 4 meanings:
+/// complete, complete with concerns, needs context, blocked.
+pub const DEFAULT_STATES: [&str; 4] = [
+    "State: COMPLETE",
+    "State: COMPLETE_WITH_CONCERNS",
+    "State: NEEDS_CONTEXT",
+    "State: BLOCKED",
+];
+
+/// Step 3 of the skill `execute` in 0.8.1. It must be a line of `EXECUTE_PARTS`.
+const EXECUTE_STEP_3: &str = "3. If the report ends with `State: <state>`, act on it. `COMPLETE_WITH_CONCERNS`: read each concern first. `NEEDS_CONTEXT`: give the fact and start again. `BLOCKED`: remove the cause or ask the person. Do not send the same brief again.";
+
+/// Step 3 of the skill `execute` when the states are off.
+const EXECUTE_STEP_3_OFF: &str = "3. Read the report, and act on it by the rules of the agent file of the subagent. Do not send the same brief again.";
+
+/// The return states of a configuration (`[harness] return-states`, design
+/// 0.8.2, D105).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum States {
+    /// The 4 lines of 0.8.1. A file with no key, and a file with these 4 lines,
+    /// have them. The texts and the commands of the hooks are then the texts of
+    /// 0.8.1.
+    #[default]
+    Default,
+    /// 4 other lines, in the order of the 4 meanings.
+    Lines([String; 4]),
+    /// The key is `[]`: no text names a state.
+    Off,
+}
+
+impl States {
+    /// The states of the key `return-states`: `None` is no key, and a list of 0
+    /// lines is off. A list of 4 lines that are the lines of 0.8.1 is the
+    /// default. The list has 0 or 4 lines (`Harness::parse` checks it), so any
+    /// other length is the default.
+    pub fn of(key: Option<&[String]>) -> States {
+        match key {
+            None => States::Default,
+            Some([]) => States::Off,
+            Some([a, b, c, d]) => {
+                let lines = [a.clone(), b.clone(), c.clone(), d.clone()];
+                if lines.iter().map(String::as_str).eq(DEFAULT_STATES) {
+                    States::Default
+                } else {
+                    States::Lines(lines)
+                }
+            }
+            Some(_) => States::Default,
+        }
+    }
+
+    /// The 4 lines, for a text that names them. `None` for off.
+    pub fn lines(&self) -> Option<[&str; 4]> {
+        match self {
+            States::Default => Some(DEFAULT_STATES),
+            States::Lines([a, b, c, d]) => Some([a, b, c, d]),
+            States::Off => None,
+        }
+    }
+
+    /// The 4 lines as a list: `` `a`, `b`, `c` or `d` ``.
+    pub fn list(&self) -> Option<String> {
+        self.lines()
+            .map(|[a, b, c, d]| format!("`{a}`, `{b}`, `{c}` or `{d}`"))
+    }
+
+    /// Line 6 of the card.
+    fn card_line_6(&self) -> String {
+        format!(
+            "6. End the report with one line: {}.",
+            self.list().unwrap_or_default()
+        )
+    }
+
+    /// The step 3 of the skill `execute` for these states, or `None` for the
+    /// default states: the text of 0.8.1 stays.
+    fn execute_step_3(&self) -> Option<String> {
+        match self {
+            States::Default => None,
+            States::Off => Some(EXECUTE_STEP_3_OFF.to_string()),
+            States::Lines([a, b, c, d]) => Some(format!(
+                "3. If the report ends with one of `{a}`, `{b}`, `{c}` or `{d}`, act on it. `{b}`: read each concern first. `{c}`: give the fact and start again. `{d}`: remove the cause or ask the person. Do not send the same brief again."
+            )),
+        }
+    }
+
+    /// The reason of the hook `return-state`.
+    pub fn reason(&self) -> Option<String> {
+        self.list()
+            .map(|l| format!("spec-dna return state: end your report with one line: {l}."))
     }
 }
 
@@ -1087,6 +1216,100 @@ mod tests {
                 "{s:?}"
             );
         }
+    }
+
+    fn team(words: [&str; 4]) -> States {
+        States::of(Some(&words.map(String::from)))
+    }
+
+    #[test]
+    fn step_3_of_execute_is_a_line_of_the_skill() {
+        assert_eq!(
+            EXECUTE_PARTS
+                .lines()
+                .filter(|l| *l == EXECUTE_STEP_3)
+                .count(),
+            1
+        );
+        assert!(!EXECUTE_STEP_3_OFF.contains("State"));
+    }
+
+    #[test]
+    fn the_states_of_0_8_1_change_no_byte() {
+        let default_lines = DEFAULT_STATES.map(String::from);
+        for states in [States::Default, States::of(Some(&default_lines))] {
+            assert_eq!(states, States::Default);
+            for s in Skill::ALL {
+                for p in [Profile::Lite, Profile::Standard, Profile::Strict] {
+                    assert_eq!(body_with(s, p, &states), body(s, p), "{s:?} {p:?}");
+                }
+            }
+            for agent in ["builder", "acceptor"] {
+                assert_eq!(card_with(agent, &states), subagent_card(agent), "{agent}");
+            }
+        }
+        assert_eq!(States::of(None), States::Default);
+        assert_eq!(
+            States::Default.reason().as_deref(),
+            Some(
+                "spec-dna return state: end your report with one line: `State: COMPLETE`, `State: COMPLETE_WITH_CONCERNS`, `State: NEEDS_CONTEXT` or `State: BLOCKED`."
+            )
+        );
+    }
+
+    #[test]
+    fn step_3_of_execute_follows_the_states() {
+        let words = team(["FINISHED", "FINISHED_WITH_NOTES", "NEED_INFO", "STUCK"]);
+        let b = body_with(Skill::Execute, Profile::Standard, &words);
+        assert!(!b.contains("State:"), "{b}");
+        assert!(
+            b.contains("3. If the report ends with one of `FINISHED`, `FINISHED_WITH_NOTES`, `NEED_INFO` or `STUCK`, act on it. `FINISHED_WITH_NOTES`: read each concern first. `NEED_INFO`: give the fact and start again. `STUCK`: remove the cause or ask the person. Do not send the same brief again.\n4. "),
+            "{b}"
+        );
+        let off = body_with(Skill::Execute, Profile::Standard, &States::Off);
+        assert!(off.contains(&format!("{EXECUTE_STEP_3_OFF}\n4. ")), "{off}");
+        assert!(!off.contains("State:") && !off.contains("BLOCKED"), "{off}");
+        // The other skills and the profile `lite` keep their text.
+        for s in Skill::ALL.iter().filter(|s| **s != Skill::Execute) {
+            assert_eq!(
+                body_with(*s, Profile::Standard, &States::Off),
+                body(*s, Profile::Standard)
+            );
+        }
+        assert_eq!(
+            body_with(Skill::Execute, Profile::Lite, &States::Off),
+            body(Skill::Execute, Profile::Lite)
+        );
+    }
+
+    #[test]
+    fn the_card_follows_the_states_and_keeps_800_bytes() {
+        let words = team(["FINISHED", "FINISHED_WITH_NOTES", "NEED_INFO", "STUCK"]);
+        let card = card_with("builder", &words);
+        assert!(card.ends_with("6. End the report with one line: `FINISHED`, `FINISHED_WITH_NOTES`, `NEED_INFO` or `STUCK`."));
+        assert!(!card.contains("State:"));
+        // 4 lines of 80 bytes together: the card of `acceptor` has 800 bytes or fewer.
+        let (a, b, c, d) = (
+            "A".repeat(20),
+            "B".repeat(20),
+            "C".repeat(20),
+            "D".repeat(20),
+        );
+        let card = card_with("acceptor", &team([&a, &b, &c, &d]));
+        assert_eq!(card.len(), 793, "{card}");
+        // No state: no line 6, and line 5 ends the report in place of the last line.
+        let off = card_with("builder", &States::Off);
+        assert_eq!(off.lines().count(), 6, "{off}");
+        assert!(
+            off.ends_with("`- Target: <file>. Text: <sentence>. Evidence: <what happened>.`"),
+            "{off}"
+        );
+        assert!(off.contains("add `Lessons:` at the end of the report, with one line for each:"));
+        assert!(
+            !off.contains("last line") && !off.contains("State"),
+            "{off}"
+        );
+        assert_eq!(off.len(), 788 - "\n6. End the report with one line: `State: COMPLETE`, `State: COMPLETE_WITH_CONCERNS`, `State: NEEDS_CONTEXT` or `State: BLOCKED`.".len() + CARD_LESSONS_OFF.len() - CARD_LESSONS_DEFAULT.len());
     }
 
     #[test]

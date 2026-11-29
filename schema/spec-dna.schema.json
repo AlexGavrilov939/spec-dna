@@ -526,8 +526,36 @@
           "type": "boolean"
         },
         "subagent-card": {
-          "description": "If true, the harness writes the hooks `subagent-card` and `return-state`. `subagent-card` gives each subagent one fixed card. `return-state` asks a subagent once for the last line `State: <state>`. `init` writes the key in a new configuration only: true for `standard` and `strict`, and false for `lite`. A file with no key has the effect of off.",
+          "description": "If true, the harness writes the hooks `subagent-card` and `return-state`. `subagent-card` gives each subagent one fixed card. `return-state` asks a subagent once for the last line `State: <state>`. `init` writes the key in a new configuration only: true for `standard` and `strict`, and false for `lite` and for a project that has agent files of its own. A file with no key has the effect of off. `card-agents` limits the agents, and `return-states` sets the state lines.",
           "type": "boolean"
+        },
+        "card-agents": {
+          "description": "The agents that get the card of `subagent-card` and the check of `return-state`. An entry is `*` (each agent, and it stands alone), `spec-dna` (each agent whose file the configuration writes, and `general-purpose`) or an agent name. With no key, the list is `[\"*\"]`. `init` writes `[\"spec-dna\"]` in a new configuration. `upgrade` adds `[\"spec-dna\"]` to a file that sets `subagent-card = true` and has no such key, when the project has agent files of its own. `[]` is an error: set `subagent-card = false` to turn the card off.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "pattern": "^(\\*|[A-Za-z0-9_-]{1,64})$"
+          }
+        },
+        "return-states": {
+          "description": "The 4 lines of the return states, in the order of their meanings: complete, complete with concerns, needs context, blocked. They go into step 3 of the skill `execute`, line 6 of the card, the hook `return-state` and the hook `fix-limit`. With no key, the lines are `State: COMPLETE`, `State: COMPLETE_WITH_CONCERNS`, `State: NEEDS_CONTEXT` and `State: BLOCKED`. `[]` turns the states off. A line has 1 to 40 bytes of `A` to `Z`, `a` to `z`, `0` to `9`, a space, `_`, `-`, `:` and `.`, with no space at its 2 ends. The 4 lines are different and have 80 bytes or fewer together. `init` writes `[]` in a new configuration for a project that has agent files of its own, and `upgrade` adds `[]` to a file that has no such key, for such a project.",
+          "type": "array",
+          "oneOf": [
+            {
+              "maxItems": 0
+            },
+            {
+              "minItems": 4,
+              "maxItems": 4,
+              "uniqueItems": true
+            }
+          ],
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_:.-]([A-Za-z0-9 _:.-]{0,38}[A-Za-z0-9_:.-])?$"
+          }
         },
         "fix-limit": {
           "description": "The limit of the hook `fix-limit`: after this number of failed fixes of one shell command, the hook tells the agent to stop. A number above 0 writes the hook, and 0 writes no hook. `init` writes the key in a new configuration only: 3 for `standard` and `strict`, and 0 for `lite`. A file with no key has the effect of off.",
