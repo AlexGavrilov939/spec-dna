@@ -942,7 +942,7 @@ fn advisor_rule_note(
         return None;
     }
     Some(format!(
-        "the advisor rule changed in {}: the main session now consults the advisor only in a change of class `higher-risk`. Before, it consulted in each change. The rule is text: no gate checks it. The role `advisor` and the key `advisorModel` stay",
+        "the advisor rule changed in {}: the text that spec-dna writes there now asks for a consult of the advisor only in a change of class `higher-risk`. Before, it asked for one in each change. The rule is text: no gate checks it. The role `advisor` and the key `advisorModel` stay",
         files
             .iter()
             .map(|f| format!("`{f}`"))

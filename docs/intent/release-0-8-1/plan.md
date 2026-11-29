@@ -17,11 +17,11 @@ status: approved
 
 The responsible agent of t1 is `release-engineer`, of t2 `init-engineer`, of t3 `core-engineer` and of t4 and t5 `release-engineer`.
 
-- [ ] t1: Write the 5 limits in `docs/test-report.md`, in `CHANGELOG.md` and in the section `evidence` of `docs/commands.md`. Set the date of the section 0.8.1. Files: `CHANGELOG.md`, `docs/test-report.md`, `docs/commands.md`. Verify: `pre-commit run --all-files`. Hours: 1.
-- [ ] t2: Name `spec-dna-report 1` and the page of the format in the `--help` of `check` and of `evidence`. Files: `src/main.rs`. Verify: `spec-dna check --help` and `spec-dna evidence --help` hold the line and the link. Hours: 1.
-- [ ] t3: Print one `note:` line when `upgrade` writes a file that holds an older advisor rule, with unit tests and a test on the fixtures of 0.6.1 to 0.7.1. Files: `src/upgrade.rs`, `src/harness.rs`, `tests/init_profiles.rs`, `docs/commands.md`. Verify: `cargo test upgrade` and `cargo test --test init_profiles` pass. Hours: 2.
-- [ ] t4: Prove that the CI job of `init` installs the tag of this version, with a test. Files: `tests/init_profiles.rs`. Verify: `cargo test --test init_profiles the_ci_jobs` passes. Hours: 1.
-- [ ] t5: Run `checker` on the commits since `9ee8677`, prove `upgrade` on the fixture projects of 0.8.0 (a second run changes nothing), and run all required checks. Files: none. Verify: the commands of the `Proof` section. Hours: 2.
+- [x] t1: Write the 5 limits in `docs/test-report.md`, in `CHANGELOG.md` and in the section `evidence` of `docs/commands.md`. Set the date of the section 0.8.1. Files: `CHANGELOG.md`, `docs/test-report.md`, `docs/commands.md`. Verify: `pre-commit run --all-files`. Hours: 1.
+- [x] t2: Name `spec-dna-report 1` and the page of the format in the `--help` of `check` and of `evidence`. Files: `src/main.rs`. Verify: `spec-dna check --help` and `spec-dna evidence --help` hold the line and the link. Hours: 1.
+- [x] t3: Print one `note:` line when `upgrade` writes a file that holds an older advisor rule, with unit tests and a test on the fixtures of 0.6.1 to 0.7.1. Files: `src/upgrade.rs`, `src/harness.rs`, `tests/init_profiles.rs`, `docs/commands.md`. Verify: `cargo test upgrade` and `cargo test --test init_profiles` pass. Hours: 2.
+- [x] t4: Prove that the CI job of `init` installs the tag of this version, with a test. Files: `tests/init_profiles.rs`. Verify: `cargo test --test init_profiles the_ci_jobs` passes. Hours: 1.
+- [x] t5: Run `checker` on the commits since `9ee8677`, prove `upgrade` on the fixture projects of 0.8.0 (a second run changes nothing), and run all required checks. Files: none. Verify: the commands of the `Proof` section. Hours: 2.
 
 ## Risks
 

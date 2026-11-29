@@ -142,7 +142,7 @@ Changes of output and of defaults:
 
 ### Known limits of 0.8.1
 
-These limits stay in 0.8.1, and `check` does not find them. [docs/test-report.md](docs/test-report.md#known-limits-of-081) has the same list.
+These limits stay in 0.8.1. `check` does not warn about limits 1, 2, 4 and 5. For limit 3, `check --reports` names the reason `group` in SD616 or SD617, when no other tag proves the requirement. [docs/test-report.md](docs/test-report.md#known-limits-of-081) has the same list.
 
 - A stamp on an old report makes the report read as fresh. `evidence stamp` proves that someone stamped the report on this tree. It does not prove that the tests ran on this tree. CI must run the tests and the stamp in one step.
 - An untracked source file is outside the tree hash. A change of it does not make a report stale.
