@@ -4826,6 +4826,47 @@ opus = "xhigh"
     }
 
     #[test]
+    fn check_expects_the_flags_of_the_keys_and_no_flag_for_no_key() {
+        // No key: the installed files of 0.8.1 stay clean, and the commands have no flag.
+        let plain = card_on("");
+        let t = installed(&plain);
+        assert!(check(&plain, &t).is_empty());
+        let settings = &t.iter().find(|(p, _)| p == SETTINGS).unwrap().1;
+        assert!(!settings.contains("--state") && !settings.contains("--agent"));
+        assert!(!settings.contains("--blocked"));
+        let edit = |text: &[(String, String)], f: &dyn Fn(&str) -> String| {
+            text.iter()
+                .map(|(p, s)| (p.clone(), if p == SETTINGS { f(s) } else { s.clone() }))
+                .collect::<Vec<_>>()
+        };
+        // A key that the commands do not carry yet is SD502, until `init` runs.
+        for extra in [
+            "card-agents = [\"spec-dna\"]\n",
+            "return-states = [\"A\", \"B\", \"C\", \"D\"]\n",
+            "return-states = []\n",
+        ] {
+            let h = card_on(extra);
+            let d = check(&h, &t);
+            assert!(!d.is_empty(), "{extra}");
+            assert!(d.iter().all(|d| d.code == Code::AdapterOutdated), "{extra}");
+            // After the install the file is clean.
+            let t = installed(&h);
+            assert!(check(&h, &t).is_empty(), "{extra}: {:?}", check(&h, &t));
+        }
+        // A changed flag is SD502 for the entry.
+        let h = card_on("return-states = [\"A\", \"B\", \"C\", \"D\"]\n");
+        let d = check(
+            &h,
+            &edit(&installed(&h), &|s| s.replace("--state 'D'", "--state 'E'")),
+        );
+        assert!(
+            d.iter()
+                .any(|d| d.code == Code::AdapterOutdated && d.target.contains("subagent-card")),
+            "{d:?}"
+        );
+    }
+
+    #[test]
     fn check_reports_each_finding_with_its_code() {
         let h = lean();
         let clean = installed(&h);
