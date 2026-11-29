@@ -1814,3 +1814,167 @@ fn only_a_summary_gets_sd648() {
     let (_, out) = check_all(&r);
     assert!(!out.contains("SD648"), "{out}");
 }
+
+// SD649: a summary with no pin, an empty frontier and no pinning document
+// (design 0.8.2, item 4, #151).
+
+const NO_PIN_SUMMARY: &str =
+    "---\nrests-on: []\n---\n# Valves\n\nA valve closes after its sensor stops.\n";
+
+/// A project with the area `valves`, whose only requirement document has the
+/// status `status`, and the summary of the area with no pin. No other document
+/// pins the summary.
+fn no_pin_project(profile: &str, status: &str) -> Repo {
+    no_pin_project_with(profile, "", status)
+}
+
+/// Like `no_pin_project`, with `extra` in the configuration, before the layers.
+fn no_pin_project_with(profile: &str, extra: &str, status: &str) -> Repo {
+    let r = project_with(profile, extra);
+    r.write(
+        "docs/requirements/valves/closing.md",
+        &CLOSING.replace("status: active", &format!("status: {status}")),
+    );
+    r.write("docs/summaries/valves.md", NO_PIN_SUMMARY);
+    r
+}
+
+/// The codes of SD642, SD646 and SD649 that the lines of the summary `valves`
+/// carry, without a repeat.
+fn no_pin_codes(out: &str) -> Vec<&'static str> {
+    ["SD642", "SD646", "SD649"]
+        .into_iter()
+        .filter(|code| {
+            lines_of(out, code)
+                .iter()
+                .any(|l| l.starts_with("docs/summaries/valves.md:"))
+        })
+        .collect()
+}
+
+#[test]
+fn a_summary_over_draft_requirements_only_gives_sd649_with_the_reason() {
+    for profile in ["standard", "strict"] {
+        let r = no_pin_project(profile, "draft");
+        let (code, out) = check_all(&r);
+        let found = lines_of(&out, "SD649");
+        assert_eq!(found.len(), 1, "{profile}: {out}");
+        assert!(
+            found[0].starts_with("docs/summaries/valves.md:")
+                && found[0].contains("warning SD649 summary-no-pin: "),
+            "{}",
+            found[0]
+        );
+        assert!(
+            found[0].contains("`summaries/valves`")
+                && found[0].contains("each requirement under it is a draft"),
+            "{}",
+            found[0]
+        );
+        // A warning does not fail the run.
+        assert_eq!(code, 0, "{profile}: {out}");
+        assert_eq!(no_pin_codes(&out), ["SD649"], "{profile}: {out}");
+    }
+}
+
+#[test]
+fn the_message_of_sd649_names_the_reason_of_the_empty_frontier() {
+    // A requirement that is no longer active.
+    let r = no_pin_project("standard", "retired");
+    let (_, out) = check_all(&r);
+    let found = lines_of(&out, "SD649");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].contains("no requirement under it is active") && !found[0].contains("draft"),
+        "{}",
+        found[0]
+    );
+    // An area folder that holds no document.
+    let r = no_pin_project("standard", "draft");
+    r.git(&["rm", "-q", "-f", "docs/requirements/valves/closing.md"]);
+    r.write("docs/requirements/valves/.gitkeep", "");
+    let (_, out) = check_all(&r);
+    let found = lines_of(&out, "SD649");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].contains("no document of a source layer is in its area"),
+        "{}",
+        found[0]
+    );
+}
+
+#[test]
+fn a_summary_with_a_pin_gives_no_sd649() {
+    for profile in ["lite", "standard", "strict"] {
+        let r = with_summary(profile);
+        let (_, out) = check_all(&r);
+        assert!(!out.contains("SD649"), "{profile}: {out}");
+    }
+}
+
+#[test]
+fn each_case_of_a_summary_with_no_pin_gives_exactly_one_of_sd642_sd646_and_sd649() {
+    // No pin, no item, and no document that pins it: SD649.
+    let r = no_pin_project("standard", "draft");
+    let (_, out) = check_all(&r);
+    assert_eq!(no_pin_codes(&out), ["SD649"], "{out}");
+    // No pin, no item, and `system` pins it: SD646.
+    let r = nothing_project("standard");
+    let (_, out) = check_all(&r);
+    assert_eq!(no_pin_codes(&out), ["SD646"], "{out}");
+    // No pin, an item, and no document that pins it: SD642.
+    let r = no_pin_project("standard", "active");
+    let (_, out) = check_all(&r);
+    assert_eq!(no_pin_codes(&out), ["SD642"], "{out}");
+    // `system` pins the summary with a wrong hash: SD641 speaks on `system`, and
+    // the summary has none of the 3 codes.
+    let r = nothing_project("standard");
+    let text = r.read("docs/system.md");
+    let at = text.find("summaries/valves@").unwrap() + "summaries/valves@".len();
+    r.write(
+        "docs/system.md",
+        &format!("{}{}{}", &text[..at], "0".repeat(16), &text[at + 16..]),
+    );
+    let (_, out) = check_all(&r);
+    assert_eq!(lines_of(&out, "SD641").len(), 1, "{out}");
+    assert!(no_pin_codes(&out).is_empty(), "{out}");
+}
+
+#[test]
+fn sd649_is_off_in_lite_and_a_rule_sets_it() {
+    let r = no_pin_project("lite", "draft");
+    let (_, out) = check_all(&r);
+    assert!(!out.contains("SD649"), "{out}");
+    // The group `rollup` turns it on in `lite`.
+    let r = no_pin_project_with("lite", "[rules]\nrollup = \"warning\"\n", "draft");
+    let (_, out) = check_all(&r);
+    assert_eq!(lines_of(&out, "SD649").len(), 1, "{out}");
+    // The group turns it off in `standard`.
+    let r = no_pin_project_with("standard", "[rules]\nrollup = \"off\"\n", "draft");
+    let (_, out) = check_all(&r);
+    assert!(!out.contains("SD649"), "{out}");
+    // A rule for the code makes it an error, and the run fails.
+    let r = no_pin_project_with("standard", "[rules]\nSD649 = \"error\"\n", "draft");
+    let (code, out) = check_all(&r);
+    assert!(out.contains("error SD649"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn sd649_is_not_new_against_a_base_that_has_it() {
+    let r = no_pin_project_with("standard", "[rules]\nSD649 = \"error\"\n", "draft");
+    r.commit("no pin");
+    // The reason changes, and the fingerprint does not.
+    edit(
+        &r,
+        "docs/requirements/valves/closing.md",
+        "status: draft",
+        "status: retired",
+    );
+    let (code, out, err) = r.run(&["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // `--all` shows it.
+    let (code, out) = check_all(&r);
+    assert!(out.contains("error SD649"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}

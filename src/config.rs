@@ -4575,6 +4575,52 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
     }
 
     #[test]
+    fn the_profile_rows_of_sd623_and_sd649_are_in_their_groups() {
+        use Severity::{Error as E, Warning as W};
+        // Design 0.8.2, D106 and item 4: off in `lite`, a warning in the 2 other
+        // profiles. SD623 is in the group `reports` and SD649 in the group
+        // `rollup`, each in no other group.
+        for (name, group) in [("SD623", "reports"), ("SD649", "rollup")] {
+            let code = Code::from_code(name).unwrap_or_else(|| panic!("the code {name} exists"));
+            assert_eq!(code.severity(), W, "{name}");
+            for (profile, want) in [("lite", None), ("standard", Some(W)), ("strict", Some(W))] {
+                let c = with(&format!("profile = \"{profile}\""), "").unwrap();
+                assert_eq!(c.severity(code, None), want, "{name} {profile}");
+            }
+            let groups: Vec<&str> = GROUPS
+                .iter()
+                .filter(|g| g.1.contains(&name))
+                .map(|g| g.0)
+                .collect();
+            assert_eq!(groups, [group], "{name}");
+            assert_eq!(
+                Code::REPORT_CODES.contains(&code),
+                group == "reports",
+                "{name}"
+            );
+            // A rule for the group sets it, and a rule for the code wins.
+            let c = with(
+                "profile = \"lite\"",
+                &format!("[rules]\n{group} = \"warning\"\n"),
+            )
+            .unwrap();
+            assert_eq!(c.severity(code, None), Some(W), "{name}");
+            let c = with(
+                "profile = \"strict\"",
+                &format!("[rules]\n{name} = \"error\"\n"),
+            )
+            .unwrap();
+            assert_eq!(c.severity(code, None), Some(E), "{name}");
+            let c = with(
+                "profile = \"strict\"",
+                &format!("[rules]\n{group} = \"off\"\n"),
+            )
+            .unwrap();
+            assert_eq!(c.severity(code, None), None, "{name}");
+        }
+    }
+
+    #[test]
     fn a_rule_for_a_code_or_its_group_is_told_from_the_default_of_the_profile() {
         use Severity::{Error as E, Warning as W};
         let code = Code::CaseBoundByName;

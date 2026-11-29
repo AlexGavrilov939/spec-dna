@@ -5158,3 +5158,132 @@ fn finish_stops_on_sd622_where_a_rule_makes_it_an_error() {
     assert!(out.contains("SD622"), "{out}");
     assert!(r.dir.join(FOLDER).exists());
 }
+
+// SD623: a `covers:` tag above a group (design 0.8.2, D106, #152).
+
+/// A test file with a tag above the group `Valves`, and a second tag above the
+/// first test of the group. The group holds 2 tests.
+const GROUP_AND_TEST_TAG: &str = "// covers: requirements/valves#flush\ndescribe('Valves', () => {\n  // covers: requirements/valves#flush\n  it('closes on timeout', () => {\n    expect(1).toBe(1);\n  });\n  it('opens on demand', () => {\n    expect(1).toBe(1);\n  });\n});\n";
+
+/// The report of the 2 cases of the group, both passed.
+fn group_cases() -> String {
+    junit(
+        "runner",
+        &[
+            ("tests/valves.test.ts", "Valves > closes on timeout", ""),
+            ("tests/valves.test.ts", "Valves > opens on demand", ""),
+        ],
+    )
+}
+
+/// A pull request with a test file and the report of `group_cases`, stamped.
+fn group_pr(profile: &str, rules: &str, text: &str) -> Repo {
+    let r = pr_with(profile, rules, REPORTS, &[("tests/valves.test.ts", text)]);
+    r.write("reports/r.xml", &group_cases());
+    stamp(&r);
+    r
+}
+
+#[test]
+fn a_tag_above_a_group_gives_sd623_on_the_line_of_the_tag() {
+    for profile in ["standard", "strict"] {
+        let r = group_pr(profile, "", GROUP_AND_TEST_TAG);
+        let (code, out) = check(&r, &[]);
+        let found = lines(&out, "SD623");
+        assert_eq!(found.len(), 1, "{profile}: {out}");
+        assert!(
+            found[0].starts_with("tests/valves.test.ts:1: warning SD623 tag-above-group: "),
+            "{}",
+            found[0]
+        );
+        // The message names the head of the group and the fix. The other tag
+        // proves the requirement, so no other code speaks of it.
+        assert!(
+            found[0].contains("the tag stands above the group `describe('Valves'` and binds no test case; put the tag above each test of the group, or add one tag with case:\"<name>\" for each case of a test that a loop declares"),
+            "{}",
+            found[0]
+        );
+        assert!(!has(&out, "SD616") && !has(&out, "SD617"), "{out}");
+        // A warning does not fail the run.
+        assert_eq!(code, 0, "{profile}: {out}");
+    }
+}
+
+#[test]
+fn a_requirement_whose_only_tag_is_the_group_tag_gives_sd616_with_the_reason_group_and_sd623() {
+    // `close` is an active requirement of the tree, and not of a change.
+    let only = GROUP_AND_TEST_TAG
+        .replace("valves#flush", "valves#close")
+        .replacen("  // covers: requirements/valves#close\n", "", 1);
+    let r = group_pr("standard", "", &only);
+    let (_, out) = check(&r, &["--all"]);
+    let unproven = lines(&out, "SD616");
+    assert_eq!(unproven.len(), 1, "{out}");
+    assert!(unproven[0].contains("stands above a group"), "{out}");
+    let found = lines(&out, "SD623");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].starts_with("tests/valves.test.ts:1:"),
+        "{}",
+        found[0]
+    );
+    // A requirement of the change with only the group tag: SD617 and SD623.
+    let only = GROUP_AND_TEST_TAG.replacen("  // covers: requirements/valves#flush\n", "", 1);
+    let r = group_pr("standard", "", &only);
+    let (_, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD617").len(), 1, "{out}");
+    assert_eq!(lines(&out, "SD623").len(), 1, "{out}");
+}
+
+#[test]
+fn a_tag_above_a_test_gives_no_sd623() {
+    let text = "// covers: requirements/valves#flush\nit('closes on timeout', () => {\n  expect(1).toBe(1);\n});\n";
+    let r = pr("strict", REPORTS, &[("tests/valves.test.ts", text)]);
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "runner",
+            &[("tests/valves.test.ts", "closes on timeout", "")],
+        ),
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &[]);
+    assert!(!has(&out, "SD623"), "{out}");
+    // A tag above no test is SD617, not SD623.
+    let text = "// covers: requirements/valves#flush\nimport { it } from 'vitest'\n";
+    let r = pr("strict", REPORTS, &[("tests/valves.test.ts", text)]);
+    r.write("reports/r.xml", &group_cases());
+    stamp(&r);
+    let (_, out) = check(&r, &[]);
+    assert!(!has(&out, "SD623"), "{out}");
+}
+
+#[test]
+fn sd623_needs_the_reports_and_is_off_in_lite() {
+    // Without `--reports`, no report is read, and no tag is bound.
+    let r = group_pr("standard", "", GROUP_AND_TEST_TAG);
+    let (_, out, err) = r.run(&["check", "--base", "main", "--all"]);
+    assert!(!has(&format!("{out}{err}"), "SD623"), "{out}{err}");
+    // `lite` gives no SD623.
+    let r = group_pr("lite", "", GROUP_AND_TEST_TAG);
+    let (code, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD623"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn a_rule_makes_sd623_an_error_or_turns_it_off() {
+    let r = group_pr("standard", "SD623 = \"error\"\n", GROUP_AND_TEST_TAG);
+    let (code, out) = check(&r, &[]);
+    let found = lines(&out, "SD623");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains(": error SD623 "), "{}", found[0]);
+    assert_eq!(code, 1, "{out}");
+    // The group `reports` turns it on in `lite`, and off in `standard`.
+    let r = group_pr("lite", "reports = \"warning\"\n", GROUP_AND_TEST_TAG);
+    let (_, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD623").len(), 1, "{out}");
+    let r = group_pr("standard", "SD623 = \"off\"\n", GROUP_AND_TEST_TAG);
+    let (_, out) = check(&r, &[]);
+    assert!(!has(&out, "SD623"), "{out}");
+}
