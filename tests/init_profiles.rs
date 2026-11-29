@@ -2085,6 +2085,7 @@ fn upgrade_turns_the_return_states_off_for_an_agent_file_of_the_project() {
     // The positive control: the skill holds the 4 states, and with no agent file
     // of the project `upgrade` changes nothing.
     assert!(r.read(&skill).contains(STEP_3_OF_0_8_1));
+    assert!(hook_command(&r, "return-state").is_some());
     let (code, out, err) = run(&r, &["upgrade"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("nothing to change"), "{out}");
@@ -2092,6 +2093,11 @@ fn upgrade_turns_the_return_states_off_for_an_agent_file_of_the_project() {
     let (code, out, err) = run(&r, &["upgrade"]);
     assert_eq!(code, 0, "{out}{err}");
     assert_eq!(harness_list(&r, "return-states"), Some(Vec::new()), "{out}");
+    // The entry of `return-state` goes too: it would block each agent that has
+    // no line of the 0.8.1 states. The card hook stays.
+    assert_eq!(hook_command(&r, "return-state"), None);
+    assert!(!r.read(".claude/settings.json").contains("return-state"));
+    assert!(hook_command(&r, "subagent-card").is_some());
     let text = r.read(&skill);
     assert!(!text.contains("State:"), "{text}");
     assert!(text.contains(STEP_3_OFF), "{text}");
@@ -2606,4 +2612,100 @@ fn the_note_on_the_hooks_names_0_8_2_only_where_a_flag_is_written() {
     r.write("spec-dna.toml", &cfg.replace("fix-limit = 0\n", off));
     reconfigure(&r, "");
     assert!(team(&r).contains(&page("0.8.2")));
+}
+
+// ---- The old entry of `return-state`, and a value that starts with `-` ----
+
+#[test]
+fn the_entry_of_return_state_goes_in_each_mode_when_the_states_are_off() {
+    // A person sets `[]`. The entry of 0.8.1 still blocks each agent, so `check`
+    // says so (SD502), and a plain `init` removes it.
+    let r = project_of_0_8_1("standard");
+    assert!(hook_command(&r, "return-state").is_some());
+    set_states(&r, &[]);
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        out.contains("SD502") && out.contains("return-state"),
+        "{out}"
+    );
+    let (code, out, err) = run(&r, &["init"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(hook_command(&r, "return-state"), None, "{out}");
+    assert!(hook_command(&r, "subagent-card").is_some());
+    r.commit("init");
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // The stale entry no longer blocks: no hook runs for a report with no line.
+    assert!(
+        !r.read(".claude/settings.json")
+            .contains("hook return-state")
+    );
+    // `upgrade` with `card-agents = ["*"]` set by the person removes it too.
+    let r = project_of_0_8_1("standard");
+    let cfg = r.read("spec-dna.toml");
+    let star = "subagent-card = true\ncard-agents = [\"*\"]\n";
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace("subagent-card = true\n", star),
+    );
+    reconfigure(&r, "");
+    add_own_agent(&r);
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(harness_list(&r, "return-states"), Some(Vec::new()));
+    assert_eq!(hook_command(&r, "return-state"), None, "{out}");
+    // With the card off, the key `[]` has no entry to remove: nothing changes.
+    let r = project_of_0_8_1("lite");
+    set_states(&r, &[]);
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn a_line_or_a_name_that_starts_with_a_dash_is_a_value_of_its_flag() {
+    let r = project_of_0_8_1("standard");
+    let cfg = r.read("spec-dna.toml");
+    let keys = "subagent-card = true\ncard-agents = [\"spec-dna\", \"--state\"]\nreturn-states = [\"--agent\", \"--state\", \"-x\", \"--blocked\"]\n";
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace("subagent-card = true\n", keys),
+    );
+    reconfigure(&r, "");
+    let card = hook_command(&r, "subagent-card").unwrap();
+    assert!(
+        card.starts_with("subagent-card --state='--agent' --state='--state' --state='-x' --state='--blocked' --agent=verifier "),
+        "{card}"
+    );
+    assert!(card.contains(" --agent=--state"), "{card}");
+    assert!(
+        !card.contains(" --state '") && !card.contains(" --agent v"),
+        "{card}"
+    );
+    let fix = hook_command(&r, "fix-limit").unwrap();
+    assert!(fix.contains(" --blocked='--blocked'"), "{fix}");
+    let tmp = Repo::empty();
+    // The agent named `--state` gets the card, with the 4 lines as values.
+    let out = run_hook(&r, &tmp, "subagent-card", &start_event("--state"));
+    let text = card_of(&out).expect("a card");
+    assert!(
+        text.ends_with(
+            "6. End the report with one line: `--agent`, `--state`, `-x` or `--blocked`."
+        ),
+        "{text}"
+    );
+    let out = run_hook(&r, &tmp, "subagent-card", &start_event("builder"));
+    assert_eq!(out, "");
+    // The 4 lines are the states: a report that ends with `--agent` passes.
+    let done = stop_event("verifier", "Done.\n--agent");
+    assert_eq!(run_hook(&r, &tmp, "return-state", &done), "");
+    let old = stop_event("verifier", "Done.\nState: COMPLETE");
+    assert!(block_reason(&run_hook(&r, &tmp, "return-state", &old)).is_some());
+    // The key `[]` keeps the empty value in the form with `=`.
+    set_states(&r, &[]);
+    reconfigure(&r, "");
+    let card = hook_command(&r, "subagent-card").unwrap();
+    assert!(card.contains(" --state='' "), "{card}");
+    let fix = hook_command(&r, "fix-limit").unwrap();
+    assert!(fix.contains(" --blocked=''"), "{fix}");
 }
