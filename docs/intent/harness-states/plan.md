@@ -35,7 +35,7 @@ The responsible agent of t1 is `test-engineer`, of t2 and t3 `init-engineer`, of
 - [x] t4: Write the lines of `upgrade` and extend the exception of SD503 to them. Files: `src/upgrade_config.rs`, `src/config.rs`. Verify: the test of SD503 passes. Hours: 3.
 - [x] t5: Make `check` of the harness expect the commands with the flags, and give no SD502 for a project with no key. Files: `src/harness.rs`. Verify: the guard of the bytes of 0.8.1 passes. Hours: 2.
 - [x] t6: Write the reference pages. The entry of the CHANGELOG is left to the release change. Files: `docs/config.md`, `docs/harness.md`, `docs/init.md`, `docs/diagnostics.md`. Verify: `pre-commit run --all-files`. Hours: 3.
-- [ ] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish harness-states --dry-run`. Hours: 2.
+- [x] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish harness-states --dry-run`. Hours: 2.
 
 ## Risks
 
