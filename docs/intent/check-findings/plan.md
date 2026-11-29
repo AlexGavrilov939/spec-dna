@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Two findings of `check`: a summary with no pin, and a tag above a group: plan
 
@@ -19,14 +19,15 @@ status: draft
 
 ## Order
 
-The responsible agent of t1 is `test-engineer`, of t2 `hygiene-engineer`, of t3 and t4 `diagnostics-engineer`, and of t5 `docs-editor`.
+The responsible agent of t1 is `test-engineer`, of t2 `hygiene-engineer`, of t3 and t4 `diagnostics-engineer`, and of t5 and t6 `docs-editor`.
 
 - [ ] t1: Write the tests of SD649 and SD623 that fail before the fix. Files: `tests/rollup_checks.rs`, `tests/evidence_reports.rs`. Verify: both new test groups fail on the base and the guards pass. Hours: 3.
-- [ ] t2: Add SD649: a summary with no pin, an empty frontier and no roll-up document that pins it gives a warning that names the reason, for example that each requirement under it is a draft. Files: `src/rollup.rs`, `src/check.rs`, `src/diag.rs`, `src/config.rs`. Verify: `cargo test --test rollup_checks` passes. Hours: 4.
-- [ ] t3: Add SD623 with the message of D106. Files: `src/evidence.rs`, `src/diag.rs`, `src/config.rs`. Verify: `cargo test --test evidence_reports` passes. Hours: 4.
-- [ ] t4: Add the profile rows and the rule groups, and check that the unit test of the profile table lists the 2 codes. Files: `src/config.rs`, `src/diag.rs`. Verify: `cargo test config` passes. Hours: 1.
-- [ ] t5: Write the rows and the limits in the reference pages. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/test-report.md`, `docs/types.md`. Verify: `pre-commit run --all-files`. Hours: 2.
-- [ ] t6: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish check-findings --dry-run`. Hours: 2.
+- [ ] t2: Add SD649: a summary with no pin, an empty frontier and no roll-up document that pins it gives a warning that names the reason, for example that each requirement under it is a draft. Files: `src/rollup.rs`, `src/check.rs`. Verify: `cargo test --test rollup_checks` passes. Hours: 4.
+- [ ] t3: Add SD623 with the message of D106. Files: `src/evidence.rs`. Verify: `cargo test --test evidence_reports` passes. Hours: 4.
+- [ ] t4: Add the codes, the profile rows and the rule groups, and check that the unit test of the profile table lists the 2 codes. Files: `src/diag.rs`, `src/config.rs`. Verify: `cargo test config` passes. Hours: 2.
+- [ ] t5: Write the rows in the tables of codes and profiles. Files: `docs/diagnostics.md`, `docs/profiles.md`. Verify: `pre-commit run --all-files`. Hours: 1.
+- [ ] t6: Write the limits and the summary with no pin. Files: `docs/test-report.md`, `docs/types.md`. Verify: `pre-commit run --all-files`. Hours: 1.
+- [ ] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish check-findings --dry-run`. Hours: 2.
 
 ## Risks
 
