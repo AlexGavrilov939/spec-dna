@@ -20,6 +20,8 @@ status: approved
 - `docs/init.md` The harness of a project with agent files of its own.
 - `docs/diagnostics.md` The text of SD503 on the edit of `upgrade`.
 - `src/main.rs` The text of `skill show` for the return states, and the usage text of the hooks.
+- `docs/commands.md` The flags of the hooks `subagent-card`, `return-state` and `fix-limit`.
+- `docs/profiles.md` The rows `card-agents` and `return-states`.
 - `tests/cli.rs` The version in the note on the hooks of `init`.
 - `tests/harness.rs` The version in the note on the hooks of `init`.
 

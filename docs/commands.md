@@ -1454,9 +1454,9 @@ spec-dna hook context-meter [--levels <a,b,...>] [--subagent <n>]
 spec-dna hook fanout-cap [--cap <n>]
 spec-dna hook protect-tests [--mode <fix-branches|always>] [--test <glob>]...
 spec-dna hook protect-approvals [--intent <dir>]...
-spec-dna hook subagent-card
-spec-dna hook return-state
-spec-dna hook fix-limit [--limit <n>] [--intent <dir>]...
+spec-dna hook subagent-card [--state <line>]... [--agent <name>]...
+spec-dna hook return-state [--state <line>]... [--agent <name>]...
+spec-dna hook fix-limit [--limit <n>] [--intent <dir>]... [--blocked <line>]
 ```
 
 The hooks use the event names of Claude Code, so they belong to its adapter ([agents.md](agents.md)). A coding agent runs `hook`. The agent starts it on an event, such as a tool call or the start of a subagent, and sends one JSON object on stdin. spec-dna reads at most 1 MiB of it.
@@ -1512,9 +1512,16 @@ The hook joins a line that ends with a backslash to the next line. It splits the
 
 A deny is `permissionDecision: "deny"` with a reason. The reason of rule 3 names the path and the status, and tells the agent to set the status back and to ask the person to run `spec-dna approve <slug> <artifact>` in a terminal of their own. Bad JSON, no git, a git error and a path that the hook cannot read give no output. [harness.md](harness.md#spec-dna-hook-protect-approvals) gives the limits.
 
-`subagent-card` runs when a subagent starts (the `SubagentStart` event). With a non-empty `agent_type`, it prints `hookSpecificOutput` with `hookEventName` `SubagentStart` and the [card](harness.md#spec-dna-hook-subagent-card) as `additionalContext`. The agent `acceptor` gets another line 3. With an empty or absent `agent_type`, bad JSON or another event, it prints nothing. It reads no file, and it takes no flag.
+`subagent-card` runs when a subagent starts (the `SubagentStart` event). With a non-empty `agent_type`, it prints `hookSpecificOutput` with `hookEventName` `SubagentStart` and the [card](harness.md#spec-dna-hook-subagent-card) as `additionalContext`. The agent `acceptor` gets another line 3. With an empty or absent `agent_type`, bad JSON or another event, it prints nothing. It reads no file. Its flags are in the table below.
 
-`return-state` runs when a subagent stops (the `SubagentStop` event). It reads `hook_event_name`, `agent_type`, `agent_transcript_path`, `last_assistant_message` and `stop_hook_active`. The report is the `message` of the last call of the tool `SubagentHandback` in the transcript. With no such call, it is `last_assistant_message`. If an assistant text follows that call in the transcript, a state line at the end of `last_assistant_message` also passes, because that text is a later report. The hook reads the transcript from its end, 4 MiB at most. If the last line of the report is no [state line](harness.md#spec-dna-hook-return-state), it prints `{"decision":"block","reason":"<reason>"}`. It prints this only when `stop_hook_active` is the boolean `false`. With a state line, an empty `agent_type`, no report or bad input, it prints nothing. It stores nothing, and it takes no flag.
+`return-state` runs when a subagent stops (the `SubagentStop` event). It reads `hook_event_name`, `agent_type`, `agent_transcript_path`, `last_assistant_message` and `stop_hook_active`. The report is the `message` of the last call of the tool `SubagentHandback` in the transcript. With no such call, it is `last_assistant_message`. If an assistant text follows that call in the transcript, a state line at the end of `last_assistant_message` also passes, because that text is a later report. The hook reads the transcript from its end, 4 MiB at most. If the last line of the report is no [state line](harness.md#spec-dna-hook-return-state), it prints `{"decision":"block","reason":"<reason>"}`. It prints this only when `stop_hook_active` is the boolean `false`. With a state line, an empty `agent_type`, no report or bad input, it prints nothing. It stores nothing. Its flags are in the table below.
+
+`subagent-card` and `return-state` take these flags. `init` writes them into the command, because a hook reads no `spec-dna.toml`. They need 0.8.2 or later: a hook of 0.8.1 ignores them, so it uses the 4 lines of 0.8.1 and acts for each agent. With no flag, each hook acts as in 0.8.1. A value that does not fit gives the default, and the hook never fails.
+
+| Flag | Meaning |
+| --- | --- |
+| `--state <line>` | One of the 4 [return states](harness.md#return-states), in the order complete, complete with concerns, needs context, blocked. Give it 4 times. One `--state ''` turns the states off: the card has no line 6, and `return-state` never blocks. Any other number of `--state` flags gives the 4 lines of 0.8.1 |
+| `--agent <name>` | An `agent_type` that gets the card and the check of `return-state`. The flag can repeat. With no `--agent`, each agent gets them |
 
 `fix-limit` runs after a call of `Bash`, `Edit` or `Write` (the events `PostToolUse` and `PostToolUseFailure`). It counts the [failed fixes](harness.md#spec-dna-hook-fix-limit) of one shell command for each agent.
 
@@ -1522,6 +1529,7 @@ A deny is `permissionDecision: "deny"` with a reason. The reason of rule 3 names
 | --- | --- |
 | `--limit <n>` | The number of failed fixes at which the hook speaks. `0`, or no `--limit`, turns the hook off |
 | `--intent <dir>` | A folder from the root of the project. An edit below it is no fix. The root is `CLAUDE_PROJECT_DIR`, else the `cwd` of the event. A relative `file_path` starts at the `cwd` of the event. For a `file_path` with `.` or `..`, the system resolves the folder of the file, also through a link. Another `file_path` below the root is compared as text, so the hook does not follow a link in it. A path that the hook cannot resolve is below no folder. `init` writes one flag for each folder of the layer `intent` |
+| `--blocked <line>` | The line of the state "blocked", for the last sentence of the message. An empty value drops that sentence. With no `--blocked`, the line is `State: BLOCKED` |
 
 | Event | Tool | What the hook does |
 | --- | --- | --- |

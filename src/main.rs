@@ -623,7 +623,7 @@ change.",
     ),
     (
         "hook",
-        "hook context-meter [--levels <a,b>] [--subagent <n>]\nhook fanout-cap [--cap <n>]\nhook protect-tests [--mode <fix-branches|always>] [--test <glob>]...\nhook subagent-card\nhook return-state\nhook fix-limit [--limit <n>] [--intent <dir>]...",
+        "hook context-meter [--levels <a,b>] [--subagent <n>]\nhook fanout-cap [--cap <n>]\nhook protect-tests [--mode <fix-branches|always>] [--test <glob>]...\nhook subagent-card [--state <line>]... [--agent <name>]...\nhook return-state [--state <line>]... [--agent <name>]...\nhook fix-limit [--limit <n>] [--intent <dir>]... [--blocked <line>]",
         "Runs a hook of a coding agent. It reads one JSON object from stdin,
 prints JSON only when the agent must see a message, and exits with 0.
 It reads no configuration.",
