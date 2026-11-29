@@ -5287,3 +5287,53 @@ fn a_rule_makes_sd623_an_error_or_turns_it_off() {
     let (_, out) = check(&r, &[]);
     assert!(!has(&out, "SD623"), "{out}");
 }
+
+/// A change in the state of `finish`: the test file has a tag above a class and a
+/// tag above its test, and the report is fresh.
+fn finish_with_a_group_tag(rules: &str) -> Repo {
+    let r = Repo::with_config(&config_with("standard", rules, REPORTS));
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", VALVES);
+    r.write("src/valves.py", "x = 1\n");
+    r.write(
+        &format!("{FOLDER}/intent.md"),
+        "---\nstatus: accepted\nclass: higher-risk\n---\n# Dose\n\n## Intent\n\nFlush the line.\n",
+    );
+    r.write(
+        &format!("{FOLDER}/plan.md"),
+        "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n- `src/valves.py`\n- `tests/test_valves.py`\n\n## Order\n\n- Edit the code.\n\n## Risks\n\n- None.\n\n## Proof\n\n- A test.\n",
+    );
+    r.write(
+        &format!("{FOLDER}/spec.md"),
+        &format!("---\nstatus: approved\n---\n# Spec\n\n## Delta\n\n- ADD {TAG}: The controller SHALL flush the line.\n"),
+    );
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write(
+        "tests/test_valves.py",
+        "# covers: requirements/valves#flush\nclass TestValves:\n    # covers: requirements/valves#flush\n    def test_closes_on_timeout(self):\n        assert True\n",
+    );
+    r.commit("test");
+    r.write("reports/junit.xml", LINE_REPORT);
+    stamp(&r);
+    r
+}
+
+#[test]
+fn finish_goes_on_over_sd623_as_a_warning() {
+    // As SD621, a warning of the reports does not stop `finish`.
+    let r = finish_with_a_group_tag("");
+    let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!format!("{out}{err}").contains("SD623"), "{out}{err}");
+}
+
+#[test]
+fn finish_stops_on_sd623_where_a_rule_makes_it_an_error() {
+    let r = finish_with_a_group_tag("SD623 = \"error\"\n");
+    let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(format!("{out}{err}").contains("SD623"), "{out}{err}");
+    assert!(r.dir.join(FOLDER).exists());
+}

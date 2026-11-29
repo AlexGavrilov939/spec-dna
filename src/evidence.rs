@@ -153,6 +153,10 @@ pub struct Bind {
     /// of SD616 and SD617 only (design 0.8.1, part B, section 8.14, R7). It is
     /// no field of the JSON output.
     pub decided: Option<Decided>,
+    /// The head of the group that the tag stands above, for the reason `group`:
+    /// the text of the definition line (`group_head`). It is for SD623 only
+    /// (design 0.8.2, D106), and no field of the JSON output.
+    pub group: Option<String>,
 }
 
 /// The case that decided a proof by a rule beside the set.
@@ -7604,7 +7608,10 @@ impl<'a> Binder<'a> {
                         bind.line = line;
                         return (Proof::Unbound, bind.unbound(Reason::NoTest));
                     }
-                    Under::Group => return (Proof::Unbound, bind.unbound(Reason::Group)),
+                    Under::Group => {
+                        bind.group = Some(group_head(scan.text));
+                        return (Proof::Unbound, bind.unbound(Reason::Group));
+                    }
                     Under::Template(name) => {
                         bind.test = (!name.is_empty()).then_some(name);
                         return (Proof::Unbound, bind.unbound(Reason::Template));
@@ -8064,6 +8071,66 @@ fn decided_text(at: &str, test: &str, case: &str, decided: &Decided, what: &str)
     }
 }
 
+/// The head of a group, for SD623: the definition line of the group, without
+/// the opening of its body (`{`, `:`, `do`, `=>`, `()`) and without the closing
+/// of its arguments, so that `describe('Valves', () => {` gives
+/// `describe('Valves'`. At most 80 characters.
+fn group_head(text: &str) -> String {
+    let mut head = text.trim();
+    loop {
+        let before = head;
+        for tail in [" do", "{", ":", "=>", "()", " function", " async", ","] {
+            if let Some(rest) = head.strip_suffix(tail) {
+                head = rest.trim_end();
+            }
+        }
+        if head == before {
+            break;
+        }
+    }
+    head.chars().take(80).collect()
+}
+
+/// SD623 (design 0.8.2, D106, #152): each full `covers:` tag of `c` that stands
+/// above a group and binds no test case, also when its requirement has other
+/// proof. The tag must name a requirement of the tree: a tag that names none
+/// has SD105. Only the head tree has a bind, and only when the reports are read
+/// (`bind_covers`), so the diagnostic is always new against the base. The caller
+/// applies the severity.
+pub fn group_tag_diags(c: &Corpus) -> Vec<Diag> {
+    c.covers
+        .iter()
+        .filter(|cv| {
+            !cv.partial
+                && cv
+                    .bind
+                    .as_ref()
+                    .is_some_and(|b| b.reason == Some(Reason::Group))
+        })
+        .filter(|cv| {
+            matches!(
+                c.resolve(&cv.target),
+                Res::Found(d, Some(key), true) if c.docs[d as usize].req(&key).is_some()
+            )
+        })
+        .map(|cv| {
+            let head = cv.bind.as_ref().and_then(|b| b.group.as_deref());
+            Diag {
+                path: cv.path.clone(),
+                line: cv.line,
+                code: Code::TagAboveGroup,
+                doc: cv.path.clone(),
+                target: cv.target.clone(),
+                message: format!(
+                    "the tag stands above the group `{}` and binds no test case; put the tag above each test of the group, or add one tag with case:\"<name>\" for each case of a test that a loop declares",
+                    head.unwrap_or_default()
+                ),
+                severity: Code::TagAboveGroup.severity(),
+            }
+        })
+        .collect()
+}
+
 fn unbound_text(at: &str, bind: &Bind) -> String {
     let name = bind.test.as_deref().unwrap_or("");
     match bind.reason {
@@ -8462,6 +8529,28 @@ pub fn needs_evidence(d: &Doc) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_head_of_a_group_ends_before_the_opening_of_its_body() {
+        for (text, head) in [
+            ("describe('Valves', () => {", "describe('Valves'"),
+            ("describe('Valves', function() {", "describe('Valves'"),
+            ("describe('Valves', async () => {", "describe('Valves'"),
+            ("context \"valves\" do", "context \"valves\""),
+            (
+                "class TestValves(unittest.TestCase):",
+                "class TestValves(unittest.TestCase)",
+            ),
+            ("public class ValveTest {", "public class ValveTest"),
+            ("mod tests {", "mod tests"),
+            // A name that ends with the letters of a keyword stays whole.
+            ("class Todo {", "class Todo"),
+            ("class Todo", "class Todo"),
+        ] {
+            assert_eq!(group_head(text), head, "{text}");
+        }
+        assert_eq!(group_head(&"a".repeat(200)).len(), 80);
+    }
 
     /// The ids of the tags of a line, each with `~` if the tag is partial.
     fn ids(line: &str) -> Vec<String> {
@@ -15992,7 +16081,10 @@ mod reference {
                             bind.line = line;
                             return (Proof::Unbound, bind.unbound(Reason::NoTest));
                         }
-                        Under::Group => return (Proof::Unbound, bind.unbound(Reason::Group)),
+                        Under::Group => {
+                            bind.group = Some(group_head(scan.text));
+                            return (Proof::Unbound, bind.unbound(Reason::Group));
+                        }
                         Under::Template(name) => {
                             bind.test = (!name.is_empty()).then_some(name);
                             return (Proof::Unbound, bind.unbound(Reason::Template));
