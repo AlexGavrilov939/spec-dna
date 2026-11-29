@@ -2126,8 +2126,8 @@ fn upgrade_gives_the_card_to_the_agents_of_spec_dna_only() {
     assert!(out.lines().any(|l| l == note), "{out}");
     // The files follow the keys, and `check` agrees.
     let command = hook_command(&r, "subagent-card").unwrap();
-    assert!(command.contains("--agent general-purpose"), "{command}");
-    assert!(!command.contains("--agent builder"), "{command}");
+    assert!(command.contains("--agent=general-purpose"), "{command}");
+    assert!(!command.contains("--agent=builder"), "{command}");
     r.commit("upgrade");
     let (code, out, err) = run(&r, &["check"]);
     assert_eq!(code, 0, "{out}{err}");
@@ -2622,8 +2622,11 @@ fn the_entry_of_return_state_goes_in_each_mode_when_the_states_are_off() {
     // says so (SD502), and a plain `init` removes it.
     let r = project_of_0_8_1("standard");
     assert!(hook_command(&r, "return-state").is_some());
-    set_states(&r, &[]);
-    let (code, out, err) = run(&r, &["check"]);
+    // Not committed: the base of `check` is the tree before the edit.
+    let cfg = r.read("spec-dna.toml");
+    let off = "subagent-card = true\nreturn-states = []\n";
+    r.write("spec-dna.toml", &cfg.replace("subagent-card = true\n", off));
+    let (code, out, err) = run(&r, &["check", "--base", "HEAD"]);
     assert_eq!(code, 1, "{out}{err}");
     assert!(
         out.contains("SD502") && out.contains("return-state"),
@@ -2657,8 +2660,13 @@ fn the_entry_of_return_state_goes_in_each_mode_when_the_states_are_off() {
     assert_eq!(hook_command(&r, "return-state"), None, "{out}");
     // With the card off, the key `[]` has no entry to remove: nothing changes.
     let r = project_of_0_8_1("lite");
-    set_states(&r, &[]);
-    let (code, out, err) = run(&r, &["check"]);
+    let cfg = r.read("spec-dna.toml");
+    let off = "subagent-card = false\nreturn-states = []\n";
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace("subagent-card = false\n", off),
+    );
+    let (code, out, err) = run(&r, &["check", "--base", "HEAD"]);
     assert_eq!(code, 0, "{out}{err}");
 }
 
@@ -2702,7 +2710,12 @@ fn a_line_or_a_name_that_starts_with_a_dash_is_a_value_of_its_flag() {
     let old = stop_event("verifier", "Done.\nState: COMPLETE");
     assert!(block_reason(&run_hook(&r, &tmp, "return-state", &old)).is_some());
     // The key `[]` keeps the empty value in the form with `=`.
-    set_states(&r, &[]);
+    let cfg = r.read("spec-dna.toml");
+    let line = cfg
+        .lines()
+        .find(|l| l.starts_with("return-states"))
+        .unwrap();
+    r.write("spec-dna.toml", &cfg.replace(line, "return-states = []"));
     reconfigure(&r, "");
     let card = hook_command(&r, "subagent-card").unwrap();
     assert!(card.contains(" --state='' "), "{card}");

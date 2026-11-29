@@ -186,9 +186,9 @@ Entries in `.claude/settings.json`:
 | `hooks.PreToolUse` (matcher `Workflow`) | `spec-dna hook fanout-cap ...` |
 | `hooks.PreToolUse` (matcher `Edit\|Write`) | `spec-dna hook protect-tests ...`, only if `protect-tests` is not `off` and `[evidence] tests` is not empty |
 | `hooks.PreToolUse` (matcher `Bash`) | `spec-dna hook protect-approvals ...`, only if `protect-approvals` is `true` and the project has a layer of the type `intent` |
-| `hooks.SubagentStart` (matcher `.+`) | `spec-dna hook subagent-card ...`, only if `subagent-card` is `true`. With other `return-states` it has 4 `--state '<line>'` flags, and with `[]` it has one `--state ''`. With a `card-agents` other than `["*"]` it has one `--agent <name>` for each name |
+| `hooks.SubagentStart` (matcher `.+`) | `spec-dna hook subagent-card ...`, only if `subagent-card` is `true`. With other `return-states` it has 4 `--state=<line>` flags, and with `[]` it has one `--state=''`. With a `card-agents` other than `["*"]` it has one `--agent=<name>` for each name |
 | `hooks.SubagentStop` (matcher `.+`) | `spec-dna hook return-state ...`, only if `subagent-card` is `true` and `return-states` is not `[]`. It has the same `--state` and `--agent` flags as the entry above |
-| `hooks.PostToolUseFailure` (matcher `Bash`) | `spec-dna hook fix-limit --limit <n> ...`, only if `fix-limit` is above `0`. With other `return-states` it has `--blocked '<line 4>'`, and with `[]` it has `--blocked ''` |
+| `hooks.PostToolUseFailure` (matcher `Bash`) | `spec-dna hook fix-limit --limit <n> ...`, only if `fix-limit` is above `0`. With other `return-states` it has `--blocked=<line 4>`, and with `[]` it has `--blocked=''` |
 | `hooks.PostToolUse` (matcher `Bash\|Edit\|Write`) | The same command as in `hooks.PostToolUseFailure` |
 
 spec-dna writes the settings file again with a 2-space indent. A number form such as `1e3` becomes `1000`, and an integer above 2^53 loses precision.
@@ -307,7 +307,7 @@ Claude Code does not load `REVIEW.md` for a task, so the file adds no bytes to a
 
 Each hook is a subcommand of the spec-dna binary. A hook reads the event of Claude Code from stdin. It does not read `spec-dna.toml`, so the generated command contains the values. It never fails: an error gives no output and exit code 0. The command ends with `2>/dev/null || true`, so a teammate with an older spec-dna, or without spec-dna, gets no error and no hook.
 
-Each teammate needs spec-dna 0.5.0 or later on `PATH` for the hooks. The hook `protect-tests` needs 0.6.0 or later, and the hook `protect-approvals` needs 0.7.0 or later. The hooks `subagent-card`, `return-state` and `fix-limit` need 0.8.1 or later. The flags `--state`, `--agent` and `--blocked` need 0.8.2 or later. A hook of 0.8.1 ignores them, so it uses the lines of 0.8.1 and acts for each agent. The command uses POSIX shell syntax. On Windows, Claude Code must run hooks in a POSIX shell, such as Git Bash.
+Each teammate needs spec-dna 0.5.0 or later on `PATH` for the hooks. The hook `protect-tests` needs 0.6.0 or later, and the hook `protect-approvals` needs 0.7.0 or later. The hooks `subagent-card`, `return-state` and `fix-limit` need 0.8.1 or later. The flags `--state`, `--agent` and `--blocked` need 0.8.2 or later. The commands write them as `--flag=value`, so a line or a name that starts with `-` stays a value. A hook of 0.8.1 ignores them, so it uses the lines of 0.8.1 and acts for each agent. The command uses POSIX shell syntax. On Windows, Claude Code must run hooks in a POSIX shell, such as Git Bash.
 
 A live check on Claude Code 2.1.332 tested some facts that the hooks `subagent-card`, `return-state` and `fix-limit` need. It used 2 headless sessions (`claude -p`) with the model `haiku`. Its hooks did not run spec-dna. They recorded names, the presence of keys and the length of a report, and they printed nothing. In the first session, the command `false` failed and the command `true` passed. The session also started an agent of the project and the built-in `general-purpose`. The live check recorded no tool call of these 2 agents. The second session started with `--agent <name>` and ran the command `true`. The live check showed nothing about the effect of an output of a hook.
 
@@ -426,9 +426,9 @@ Subagent card. Your agent file and your brief have priority over this card.
 
 For the agent `acceptor`, line 3 is ``3. Commit only `acceptance.toml`, and do not push.``, and the card has 791 bytes. The team page prints the card, so a pull request shows each change of it. The card adds nothing to the output of `spec-dna accept --brief`.
 
-The key `return-states` changes line 6. With 4 lines, line 6 is ``6. End the report with one line: `<line 1>`, `<line 2>`, `<line 3>` or `<line 4>`.``. The 4 lines have 80 bytes or fewer together, so the card of `acceptor` has 800 bytes or fewer. With `[]`, the card has no line 6, and line 5 says ``add `Lessons:` at the end of the report`` in place of ``add `Lessons:` before the last line``. The command then has one empty `--state ''`.
+The key `return-states` changes line 6. With 4 lines, line 6 is ``6. End the report with one line: `<line 1>`, `<line 2>`, `<line 3>` or `<line 4>`.``. The 4 lines have 80 bytes or fewer together, so the card of `acceptor` has 800 bytes or fewer. With `[]`, the card has no line 6, and line 5 says ``add `Lessons:` at the end of the report`` in place of ``add `Lessons:` before the last line``. The command then has one empty `--state=''`.
 
-The key `card-agents` limits the hook. The command has one `--agent <name>` for each name of the list, and the hook gives no output for another `agent_type`. The name `spec-dna` becomes the names of the agents whose file the configuration writes, and `general-purpose`. A file of the project with the name of a role that is off, such as an unmarked `verifier.md`, gets no card. With `["*"]`, the command has no flag, and each agent gets the card.
+The key `card-agents` limits the hook. The command has one `--agent=<name>` for each name of the list, and the hook gives no output for another `agent_type`. The name `spec-dna` becomes the names of the agents whose file the configuration writes, and `general-purpose`. A file of the project with the name of a role that is off, such as an unmarked `verifier.md`, gets no card. With `["*"]`, the command has no flag, and each agent gets the card.
 
 The hook reads `agent_type` of the input, and it gives no output for an empty or absent one. In the [live check](#hooks), the input of `SubagentStart` had the keys `agent_type` and `agent_id`. The event occurred for the agent of the project and for `general-purpose`, and `agent_type` was the name of the agent. A hook with the matcher `.+` ran for both. In the live test, a subagent copied a sentence and the form of a lesson line from the card. Its task, its agent file and the files of the project did not hold them, and the test recorded no tool call of that subagent. So the card reached its context. The hooks reference of Claude Code states that a `SubagentStart` hook cannot block, and that it can add `additionalContext`.
 
@@ -449,7 +449,7 @@ The hook runs on `SubagentStop`. It reads the last line of the report that is no
 spec-dna return state: end your report with one line: `State: COMPLETE`, `State: COMPLETE_WITH_CONCERNS`, `State: NEEDS_CONTEXT` or `State: BLOCKED`.
 ```
 
-With the key `return-states`, the command has 4 `--state '<line>'` flags, and the reason and the check use these 4 lines in place of the lines of 0.8.1. With `[]`, the harness writes no entry for this hook. With `card-agents`, the command has the same `--agent` flags as `subagent-card`, and the hook gives no output for another `agent_type`.
+With the key `return-states`, the command has 4 `--state=<line>` flags, and the reason and the check use these 4 lines in place of the lines of 0.8.1. With `[]`, the harness writes no entry for this hook. With `card-agents`, the command has the same `--agent` flags as `subagent-card`, and the hook gives no output for another `agent_type`.
 
 The hook blocks only when `stop_hook_active` is `false`. Thus it adds one request at most. It also gives no output for an empty `agent_type`, or for an input that it cannot read. It stores nothing and prints no text of the report.
 
@@ -487,7 +487,7 @@ At the limit, the hook adds this message to the context of the agent, once for e
 spec-dna fix limit: this command failed after 3 fixes. Stop the fixes of this problem. Tell the person the command, the cause that each fix assumed, the error now, and the next step that you propose. A subagent ends its report with `State: BLOCKED`.
 ```
 
-The last sentence names line 4 of `return-states`. The command has `--blocked '<line 4>'` when the key is set, and `--blocked ''` when the key is `[]`. With the empty value, the message has no last sentence. With no key, the command has no `--blocked`, and the sentence is the one above.
+The last sentence names line 4 of `return-states`. The command has `--blocked=<line 4>` when the key is set, and `--blocked=''` when the key is `[]`. With the empty value, the message has no last sentence. With no key, the command has no `--blocked`, and the sentence is the one above.
 
 The command is `spec-dna hook fix-limit --limit <n> --intent '<dir>'...`, with one `--intent` for each folder of the layer `intent`. It has 2 settings entries: `PostToolUseFailure` of `Bash` counts a failure, and `PostToolUse` of `Bash`, `Edit` and `Write` sees a pass or an edit. The hooks reference of Claude Code states that a `Bash` call with an exit code other than 0 gives `PostToolUseFailure` and no `PostToolUse`. It also states that the hook cannot block this event.
 
@@ -554,7 +554,7 @@ A subagent ends its report with one line: `State: <state>`. The key `return-stat
 | `NEEDS_CONTEXT` | The subagent stopped, because it does not have a fact. The report names the fact | Gives the fact, then starts the task again |
 | `BLOCKED` | The subagent cannot complete the task. For example, a check fails outside the scope, the agent host denies a tool, the [fix limit](#spec-dna-hook-fix-limit) occurs, or the task needs more scope | Does not send the same task brief again. Removes the cause, or asks the person |
 
-The skill `execute`, line 6 of the card, the hook `return-state` and the message of `fix-limit` use the 4 lines of the key. With `[]`, step 3 of the skill is ``3. Read the report, and act on it by the rules of the agent file of the subagent. Do not send the same brief again.``, the card has no line 6, the harness writes no entry for `return-state`, and the message of `fix-limit` has no last sentence. `init` and `upgrade` write `return-states = []` for a project that has [agent files of its own](#agent-files-of-the-project). To use your own words there, set the 4 lines in `spec-dna.toml` and run `spec-dna init --reconfigure`.
+The skill `execute`, line 6 of the card, the hook `return-state` and the message of `fix-limit` use the 4 lines of the key. With `[]`, step 3 of the skill is ``3. Read the report, and act on it by the rules of the agent file of the subagent. Do not send the same brief again.``, the card has no line 6, the harness writes no entry for `return-state`, and the message of `fix-limit` has no last sentence. `init` and `upgrade` remove the entry of `return-state` that an earlier configuration wrote, in each mode, and `check` gives SD502 for it until they run. `init` and `upgrade` write `return-states = []` for a project that has [agent files of its own](#agent-files-of-the-project). To use your own words there, set the 4 lines in `spec-dna.toml` and run `spec-dna init --reconfigure`.
 
 A report with no state line gets the same review as each other report. A state is never an input of a gate: `spec-dna next` and the acceptance record stay the source of truth. An acceptor that commits a record with `result = "rejected"` ends with `State: COMPLETE`.
 

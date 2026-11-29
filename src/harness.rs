@@ -2192,15 +2192,15 @@ fn card_command(h: &Harness, name: &str) -> String {
     let mut c = format!("spec-dna hook {name}");
     match h.states() {
         harness_text::States::Default => {}
-        harness_text::States::Off => c += " --state ''",
+        harness_text::States::Off => c += " --state=''",
         harness_text::States::Lines(lines) => {
             for l in &lines {
-                c += &format!(" --state {}", shell_quote(l));
+                c += &format!(" --state={}", shell_quote(l));
             }
         }
     }
     for a in h.card_agent_names() {
-        c += &format!(" --agent {a}");
+        c += &format!(" --agent={a}");
     }
     c + " 2>/dev/null || true"
 }
@@ -2217,9 +2217,9 @@ fn fix_command(h: &Harness) -> String {
     }
     match h.states() {
         harness_text::States::Default => {}
-        harness_text::States::Off => c += " --blocked ''",
+        harness_text::States::Off => c += " --blocked=''",
         harness_text::States::Lines([_, _, _, blocked]) => {
-            c += &format!(" --blocked {}", shell_quote(&blocked));
+            c += &format!(" --blocked={}", shell_quote(&blocked));
         }
     }
     c + " 2>/dev/null || true"
@@ -2897,7 +2897,12 @@ fn settings_change(
         return Err(e);
     }
     for w in &ws {
-        apply_want(&mut doc, w, mode == Mode::Reconfigure);
+        // An entry of `return-state` stays after `return-states = []` only as a
+        // hook that asks each agent for the words of 0.8.1, so it goes in each
+        // mode (design 0.8.2, D105).
+        let off = matches!(w, Want::Hook { name, command: None, .. } if *name == STATE_HOOK)
+            && new.card_hook_on();
+        apply_want(&mut doc, w, mode == Mode::Reconfigure || off);
     }
     let mut advisor_removed = false;
     if let Some(old) = old {
@@ -3135,6 +3140,27 @@ pub fn check(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
                         ),
                     ));
                 }
+                // `return-states = []` writes no entry for `return-state`. An entry
+                // of an earlier configuration asks each agent for the old words.
+                let stale = doc
+                    .get("hooks")
+                    .get("SubagentStop")
+                    .as_arr()
+                    .iter()
+                    .flat_map(|g| g.get("hooks").as_arr())
+                    .any(|h| is_handler_of(h, STATE_HOOK));
+                if h.card_hook_on() && !h.state_hook_on() && stale {
+                    let label = format!("hooks.SubagentStop (spec-dna hook {STATE_HOOK})");
+                    out.push(d(
+                        Code::AdapterOutdated,
+                        SETTINGS,
+                        1,
+                        &label,
+                        format!(
+                            "`{label}` is present, and `return-states = []` turns it off; run `spec-dna init`"
+                        ),
+                    ));
+                }
             }
         },
     }
@@ -3334,32 +3360,32 @@ mod tests {
             assert_eq!(
                 command_of(&h, n).as_deref(),
                 Some(&*format!(
-                    "spec-dna hook {n} --state 'FINISHED' --state 'FINISHED WITH NOTES' --state 'NEED_INFO' --state 'STUCK' 2>/dev/null || true"
+                    "spec-dna hook {n} --state='FINISHED' --state='FINISHED WITH NOTES' --state='NEED_INFO' --state='STUCK' 2>/dev/null || true"
                 )),
                 "{n}"
             );
         }
         assert_eq!(
             command_of(&h, "fix-limit").as_deref(),
-            Some("spec-dna hook fix-limit --limit 3 --blocked 'STUCK' 2>/dev/null || true")
+            Some("spec-dna hook fix-limit --limit 3 --blocked='STUCK' 2>/dev/null || true")
         );
         // No state: the card has an empty `--state`, and `return-state` has no entry.
         let h = card_on("return-states = []\n");
         assert_eq!(
             command_of(&h, "subagent-card").as_deref(),
-            Some("spec-dna hook subagent-card --state '' 2>/dev/null || true")
+            Some("spec-dna hook subagent-card --state='' 2>/dev/null || true")
         );
         assert_eq!(command_of(&h, "return-state"), None);
         assert_eq!(
             command_of(&h, "fix-limit").as_deref(),
-            Some("spec-dna hook fix-limit --limit 3 --blocked '' 2>/dev/null || true")
+            Some("spec-dna hook fix-limit --limit 3 --blocked='' 2>/dev/null || true")
         );
         // `spec-dna` becomes the names of the agents that the configuration writes.
         let h = card_on("card-agents = [\"spec-dna\", \"builder\", \"verifier\"]\n");
         assert_eq!(
             command_of(&h, "subagent-card").as_deref(),
             Some(
-                "spec-dna hook subagent-card --agent fallback-advisor --agent verifier --agent Explore --agent general-purpose --agent builder 2>/dev/null || true"
+                "spec-dna hook subagent-card --agent=fallback-advisor --agent=verifier --agent=Explore --agent=general-purpose --agent=builder 2>/dev/null || true"
             )
         );
         assert_eq!(
@@ -4865,7 +4891,7 @@ opus = "xhigh"
         let h = card_on("return-states = [\"A\", \"B\", \"C\", \"D\"]\n");
         let d = check(
             &h,
-            &edit(&installed(&h), &|s| s.replace("--state 'D'", "--state 'E'")),
+            &edit(&installed(&h), &|s| s.replace("--state='D'", "--state='E'")),
         );
         assert!(
             d.iter()

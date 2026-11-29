@@ -1520,7 +1520,7 @@ A deny is `permissionDecision: "deny"` with a reason. The reason of rule 3 names
 
 | Flag | Meaning |
 | --- | --- |
-| `--state <line>` | One of the 4 [return states](harness.md#return-states), in the order complete, complete with concerns, needs context, blocked. Give it 4 times. One `--state ''` turns the states off: the card has no line 6, and `return-state` never blocks. Any other number of `--state` flags gives the 4 lines of 0.8.1 |
+| `--state <line>` | One of the 4 [return states](harness.md#return-states), in the order complete, complete with concerns, needs context, blocked. Give it 4 times, as `--state=<line>`. One `--state=''` turns the states off: the card has no line 6, and `return-state` never blocks. Any other number of `--state` flags gives the 4 lines of 0.8.1 |
 | `--agent <name>` | An `agent_type` that gets the card and the check of `return-state`. The flag can repeat. With no `--agent`, each agent gets them |
 
 `fix-limit` runs after a call of `Bash`, `Edit` or `Write` (the events `PostToolUse` and `PostToolUseFailure`). It counts the [failed fixes](harness.md#spec-dna-hook-fix-limit) of one shell command for each agent.

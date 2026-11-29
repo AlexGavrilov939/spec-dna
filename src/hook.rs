@@ -4272,6 +4272,27 @@ mod tests {
     }
 
     #[test]
+    fn a_value_with_a_dash_in_the_form_with_equal_is_a_value() {
+        let o = CardOpts::parse(&flags(&[
+            "--state=--agent",
+            "--state=--state",
+            "--state=-x",
+            "--state=--blocked",
+            "--agent=--state",
+            "--agent=verifier",
+        ]));
+        assert_eq!(
+            o.states.lines(),
+            Some(["--agent", "--state", "-x", "--blocked"])
+        );
+        assert_eq!(o.agents, ["--state", "verifier"]);
+        assert_eq!(CardOpts::parse(&flags(&["--state="])).states, States::Off);
+        let f = FixOpts::parse(&flags(&["--limit", "3", "--blocked=--limit"]));
+        assert_eq!((f.limit, f.blocked.as_deref()), (3, Some("--limit")));
+        assert!(f.message().ends_with("`--limit`."), "{}", f.message());
+    }
+
+    #[test]
     fn the_agent_flags_limit_the_card_and_the_check() {
         let o = CardOpts::parse(&flags(&["--agent", "verifier", "--agent=general-purpose"]));
         assert_eq!(o.agents, ["verifier", "general-purpose"]);
