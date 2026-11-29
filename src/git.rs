@@ -2311,6 +2311,9 @@ mod tests {
             .arg("-C")
             .arg(dir)
             .args(["-c", "commit.gpgsign=false", "-c", "user.name=Test"])
+            // A merge needs a committer e-mail. A runner with no host name that
+            // git can turn into one gives "Committer identity unknown".
+            .args(["-c", "user.email=test@example.test"])
             .args(args)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_AUTHOR_DATE", "2024-01-01T00:00:00+00:00")
