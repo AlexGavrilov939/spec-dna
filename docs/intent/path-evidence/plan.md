@@ -32,7 +32,7 @@ The responsible agent of t1 is `architect`, of t2, t3 and t6 `context-engineer`,
 - [x] t4: Add SD648: a warning for each entry of `applies-to` of a summary that matches no tracked file, or is no repository path. The profile rows are off, warning and warning, and the rule group is `rollup`. Files: `src/diag.rs`, `src/check.rs`, `src/config.rs`, `tests/rollup_checks.rs`. Verify: `cargo test --test rollup_checks` and the unit test of the profile rows pass. Hours: 2.
 - [x] t5: Write the rules in the section of `context`, the row of SD648 in the tables, and the entry of the change. Files: `docs/commands.md`, `docs/diagnostics.md`, `docs/profiles.md`, `docs/types.md`, `docs/config.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files`. Hours: 2.
 - [x] t6: Run the retrieval benchmark on the synthetic corpora `medium` and `large` at 4,000, 8,000 and 12,000 with a release build of the base and a release build of the change: the 3 numbers must be equal, because the tasks have document targets. Measure recall and size of the path requests of the new fixture with the base and with the change. This change writes no result file: the numbers go in the pull request and the report. Files: none. Verify: the commands of the `Proof` section. Hours: 2.
-- [ ] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish path-evidence --dry-run`. Hours: 2.
+- [x] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish path-evidence --dry-run`. Hours: 2.
 
 ## Risks
 
