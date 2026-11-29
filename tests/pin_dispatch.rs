@@ -174,14 +174,17 @@ fn check_staged_runs_no_script_when_the_index_pins_this_binary() {
 
 #[test]
 fn upgrade_runs_no_script() {
-    // Guard: `upgrade` moves the pin to this binary.
+    // Guard: `upgrade` moves the pin to this binary, so it ran itself: the
+    // dry run is a plan with exit code 0 and the move of the pin in its text.
     let Some(pin) = older_pin() else { return };
     let lab = Lab::new();
     lab.install(&pin);
     let r = pinned(&pin);
     let (code, out, err) = lab.run(&r, &["upgrade", "--dry-run"]);
     assert!(!lab.ran(), "{out}{err}");
-    assert_ne!(code, 7, "{out}{err}");
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains(&format!("spec-dna = \"{VERSION}\"")), "{out}");
+    assert!(!err.contains("it runs"), "{err}");
 }
 
 #[test]
@@ -337,15 +340,25 @@ fn a_file_that_cannot_run_stops_with_exit_4() {
 
 #[test]
 fn a_command_that_reads_no_pin_runs_no_script() {
-    // Guard: `--version`, `hook` and `outline` read no pin.
+    // Guard: `--version`, `hook`, `outline`, `skill show` and `eval records`
+    // read no pin.
     let Some(pin) = older_pin() else { return };
     let lab = Lab::new();
     lab.install(&pin);
     let r = pinned(&pin);
-    let (code, out, err) = lab.run(&r, &["--version"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert!(out.contains(VERSION), "{out}");
-    assert!(!lab.ran(), "{out}{err}");
+    r.write("empty.jsonl", "");
+    for args in [
+        vec!["--version"],
+        vec!["hook", "subagent-card"],
+        vec!["outline", "docs/a.md"],
+        vec!["skill", "show", "execute"],
+        vec!["eval", "records", "empty.jsonl"],
+    ] {
+        let (code, out, err) = lab.run(&r, &args);
+        assert!(!lab.ran(), "{args:?}: {out}{err}");
+        assert_ne!(code, 7, "{args:?}: {out}{err}");
+        assert!(!err.contains("it runs"), "{args:?}: {err}");
+    }
 }
 
 #[test]
