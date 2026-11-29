@@ -77,6 +77,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | pass rate | The share of evals that pass | | [evals](evals.md) |
 | pending | The layer of the top files `roadmap.md` and `questions.md` | | [concepts](concepts.md#layers-and-the-graph) |
 | pin | The version of spec-dna in `spec-dna.toml` (`spec-dna = "<version>"`), with the sums of its binaries as an option | | [config](config.md#the-pin-comes-first) |
+| plain stamp | The stamp that `spec-dna evidence stamp` writes, and each stamp of version 1: `kind plain`. It binds the bytes of a report to the code tree of the time of the stamp. It proves that someone stamped the report on this tree, not that the tests ran. It can hold the line `reused`, which gives SD622 | | [test-report](test-report.md#the-kinds-of-a-stamp) |
 | playbook | The [AI-native SDLC playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook), the source of the stage names and of the indicators of `stats --sdlc` | | [commands](commands.md#stats) |
 | plan | `plan.md`: the approved plan of one change, with its files, order, risks and proof | | [change guide](guides/change.md) |
 | procedure | A guide or a runbook, in `procedures/` | types `guide`, `runbook` | [types](types.md) |
@@ -94,6 +95,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | root | A folder that `spec-dna.toml` maps to document types. Document ids are relative to it | | [config](config.md) |
 | `routine` | A change class with an intent and a plan. The agent approves the plan, when the owner says so | | [change guide](guides/change.md#choose-the-class) |
 | rule | A project-wide requirement with a stable id, in `rules/` | type `invariant` | [types](types.md) |
+| run stamp | The stamp that `spec-dna evidence run` writes: `kind run`, with the exit code and the command of the program. It proves that spec-dna started the program on one code tree, that the tree was the same at the end, and that a process wrote the report during the run. It does not prove that the program ran the tests | | [test-report](test-report.md#the-kinds-of-a-stamp) |
 | section id | `<document id>#<heading slug>`: the unit that `context` gives to an agent | | [concepts](concepts.md#context) |
 | skill | A `SKILL.md` folder that gives a procedure to the agent. `spec-dna skill show <name>` prints the text of a skill of the workflow pack | | [harness](harness.md) |
 | skipped task | A task of a plan with the label `Skip:` and a reason. It is not needed. `next`, `status` and the counts treat it as closed, and `finish` leaves its hours out | | [types](types.md#tasks-of-a-plan) |

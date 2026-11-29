@@ -9,10 +9,10 @@ A tag is a claim of the author. With `[evidence] reports`, a tag proves a requir
 Make 3 steps in the job that runs the tests ([the change guide](guides/change.md#test-reports-in-ci) gives them with an example):
 
 1. Run the tests so that they write a report. spec-dna reads 2 formats ([The report formats](#the-report-formats)).
-2. Run `spec-dna evidence stamp` after the tests, in the same job. It writes `<report>.stamp` next to each report. The stamp holds the hash of the code tree and the hash of the report bytes.
+2. Stamp the report. The first choice is `spec-dna evidence run -- <test command>`. It runs the tests, so it does steps 1 and 2 in one process, and it writes `<report>.stamp` next to each report that the run wrote. The stamp holds the hash of the code tree, the hash of the report bytes and the kind `run`. The other choice is `spec-dna evidence stamp` after the tests, in the same job. It writes a stamp of the kind `plain`, and it adds a warning where the report looks older than the code tree ([The code tree and the stamp](#the-code-tree-and-the-stamp)).
 3. Run `spec-dna check --reports`. `finish` reads the reports when the key is set, with no option.
 
-`check --reports` and `finish` read the reports from the disk, also when git ignores them. A report counts when it is readable, git does not track it, it has a stamp, and the stamp names the current code tree and the bytes of the report. Add the reports to `.gitignore`.
+`check --reports` and `finish` read the reports from the disk, also when git ignores them. A report counts when it is readable, git does not track it, it has a stamp, and the stamp names the current code tree and the bytes of the report. A report with a plain stamp that says that it is older than the code tree still counts, and SD622 warns. Add the reports to `.gitignore`.
 
 A glob of `reports` is a path from the repository root: an absolute path, a drive letter and a `..` segment are errors of the configuration (exit code 3). A folder that does not exist has no report (SD613). A folder that exists and cannot be read is an input error (exit code 4), because it must not look like a project with no report.
 
@@ -375,11 +375,54 @@ A tag proves a requirement only when its test file is in the code tree: git has 
 
 SD614 reports a report that is stale. The stamp of a report names another code tree, or the bytes of the report changed after the stamp. A change of code makes a report stale. A change of Markdown does not.
 
+### The kinds of a stamp
+
+A stamp has version 2 and a kind. Each stamp of version 1 (0.8.1) is read as a plain stamp with no `reused` line, so a stamp of 0.8.1 stays valid. Version 0.8.1 reads a stamp of version 2 as SD615, so one tree must run one binary.
+
+```text
+spec-dna-stamp 2
+tree 3f2a9c1b7e0d4a11
+report 9c1b7e0d4a113f2a
+kind run
+exit 0
+command cargo test --workspace
+```
+
+| Key | Value | Kind |
+| --- | --- | --- |
+| `tree`, `report` | 16 hexadecimal digits | both |
+| `kind` | `run` or `plain` | both |
+| `exit` | The exit code of the program, an integer | `run` only |
+| `command` | The program and its arguments, with one space between 2 of them. A control character becomes `?`. At most 1,024 bytes | `run` only |
+| `reused` | `stamp <16 hexadecimal digits>` or `file <path>` | `plain` only, and only on evidence of reuse |
+
+Another key, a key of the other kind or a value of another form makes the stamp unreadable (SD615).
+
+A run stamp is the stamp of `spec-dna evidence run`. It proves 3 facts: spec-dna started the program on one code tree, the tree was the same at the end of the run, and a process wrote the report file during the run. A plain stamp is the stamp of `spec-dna evidence stamp`. It proves that someone stamped the report on this tree.
+
+`evidence stamp` looks for evidence of reuse before it writes. R1: the stamp file of the report exists, names another tree and holds the hash of the same bytes, and the report is no newer than that stamp file. Thus the bytes were on the disk when an earlier stamp bound them to another tree, and nothing wrote the file again. The line is `reused stamp <the tree of that stamp>`. R2: a file of the code tree has a modification time later than that of the report. Thus the code changed after the write of the report. The line is `reused file <path>`, with the newest such file. R1 comes first, and equal times are no evidence.
+
+A plain stamp with a `reused` line gives SD622, a warning in `standard` and `strict`, and off in `lite`. The report still counts as fresh, and its cases bind and prove as before. `evidence stamp` still exits with 0, and it prints one warning on stderr. A stamp of the kind `run` never has a `reused` line.
+
+R2 compares 2 times of one file system, so the clock of another host does not count. In CI, the checkout writes each tracked file before the tests, so the report is newer than each of them. A report that a cache restores with its old time gives R2, which is correct. A deterministic report, for example one in the line format, has the same bytes after a new run. The compare of the times keeps R1 from a finding for it.
+
 ## A hook that runs the tests
 
 A pre-commit hook that runs the tests and writes a report writes new bytes at each commit, for example new times. The stamp holds the hash of the bytes, so the report is stale after the commit, and `check --reports` gives SD614. The message says so: the bytes of the report changed after its stamp, for example a commit hook or a second test run wrote it again.
 
-The one setup: the hook that runs the tests runs `spec-dna evidence stamp` in the same entry, after the tests. Then each new report gets its stamp.
+The first setup: the hook runs the tests with `spec-dna evidence run`. The command starts the program, so it needs no shell. Then each new report gets a stamp of the kind `run`.
+
+```yaml
+  - repo: local
+    hooks:
+      - id: tests
+        name: tests
+        entry: spec-dna evidence run -- <the test command that writes the report>
+        language: system
+        pass_filenames: false
+```
+
+The second setup: the hook that runs the tests runs `spec-dna evidence stamp` in the same entry, after the tests. Then each new report gets a plain stamp. This setup gives no SD622, because the tests write the report after the last edit of the code.
 
 ```yaml
   - repo: local
@@ -391,9 +434,9 @@ The one setup: the hook that runs the tests runs `spec-dna evidence stamp` in th
         pass_filenames: false
 ```
 
-This setup works because pre-commit stashes the edits that are not staged before it runs the hooks. The tests and the stamp thus read the tree of the commit. The report and the stamp are ignored files, so pre-commit sees no edit of a tracked file. A code edit that is not staged makes the stamp stale after the commit, which is correct.
+These setups work because pre-commit stashes the edits that are not staged before it runs the hooks. The tests and the stamp thus read the tree of the commit. The report and the stamp are ignored files, so pre-commit sees no edit of a tracked file. A code edit that is not staged makes the stamp stale after the commit, which is correct.
 
-`init` and `upgrade` print a note for a hook that runs the tests and does not stamp ([A hook that runs the tests](init.md#a-hook-that-runs-the-tests) in the page of `init`). `sh -c` needs a POSIX shell. On Windows, Git for Windows has one.
+`init` and `upgrade` print a note for a hook that runs the tests and has neither `evidence run` nor `evidence stamp` ([A hook that runs the tests](init.md#a-hook-that-runs-the-tests) in the page of `init`). `sh -c` needs a POSIX shell. On Windows, Git for Windows has one.
 
 ## The report formats
 
@@ -442,24 +485,27 @@ The marker is an act of the author on one requirement, as `verified-by` is. It h
 - A marker with a reason that is not in the list, or a marker on a requirement that has evidence, gives SD619. A requirement with an invalid marker keeps SD608.
 - `finish` and `check --reports` stop on a requirement with a debt and no tag with SD916, as they stop on a requirement with no evidence. A debt does not clear SD617 and SD620 either.
 
-A debt has no date and no expiry, because a check reads no clock. `status` and `stats` show the count ([the section `stats`](commands.md#stats) gives the counts). The reason is a claim of the author: a person reads it in the review. A copy of a report counts as one more pass. The stamp binds bytes to a tree, not to a run, so the level `reliable` does not prove that the runs were real.
+A debt has no date and no expiry, because a check reads no clock. `status` and `stats` show the count ([the section `stats`](commands.md#stats) gives the counts). The reason is a claim of the author: a person reads it in the review. A copy of a report counts as one more pass. A plain stamp binds bytes to a tree, not to a run. A run stamp binds the report to a run that spec-dna started, but not to the tests. So the level `reliable` does not prove that the runs were real.
 
 ## What the reports do not prove
 
 - A test can pass and still not check the requirement. The tag is a claim of the author.
-- A person or an agent can write a report by hand, because the stamp binds bytes to a tree, not to a run. `check --reports` reads files outside git.
+- A person or an agent can write a report by hand, because a plain stamp binds bytes to a tree, not to a run. `check --reports` reads files outside git.
+- A run stamp proves that spec-dna started the program, that the code tree was the same at the end, and that a process wrote the report during the run. It does not prove that the program ran the tests: a program can copy an old report into place, or touch it. A stamp is a text file with no signature, so a person or an agent can write `kind run` by hand. The guard stops a mistake, not a forger.
+- `evidence run` does not see an edit that the run undoes before its end, and it does not see a change of an untracked file.
+- SD622 does not see each reuse. A report that is newer than each file of the code tree and that no earlier stamp holds gives no finding. Examples are a copy of an old report with a new time, and a `touch` of the report. It can also be false: a command can touch a file of the code tree after the run and keep its bytes, for example `git stash` and `git stash pop`, or a formatter that writes the same bytes. It is a warning only.
 - A copy of a report, with its stamp, counts as one more pass of the level `reliable`.
 - A definition line is not proof that the runner collects the test. A helper function with a name that no case has gives `no-case`, which is the correct result.
 - Without `--reports`, `check` keeps the rule of 0.7.1, so the hook `check --staged` needs no report.
 
 ## Known limits of 0.8.1
 
-These limits stay in 0.8.1. `check` does not warn about limits 1, 2, 4 and 5. For limit 3, `check --reports` names the reason `group` in SD616 or SD617, but only when a requirement has no other proof. The list holds 3 limits of the test reports and 2 limits of other commands, so that one page has all of them.
+These limits of 0.8.1 stay in 0.8.2, except that `evidence run` narrows limit 1. `check` does not warn about limits 2, 4 and 5. For limit 1, `check --reports` gives SD622 only where it sees evidence of reuse. For limit 3, `check --reports` names the reason `group` in SD616 or SD617, but only when a requirement has no other proof. The list holds 3 limits of the test reports and 2 limits of other commands, so that one page has all of them.
 
-1. A stamp on an old report makes the report read as fresh. `evidence stamp` writes the hash of the code tree now and the hash of the report bytes now. So the stamp proves that someone stamped the report on this tree. It does not prove that the tests ran on this tree. If you stamp a report that an old run wrote, `check --reports` finds no SD614. CI must run the tests and `spec-dna evidence stamp` in one step. Do not stamp a report in another step or by hand.
+1. A stamp proves less than a run of the tests. `spec-dna evidence run` guards the stamp: the stamp of the kind `run` proves that spec-dna started the program on one code tree, that the tree was the same at the end, and that a process wrote the report during the run. A plain stamp (`evidence stamp`) proves only that someone stamped the report on this tree, so a stamp on an old report makes it read as fresh. SD622 warns where an earlier stamp of another tree held the same bytes, or where a file of the code tree is newer than the report. The limit that remains: nothing proves that the program ran the tests, a stamp has no signature, and SD622 does not see a report that is newer than each file of the code tree. Run the tests with `spec-dna evidence run -- <test command>`. Do not stamp a report in another step or by hand.
 2. An untracked source file is outside the tree hash ([The code tree and the stamp](#the-code-tree-and-the-stamp)). A change of such a file does not make a report stale. Run `git add` before the tests and the stamp.
 3. With reports on, a `covers:` tag above a group (`describe`, `context`, `suite`, `class` or another word of the reason `group`) binds to no case: the reason is `group` ([The test under the tag](#the-test-under-the-tag)). A test that a loop declares has no name that spec-dna reads, so its tag needs `case:<name>`.
 4. A roll-up summary over requirements that are all drafts gets no pins, and `check` gives no finding for it.
 5. `outline` reads Rust, Python, Go, JavaScript, TypeScript and Java only. For another file type it prints the line count and a note ([Files with no outline and limits](commands.md#files-with-no-outline-and-limits)).
 
-[Diagnostics](diagnostics.md#test-reports-sd613-to-sd617-and-sd621) lists the codes, and [commands](commands.md) gives `check --reports`, `show --reports` and the field `binds`.
+[Diagnostics](diagnostics.md#test-reports-sd613-to-sd617-sd621-and-sd622) lists the codes, and [commands](commands.md) gives `check --reports`, `show --reports` and the field `binds`.

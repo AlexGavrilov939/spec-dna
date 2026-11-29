@@ -10,6 +10,7 @@ This page gives each command of spec-dna, its options, its behavior and the exit
 | `upgrade` | Move a project that pins 0.4.0 or later to the version of the binary, and move the pin | [upgrade](#upgrade) |
 | `import` | Move a project of Spec Kit 1.4.1 or OpenSpec 2.0.0 into the layout of spec-dna, with a proof | [import](#import) |
 | `check` | Run the controls of the gate | [check](#check) |
+| `evidence run` | Run the tests, and stamp the reports of the run | [evidence](#evidence) |
 | `evidence stamp` | Stamp the test reports with the hash of the code tree | [evidence](#evidence) |
 | `context` | Print the sections that an agent needs | [context](#context) |
 | `show` | Print a document, a section or a requirement | [show](#show) |
@@ -63,6 +64,7 @@ spec-dna check --all                # every diagnostic
 spec-dna check --lint               # also list each prose lint warning (any profile)
 spec-dna check --staged             # check the git index, as a pre-commit hook does
 spec-dna check --reports --base origin/master   # in CI after the tests: also read the stamped test reports
+spec-dna evidence run -- pytest -q  # run the tests, and stamp the reports of the run
 spec-dna evidence stamp             # after the tests: write <report>.stamp for each test report
 spec-dna context requirements/valves/closing --path src/valves.rs
 spec-dna context requirements/valves/closing --query "close a valve after a sensor timeout"
@@ -147,7 +149,7 @@ spec-dna check [--base <rev>] [--all] [--lint] [--staged] [--reports]
 - With `--base`, it reads only tracked files, as CI does.
 - With `--staged`, the head tree is the git index: the tree that the next commit records. `check` reads `spec-dna.toml`, the documents, the test files, the code and the harness files (SD501, SD502, SD504, SD505) from the index. Untracked files and edits that are not staged do not count. `--staged` works with `--base` and `--all`, and the base does not change. `check` stops with exit code 4 for an unmerged path in the index, and with exit code 3 if `spec-dna.toml` is not in the index.
 
-- With `--reports` and a `[evidence] reports` list that is not empty, `check` also reads the test reports from the disk, also when git ignores them ([Test reports](test-report.md)). It reports a missing, stale or unreadable report (SD613 to SD615). It reports a requirement whose tag binds to no passed test case (SD616 with `--all`, SD617 for a change that the diff finishes). It also reports a tag with a weak bind (SD621, with `--all` and for a change that the diff finishes). For the bind of a Rust or Go tag, it reads the nearest `Cargo.toml` or `go.mod` ([Test reports](test-report.md#the-row-of-a-case)). It also reports a requirement of a finished change that passed fewer times than `[evidence] reliable-runs`, when `[evidence] reliable-for` covers the change (SD620). `--reports` does not combine with `--staged` (exit code 2), because the hook of a commit needs no report. With no key, or with an empty list, `--reports` changes nothing. `--reports` is an option of `check` and `show`. The codes of the reports are off in `lite`.
+- With `--reports` and a `[evidence] reports` list that is not empty, `check` also reads the test reports from the disk, also when git ignores them ([Test reports](test-report.md)). It reports a missing, stale or unreadable report (SD613 to SD615), and a plain stamp that says that the report is older than the code tree (SD622, a warning). It reports a requirement whose tag binds to no passed test case (SD616 with `--all`, SD617 for a change that the diff finishes). It also reports a tag with a weak bind (SD621, with `--all` and for a change that the diff finishes). For the bind of a Rust or Go tag, it reads the nearest `Cargo.toml` or `go.mod` ([Test reports](test-report.md#the-row-of-a-case)). It also reports a requirement of a finished change that passed fewer times than `[evidence] reliable-runs`, when `[evidence] reliable-for` covers the change (SD620). `--reports` does not combine with `--staged` (exit code 2), because the hook of a commit needs no report. With no key, or with an empty list, `--reports` changes nothing. `--reports` is an option of `check` and `show`. The codes of the reports are off in `lite`.
 
 The hook that `init` writes runs `spec-dna check --staged`. A commit records the index, so a check of the working tree can pass while the committed tree fails (SD101).
 
@@ -217,20 +219,48 @@ With `--reports`, where `check` read the reports, the JSON output also has the t
 ## evidence
 
 ```text
+spec-dna evidence run [--json] -- <program> [<arg>...]
 spec-dna evidence stamp [--json]
 ```
 
-`evidence stamp` binds the test reports to the code tree ([Test reports](test-report.md)). It reads each file that `[evidence] reports` matches, and it writes `<report>.stamp` next to it:
+The 2 subcommands bind the test reports to the code tree ([Test reports](test-report.md)). Each writes `<report>.stamp` next to a report that `[evidence] reports` matches. The stamp has a kind: `run` or `plain`.
 
-```text
-spec-dna-stamp 1
-tree 3f2a9c1b7e0d4a11
-report 9c1b7e0d4a113f2a
+### evidence run
+
+`evidence run` runs the tests and writes the stamps in one process. The program starts with no shell, in the current folder, with the environment and the standard streams of spec-dna. Each argument after the first `--` goes to the program as it is, also `--json`. Put the options of `evidence run` before the `--`.
+
+```sh
+spec-dna evidence run -- pytest -q --junitxml=reports/junit.xml
 ```
 
-`tree` is the hash of the code tree now. `report` is the hash of the bytes of the report. Run the command after the tests, in the same job, so the stamp is exact. A stamp proves that someone stamped the report on this tree. It does not prove that the tests ran on this tree, so a stamp on an old report makes it read as fresh ([Known limits of 0.8.1](test-report.md#known-limits-of-081)). It prints `stamped <n> report(s) at tree <hash>: <p> pass, <f> fail, <s> skip`. With `--json`, the output has `stamped`, `tree`, `pass`, `fail`, `skip` and `reports`: for each report, its `path`, `format` (`junit` or `lines`) and counts.
+1. Before it starts the program, the command computes the hash of the code tree, and it records the bytes and the modification time of each report that `[evidence] reports` matches.
+2. After the program ends, it computes the hash again. If the 2 hashes differ, nothing gets a stamp: no tree holds for the whole run.
+3. A report of the run is a file that `[evidence] reports` matches and that is new, or whose bytes or modification time changed. The command stamps each report of the run with the kind `run`. A file that the run did not write keeps its stamp. If the run wrote no report, nothing gets a stamp.
 
-It reads the whole set before it writes. If one report is unreadable, nothing gets a stamp. A report that git tracks is a refusal too, because a committed report can be a hand-written one. Exit codes: 0 stamped; 1 a report is unreadable, git tracks a report, or no file matches (nothing got a stamp); 2 usage (no `stamp`); 3 configuration (no `[evidence] reports`, a glob of it that is absolute or has `..`, or a different pin); 4 git or file error (also a folder of reports that exists and cannot be read).
+A stamp of the kind `run` holds the exit code and the command ([Test reports](test-report.md#the-code-tree-and-the-stamp)). It proves 3 facts: spec-dna started the program on one code tree, the tree was the same at the end, and a process wrote the report during the run. It does not prove that the program ran the tests, and a stamp has no signature ([What the reports do not prove](test-report.md#what-the-reports-do-not-prove)). Do not put a secret in an argument of the program: a job can upload the stamp. Give a secret in the environment.
+
+The output is ``ran `<program>` (exit <n>) at tree <hash>; stamped <n> report(s): <p> pass, <f> fail, <s> skip``, then one line `kept <path>: the run did not write it` for each such file. With `--json`, the output has `stamped`, `tree`, `exit`, `pass`, `fail`, `skip`, `reports` and `kept`: for each report, its `path`, `format` (`junit` or `lines`) and counts, and the list of the files that the run did not write. The program shares the standard output, so the JSON is the last line.
+
+A program that exits with another code than 0 still gives a stamp for each report of the run, with its exit code, because a failed case is a result of the run. The command exits with 1 then. Exit codes: 0 the program exited with 0 and each report of the run has its stamp; 1 the program exited with another code (each report of the run has its stamp), or a refusal (nothing got a stamp): git tracks a report, the code tree changed during the run, a signal ended the program, the run wrote no report, or a report is unreadable; 2 usage (no `--`, or no program after it); 3 configuration (no `[evidence] reports`, a glob of it that is absolute or has `..`, or a different pin); 4 the program cannot start, or a git or file error.
+
+### evidence stamp
+
+`evidence stamp` reads each file that `[evidence] reports` matches, and it writes `<report>.stamp` next to it:
+
+```text
+spec-dna-stamp 2
+tree 3f2a9c1b7e0d4a11
+report 9c1b7e0d4a113f2a
+kind plain
+```
+
+`tree` is the hash of the code tree now. `report` is the hash of the bytes of the report. Run the command after the tests, in the same job, so the stamp is exact. A plain stamp proves that someone stamped the report on this tree. It does not prove that the tests ran on this tree.
+
+Before the write, the command looks for evidence that the report is older than the code tree. R1: an earlier stamp of the report names another tree and holds the same bytes, and nothing wrote the report after that stamp. R2: a file of the code tree has a modification time later than that of the report. With evidence, the stamp gets the line `reused stamp <tree>` or `reused file <path>`. The command still writes the stamp and exits with 0. It prints a warning on stderr, and `check --reports` gives SD622 for the report ([Diagnostics](diagnostics.md#test-reports-sd613-to-sd617-sd621-and-sd622)).
+
+It prints `stamped <n> report(s) at tree <hash>: <p> pass, <f> fail, <s> skip`. With `--json`, the output has `stamped`, `tree`, `pass`, `fail`, `skip` and `reports`: for each report, its `path`, `format` (`junit` or `lines`), counts and `reused` (the evidence as a string, or `null`).
+
+It reads the whole set before it writes. If one report is unreadable, nothing gets a stamp. A report that git tracks is a refusal too, because a committed report can be a hand-written one. Exit codes: 0 stamped; 1 a report is unreadable, git tracks a report, or no file matches (nothing got a stamp); 2 usage (no `stamp` or `run`); 3 configuration (no `[evidence] reports`, a glob of it that is absolute or has `..`, or a different pin); 4 git or file error (also a folder of reports that exists and cannot be read).
 
 ## context
 
@@ -1736,10 +1766,10 @@ An unknown layout stops with exit code 3 and writes nothing: `.specify/` or `spe
 | Code | Meaning |
 | --- | --- |
 | 0 | Success. For `check`: no new error (with `--all`: no error). For `eval run`: the pass rate is at least `min-pass-rate`. `hook` always exits with 0 |
-| 1 | `check` found a new error (with `--all`: any error), `evidence stamp` found an unreadable report or no report, the preservation check of `mv`, `history` or `index` refused the change, the guard of `refresh` refused a document, a step of `finish` stopped, `approve` refused (steps 3 to 7), `accept` refused (an edit that `HEAD` does not have, a change with no plan or no intent, or a changed code), `upgrade` or `import` refused or its proof failed, or the pass rate of `eval run` is below `min-pass-rate` |
-| 2 | Usage error. Also `outline` with no path, `transcript --change` or `--prices` with no `--cost`, `transcript --expect` with `--cost`, a `transcript --change` that is not a name of a change, a prices file of `transcript` that is not valid, a refusal of `layer add` (it changes nothing), an unknown `--group` of `status`, `stats` or `context`, `stats` without `--sdlc`, an unknown id or an unknown harness arm of `eval run`, `--arms` with no arm or more than 3, `--arms` with `--ab`, `--no-isolate` with `--arms` or `--harness`, a `--compare` that is not 2 arms of its files, an `index` of a place that gives no type, a `refresh` with `--all` and `--holds`, with no id, or with an id that is not a roll-up document, a `finish` with a `--holds` id that is no due roll-up document, a `new summary` of an area that has no folder, a `new` or `mv` into an area that differs from a name of `areas` only in case, and an `import` with a missing layer for a type that it writes or for `--keep research` |
-| 3 | Configuration error: no valid `spec-dna.toml` (also 2 names in `areas` that differ only in case, `evidence stamp` with no `[evidence] reports`, a glob of `[evidence] reports` that is absolute or has `..`, or `[evidence] reliable-for` other than `none` with no `reports`), a different version pin, an unknown base revision (for `log`: an unknown `--since`), or no git repository. For `check`: also a base that pins a version before 0.4.0, or that `upgrade` cannot plan. For `upgrade`: also a form that it cannot edit, or a bad `--pin-file`. For `finish`: also an `accepted` change with no base. For `import`: no project, an unknown layout or a bad file of `--areas`. For `eval run`, `--ab` and `--arms`: also an invalid eval, an estimate above the cap, a stop by the cap or by the floor of free space, or a `claude` that is absent. For `eval verdict --compare`: a file that is no result of `eval run --arms`, or a run of one eval in one arm that 2 files hold |
-| 4 | Git or file system error. For `finish`: a write failed, and the message lists the files. For `approve`: the commit failed, and the file has its old text. For `import`: a failed `git mv` or write, and the message gives the commands that restore the tree. For `eval run`: the temporary folder, the copy, the base commit or the result file. For `evidence stamp` and `check --reports`: a folder of reports that exists and cannot be read |
+| 1 | `check` found a new error (with `--all`: any error), `evidence stamp` found an unreadable report or no report, `evidence run` stamped a program that exited with another code or refused to stamp, the preservation check of `mv`, `history` or `index` refused the change, the guard of `refresh` refused a document, a step of `finish` stopped, `approve` refused (steps 3 to 7), `accept` refused (an edit that `HEAD` does not have, a change with no plan or no intent, or a changed code), `upgrade` or `import` refused or its proof failed, or the pass rate of `eval run` is below `min-pass-rate` |
+| 2 | Usage error. Also `evidence run` with no `--` or with no program after it, `outline` with no path, `transcript --change` or `--prices` with no `--cost`, `transcript --expect` with `--cost`, a `transcript --change` that is not a name of a change, a prices file of `transcript` that is not valid, a refusal of `layer add` (it changes nothing), an unknown `--group` of `status`, `stats` or `context`, `stats` without `--sdlc`, an unknown id or an unknown harness arm of `eval run`, `--arms` with no arm or more than 3, `--arms` with `--ab`, `--no-isolate` with `--arms` or `--harness`, a `--compare` that is not 2 arms of its files, an `index` of a place that gives no type, a `refresh` with `--all` and `--holds`, with no id, or with an id that is not a roll-up document, a `finish` with a `--holds` id that is no due roll-up document, a `new summary` of an area that has no folder, a `new` or `mv` into an area that differs from a name of `areas` only in case, and an `import` with a missing layer for a type that it writes or for `--keep research` |
+| 3 | Configuration error: no valid `spec-dna.toml` (also 2 names in `areas` that differ only in case, `evidence stamp` or `evidence run` with no `[evidence] reports`, a glob of `[evidence] reports` that is absolute or has `..`, or `[evidence] reliable-for` other than `none` with no `reports`), a different version pin, an unknown base revision (for `log`: an unknown `--since`), or no git repository. For `check`: also a base that pins a version before 0.4.0, or that `upgrade` cannot plan. For `upgrade`: also a form that it cannot edit, or a bad `--pin-file`. For `finish`: also an `accepted` change with no base. For `import`: no project, an unknown layout or a bad file of `--areas`. For `eval run`, `--ab` and `--arms`: also an invalid eval, an estimate above the cap, a stop by the cap or by the floor of free space, or a `claude` that is absent. For `eval verdict --compare`: a file that is no result of `eval run --arms`, or a run of one eval in one arm that 2 files hold |
+| 4 | Git or file system error. For `finish`: a write failed, and the message lists the files. For `approve`: the commit failed, and the file has its old text. For `import`: a failed `git mv` or write, and the message gives the commands that restore the tree. For `eval run`: the temporary folder, the copy, the base commit or the result file. For `evidence run`: the program cannot start. For `evidence stamp`, `evidence run` and `check --reports`: a folder of reports that exists and cannot be read |
 | 5 | A target names no document, section or requirement. For `refresh`: an id names no document. For `finish`, `next`, `approve` and `accept`: no folder for the slug, and for `approve` also no file of the artifact. For `transcript --cost`: `--change` names no change. For `outline`: a path has `..`, is outside the repository, or names no file |
 
 A command that writes to a closed pipe, such as `spec-dna check --json | head -1`, ignores the write error. It ends with its own exit code, and it prints no error. This applies to every command.
