@@ -2650,6 +2650,28 @@ pub fn name_conflicts(existing: &[(String, String)]) -> Vec<(Role, String)> {
     out
 }
 
+/// Returns the paths of the agent files of the project (design 0.8.2, D105):
+/// each file `.claude/agents/<name>.md` in `existing` whose first line is `---`,
+/// whose front matter has a line `name:`, and that has no harness marker.
+/// `existing` holds (path, text) of the files that the command reads. A file
+/// with a marker is a file that spec-dna generated, also after an edit. A file
+/// in a subfolder is not one, because the harness reads only the folder itself.
+/// A file with no front matter, such as `README.md`, is not one either.
+pub fn own_agent_files(existing: &[(String, String)]) -> Vec<String> {
+    let has_name = |text: &str| {
+        let mut lines = text.lines();
+        lines.next().map(str::trim_end) == Some("---")
+            && lines
+                .take_while(|l| l.trim_end() != "---")
+                .any(|l| l.starts_with("name:"))
+    };
+    existing
+        .iter()
+        .filter(|(p, t)| p.starts_with(AGENTS_DIR) && wanted(p) && !has_marker(t) && has_name(t))
+        .map(|(p, _)| p.clone())
+        .collect()
+}
+
 /// Returns true if a generated file or the line of `CLAUDE.md` exists.
 pub fn is_installed(existing: &[(String, String)]) -> bool {
     existing.iter().any(|(p, t)| {
@@ -3150,6 +3172,36 @@ mod tests {
             "level = \"lean\"\nsubagent-card = true\nfix-limit = 3\n{extra}"
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn an_agent_file_of_the_project_has_a_front_matter_name_and_no_marker() {
+        let own = "---\nname: builder\n---\nText.\n";
+        let marked = format!(
+            "{}\n<!-- spec-dna harness v0.8.1 h:0123456789abcdef -->\n",
+            own
+        );
+        let file = |p: &str, t: &str| (p.to_string(), t.to_string());
+        let existing = vec![
+            file(".claude/agents/builder.md", own),
+            file(".claude/agents/edited.md", &marked),
+            file(".claude/agents/README.md", "# Agents\n"),
+            file(
+                ".claude/agents/notes.md",
+                "---\ndescription: x\n---\nText.\n",
+            ),
+            file(".claude/agents/late.md", "Text.\n---\nname: late\n---\n"),
+            file(".claude/agents/sub/deep.md", own),
+            file(".claude/agents/crlf.md", "---\r\nname: crlf\r\n---\r\n"),
+            file(".claude/agents/data.json", own),
+            file("docs/agent.md", own),
+            file(".claude/skills/x/SKILL.md", own),
+        ];
+        assert_eq!(
+            own_agent_files(&existing),
+            [".claude/agents/builder.md", ".claude/agents/crlf.md"]
+        );
+        assert!(own_agent_files(&[]).is_empty());
     }
 
     #[test]
