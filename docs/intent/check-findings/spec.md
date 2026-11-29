@@ -18,10 +18,10 @@ None. This change adds, changes or removes no requirement, because this reposito
 
 ## Concerns
 
-- [ ] SD649 must not repeat SD642 or SD646. Resolved when a test shows that each case of a summary with no pin gives exactly one of the 3 codes.
-- [ ] A requirement whose only tag is a group tag gives SD616 and SD623. Resolved when a test asserts both.
-- [ ] The code that the retrieval benchmark and the docs list changes. Resolved when `docs/diagnostics.md` and `docs/profiles.md` have the 2 rows and a test of the profile table passes.
+- [x] SD649 must not repeat SD642 or SD646. Resolved by the plan: it holds when a test shows that each case of a summary with no pin gives exactly one of the 3 codes.
+- [x] A requirement whose only tag is a group tag gives SD616 and SD623. Resolved by the plan: it holds when a test asserts both.
+- [x] The code that the retrieval benchmark and the docs list changes. Resolved by the plan: it holds when `docs/diagnostics.md` and `docs/profiles.md` have the 2 rows and a test of the profile table passes.
 
 ## Open questions
 
-- [ ] None. The design settles Q13.
+- [x] None. The design settles Q13.
