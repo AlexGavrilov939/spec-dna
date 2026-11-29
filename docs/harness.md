@@ -155,7 +155,7 @@ A project has agent files of its own when `.claude/agents/` has a file `<name>.m
 
 A file in a subfolder of `.claude/agents/` does not count, because the harness reads only the folder itself. A `README.md` with no front matter does not count either. A file with a front matter `name` can be no agent for Claude Code. The agent host decides, and spec-dna does not know it.
 
-The card and the return states of spec-dna can disagree with the team of such a project. Its agents can have status words and commit rules of their own, and the card is the later text in their context. So `init` and `upgrade` write the keys of the table above for such a project. To use the states of spec-dna there, set `return-states` to the 4 lines of your team, or remove the line `return-states = []` to get the 4 lines of 0.8.1. To give the card to each agent, set `card-agents = ["*"]`.
+The card and the return states of spec-dna can disagree with the team of such a project. Its agents can have status words and commit rules of their own, and the card is the later text in their context. So `init` and `upgrade` write the keys of the table above for such a project. To use your own words there, set `return-states` to the 4 lines of your team. To use the 4 lines of 0.8.1, write them in `return-states`: with no key, the next `upgrade` adds `[]` again. To give the card to each agent, set `card-agents = ["*"]`.
 
 A model is an alias (`fable`, `opus`, `sonnet`, `haiku`) or a full model id. The advisor model cannot be haiku. The fallback agent can. Efforts are `low`, `medium`, `high`, `xhigh`, `max` and `inherit`. The main session cannot use `max`. The role table keeps the key `claude-code`, so a later adapter can add its own key.
 
@@ -412,7 +412,7 @@ To remove the entry, set `protect-approvals = false` and run `spec-dna init --re
 
 ### `spec-dna hook subagent-card`
 
-A prompt in free form lets a subagent grow the scope, commit and return a long text with no clear result. The hook runs on `SubagentStart` and adds one fixed card to the context of each subagent, as `additionalContext`. Thus the card also reaches a subagent with no agent file, and an agent file of the project. The agent file and the task brief have priority over the card, and its first line says so. The card has 788 bytes with the lines of 0.8.1:
+A prompt in free form lets a subagent grow the scope, commit and return a long text with no clear result. The hook runs on `SubagentStart` and adds one fixed card to the context of each subagent, or of each agent of [`card-agents`](#configuration), as `additionalContext`. Thus the card also reaches a subagent with no agent file, and an agent file of the project, unless `card-agents` leaves it out. The agent file and the task brief have priority over the card, and its first line says so. The card has 788 bytes with the lines of 0.8.1:
 
 ```text
 Subagent card. Your agent file and your brief have priority over this card.

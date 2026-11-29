@@ -732,7 +732,7 @@ impl States {
             States::Default => None,
             States::Off => Some(EXECUTE_STEP_3_OFF.to_string()),
             States::Lines([a, b, c, d]) => Some(format!(
-                "3. If the report ends with one of `{a}`, `{b}`, `{c}` or `{d}`, act on it. `{b}`: read each concern first. `{c}`: give the fact and start again. `{d}`: remove the cause or ask the person. Do not send the same brief again."
+                "3. Act on the last line. `{a}`: done. `{b}`: read each concern first. `{c}`: give the fact and start again. `{d}`: remove the cause or ask the person. Do not resend the brief."
             )),
         }
     }
@@ -1263,9 +1263,19 @@ mod tests {
         let b = body_with(Skill::Execute, Profile::Standard, &words);
         assert!(!b.contains("State:"), "{b}");
         assert!(
-            b.contains("3. If the report ends with one of `FINISHED`, `FINISHED_WITH_NOTES`, `NEED_INFO` or `STUCK`, act on it. `FINISHED_WITH_NOTES`: read each concern first. `NEED_INFO`: give the fact and start again. `STUCK`: remove the cause or ask the person. Do not send the same brief again.\n4. "),
+            b.contains("3. Act on the last line. `FINISHED`: done. `FINISHED_WITH_NOTES`: read each concern first. `NEED_INFO`: give the fact and start again. `STUCK`: remove the cause or ask the person. Do not resend the brief.\n4. "),
             "{b}"
         );
+        // Each line is in step 3 once, so 80 bytes of lines keep the body of
+        // `execute` at 2,500 bytes or fewer (the budget of a body).
+        let (a, b, c, d) = (
+            "a".repeat(20),
+            "b".repeat(20),
+            "c".repeat(20),
+            "d".repeat(20),
+        );
+        let long = body_with(Skill::Execute, Profile::Standard, &team([&a, &b, &c, &d]));
+        assert!(long.len() <= 2500, "{} bytes", long.len());
         let off = body_with(Skill::Execute, Profile::Standard, &States::Off);
         assert!(off.contains(&format!("{EXECUTE_STEP_3_OFF}\n4. ")), "{off}");
         assert!(!off.contains("State:") && !off.contains("BLOCKED"), "{off}");

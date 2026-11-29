@@ -147,7 +147,7 @@ A project has [agent files of its own](harness.md#agent-files-of-the-project) wh
 - `return-states = []`, so no text of the harness names a state: step 3 of the skill `execute` tells the main session to act by the rules of the agent file, and the message of `fix-limit` has no sentence on a state.
 - `card-agents = ["spec-dna"]`, as for each new configuration. A project that turns the card on later gives the card to the agents of spec-dna only.
 
-`init` never edits the agent file of the project, and it never replaces it. To use the states of spec-dna, set `return-states` to the 4 lines of your team ([harness.md](harness.md#return-states)). To turn the card on, set `subagent-card = true`. `init --reconfigure` keeps the keys of the file and adds none, so a project of 0.8.1 with agent files of its own gets the 2 lines from `upgrade` only ([Upgrade](#upgrade)).
+`init` never edits the agent file of the project, and it never replaces it. To use your own words, set `return-states` to the 4 lines of your team ([harness.md](harness.md#return-states)). To use the 4 lines of 0.8.1, write them in the key: with no key, `upgrade` adds `[]` again. To turn the card on, set `subagent-card = true`. `init --reconfigure` keeps the keys of the file and adds none, so a project of 0.8.1 with agent files of its own gets the 2 lines from `upgrade` only ([Upgrade](#upgrade)).
 
 `init` with no `--reconfigure` on a project that has a `spec-dna.toml` applies no preset, and `upgrade` applies none. With `--reconfigure`, a harness is new if the file has no `[harness]` table or has the level `none`. A new harness takes the advisor of the profile. A harness that the file has keeps its role `advisor`, also with a new answer to question 1.
 
