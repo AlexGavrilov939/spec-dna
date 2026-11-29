@@ -123,7 +123,7 @@ The layer `summaries` and the type are new in 0.8.0. A project with no `[layers]
 
 ### The field `applies-to` of a summary
 
-A summary can have the field `applies-to`: a list of path globs or paths. `spec-dna context --path <file>` serves the summary of each file that the list matches, and the roll-up documents above it ([the summary of a source file](commands.md#the-summary-of-a-source-file-4-rules), rule 1). A glob matches the whole path: `**` is any number of folders, and `*` is a part of one name. A plain value is a file, or a folder and all files below it. `check` gives SD648 for an entry that matches no tracked file ([SD648](diagnostics.md#roll-up-sd641-to-sd648)).
+A summary can have the field `applies-to`: a list of path globs or paths. `spec-dna context --path <file>` serves the summary of each file that the list matches, and the roll-up documents above it ([the summary of a source file](commands.md#the-summary-of-a-source-file-4-rules), rule 1). A glob matches the whole path: `**` is any number of folders, and `*` is a part of one name. A plain value is a file, or a folder and all files below it. `check` gives SD648 for an entry that matches no tracked file ([SD648](diagnostics.md#roll-up-sd641-to-sd649)).
 
 ### The field `rests-on` and its pins
 
@@ -154,7 +154,7 @@ The frontier of a document is the set of items that it must pin:
 
 An active requirement is a requirement of a document with the status `active`, as SD608 reads it. A pin must name an item of the frontier. The frontier holds only items below the document. Thus a pin to a document of the same or a higher level gives SD643, and no cycle can pass `check`.
 
-`check` compares the pins with the frontier and the current hashes ([SD641 to SD648](diagnostics.md#roll-up-sd641-to-sd648)). `spec-dna refresh` writes the pins ([commands.md](commands.md#refresh)). The gate checks the pins, never the meaning: a summary with a wrong text and current pins passes. A `system` or `product` document starts with `rests-on: []` in its front matter, and `spec-dna refresh system` writes the pins. A document with no `rests-on` is not a roll-up document, and a 0.7.1 tree has none.
+`check` compares the pins with the frontier and the current hashes ([SD641 to SD648](diagnostics.md#roll-up-sd641-to-sd649)). `spec-dna refresh` writes the pins ([commands.md](commands.md#refresh)). The gate checks the pins, never the meaning: a summary with a wrong text and current pins passes. A `system` or `product` document starts with `rests-on: []` in its front matter, and `spec-dna refresh system` writes the pins. A document with no `rests-on` is not a roll-up document, and a 0.7.1 tree has none.
 
 ### The source layers
 

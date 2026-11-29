@@ -509,4 +509,4 @@ These limits of 0.8.1 stay in 0.8.2, except that `evidence run` narrows limit 1.
 5. `outline` reads Rust, Python, Go, JavaScript, TypeScript and Java only. For another file type it prints the line count and a note ([Files with no outline and limits](commands.md#files-with-no-outline-and-limits)).
 6. Two `evidence run` commands at the same time in one project each stamp both reports, because each report that changed during its run is a report of the run. So the `command` and the `exit` of a stamp can belong to the other run. Run one `evidence run` at a time in one project.
 
-[Diagnostics](diagnostics.md#test-reports-sd613-to-sd617-sd621-and-sd622) lists the codes, and [commands](commands.md) gives `check --reports`, `show --reports` and the field `binds`.
+[Diagnostics](diagnostics.md#test-reports-sd613-to-sd617-and-sd621-to-sd623) lists the codes, and [commands](commands.md) gives `check --reports`, `show --reports` and the field `binds`.

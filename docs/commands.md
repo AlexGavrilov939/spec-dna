@@ -256,7 +256,7 @@ kind plain
 
 `tree` is the hash of the code tree now. `report` is the hash of the bytes of the report. Run the command after the tests, in the same job, so the stamp is exact. A plain stamp proves that someone stamped the report on this tree. It does not prove that the tests ran on this tree.
 
-Before the write, the command looks for evidence that the report is older than the code tree. R1: an earlier stamp of the report names another tree and holds the same bytes, and nothing wrote the report after that stamp. R2: a file of the code tree has a modification time later than that of the report. With evidence, the stamp gets the line `reused stamp <tree>` or `reused file <path>`. The command still writes the stamp and exits with 0. It prints a warning on stderr, and `check --reports` gives SD622 for the report ([Diagnostics](diagnostics.md#test-reports-sd613-to-sd617-sd621-and-sd622)).
+Before the write, the command looks for evidence that the report is older than the code tree. R1: an earlier stamp of the report names another tree and holds the same bytes, and nothing wrote the report after that stamp. R2: a file of the code tree has a modification time later than that of the report. With evidence, the stamp gets the line `reused stamp <tree>` or `reused file <path>`. The command still writes the stamp and exits with 0. It prints a warning on stderr, and `check --reports` gives SD622 for the report ([Diagnostics](diagnostics.md#test-reports-sd613-to-sd617-and-sd621-to-sd623)).
 
 It prints `stamped <n> report(s) at tree <hash>: <p> pass, <f> fail, <s> skip`. With `--json`, the output has `stamped`, `tree`, `pass`, `fail`, `skip` and `reports`: for each report, its `path`, `format` (`junit` or `lines`), counts and `reused` (the evidence as a string, or `null`).
 
@@ -320,7 +320,7 @@ A summary is not in full at each budget:
 
 A document of the tier is in no other tier. A target that names the document makes it an entry, and `[conventions]` can name a section of it. If the layer of the summaries has `context = "on-request"`, `context` counts the summaries and does not serve them.
 
-A document of the tier is stale when it has a finding of SD641 or SD642 ([diagnostics.md](diagnostics.md#roll-up-sd641-to-sd648)). The profile does not change this: a document is stale also where `check` turns those codes off. Its header has the word `stale` after the tier, for example `<!-- summaries/valves h:5d0e7c2a91b3f4e8 summary summary stale -->`. The header gives the type `summary`, then the tier `summary`. The stub line of a stale document ends with `[stale]`.
+A document of the tier is stale when it has a finding of SD641 or SD642 ([diagnostics.md](diagnostics.md#roll-up-sd641-to-sd649)). The profile does not change this: a document is stale also where `check` turns those codes off. Its header has the word `stale` after the tier, for example `<!-- summaries/valves h:5d0e7c2a91b3f4e8 summary summary stale -->`. The header gives the type `summary`, then the tier `summary`. The stub line of a stale document ends with `[stale]`.
 
 With `--json`, a stale unit has `"stale":true`, and the other units have no such field. The tier has the new value `summary` in the field `tier`. The word `stale` does not prove that a current summary is true. A tree with no roll-up document has no tier, and the output is the same as before.
 
