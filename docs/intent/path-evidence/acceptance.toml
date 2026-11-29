@@ -1,0 +1,108 @@
+format = 2
+change = "path-evidence"
+scope = ["CHANGELOG.md", "docs/adr/0035-summaries-for-a-source-file.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/profiles.md", "docs/types.md", "src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/glob.rs", "src/main.rs", "tests/context_evidence.rs", "tests/context_layers.rs", "tests/rollup_checks.rs"]
+paths = ["src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/glob.rs", "src/main.rs", "tests/context_evidence.rs", "tests/context_layers.rs", "tests/rollup_checks.rs"]
+tree = "b1faaac74a70c5cc"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "0e183433d658b322"
+session = "4c8ccd02-ecff-4e64-8ad5-b8b94a79f4d6"
+agent = "unknown"
+result = "accepted"
+model = "claude-opus-5-5"
+
+[[attempt]]
+acceptor = 1
+text = "Proof commands: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `pre-commit run --all-files` pass. `cargo test --test context_evidence --test context_layers --test rollup_checks` gives 16 passed and 1 ignored (the report), 63 passed, and 52 passed. `cargo test --bin spec-dna` gives 1121 passed. One full `cargo test`: 86 test binaries, 3,795 passed, 0 failed, 4 ignored."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Before and after: I built the base c5aa81c in my scratch folder and made my own copy of the real layout (3 areas, 5 packages with package.json, tags beside the code, an interface and a decision that cite packages/y/src/b.ts). The base serves no section of the tier for the files of rules 1, 2 and 4, and the citation tier for b.ts. The tree binary gives `applies-to` for packages/w/src/d.ts (also with a test beside it), `evidence, tests under packages/x/src` with valves, sensors, system and product, `evidence, tests under packages/v` for a test in a sibling folder `test`, `citation` for b.ts, and `fallback` with the 2 heads in full and 3 area stubs for packages/z and tools/h.sh."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Guards, byte for byte against the base binary: 21 cases on the roll-up tree (a document target with and without --path, a summary as target, --query with and without terms, --json) at 4,000, 8,000 and 20,000; 20 cases of path requests in the same tree with no roll-up document (text and --json); a lite tree with a `summary` file and no layer for it. All the same. A citation request differs only by the note line and the token estimate in the first line, and `used` does not count the note."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Retrieval benchmark read as a test: I generated the synthetic corpora with `bench/gen/gen.py --model spec-dna --size medium` and `--size large` and ran each of the 40 tasks at 4,000, 8,000 and 12,000, text and --json, with the base and the tree binary. Each of the 240 outputs of `medium` and the 240 of `large` is byte for byte the same, so `chars_median`, `recall_full_mean` and `precision_mean` are equal. The corpora have no roll-up document and the tasks have document targets, so the 3 numbers cannot move."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Paths: a tracked directory (packages/x/src, packages/x, with a trailing slash), ./ in front, a test file as path, a file at the root, a document path, a file that does not exist, ../ and an absolute path. Each exits 0 with no panic: the directory starts the climb at itself, the root is never taken, and the others get `fallback`. Budgets 0, 1, 100, 500, 1,000 and 1,500 for rules 2 and 4: no panic, used is at most the budget."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Several paths: a.ts with g.ts gives `evidence, tests under packages/v, packages/x/src` (sorted, the union); d.ts with c.ts gives `applies-to`; a.ts with b.ts gives `evidence` (rule 2 before rule 3)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Tags: `[evidence] tests = []` gives no rule 2 (fallback). A partial tag counts, and so does an untracked test file beside the source. A tag to an interface requirement selects the summary that pins it. A tag to a missing key or to a whole document gives no rule 2. A sub-area summary valves/pumps gives the chain product, system, valves, valves/pumps. A stale summary of rule 2 keeps `stale`. A nested package.json with no test stops the climb, so the tags of the outer package are not taken."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Fallback with 30 area summaries at 2,000, 4,000 and 8,000: product and system first, then the area lines by id, cut from the end; the omitted line counts the cut lines (22 at 2,000); used is at most the budget. Summaries in an on-request layer with no rests-on on system and product: note `none` and `summary_by` none. With rests-on: `fallback` with the 2 heads only."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD648 against rule 1 for each entry: `./packages/w/**`, a backslash, a blank entry, and a glob that matches only an untracked file give SD648, and rule 1 does not apply. `**`, a plain folder, a file, `packages/*/src/*.ts` and a trailing slash give no SD648, and rule 1 applies. Thus check and context agree on each entry."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "--group: with `areas` and `[groups] ops = [\"sensors\"]`, `context --path packages/x/src/a.ts --group ops` serves the summary of `valves` in full by rule 2, through a tag on a requirement of `valves`. The base serves no summary there, and its citation rule never reaches an area whose documents the group holds."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "A new package that git does not track yet (packages/n with package.json): a file in it gets `fallback`, as the fix of the checker says. But `--path packages/n` (the directory) gives `evidence, tests under packages` with the tags of each sibling package."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Security and scope: the tags come from `git grep --untracked`, which skips ignored files. `add_untracked_manifests` only asks `is_file` for manifest names; a path with `..` can ask outside the root, but nothing is read or written and no output changes. No secret, no new write. The diff touches only `Files` and the folder of the change. `spec-dna check --base c5aa81c` gives 0 new errors and 2 new warnings on ADR 0035: SD703 (13,652 to 13,743 characters, under the hard budget) and SD605 (the amendment states a status word). No SD913."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules that `spec-dna context` serves for src/context.rs and src/check.rs: no rule document, and sections of ADR 0028, ADR 0023 and ADR 0035. I read the amendment of 2026-11-29 of ADR 0035 against the code: the 4 rules, the result test (at least 1 area summary), the climb and its manifests, the chain up for rules 1 and 2, the fallback order and stub lines, the note and the key, and the profile rows of SD648 match. `spec-dna next path-evidence` lists no stale summary."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+line = 1296
+text = "Under `--group`, rule 2 takes a tag whose requirement is of another area, so `--group ops` (sensors) serves the summary of `valves` in full. Rule 1 and rule 4 also ignore the group. A summary has no area under the rule of `--group`, so it is in each group, and no text of ADR 0035 says how the group applies to the 4 rules. Thus this breaks no rule, but the group view now has a summary of an area that it holds. The owner decides: skip a tag whose requirement document `hold` holds, or state the limit in ADR 0035 and docs/commands.md."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+line = 1451
+text = "`--path <directory that git does not track>` is read as a file, because `c.dirs` has only tracked directories. The climb then starts at its parent: for a new package packages/n with its own package.json, the note says `evidence, tests under packages` and the tier has the summaries of the tags of each sibling package. The ADR defines a directory by the tracked files below it, so the text gives this result, but the climb rule wants to stop at the manifest of a package. A file in the same new package gets `fallback`. Only `--path` reaches this case: a positional directory is refused."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "tests/context_evidence.rs"
+line = 636
+text = "The Proof says that the characters of the tier are at most the share. The test asserts at most a half of the budget, which is the cap of the share and not the share: the share can be less when the best detail section or the first tier take room. The spec concern accepts the half, so this is a weak proof, not a wrong one."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "CHANGELOG.md"
+line = 76
+text = "The SD648 entry says `empty, absolute, or with ..` and omits the backslash, which ADR 0035, docs/diagnostics.md and the fix text of SD648 name."
