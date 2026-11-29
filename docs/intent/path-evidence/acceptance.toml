@@ -1,0 +1,108 @@
+format = 2
+change = "path-evidence"
+scope = ["CHANGELOG.md", "docs/adr/0035-summaries-for-a-source-file.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/profiles.md", "docs/types.md", "src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/glob.rs", "src/main.rs", "tests/context_evidence.rs", "tests/context_layers.rs", "tests/rollup_checks.rs"]
+paths = ["src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/glob.rs", "src/main.rs", "tests/context_evidence.rs", "tests/context_layers.rs", "tests/rollup_checks.rs"]
+tree = "5ce6bfc6e5108a51"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "05ff92283dd50f12"
+session = "4c8ccd02-ecff-4e64-8ad5-b8b94a79f4d6"
+agent = "unknown"
+result = "accepted"
+model = "claude-opus-5-5"
+
+[[attempt]]
+acceptor = 1
+text = "Proof commands: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `pre-commit run --all-files` pass. One full `cargo test`: 86 test binaries, 3,796 passed, 0 failed, 4 ignored. In it, tests/context_evidence.rs gives 17 passed and 1 ignored (the report), tests/context_layers.rs 63 passed, tests/rollup_checks.rs 52 passed, and the unit tests 1121 passed. `accept --follow-up` refuses a record that says `rejected`, so this is a full run after a commit that deletes the old record."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The reason of the last rejection, the test: in a scratch clone I made the predicate of `if fallback { plan.retain(...) }` keep each entry. Then `the_fallback_moves_a_head_that_only_the_tier_more_plans_into_the_tier_summary` fails, because `product#control-product` is a stub of the tier `more`, and the 16 other tests pass. At HEAD the test passes. Thus the test fails without the move."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Mutants of the 3 clauses of the retain, with the 132 tests of the 3 test files: the tier clause changed to each tier except the conventions fails 2 older tests (the citing sections of `system` and of a summary). The title clause removed, or the chain clause removed, passes all tests. In a scratch fixture with a third section `## Goals` in `product` and a rule with `depends-on: [product#users, terms#units]`, HEAD keeps `product#goals` and `terms#terms` as stubs of `more`, and the 2 mutants drop them from the output. HEAD is correct; see the note on the test."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The reason of the last rejection, the text: ADR 0035 (rule 4) and docs/commands.md now say that a title section that only the tier `more` or `linked` plans moves to the tier `summary`. The code agrees: only the title section of a document of the chain moves, from `more`. A section of `rule`, `cites` or `depends` keeps its tier, and a non-title section of `more` stays in `more`. An area head that moves stays a stub line of the tier and is never in full. The tier `linked` is planned after the tier `summary` and skips a document that the plan has, so a head of the chain is never `linked`. The result is the one that the sentence states."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The move in the fallback: a rule that cites tools/h.sh with `depends-on: [product#users, summaries/valves#motion]` gives the head of `product` in full in `summary` once, `users` and `motion` in `depends`, `goals` in `more`, and the head of `valves` as a stub line of `summary`. With --json: 13 units, 13 distinct ids, `summary_by` fallback. Budgets 0, 1, 200, 600, 1,000, 1,500 and 8,000: no panic, `used` is at most the budget, and the head of `product` is a stub of the tier when it does not fit."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The 4 rules on my copy of the real layout of the test file, with the HEAD binary at 8,000: packages/x/src/a.ts gives `evidence, tests under packages/x/src` with valves and sensors and no reports; packages/x/src/deep/f.ts climbs to packages/x/src; packages/v/src/g.ts gives `tests under packages/v`; packages/w/src/d.ts gives `applies-to` with reports; packages/y/src/b.ts gives `citation` with sensors; packages/z/src/c.ts and tools/h.sh give `fallback` with the 2 heads in full and 3 area stub lines."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Guards, byte for byte against a build of the base c5aa81c: 88 cases in the roll-up tree (document targets with and without --path, a summary and `product` as target, --query with a path and without one, at 1,000, 4,000, 8,000 and 20,000, text and --json), and 48 path requests (the 7 paths and a directory at 1,000, 4,000 and 8,000, text and --json) in the same tree with no roll-up document. All are the same."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD648: `./packages/w/**`, `packages\\w`, an empty entry, a blank entry, `/packages/w`, `packages/../w`, `nothing/**` and `PACKAGES/w/**` give SD648. `packages/w/`, ` packages/w `, `packages/*/src/*.ts` and `**` give none. With only entries that are no path, packages/w/src/d.ts gets rule 2, so rule 1 ignores them as check reports them. With `profile = \"lite\"`, check gives no SD648."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "--group: with `areas` and `[groups] ops = [\"sensors\"]`, `context --path packages/x/src/a.ts --group ops` serves the summary of `valves` in full by rule 2. The base serves no summary there."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "A new package that git does not track yet (packages/n with package.json and src/e.ts): `--path packages/n` and `--path packages/n/` give `evidence, tests under packages` with the tags of each sibling package. `--path packages/n/src` and the file give `fallback`."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Several paths: d.ts with a.ts gives `applies-to` with reports only, so the summaries of a.ts by rule 2 are absent; a.ts with g.ts gives `evidence, tests under packages/v, packages/x/src`; a.ts with tools/h.sh gives `evidence, tests under packages/x/src`. This is the text of the ADR: the first rule that gives a result fills the tier for all paths."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules that `spec-dna context` serves for src/context.rs and tests/context_evidence.rs: sections of ADR 0035, ADR 0033 and ADR 0024, no rule document. I read the amendment of 2026-11-29 of ADR 0035 against the code: the 4 rules, the result test, the climb and its manifests, the chain up for rules 1 and 2, the fallback order, the stub lines, the move of a head of `more`, the note and the key match. docs/commands.md, docs/types.md, docs/diagnostics.md, docs/profiles.md, docs/config.md and CHANGELOG.md agree, and the SD648 entry of CHANGELOG.md now names the backslash. `spec-dna next path-evidence` lists no stale summary."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Security and scope: the tags come from `git grep --untracked`, which skips ignored files. `add_untracked_manifests` only asks `is_file` for the manifest names above a path; it reads and writes nothing. No secret and no new write. The diff touches only `Files` and the folder of the change. `src/` has no change after 653f599. `spec-dna check --base c5aa81c` gives 0 new errors and 2 new warnings on ADR 0035: SD703 (13,652 to 13,832 characters) and SD605."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "tests/context_evidence.rs"
+line = 589
+text = "The new test proves that the retain of the fallback exists, but not 2 of its 3 clauses. With the title clause or the chain clause removed, all 132 tests of the 3 files pass, and the output drops a section of `more` (`product#goals`, `terms#terms` in my fixture). Also the arm `Tier::Related` of the predicate (src/context.rs line 941) cannot match there, because the tier `linked` is planned after the tier `summary`. A test with a non-title section of a document of the chain in `more`, and one with a title of another document in `more`, would pin the clauses."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+line = 1304
+text = "Under `--group`, rule 2 takes a tag whose requirement is of another area, so `--group ops` (sensors) serves the summary of `valves` in full. Rules 1 and 4 also ignore the group. A summary has no area under the rule of `--group`, so no rule breaks, but ADR 0035 does not say how the group applies to the 4 rules. Open point of the owner."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+line = 1462
+text = "`--path <directory that git does not track>` is read as a file, because `c.dirs` has only tracked directories. The climb then starts at its parent: for a new package packages/n with its own package.json, the note says `evidence, tests under packages` with the tags of each sibling package, while a file in the same package gets `fallback`. The ADR defines a directory by its tracked files, so the text gives this result. Open point of the owner."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0035-summaries-for-a-source-file.md"
+line = 63
+text = "With several paths, rule 1 for one path hides rule 2 for the others: d.ts with a.ts serves only the summary of `reports`. The ADR text gives this result (the first rule that gives a result fills the tier), but its open points do not list the limit."
