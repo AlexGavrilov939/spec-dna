@@ -217,7 +217,9 @@ def copies(lab: Lab, hosts: dict, keep: Path) -> tuple:
             need("class: higher-risk" in (copy / "docs" / "intent" / slug / "intent.md").read_text(), "not higher-risk")
             need(argv[:2] == ["-p", data["task"]], "the task of the command line differs")
             need(argv[2:4] == ["--allowedTools", ",".join(data["allowed-tools"])], "the allowed tools differ")
-            need({"Agent", "Skill"} <= set(argv[3].split(",")), "no `Agent` or `Skill`")
+            tools = argv[3].split(",")
+            need({"Agent", "Skill", "Bash"} <= set(tools), "no `Agent`, `Skill` or `Bash`")
+            need(not any(t.startswith("Bash(") for t in tools), "a `Bash(...)` entry limits the shell")
             need("--disallowedTools" not in argv, "the command denies a tool")
             tail = " ".join(argv[4:])
             for flag in ("--max-turns 60", "--max-budget-usd 4", "--permission-mode dontAsk", "--model opus",

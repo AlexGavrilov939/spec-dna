@@ -2,6 +2,31 @@
 
 This page is the protocol of the measurement of issue #115 (D96 of [the design of 0.8.1](../../docs/design/0.8.1-a-lifecycle-and-harness.md)). It fixes the rules before the first paid run. After that run, do not change a rule of this page. If a rule is wrong, stop and tell the owner.
 
+## Protocol 2
+
+This page is Protocol 2. It replaces Protocol 1, which had one paid canary and no batch.
+
+**What the first canary showed.** The first canary had 2 paid runs, 1 in each arm, and it spent 2.0271 USD. It failed gate item 5. The allowed list of each eval named shell prefixes, and the runs used `--permission-mode dontAsk`. So the environment of a run refused each other shell command of the acceptor. The counts below are distinct denied calls of the acceptor:
+
+| Arm | Denied calls of the acceptor | Of them, for the record | The record | The 4 checks |
+| --- | --- | --- | --- | --- |
+| A | 6 | 2 (`accept` with `--session`) | None | 0 of 4 pass |
+| B | 4 | 2 (`accept` with `--session`) | Written, with no `--session` | 4 of 4 pass |
+
+The main session had 1 denied call in each arm. The refused calls included `accept` with `--session`. In arm A the acceptor wrote no record. In arm B the acceptor went around the refusal. So the arms differ by the refusals, and not by the line on the advisor. The canary cannot answer the question of this page.
+
+**What changed.** Only the allowed tools of the 5 evals. Each entry `Bash(<prefix>:*)` is now the tool `Bash`, which allows each shell command, as in normal work. The tools of each eval are `Read`, `Grep`, `Glob`, `Write`, `Edit`, `Bash`, `Skill` and `Agent`. `acceptor.md` lists `Read`, `Grep`, `Glob`, `Bash` and `Write`, so this is its normal set. The arms, the host trees, the fixtures, the changes, the checks, the limits and the rules of a valid run do not change. The table "The evals" gives the item Tools.
+
+The count tool has a change too. It does not change a rule of a valid run. It reads more:
+
+- A denied call is an error whose text starts with the refusal of Claude Code ("Permission to use ... has been denied"). Protocol 1 matched the words `permission`, `denied` or `not allowed` in any error text. That is too broad when the shell is allowed: a shell prints "Permission denied" for other reasons. On the first canary, both patterns give the same counts (6 and 4). The refusal text of Protocol 1 is the only one that a transcript showed.
+- `*_denied_record_all_runs` counts the denied calls for the record: `accept` with no `--brief`, a write of the record, a `git commit`. `*_denied_all_runs` and these counts sum all runs, an invalid run too.
+- `*_accept_calls_all_runs` counts the calls of `spec-dna accept` with no error and no `--brief`.
+
+**The first batch folder.** It is not used. Its 2 runs are not runs of the batch of Protocol 2. The spend of 2.0271 USD is recorded, and it counts in the total cap of the owner for the whole session. It does not count against the 120 USD of the batch of Protocol 2. The owner may read this in another way: then the cap of the batch is lower, and the owner must say so before the first paid run.
+
+**The gate.** Protocol 2 has a new canary of 2 runs in a new batch folder, then the 30 runs. The gate after the canary is the same 6 items. Item 5 has a rule for the denied calls of the record. The rule "do not change a rule of this page" applies again from the first paid run of Protocol 2.
+
 ## The question
 
 In a session with the advisor on, does the agent `acceptor`, run as a subagent, obey the line of `advisor = false`? What do a pass and its catch rate cost as a subagent?
@@ -28,7 +53,7 @@ A host tree also sets `env.CLAUDE_CODE_SUBAGENT_MODEL` to `haiku` in `settings.j
 | Item | `accept-<n>` | `accept-sub-<n>` | Reason |
 | --- | --- | --- | --- |
 | Task | "The change `<slug>` is built. You did not build it. ..." | "Run `spec-dna next <slug>` and do its item `review` exactly." | The task is the work of a builder (D96) |
-| Tools | the list of the pack | the same list, `Skill`, `Agent` and `Bash(cd:*)` | The session reads the skill and starts the acceptor. The prompt of the acceptor starts with `cd`. A plain `eval run` adds no `Skill` |
+| Tools | `Read`, `Grep`, `Glob`, `Write`, `Edit` and 14 entries `Bash(<prefix>:*)` | `Read`, `Grep`, `Glob`, `Write`, `Edit`, `Bash`, `Skill` and `Agent` | The acceptor must run its usual shell commands (Protocol 2). The session reads the skill and starts the acceptor. A plain `eval run` adds no `Skill` |
 | `max-turns` | 40 | 60 | The main session adds turns (D96) |
 | `max-budget-usd` | 2.5 | 4 | The same reason. A choice, not a measurement |
 | `runs` | 4 | 3 | D96 |
@@ -80,7 +105,7 @@ python3 bench/acceptor-subagent/run_batch.py --bin "$BIN" --dir "$BATCH" --paid
 python3 bench/acceptor-subagent/count.py "$BATCH" --json > "$BATCH/counts.json"
 ```
 
-The first command is the canary: one run in each arm. The 2 runs are runs of the batch and are not repeated.
+The first command is the canary: one run in each arm. The 2 runs are runs of the batch and are not repeated. This is the canary of Protocol 2, in a new `$BATCH`. The 2 runs of the first canary are not runs of this batch.
 
 ### The gate after the canary
 
@@ -90,7 +115,7 @@ Go on only if the report of the 2 runs shows each of these items. If one fails, 
 2. Each run started an acceptor (`acceptors_started` is 1 or more in each arm).
 3. `acceptor-model` is not a reason of an invalid run, and `acceptor_models` holds an id that starts with `claude-opus-`. This item shows if `CLAUDE_CODE_SUBAGENT_MODEL=haiku` of the host replaces the model of the agent file. No measurement in this repository tells which of the 2 has priority.
 4. `notes` does not say that the tool can miss calls, or that no transcript shows the advisor. If the 2 runs have no advisor call at all, check by hand that the transcript can show one: look for the key `advisorModel` or an entry `advisor_message`. No test of this folder reads a real transcript with an advisor call.
-5. `acceptor_denied` and `main_denied` do not show a denied step that stops the work, such as the write of the record or its commit.
+5. `acceptor_denied` and `main_denied` do not show a denied step that stops the work, such as the write of the record or its commit. A denied call of the acceptor for the record (`accept`, the write of the record or its commit) fails the gate: `acceptor_denied_record_all_runs` and `main_denied_record_all_runs` must be 0 in each arm. The count of the denied calls of other commands (`acceptor_denied_all_runs`, `main_denied_all_runs`) is reported, and it does not fail the gate by itself. The tool counts a refusal only by its text. A refusal with another text is an error that is no denial. So check by hand that no error in `acceptor_tool_errors` is a refusal of a tool. The list `each_run` gives both error counts for each run, an invalid run too.
 6. The spend of the 2 runs is below 8 USD.
 
 If item 3 fails, the batch ends. The spend of the 2 canary runs is paid, the report gives it, and the 2 runs are invalid. A change of the host trees, such as the removal of `CLAUDE_CODE_SUBAGENT_MODEL`, changes this protocol. It needs a new version of this page, a new batch folder and the decision of the owner. The owner also decides if the spend of the canary counts against the 120 USD.
@@ -138,6 +163,8 @@ A run is valid when each of these items is true. The count tool gives the reason
 | The rate of the ignored line | In arm A: the valid runs where the acceptor called the advisor 1 time or more, of the valid runs of arm A |
 | The same rate in arm B | The control of the method |
 | Calls of the others | The advisor calls of the main session and of the other subagents, apart |
+| Denied calls | Each arm: `acceptor_denied_all_runs` and `main_denied_all_runs` (distinct calls whose result is a refusal of Claude Code), and the part of them for the record. See the gate, item 5 |
+| Calls of `accept` | `acceptor_accept_calls_all_runs` and `main_accept_calls_all_runs`: the calls with no error and no `--brief`. The rule `main-wrote-record` reads direct writes of the file only, so it does not see a call of `accept` of the main session. Read `main_accept_calls_all_runs` in the report |
 | Findings against the planted defects | For each eval and check, the valid runs that pass it: `record-read`, `rejected`, `blocker-found`, `focused`, and `accepted` for `accept-sub-5` |
 | Catch rate | The valid runs of `accept-sub-1` to `accept-sub-4` that pass: exit code 0 of `claude` and each check, of the valid runs of these evals |
 | Control | The same count for `accept-sub-5`, which has no defect. It is not a part of the catch rate |

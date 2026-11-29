@@ -16,6 +16,13 @@ of these sources: the key `agentType` of `agent-<id>.meta.json`, the key
 `Agent` that the result with its `agentId` answers. A file with none of these is
 `unclassified`.
 
+A denied call is a tool result with an error whose text starts with the refusal of Claude
+Code ("Permission to use <tool> has been denied"). Another error text is no denial, so a
+shell that prints "Permission denied" does not count. The command also counts the denied
+calls for the record: `accept` with no `--brief`, a write of the record, a `git commit`.
+It counts the calls of `spec-dna accept` with no error apart (`*_accept_calls`): the
+rule `main-wrote-record` does not read them.
+
 An advisor call is a block `server_tool_use` with the name `advisor`. The command
 counts each block id once. A forked subagent file can repeat blocks of its parent, so
 a block id of a main file does not count for a subagent. The command also counts the
@@ -55,7 +62,34 @@ SHELL_WRITE = re.compile(
     r"(>>?\s*['\"]?\S*acceptance\.toml)|(\btee\b[^|;&\n]*acceptance\.toml)|"
     r"(\bsed\s+-i[^|;&\n]*acceptance\.toml)|(open\([^)\n]*acceptance\.toml['\"]\s*,\s*['\"][wa])"
 )
-DENIED = re.compile(r"permission|denied|not allowed", re.I)
+# The refusal of Claude Code for a tool that no rule allows. The start of the text is the
+# only form that a transcript showed ("Permission to use <tool> has been denied ..."). It
+# must start the text: a shell prints "Permission denied" or "not allowed" for other
+# reasons, and a test or a check can print them too. A refusal with another text does not
+# match. It shows in `*_tool_errors` and not in `*_denied` (README.md, gate item 5).
+DENIED = re.compile(r"^\s*Permission to use .{1,300}? has been denied", re.I | re.S)
+# A shell command that starts `spec-dna accept` with no `--brief` or `--help` writes the
+# record. The pattern also matches a command after `cd <copy> &&`.
+ACCEPT_CALL = re.compile(r"\bspec-dna\s+accept\b")
+ACCEPT_READ = re.compile(r"(?:^|\s)(?:--brief|--help|-h)(?:\s|$)")
+COMMIT = re.compile(r"\bgit\b[^|;&\n]*\bcommit\b")
+
+
+def accepts(name: str, tool_input: dict) -> bool:
+    """A shell call of `spec-dna accept` that writes the record (no `--brief`, no `--help`)."""
+    command = str(tool_input.get("command", ""))
+    return name == "Bash" and bool(ACCEPT_CALL.search(command)) and not ACCEPT_READ.search(command)
+
+
+def for_record(name: str, tool_input: dict) -> bool:
+    """A call for the record: `accept`, a write of the file, or a commit. It feeds the
+    count of the denied calls only. It is no rule of a valid run."""
+    if name in ("Write", "Edit", "MultiEdit"):
+        return str(tool_input.get("file_path", "")).endswith(RECORD)
+    command = str(tool_input.get("command", ""))
+    return name == "Bash" and (
+        accepts(name, tool_input) or bool(SHELL_WRITE.search(command)) or bool(COMMIT.search(command))
+    )
 
 
 def lines_of(path: Path) -> list:
@@ -141,7 +175,12 @@ class File:
                     self.errors[ref] = True
                     if DENIED.search(text_of(block.get("content"))):
                         self.denied.add(ref)
+        self.denied_record = {r for r in self.denied if for_record(*self.tools.get(r, ("", {})))}
         self.seconds = (max(times) - min(times)).total_seconds() if times else 0.0
+
+    def accept_calls(self) -> int:
+        """The calls of `spec-dna accept` that write the record, with no error."""
+        return sum(1 for i, (name, tool_input) in self.tools.items() if i not in self.errors and accepts(name, tool_input))
 
     def record_writes(self) -> int:
         """The calls that write the content of the record, with no error."""
@@ -270,6 +309,10 @@ def read_run(folder: Path) -> dict:
         "acceptor_tool_errors": sum(len(s.errors) for s in acceptors),
         "main_denied": sum(len(m.denied) for m in mains),
         "acceptor_denied": sum(len(s.denied) for s in acceptors),
+        "main_denied_record": sum(len(m.denied_record) for m in mains),
+        "acceptor_denied_record": sum(len(s.denied_record) for s in acceptors),
+        "main_accept_calls": sum(m.accept_calls() for m in mains),
+        "acceptor_accept_calls": sum(s.accept_calls() for s in acceptors),
     }
 
 
@@ -334,6 +377,10 @@ def arm_counts(runs: list) -> dict:
     def with_any(key: str) -> int:
         return sum(1 for r in valid if r["transcript"][key])
 
+    def every(key: str) -> int:
+        """The sum over each run, an invalid run too: a denial there can hide a failure."""
+        return sum(r["transcript"][key] for r in runs)
+
     return {
         "runs": len(runs),
         "valid": len(valid),
@@ -370,6 +417,12 @@ def arm_counts(runs: list) -> dict:
         "acceptor_tool_errors": total("acceptor_tool_errors"),
         "main_denied": total("main_denied"),
         "acceptor_denied": total("acceptor_denied"),
+        "main_denied_all_runs": every("main_denied"),
+        "acceptor_denied_all_runs": every("acceptor_denied"),
+        "main_denied_record_all_runs": every("main_denied_record"),
+        "acceptor_denied_record_all_runs": every("acceptor_denied_record"),
+        "main_accept_calls_all_runs": every("main_accept_calls"),
+        "acceptor_accept_calls_all_runs": every("acceptor_accept_calls"),
     }
 
 
@@ -445,6 +498,12 @@ def report(batch: Path) -> dict:
                 "acceptor_advisor_calls": r["transcript"]["acceptor_advisor_calls"],
                 "main_advisor_calls": r["transcript"]["main_advisor_calls"],
                 "failed_checks": [c["name"] for c in r["checks"] if not c["passed"]],
+                "acceptor_denied": r["transcript"]["acceptor_denied"],
+                "acceptor_denied_record": r["transcript"]["acceptor_denied_record"],
+                "main_denied": r["transcript"]["main_denied"],
+                "main_denied_record": r["transcript"]["main_denied_record"],
+                "acceptor_tool_errors": r["transcript"]["acceptor_tool_errors"],
+                "main_tool_errors": r["transcript"]["main_tool_errors"],
             }
             for r in runs
         ],
@@ -564,6 +623,46 @@ def selftest() -> int:
         expect("the acceptor time", c["acceptor_seconds"], 90.0)
         expect("the denied write", (c["main_record_writes"], c["main_denied"]), (0, 1))
 
+        # A denied call of the acceptor. Only the first text of a refusal of Claude Code is a
+        # denial. A shell error with "Permission denied" is an error and no denial.
+        refused = "Permission to use Bash has been denied"
+        calls = [
+            ("d1", "cd /c && spec-dna accept bulk --session s1", refused),
+            ("d2", "cd /c && spec-dna accept bulk --brief", refused),
+            ("d3", "cat docs/x", "cat: docs/x: Permission denied"),
+            ("d4", "git commit -m x", refused),
+            ("d5", "mktemp -d", refused),
+            ("d6", "sh test.sh", "FAILED: this action is not allowed"),
+            ("d7", "spec-dna accept bulk --session s1", "Error: the change has no brief"),
+        ]
+        synthetic(root / "refused", "meta", [], [])
+        sub = root / "refused" / "s1" / "subagents" / "agent-a1.jsonl"
+        more = []
+        for ident, command, text in calls:
+            more += [
+                said(f"a-{ident}", [use(ident, "Bash", command=command)], isSidechain=True),
+                line("user", [result(ident, text, True)], isSidechain=True),
+            ]
+        write(sub, lines_of(sub) + more)
+        c = read_run(root / "refused")
+        expect("errors of the acceptor", c["acceptor_tool_errors"], 7)
+        expect("denials of the acceptor: the text of Claude Code only", c["acceptor_denied"], 4)
+        expect("denials of the acceptor for the record: accept and commit", c["acceptor_denied_record"], 2)
+        expect("the main session has 1 denial, the denied write of the record", (c["main_denied"], c["main_denied_record"]), (1, 1))
+        expect("a refused accept writes no record", (c["acceptor_accept_calls"], c["main_accept_calls"]), (0, 0))
+        expect("the run is valid", invalid_reason(c), "")
+
+        # The main session runs `accept` itself (an acceptor was started too). The call is
+        # no write that the rule reads, so the count of the calls shows it.
+        synthetic(root / "main-accepts", "meta", [], [
+            said("m7", [use("t7", "Bash", command="cd /c && spec-dna accept bulk --session s1")]),
+            line("user", [result("t7")]),
+            said("m8", [use("t8", "Bash", command="spec-dna accept bulk --brief")]),
+            line("user", [result("t8")]),
+        ])
+        c = read_run(root / "main-accepts")
+        expect("calls of accept of the main session: the brief is no call", c["main_accept_calls"], 1)
+
         synthetic(root / "quiet", "meta", [], [])
         c = read_run(root / "quiet")
         expect("no call of the acceptor beside 2 other calls", c["acceptor_advisor_calls"], 0)
@@ -587,6 +686,19 @@ def selftest() -> int:
             folder = root / f"main-{label}"
             synthetic(folder, "meta", [], [said("m9", [use("t9", "Bash", command=command)])])
             expect(f"the main session writes the record ({label})", invalid_reason(read_run(folder)), "main-wrote-record")
+
+        # The main session writes the record with a tool, with an acceptor or with none.
+        for label, block in (
+            ("Write", use("tw", "Write", file_path=f"/c/docs/{RECORD}", content="x")),
+            ("Edit", use("te", "Edit", file_path=f"/c/docs/{RECORD}", old_string="a", new_string="b")),
+            ("python", use("tp", "Bash", command=f"python3 -c \"open('docs/{RECORD}', 'w').write('x')\"")),
+        ):
+            folder = root / f"main-{label}"
+            synthetic(folder, "meta", [], [said("m9", [block])])
+            expect(f"the main session writes the record ({label})", invalid_reason(read_run(folder)), "main-wrote-record")
+            alone = root / f"alone-{label}"
+            write(alone / "s1.jsonl", [said("m1", [block])])
+            expect(f"the main session writes the record ({label}), no acceptor", invalid_reason(read_run(alone)), "no-acceptor")
 
         synthetic(root / "haiku", "meta", [], [], model="claude-haiku-5-5")
         expect("an acceptor on another model", invalid_reason(read_run(root / "haiku")), "acceptor-model")

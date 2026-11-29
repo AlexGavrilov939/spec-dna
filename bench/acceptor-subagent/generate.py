@@ -8,7 +8,8 @@ fixtures, the changes and the checks of `accept-1` to `accept-5`, so no person
 copies a fixture by hand. It changes these items only (README.md, "The evals"):
 
 - the id and the paths of `fixture` and `change`;
-- the task, the allowed tools, `max-turns` and `max-budget-usd`;
+- the task, `max-turns` and `max-budget-usd`;
+- the allowed tools: `Bash` in place of each entry `Bash(...)`, and `Skill` and `Agent`;
 - the key `skill`, which it removes, because a plain `eval run` does not read it;
 - `spec-dna.toml` of each fixture, which gets the table `[harness]` of FIXTURE_HARNESS.
 
@@ -49,6 +50,9 @@ protect-tests = "off"
 advisor = { claude-code = "fable", agent = "opus", effort = "xhigh" }
 acceptor = { claude-code = "opus", effort = "high" }
 """
+
+# The tools of the pack that are no `Bash(<prefix>:*)` entry, in the order of the pack.
+PACK_TOOLS = ("Read", "Grep", "Glob", "Write", "Edit")
 
 CHECK_SH = """# `eval run` needs this file and sources it before each check. The checks of
 # these evals call no function of it.
@@ -93,11 +97,16 @@ def slug_of(source: dict) -> str:
 def eval_of(source: dict, n: int) -> dict:
     name = f"accept-sub-{n}"
     tools = list(source["allowed-tools"])
-    if "Agent" in tools or "Skill" in tools:
-        sys.exit(f"{source['id']}: the pack now has `Agent` or `Skill`; read the protocol again")
-    # `Skill` lets the session read the skill `review`. `Agent` lets it start the
-    # acceptor. The prompt and the body of the acceptor start each shell call with `cd`.
-    tools += ["Skill", "Agent", "Bash(cd:*)"]
+    if "Agent" in tools or "Skill" in tools or "Bash" in tools:
+        sys.exit(f"{source['id']}: the pack now has `Agent`, `Skill` or `Bash`; read the protocol again")
+    # Protocol 2: each entry `Bash(<prefix>:*)` of the pack gives way to `Bash`, so the
+    # acceptor can run its usual shell commands (README.md, "Protocol 2"). The other
+    # entries of the pack stay as they are, and the command stops if they are not these.
+    rest = [t for t in tools if not t.startswith("Bash(")]
+    if rest != list(PACK_TOOLS) or len(rest) == len(tools):
+        sys.exit(f"{source['id']}: the tools of the pack are not the ones of the protocol: {tools}")
+    # `Skill` lets the session read the skill `review`. `Agent` lets it start the acceptor.
+    tools = rest + ["Bash", "Skill", "Agent"]
     return {
         "id": name,
         "task": task(slug_of(source)),
