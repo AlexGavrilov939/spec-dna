@@ -58,7 +58,6 @@ Other changes that can stop a command:
 
 - `eval run` now needs 2,048 MiB of free space in the temporary folder and in the folder of the result. Below this floor, it starts no run and exits with code 3. The key `[evals] min-free-mib` sets the floor, and `0` turns the check off.
 - A change of 0.7.1 that has a record in its folder now gets the check of that record at `finish` (step 5.2: SD927 to SD933 and SD941).
-- A known defect: in a repository with the object format SHA-256, `accept` exits with code 4 when the root commit added the plan. 0.8.0 wrote the record there.
 
 Changes of output and of defaults:
 
@@ -137,7 +136,7 @@ Changes of output and of defaults:
 
 ### Not in 0.8.1
 
-- 0.8.0 moved 2 items to 0.8.1, and 0.8.1 builds neither of them: the persons of `[owners]` (`@<login>` and e-mails), and the value `review` of `[change] approval` with the command `spec-dna reviews`. [The design note](docs/design/0.8.1-note.md#1-what-stays-open) keeps what stays open. A person entry of `[owners]` still gives a warning and needs nothing. The text of that warning still says that the persons come in 0.8.1.
+- 0.8.0 moved 2 items to 0.8.1, and 0.8.1 builds neither of them: the persons of `[owners]` (`@<login>` and e-mails), and the value `review` of `[change] approval` with the command `spec-dna reviews`. [The design note](docs/design/0.8.1-note.md#1-what-stays-open) keeps what stays open. A person entry of `[owners]` still gives a warning and needs nothing. The warning of 0.8.0 said that the persons come in 0.8.1. It now says that they come in a later version.
 
 ## 0.8.0 - 2026-11-23
 
