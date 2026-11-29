@@ -231,6 +231,8 @@ fn a_tree_binary_runs_no_script() {
     let (code, out, err) = lab.run(&r, &["check"]);
     assert_eq!(code, 3, "{out}{err}");
     assert!(!lab.ran(), "{out}{err}");
+    // The file is there, so the message does not ask for an install.
+    assert!(!err.contains("Or install it in"), "{err}");
 }
 
 #[test]
@@ -308,7 +310,7 @@ fn no_file_gives_exit_3_with_the_line_of_the_folder() {
     assert_eq!(code, 3, "{out}{err}");
     assert!(!lab.ran(), "{out}{err}");
     let want = format!(
-        "Or install it in {}/{pin}/bin/, and spec-dna runs it for this tree ({KEEP_2})",
+        "Or install it in {}/{pin}/bin/, and spec-dna runs it for this tree ({KEEP_2}), unless this tree builds the binary of its own version",
         lab.dir().display()
     );
     assert!(err.contains(&want), "{err}");
@@ -372,4 +374,25 @@ fn a_pin_equal_to_this_binary_runs_no_script() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(!lab.ran(), "{out}{err}");
     assert!(!err.contains("it runs"), "{err}");
+}
+
+#[test]
+fn a_file_that_is_no_program_stops_with_exit_4() {
+    // An executable file of 0 bytes, or of text, would start `/bin/sh`, and a
+    // check would pass in silence. Each such file stops the command.
+    use std::os::unix::fs::PermissionsExt;
+    let Some(pin) = older_pin() else { return };
+    for (name, bytes) in [("empty", &b""[..]), ("text", &b"hello\nexit 0\n"[..])] {
+        let lab = Lab::new();
+        let dir = lab.dir().join(&pin).join("bin");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("spec-dna");
+        std::fs::write(&file, bytes).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let r = pinned(&pin);
+        let (code, out, err) = lab.run(&r, &["check"]);
+        assert_eq!(code, 4, "{name}: {out}{err}");
+        assert!(err.contains(&file.display().to_string()), "{name}: {err}");
+        assert!(!err.contains("it runs"), "{name}: {err}");
+    }
 }

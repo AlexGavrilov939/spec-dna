@@ -840,6 +840,16 @@ pub fn versions_dir() -> Option<std::path::PathBuf> {
     versions_dir_from(&|name| std::env::var_os(name), cfg!(windows))
 }
 
+/// True if the first bytes of a file start a program that the system can run:
+/// a script line `#!`, or the magic bytes of ELF, Mach-O (thin and fat) or PE.
+/// An empty file, and a file of text, give `false`: `execvp` would start
+/// `/bin/sh` for them.
+// Stub of this step (tests first). The next commit writes the rule.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn looks_like_program(_head: &[u8]) -> bool {
+    true
+}
+
 /// The line of the message of exit code 3 that names the folder of the binary
 /// of the pin (D104). `None` if `pin` is not an older pin of the minor line of
 /// `binary`. `dir` is the folder of the versions, or `None` if no folder is
@@ -3562,7 +3572,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         assert_eq!(
             line,
             format!(
-                "  Or install it in {want_dir}, and spec-dna runs it for this tree (docs/quickstart.md#keep-2-versions)\n"
+                "  Or install it in {want_dir}, and spec-dna runs it for this tree (docs/quickstart.md#keep-2-versions), unless this tree builds the binary of its own version\n"
             )
         );
         // No folder is known: the text names the place by its role.
@@ -3575,6 +3585,58 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         for pin in ["0.8.2", "0.8.3", "0.7.9", "0.5", "../x"] {
             assert_eq!(install_hint(pin, "0.8.2", Some(dir)), None, "{pin}");
         }
+    }
+
+    #[test]
+    fn the_message_has_no_line_when_the_file_of_the_pin_exists() {
+        let dir = std::env::temp_dir().join(format!("spec-dna-hint-{}", std::process::id()));
+        let bin = dir.join("0.8.1").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let name = if cfg!(windows) {
+            "spec-dna.exe"
+        } else {
+            "spec-dna"
+        };
+        // The folder exists and the file does not: the line stays.
+        assert!(install_hint("0.8.1", "0.8.2", Some(&dir)).is_some());
+        std::fs::write(bin.join(name), b"#!").unwrap();
+        assert_eq!(install_hint("0.8.1", "0.8.2", Some(&dir)), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_program_starts_with_a_script_line_or_a_magic_number() {
+        let ok: [&[u8]; 11] = [
+            b"#!/bin/sh\n",
+            b"\x7fELF\x02\x01",
+            b"\xfe\xed\xfa\xce",
+            b"\xfe\xed\xfa\xcf",
+            b"\xce\xfa\xed\xfe",
+            b"\xcf\xfa\xed\xfe",
+            b"\xca\xfe\xba\xbe",
+            b"\xbe\xba\xfe\xca",
+            b"\xca\xfe\xba\xbf",
+            b"\xbf\xba\xfe\xca",
+            b"MZ\x90\x00",
+        ];
+        for head in ok {
+            assert!(looks_like_program(head), "{head:?}");
+        }
+        let bad: [&[u8]; 6] = [b"", b"#", b"hello\n", b"\x7fEL", b"\xfe\xed", b"M"];
+        for head in bad {
+            assert!(!looks_like_program(head), "{head:?}");
+        }
+    }
+
+    #[test]
+    fn a_relative_home_or_local_app_data_gives_no_folder() {
+        let (h, l) = (abs("h"), abs("l"));
+        let dir =
+            |pairs: &[(&str, &str)], windows: bool| versions_dir_from(&env_of(pairs), windows);
+        assert_eq!(dir(&[("HOME", "h")], false), None);
+        assert_eq!(dir(&[("LOCALAPPDATA", "l"), ("HOME", &h)], true), None);
+        assert!(dir(&[("HOME", &h)], false).is_some());
+        assert!(dir(&[("LOCALAPPDATA", &l)], true).is_some());
     }
 
     #[test]
