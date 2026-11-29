@@ -1034,8 +1034,11 @@ fn mtime(root: &Path, rel: &str) -> Option<std::time::SystemTime> {
 
 /// The evidence that a report is older than the code tree (design 0.8.2, D103).
 /// R1: the stamp file of the report names another tree and holds the same
-/// bytes, and nothing wrote the report after that stamp. R2: a file of the code
-/// tree is newer than the report. R1 comes first. Equal times are no evidence.
+/// bytes, and the report is not newer than that stamp file (equal times count).
+/// R2: a file of the code tree is strictly newer than the report (equal times
+/// are no evidence). R1 comes first. A file system with a coarse clock can give
+/// a false R1: a deterministic report that a run wrote in the same tick as the
+/// old stamp.
 fn reuse_of(
     root: &Path,
     loaded: &Loaded,

@@ -602,13 +602,28 @@ pub fn plan(cx: &Ctx) -> Result<Plan, Failure> {
 
     // Step 5.1: the test reports are present, readable and fresh.
     if let Some(reads) = cx.reports {
-        let diags = reads.diags(cx.config);
+        let mut diags = reads.diags(cx.config);
+        // SD622 stops `finish` only where a rule makes it an error. A warning
+        // is a note of the result (design 0.8.2, D103).
+        let (reused_errors, reused_warnings): (Vec<Diag>, Vec<Diag>) = reads
+            .reuse_diags(cx.config)
+            .into_iter()
+            .partition(|d| d.severity == Severity::Error);
+        diags.extend(reused_errors);
         if !diags.is_empty() {
             return stop(
                 5,
-                "a test report is missing, stale or unreadable; run the tests, then `spec-dna evidence stamp`, then `finish` again",
+                "a test report is missing, stale or unreadable, or a rule makes SD622 an error; run the tests with `spec-dna evidence run -- <test command>`, or run the tests, then `spec-dna evidence stamp`, then `finish` again",
                 diags,
             );
+        }
+        for d in reused_warnings {
+            out.notes.push(format!(
+                "warning {} {}: {}",
+                d.code.code(),
+                d.code.name(),
+                d.message
+            ));
         }
     }
 

@@ -2270,6 +2270,9 @@ fn evidence_run(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let (pass, fail, skip) = stamped_counts(&done.reports);
     if a.json {
         let reports = done.reports.iter().map(|r| stamped_json(r, false));
+        // The program shares the standard output, and it may end no line. An
+        // empty line is no harm: the JSON is the last line.
+        println!();
         println!(
             "{}",
             Obj::new()
