@@ -1,0 +1,93 @@
+format = 2
+change = "harness-states"
+scope = ["docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/harness.md", "docs/init.md", "docs/profiles.md", "schema/spec-dna.schema.json", "src/config.rs", "src/harness.rs", "src/harness_text.rs", "src/hook.rs", "src/init.rs", "src/main.rs", "src/upgrade.rs", "src/upgrade_config.rs", "tests/cli.rs", "tests/golden/harness/", "tests/harness.rs", "tests/init_profiles.rs"]
+paths = ["src/config.rs", "src/harness.rs", "src/harness_text.rs", "src/hook.rs", "src/init.rs", "src/main.rs", "src/upgrade.rs", "src/upgrade_config.rs", "tests/cli.rs", "tests/golden/harness/card-0.8.1.txt", "tests/golden/harness/settings-standard-0.8.1.json", "tests/golden/harness/settings-standard.json", "tests/golden/harness/settings-strict.json", "tests/harness.rs", "tests/init_profiles.rs"]
+tree = "64074e6993cc4cb2"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "ccb9dc2b10725cd3"
+session = "c421dbd1-cbaf-4474-b34d-578e5724fda6"
+agent = "unknown"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test (87 suites, 3,878 tests, 0 failed) and pre-commit run --all-files pass on 15eef10. spec-dna check --base a727bfe is clean, and spec-dna next lists no stale summary."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof claim 'each test fails before the fix': tests/init_profiles.rs and tests/golden/harness/ of 15eef10 on the code of 6f94fcd in a scratch copy. 13 tests fail (the 11 tests of D105, the dash test, and the team page golden). The 2 guards (the bytes of 0.8.1, no agent file of the project) pass."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "D105 guard with real 0.8.1 projects that the 0.8.1 binary wrote (standard lean with execute, and strict full): the tree binary gives no SD502, init says up to date, upgrade says nothing to change, skill show execute has the same bytes, and each hook command, run with sh for builder, acceptor, general-purpose, verifier and Explore, gives output equal byte for byte to the output of the 0.8.1 binary."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "#153 on a real 0.8.1 project with a committed .claude/agents/builder.md: upgrade adds return-states = [] and card-agents = [\"spec-dna\"] with the 2 notes. The return-state entry goes, the card command gets --state='' and --agent of the spec-dna agents, step 3 of execute has no State line. A second upgrade changes nothing, check is clean. By hand: builder gets no card, acceptor and general-purpose get the card with no line 6 and 'at the end of the report'; fix-limit at the limit has no last sentence."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Owner decision Q12: card-agents = [\"spec-dna\"] is added only with subagent-card = true and no such key. An unmarked own verifier.md with the role verifier = none: upgrade adds the 2 lines, the --agent list leaves verifier out, and the card hook gives verifier nothing."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Stale return-state entry: return-states = [] by hand in a 0.8.1 project. check --all gives SD502 'is present, and return-states = [] turns it off'. Plain init removes the entry and keeps 2 own hooks of SubagentStop (one in the same group, one in another group). check is then clean."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD503: a pin of 0.8.0 with an own agent, upgrade to 0.8.1 and src/lib.rs in one commit: check --base gives no SD503, also with a comment after the [harness] header and a comment line at the end of the table. The next: line names the 2 lines. Positive control: another value of return-states in the branch gives SD503."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Bad values give exit 3 in check and init: return-states with a quote, 3 lines, 81 bytes, a line of 41 bytes, $(id), a backtick, a tab, a newline, a non-ASCII letter, ';', '=', a repeated line, a space at the start, an empty line and a string; card-agents with [], '*' and a name, a space, '=', $(id), a quote, an empty name, 65 characters, 33 entries, a dot and a string."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Values that start with '-': return-states of 80 bytes ('--state:x..', '--agent.y..', '-z..', '--blocked w..') and ['-', '--', '---', '-a b'], card-agents ['--state', '-x', 'spec-dna'] and ['-', '--', 'builder']. The commands use --flag='value' (the design text shows --state '<line>'; the docs give the = form). By hand, the hooks give the card to -x, --state, - and --, not to builder, a report that ends with a line gives no block, and fix-limit ends with line 4."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Budgets with 80 bytes of lines: the card of acceptor from the hook has 793 bytes. The body of execute from skill show has 2,493 bytes in standard and in strict (2,485 with the 0.8.1 lines). skill show execute with [] prints the off text of step 3, also with --json, and equals the file that init writes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "init of a new project: with an untracked own builder.md, subagent-card = false, return-states = [], card-agents = [\"spec-dna\"], no card entries, and builder.md is not changed. With none, subagent-card = true, card-agents = [\"spec-dna\"], no return-states, and the note names 0.8.2. init and init --reconfigure on 0.8.1 projects with an own agent add no key; the removal of a comment line is also done by 0.8.1."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The new commands with a 0.8.1 binary on PATH: the card reaches each agent with the 0.8.1 lines, as the risk of the plan and the docs say."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "init --reconfigure after the upgrade of a project with own agents: spec-dna.toml changes in 2 lines with no change of meaning, because upgrade writes return-states before card-agents and toml_section writes the reverse order."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/harness.rs"
+line = 1085
+text = "toml_section writes card-agents before return-states, and upgrade_config::repair_states inserts return-states first. Thus the first init --reconfigure after such an upgrade moves the 2 lines and gives a diff of spec-dna.toml with no change of meaning. Write the 2 keys in one order."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/harness.rs"
+line = 3029
+text = "A changed return-states now also gives SD502 for the skill execute and the team page, and the message says 'a change of the profile changes the text, so run spec-dna init --reconfigure'. The cause is the key, not the profile, and plain spec-dna init fixes it. The message is older than the change."
