@@ -654,6 +654,21 @@ The skill texts of the profiles `standard` and `strict` of 0.8.1 are frozen at t
 
 A rerun of 0.8.1 thus measures `execute`. The skill `review` gets no paid run in 0.8.1: it has no harder set of evals.
 
+### The rerun of `execute` in 0.8.1
+
+The rerun is a paid run with `--harness lean` on the release candidate of 0.8.1, with the frozen texts of the section above. Claude Code was 2.1.332, with the model `claude-opus-5-5` and the advisor `claude-fable-5-2`. It ran on 2026-11-29. It uses the 5 harder evals `execute-6` to `execute-10`, 3 runs and 2 arms: 15 pairs. The first command had a cap of 4 USD and stopped after 2 pairs. `--resume` with the same binary and a cap of 130 USD ran the other pairs. One batch ran at a time.
+
+| Skill | Complete pairs | `with` | `without` | Verdict |
+| --- | --- | --- | --- | --- |
+| `execute` | 15 | 15 of 15 (8.25 USD) | 12 of 15 (6.32 USD) | `inconclusive` |
+
+- The difference is 0.20, with the interval 0.00 to 0.60, so rule 1 does not hold. The ratio of the costs per correct outcome is 1.04, with the interval 0.49 to 1.52, so rule 2 does not hold either.
+- The 3 failed runs of `without` are the 3 runs of `execute-9`. Each failed the check `isolated` and passed the others. Each other run of both arms passed all its checks, and none stopped at a limit.
+- The result file counts no excluded attempt. Each run had permission denials, 1 to 7 for each run, in both arms. The record gives no reason for a denial, so the batch cannot show that a denial changed a result. In 1 run of `with`, `execute-7` run 3, the models include `claude-fable-5-2`.
+- The batch is `20261129T001653Z-execute.jsonl` in `bench/results/evals/` (30 records). Its row replaces the row of the batch `20261118T174101Z-execute` in `RELEASE`. Both rows are `inconclusive`, so no default of `init` changes. The old row had 15 of 15 in both arms, the ceiling of the first 5 evals.
+- The spend is 14.57 USD, with the 2.26 USD of the first command. The old evals could not show a gain. These evals show a gain of 0.20 in 15 pairs, which the rules do not accept as a verdict.
+- `review` was not rerun. It has no harder set of evals, and the accept evals measure it ([the evals of the acceptance record](#the-evals-of-the-acceptance-record)). Its row stays the row of 0.7.1: 12 of 15 with the skill and 10 of 15 without, `inconclusive`.
+
 ### The reruns of 0.8.0
 
 The reruns of D66 are paid runs with `--harness lean`. The tree was built with version 0.8.0: the commit 70b4349 for `specify` and `write-plan`, and the head of the branch of pull request 107 (commit 3af6947, squashed into 5bc5c17) for `finish`. That commit sets `class: routine` in the fixtures of `finish` (see below), and it changes no skill text. Claude Code was 2.1.330, with the model `claude-opus-5-5` and the advisor `claude-fable-5-2`. The skill texts are the frozen texts of the section above. Each skill has 5 evals, 3 runs and 2 arms: 15 pairs.
