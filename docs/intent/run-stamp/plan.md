@@ -29,11 +29,11 @@ status: approved
 
 The responsible agent of t1 is `test-engineer`, of t2 `core-engineer`, of t3 `diagnostics-engineer`, of t4 `init-engineer`, and of t5 `docs-editor`.
 
-- [ ] t1: Write the tests of D102 and D103 that fail before the fix, with the guards. Each test sets the modification times with `File::set_modified`. Files: `tests/evidence_reports.rs`. Verify: `cargo test --test evidence_reports` fails in the new tests and passes in the guards. Hours: 4.
-- [ ] t2: Add the `--` of the argument parser, `evidence run`, and the stamp of version 2 with the reader for version 1. Files: `src/main.rs`, `src/report.rs`. Verify: the tests of `evidence run` pass. Hours: 6.
-- [ ] t3: Add R1 and R2, the `reused` line, SD622 with its profile rows, and the `reused` field of `evidence stamp --json`. Files: `src/report.rs`, `src/tree.rs`, `src/diag.rs`, `src/config.rs`, `src/main.rs`. Verify: the tests of SD622 and the unit test of the profile rows pass. Hours: 6.
-- [ ] t4: Name `evidence run` in the note for a test hook. A hook entry that holds `evidence run` or `evidence stamp` gets no note. Files: `src/detect.rs`, `src/init.rs`. Verify: `cargo test --test init_profiles` passes. Hours: 2.
-- [ ] t5: Write the reference pages. The entry of the CHANGELOG is left to the release change. Files: `docs/commands.md`, `docs/test-report.md`, `docs/diagnostics.md`, `docs/profiles.md`, `docs/init.md`, `docs/guides/change.md`, `docs/glossary.md`. Verify: `pre-commit run --all-files`. Hours: 3.
+- [x] t1: Write the tests of D102 and D103 that fail before the fix, with the guards. Each test sets the modification times with `File::set_modified`. Files: `tests/evidence_reports.rs`. Verify: `cargo test --test evidence_reports` fails in the new tests and passes in the guards. Hours: 4.
+- [x] t2: Add the `--` of the argument parser, `evidence run`, and the stamp of version 2 with the reader for version 1. Files: `src/main.rs`, `src/report.rs`. Verify: the tests of `evidence run` pass. Hours: 6.
+- [x] t3: Add R1 and R2, the `reused` line, SD622 with its profile rows, and the `reused` field of `evidence stamp --json`. Files: `src/report.rs`, `src/tree.rs`, `src/diag.rs`, `src/config.rs`, `src/main.rs`. Verify: the tests of SD622 and the unit test of the profile rows pass. Hours: 6.
+- [x] t4: Name `evidence run` in the note for a test hook. A hook entry that holds `evidence run` or `evidence stamp` gets no note. Files: `src/detect.rs`, `src/init.rs`. Verify: `cargo test --test init_profiles` passes. Hours: 2.
+- [x] t5: Write the reference pages. The entry of the CHANGELOG is left to the release change. Files: `docs/commands.md`, `docs/test-report.md`, `docs/diagnostics.md`, `docs/profiles.md`, `docs/init.md`, `docs/guides/change.md`, `docs/glossary.md`. Verify: `pre-commit run --all-files`. Hours: 3.
 - [ ] t6: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish run-stamp --dry-run`. Hours: 2.
 
 ## Risks
