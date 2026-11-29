@@ -1,0 +1,120 @@
+format = 2
+change = "run-stamp"
+scope = ["docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/glossary.md", "docs/guides/change.md", "docs/init.md", "docs/profiles.md", "docs/test-report.md", "src/config.rs", "src/detect.rs", "src/diag.rs", "src/finish.rs", "src/init.rs", "src/main.rs", "src/report.rs", "src/tree.rs", "tests/evidence_reports.rs", "tests/init_change.rs", "tests/upgrade_cli.rs"]
+paths = ["src/config.rs", "src/detect.rs", "src/diag.rs", "src/finish.rs", "src/init.rs", "src/main.rs", "src/report.rs", "src/tree.rs", "tests/evidence_reports.rs", "tests/init_change.rs", "tests/upgrade_cli.rs"]
+tree = "ee1212201e7abc75"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "5587d35747d8d2d6"
+session = "c421dbd1-cbaf-4474-b34d-578e5724fda6"
+agent = "unknown"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo test --test evidence_reports passes (146 tests). cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test (86 suites, 0 failed) and pre-commit run --all-files pass on 6a6bc8f."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof claim 'each test fails before the fix': the test file of 89998af run against the code of 89998af in a scratch copy. 13 new tests fail; the 4 guards (documented hook, deterministic report, version 1, lite) pass."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Issue #150 with the real clock: write a line report, stamp, edit a tracked code file, stamp, check --reports. The stamp gets 'reused stamp <first tree>', check gives SD622 as a warning, exit 0. A second stamp on the same tree keeps SD622 through R2 ('reused file src/valves.py')."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Issue #150 with no earlier stamp: write the report, edit code, first evidence stamp --json. reused = 'file src/valves.py', and check --reports gives SD622."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "After an edit of code, evidence run -- true writes no report: exit 1, the old stamp stays byte for byte, and check --reports gives SD614 for the old report."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A stamp of version 1 written by the installed 0.8.1, read by the tree binary: no SD615, no SD622, also with a code file newer than the report, and with CRLF and blank lines. R1 reads the v1 stamp: after an edit, evidence stamp gives 'reused stamp <v1 tree>'. A v1 stamp with 'kind plain' gives SD615. 0.8.1 reads a v2 stamp as SD615, as documented."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD622 laundering: run, stamp, then delete a tracked file (or chmod +x it), so that only R1 sees the change. evidence stamp gives 'reused stamp <T0>'. A second evidence stamp on the same tree writes a clean plain stamp, and SD622 is gone with no new test run. See the finding on src/report.rs."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "mtime edges: a code file with the same time as the report gives no R2 (strict). A report dated in the future hides an edit (documented limit). A touch of the report after the stamp hides R1 (documented). Report time equal to the old stamp time counts for R1, as written. git stash and pop after the run gives a false SD622 (documented, warning only)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A tracked code file with a modification time in the future: each plain stamp gets 'reused file <that file>' until the clock passes it, also for a fresh run. evidence run on the same tree gives a clean run stamp. SD622 stays a warning, so no gate stops."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Edits outside the code tree after the run (spec-dna.toml, docs/readme.md, a root README.md, an untracked new file) give no R2. An edit of .gitignore changes the tree and gives R1, which is correct."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "evidence run with failing programs: exit codes 2, 3, 4, 127 and 255 each give a run stamp with that exit and spec-dna exit 1, with the code named on stderr. SIGTERM and SIGKILL after the report: exit 1, no stamp, an old stamp stays unchanged."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "evidence run with absent or odd programs: a missing path, a folder name, a file with no execute bit and an empty name give exit 4. No --, -- with no program, and --json with no -- give exit 2. 'evidence run extra -- x', 'evidence stamp -- x' and 'evidence -- run' give exit 2. A different pin gives exit 3 and the program does not start."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Arguments after -- go to the program as they are (-- and --json reach sh). A newline and a tab in an argument become '?'. A 3,000-byte argument gives a command of 1,024 bytes that check reads with no SD615. stdin passes to the program. From a subfolder, the program runs in that folder."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Reports of the run: an unreadable report, or 2 reports with one unreadable, give exit 1 and no stamp. A deleted report and a cp -p with the same bytes and time give 'wrote no report'. A program that git-adds the report is refused. A touch of the report gives a run stamp (documented limit). An edit undone before the end is not seen (documented)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "finish with SD622: in standard a real finish (not --dry-run) applies the delta and prints 'note: warning SD622 ...'. With SD622 = error it stops at step 5 and changes nothing. In lite there is no note. After evidence run there is no SD622."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Hand-written stamps of version 2: an unknown kind, 'kind  plain' and version 3 give SD615. A command of 2,000 bytes, a command with a tab, a command of spaces, 'exit +5' and 'reused file ' with a space path are read with no SD615. See the finding on src/report.rs."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Compliance: SD622 is off/warning/warning, in the group reports and in REPORT_CODES, always new, and the fix text equals D103. The hook note names evidence run first, and an entry with evidence run gets no note. Each changed path is in Files. The docs state the false SD622 of a touch and that one tree runs one binary."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/report.rs"
+line = 1053
+text = "R1 reads only an earlier stamp of another tree. A second evidence stamp on the same tree drops the line 'reused' where R2 cannot see the change: a deleted tracked file or a changed mode. Repro: run, stamp, rm src/other.py, stamp (reused stamp T0), stamp again (no reused, no SD622). The design does not ask for more, but the tool itself removes its own evidence. A fix: keep the 'reused' line of an earlier plain stamp of the same tree and the same report bytes."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/report.rs"
+line = 557
+text = "Stamp::parse does not check the form of 'command' and 'exit' that D102 gives: a command over 1,024 bytes, a command with a tab (a control character), a command of only spaces, 'exit +5' and 'reused file ' with a path of a space are read with no SD615. D102 says a value of another form makes the stamp unreadable. Only a hand-written stamp has such values."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/config.md"
+line = 140
+text = "The row of the key spec-dna lists the commands that stop on a different pin, with evidence stamp but not evidence run. evidence run also stops with exit code 3 and starts no program (verified). docs/commands.md already says so."

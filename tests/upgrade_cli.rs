@@ -2718,7 +2718,7 @@ fn a_plan_of_0_7_1_on_the_base_needs_no_record_after_the_upgrade() {
 
 fn test_hook_note(id: &str) -> String {
     format!(
-        "note: the pre-commit hook `{id}` runs the tests. If it writes a report that `[evidence] reports` matches, each commit writes the report again after `spec-dna evidence stamp`, and `check --reports` gives SD614. Run the stamp in the same hook: entry: sh -c '<test command> && spec-dna evidence stamp' (docs/test-report.md#a-hook-that-runs-the-tests)"
+        "note: the pre-commit hook `{id}` runs the tests. If it writes a report that `[evidence] reports` matches, each commit writes the report again after `spec-dna evidence stamp`, and `check --reports` gives SD614. Run the tests with `spec-dna evidence run`, in the same hook: entry: spec-dna evidence run -- <test command>. It runs the tests and stamps the reports of the run. As an alternative, run the stamp after the tests: entry: sh -c '<test command> && spec-dna evidence stamp' (docs/test-report.md#a-hook-that-runs-the-tests)"
     )
 }
 

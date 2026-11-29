@@ -25,7 +25,7 @@ macro_rules! codes {
 
         impl Code {
             pub const ALL: &[Code] = &[$(Code::$variant),*];
-            /// The codes of the test reports (SD613 to SD617 and SD621). They
+            /// The codes of the test reports (SD613 to SD617, SD621 and SD622). They
             /// run only with `[evidence] reports`.
             pub const REPORT_CODES: &[Code] = &[
                 Code::ReportMissing,
@@ -34,6 +34,7 @@ macro_rules! codes {
                 Code::RequirementUnproven,
                 Code::ChangeUnproven,
                 Code::CaseBoundByName,
+                Code::ReportReused,
             ];
             /// The codes of the proof levels and the proof debt (SD618 to
             /// SD620). SD618 and SD619 run on a marker `proof-owed`, and SD620
@@ -105,8 +106,8 @@ codes! {
     IndexStale = "SD610", "index-stale", Warning, "Run `spec-dna index <path>` to generate the index again. Do not edit a generated index by hand.";
     DecisionLinksChange = "SD611", "decision-links-intent", Warning, "Link the decision from the intent instead. A finished intent can be deleted (SD202 allows it), but the locked text of an accepted decision cannot drop a link (SD405). Remove the link before you accept the decision. In an accepted decision, name the intent as plain text, not as a link, in an amendment or a live section. SD901 and `finish` would stop on a link.";
     LinkIntoChange = "SD612", "link-into-change", Warning, "Name the change as plain text. A reference into the folder of a change (a link, `[[id]]`, `depends-on`, `supersedes` or `from`) breaks when `spec-dna finish` deletes the folder, and `finish` stops on it. As an alternative, link the document that the change moves its text into.";
-    ReportMissing = "SD613", "report-missing", Warning, "Run the tests so that they write the report, then run `spec-dna evidence stamp` in the same job. `[evidence] reports` lists the globs of the report files. A report needs its stamp (`<report>.stamp`).";
-    ReportStale = "SD614", "report-stale", Warning, "Run the tests again, then run `spec-dna evidence stamp` on the same tree. The stamp names another tree, or the bytes of the report changed after the stamp. A change of code makes the report stale. A change of Markdown does not.";
+    ReportMissing = "SD613", "report-missing", Warning, "Run the tests with `spec-dna evidence run -- <test command>`: it runs them and stamps the reports of the run. As an alternative, run the tests so that they write the report, then run `spec-dna evidence stamp` in the same job. `[evidence] reports` lists the globs of the report files. A report needs its stamp (`<report>.stamp`).";
+    ReportStale = "SD614", "report-stale", Warning, "Run the tests again with `spec-dna evidence run -- <test command>`, or run the tests, then run `spec-dna evidence stamp` on the same tree. The stamp names another tree, or the bytes of the report changed after the stamp. A change of code makes the report stale. A change of Markdown does not.";
     ReportUnreadable = "SD615", "report-unreadable", Warning, "Write the report in a format that spec-dna reads: a JUnit XML subset or the `spec-dna-report 1` line format, as UTF-8, with no DTD, whole, and not above 64 MiB. Do not commit a report or a stamp: add them to `.gitignore`.";
     RequirementUnproven = "SD616", "requirement-unproven", Warning, "A `covers:` tag names the requirement, and the reports do not prove its test: no case of the test passed, or a case of the test failed or was skipped, also under another name (a subclass or an import) or as a case of the same name in another file. Make the test run and pass. Put the tag above the test, or add `case:<name>` to the tag. As an alternative, add `<!-- verified-by: <path> -->` for a check by a person.";
     ChangeUnproven = "SD617", "change-unproven", Warning, "A requirement that the change adds or changes has a `covers:` tag, and the reports do not prove its test: no case of the test passed, or a case of the test failed or was skipped, also under another name (a subclass or an import) or as a case of the same name in another file. Make the test run and pass. Put the tag above the test, or add `case:<name>` to the tag.";
@@ -114,6 +115,7 @@ codes! {
     ProofOwedInvalid = "SD619", "proof-owed-invalid", Warning, "Write `<!-- proof-owed: <reason> -->` with one reason: manual, environment, external or pending. Remove the marker from a requirement that has evidence.";
     ProofNotReliable = "SD620", "proof-not-reliable", Warning, "A requirement of the change needs the level `reliable`: each bound case must pass `[evidence] reliable-runs` times on one code tree. Run the tests that many times, write one report for each run, then run `spec-dna evidence stamp`.";
     CaseBoundByName = "SD621", "case-bound-by-name", Warning, "A `covers:` tag has a weak bind: no full identity ties the case to the test, or the identity is not unique. The bind counts, and the worst of all its cases decides, but a case of another test can take the place of the case of the test. The message names the cause and the fix. `by-name`: use the setting that gives a strong bind where the runner has one (jest-junit: `addFileAttribute: \"true\"`; Vitest: the default `classname`; gotestsum: the default `--junitfile-testcase-classname=full`), else keep the `Cargo.toml` or `go.mod` above the test file. `not-unique`: rename one of the tests or files, or set the runner so that its report tells them apart. `no-identity`: spec-dna cannot read the layout of the test, so add `case:\"<case>\"` to the tag if the case is the test under the tag. In `strict`, with no rule for SD621 or for the group `reports`, a line is an error only where such a setting removes each weak link of the tag, and else a warning.";
+    ReportReused = "SD622", "report-reused", Warning, "The stamp says that the report is older than the code tree. An earlier stamp of another tree held the same bytes, or a file of the code tree changed after the report. The report still counts. Run the tests and the stamp in one step: `spec-dna evidence run -- <test command>`. As an alternative, run the tests again, then run `spec-dna evidence stamp`.";
     BudgetSoft = "SD701", "budget-soft", Warning, "As a warning, it needs no change in this task. Do not split the document for a warning.";
     BudgetHard = "SD702", "budget-hard", Error, "The document is new and too large, or it went over the hard budget, or it grew by more than `[budgets] growth` characters. Put the new text into a new document and link it, or move sections out with `spec-dna mv`.";
     BudgetGrew = "SD703", "budget-grew", Warning, "The document is over a budget and it grew a little. Add only the text that the task needs. Do not split the document for a warning.";

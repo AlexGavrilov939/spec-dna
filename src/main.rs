@@ -181,7 +181,8 @@ the change checks and SD503 use that newer merge base, with a note.
 SD923 and SD924 skip a plan that was added when the pin was before 0.7.0,
 with a note. With --reports and [evidence] reports, it also reads the test
 reports from the disk: a missing report (SD613), a stale report (SD614), an
-unreadable report (SD615), a requirement whose tag binds to no passed test
+unreadable report (SD615), a plain stamp that says that the report is older
+than the code tree (SD622), a requirement whose tag binds to no passed test
 case (SD616 with --all, SD617 for a change), and a tag that binds a case by
 its name only (SD621 with --all, and for a change). It does not combine with
 --staged. --json lists all diagnostics. With --reports, it also gives the
@@ -191,16 +192,30 @@ or the line format `spec-dna-report 1`
     ),
     (
         "evidence",
-        "evidence stamp [--json]",
-        "Reads each test report that [evidence] reports matches, and writes
-<report>.stamp next to it. The stamp holds the hash of the code tree and the
-hash of the report bytes. Run it after the tests, in the same job. It prints
-the count of reports and of passed, failed and skipped cases. Exit codes: 0
-stamped, 1 a report is unreadable (or git tracks it) or no file matches, so
-nothing got a stamp, 3 configuration (no [evidence] reports), 4 git or file
-error. A report is JUnit XML or the line format `spec-dna-report 1`
-(docs/test-report.md#the-report-formats). A stamp does not prove that the
-tests ran on this tree: it proves that the report was stamped on this tree.",
+        "evidence run [--json] -- <program> [<arg>...]\nevidence stamp [--json]",
+        "evidence run runs the program with no shell, and stamps each report
+that [evidence] reports matches and that the run wrote, with the kind run: the
+stamp holds the code tree, the exit code and the command. Each argument after
+the first -- goes to the program. If the code tree changed during the run, a
+signal ended the program, or the run wrote no report, nothing gets a stamp. A
+program that exits with a code that is not 0 still gives a stamp for each
+report of the run. Exit codes of evidence run: 0 the program exited with 0 and
+each report of the run has its stamp, 1 the program exited with another code,
+or a refusal, so nothing got a stamp, 2 no -- or no program, 3 configuration
+(no [evidence] reports), 4 the program cannot start, or a git or file error.
+evidence stamp reads each test report that [evidence] reports matches, and
+writes <report>.stamp next to it, with the kind plain. The stamp holds the hash
+of the code tree and the hash of the report bytes. Run it after the tests, in
+the same job. It prints the count of reports and of passed, failed and skipped
+cases. If the report looks older than the code tree, it adds the line reused
+and prints a warning, and check --reports gives SD622. Exit codes of evidence
+stamp: 0 stamped, 1 a report is unreadable (or git tracks it) or no file
+matches, so nothing got a stamp, 3 configuration (no [evidence] reports), 4 git
+or file error. A report is JUnit XML or the line format `spec-dna-report 1`
+(docs/test-report.md#the-report-formats). A plain stamp does not prove that the
+tests ran on this tree: it proves that the report was stamped on this tree. A
+run stamp proves that spec-dna started the program on one tree, that the tree
+was the same at the end, and that a process wrote the report during the run.",
     ),
     (
         "context",
@@ -729,6 +744,9 @@ struct Args {
     prices: Option<String>,
     /// `--change <slug>` of `transcript --cost`.
     change: Option<String>,
+    /// The program and its arguments after the first `--` of `evidence run`
+    /// (design 0.8.2, D102). No other command takes a `--`.
+    program: Option<Vec<String>>,
 }
 
 /// The options of `layer add`.
@@ -826,9 +844,19 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
         cost: false,
         prices: None,
         change: None,
+        program: None,
     };
     let mut it = raw.into_iter();
     while let Some(arg) = it.next() {
+        // The first `--` of `evidence run` ends the options: each argument after
+        // it belongs to the program, also a flag of spec-dna such as `--json`.
+        if arg == "--" {
+            if a.command == "evidence" && a.positional == ["run"] {
+                a.program = Some(it.by_ref().collect());
+                break;
+            }
+            return Err(Fatal::Usage("unknown option `--`".into()));
+        }
         let (flag, inline) = match arg.split_once('=') {
             Some((f, v)) if f.starts_with("--") => (f.to_string(), Some(v.to_string())),
             _ => (arg.clone(), None),
@@ -1953,10 +1981,12 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         outcome.new.push(true);
     }
 
-    // SD613 to SD615: the state of the report files on the disk. The base has
+    // SD613 to SD615 and SD622: the state of the report files on the disk. The base has
     // no report, so each finding is new.
     if let Some(r) = &reads {
-        for d in r.diags(&cfg) {
+        // SD622 comes after the others: it never stops `finish`, so it is no
+        // part of `Reads::diags`.
+        for d in r.diags(&cfg).into_iter().chain(r.reuse_diags(&cfg)) {
             outcome.head.push(d);
             outcome.new.push(true);
         }
@@ -2149,35 +2179,57 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     Ok(if failed { 1 } else { 0 })
 }
 
-/// `spec-dna evidence stamp` (design 0.8.0, D1).
+/// `spec-dna evidence stamp` (design 0.8.0, D1) and `spec-dna evidence run`
+/// (design 0.8.2, D102).
 fn evidence_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
-    if a.positional.first().map(String::as_str) != Some("stamp") {
-        return Err(Fatal::Usage(
-            "`evidence` needs a subcommand: `evidence stamp`".into(),
-        ));
+    match a.positional.first().map(String::as_str) {
+        Some("stamp") => evidence_stamp(repo, a),
+        Some("run") => evidence_run(repo, a),
+        _ => Err(Fatal::Usage(
+            "`evidence` needs a subcommand: `evidence stamp` or `evidence run`".into(),
+        )),
     }
+}
+
+/// The JSON of one stamped report. `reused` is the field of `evidence stamp`.
+fn stamped_json(r: &report::StampedReport, with_reused: bool) -> String {
+    let o = Obj::new()
+        .str("path", &r.path)
+        .str("format", r.format.name())
+        .num("pass", r.counts.pass)
+        .num("fail", r.counts.fail)
+        .num("skip", r.counts.skip);
+    if with_reused {
+        o.opt_str("reused", r.reused.as_deref()).end()
+    } else {
+        o.end()
+    }
+}
+
+/// The counts of passed, failed and skipped cases of the reports.
+fn stamped_counts(reports: &[report::StampedReport]) -> (usize, usize, usize) {
+    reports.iter().fold((0, 0, 0), |(p, f, s), r| {
+        (p + r.counts.pass, f + r.counts.fail, s + r.counts.skip)
+    })
+}
+
+fn evidence_stamp(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     expect_args(a, 1, 1)?;
     let cfg = repo.load_config()?;
     if cfg.pin != VERSION {
         return Err(pin_mismatch(&cfg));
     }
     let done = report::stamp(repo, &cfg)?;
-    let (mut pass, mut fail, mut skip) = (0, 0, 0);
-    for (_, _, c) in &done.reports {
-        pass += c.pass;
-        fail += c.fail;
-        skip += c.skip;
+    let (pass, fail, skip) = stamped_counts(&done.reports);
+    for r in done.reports.iter().filter(|r| r.reused.is_some()) {
+        eprintln!(
+            "spec-dna: warning: the stamp of `{}` says that the report is older than the code tree (reused {}); run the tests and the stamp in one step: `spec-dna evidence run -- <test command>`",
+            r.path,
+            r.reused.as_deref().unwrap_or_default()
+        );
     }
     if a.json {
-        let reports = done.reports.iter().map(|(p, f, c)| {
-            Obj::new()
-                .str("path", p)
-                .str("format", f.name())
-                .num("pass", c.pass)
-                .num("fail", c.fail)
-                .num("skip", c.skip)
-                .end()
-        });
+        let reports = done.reports.iter().map(|r| stamped_json(r, true));
         println!(
             "{}",
             Obj::new()
@@ -2195,6 +2247,63 @@ fn evidence_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             done.reports.len(),
             done.tree
         );
+    }
+    Ok(0)
+}
+
+fn evidence_run(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
+    expect_args(a, 1, 1)?;
+    let program = match &a.program {
+        Some(p) if !p.is_empty() => p,
+        _ => {
+            return Err(Fatal::Usage(
+                "`evidence run` needs `--` and a program: `spec-dna evidence run -- <program> [<arg>...]`"
+                    .into(),
+            ));
+        }
+    };
+    let cfg = repo.load_config()?;
+    if cfg.pin != VERSION {
+        return Err(pin_mismatch(&cfg));
+    }
+    let done = report::run(repo, &cfg, program)?;
+    let (pass, fail, skip) = stamped_counts(&done.reports);
+    if a.json {
+        let reports = done.reports.iter().map(|r| stamped_json(r, false));
+        // The program shares the standard output, and it may end no line. An
+        // empty line is no harm: the JSON is the last line.
+        println!();
+        println!(
+            "{}",
+            Obj::new()
+                .num("stamped", done.reports.len())
+                .str("tree", &done.tree)
+                .num("exit", done.exit)
+                .num("pass", pass)
+                .num("fail", fail)
+                .num("skip", skip)
+                .raw("reports", &json::array(reports))
+                .strs("kept", &done.kept)
+                .end()
+        );
+    } else {
+        println!(
+            "ran `{}` (exit {}) at tree {}; stamped {} report(s): {pass} pass, {fail} fail, {skip} skip",
+            program[0],
+            done.exit,
+            done.tree,
+            done.reports.len()
+        );
+        for k in &done.kept {
+            println!("kept {k}: the run did not write it");
+        }
+    }
+    if done.exit != 0 {
+        eprintln!(
+            "spec-dna: the program ended with exit code {}; each report of the run got its stamp",
+            done.exit
+        );
+        return Ok(1);
     }
     Ok(0)
 }
