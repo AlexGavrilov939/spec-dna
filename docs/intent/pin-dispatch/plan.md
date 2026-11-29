@@ -9,6 +9,7 @@ status: approved
 - `src/config.rs` The folder of the versions, and the new line of the message of exit code 3.
 - `src/repo.rs` The tree binary, and the pin of the index for `--staged`.
 - `tests/pin_dispatch.rs` The tests of the dispatch.
+- `tests/common/mod.rs` The shared helper sets `SPEC_DNA_VERSIONS` to a folder that does not exist, so no test reads the folder of the person.
 - `docs/quickstart.md` The new section "Keep 2 versions", and a link from "Upgrade".
 - `docs/commands.md` The rows of exit code 3.
 - `docs/config.md` The row of the key `spec-dna`.
