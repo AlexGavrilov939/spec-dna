@@ -794,6 +794,41 @@ pub fn pin_class(pin: &str, binary: &str) -> PinClass {
     }
 }
 
+/// True if a binary of version `binary` runs the installed binary of the pin
+/// `pin` (D104): the pin is 3 numbers, it has the first 2 numbers of the binary
+/// and a lower third number. A newer pin, a pin of another minor line and a
+/// pin that is not 3 numbers give `false`.
+// Stub of the first step (tests first). The next commit writes the rule.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn dispatch_pin(_pin: &str, _binary: &str) -> bool {
+    false
+}
+
+/// The folder of the installed versions (D104), from the environment `get`.
+/// `SPEC_DNA_VERSIONS`, when it is set and not empty, is the folder. Else it
+/// is `<XDG_DATA_HOME>/spec-dna/versions`, else
+/// `<HOME>/.local/share/spec-dna/versions`. With `windows` it is
+/// `<LOCALAPPDATA>\spec-dna\versions`. A value that is empty or that is not an
+/// absolute path counts as not set. `None`: no folder is known.
+// Stub of the first step (tests first). The next commit writes the rule.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn versions_dir_from(
+    _get: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    _windows: bool,
+) -> Option<std::path::PathBuf> {
+    None
+}
+
+/// The line of the message of exit code 3 that names the folder of the binary
+/// of the pin (D104). `None` if `pin` is not an older pin of the minor line of
+/// `binary`. `dir` is the folder of the versions, or `None` if no folder is
+/// known.
+// Stub of the first step (tests first). The next commit writes the rule.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn install_hint(_pin: &str, _binary: &str, _dir: Option<&std::path::Path>) -> Option<String> {
+    None
+}
+
 /// Reads the key `spec-dna` of a configuration text with a line scan, for a
 /// text that does not parse. It looks at the lines before the first table
 /// header.
@@ -3365,6 +3400,167 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
                 "  To move the project to 0.6.3, replace `spec-dna` and `[spec-dna-sha256]` in spec-dna.toml with {DEFAULT_INSTALL_SOURCE}/releases/download/v0.6.3/spec-dna-pin.toml and run `spec-dna init`."
             )
         );
+    }
+
+    #[test]
+    fn a_binary_runs_the_binary_of_an_older_pin_of_its_minor_line() {
+        // The rule of D104 with explicit versions.
+        assert!(dispatch_pin("0.8.1", "0.8.2"));
+        assert!(dispatch_pin("0.8.0", "0.8.2"));
+        assert!(dispatch_pin("10.20.1", "10.20.30"));
+        // The same pin, and a newer pin.
+        assert!(!dispatch_pin("0.8.2", "0.8.2"));
+        assert!(!dispatch_pin("0.8.3", "0.8.2"));
+        // Another minor line or another major line, older or newer.
+        assert!(!dispatch_pin("0.7.9", "0.8.2"));
+        assert!(!dispatch_pin("0.9.0", "0.8.2"));
+        assert!(!dispatch_pin("1.8.1", "0.8.2"));
+        assert!(!dispatch_pin("0.8.1", "1.8.2"));
+        // A pin that is not 3 numbers names no path.
+        for bad in [
+            "",
+            "0.8",
+            "0.8.1.1",
+            "0.8.1-rc1",
+            "../x",
+            "0.8.x",
+            "0.8.01",
+            "/0.8.1",
+        ] {
+            assert!(!dispatch_pin(bad, "0.8.2"), "{bad:?}");
+        }
+        // A binary that is not 3 numbers runs no other binary.
+        assert!(!dispatch_pin("0.8.1", "0.8"));
+        // The first release of a minor line has no older pin in its line.
+        assert!(!dispatch_pin("0.8.0", "0.8.0"));
+    }
+
+    fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<std::ffi::OsString> {
+        let map: std::collections::HashMap<String, std::ffi::OsString> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), std::ffi::OsString::from(v)))
+            .collect();
+        move |k: &str| map.get(k).cloned()
+    }
+
+    #[test]
+    fn the_folder_of_the_versions_follows_d104() {
+        use std::path::PathBuf;
+        let dir =
+            |pairs: &[(&str, &str)], windows: bool| versions_dir_from(&env_of(pairs), windows);
+        // The variable of the person wins.
+        assert_eq!(
+            dir(
+                &[
+                    ("SPEC_DNA_VERSIONS", "/v"),
+                    ("XDG_DATA_HOME", "/x"),
+                    ("HOME", "/h")
+                ],
+                false
+            ),
+            Some(PathBuf::from("/v"))
+        );
+        // Else the XDG folder, else the home folder.
+        assert_eq!(
+            dir(&[("XDG_DATA_HOME", "/x"), ("HOME", "/h")], false),
+            Some(PathBuf::from("/x/spec-dna/versions"))
+        );
+        assert_eq!(
+            dir(&[("HOME", "/h")], false),
+            Some(PathBuf::from("/h/.local/share/spec-dna/versions"))
+        );
+        // An empty value counts as not set.
+        assert_eq!(
+            dir(
+                &[
+                    ("SPEC_DNA_VERSIONS", ""),
+                    ("XDG_DATA_HOME", ""),
+                    ("HOME", "/h")
+                ],
+                false
+            ),
+            Some(PathBuf::from("/h/.local/share/spec-dna/versions"))
+        );
+        // A relative path would name a folder of the repository, so it counts as
+        // not set.
+        assert_eq!(
+            dir(&[("XDG_DATA_HOME", "x"), ("HOME", "/h")], false),
+            Some(PathBuf::from("/h/.local/share/spec-dna/versions"))
+        );
+        assert_eq!(
+            dir(&[("SPEC_DNA_VERSIONS", "v"), ("HOME", "/h")], false),
+            None
+        );
+        // No variable, no folder.
+        assert_eq!(dir(&[], false), None);
+        assert_eq!(dir(&[("HOME", "")], false), None);
+    }
+
+    #[test]
+    fn the_folder_of_the_versions_on_windows_is_in_local_app_data() {
+        use std::path::PathBuf;
+        let get = env_of(&[
+            ("LOCALAPPDATA", "C:\\Users\\p\\AppData\\Local"),
+            ("HOME", "/h"),
+        ]);
+        assert_eq!(
+            versions_dir_from(&get, true),
+            Some(
+                PathBuf::from("C:\\Users\\p\\AppData\\Local")
+                    .join("spec-dna")
+                    .join("versions")
+            )
+        );
+        // The variable of the person still wins.
+        let get = env_of(&[("SPEC_DNA_VERSIONS", "/v"), ("LOCALAPPDATA", "/l")]);
+        assert_eq!(versions_dir_from(&get, true), Some(PathBuf::from("/v")));
+        // Without `LOCALAPPDATA` there is no folder: the XDG rules are for Unix.
+        assert_eq!(versions_dir_from(&env_of(&[("HOME", "/h")]), true), None);
+    }
+
+    #[test]
+    fn the_message_names_the_folder_of_the_binary_of_an_older_pin() {
+        let dir = std::path::Path::new("/v");
+        let sep = std::path::MAIN_SEPARATOR;
+        let line = install_hint("0.8.1", "0.8.2", Some(dir)).expect("an older pin");
+        let want_dir = format!("{}{sep}", dir.join("0.8.1").join("bin").display());
+        assert_eq!(
+            line,
+            format!(
+                "  Or install it in {want_dir}, and spec-dna runs it for this tree (docs/quickstart.md#keep-2-versions)\n"
+            )
+        );
+        // No folder is known: the text names the place by its role.
+        let line = install_hint("0.8.1", "0.8.2", None).expect("an older pin");
+        assert!(
+            line.contains("install it in <versions>/0.8.1/bin/,"),
+            "{line}"
+        );
+        // Each other pin gets no line.
+        for pin in ["0.8.2", "0.8.3", "0.7.9", "0.5", "../x"] {
+            assert_eq!(install_hint(pin, "0.8.2", Some(dir)), None, "{pin}");
+        }
+    }
+
+    #[test]
+    fn the_hint_of_the_older_pin_comes_before_the_last_sentence() {
+        let src = DEFAULT_INSTALL_SOURCE;
+        let m = mismatch_message("0.6.2", src, None, "0.6.3");
+        let hint = m.find("Or install it in ").expect("the line of D104");
+        let last = m
+            .find("To move the project to 0.6.3")
+            .expect("the last sentence");
+        assert!(hint < last, "{m}");
+        assert!(
+            m.lines()
+                .last()
+                .unwrap()
+                .starts_with("  To move the project"),
+            "{m}"
+        );
+        // Another minor line has no line.
+        let m = mismatch_message("0.5.0", src, None, "0.6.3");
+        assert!(!m.contains("Or install it in "), "{m}");
     }
 
     #[test]
