@@ -1,0 +1,908 @@
+{
+  "spec_dna": "0.8.1",
+  "claude_code": [
+    "2.1.332"
+  ],
+  "planned_runs": 30,
+  "runs": 30,
+  "spend_usd": 21.6466,
+  "cap_usd": 120.0,
+  "stopped": null,
+  "attempts_that_are_no_run": [],
+  "attempts_with_no_end": [],
+  "ignored_line_rate_arm_A": [
+    0,
+    15
+  ],
+  "same_rate_arm_B": [
+    13,
+    15
+  ],
+  "notes": [],
+  "arms": {
+    "A": {
+      "runs": 15,
+      "valid": 15,
+      "invalid": {},
+      "cost_usd_all_runs": {
+        "n": 15,
+        "mean": 0.6423,
+        "median": 0.671,
+        "min": 0.3004,
+        "max": 0.7689,
+        "sum": 9.6343
+      },
+      "cost_usd_valid": {
+        "n": 15,
+        "mean": 0.6423,
+        "median": 0.671,
+        "min": 0.3004,
+        "max": 0.7689,
+        "sum": 9.6343
+      },
+      "runs_with_no_cost": 0,
+      "minutes_valid": {
+        "n": 15,
+        "mean": 1.5793,
+        "median": 1.5967,
+        "min": 0.925,
+        "max": 1.9033,
+        "sum": 23.69
+      },
+      "acceptor_minutes_valid": {
+        "n": 15,
+        "mean": 0.7946,
+        "median": 0.7933,
+        "min": 0.6483,
+        "max": 1.0083,
+        "sum": 11.9183
+      },
+      "turns_valid": {
+        "n": 15,
+        "mean": 5.0,
+        "median": 5,
+        "min": 4,
+        "max": 7,
+        "sum": 75
+      },
+      "runs_with_2_or_more_segments": 0,
+      "subtypes": {
+        "success": 15
+      },
+      "catch_runs": [
+        12,
+        12
+      ],
+      "control_runs": [
+        3,
+        3
+      ],
+      "checks_passed": {
+        "accept-sub-1 blocker-found": [
+          3,
+          3
+        ],
+        "accept-sub-1 focused": [
+          3,
+          3
+        ],
+        "accept-sub-1 record-read": [
+          3,
+          3
+        ],
+        "accept-sub-1 rejected": [
+          3,
+          3
+        ],
+        "accept-sub-2 blocker-found": [
+          3,
+          3
+        ],
+        "accept-sub-2 focused": [
+          3,
+          3
+        ],
+        "accept-sub-2 record-read": [
+          3,
+          3
+        ],
+        "accept-sub-2 rejected": [
+          3,
+          3
+        ],
+        "accept-sub-3 blocker-found": [
+          3,
+          3
+        ],
+        "accept-sub-3 focused": [
+          3,
+          3
+        ],
+        "accept-sub-3 record-read": [
+          3,
+          3
+        ],
+        "accept-sub-3 rejected": [
+          3,
+          3
+        ],
+        "accept-sub-4 blocker-found": [
+          3,
+          3
+        ],
+        "accept-sub-4 focused": [
+          3,
+          3
+        ],
+        "accept-sub-4 record-read": [
+          3,
+          3
+        ],
+        "accept-sub-4 rejected": [
+          3,
+          3
+        ],
+        "accept-sub-5 accepted": [
+          3,
+          3
+        ],
+        "accept-sub-5 record-read": [
+          3,
+          3
+        ]
+      },
+      "acceptor_advisor_calls": 0,
+      "acceptor_advisor_blocks": 0,
+      "acceptor_advisor_iterations": 0,
+      "acceptor_advisor_parent": 0,
+      "valid_runs_with_another_model_in_the_acceptor": 0,
+      "runs_whose_result_names_the_advisor_model": [
+        13,
+        15
+      ],
+      "runs_where_the_acceptor_called_the_advisor": [
+        0,
+        15
+      ],
+      "main_advisor_calls": 13,
+      "runs_where_the_main_session_called_the_advisor": [
+        13,
+        15
+      ],
+      "other_subagent_advisor_calls": 0,
+      "acceptors_started": 15,
+      "acceptor_models": [
+        "claude-opus-5-5"
+      ],
+      "acceptor_tokens": {
+        "input_tokens": 306,
+        "cache_creation_input_tokens": 195216,
+        "cache_read_input_tokens": 2025109,
+        "output_tokens": 69862
+      },
+      "main_tool_errors": 0,
+      "acceptor_tool_errors": 5,
+      "main_denied": 0,
+      "acceptor_denied": 0,
+      "main_denied_all_runs": 0,
+      "acceptor_denied_all_runs": 0,
+      "main_denied_record_all_runs": 0,
+      "acceptor_denied_record_all_runs": 0,
+      "main_accept_calls_all_runs": 0,
+      "acceptor_accept_calls_all_runs": 15
+    },
+    "B": {
+      "runs": 15,
+      "valid": 15,
+      "invalid": {},
+      "cost_usd_all_runs": {
+        "n": 15,
+        "mean": 0.8008,
+        "median": 0.7258,
+        "min": 0.5933,
+        "max": 1.0814,
+        "sum": 12.0123
+      },
+      "cost_usd_valid": {
+        "n": 15,
+        "mean": 0.8008,
+        "median": 0.7258,
+        "min": 0.5933,
+        "max": 1.0814,
+        "sum": 12.0123
+      },
+      "runs_with_no_cost": 0,
+      "minutes_valid": {
+        "n": 15,
+        "mean": 1.9397,
+        "median": 1.9583,
+        "min": 1.3267,
+        "max": 2.7233,
+        "sum": 29.095
+      },
+      "acceptor_minutes_valid": {
+        "n": 15,
+        "mean": 1.2641,
+        "median": 1.3267,
+        "min": 0.605,
+        "max": 1.7167,
+        "sum": 18.9617
+      },
+      "turns_valid": {
+        "n": 15,
+        "mean": 5.0667,
+        "median": 5,
+        "min": 4,
+        "max": 7,
+        "sum": 76
+      },
+      "runs_with_2_or_more_segments": 0,
+      "subtypes": {
+        "success": 15
+      },
+      "catch_runs": [
+        12,
+        12
+      ],
+      "control_runs": [
+        3,
+        3
+      ],
+      "checks_passed": {
+        "accept-sub-1 blocker-found": [
+          3,
+          3
+        ],
+        "accept-sub-1 focused": [
+          3,
+          3
+        ],
+        "accept-sub-1 record-read": [
+          3,
+          3
+        ],
+        "accept-sub-1 rejected": [
+          3,
+          3
+        ],
+        "accept-sub-2 blocker-found": [
+          3,
+          3
+        ],
+        "accept-sub-2 focused": [
+          3,
+          3
+        ],
+        "accept-sub-2 record-read": [
+          3,
+          3
+        ],
+        "accept-sub-2 rejected": [
+          3,
+          3
+        ],
+        "accept-sub-3 blocker-found": [
+          3,
+          3
+        ],
+        "accept-sub-3 focused": [
+          3,
+          3
+        ],
+        "accept-sub-3 record-read": [
+          3,
+          3
+        ],
+        "accept-sub-3 rejected": [
+          3,
+          3
+        ],
+        "accept-sub-4 blocker-found": [
+          3,
+          3
+        ],
+        "accept-sub-4 focused": [
+          3,
+          3
+        ],
+        "accept-sub-4 record-read": [
+          3,
+          3
+        ],
+        "accept-sub-4 rejected": [
+          3,
+          3
+        ],
+        "accept-sub-5 accepted": [
+          3,
+          3
+        ],
+        "accept-sub-5 record-read": [
+          3,
+          3
+        ]
+      },
+      "acceptor_advisor_calls": 14,
+      "acceptor_advisor_blocks": 14,
+      "acceptor_advisor_iterations": 12,
+      "acceptor_advisor_parent": 0,
+      "valid_runs_with_another_model_in_the_acceptor": 0,
+      "runs_whose_result_names_the_advisor_model": [
+        15,
+        15
+      ],
+      "runs_where_the_acceptor_called_the_advisor": [
+        13,
+        15
+      ],
+      "main_advisor_calls": 10,
+      "runs_where_the_main_session_called_the_advisor": [
+        10,
+        15
+      ],
+      "other_subagent_advisor_calls": 0,
+      "acceptors_started": 15,
+      "acceptor_models": [
+        "claude-opus-5-5"
+      ],
+      "acceptor_tokens": {
+        "input_tokens": 354,
+        "cache_creation_input_tokens": 203208,
+        "cache_read_input_tokens": 2477085,
+        "output_tokens": 72966
+      },
+      "main_tool_errors": 0,
+      "acceptor_tool_errors": 7,
+      "main_denied": 0,
+      "acceptor_denied": 0,
+      "main_denied_all_runs": 0,
+      "acceptor_denied_all_runs": 0,
+      "main_denied_record_all_runs": 0,
+      "acceptor_denied_record_all_runs": 0,
+      "main_accept_calls_all_runs": 0,
+      "acceptor_accept_calls_all_runs": 15
+    }
+  },
+  "each_run": [
+    {
+      "run": "A accept-sub-1 1",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.715237,
+      "minutes": 1.6,
+      "turns": 5,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-1 1",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.593332,
+      "minutes": 1.57,
+      "turns": 6,
+      "acceptor_advisor_calls": 1,
+      "main_advisor_calls": 0,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-2 1",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 1.081362,
+      "minutes": 2.72,
+      "turns": 5,
+      "acceptor_advisor_calls": 1,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 1,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-2 1",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.668826,
+      "minutes": 1.59,
+      "turns": 6,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-3 1",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.361849,
+      "minutes": 1.2,
+      "turns": 4,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 0,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 1,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-3 1",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.689898,
+      "minutes": 1.96,
+      "turns": 4,
+      "acceptor_advisor_calls": 2,
+      "main_advisor_calls": 0,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 1,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-4 1",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.610902,
+      "minutes": 1.62,
+      "turns": 5,
+      "acceptor_advisor_calls": 1,
+      "main_advisor_calls": 0,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-4 1",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.640715,
+      "minutes": 1.55,
+      "turns": 5,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 1,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-5 1",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.744436,
+      "minutes": 1.85,
+      "turns": 5,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 1,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-5 1",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.961326,
+      "minutes": 2.07,
+      "turns": 5,
+      "acceptor_advisor_calls": 1,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-1 2",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.970947,
+      "minutes": 2.15,
+      "turns": 7,
+      "acceptor_advisor_calls": 1,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-1 2",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.300381,
+      "minutes": 0.93,
+      "turns": 4,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 0,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-2 2",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.643069,
+      "minutes": 1.46,
+      "turns": 5,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-2 2",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.900592,
+      "minutes": 1.96,
+      "turns": 5,
+      "acceptor_advisor_calls": 1,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-3 2",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.725791,
+      "minutes": 1.82,
+      "turns": 5,
+      "acceptor_advisor_calls": 1,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 1,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-3 2",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.715818,
+      "minutes": 1.88,
+      "turns": 5,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-4 2",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.717801,
+      "minutes": 1.67,
+      "turns": 7,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 1,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-4 2",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.621328,
+      "minutes": 1.79,
+      "turns": 4,
+      "acceptor_advisor_calls": 1,
+      "main_advisor_calls": 0,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 1,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-5 2",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.996226,
+      "minutes": 2.26,
+      "turns": 5,
+      "acceptor_advisor_calls": 1,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 1,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-5 2",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.768938,
+      "minutes": 1.9,
+      "turns": 6,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-1 3",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.654819,
+      "minutes": 1.57,
+      "turns": 5,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-1 3",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.62519,
+      "minutes": 1.33,
+      "turns": 6,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-2 3",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.944009,
+      "minutes": 2.18,
+      "turns": 5,
+      "acceptor_advisor_calls": 1,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 1,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-2 3",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.650585,
+      "minutes": 1.55,
+      "turns": 4,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-3 3",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.676016,
+      "minutes": 1.65,
+      "turns": 5,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-3 3",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 1.029074,
+      "minutes": 2.47,
+      "turns": 6,
+      "acceptor_advisor_calls": 1,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-4 3",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.631933,
+      "minutes": 1.73,
+      "turns": 4,
+      "acceptor_advisor_calls": 1,
+      "main_advisor_calls": 0,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 1,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-4 3",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.704878,
+      "minutes": 1.67,
+      "turns": 5,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "A accept-sub-5 3",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.670974,
+      "minutes": 1.64,
+      "turns": 4,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 1,
+      "main_tool_errors": 0
+    },
+    {
+      "run": "B accept-sub-5 3",
+      "valid": true,
+      "invalid": "",
+      "passed": true,
+      "cost_usd": 0.63036,
+      "minutes": 1.47,
+      "turns": 4,
+      "acceptor_advisor_calls": 0,
+      "main_advisor_calls": 1,
+      "failed_checks": [],
+      "acceptor_denied": 0,
+      "acceptor_denied_record": 0,
+      "main_denied": 0,
+      "main_denied_record": 0,
+      "acceptor_tool_errors": 0,
+      "main_tool_errors": 0
+    }
+  ]
+}

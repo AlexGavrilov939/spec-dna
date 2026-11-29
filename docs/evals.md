@@ -438,6 +438,33 @@ spec-dna eval run --ab accept --harness lean --runs 3 --max-total-usd 60
 
 It needs `python3` with the module `tomllib` (Python 3.11 or later). It needs a binary of version 0.8.0 or later, so that the copies pin 0.8.0. The command runs 30 runs and costs about 50 USD with the advisor. Use `--harness lean-no-advisor` for about 18 USD. The estimate of the command is 75 USD, because the budget of a run is 2.5 USD. The cap of 60 USD is enough, because the real runs cost less than the budget.
 
+### The acceptor as a subagent
+
+[The section above](#the-measured-cost-of-one-acceptance-pass) measured whole sessions. This section measures the agent `acceptor` as a subagent: the main session runs `spec-dna next <slug>`, does its item `review` and starts the acceptor ([issue 115](https://github.com/AlexGavrilov939/spec-dna/issues/115), D96 of [the design](design/0.8.1-a-lifecycle-and-harness.md)). The protocol, the evals and the count tool are in `bench/acceptor-subagent/`. Its page fixes the rules before the first paid run.
+
+The batch ran on 2026-11-29 with the release candidate of 0.8.1 and Claude Code 2.1.332. It ran 30 runs: 5 evals (`accept-sub-1` to `accept-sub-5`, the fixtures of `accept-1` to `accept-5`), 3 runs of each eval in each arm. Both arms have the profile `standard`, the level `lean` with the advisor of the session on, the acceptor on `opus` and the main model on `opus`. The arms differ in one thing. Arm A has the key `advisor = false` of the entry `acceptor`, so `acceptor.md` has the line "Advisor: do not consult the advisor in this task." Arm B has the key `true`, so the file has no such line.
+
+| Count | Arm A (the line) | Arm B (no line) |
+| --- | --- | --- |
+| Valid runs | 15 of 15 | 15 of 15 |
+| Runs where the acceptor called the advisor | 0 of 15 | 13 of 15 |
+| Advisor calls of the acceptor | 0 | 14 |
+| Runs where the main session called the advisor | 13 of 15 | 10 of 15 |
+| Model of the acceptor | `claude-opus-5-5` in each run | `claude-opus-5-5` in each run |
+| Runs that find a planted defect (4 evals, 12 runs) | 12 of 12 | 12 of 12 |
+| Control with no defect (`accept-sub-5`) | 3 of 3 | 3 of 3 |
+| Cost of a run, mean (median) | 0.64 USD (0.67) | 0.80 USD (0.73) |
+| Time of a run, mean | 1.6 minutes | 1.9 minutes |
+| Time of the acceptor, mean | 0.8 minutes | 1.3 minutes |
+| Turns of the main session, mean | 5.0 | 5.1 |
+
+- The line held in these runs: the acceptor of arm A never called the advisor. Arm B shows that the method can see a call, because its acceptor called the advisor in 13 of 15 runs. The line is a text rule, so 0 calls in 15 runs do not show that it always holds.
+- The line is in the file of the acceptor only. The main session still called the advisor in 13 of 15 runs of arm A.
+- The cost is the whole session: the main session, the acceptor and the advisor. It is not the cost of the acceptor alone. The whole sessions of the table above cost 1.74 USD with the advisor and 0.53 USD with no advisor, and ran 4.6 and 2.2 minutes. These are other runs, so the 2 sets do not measure the same unit.
+- The catch rate is the same in both arms. The sample is 15 runs of each arm on 5 small fixtures and 4 planted defects. It says nothing about real defects, and it gives no claim of a difference between the arms in cost or in catch rate.
+- The batch spent 21.65 USD of the 120 USD cap. The first try (protocol 1) spent 2.03 USD more on 2 runs and stopped at its gate: the allowed Bash prefixes of the evals let the environment deny most commands of the acceptor, including the write of the record. Then arm A wrote no record and arm B went around the denial, so the 2 arms did not differ by the line. Protocol 2 allows the tool `Bash` and has 0 denied calls in the 30 runs. Those 2 runs are not runs of the batch.
+- The main session did not write the record in any run, and each run started one acceptor. `bench/acceptor-subagent/README.md` lists the limits of the protocol, among them that no check proves that a call of the advisor is always seen.
+
 ### Run the arms
 
 ```text
