@@ -998,6 +998,9 @@ pub fn pin_upgrade_only_change(old: &str, new: &str) -> bool {
         return false;
     }
     let (old, new) = (without_pin_and_sums(old), without_pin_and_sums(new));
+    // `upgrade` also adds the 2 lines of the return states and the card agents to
+    // `[harness]` of a project with agent files of its own (design 0.8.2, D105).
+    let new = without_added_lines(&old, &new);
     if old == new {
         return true;
     }
@@ -1014,6 +1017,46 @@ pub fn pin_upgrade_only_change(old: &str, new: &str) -> bool {
         && new_list
             .iter()
             .all(|n| old_list.contains(n) || Skill::from_key(n).is_some())
+}
+
+/// The 2 lines that `upgrade` adds to the table `[harness]` of a project with
+/// agent files of its own (design 0.8.2, D105).
+const UPGRADE_LINES: [&str; 2] = ["return-states = []", "card-agents = [\"spec-dna\"]"];
+
+/// `new` without each line of `UPGRADE_LINES` in the table `[harness]` that
+/// `old` lacks. A line that `old` has stays, so the removal of a line, a second
+/// copy of it and another value of the key are changes.
+fn without_added_lines(old: &str, new: &str) -> String {
+    let in_harness = |text: &str, wanted: &str| {
+        let mut table = String::new();
+        text.lines().any(|line| {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') {
+                table = trimmed.split('#').next().unwrap_or("").trim().to_string();
+            }
+            table == "[harness]" && trimmed == wanted
+        })
+    };
+    let drop: Vec<&str> = UPGRADE_LINES
+        .into_iter()
+        .filter(|l| !in_harness(old, l) && in_harness(new, l))
+        .collect();
+    let mut table = String::new();
+    let mut dropped: Vec<&str> = Vec::new();
+    new.split_inclusive('\n')
+        .filter(|line| {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') {
+                table = trimmed.split('#').next().unwrap_or("").trim().to_string();
+            }
+            let hit =
+                table == "[harness]" && drop.contains(&trimmed) && !dropped.contains(&trimmed);
+            if hit {
+                dropped.push(trimmed);
+            }
+            !hit
+        })
+        .collect()
 }
 
 /// The text of a configuration without the line `skills = [...]` of the table
@@ -3275,6 +3318,58 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         let other = "spec-dna = \"0.7.0\"\n\n[x]\nskills = [\"review\"]\n";
         let other_new = "spec-dna = \"0.8.0\"\n\n[x]\nskills = [\"review\", \"debug\"]\n";
         assert!(!pin_upgrade_only_change(other, other_new));
+    }
+
+    #[test]
+    fn a_pin_upgrade_may_add_the_2_lines_of_the_states_and_the_card_agents() {
+        let old = "spec-dna = \"0.8.1\"\n\n[harness]\nlevel = \"lean\"\nsubagent-card = true\n\n[harness.roles]\nhelper = { claude-code = \"haiku\" }\n";
+        let up = |lines: &str| {
+            format!(
+                "spec-dna = \"0.8.2\"\n\n[harness]\nlevel = \"lean\"\nsubagent-card = true\n{lines}\n[harness.roles]\nhelper = {{ claude-code = \"haiku\" }}\n"
+            )
+        };
+        // Each of the 2 lines, and both in any order, with a pin that moves.
+        for lines in [
+            "return-states = []\n",
+            "card-agents = [\"spec-dna\"]\n",
+            "return-states = []\ncard-agents = [\"spec-dna\"]\n",
+            "card-agents = [\"spec-dna\"]\nreturn-states = []\n",
+        ] {
+            assert!(pin_upgrade_only_change(old, &up(lines)), "{lines}");
+        }
+        // The names of new skills join them.
+        let skills_old = old.replace(
+            "level = \"lean\"\n",
+            "level = \"lean\"\nskills = [\"tdd\"]\n",
+        );
+        let skills_new = up("return-states = []\n").replace(
+            "level = \"lean\"\n",
+            "level = \"lean\"\nskills = [\"tdd\", \"execute\"]\n",
+        );
+        assert!(pin_upgrade_only_change(&skills_old, &skills_new));
+        // Another value, another key, the same pin, a line in another table, and a
+        // line that the old text has: the file counts.
+        for lines in [
+            "return-states = [\"A\", \"B\", \"C\", \"D\"]\n",
+            "card-agents = [\"*\"]\n",
+            "card-agents = [\"spec-dna\", \"builder\"]\n",
+            "return-states = []\nfix-limit = 4\n",
+        ] {
+            assert!(!pin_upgrade_only_change(old, &up(lines)), "{lines}");
+        }
+        assert!(!pin_upgrade_only_change(
+            old,
+            &up("").replace("[harness.roles]\n", "[harness.roles]\nreturn-states = []\n")
+        ));
+        let same_pin = up("return-states = []\n").replace("0.8.2", "0.8.1");
+        assert!(!pin_upgrade_only_change(old, &same_pin));
+        let had = old.replace(
+            "subagent-card = true\n",
+            "subagent-card = true\nreturn-states = []\n",
+        );
+        assert!(pin_upgrade_only_change(&had, &up("return-states = []\n")));
+        // The removal of the line is a change of the configuration.
+        assert!(!pin_upgrade_only_change(&had, &up("")));
     }
 
     #[test]

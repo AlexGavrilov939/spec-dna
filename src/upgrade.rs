@@ -325,6 +325,9 @@ pub struct Plan {
     /// The edits of a 0.6 `spec-dna.toml` that the plan cannot make: the person
     /// makes them by hand. The report gives them as warnings.
     pub by_hand: Vec<String>,
+    /// The lines for the person that follow an edit of the plan: the report
+    /// gives them as `note:` lines (design 0.8.2, D105).
+    pub notes: Vec<String>,
 }
 
 impl Plan {
@@ -493,6 +496,12 @@ pub fn plan(tree: &Tree, opts: &PlanOpts) -> Result<Plan, Fatal> {
             (cfg.pin.clone(), t, added, classified, false)
         }
     };
+    // A project with agent files of its own: `return-states = []`, and the card
+    // for the agents of spec-dna only (design 0.8.2, D105). The files are those of
+    // the tree, as for the other steps.
+    let own = harness::own_agent_files(&harness_files(&read_texts(tree)?)).len();
+    let states = upgrade_config::repair_states(&final_text, own)?;
+    let final_text = states.text.clone();
     let fin = Config::parse(&final_text).map_err(|e| Fatal::Config(e.to_string()))?;
     let docs = plan_docs(tree, &classified, &fin, opts.layout, &opts.areas)?;
     let files = plan_files(tree, &fin, from_old)?;
@@ -553,8 +562,15 @@ pub fn plan(tree: &Tree, opts: &PlanOpts) -> Result<Plan, Fatal> {
         writes,
         removes,
         from_old,
-        edits: [rename.edits, repairs.edits].concat(),
-        by_hand: [rename.by_hand, rename.warnings, repairs.by_hand].concat(),
+        edits: [rename.edits, repairs.edits, states.edits].concat(),
+        by_hand: [
+            rename.by_hand,
+            rename.warnings,
+            repairs.by_hand,
+            states.by_hand,
+        ]
+        .concat(),
+        notes: states.notes,
     })
 }
 
@@ -912,6 +928,7 @@ pub fn report(tree: &Tree, plan: &Plan, proof: &Proof) -> Result<Report, Fatal> 
                 .into_iter()
                 .chain(init::test_hook_notes(&read))
                 .chain(advisor_rule_note(&read, &plan.writes))
+                .chain(plan.notes.iter().cloned())
                 .collect()
         },
     })
@@ -1438,14 +1455,24 @@ fn next_line(plan: &Plan, report: &Report) -> Option<&'static str> {
         (Some(from), Some(to)) if from < to
     );
     let pin_only = later && !plan.from_old && report.edits.is_empty();
-    let skills_only = later
-        && !plan.from_old
-        && !report.edits.is_empty()
-        && report
-            .edits
-            .iter()
-            .all(|e| e.starts_with(crate::upgrade_config::SKILLS_ADDED));
-    Some(if skills_only {
+    let counted = |e: &String| {
+        [
+            crate::upgrade_config::SKILLS_ADDED,
+            crate::upgrade_config::STATES_ADDED,
+            crate::upgrade_config::CARD_AGENTS_ADDED,
+        ]
+        .iter()
+        .any(|s| e.starts_with(s))
+    };
+    let skills_only =
+        later && !plan.from_old && !report.edits.is_empty() && report.edits.iter().all(counted);
+    let lines = report.edits.iter().any(|e| {
+        e.starts_with(crate::upgrade_config::STATES_ADDED)
+            || e.starts_with(crate::upgrade_config::CARD_AGENTS_ADDED)
+    });
+    Some(if skills_only && lines {
+        "next: commit the paths above in one commit of their own. spec-dna.toml changes only in the pin, in new skill names and in the lines `return-states = []` and `card-agents = [\"spec-dna\"]`, so the pull request can also hold other work (SD503 does not count them)."
+    } else if skills_only {
         "next: commit the paths above in one commit of their own. spec-dna.toml changes only in the pin and in new skill names, so the pull request can also hold other work (SD503 does not count them)."
     } else if pin_only {
         "next: commit the paths above in one commit of their own. Only the pin of spec-dna.toml changes, so the pull request can also hold other work (SD503 does not count a pin that moves to a later version)."
