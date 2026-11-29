@@ -931,14 +931,12 @@ pub fn assemble(
         .filter(|&d| matches!(places.roll[d as usize], Some((_, true))))
         .collect();
     if !chain.is_empty() {
-        // The fallback takes the title section only, so a citing section of a
-        // `product` or `system` document stays in its own tier.
-        let title = |d: u32| title_first(&c.docs[d as usize]).first().copied();
-        plan.retain(|p| {
-            p.2 == Tier::Convention
-                || !chain.contains(&p.0)
-                || (fallback && title(p.0) != Some(p.1))
-        });
+        // The fallback keeps each section that another tier plans, also a title
+        // section: a section that cites the path stays in its own tier, and the
+        // tier `summary` adds no second unit for it.
+        if !fallback {
+            plan.retain(|p| p.2 == Tier::Convention || !chain.contains(&p.0));
+        }
         let at = plan.iter().take_while(|p| p.2 == Tier::Convention).count();
         let mut units: Vec<(u32, usize, Tier)> = Vec::new();
         for &d in &chain {
@@ -1284,7 +1282,11 @@ fn path_chain(
                     .applies_to
                     .iter()
                     .filter(|p| crate::glob::path_problem(p).is_none())
-                    .any(|p| paths.iter().any(|path| crate::glob::matches_scope(p, path)))
+                    .any(|p| {
+                        paths
+                            .iter()
+                            .any(|path| crate::glob::matches_scope(p.trim(), path))
+                    })
         })
         .collect();
     if !explicit.is_empty() {
@@ -1420,6 +1422,25 @@ fn rests_up(
             return set.into_iter().collect();
         }
         set.extend(new);
+    }
+}
+
+/// Adds to `c.files` each package manifest of the working tree that is in a
+/// directory above a path and that git does not track yet. The climb of rule 2
+/// reads the manifests there, and an agent can ask for the context of a file
+/// of a new package before its first commit.
+pub fn add_untracked_manifests(c: &mut Corpus, root: &Path, paths: &[String]) {
+    for path in paths {
+        let mut dir = path.trim_matches('/');
+        while let Some((above, _)) = dir.rsplit_once('/') {
+            for m in MANIFESTS {
+                let file = format!("{above}/{m}");
+                if !c.files.contains(&file) && root.join(&file).is_file() {
+                    c.files.insert(file);
+                }
+            }
+            dir = above;
+        }
     }
 }
 

@@ -2451,6 +2451,7 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     // document, read none.
     if targets.is_empty() && !paths.is_empty() && query.is_none() && places.has_rollup() {
         c.covers = evidence::load(repo, &cfg, None, true)?;
+        context::add_untracked_manifests(&mut c, &repo.root, &paths);
     }
     let cited = if paths.is_empty() {
         Vec::new()

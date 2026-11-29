@@ -333,7 +333,7 @@ For a request with a code path, no document target and no `--query`, in a tree t
 3. Citation: the summaries of the areas of the source documents that the plan serves, those that cite the file included ([ADR 0035](adr/0035-summaries-for-a-source-file.md)).
 4. Fallback: the title section of each active `product` and `system` document with `rests-on`, and one stub line for each summary of an area. A summary of the fallback is never in full: read it with `spec-dna show`.
 
-For rules 1 and 2, the roll-up documents that rest on a chosen summary follow it, again and again, up to `product`. Rule 3 keeps its chain: each `product` and `system` document, and the summaries above the areas. Each rule keeps the share of the tier, its fill order and its floor from above. The fallback fills its share in this order: `product`, `system`, then the stub lines of the areas by id. A citing section of a `product` or `system` document keeps its own tier. The lines that do not fit are cut from the end, and the line of omitted sections counts them.
+For rules 1 and 2, the roll-up documents that rest on a chosen summary follow it, again and again, up to `product`. Rule 3 keeps its chain: each `product` and `system` document, and the summaries above the areas. Each rule keeps the share of the tier, its fill order and its floor from above. The fallback fills its share in this order: `product`, `system`, then the stub lines of the areas by id. A section that another tier plans, such as a citing section of a `system` document or of a summary, keeps its own tier. The lines that do not fit are cut from the end, and the line of omitted sections counts them.
 
 The output says which rule applied, in one line after the stub lists and before the line of omitted sections:
 
@@ -341,7 +341,7 @@ The output says which rule applied, in one line after the stub lists and before 
 <!-- summary: evidence, tests under packages/x/src -->
 ```
 
-The line has one of the forms `applies-to`, `evidence, tests under <directories>` (the directories of all paths, sorted, joined with a comma and a space), `citation`, `fallback` and `none` (no roll-up document is active). With `--json`, the key `summary_by` has the value `applies-to`, `evidence`, `citation`, `fallback` or `none`, after `omitted` and before `units`. A request with a document target or with `--query`, and a tree with no roll-up document, have no such line and no such key, and their output does not change. `context` reads the `covers:` tags only for a request that uses these rules.
+The line has one of the forms `applies-to`, `evidence, tests under <directories>` (the nearest directories of the paths that have a tag, sorted, joined with a comma and a space), `citation`, `fallback` and `none` (no roll-up document is active). With `--json`, the key `summary_by` has the value `applies-to`, `evidence`, `citation`, `fallback` or `none`, after `omitted` and before `units`. A request with a document target or with `--query`, and a tree with no roll-up document, have no such line and no such key, and their output does not change. `context` reads the `covers:` tags only for a request that uses these rules.
 
 ## show
 

@@ -545,13 +545,75 @@ fn the_fallback_keeps_a_citing_section_of_the_system_document_in_its_tier() {
             .any(|l| l.starts_with("<!-- system#parts ") && l.ends_with(" system cites -->")),
         "{out}"
     );
-    // The title section is in the tier `summary`.
+    // The title section of the document cites the file too, so it stays in
+    // that tier, and the tier `summary` adds no second unit for it.
     assert!(
-        tier(&out)
-            .iter()
-            .any(|(id, full)| id == "system#control-system" && *full),
+        out.lines()
+            .any(|l| l.starts_with("<!-- system#control-system ")
+                && l.ends_with(" system cites -->")),
         "{out}"
     );
+    assert!(
+        !tier(&out)
+            .iter()
+            .any(|(id, _)| id == "system#control-system"),
+        "{out}"
+    );
+}
+
+#[test]
+fn the_climb_stops_at_the_manifest_of_a_package_that_git_does_not_track_yet() {
+    let r = real_layout();
+    // A new package with no commit: its manifest ends the climb, so the tests
+    // of the other packages are not its tags.
+    r.write("packages/n/package.json", "{}\n");
+    r.write("packages/n/src/q.ts", "export const q = 1;\n");
+    let out = r.context("packages/n/src/q.ts", 8_000);
+    assert_eq!(note(&out), "<!-- summary: fallback -->", "{out}");
+}
+
+#[test]
+fn rule_1_trims_an_entry_as_check_does() {
+    let r = real_layout();
+    let path = "docs/summaries/reports.md";
+    let text = fs::read_to_string(r.dir.join(path)).unwrap();
+    r.write(
+        path,
+        &text.replace("\"packages/w/**\"", "\" packages/w/** \""),
+    );
+    let out = r.context(EXPLICIT, 8_000);
+    assert_eq!(note(&out), "<!-- summary: applies-to -->", "{out}");
+}
+
+#[test]
+fn the_fallback_keeps_the_section_of_a_summary_that_cites_the_file() {
+    let r = real_layout();
+    // The title section of the summary `valves` cites the file of rule 4. It
+    // stays in the tier `cites`, in full, as before this change.
+    let path = "docs/summaries/valves.md";
+    let text = fs::read_to_string(r.dir.join(path)).unwrap();
+    r.write(
+        path,
+        &text.replacen(
+            "# valves\n",
+            &format!("# valves\n\nThe code is `{BARE}`.\n"),
+            1,
+        ),
+    );
+    let out = r.context(BARE, 8_000);
+    assert_eq!(note(&out), "<!-- summary: fallback -->", "{out}");
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with("<!-- summaries/valves#valves ")
+                && l.ends_with(" summary cites -->")),
+        "{out}"
+    );
+    // The area has no second line in the tier.
+    let valves: Vec<_> = tier(&out)
+        .into_iter()
+        .filter(|(id, _)| id == "summaries/valves#valves")
+        .collect();
+    assert!(valves.is_empty(), "{valves:?}\n{out}");
 }
 
 #[test]
