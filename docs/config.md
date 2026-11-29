@@ -513,8 +513,8 @@ These values are an error (exit code 3):
 ```
 
 - A glob has the form of `change.high-risk-paths`, with the match of [Patterns and globs](#patterns-and-globs). A glob is not empty and is not absolute. A glob has no `\`, `.` or `..` segment.
-- A role name is `[a-z][a-z0-9-]*` with 40 characters or fewer. A person entry (`@<login>` or an e-mail) is no role in 0.8.0, and the table keeps it out of the roles. The persons of `[owners]` come in 0.8.1.
-- A person entry gives a warning. Each command that loads the configuration prints the warning once on the standard error, and the exit code does not change: ``warning: [owners] "<glob>": "<entry>" names a person; 0.8.0 checks agent roles only, so this entry needs nothing; the persons of [owners] come in 0.8.1``.
+- A role name is `[a-z][a-z0-9-]*` with 40 characters or fewer. A person entry (`@<login>` or an e-mail) is no role in 0.8.0, and the table keeps it out of the roles. The persons of `[owners]` come in a later version.
+- A person entry gives a warning. Each command that loads the configuration prints the warning once on the standard error, and the exit code does not change: ``warning: [owners] "<glob>": "<entry>" names a person; 0.8.0 checks agent roles only, so this entry needs nothing; the persons of [owners] come in a later version``.
 - Each other entry gives exit code 3, for example `Security Reviewer` or a bare `@`. A bad glob and a value that is not a list of strings also give exit code 3. The message gives the form of a role.
 - Each glob that matches a role path applies. The order of the globs does not matter, so the matched roles are the union of the roles of these globs.
 - The role paths of a change are the code paths of the diff that the `scope` of the change matches. They also include each code path of the diff that no `scope` of a change of the diff matches. A path that `Files` leaves out thus still needs its role (SD913 warns).

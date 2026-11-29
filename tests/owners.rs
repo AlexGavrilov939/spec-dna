@@ -159,7 +159,7 @@ fn a_person_entry_gives_one_warning_and_exit_0() {
         let (code, out, err) = r.run(&["check"]);
         assert_eq!(code, 0, "{entry}: {out}{err}");
         let want = format!(
-            "warning: [owners] \"src/auth/**\": \"{entry}\" names a person; 0.8.0 checks agent roles only, so this entry needs nothing; the persons of [owners] come in 0.8.1"
+            "warning: [owners] \"src/auth/**\": \"{entry}\" names a person; 0.8.0 checks agent roles only, so this entry needs nothing; the persons of [owners] come in a later version"
         );
         assert_eq!(
             err.matches(&want).count(),

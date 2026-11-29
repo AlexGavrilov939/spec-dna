@@ -5,7 +5,7 @@
 //!   is a word that the acceptance record repeats in `roles` of an entry.
 //! - An entry that names a person (`@<login>` or an e-mail) is no role in 0.8.0.
 //!   The table keeps it out of the roles and gives one warning. The persons of
-//!   `[owners]` come in 0.8.1. The exit code does not change.
+//!   `[owners]` come in a later version. The exit code does not change.
 //! - Another entry, a bad glob or a value of the wrong type is a configuration
 //!   error (exit code 3).
 //!
@@ -61,7 +61,7 @@ impl Owners {
                     }
                 } else if names_a_person(entry) {
                     out.warnings.push(format!(
-                        "[owners] \"{glob}\": \"{entry}\" names a person; 0.8.0 checks agent roles only, so this entry needs nothing; the persons of [owners] come in 0.8.1"
+                        "[owners] \"{glob}\": \"{entry}\" names a person; 0.8.0 checks agent roles only, so this entry needs nothing; the persons of [owners] come in a later version"
                     ));
                 } else {
                     return Err(format!(
