@@ -1778,14 +1778,14 @@ Each command that reads the pin of `spec-dna.toml` runs the installed binary of 
 
 | Command | Binary of the pin installed | Not installed |
 | --- | --- | --- |
-| `check`, `finish`, `approve`, `accept`, `evidence`, `refresh`, `init`, `import`, `eval run` | Runs the binary of the pin | Exit code 3. The message has one more line: `Or install it in <versions>/<pin>/bin/, and spec-dna runs it for this tree` |
+| `check`, `finish`, `approve`, `accept`, `evidence`, `refresh`, `init`, `import`, `eval run` | Runs the binary of the pin | Exit code 3. If the file is not in the folder, the message has one more line: `Or install it in <versions>/<pin>/bin/, and spec-dna runs it for this tree` |
 | `new`, `mv`, `layer`, `index`, `history`, `context`, `show`, `next`, `status`, `log`, `stats`, `skill list`, `transcript`, `eval pack`, `eval verdict` | Runs the binary of the pin | A warning on stderr, then the rules of this binary |
 | `upgrade` | Moves the pin, and runs no other binary | Moves the pin |
 | `hook`, `outline`, `skill show`, `eval records` | No change: they read no pin | No change |
 
 The command prints one line on stderr: `spec-dna: spec-dna.toml pins <pin>, and this binary is <version>; it runs <path>`. Then it runs the file with the same arguments, folder, streams and environment. It adds the variable `SPEC_DNA_DISPATCHED`, with the canonical path of the file. A binary that finds its own canonical path in this variable runs no other binary. Thus a wrong file in the folder cannot start a loop. On Unix the command replaces its process. On Windows it waits for the file and exits with its exit code. The output, the `--json` text and the exit code are those of the binary of the pin. `check --staged` reads the pin of the git index.
 
-A newer pin, a pin of another minor line, a pin that is not 3 numbers and a tree binary run no other binary. They keep the exit code 3 or the warning of 0.8.1. If the file exists and cannot start, the command exits with code 4 and names the file.
+A newer pin, a pin of another minor line, a pin that is not 3 numbers and a tree binary run no other binary. They keep the exit code 3 or the warning of 0.8.1. If the file exists and cannot start, the command exits with code 4 and names the file. It does the same for a file that is empty, or that starts with no script line or program header.
 
 A command that writes to a closed pipe, such as `spec-dna check --json | head -1`, ignores the write error. It ends with its own exit code, and it prints no error. This applies to every command.
 

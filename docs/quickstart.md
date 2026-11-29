@@ -306,8 +306,7 @@ v=0.8.1 t=aarch64-apple-darwin
 d="${SPEC_DNA_VERSIONS:-${XDG_DATA_HOME:-$HOME/.local/share}/spec-dna/versions}/$v/bin"
 base=https://github.com/AlexGavrilov939/spec-dna/releases/download/v$v
 curl -fsSLO "$base/spec-dna-$v-$t" -fsSLO "$base/SHA256SUMS"
-shasum -a 256 -c --ignore-missing SHA256SUMS     # Linux: sha256sum -c --ignore-missing SHA256SUMS
-mkdir -p "$d" && install -m 755 "spec-dna-$v-$t" "$d/spec-dna"
+shasum -a 256 -c --ignore-missing SHA256SUMS && mkdir -p "$d" && install -m 755 "spec-dna-$v-$t" "$d/spec-dna"     # Linux: sha256sum -c --ignore-missing SHA256SUMS
 ```
 
 To build from source, use the folder `<versions>/<pin>` as the root of `cargo install`:
@@ -322,12 +321,19 @@ On Windows, use these commands in PowerShell:
 ```powershell
 $v = "0.8.1"; $t = "x86_64-pc-windows-gnu"
 $d = "$env:LOCALAPPDATA\spec-dna\versions\$v\bin"
-New-Item -ItemType Directory -Force $d | Out-Null
-Invoke-WebRequest "https://github.com/AlexGavrilov939/spec-dna/releases/download/v$v/spec-dna-$v-$t.exe" -OutFile "$d\spec-dna.exe"
-(Get-FileHash "$d\spec-dna.exe" -Algorithm SHA256).Hash.ToLower()
+$tmp = Join-Path $env:TEMP "spec-dna-$v-$t.exe"
+Invoke-WebRequest "https://github.com/AlexGavrilov939/spec-dna/releases/download/v$v/spec-dna-$v-$t.exe" -OutFile $tmp
+(Get-FileHash $tmp -Algorithm SHA256).Hash.ToLower()
 ```
 
-Compare the sum with the line of your target in `[spec-dna-sha256]` of the `spec-dna.toml` of the branch. spec-dna does not compute this sum. A program in the folder runs with your rights, as each program on your `PATH` does, so compare the sum before you use the file.
+If the sum is equal to the sum of your target in `[spec-dna-sha256]` of the `spec-dna.toml` of the branch, move the file to its final path:
+
+```powershell
+New-Item -ItemType Directory -Force $d | Out-Null
+Move-Item $tmp "$d\spec-dna.exe"
+```
+
+The `sh` commands install the file only if its sum is in `SHA256SUMS`. You can also compare it with the line of your target in `[spec-dna-sha256]` of the `spec-dna.toml` of the branch. spec-dna does not compute this sum. A program in the folder runs with your rights, as each program on your `PATH` does, so compare the sum before you use the file. spec-dna refuses a file that is empty, or that starts with no script line or program header.
 
 A hook that runs `spec-dna check --staged` also gets the rules of the older version. The hooks of Claude Code (`spec-dna hook`) read no pin, so they run the binary on your `PATH`. To stop the dispatch for a version, delete its folder. [Troubleshooting](troubleshooting.md#the-pin-and-the-binary-have-different-versions) gives the cases.
 

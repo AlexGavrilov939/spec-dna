@@ -15,6 +15,7 @@ status: approved
 - `docs/config.md` The row of the key `spec-dna`.
 - `docs/troubleshooting.md` The section "The pin and the binary have different versions".
 - `docs/glossary.md` The term "binary of the pin".
+- `docs/design/0.8.2.md` The install steps of D104 (the sum check comes before the install).
 
 ## Order
 
