@@ -45,7 +45,7 @@ Option 1 for the stamp, option 3 for the pin, and option 1 for the card. [The de
 - `[harness] card-agents` lists the agents that get the card and the check of `return-state`. `*` is each agent, and `spec-dna` is each agent whose file the harness writes, and `general-purpose`. With no key, the list is `*`. A new configuration of `init` writes `["spec-dna"]`.
 - The commands of the hooks carry the lines and the names as flags, because a hook reads no `spec-dna.toml`. With no key, a command has the bytes of 0.8.1.
 - A project has agent files of its own when `.claude/agents/` has a `<name>.md` with a front matter `name` and no harness marker. For such a project, `init` writes `subagent-card = false` and `return-states = []`. `upgrade` adds `return-states = []` when the file has no such key, and `card-agents = ["spec-dna"]` when the file sets `subagent-card = true` and has no such key. It changes no key that the file sets.
-- The edit of `upgrade` that SD503 does not count may also add the line `return-states = []`.
+- The edit of `upgrade` that SD503 does not count may also add the line `return-states = []` or the line `card-agents = ["spec-dna"]`.
 
 ### Rejected
 
@@ -53,17 +53,14 @@ Option 1 for the stamp, option 3 for the pin, and option 1 for the card. [The de
 - The times in the report: an edit that is not committed has no commit time, and the line format has no time.
 - The rules of each patch in the binary: a patch changes rules, so the binary must keep each earlier rule. A rule that no fixture covers changes in silence. The commands that write must still stop.
 - A script that keeps 2 binaries: it needs a POSIX shell for each hook, and it reads TOML in the shell.
-- A card with no state words: a project with no team of its own loses the states.
 
 ### Consequences
 
-- Good: a job stamps only the reports of its run.
 - Good: each work tree runs the rules of its pin, also in a hook, after one more install.
 - Good: the team of a project keeps its words and its commit rules.
 - Bad: a touch of a code file after the run, with no change of its bytes, gives a false SD622 warning.
 - Bad: a second version needs a download and a check of its sum.
 - Bad: `upgrade` turns the states off in each project with an agent file of its own, also when its team has no words of its own.
-- Neutral: 0.8.1 reads a stamp of version 2 as SD615.
 
 ## Amends
 
@@ -71,5 +68,5 @@ ADR 0003, 0004, 0019 and 0024 are accepted and locked, so this ADR does not edit
 
 - ADR 0024, "The stamp": a stamp has a kind, `evidence run` writes the kind `run`, and SD622 reports a plain stamp with the line `reused`. "Rejected", the wrapper command: a stamp of an old report is a second gain, also in CI, so the rejection no longer holds.
 - ADR 0003, the amendment of 2026-11-13, "Dispatch shim": the binary runs the installed binary of the pin, as above.
-- ADR 0004, the amendment of 2026-11-25: "one fixed card", "each subagent" and the 4 states read with `return-states` and `card-agents`. "A file with no key has the effect of off, so `upgrade` changes no project" has one exception: `return-states = []` for a project with agent files of its own.
-- ADR 0019, the amendment of 2026-11-19: the edit of `upgrade` may also add the line `return-states = []`.
+- ADR 0004, the amendment of 2026-11-25: "one fixed card", "each subagent" and the 4 states read with `return-states` and `card-agents`. "A file with no key has the effect of off, so `upgrade` changes no project" has one exception: `return-states = []` and `card-agents = ["spec-dna"]` for a project with agent files of its own.
+- ADR 0019, the amendment of 2026-11-19: the edit of `upgrade` may also add the line `return-states = []` or the line `card-agents = ["spec-dna"]`.
