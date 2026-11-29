@@ -1153,6 +1153,9 @@ impl Profile {
             // As an error, SD646 stops `finish` after a change removes the last
             // requirement of an area, and no edit clears it (ADR 0017).
             "SD646" | "SD647" => (None, Some(W), Some(W)),
+            // An `applies-to` of a summary that matches no file (ADR 0035,
+            // amendment of 2026-11-29). Off in `lite`, a warning in the 2 others.
+            "SD648" => (None, Some(W), Some(W)),
             // The budget of an area (design 0.8.0, D55). Off in `lite`. The
             // codes run only with the key `[budgets.area]`.
             "SD705" => (None, Some(W), Some(E)),
@@ -1195,7 +1198,7 @@ pub const GROUPS: [(&str, &[&str]); 13] = [
     (
         "rollup",
         &[
-            "SD641", "SD642", "SD643", "SD644", "SD645", "SD646", "SD647",
+            "SD641", "SD642", "SD643", "SD644", "SD645", "SD646", "SD647", "SD648",
         ],
     ),
     ("lint", &["SD801", "SD802", "SD803", "SD804", "SD805"]),
@@ -4520,7 +4523,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         type Sev = Option<Severity>;
         // Design 0.8.0, D52: code, lite, standard, strict. The codes are off in
         // `lite`, and a stale summary is an error in the 2 other profiles.
-        let rows: [(Code, &str, Sev, Sev, Sev); 7] = [
+        let rows: [(Code, &str, Sev, Sev, Sev); 8] = [
             (Code::SummaryStale, "SD641", None, Some(E), Some(E)),
             (Code::SummaryIncomplete, "SD642", None, Some(E), Some(E)),
             (Code::PinInvalid, "SD643", None, Some(E), Some(E)),
@@ -4529,6 +4532,14 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             // Design 0.8.1, D84, and ADR 0017 of 2026-11-25 for `strict`.
             (Code::SummaryRestsOnNothing, "SD646", None, Some(W), Some(W)),
             (Code::SummaryNoteChanged, "SD647", None, Some(W), Some(W)),
+            // ADR 0035, amendment of 2026-11-29.
+            (
+                Code::SummaryAppliesToUnmatched,
+                "SD648",
+                None,
+                Some(W),
+                Some(W),
+            ),
         ];
         for (code, name, lite, standard, strict) in rows {
             assert_eq!(code.code(), name);

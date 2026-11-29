@@ -37,6 +37,7 @@ An error fails `check` when the error is new against the base. A warning never f
 | `rollup` | SD645 (a re-pin with the same text, against the base) | off | warning | warning |
 | `rollup` | SD646 (a summary that rests on nothing) | off | warning | warning |
 | `rollup` | SD647 (a research note changed) | off | warning | warning |
+| `rollup` | SD648 (an `applies-to` of a summary that matches no file) | off | warning | warning |
 | `lint` | SD801 to SD805 (BCP 14 keyword, EARS pattern, sentence length, vague terms, passive voice) | off | off | warning |
 | `layers` | SD901 (link direction), SD902 (layer limit), SD903 (history in requirements), SD904 (forbidden term) | off | warning | warning |
 | `changes` | SD905 (fan-out), SD911 (stale change), SD913 (outside the plan), SD918 (incident with no eval) | off | warning | warning |

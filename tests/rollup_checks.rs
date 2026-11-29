@@ -1717,3 +1717,100 @@ fn a_removed_note_gives_sd647_only_when_the_key_names_its_layer() {
     assert!(lines_of(&out, "SD641").is_empty(), "{out}");
     assert_eq!(code, 0, "{out}");
 }
+
+// SD648: the `applies-to` of a summary (ADR 0035, amendment of 2026-11-29).
+
+/// The project with the summary of `valves` that has `applies-to: <list>` and
+/// the source file `src/valve.py`.
+fn with_applies_to(profile: &str, list: &str) -> Repo {
+    let r = with_summary(profile);
+    r.write("src/valve.py", "def close():\n    return 1\n");
+    edit(
+        &r,
+        "docs/summaries/valves.md",
+        "---\n",
+        &format!("---\napplies-to: {list}\n"),
+    );
+    // `check` reads tracked files.
+    r.commit("applies-to");
+    r
+}
+
+#[test]
+fn an_applies_to_entry_that_matches_a_file_gives_no_sd648() {
+    for list in [
+        "[\"src/**\"]",
+        "[\"src/valve.py\"]",
+        "[\"src\"]",
+        "[\"nowhere/**\", \"src/*.py\"]",
+    ] {
+        let r = with_applies_to("standard", list);
+        let (code, out) = check_all(&r);
+        // The last list has an entry that matches nothing.
+        let unmatched = list.contains("nowhere");
+        assert_eq!(out.contains("SD648"), unmatched, "{list}: {out}");
+        assert_eq!(code, 0, "{list}: {out}");
+    }
+}
+
+#[test]
+fn an_applies_to_entry_that_matches_no_file_gives_a_warning_in_standard_and_strict() {
+    for profile in ["standard", "strict"] {
+        let r = with_applies_to(profile, "[\"nowhere/**\"]");
+        let (code, out) = check_all(&r);
+        let found = lines_of(&out, "SD648");
+        assert_eq!(found.len(), 1, "{profile}: {out}");
+        assert!(found[0].contains("warning SD648"), "{profile}: {out}");
+        assert!(found[0].contains("`nowhere/**`"), "{profile}: {out}");
+        assert!(found[0].contains("matches no file"), "{profile}: {out}");
+        // The finding is a warning, so it does not fail the run. `strict` fails
+        // for the requirement with no test of this fixture (SD608).
+        if profile == "standard" {
+            assert_eq!(code, 0, "{profile}: {out}");
+        }
+    }
+}
+
+#[test]
+fn sd648_is_off_in_lite_and_a_rule_of_the_group_turns_it_off() {
+    let r = with_applies_to("lite", "[\"nowhere/**\"]");
+    let (_, out) = check_all(&r);
+    assert!(!out.contains("SD648"), "{out}");
+    let r = with_summary_of(project_with("standard", "[rules]\nrollup = \"off\"\n"));
+    edit(
+        &r,
+        "docs/summaries/valves.md",
+        "---\n",
+        "---\napplies-to: [\"nowhere/**\"]\n",
+    );
+    let (_, out) = check_all(&r);
+    assert!(!out.contains("SD648"), "{out}");
+}
+
+#[test]
+fn an_applies_to_entry_that_is_no_repository_path_gives_sd648() {
+    for (entry, why) in [
+        ("\"/src/**\"", "not a path from the root"),
+        ("\"../src/**\"", "`..` segment"),
+        ("\"\"", "it is empty"),
+    ] {
+        let r = with_applies_to("standard", &format!("[{entry}]"));
+        let (_, out) = check_all(&r);
+        let found = lines_of(&out, "SD648");
+        assert_eq!(found.len(), 1, "{entry}: {out}");
+        assert!(found[0].contains(why), "{entry}: {out}");
+    }
+}
+
+#[test]
+fn only_a_summary_gets_sd648() {
+    // The `applies-to` of a rule names a document id or a path, and `check`
+    // reads it as before.
+    let r = with_summary("standard");
+    r.write(
+        "docs/rules/style.md",
+        "---\ntype: rule\nstatus: active\napplies-to: [\"nowhere/**\"]\n---\n# Style\n\n## Rules\n\n- **short-lines**: Each line SHALL have at most 100 characters.\n",
+    );
+    let (_, out) = check_all(&r);
+    assert!(!out.contains("SD648"), "{out}");
+}

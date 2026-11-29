@@ -1356,11 +1356,16 @@ fn a_planned_document_that_is_not_active_reaches_no_area() {
             "The valve SHALL close after 30 seconds. See `src/irrigation/valve.py`.",
         ),
     );
-    let docs = docs_of(&r.served(&["context", "src/irrigation/valve.py"]));
+    let (code, out, err) = r.run(&["context", "src/irrigation/valve.py"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // The retired document reaches no area, so the citation gives no summary
+    // of an area. The fallback of ADR 0035 (amendment of 2026-11-29) serves the
+    // top level and one stub line for each area: no summary of an area is in
+    // full.
+    assert!(out.contains("<!-- summary: fallback -->"), "{out}");
+    let docs = docs_of(&full_ids(&out));
     assert!(
-        !docs
-            .iter()
-            .any(|d| d == "system" || d.starts_with("summaries/")),
+        !docs.iter().any(|d| d.starts_with("summaries/")),
         "{docs:?}"
     );
 }
