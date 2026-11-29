@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # `evidence run` and the kind of a stamp: plan
 
