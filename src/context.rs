@@ -934,7 +934,15 @@ pub fn assemble(
         // The fallback keeps each section that another tier plans, also a title
         // section: a section that cites the path stays in its own tier, and the
         // tier `summary` adds no second unit for it.
-        if !fallback {
+        if fallback {
+            // A title section that the plan only lists (the tier `more` or
+            // `linked`) moves to the tier `summary`: the head would be a stub.
+            plan.retain(|p| {
+                !(matches!(p.2, Tier::Rest | Tier::Related)
+                    && chain.contains(&p.0)
+                    && title_first(&c.docs[p.0 as usize]).first() == Some(&p.1))
+            });
+        } else {
             plan.retain(|p| p.2 == Tier::Convention || !chain.contains(&p.0));
         }
         let at = plan.iter().take_while(|p| p.2 == Tier::Convention).count();

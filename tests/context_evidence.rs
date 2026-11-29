@@ -616,8 +616,26 @@ fn the_fallback_keeps_the_section_of_a_summary_that_cites_the_file() {
     assert!(valves.is_empty(), "{valves:?}\n{out}");
 }
 
+/// The tier of each rule at 4,000, 8,000 and 20,000: the characters that the
+/// output uses and that the tier uses, and each section of the tier with the
+/// word `(stub)` for a stub line. The order is the order of the output.
+const TIERS: &str = "\
+applies-to    4000 used   2107 tier  1899 chars  product#control-product, system#control-system, summaries/reports#reports, summaries/reports#delivery, product#users (stub), system#parts (stub)
+applies-to    8000 used   2731 tier  2525 chars  product#control-product, product#users, system#control-system, system#parts, summaries/reports#reports, summaries/reports#delivery
+applies-to   20000 used   2731 tier  2525 chars  product#control-product, product#users, system#control-system, system#parts, summaries/reports#reports, summaries/reports#delivery
+evidence      4000 used   2191 tier  1982 chars  product#control-product, system#control-system, summaries/sensors#sensors, summaries/valves#valves, system#parts (stub), summaries/sensors#reading (stub), summaries/valves#motion (stub)
+evidence      8000 used   3707 tier  3502 chars  product#control-product, product#users, system#control-system, system#parts, summaries/sensors#sensors, summaries/sensors#reading, summaries/valves#valves, summaries/valves#motion
+evidence     20000 used   3707 tier  3502 chars  product#control-product, product#users, system#control-system, system#parts, summaries/sensors#sensors, summaries/sensors#reading, summaries/valves#valves, summaries/valves#motion
+citation      4000 used   2782 tier  1897 chars  product#control-product, system#control-system, summaries/sensors#sensors, summaries/sensors#reading, product#users (stub), system#parts (stub)
+citation      8000 used   3406 tier  2523 chars  product#control-product, product#users, system#control-system, system#parts, summaries/sensors#sensors, summaries/sensors#reading
+citation     20000 used   3406 tier  2523 chars  product#control-product, product#users, system#control-system, system#parts, summaries/sensors#sensors, summaries/sensors#reading
+fallback      4000 used   1225 tier  1016 chars  product#control-product, system#control-system, summaries/reports#reports (stub), summaries/sensors#sensors (stub), summaries/valves#valves (stub)
+fallback      8000 used   1225 tier  1016 chars  product#control-product, system#control-system, summaries/reports#reports (stub), summaries/sensors#sensors (stub), summaries/valves#valves (stub)
+fallback     20000 used   1225 tier  1016 chars  product#control-product, system#control-system, summaries/reports#reports (stub), summaries/sensors#sensors (stub), summaries/valves#valves (stub)
+";
+
 #[test]
-fn each_rule_keeps_the_tier_within_its_share_at_4000_8000_and_20000() {
+fn each_rule_serves_its_tier_and_keeps_the_sizes_at_4000_8000_and_20000() {
     let r = real_layout();
     let mut table = String::new();
     for (rule, path) in [
@@ -628,16 +646,15 @@ fn each_rule_keeps_the_tier_within_its_share_at_4000_8000_and_20000() {
     ] {
         for budget in [4_000, 8_000, 20_000] {
             let out = r.context(path, budget);
-            let t = tier(&out);
-            assert!(!t.is_empty(), "{rule} at {budget}: {out}");
             assert!(note(&out).contains(rule), "{rule} at {budget}: {out}");
+            // The tier never goes over a half of the budget.
             assert!(used(&out) <= budget, "{rule} at {budget}: {out}");
             assert!(
                 tier_chars(&out) <= (budget / 2) as usize,
                 "{rule} at {budget}: {} characters of the tier\n{out}",
                 tier_chars(&out)
             );
-            let ids: Vec<String> = t
+            let ids: Vec<String> = tier(&out)
                 .iter()
                 .map(|(id, full)| format!("{id}{}", if *full { "" } else { " (stub)" }))
                 .collect();
@@ -649,7 +666,7 @@ fn each_rule_keeps_the_tier_within_its_share_at_4000_8000_and_20000() {
             ));
         }
     }
-    println!("{table}");
+    assert_eq!(table, TIERS);
 }
 
 #[test]
