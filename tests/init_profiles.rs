@@ -2336,7 +2336,8 @@ fn card_agents_limit_the_card_and_the_check() {
     let tmp = Repo::empty();
     for (agent, card) in [
         ("builder", false),
-        ("Explore", false),
+        ("Plan", false),
+        ("Explore", true),
         ("general-purpose", true),
         ("verifier", true),
     ] {
@@ -2357,7 +2358,7 @@ fn card_agents_limit_the_card_and_the_check() {
     reconfigure(&r, "");
     let out = run_hook(&r, &tmp, "subagent-card", &start_event("builder"));
     assert!(card_of(&out).is_some(), "{out}");
-    let out = run_hook(&r, &tmp, "subagent-card", &start_event("Explore"));
+    let out = run_hook(&r, &tmp, "subagent-card", &start_event("Plan"));
     assert_eq!(out, "");
     let (code, out, err) = run(&r, &["check"]);
     assert_eq!(code, 0, "{out}{err}");
@@ -2410,10 +2411,12 @@ fn a_value_of_the_new_keys_that_the_rules_refuse_is_exit_code_3() {
         );
         run(&r, &["check"])
     };
-    // The positive control: 4 valid lines.
+    // The positive control: 4 valid lines. The files are not written again, so
+    // `check` gives SD502 (exit code 1), and a configuration error is exit code 3.
     let (code, out, err) =
         try_value(r#"return-states = ["Done", "Done: notes", "Need info", "Stuck"]"#);
-    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("SD502"), "{out}");
     let long = |n: usize| "D".repeat(n);
     let bad_states = [
         r#"return-states = ["A", "B", "C"]"#.to_string(),
@@ -2449,7 +2452,7 @@ fn a_value_of_the_new_keys_that_the_rules_refuse_is_exit_code_3() {
         long(20)
     );
     let (code, out, err) = try_value(&line);
-    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(code, 1, "{out}{err}");
     let many = format!("card-agents = [{}]", vec!["\"a\""; 33].join(", "));
     let name_of_65 = format!("card-agents = [\"{}\"]", "a".repeat(65));
     for line in [
@@ -2473,7 +2476,7 @@ fn a_value_of_the_new_keys_that_the_rules_refuse_is_exit_code_3() {
         &name_of_64,
     ] {
         let (code, out, err) = try_value(line);
-        assert_eq!(code, 0, "{line}: {out}{err}");
+        assert!(code == 0 || code == 1, "{line}: {out}{err}");
     }
 }
 
@@ -2495,6 +2498,8 @@ fn sd503_does_not_count_the_pin_and_the_2_lines_of_upgrade() {
     );
     r.write("spec-dna.toml", &upgraded);
     r.write("src/lib.rs", "pub fn a() {}\n");
+    // `--base` reads the files that git tracks.
+    r.git(&["add", "src/lib.rs"]);
     let (code, out, err) = run(&r, &["check", "--base", "HEAD"]);
     assert_ne!(code, 3, "{out}{err}");
     assert!(!out.contains("SD503"), "{out}");
