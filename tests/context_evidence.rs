@@ -586,6 +586,32 @@ fn rule_1_trims_an_entry_as_check_does() {
 }
 
 #[test]
+fn the_fallback_moves_a_head_that_only_the_tier_more_plans_into_the_tier_summary() {
+    let r = real_layout();
+    // A rule cites the file and depends on a section of `product`. The plan then holds the title section of `product` in the tier
+    // `more`, as a stub. Rule 4 serves that head in full in the tier `summary`,
+    // once.
+    r.write(
+        "docs/rules/tool.md",
+        &format!(
+            "---\ntype: rule\nstatus: active\ndepends-on: [product#users]\n---\n# Run the tool\n\nRun `{TOOL}` in the tools folder.\n"
+        ),
+    );
+    let out = r.context(TOOL, 8_000);
+    assert_eq!(note(&out), "<!-- summary: fallback -->", "{out}");
+    let heads: Vec<_> = out
+        .lines()
+        .filter(|l| l.contains("product#control-product"))
+        .collect();
+    assert_eq!(heads.len(), 1, "{heads:?}\n{out}");
+    assert!(
+        heads[0].starts_with("<!-- product#control-product ")
+            && heads[0].ends_with(" product summary -->"),
+        "{heads:?}\n{out}"
+    );
+}
+
+#[test]
 fn the_fallback_keeps_the_section_of_a_summary_that_cites_the_file() {
     let r = real_layout();
     // The title section of the summary `valves` cites the file of rule 4. It
