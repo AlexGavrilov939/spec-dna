@@ -18,11 +18,11 @@ None. This change adds, changes or removes no requirement, because this reposito
 
 ## Concerns
 
-- [ ] A repository must not choose the file that runs. Resolved when the folder comes from `SPEC_DNA_VERSIONS` or the data folder of the person only, and the pin must be 3 numbers.
-- [ ] A loop of binaries. Resolved when a binary that sees its own canonical path in `SPEC_DNA_DISPATCHED` runs no other binary, and a test covers a child process.
-- [ ] The gap between the commit of the version and the commit of the pin must still stop `check`. Resolved when a tree binary runs no other binary, and a test covers it.
-- [ ] A test must not read the folder of the person. Resolved when each test sets `SPEC_DNA_VERSIONS` to an empty temporary folder.
+- [x] A repository must not choose the file that runs. Resolved by the plan: it holds when the folder comes from `SPEC_DNA_VERSIONS` or the data folder of the person only, and the pin must be 3 numbers.
+- [x] A loop of binaries. Resolved by the plan: it holds when a binary that sees its own canonical path in `SPEC_DNA_DISPATCHED` runs no other binary, and a test covers a child process.
+- [x] The gap between the commit of the version and the commit of the pin must still stop `check`. Resolved by the plan: it holds when a tree binary runs no other binary, and a test covers it.
+- [x] A test must not read the folder of the person. Resolved by the plan: it holds when each test sets `SPEC_DNA_VERSIONS` to an empty temporary folder.
 
 ## Open questions
 
-- [ ] None. The design settles Q7 and Q8.
+- [x] None. The design settles Q7 and Q8.

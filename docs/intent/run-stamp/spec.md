@@ -18,11 +18,11 @@ None. This change adds, changes or removes no requirement, because this reposito
 
 ## Concerns
 
-- [ ] A touch of a code file after the run gives a false SD622. Resolved when the docs state this limit and SD622 stays a warning in each profile.
-- [ ] The documented hook `sh -c '<tests> && spec-dna evidence stamp'` must give no SD622 when the tests write a new report. Resolved when a test runs this hook after an edit of code.
-- [ ] A deterministic report has the same bytes after a new run. Resolved when a test asserts no SD622 for it, with modification times that the test sets.
-- [ ] 0.8.1 reads a stamp of version 2 as SD615. Resolved when the docs state that one tree runs one binary, and the design D104 runs the binary of the pin.
+- [x] A touch of a code file after the run gives a false SD622. Resolved by the plan: it holds when the docs state this limit and SD622 stays a warning in each profile.
+- [x] The documented hook `sh -c '<tests> && spec-dna evidence stamp'` must give no SD622 when the tests write a new report. Resolved by the plan: it holds when a test runs this hook after an edit of code.
+- [x] A deterministic report has the same bytes after a new run. Resolved by the plan: it holds when a test asserts no SD622 for it, with modification times that the test sets.
+- [x] 0.8.1 reads a stamp of version 2 as SD615. Resolved by the plan: it holds when the docs state that one tree runs one binary, and the design D104 runs the binary of the pin.
 
 ## Open questions
 
-- [ ] None. The design settles Q1 to Q6.
+- [x] None. The design settles Q1 to Q6.

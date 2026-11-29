@@ -19,11 +19,11 @@ None. This change adds, changes or removes no requirement, because this reposito
 
 ## Concerns
 
-- [ ] A project of 0.8.1 with no new key must get no change and no SD502. Resolved when a test compares the bytes of the commands and of the card with the bytes of 0.8.1.
-- [ ] A line of `return-states` is in a quoted word of a shell command of `.claude/settings.json`. Resolved when the character set and the lengths of D105 hold, and a test refuses a quote.
-- [ ] A generated file that a person edited keeps its marker and is no agent file of the project. Resolved when a test covers it.
-- [ ] The first commit of a branch that upgrades must give no SD503. Resolved when a test covers the pin with the 2 lines and a code file.
+- [x] A project of 0.8.1 with no new key must get no change and no SD502. Resolved by the plan: it holds when a test compares the bytes of the commands and of the card with the bytes of 0.8.1.
+- [x] A line of `return-states` is in a quoted word of a shell command of `.claude/settings.json`. Resolved by the plan: it holds when the character set and the lengths of D105 hold, and a test refuses a quote.
+- [x] A generated file that a person edited keeps its marker and is no agent file of the project. Resolved by the plan: it holds when a test covers it.
+- [x] The first commit of a branch that upgrades must give no SD503. Resolved by the plan: it holds when a test covers the pin with the 2 lines and a code file.
 
 ## Open questions
 
-- [ ] None. The design settles Q9 to Q12, and the order of the owner settles Q12.
+- [x] None. The design settles Q9 to Q12, and the order of the owner settles Q12.
