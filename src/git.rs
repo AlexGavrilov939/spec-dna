@@ -436,6 +436,14 @@ impl Git {
         Ok(String::from_utf8_lossy(&got).trim().to_string())
     }
 
+    /// Returns the id of the empty tree in the object format of this repository:
+    /// SHA-1 or SHA-256. Git computes it from an empty input and writes no
+    /// object. `git diff` accepts the id with no stored object.
+    pub fn empty_tree(&self) -> Result<String, String> {
+        let got = self.run_with_bytes(&["hash-object", "-t", "tree", "--stdin"], Vec::new())?;
+        Ok(String::from_utf8_lossy(&got).trim().to_string())
+    }
+
     /// Returns the files of the working tree under `specs` (git pathspecs):
     /// the tracked files, and the untracked files that git does not ignore.
     /// The paths are from the repository root, sorted, with no duplicate. A
