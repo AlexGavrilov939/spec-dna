@@ -5083,3 +5083,78 @@ fn evidence_run_refuses_a_report_that_git_tracks_before_it_starts_the_program() 
     assert!(err.contains("git tracks"), "{err}");
     assert!(!r.dir.join("ran").exists(), "the program started");
 }
+
+#[test]
+fn evidence_run_json_is_the_last_line_when_the_program_ends_no_line() {
+    let r = line_pr("standard");
+    // The program writes a text with no end of line, then the report.
+    let script = format!("printf 'no end of line'; {}", write_report("reports/r.txt"));
+    let (code, out, err) = r.run(&["evidence", "run", "--json", "--", "sh", "-c", &script]);
+    assert_eq!(code, 0, "{out}{err}");
+    let last = out.lines().last().unwrap();
+    assert!(last.starts_with("{\"stamped\":1,"), "{out:?}");
+    assert!(last.ends_with('}'), "{out:?}");
+    assert!(!last.contains("no end of line"), "{out:?}");
+}
+
+/// A change in the state of `finish`: the folder of the change is still there, the
+/// test is on the branch, and one report with a plain stamp that says "reused".
+fn finish_with_a_reused_report(rules: &str) -> Repo {
+    let r = Repo::with_config(&config_with("standard", rules, REPORTS));
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", VALVES);
+    r.write("src/valves.py", "x = 1\n");
+    r.write(
+        &format!("{FOLDER}/intent.md"),
+        "---\nstatus: accepted\nclass: higher-risk\n---\n# Dose\n\n## Intent\n\nFlush the line.\n",
+    );
+    r.write(
+        &format!("{FOLDER}/plan.md"),
+        "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n- `src/valves.py`\n- `tests/test_valves.py`\n\n## Order\n\n- Edit the code.\n\n## Risks\n\n- None.\n\n## Proof\n\n- A test.\n",
+    );
+    r.write(
+        &format!("{FOLDER}/spec.md"),
+        &format!("---\nstatus: approved\n---\n# Spec\n\n## Delta\n\n- ADD {TAG}: The controller SHALL flush the line.\n"),
+    );
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write("tests/test_valves.py", PY_TEST);
+    r.commit("test");
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[("tests.test_valves", "test_closes_on_timeout", "")],
+        ),
+    );
+    age_tracked(&r);
+    set_time(&r, "reports/junit.xml", 10);
+    set_time(&r, "tests/test_valves.py", 20);
+    let (code, out, err) = r.run(&["evidence", "stamp"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("reused file tests/test_valves.py"), "{err}");
+    r
+}
+
+#[test]
+fn finish_prints_sd622_as_a_warning_and_goes_on() {
+    let r = finish_with_a_reused_report("");
+    let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        err.contains("warning SD622") && err.contains("reused file tests/test_valves.py"),
+        "{err}"
+    );
+}
+
+#[test]
+fn finish_stops_on_sd622_where_a_rule_makes_it_an_error() {
+    let r = finish_with_a_reused_report("SD622 = \"error\"\n");
+    let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("step 5"), "{err}");
+    assert!(err.contains("evidence run"), "{err}");
+    assert!(out.contains("SD622"), "{out}");
+    assert!(r.dir.join(FOLDER).exists());
+}

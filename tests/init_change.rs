@@ -1234,7 +1234,7 @@ fn question_5_asks_the_approvers_and_the_git_email_of_a_person_is_the_default() 
 /// The note for the hook `id`.
 fn test_hook_note(id: &str) -> String {
     format!(
-        "note: the pre-commit hook `{id}` runs the tests. If it writes a report that `[evidence] reports` matches, each commit writes the report again after `spec-dna evidence stamp`, and `check --reports` gives SD614. Run the stamp in the same hook: entry: sh -c '<test command> && spec-dna evidence stamp' (docs/test-report.md#a-hook-that-runs-the-tests)"
+        "note: the pre-commit hook `{id}` runs the tests. If it writes a report that `[evidence] reports` matches, each commit writes the report again after `spec-dna evidence stamp`, and `check --reports` gives SD614. Run the tests with `spec-dna evidence run`, in the same hook: entry: spec-dna evidence run -- <test command>. It runs the tests and stamps the reports of the run. As an alternative, run the stamp after the tests: entry: sh -c '<test command> && spec-dna evidence stamp' (docs/test-report.md#a-hook-that-runs-the-tests)"
     )
 }
 
