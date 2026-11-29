@@ -3751,6 +3751,12 @@ opus = "xhigh"
         let line = claude_line(&lean()).unwrap();
         assert!(!line.contains('\n'));
         assert!(line.starts_with("Model team: opus builds. The advisor (fable) gives advice and writes no code. `verifier` (opus) tests finished work. `Explore` (haiku) searches. Consult the advisor"), "{line}");
+        // `upgrade` finds a file of the older rule by this text.
+        assert!(line.contains(crate::upgrade::ADVISOR_RULE), "{line}");
+        assert!(
+            team_page(&lean()).contains(crate::upgrade::ADVISOR_RULE),
+            "the team page names the rule"
+        );
         // The advisor is for a `higher-risk` change only, as a rule of text.
         assert!(
             line.contains("Consult the advisor only in a change of class `higher-risk` (the `class` of its `intent.md`): before you choose an approach, before you say that a task is done, and when the same error occurs twice. In other work, do not consult it. This rule is text: no gate checks it. Each consult sends the whole context at the advisor price, so consult before the context grows large. If the advisor tool"),
