@@ -26,7 +26,7 @@ The responsible agent of t1, t2 and t3 is `core-engineer`, of t4 `docs-editor`, 
 - [x] t3: Add the line to the message of exit code 3 for an older pin of the minor line. Files: `src/config.rs`. Verify: the unit tests of the message pass. Hours: 1.
 - [x] t4: Write the section "Keep 2 versions" with the install steps, and the other reference pages. Files: `docs/quickstart.md`, `docs/commands.md`, `docs/config.md`, `docs/troubleshooting.md`, `docs/glossary.md`. Verify: `pre-commit run --all-files`. Hours: 3.
 - [x] t5: Prove the dispatch with the real binary of 0.8.1 under a `SPEC_DNA_VERSIONS` of the lab. Install nothing in the data folder of the person. Files: none. Verify: the commands of the `Proof` section. Hours: 2.
-- [ ] t6: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish pin-dispatch --dry-run`. Hours: 2.
+- [x] t6: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish pin-dispatch --dry-run`. Hours: 2.
 
 ## Risks
 
