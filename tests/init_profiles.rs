@@ -2520,3 +2520,90 @@ fn sd503_does_not_count_the_pin_and_the_2_lines_of_upgrade() {
     assert_eq!(code, 1, "{out}{err}");
     assert!(out.contains("SD503"), "{out}");
 }
+
+// ---- `skill show` and the version of the hooks (design 0.8.2, D105) ----
+
+/// The text that `spec-dna skill show execute` prints.
+fn shown_execute(r: &Repo) -> String {
+    let (code, out, err) = run(r, &["skill", "show", "execute"]);
+    assert_eq!(code, 0, "{out}{err}");
+    out
+}
+
+#[test]
+fn skill_show_execute_follows_the_return_states_of_the_file() {
+    let r = project_with_execute("standard");
+    // No key: the text of 0.8.1.
+    let out = shown_execute(&r);
+    assert!(out.contains(STEP_3_OF_0_8_1), "{out}");
+    // 4 lines.
+    set_states(&r, &TEAM_WORDS);
+    let out = shown_execute(&r);
+    assert!(!out.contains("State:"), "{out}");
+    let words = "3. Act on the last line. `FINISHED`: done. `FINISHED_WITH_NOTES`:";
+    assert!(out.contains(words), "{out}");
+    let (code, json, err) = run(&r, &["skill", "show", "execute", "--json"]);
+    assert_eq!(code, 0, "{json}{err}");
+    assert!(
+        json.contains("3. Act on the last line. `FINISHED`: done."),
+        "{json}"
+    );
+    // `[]`, and the shown text is the text of the file that `init` writes.
+    let r = project_with_execute("standard");
+    set_states(&r, &[]);
+    let out = shown_execute(&r);
+    assert!(out.contains(STEP_3_OFF), "{out}");
+    assert!(!out.contains("State:"), "{out}");
+    reconfigure(&r, "");
+    assert!(r.read(&skill_file("execute")).contains(STEP_3_OFF));
+    // A folder with no project shows the text of 0.8.1.
+    let none = Repo::new();
+    let out = shown_execute(&none);
+    assert!(out.contains(STEP_3_OF_0_8_1), "{out}");
+}
+
+#[test]
+fn the_note_on_the_hooks_names_0_8_2_only_where_a_flag_is_written() {
+    let note = "Each teammate needs spec-dna 0.8.2 or later on PATH for the hooks.";
+    let page = |v: &str| format!("Each teammate needs spec-dna {v} or later on `PATH`.");
+    let team = |r: &Repo| r.read(".claude/agents/model-team.md");
+    // A new standard project has `card-agents = ["spec-dna"]`: the flags need 0.8.2.
+    let r = repo();
+    let (code, out, err) = init_with(&r, "profile = \"standard\"\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains(note), "{out}");
+    assert!(team(&r).contains(&page("0.8.2")));
+    // A project of 0.8.1 with no new key writes no flag, so it keeps the text of 0.8.1.
+    let r = project_of_0_8_1("standard");
+    assert!(team(&r).contains(&page("0.8.1")));
+    // `["*"]` is no flag either.
+    let cfg = r.read("spec-dna.toml");
+    let star = "subagent-card = true\ncard-agents = [\"*\"]\n";
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace("subagent-card = true\n", star),
+    );
+    reconfigure(&r, "");
+    assert!(team(&r).contains(&page("0.8.1")));
+    // Another state line is a flag.
+    set_states(&r, &TEAM_WORDS);
+    reconfigure(&r, "");
+    assert!(team(&r).contains(&page("0.8.2")));
+    // A limited list is a flag.
+    let r = project_of_0_8_1("standard");
+    let cfg = r.read("spec-dna.toml");
+    let list = "subagent-card = true\ncard-agents = [\"spec-dna\"]\n";
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace("subagent-card = true\n", list),
+    );
+    reconfigure(&r, "");
+    assert!(team(&r).contains(&page("0.8.2")));
+    // `return-states = []` writes `--blocked ''` into `fix-limit`.
+    let r = project_of_0_8_1("lite");
+    let cfg = r.read("spec-dna.toml");
+    let off = "fix-limit = 3\nreturn-states = []\n";
+    r.write("spec-dna.toml", &cfg.replace("fix-limit = 0\n", off));
+    reconfigure(&r, "");
+    assert!(team(&r).contains(&page("0.8.2")));
+}

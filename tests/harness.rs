@@ -282,7 +282,7 @@ fn init_writes_the_lean_harness_and_check_is_clean() {
     }
     assert!(out.contains("The harness adds about "), "{out}");
     assert!(
-        out.contains("Each teammate needs spec-dna 0.8.1 or later on PATH for the hooks."),
+        out.contains("Each teammate needs spec-dna 0.8.2 or later on PATH for the hooks."),
         "{out}"
     );
     // A team with no advisor: the line names no `/advisor`.
@@ -1448,7 +1448,7 @@ fn strict_init_writes_protect_approvals_and_the_hook_entry() {
     );
     assert_eq!(settings, fs::read_to_string(golden).unwrap());
     assert!(
-        out.contains("spec-dna 0.8.1 or later on PATH for the hooks"),
+        out.contains("spec-dna 0.8.2 or later on PATH for the hooks"),
         "{out}"
     );
     // `check` finds the file that `init` wrote clean: no SD501 and no SD502.

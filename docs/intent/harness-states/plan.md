@@ -19,6 +19,8 @@ status: approved
 - `docs/harness.md` The example, the table of keys, the hooks and "Return states".
 - `docs/init.md` The harness of a project with agent files of its own.
 - `docs/diagnostics.md` The text of SD503 on the edit of `upgrade`.
+- `tests/cli.rs` The version in the note on the hooks of `init`.
+- `tests/harness.rs` The version in the note on the hooks of `init`.
 
 ## Order
 
