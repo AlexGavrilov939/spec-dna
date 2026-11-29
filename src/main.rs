@@ -4125,11 +4125,17 @@ fn skill(cwd: &std::path::Path, a: &Args) -> Result<u8, Fatal> {
             };
             // A directory outside a project reads no configuration, so it gets the
             // default profile (design 0.8.0, D76 item 1).
-            let profile = match Repo::discover(cwd) {
-                Ok(repo) if repo.config_path().is_file() => repo.load_config()?.profile,
-                _ => config::Profile::Standard,
+            // The return states of `[harness]` change step 3 of `execute` (design
+            // 0.8.2, D105), so the text is the text that `init` writes.
+            let (profile, states) = match Repo::discover(cwd) {
+                Ok(repo) if repo.config_path().is_file() => {
+                    let cfg = repo.load_config()?;
+                    let states = cfg.harness.as_ref().map(|h| h.states());
+                    (cfg.profile, states.unwrap_or_default())
+                }
+                _ => (config::Profile::Standard, harness_text::States::Default),
             };
-            let body = harness_text::skill_body(name, profile).unwrap_or_default();
+            let body = harness_text::body_with(sk, profile, &states);
             let body = body.trim_matches('\n');
             if a.json {
                 println!(

@@ -550,7 +550,9 @@ pub fn body_with(skill: Skill, profile: Profile, states: &States) -> String {
 
 /// The body of the skill with the bare name `name` (`write-plan`), or `None`
 /// for another name. The adapter skill `spec-dna` and the names of 0.6 give
-/// `None`.
+/// `None`. The command `spec-dna skill show` calls `body_with`, because the
+/// return states of the project change step 3 of `execute`.
+#[cfg(test)]
 pub fn skill_body(name: &str, profile: Profile) -> Option<String> {
     Skill::from_key(name).map(|s| body(s, profile))
 }
