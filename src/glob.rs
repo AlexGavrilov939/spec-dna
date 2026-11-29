@@ -6,6 +6,23 @@
 //!
 //! spec-dna matches a pattern against the whole `/`-separated path.
 
+/// Why an `applies-to` entry of a summary is no path from the root of the
+/// repository (ADR 0035, amendment of 2026-11-29), or `None` if it is one.
+/// `matches_scope` reads an empty entry as a match of every path and cuts a
+/// leading `/`, so `context` skips such an entry and `check` reports it.
+pub fn path_problem(entry: &str) -> Option<&'static str> {
+    let e = entry.trim();
+    if e.is_empty() {
+        Some("it is empty")
+    } else if e.starts_with('/') || e.contains('\\') {
+        Some("it is not a path from the root of the repository")
+    } else if e.split('/').any(|s| s == "..") {
+        Some("it has a `..` segment")
+    } else {
+        None
+    }
+}
+
 pub fn is_glob(pattern: &str) -> bool {
     pattern.contains(['*', '?'])
 }

@@ -290,7 +290,7 @@ A summary is not in full at each budget:
 
 A document of the tier is in no other tier. A target that names the document makes it an entry, and `[conventions]` can name a section of it. If the layer of the summaries has `context = "on-request"`, `context` counts the summaries and does not serve them.
 
-A document of the tier is stale when it has a finding of SD641 or SD642 ([diagnostics.md](diagnostics.md#roll-up-sd641-to-sd647)). The profile does not change this: a document is stale also where `check` turns those codes off. Its header has the word `stale` after the tier, for example `<!-- summaries/valves h:5d0e7c2a91b3f4e8 summary summary stale -->`. The header gives the type `summary`, then the tier `summary`. The stub line of a stale document ends with `[stale]`.
+A document of the tier is stale when it has a finding of SD641 or SD642 ([diagnostics.md](diagnostics.md#roll-up-sd641-to-sd648)). The profile does not change this: a document is stale also where `check` turns those codes off. Its header has the word `stale` after the tier, for example `<!-- summaries/valves h:5d0e7c2a91b3f4e8 summary summary stale -->`. The header gives the type `summary`, then the tier `summary`. The stub line of a stale document ends with `[stale]`.
 
 With `--json`, a stale unit has `"stale":true`, and the other units have no such field. The tier has the new value `summary` in the field `tier`. The word `stale` does not prove that a current summary is true. A tree with no roll-up document has no tier, and the output is the same as before.
 
@@ -323,6 +323,25 @@ In a document with requirements, the requirement sections come first, then the t
 If a section does not fit the budget, `context` lists its id, hash and size. Each section has its id and hash.
 
 With `--query` (the task in plain words), the sections that match its words come first. BM25 ranks them, without a network or a model. Use this option for long documents without requirement lists.
+
+### The summary of a source file: 4 rules
+
+For a request with a code path, no document target and no `--query`, in a tree that has a roll-up document, the first of these 4 rules that gives a result fills the tier `summary` ([ADR 0035](adr/0035-summaries-for-a-source-file.md), amendment of 2026-11-29). A rule gives a result when it chooses at least one summary of an area. With several `--path` values, a rule reads all the paths.
+
+1. `applies-to`: each active summary whose `applies-to` matches a path ([The field `applies-to` of a summary](types.md#the-field-applies-to-of-a-summary)).
+2. Evidence: the requirements that the `covers:` tags name, in the test files under the nearest directory of the path, and then the summaries that rest on these requirements through their pins. The nearest directory is the first one that has such a tag, from the folder of the file up. The climb never takes the root of the repository, and it stops after the first folder that has a package manifest (`package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, `setup.py`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `mix.exs`, `composer.json` or `Gemfile`). The test files are the files of `[evidence] tests`. A tree with `tests = []` has no tag, so this rule gives no result there. A full tag and a partial tag both count.
+3. Citation: the summaries of the areas of the source documents that the plan serves, those that cite the file included ([ADR 0035](adr/0035-summaries-for-a-source-file.md)).
+4. Fallback: the title section of each active `product` and `system` document with `rests-on`, and one stub line for each summary of an area. A summary of the fallback is never in full: read it with `spec-dna show`.
+
+For rules 1 and 2, the roll-up documents that rest on a chosen summary follow it, again and again, up to `product`. Rule 3 keeps its chain: each `product` and `system` document, and the summaries above the areas. Each rule keeps the share of the tier, its fill order and its floor from above. The fallback fills its share in this order: `product`, `system`, then the stub lines of the areas by id. A section that another tier plans, such as a citing section of a `system` document or of a summary, keeps its own tier. A title section that only the tier `more` or `linked` plans moves to the tier `summary`. The lines that do not fit are cut from the end, and the line of omitted sections counts them.
+
+The output says which rule applied, in one line after the stub lists and before the line of omitted sections:
+
+```text
+<!-- summary: evidence, tests under packages/x/src -->
+```
+
+The line has one of the forms `applies-to`, `evidence, tests under <directories>` (the nearest directories of the paths that have a tag, sorted, joined with a comma and a space), `citation`, `fallback` and `none` (no roll-up document is active). With `--json`, the key `summary_by` has the value `applies-to`, `evidence`, `citation`, `fallback` or `none`, after `omitted` and before `units`. A request with a document target or with `--query`, and a tree with no roll-up document, have no such line and no such key, and their output does not change. `context` reads the `covers:` tags only for a request that uses these rules.
 
 ## show
 

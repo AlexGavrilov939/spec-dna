@@ -21,7 +21,7 @@ This page gives the 16 document types of spec-dna. It lists the purpose, the sta
 | `intent` | The request for one change | draft, accepted, closed | `Intent`, `Problem` or `Summary` | 6,000, 12,000 | counted only (`on-request` layer) |
 | `spec` | The delta that one change makes to the requirements | draft, approved | `Delta` | 10,000, 20,000 | counted only (`on-request` layer) |
 | `plan` | The files and the order of one change | draft, approved | `Files` | none | counted only (`on-request` layer) |
-| `summary` | The short text of one area of the requirements, with the pins of the documents below it | none | none | 3,000, 6,000 | in the tier `summary`, for the areas that the request reaches ([context](commands.md#context)) |
+| `summary` | The short text of one area of the requirements, with the pins of the documents below it | none | none | 3,000, 6,000 | in the tier `summary`, for the areas that the request reaches ([the summary of a source file](commands.md#the-summary-of-a-source-file-4-rules)) |
 
 A root can change the required sections (`required-sections`) and the budgets (`[budgets.<type>]`). [config.md](config.md) gives the keys.
 
@@ -121,6 +121,10 @@ A summary has no status, no required section and no requirement key. It is not n
 
 The layer `summaries` and the type are new in 0.8.0. A project with no `[layers]` table does not have the layer. `spec-dna layer add summaries` adds it ([config.md](config.md#default-graph)). `spec-dna new summary <area>` writes the file with the pins of the area. An area with no folder in a source layer gives exit code 2, and `check` gives SD644 for such a path.
 
+### The field `applies-to` of a summary
+
+A summary can have the field `applies-to`: a list of path globs or paths. `spec-dna context --path <file>` serves the summary of each file that the list matches, and the roll-up documents above it ([the summary of a source file](commands.md#the-summary-of-a-source-file-4-rules), rule 1). A glob matches the whole path: `**` is any number of folders, and `*` is a part of one name. A plain value is a file, or a folder and all files below it. `check` gives SD648 for an entry that matches no tracked file ([SD648](diagnostics.md#roll-up-sd641-to-sd648)).
+
 ### The field `rests-on` and its pins
 
 A summary stores one pin for each item that it rests on, in the front matter field `rests-on`. A `system` or `product` document that has the field is a roll-up document too: it is the top of the chain. The chain is: the requirements, the summaries of the areas (one level for each depth of the folders), `system`, then `product`.
@@ -150,7 +154,7 @@ The frontier of a document is the set of items that it must pin:
 
 An active requirement is a requirement of a document with the status `active`, as SD608 reads it. A pin must name an item of the frontier. The frontier holds only items below the document. Thus a pin to a document of the same or a higher level gives SD643, and no cycle can pass `check`.
 
-`check` compares the pins with the frontier and the current hashes ([SD641 to SD647](diagnostics.md#roll-up-sd641-to-sd647)). `spec-dna refresh` writes the pins ([commands.md](commands.md#refresh)). The gate checks the pins, never the meaning: a summary with a wrong text and current pins passes. A `system` or `product` document starts with `rests-on: []` in its front matter, and `spec-dna refresh system` writes the pins. A document with no `rests-on` is not a roll-up document, and a 0.7.1 tree has none.
+`check` compares the pins with the frontier and the current hashes ([SD641 to SD648](diagnostics.md#roll-up-sd641-to-sd648)). `spec-dna refresh` writes the pins ([commands.md](commands.md#refresh)). The gate checks the pins, never the meaning: a summary with a wrong text and current pins passes. A `system` or `product` document starts with `rests-on: []` in its front matter, and `spec-dna refresh system` writes the pins. A document with no `rests-on` is not a roll-up document, and a 0.7.1 tree has none.
 
 ### The source layers
 

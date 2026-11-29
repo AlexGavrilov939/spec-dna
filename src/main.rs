@@ -2411,7 +2411,7 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             "`context` needs a target id, path, or --path".into(),
         ));
     }
-    let (cfg, c) = load_head(repo, a)?;
+    let (cfg, mut c) = load_head(repo, a)?;
     let mut targets = Vec::new();
     let mut paths = a.paths.clone();
     for t in &a.positional {
@@ -2444,6 +2444,14 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let mut places = context::Places::new(&c, &cfg);
     if let Some(g) = a.group.as_deref() {
         places = places.with_group(&c, &cfg, g, group_areas(&cfg, g)?);
+    }
+    // The summary tier of a request with a code path, no document target and no
+    // `--query` reads the `covers:` tags of the test files (rule 2 of ADR 0035,
+    // amendment of 2026-11-29). Another request, and a tree with no roll-up
+    // document, read none.
+    if targets.is_empty() && !paths.is_empty() && query.is_none() && places.has_rollup() {
+        c.covers = evidence::load(repo, &cfg, None, true)?;
+        context::add_untracked_manifests(&mut c, &repo.root, &paths);
     }
     let cited = if paths.is_empty() {
         Vec::new()

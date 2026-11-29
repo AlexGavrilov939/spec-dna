@@ -170,7 +170,8 @@ pub fn diagnose_against(config: &Config, c: &Corpus, base: Option<&Corpus>) -> V
 /// applies the severity. A tree with no such document gives nothing.
 fn rollup_diags(config: &Config, c: &Corpus, base: Option<&Corpus>) -> Vec<Diag> {
     use crate::rollup::Kind;
-    const CODES: [Code; 7] = [
+    const CODES: [Code; 8] = [
+        Code::SummaryAppliesToUnmatched,
         Code::SummaryStale,
         Code::SummaryIncomplete,
         Code::PinInvalid,
@@ -230,6 +231,7 @@ fn rollup_diags(config: &Config, c: &Corpus, base: Option<&Corpus>) -> Vec<Diag>
             diag(&c.docs[i as usize], f.line, code, f.target, message)
         })
         .collect();
+    out.extend(applies_to_diags(config, c));
     if let Some(base) = base {
         for i in crate::rollup::repinned(c, base) {
             let d = &c.docs[i as usize];
@@ -250,6 +252,46 @@ fn rollup_diags(config: &Config, c: &Corpus, base: Option<&Corpus>) -> Vec<Diag>
                 )
             };
             out.push(diag(d, line, Code::SummaryRepinned, "", message));
+        }
+    }
+    out
+}
+
+/// SD648: each entry of `applies-to` of a summary that is no repository path,
+/// or that matches no file of the tree (ADR 0035, amendment of 2026-11-29).
+/// `context` serves a summary for the paths that its `applies-to` matches, so
+/// such an entry has no effect. A plain value is a file or a folder, and a glob
+/// matches the whole path (`glob::matches_scope`).
+fn applies_to_diags(config: &Config, c: &Corpus) -> Vec<Diag> {
+    if config.is_off(Code::SummaryAppliesToUnmatched) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for d in &c.docs {
+        if d.ty != DocType::Summary || d.moved_to.is_some() || d.type_failed {
+            continue;
+        }
+        for entry in &d.applies_to {
+            let shape = entry.trim();
+            let form = crate::glob::path_problem(shape);
+            let message = match form {
+                Some(why) => format!(
+                    "`applies-to` entry `{entry}` of `{}` is no path of the repository: {why}, so `context` never serves this summary for it",
+                    d.id
+                ),
+                None if c.files.iter().any(|f| crate::glob::matches_scope(shape, f)) => continue,
+                None => format!(
+                    "`applies-to` entry `{entry}` of `{}` matches no file of the tree, so `context` never serves this summary for it",
+                    d.id
+                ),
+            };
+            out.push(diag(
+                d,
+                1,
+                Code::SummaryAppliesToUnmatched,
+                entry.clone(),
+                message,
+            ));
         }
     }
     out

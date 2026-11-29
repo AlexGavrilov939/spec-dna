@@ -143,6 +143,40 @@ impl Tier {
     }
 }
 
+/// The rule that filled the tier `summary` for a request with a code path
+/// (ADR 0035, amendment of 2026-11-29). `Evidence` holds the directory of the
+/// tests, or the directories of several paths joined with a comma and a space.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SummaryBy {
+    AppliesTo,
+    Evidence(String),
+    Citation,
+    Fallback,
+    /// No roll-up document is active, so the tier has no section.
+    None,
+}
+
+impl SummaryBy {
+    /// The name in `--json`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            SummaryBy::AppliesTo => "applies-to",
+            SummaryBy::Evidence(_) => "evidence",
+            SummaryBy::Citation => "citation",
+            SummaryBy::Fallback => "fallback",
+            SummaryBy::None => "none",
+        }
+    }
+
+    /// The note line of the text output.
+    fn note(&self) -> String {
+        match self {
+            SummaryBy::Evidence(dir) => format!("<!-- summary: evidence, tests under {dir} -->\n"),
+            other => format!("<!-- summary: {} -->\n", other.name()),
+        }
+    }
+}
+
 pub struct Unit {
     pub doc: u32,
     pub chunk: usize,
@@ -180,6 +214,10 @@ pub struct Assembly {
     /// the request reaches and that the plan does not serve, because they
     /// are of another area.
     pub other_area: Option<(String, usize)>,
+    /// The rule that filled the tier `summary`. `Some` only for a request with
+    /// a code path, no document target and no `--query`, in a tree that has a
+    /// roll-up document. Each other request has no such line and no such key.
+    pub summary_by: Option<SummaryBy>,
 }
 
 /// What the plan needs to know of the layer of each document. The index of a
@@ -334,6 +372,12 @@ impl Places {
         }
         self.group = Some(name.to_string());
         self
+    }
+
+    /// True if a document of the tree is a roll-up document: the tree has the
+    /// tier `summary`.
+    pub fn has_rollup(&self) -> bool {
+        !self.roll.is_empty()
     }
 
     /// The position of the layer of a document in the order of `context`.
@@ -865,18 +909,48 @@ pub fn assemble(
 
     // 6b. The tier `summary` (D56): the chain of the request. It takes its
     // documents out of the other tiers, and goes after the conventions.
-    let chain = summary_chain(c, places, &entry_docs, &plan, &hold);
+    //
+    // A request with a code path, no document target and no `--query` fills it
+    // by the first of 4 rules that gives a result (`path_chain`). Each other
+    // request keeps the chain of the documents of the plan.
+    let for_path = targets.is_empty() && !paths.is_empty() && query.is_none();
+    let (chain, by) = if for_path && places.has_rollup() {
+        let found = path_chain(c, places, paths, &plan, &hold);
+        (found.docs, Some((found.by, found.lines)))
+    } else {
+        (summary_chain(c, places, &entry_docs, &plan, &hold), None)
+    };
+    let (summary_by, lines) = match by {
+        Some((by, lines)) => (Some(by), lines),
+        None => (None, Vec::new()),
+    };
+    let fallback = summary_by == Some(SummaryBy::Fallback);
     let stale_docs: HashSet<u32> = chain
         .iter()
         .copied()
         .filter(|&d| matches!(places.roll[d as usize], Some((_, true))))
         .collect();
     if !chain.is_empty() {
-        plan.retain(|p| p.2 == Tier::Convention || !chain.contains(&p.0));
+        // The fallback keeps each section that another tier plans, also a title
+        // section: a section that cites the path stays in its own tier, and the
+        // tier `summary` adds no second unit for it.
+        if fallback {
+            // A title section that the plan only lists (the tier `more` or
+            // `linked`) moves to the tier `summary`: the head would be a stub.
+            plan.retain(|p| {
+                !(matches!(p.2, Tier::Rest | Tier::Related)
+                    && chain.contains(&p.0)
+                    && title_first(&c.docs[p.0 as usize]).first() == Some(&p.1))
+            });
+        } else {
+            plan.retain(|p| p.2 == Tier::Convention || !chain.contains(&p.0));
+        }
         let at = plan.iter().take_while(|p| p.2 == Tier::Convention).count();
         let mut units: Vec<(u32, usize, Tier)> = Vec::new();
         for &d in &chain {
-            for j in title_first(&c.docs[d as usize]) {
+            // The fallback has the title section of each document only.
+            let take = if fallback { 1 } else { usize::MAX };
+            for j in title_first(&c.docs[d as usize]).into_iter().take(take) {
                 if !plan.iter().any(|p| p.0 == d && p.1 == j) {
                     units.push((d, j, Tier::Summary));
                 }
@@ -936,7 +1010,7 @@ pub fn assemble(
     // Thus one `show` call can read each listed section, for documents of any
     // length.
     let is_stale = |d: u32, tier: Tier| tier == Tier::Summary && stale_docs.contains(&d);
-    let costs: Vec<(u32, u32)> = plan
+    let mut costs: Vec<(u32, u32)> = plan
         .iter()
         .map(|&(d, ch, tier)| {
             let doc = &c.docs[d as usize];
@@ -949,6 +1023,15 @@ pub fn assemble(
             )
         })
         .collect();
+    // The line of an area summary in the fallback is a stub line only. Its full
+    // cost is its stub cost, so the tier counts one line, and it is never in
+    // full.
+    for (i, p) in plan.iter().enumerate() {
+        if p.2 == Tier::Summary && lines.contains(&p.0) {
+            costs[i].0 = costs[i].1;
+            eligible[i] = false;
+        }
+    }
     // The convention files come first in both passes.
     let file_costs: Vec<(u32, u32)> = file_plan
         .iter()
@@ -973,9 +1056,8 @@ pub fn assemble(
         file_costs: &file_costs,
         budget,
     };
-    let for_path = targets.is_empty() && !paths.is_empty() && query.is_none();
     let (order, share) = if for_path && plan.iter().any(|p| p.2 == Tier::Summary) {
-        summary_after_best_detail(c, places, &plan, order, &first_tier, &sizes)
+        summary_after_best_detail(c, places, &plan, order, &first_tier, &sizes, fallback)
     } else {
         summary_after_entry(c, places, &plan, order, &sizes)
     };
@@ -1087,6 +1169,7 @@ pub fn assemble(
         query: terms,
         held: count_held(c, places, &held.into_inner()),
         other_area: places.group.clone().map(|g| (g, other.into_inner().len())),
+        summary_by,
     }
 }
 
@@ -1138,6 +1221,305 @@ fn summary_chain(
     found.into_iter().map(|f| f.3).collect()
 }
 
+/// The package manifest files. The climb of rule 2 stops after the first
+/// directory that has one of them (ADR 0035, amendment of 2026-11-29).
+const MANIFESTS: [&str; 11] = [
+    "package.json",
+    "Cargo.toml",
+    "go.mod",
+    "pyproject.toml",
+    "setup.py",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "mix.exs",
+    "composer.json",
+    "Gemfile",
+];
+
+/// The result of `path_chain`: the documents of the tier in the order of the
+/// tier, the rule that chose them, and the documents of the fallback that have
+/// a stub line and no full text.
+struct PathChain {
+    docs: Vec<u32>,
+    by: SummaryBy,
+    lines: Vec<u32>,
+}
+
+/// The documents of the tier `summary` for a request with a code path, no
+/// document target and no `--query` (ADR 0035, amendment of 2026-11-29). The
+/// first of these rules that gives a result fills the tier. A rule gives a
+/// result when it chooses at least one area summary.
+///
+/// 1. `applies-to`: each summary whose `applies-to` matches a path.
+/// 2. Evidence: the summaries that rest on the requirements that the
+///    `covers:` tags under the nearest directory of a path name.
+/// 3. Citation: the chain of the documents of the plan (`summary_chain`).
+/// 4. Fallback: the heads of `product` and `system`, and the title section of
+///    each area summary as a stub line.
+///
+/// For rules 1 and 2, the roll-up documents that rest on a chosen document
+/// follow it, again and again, up to `product`. The order is the order of the
+/// tier: `product`, `system`, then the summaries from the shallow folder to the
+/// deep one.
+fn path_chain(
+    c: &Corpus,
+    places: &Places,
+    paths: &[String],
+    plan: &[(u32, usize, Tier)],
+    hold: &impl Fn(u32) -> bool,
+) -> PathChain {
+    let usable =
+        |i: u32| places.roll[i as usize].is_some() && !c.docs[i as usize].is_inactive() && !hold(i);
+    let area_summary =
+        |i: u32| usable(i) && matches!(places.roll[i as usize], Some((Level::Summary(_), _)));
+    let found = |docs: Vec<u32>, by: SummaryBy| PathChain {
+        docs: sorted_chain(c, places, docs),
+        by,
+        lines: Vec::new(),
+    };
+    let all: Vec<u32> = (0..c.docs.len() as u32).collect();
+
+    // Rule 1.
+    let explicit: Vec<u32> = all
+        .iter()
+        .copied()
+        .filter(|&i| {
+            area_summary(i)
+                && c.docs[i as usize]
+                    .applies_to
+                    .iter()
+                    .filter(|p| crate::glob::path_problem(p).is_none())
+                    .any(|p| {
+                        paths
+                            .iter()
+                            .any(|path| crate::glob::matches_scope(p.trim(), path))
+                    })
+        })
+        .collect();
+    if !explicit.is_empty() {
+        return found(rests_up(c, places, explicit, &usable), SummaryBy::AppliesTo);
+    }
+
+    // Rule 2.
+    if let Some((dirs, reqs)) = nearest_requirements(c, paths) {
+        let items: Vec<(u32, Vec<rollup::Item>)> = all
+            .iter()
+            .copied()
+            .filter(|&i| area_summary(i))
+            .map(|i| (i, pinned_items(c, &c.docs[i as usize])))
+            .collect();
+        let req_docs: HashSet<u32> = reqs.iter().map(|r| r.0).collect();
+        let resting: Vec<u32> = items
+            .into_iter()
+            .filter(|(_, pins)| {
+                pins.iter().any(|p| match *p {
+                    rollup::Item::Req(d, r) => reqs.contains(&(d, r)),
+                    rollup::Item::Doc(d) => req_docs.contains(&d),
+                })
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if !resting.is_empty() {
+            return found(
+                rests_up(c, places, resting, &usable),
+                SummaryBy::Evidence(dirs),
+            );
+        }
+    }
+
+    // Rule 3.
+    let cited = summary_chain(c, places, &[], plan, hold);
+    if cited.iter().any(|&i| area_summary(i)) {
+        return PathChain {
+            docs: cited,
+            by: SummaryBy::Citation,
+            lines: Vec::new(),
+        };
+    }
+
+    // Rule 4.
+    let mut heads = Vec::new();
+    let mut lines = Vec::new();
+    for &i in &all {
+        if !usable(i) {
+            continue;
+        }
+        match places.roll[i as usize] {
+            Some((Level::Summary(_), _)) => lines.push(i),
+            _ => heads.push(i),
+        }
+    }
+    let docs = sorted_chain(c, places, heads.into_iter().chain(lines.clone()).collect());
+    if docs.is_empty() {
+        return PathChain {
+            docs,
+            by: SummaryBy::None,
+            lines,
+        };
+    }
+    PathChain {
+        docs,
+        by: SummaryBy::Fallback,
+        lines,
+    }
+}
+
+/// The roll-up documents in the order of the tier: `product`, `system`, then
+/// the summaries from the shallow folder to the deep one, and by id in one
+/// depth.
+fn sorted_chain(c: &Corpus, places: &Places, docs: Vec<u32>) -> Vec<u32> {
+    let mut keyed: Vec<(usize, usize, &str, u32)> = docs
+        .into_iter()
+        .filter_map(|i| {
+            let (class, depth) = match &places.roll[i as usize] {
+                Some((Level::Product, _)) => (0, 0),
+                Some((Level::System, _)) => (1, 0),
+                Some((Level::Summary(a), _)) => (2, a.len()),
+                None => return None,
+            };
+            Some((class, depth, c.docs[i as usize].id.as_str(), i))
+        })
+        .collect();
+    keyed.sort();
+    keyed.into_iter().map(|k| k.3).collect()
+}
+
+/// The items that a roll-up document pins: each pin of `rests-on` that
+/// resolves to a requirement or to a document.
+fn pinned_items(c: &Corpus, d: &Doc) -> Vec<rollup::Item> {
+    d.rests_on
+        .iter()
+        .flatten()
+        .filter_map(|(text, _)| rollup::parse_pin(text).ok())
+        .filter_map(|pin| match rollup::resolve(c, &pin) {
+            rollup::Resolved::Item(item) => Some(item),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `seed` and each usable roll-up document that rests, by a resolved pin, on a
+/// document that is already in the set. It repeats until no document comes.
+fn rests_up(
+    c: &Corpus,
+    places: &Places,
+    seed: Vec<u32>,
+    usable: &impl Fn(u32) -> bool,
+) -> Vec<u32> {
+    let mut set: BTreeSet<u32> = seed.into_iter().collect();
+    let pins: Vec<(u32, Vec<u32>)> = (0..c.docs.len() as u32)
+        .filter(|&i| places.roll[i as usize].is_some() && usable(i))
+        .map(|i| {
+            let targets = pinned_items(c, &c.docs[i as usize])
+                .into_iter()
+                .map(|item| match item {
+                    rollup::Item::Doc(d) | rollup::Item::Req(d, _) => d,
+                })
+                .collect();
+            (i, targets)
+        })
+        .collect();
+    loop {
+        let new: Vec<u32> = pins
+            .iter()
+            .filter(|(i, targets)| !set.contains(i) && targets.iter().any(|t| set.contains(t)))
+            .map(|(i, _)| *i)
+            .collect();
+        if new.is_empty() {
+            return set.into_iter().collect();
+        }
+        set.extend(new);
+    }
+}
+
+/// Adds to `c.files` each package manifest of the working tree that is in a
+/// directory above a path and that git does not track yet. The climb of rule 2
+/// reads the manifests there, and an agent can ask for the context of a file
+/// of a new package before its first commit.
+pub fn add_untracked_manifests(c: &mut Corpus, root: &Path, paths: &[String]) {
+    for path in paths {
+        let mut dir = path.trim_matches('/');
+        while let Some((above, _)) = dir.rsplit_once('/') {
+            for m in MANIFESTS {
+                let file = format!("{above}/{m}");
+                if !c.files.contains(&file) && root.join(&file).is_file() {
+                    c.files.insert(file);
+                }
+            }
+            dir = above;
+        }
+    }
+}
+
+/// The directories of the climb of rule 2 for a path: its own directory, then
+/// each directory above it, never the root of the repository. The climb stops
+/// after the first directory that has a package manifest file. A path that is a
+/// directory starts at itself.
+fn climb(c: &Corpus, path: &str) -> Vec<String> {
+    let path = path.trim_matches('/');
+    let parent = |p: &str| p.rsplit_once('/').map_or("", |x| x.0).to_string();
+    let mut dir = if c.dirs.contains(path) && !c.files.contains(path) {
+        path.to_string()
+    } else {
+        parent(path)
+    };
+    let mut out = Vec::new();
+    while !dir.is_empty() {
+        out.push(dir.clone());
+        if MANIFESTS
+            .iter()
+            .any(|m| c.files.contains(&format!("{dir}/{m}")))
+        {
+            break;
+        }
+        dir = parent(&dir);
+    }
+    out
+}
+
+/// The requirements that the tags of rule 2 name, and the directories of the
+/// tests, for the paths of a request. For each path, the nearest directory is
+/// the first one in its climb whose subtree has a test file with a tag that
+/// names a requirement. A full tag and a partial tag count. The requirements
+/// are those of all such tags under that directory, and the result is the
+/// union over the paths. `None`: no path has such a directory. The directories
+/// are sorted and joined with a comma and a space.
+fn nearest_requirements(c: &Corpus, paths: &[String]) -> Option<(String, HashSet<(u32, usize)>)> {
+    let tags: Vec<(&str, (u32, usize))> = c
+        .covers
+        .iter()
+        .filter_map(|cv| {
+            let Res::Found(d, Some(key), true) = c.resolve(&cv.target) else {
+                return None;
+            };
+            let r = c.docs[d as usize].req(&key)?;
+            Some((cv.path.as_str(), (d, r)))
+        })
+        .collect();
+    if tags.is_empty() {
+        return None;
+    }
+    let mut dirs: BTreeSet<String> = BTreeSet::new();
+    let mut reqs: HashSet<(u32, usize)> = HashSet::new();
+    for path in paths {
+        for dir in climb(c, path) {
+            let prefix = format!("{dir}/");
+            let here: Vec<(u32, usize)> = tags
+                .iter()
+                .filter(|(file, _)| file.starts_with(&prefix))
+                .map(|t| t.1)
+                .collect();
+            if !here.is_empty() {
+                dirs.insert(dir);
+                reqs.extend(here);
+                break;
+            }
+        }
+    }
+    (!dirs.is_empty()).then(|| (dirs.into_iter().collect::<Vec<_>>().join(", "), reqs))
+}
+
 /// What the packing needs to know about the sections: the full cost and the
 /// stub cost of each section of the plan and of each convention file, the
 /// sections that can be in full, and the budget.
@@ -1178,7 +1560,7 @@ fn summary_after_entry(
         .map_or(0, |at| at + 1);
     let (reserve, _) = room_without_tier(&rest, after, sizes);
     let share = (sizes.budget / SUMMARY_SHARE).min(sizes.budget.saturating_sub(reserve));
-    tier.sort_by_cached_key(|&i| summary_fill_key(c, places, plan[i].0, plan[i].1, i));
+    tier.sort_by_cached_key(|&i| summary_fill_key(c, places, plan[i].0, plan[i].1, i, false));
     rest.splice(after..after, tier);
     (rest, share)
 }
@@ -1200,10 +1582,11 @@ fn summary_after_best_detail(
     order: Vec<usize>,
     first_tier: &HashSet<(u32, usize)>,
     sizes: &Sizes,
+    fallback: bool,
 ) -> (Vec<usize>, u32) {
     let (mut tier, mut others): (Vec<usize>, Vec<usize>) =
         order.into_iter().partition(|&i| plan[i].2 == Tier::Summary);
-    tier.sort_by_cached_key(|&i| summary_fill_key(c, places, plan[i].0, plan[i].1, i));
+    tier.sort_by_cached_key(|&i| summary_fill_key(c, places, plan[i].0, plan[i].1, i, fallback));
     let is_first = |i: usize| first_tier.contains(&(plan[i].0, plan[i].1));
     let best = best_detail(&others, is_first, sizes).map(|at| others.remove(at));
     let head = usize::from(best.is_some());
@@ -1297,13 +1680,19 @@ fn summary_fill_key(
     d: u32,
     chunk: usize,
     at: usize,
+    fallback: bool,
 ) -> (bool, u8, usize, String, usize, usize) {
     let doc = &c.docs[d as usize];
     let heading = title_first(doc)
         .iter()
         .position(|&j| j == chunk)
         .unwrap_or(usize::MAX);
+    // The fallback has the top level first, and then one line for each area
+    // summary, by id (ADR 0035, amendment of 2026-11-29).
     let (class, shallow) = match &places.roll[d as usize] {
+        Some((Level::Product, _)) if fallback => (0, 0),
+        Some((Level::System, _)) if fallback => (1, 0),
+        Some((Level::Summary(_), _)) if fallback => (2, 0),
         Some((Level::Summary(a), _)) => (0, usize::MAX - a.len()),
         Some((Level::System, _)) => (1, 0),
         _ => (2, 0),
@@ -1739,14 +2128,16 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
         if let Some(q) = &a.query {
             body = body.strs("query", q);
         }
-        let body = body
+        let mut body = body
             .num("budget", a.budget)
             .num("used", a.used)
             .num("full", full)
             .num("stubs", stubs)
-            .num("omitted", a.omitted)
-            .raw("units", &json::array(units))
-            .end();
+            .num("omitted", a.omitted);
+        if let Some(by) = &a.summary_by {
+            body = body.str("summary_by", by.name());
+        }
+        let body = body.raw("units", &json::array(units)).end();
         let tokens = estimate_tokens(&body);
         return format!(
             "{}\n",
@@ -1805,6 +2196,9 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
             "<!-- group {g}: {n} {} of another area not served; name a document as target to serve it -->\n",
             if *n == 1 { "document" } else { "documents" }
         ));
+    }
+    if let Some(by) = &a.summary_by {
+        out.push_str(&by.note());
     }
     if a.omitted > 0 {
         out.push_str(&format!(
