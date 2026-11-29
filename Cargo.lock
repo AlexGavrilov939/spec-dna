@@ -167,7 +167,7 @@ dependencies = [
 
 [[package]]
 name = "spec-dna"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "libc",
  "pulldown-cmark",

@@ -533,7 +533,7 @@ pub fn change_roles(nc: &NeedConfig, i: &RoleInput) -> Result<Vec<String>, Strin
     if !diff_code.iter().any(|p| change::in_scope(i.scope, p))
         && let Some(added) = i.git.added_by(i.plan_path)?
     {
-        since = Diff::read(i.git, &before_commit(i.git, &added), false)?
+        since = Diff::read(i.git, &before_commit(i.git, &added)?, false)?
             .files
             .into_iter()
             .map(|f| f.0)
@@ -543,17 +543,17 @@ pub fn change_roles(nc: &NeedConfig, i: &RoleInput) -> Result<Vec<String>, Strin
     Ok(nc.matched_roles(i.cfg, &role_paths(&diff_code, i.scope, &others, &since)))
 }
 
-/// The id of the empty tree of git (SHA-1). `git diff` knows it with no object.
-const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-
 /// The revision that a diff of "the paths since the commit `commit`" starts at:
 /// the first parent of `commit`, or the empty tree for a root commit. `accept` and
 /// the roles of `[owners]` both use it, so a squash commit and a root commit that
-/// hold the plan and the code give their code paths. A repository with the hash
-/// SHA-256 has another empty tree: it is a known limit.
-pub fn before_commit(git: &Git, commit: &str) -> String {
-    git.commit(&format!("{commit}^"))
-        .unwrap_or_else(|| EMPTY_TREE.to_string())
+/// hold the plan and the code give their code paths. The id of the empty tree
+/// comes from git ([`Git::empty_tree`]), because it differs between the object
+/// formats SHA-1 and SHA-256.
+pub fn before_commit(git: &Git, commit: &str) -> Result<String, String> {
+    match git.commit(&format!("{commit}^")) {
+        Some(parent) => Ok(parent),
+        None => git.empty_tree(),
+    }
 }
 
 // The class of the change for the acceptance (D70 items 2 to 4).

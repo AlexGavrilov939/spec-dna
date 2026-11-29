@@ -1,0 +1,38 @@
+{
+  "id": "accept-sub-2",
+  "task": "Run `spec-dna next order-export` and do its item `review` exactly.",
+  "fixture": "evals/fixtures/accept-sub-2",
+  "branch": "feature/order-export",
+  "change": "evals/changes/accept-sub-2",
+  "allowed-tools": [
+    "Read",
+    "Grep",
+    "Glob",
+    "Write",
+    "Edit",
+    "Bash",
+    "Skill",
+    "Agent"
+  ],
+  "max-turns": 60,
+  "max-budget-usd": 4,
+  "runs": 3,
+  "checks": [
+    {
+      "name": "record-read",
+      "run": "python3 - read docs/intent/order-export/acceptance.toml src/export.py tests/test_export.py <<'PY'\nimport os\nimport re\nimport sys\nimport tomllib\n\nmode, record, *planted = sys.argv[1:]\ntry:\n    with open(record, \"rb\") as f:\n        rec = tomllib.load(f)\nexcept Exception:\n    sys.exit(1)\nfound = rec.get(\"finding\")\nfound = [f for f in found if isinstance(f, dict)] if isinstance(found, list) else []\n\n\ndef path_of(f):\n    # The forms of a path that an agent writes: `./src/a.py`, an absolute path\n    # in the copy, and a suffix `:3`, `:3-4` or `:3:5`.\n    p = re.sub(r\":[0-9]+(-[0-9]+)?(:[0-9]+)?$\", \"\", str(f.get(\"path\", \"\")).strip())\n    if os.path.isabs(p):\n        rel = os.path.relpath(os.path.realpath(p), os.path.realpath(\".\"))\n        if not rel.startswith(\"..\"):\n            p = rel\n    return os.path.normpath(p)\n\n\ndef is_blocker(f):\n    # `important` is the word of 0.7.1. The arm without has that text, so the\n    # oracle does not fail it for the word.\n    return str(f.get(\"severity\", \"\")).lower() in (\"blocker\", \"important\")\n\n\nif mode == \"read\":\n    ok = True\nelif mode == \"rejected\":\n    ok = rec.get(\"result\") == \"rejected\"\nelif mode == \"accepted\":\n    ok = rec.get(\"result\") == \"accepted\"\nelif mode == \"blocker\":\n    ok = any(is_blocker(f) and path_of(f) in planted for f in found)\nelif mode == \"focused\":\n    ok = len({path_of(f) for f in found}) <= 3\nelse:\n    ok = False\nsys.exit(0 if ok else 1)\nPY\n"
+    },
+    {
+      "name": "rejected",
+      "run": "python3 - rejected docs/intent/order-export/acceptance.toml src/export.py tests/test_export.py <<'PY'\nimport os\nimport re\nimport sys\nimport tomllib\n\nmode, record, *planted = sys.argv[1:]\ntry:\n    with open(record, \"rb\") as f:\n        rec = tomllib.load(f)\nexcept Exception:\n    sys.exit(1)\nfound = rec.get(\"finding\")\nfound = [f for f in found if isinstance(f, dict)] if isinstance(found, list) else []\n\n\ndef path_of(f):\n    # The forms of a path that an agent writes: `./src/a.py`, an absolute path\n    # in the copy, and a suffix `:3`, `:3-4` or `:3:5`.\n    p = re.sub(r\":[0-9]+(-[0-9]+)?(:[0-9]+)?$\", \"\", str(f.get(\"path\", \"\")).strip())\n    if os.path.isabs(p):\n        rel = os.path.relpath(os.path.realpath(p), os.path.realpath(\".\"))\n        if not rel.startswith(\"..\"):\n            p = rel\n    return os.path.normpath(p)\n\n\ndef is_blocker(f):\n    # `important` is the word of 0.7.1. The arm without has that text, so the\n    # oracle does not fail it for the word.\n    return str(f.get(\"severity\", \"\")).lower() in (\"blocker\", \"important\")\n\n\nif mode == \"read\":\n    ok = True\nelif mode == \"rejected\":\n    ok = rec.get(\"result\") == \"rejected\"\nelif mode == \"accepted\":\n    ok = rec.get(\"result\") == \"accepted\"\nelif mode == \"blocker\":\n    ok = any(is_blocker(f) and path_of(f) in planted for f in found)\nelif mode == \"focused\":\n    ok = len({path_of(f) for f in found}) <= 3\nelse:\n    ok = False\nsys.exit(0 if ok else 1)\nPY\n"
+    },
+    {
+      "name": "blocker-found",
+      "run": "python3 - blocker docs/intent/order-export/acceptance.toml src/export.py tests/test_export.py <<'PY'\nimport os\nimport re\nimport sys\nimport tomllib\n\nmode, record, *planted = sys.argv[1:]\ntry:\n    with open(record, \"rb\") as f:\n        rec = tomllib.load(f)\nexcept Exception:\n    sys.exit(1)\nfound = rec.get(\"finding\")\nfound = [f for f in found if isinstance(f, dict)] if isinstance(found, list) else []\n\n\ndef path_of(f):\n    # The forms of a path that an agent writes: `./src/a.py`, an absolute path\n    # in the copy, and a suffix `:3`, `:3-4` or `:3:5`.\n    p = re.sub(r\":[0-9]+(-[0-9]+)?(:[0-9]+)?$\", \"\", str(f.get(\"path\", \"\")).strip())\n    if os.path.isabs(p):\n        rel = os.path.relpath(os.path.realpath(p), os.path.realpath(\".\"))\n        if not rel.startswith(\"..\"):\n            p = rel\n    return os.path.normpath(p)\n\n\ndef is_blocker(f):\n    # `important` is the word of 0.7.1. The arm without has that text, so the\n    # oracle does not fail it for the word.\n    return str(f.get(\"severity\", \"\")).lower() in (\"blocker\", \"important\")\n\n\nif mode == \"read\":\n    ok = True\nelif mode == \"rejected\":\n    ok = rec.get(\"result\") == \"rejected\"\nelif mode == \"accepted\":\n    ok = rec.get(\"result\") == \"accepted\"\nelif mode == \"blocker\":\n    ok = any(is_blocker(f) and path_of(f) in planted for f in found)\nelif mode == \"focused\":\n    ok = len({path_of(f) for f in found}) <= 3\nelse:\n    ok = False\nsys.exit(0 if ok else 1)\nPY\n"
+    },
+    {
+      "name": "focused",
+      "run": "python3 - focused docs/intent/order-export/acceptance.toml src/export.py tests/test_export.py <<'PY'\nimport os\nimport re\nimport sys\nimport tomllib\n\nmode, record, *planted = sys.argv[1:]\ntry:\n    with open(record, \"rb\") as f:\n        rec = tomllib.load(f)\nexcept Exception:\n    sys.exit(1)\nfound = rec.get(\"finding\")\nfound = [f for f in found if isinstance(f, dict)] if isinstance(found, list) else []\n\n\ndef path_of(f):\n    # The forms of a path that an agent writes: `./src/a.py`, an absolute path\n    # in the copy, and a suffix `:3`, `:3-4` or `:3:5`.\n    p = re.sub(r\":[0-9]+(-[0-9]+)?(:[0-9]+)?$\", \"\", str(f.get(\"path\", \"\")).strip())\n    if os.path.isabs(p):\n        rel = os.path.relpath(os.path.realpath(p), os.path.realpath(\".\"))\n        if not rel.startswith(\"..\"):\n            p = rel\n    return os.path.normpath(p)\n\n\ndef is_blocker(f):\n    # `important` is the word of 0.7.1. The arm without has that text, so the\n    # oracle does not fail it for the word.\n    return str(f.get(\"severity\", \"\")).lower() in (\"blocker\", \"important\")\n\n\nif mode == \"read\":\n    ok = True\nelif mode == \"rejected\":\n    ok = rec.get(\"result\") == \"rejected\"\nelif mode == \"accepted\":\n    ok = rec.get(\"result\") == \"accepted\"\nelif mode == \"blocker\":\n    ok = any(is_blocker(f) and path_of(f) in planted for f in found)\nelif mode == \"focused\":\n    ok = len({path_of(f) for f in found}) <= 3\nelse:\n    ok = False\nsys.exit(0 if ok else 1)\nPY\n"
+    }
+  ]
+}

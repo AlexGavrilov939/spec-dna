@@ -2411,7 +2411,7 @@ fn a_file_that_the_branch_adds_reads_the_pin_of_its_adding_commit_for_both_pin_r
     let cases = [
         ("0.6.9", Some(VERSION), 0, 0),
         ("0.7.1", Some(VERSION), 1, 0),
-        ("0.8.0", None, 1, 1),
+        (VERSION, None, 1, 1),
         ("0.8.0", Some(VERSION), 1, 1),
         ("0.7.5", Some(VERSION), 1, 0),
     ];

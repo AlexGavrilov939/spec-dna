@@ -562,6 +562,142 @@ fn a_root_commit_that_holds_the_plan_and_the_code_gives_the_code_paths() {
     );
 }
 
+// A repository with the object format SHA-256. The empty tree of such a
+// repository has another id than in a SHA-1 repository, and `before_commit`
+// starts the diff at it for a root commit. Each case runs the same history in
+// the default format too, so the 2 formats must give the same result.
+
+/// A repository with the object format SHA-256 and a `spec-dna.toml`, as
+/// [`Repo::with_config`] makes one. `None` when this git cannot make such a
+/// repository. The test then has nothing to prove, and it says so.
+fn sha256_repo(config_text: &str) -> Option<Repo> {
+    let r = Repo::empty();
+    let made = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&r.dir)
+        .args(["init", "-q", "-b", "main", "--object-format=sha256"])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .expect("git runs");
+    if !made.status.success() {
+        eprintln!(
+            "skip: this git cannot make a SHA-256 repository: {}",
+            String::from_utf8_lossy(&made.stderr).trim()
+        );
+        return None;
+    }
+    assert_eq!(r.git_out(&["rev-parse", "--show-object-format"]), "sha256");
+    r.write(
+        "spec-dna.toml",
+        &format!("spec-dna = \"{VERSION}\"\n{config_text}"),
+    );
+    Some(r)
+}
+
+/// The root commit holds the plan and the code. It has no parent.
+fn root_commit_with_all(r: &Repo) {
+    r.write(".gitignore", "reports/\n");
+    r.write(REQ, VALVES);
+    r.write(INTENT, INTENT_TEXT);
+    r.write(SPEC, SPEC_TEXT);
+    r.write(PLAN, PLAN_TEXT);
+    r.write(CODE, CODE_NEW);
+    r.write(TEST, TEST_NEW);
+    r.commit("the root commit");
+}
+
+#[test]
+fn in_a_sha256_repository_a_root_commit_with_the_plan_gives_the_code_paths() {
+    let Some(r) = sha256_repo(&config("standard", "")) else {
+        return;
+    };
+    root_commit_with_all(&r);
+    origin_head(&r.dir, "HEAD");
+    let t = write_record(&r);
+    assert!(
+        t.contains("paths = [\"src/valves.py\", \"tests/test_valves.py\"]\n"),
+        "{t}"
+    );
+}
+
+/// Only a role of `[owners]` makes a record necessary here: the change is
+/// `routine`, and `acceptance-for` is `none`.
+fn owners_config() -> String {
+    let base =
+        config("standard", "").replace("acceptance-for = \"all\"", "acceptance-for = \"none\"");
+    format!("{base}\n[owners]\n\"src/**\" = [\"valve-reviewer\"]\n")
+}
+
+/// The root commit on `main` with `origin/HEAD` on it, then the branch
+/// `feature`. The branch changes no code, so the roles read the code paths since
+/// the root commit that added the plan.
+fn branch_with_no_code(r: &Repo) {
+    root_commit_with_all(r);
+    origin_head(&r.dir, "HEAD");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+}
+
+#[test]
+fn in_a_sha256_repository_finish_reads_the_roles_since_a_root_commit() {
+    // The change stays in the head: `finish`, `next` and `status` read its need.
+    let run = |r: Repo| {
+        branch_with_no_code(&r);
+        r.write(INTENT, &INTENT_TEXT.replace("An alarm.", "A second alarm."));
+        r.commit("docs");
+        let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(
+            out.contains("SD927") && out.contains("needs the role `valve-reviewer`"),
+            "{out}{err}"
+        );
+        let text = |args: &[&str]| {
+            let (code, out, err) = r.run(args);
+            assert_eq!(code, 0, "{args:?}: {out}{err}");
+            // The line of the base names a commit id, which differs by format.
+            out.lines()
+                .filter(|l| !l.contains("base "))
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        (text(&["next", SLUG]), text(&["status"]))
+    };
+    let expected = run(Repo::with_config(&owners_config()));
+    let Some(r) = sha256_repo(&owners_config()) else {
+        return;
+    };
+    assert_eq!(run(r), expected);
+}
+
+#[test]
+fn in_a_sha256_repository_check_reads_the_roles_of_a_deleted_change() {
+    // The diff deletes the folder: `check` reads the need of the deleted change.
+    let run = |r: Repo| {
+        branch_with_no_code(&r);
+        r.git(&["rm", "-r", "-q", "docs/intent/valve-timeout"]);
+        r.commit("delete the folder");
+        let (code, out, err) = r.run(&["check"]);
+        assert_eq!(code, 1, "{out}{err}");
+        // The summary names the commit of the base, which differs by format.
+        out.lines()
+            .filter(|l| !l.starts_with("spec-dna check:"))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    let expected = run(Repo::with_config(&owners_config()));
+    assert!(
+        expected.iter().any(|l| l.contains("SD927")),
+        "{expected:#?}"
+    );
+    let Some(r) = sha256_repo(&owners_config()) else {
+        return;
+    };
+    assert_eq!(run(r), expected);
+}
+
 /// The pull request of a change whose plan has the section `Deviations`.
 fn built_with_deviations(devs: &str) -> Repo {
     let r = start(&config("standard", ""));

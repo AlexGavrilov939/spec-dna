@@ -1,0 +1,24 @@
+spec-dna = "0.8.1"
+profile = "standard"
+
+[change]
+policy = "three-class"
+gate = "block"
+base = "main"
+approval = "base"
+
+[[roots]]
+path = "docs"
+type = "mixed"
+default-type = "requirements"
+status = "active"
+
+[harness]
+level = "lean"
+skills = ["review"]
+review-md = false
+protect-tests = "off"
+
+[harness.roles]
+advisor = { claude-code = "fable", agent = "opus", effort = "xhigh" }
+acceptor = { claude-code = "opus", effort = "high" }

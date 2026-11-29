@@ -390,7 +390,7 @@ The rule of the pin: a spec or a plan that a commit added when `spec-dna.toml` p
 
 - The record answers each invariant, and the acceptor states `held`. No check proves that `held` is true, and no check proves that the spec names every rule that applies.
 - The list of deviations is not proved to be complete: the acceptor compares it with the diff, and can miss one.
-- In 0.8.0 the merge of the pull request acknowledges a deviation. No check asks a person for it. The acknowledgement by an approver comes in 0.8.1.
+- With `approval = "base"`, the merge of the pull request acknowledges a deviation, and no check asks a person for it. With `approval = "branch"`, SD934 asks for [the acknowledgement](#the-acknowledgement-with-branch) of an approver.
 
 ## Checks of the layers and of the requirement text
 

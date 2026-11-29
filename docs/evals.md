@@ -438,6 +438,33 @@ spec-dna eval run --ab accept --harness lean --runs 3 --max-total-usd 60
 
 It needs `python3` with the module `tomllib` (Python 3.11 or later). It needs a binary of version 0.8.0 or later, so that the copies pin 0.8.0. The command runs 30 runs and costs about 50 USD with the advisor. Use `--harness lean-no-advisor` for about 18 USD. The estimate of the command is 75 USD, because the budget of a run is 2.5 USD. The cap of 60 USD is enough, because the real runs cost less than the budget.
 
+### The acceptor as a subagent
+
+[The section above](#the-measured-cost-of-one-acceptance-pass) measured whole sessions. This section measures the agent `acceptor` as a subagent: the main session runs `spec-dna next <slug>`, does its item `review` and starts the acceptor ([issue 115](https://github.com/AlexGavrilov939/spec-dna/issues/115), D96 of [the design](design/0.8.1-a-lifecycle-and-harness.md)). The protocol, the evals and the count tool are in `bench/acceptor-subagent/`. Its page fixes the rules before the first paid run.
+
+The batch ran on 2026-11-29 with the release candidate of 0.8.1 and Claude Code 2.1.332. It ran 30 runs: 5 evals (`accept-sub-1` to `accept-sub-5`, the fixtures of `accept-1` to `accept-5`), 3 runs of each eval in each arm. Both arms have the profile `standard`, the level `lean` with the advisor of the session on, the acceptor on `opus` and the main model on `opus`. The arms differ in one thing. Arm A has the key `advisor = false` of the entry `acceptor`, so `acceptor.md` has the line "Advisor: do not consult the advisor in this task." Arm B has the key `true`, so the file has no such line.
+
+| Count | Arm A (the line) | Arm B (no line) |
+| --- | --- | --- |
+| Valid runs | 15 of 15 | 15 of 15 |
+| Runs where the acceptor called the advisor | 0 of 15 | 13 of 15 |
+| Advisor calls of the acceptor | 0 | 14 |
+| Runs where the main session called the advisor | 13 of 15 | 10 of 15 |
+| Model of the acceptor | `claude-opus-5-5` in each run | `claude-opus-5-5` in each run |
+| Runs that find a planted defect (4 evals, 12 runs) | 12 of 12 | 12 of 12 |
+| Control with no defect (`accept-sub-5`) | 3 of 3 | 3 of 3 |
+| Cost of a run, mean (median) | 0.64 USD (0.67) | 0.80 USD (0.73) |
+| Time of a run, mean | 1.6 minutes | 1.9 minutes |
+| Time of the acceptor, mean | 0.8 minutes | 1.3 minutes |
+| Turns of the main session, mean | 5.0 | 5.1 |
+
+- The line held in these runs: the acceptor of arm A never called the advisor. Arm B shows that the method can see a call, because its acceptor called the advisor in 13 of 15 runs. The line is a text rule, so 0 calls in 15 runs do not show that it always holds.
+- The line is in the file of the acceptor only. The main session still called the advisor in 13 of 15 runs of arm A.
+- The cost is the whole session: the main session, the acceptor and the advisor. It is not the cost of the acceptor alone. The whole sessions of the table above cost 1.74 USD with the advisor and 0.53 USD with no advisor, and ran 4.6 and 2.2 minutes. These are other runs, so the 2 sets do not measure the same unit.
+- The catch rate is the same in both arms. The sample is 15 runs of each arm on 5 small fixtures and 4 planted defects. It says nothing about real defects, and it gives no claim of a difference between the arms in cost or in catch rate.
+- The batch spent 21.65 USD of the 120 USD cap. The first try (protocol 1) spent 2.03 USD more on 2 runs and stopped at its gate: the allowed Bash prefixes of the evals let the environment deny most commands of the acceptor, including the write of the record. Then arm A wrote no record and arm B went around the denial, so the 2 arms did not differ by the line. Protocol 2 allows the tool `Bash` and has 0 denied calls in the 30 runs. Those 2 runs are not runs of the batch.
+- The main session did not write the record in any run, and each run started one acceptor. `bench/acceptor-subagent/README.md` lists the limits of the protocol, among them that no check proves that a call of the advisor is always seen.
+
 ### Run the arms
 
 ```text
@@ -637,6 +664,37 @@ The exception is the line of the key `advisor` of the entry `acceptor` (design D
 The second exception is the steps of the hook in `acceptor.md` (design D93 item 2, 2026-11-24). The steps 8 to 10 name the hook `protect-approvals`. The file of a project with no such hook, such as `standard`, now has one step for the commit and names no hook. The hash of the acceptor file depends on the key `advisor` and on the hook, so it has 4 values (the table above). The file of `standard` changed its hash from `ac3e6b19951dc492` to `8d2fbb209d82b266`. A file with the hook, such as the file of `strict`, keeps its bytes: `f541cad357de8926` with `advisor = true`, and `ac3e6b19951dc492` with `advisor = false`. No rerun is necessary, for the reason of the first exception: no measured prompt holds the body of `acceptor.md`. The skill `execute` is not in the table, so its new sentence on the ids of the deviations (design D88) needs no rerun either.
 
 The records of the reruns are in `bench/results/evals/`. The newest batch of a skill gives its row in the table `RELEASE` of `src/verdict.rs`. `spec-dna eval verdict --release` prints the table.
+
+### The freeze of the skill texts for the reruns of 0.8.1
+
+The skill texts of the profiles `standard` and `strict` of 0.8.1 are frozen at the commit c87f1f8 of `master`. No later commit of the release candidate changes one of them. Of the files of the table above and of the skill `execute`, only `execute` has a new text in 0.8.1:
+
+| File | `h:` hash | Against 0.8.0 |
+| --- | --- | --- |
+| `spec-dna-execute.md` | `a027cb96143977a2` | New: the lines of a task brief and the return states |
+| `spec-dna-specify.md` | `fa288a78b8aa58bd` | The same |
+| `spec-dna-write-plan.md` | `8757f6f2dd550c22` | The same |
+| `spec-dna-finish.md` | `16570fd7da0cebad` | The same |
+| `spec-dna-review.md` | `5e2e6537227c836b` | The same |
+| `acceptor.md` with `advisor = true` and the hook `protect-approvals` | `f541cad357de8926` | The same |
+| `acceptor.md` with `advisor = false` and no hook | `8d2fbb209d82b266` | The same |
+
+A rerun of 0.8.1 thus measures `execute`. The skill `review` gets no paid run in 0.8.1: it has no harder set of evals.
+
+### The rerun of `execute` in 0.8.1
+
+The rerun is a paid run with `--harness lean` on the release candidate of 0.8.1, with the frozen texts of the section above. Claude Code was 2.1.332, with the model `claude-opus-5-5` and the advisor `claude-fable-5-2`. It ran on 2026-11-29. It uses the 5 harder evals `execute-6` to `execute-10`, 3 runs and 2 arms: 15 pairs. The first command had a cap of 4 USD and stopped after 2 pairs. `--resume` with the same binary and a cap of 130 USD ran the other pairs. One batch ran at a time.
+
+| Skill | Complete pairs | `with` | `without` | Verdict |
+| --- | --- | --- | --- | --- |
+| `execute` | 15 | 15 of 15 (8.25 USD) | 12 of 15 (6.32 USD) | `inconclusive` |
+
+- The difference is 0.20, with the interval 0.00 to 0.60, so rule 1 does not hold. The ratio of the costs per correct outcome is 1.04, with the interval 0.49 to 1.52, so rule 2 does not hold either.
+- The 3 failed runs of `without` are the 3 runs of `execute-9`. Each failed the check `isolated` and passed the others. Each other run of both arms passed all its checks, and none stopped at a limit.
+- The result file counts no excluded attempt. Each run had permission denials, 1 to 7 for each run, in both arms. The record gives no reason for a denial, so the batch cannot show that a denial changed a result. In 1 run of `with`, `execute-7` run 3, the models include `claude-fable-5-2`.
+- The batch is `20261129T001653Z-execute.jsonl` in `bench/results/evals/` (30 records). Its row replaces the row of the batch `20261118T174101Z-execute` in `RELEASE`. Both rows are `inconclusive`, so no default of `init` changes. The old row had 15 of 15 in both arms, the ceiling of the first 5 evals.
+- The spend is 14.57 USD, with the 2.26 USD of the first command. The old evals could not show a gain. These evals show a gain of 0.20 in 15 pairs, which the rules do not accept as a verdict.
+- `review` was not rerun. It has no harder set of evals, and the accept evals measure it ([the evals of the acceptance record](#the-evals-of-the-acceptance-record)). Its row stays the row of 0.7.1: 12 of 15 with the skill and 10 of 15 without, `inconclusive`.
 
 ### The reruns of 0.8.0
 

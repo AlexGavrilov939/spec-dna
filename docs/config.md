@@ -5,7 +5,7 @@
 An unknown key is an error (exit code 3), so a typo cannot disable a rule without an error message. A key or a type name of 0.5 is also an error, and its message names the new name.
 
 ```toml
-spec-dna = "0.8.0"              # required: the pinned version
+spec-dna = "0.8.1"              # required: the pinned version
 profile = "standard"            # "lite", "standard" (default) or "strict"
 types = ["requirements", "decision", "rule", "procedure", "incident", "research"]  # default: all 16
 exclude = ["**/vendor/**"]      # repository globs that are never documents
@@ -31,7 +31,7 @@ types = ["decision"]
 operations = ["valves", "sensors"]
 
 [spec-dna-sha256]               # optional: the release assets of the pin, and their SHA-256 sums
-"spec-dna-0.8.0-x86_64-unknown-linux-gnu" = "<64 lowercase hexadecimal characters>"
+"spec-dna-0.8.1-x86_64-unknown-linux-gnu" = "<64 lowercase hexadecimal characters>"
 
 [rules]                         # severity overrides (profiles.md)
 drift = "error"                 # a rule group, or a code such as SD704
@@ -140,7 +140,7 @@ sonnet = "high"
 | `spec-dna` | string | required | The pinned version. If the binary has a different version, `check`, `finish`, `accept`, `approve`, `refresh`, `evidence stamp`, `eval run`, `import` and `init` do not run. They print the install command and exit with code 3. The other commands print a warning. To move the pin, run `spec-dna upgrade`. In the checkout of spec-dna itself (a tree binary), SD503 does not count a change of the pin line. See [the tree binary](diagnostics.md#files-that-sd503-counts). |
 | `spec-dna-sha256` | table | none | The SHA-256 sums of the release assets of the pin. Each key is an asset name: `spec-dna-<version>-<target>`, with the suffix `.exe` for a Windows target. Each value is its sum. See [The table `spec-dna-sha256`](#the-table-spec-dna-sha256). |
 | `profile` | string | `"standard"` | The default severity of each diagnostic code: `"lite"`, `"standard"` or `"strict"`. [docs/profiles.md](profiles.md) gives the table. |
-| `rules` | table | `{}` | Severity overrides for every root. A key is a rule group (`references`, `ids`, `budgets`, `area-budget`, `drift`, `evidence`, `reports`, `proof`, `acceptance`, `rollup`, `lint`, `layers`, `changes`) or a code (`SD704`). A value is `"off"`, `"warning"` or `"error"`. A code rule has priority over a group rule. The group `evidence` holds SD103, SD105 and SD608. The group `reports` holds SD613 to SD617. The group `proof` holds SD618 to SD620. The group `acceptance` holds SD927 to SD942. The group `rollup` holds SD641 to SD647. The group `area-budget` holds SD705 to SD707. A rule for the group `budgets` does not change the groups `rollup` and `area-budget`. No rule for the group `evidence` changes the groups `reports` and `proof`. No rule for the group `changes` changes the group `acceptance`. The group `layers` holds SD901 to SD904. The group `changes` holds SD905 and SD910 to SD926. The word `rules` in `[layers.rules]` is a layer name, not the `[rules]` table: the key path shows which one. |
+| `rules` | table | `{}` | Severity overrides for every root. A key is a rule group (`references`, `ids`, `budgets`, `area-budget`, `drift`, `evidence`, `reports`, `proof`, `acceptance`, `rollup`, `lint`, `layers`, `changes`) or a code (`SD704`). A value is `"off"`, `"warning"` or `"error"`. A code rule has priority over a group rule. The group `evidence` holds SD103, SD105 and SD608. The group `reports` holds SD613 to SD617 and SD621. The group `proof` holds SD618 to SD620. The group `acceptance` holds SD927 to SD942. The group `rollup` holds SD641 to SD647. The group `area-budget` holds SD705 to SD707. A rule for the group `budgets` does not change the groups `rollup` and `area-budget`. No rule for the group `evidence` changes the groups `reports` and `proof`. No rule for the group `changes` changes the group `acceptance`. The group `layers` holds SD901 to SD904. The group `changes` holds SD905 and SD910 to SD926. The word `rules` in `[layers.rules]` is a layer name, not the `[rules]` table: the key path shows which one. |
 | `language` | string | `"en"` | The language of the normative text: a BCP 47 language tag, such as `en`, `en-GB` or `de`. It is a top-level key only. The form is a primary subtag of 2 or 3 letters, then subtags of 1 to 8 letters or digits, separated by `-`. spec-dna does not check a tag against the language registry. A tag in another form, such as `english`, `en_GB` or `x-private`, is an error (exit code 3). The primary subtag `en` (in any case) means English. Another primary subtag disables the checks that read English word lists (SD801 to SD805 and SD904). |
 | `change` | table | none | The change process. See [The table `change`](#the-table-change). |
 | `change.policy` | string | required in the table | `"three-class"`, `"two-class"` or `"none"`. Without the `[change]` table the policy is `"none"`. With `"none"`, the codes SD905 and SD910 to SD926 are off, and no rule can enable them. |
@@ -513,8 +513,8 @@ These values are an error (exit code 3):
 ```
 
 - A glob has the form of `change.high-risk-paths`, with the match of [Patterns and globs](#patterns-and-globs). A glob is not empty and is not absolute. A glob has no `\`, `.` or `..` segment.
-- A role name is `[a-z][a-z0-9-]*` with 40 characters or fewer. A person entry (`@<login>` or an e-mail) is no role in 0.8.0, and the table keeps it out of the roles. The persons of `[owners]` come in 0.8.1.
-- A person entry gives a warning. Each command that loads the configuration prints the warning once on the standard error, and the exit code does not change: ``warning: [owners] "<glob>": "<entry>" names a person; 0.8.0 checks agent roles only, so this entry needs nothing; the persons of [owners] come in 0.8.1``.
+- A role name is `[a-z][a-z0-9-]*` with 40 characters or fewer. A person entry (`@<login>` or an e-mail) is no role in 0.8.0, and the table keeps it out of the roles. The persons of `[owners]` come in a later version.
+- A person entry gives a warning. Each command that loads the configuration prints the warning once on the standard error, and the exit code does not change: ``warning: [owners] "<glob>": "<entry>" names a person; 0.8.0 checks agent roles only, so this entry needs nothing; the persons of [owners] come in a later version``.
 - Each other entry gives exit code 3, for example `Security Reviewer` or a bare `@`. A bad glob and a value that is not a list of strings also give exit code 3. The message gives the form of a role.
 - Each glob that matches a role path applies. The order of the globs does not matter, so the matched roles are the union of the roles of these globs.
 - The role paths of a change are the code paths of the diff that the `scope` of the change matches. They also include each code path of the diff that no `scope` of a change of the diff matches. A path that `Files` leaves out thus still needs its role (SD913 warns).
@@ -638,16 +638,16 @@ The line is a soft rule: the agent can still consult the advisor. [harness.md](h
 [ADR 0003](adr/0003-distribution.md) (amendment "phase 2") gives the form of this table. Each release has the file `spec-dna-pin.toml`. It has the key `spec-dna` and the full table of that release. Save the file outside the repository, and run `spec-dna upgrade --pin-file ../spec-dna-pin.toml`. The command moves the pin and writes the table into `spec-dna.toml`. You can remove the lines of the targets that your project does not use.
 
 ```toml
-spec-dna = "0.8.0"
+spec-dna = "0.8.1"
 
 [spec-dna-sha256]
-"spec-dna-0.8.0-aarch64-apple-darwin" = "<64 lowercase hexadecimal characters>"
-"spec-dna-0.8.0-aarch64-pc-windows-gnullvm.exe" = "<...>"
-"spec-dna-0.8.0-aarch64-unknown-linux-gnu" = "<...>"
-"spec-dna-0.8.0-x86_64-apple-darwin" = "<...>"
-"spec-dna-0.8.0-x86_64-pc-windows-gnu.exe" = "<...>"
-"spec-dna-0.8.0-x86_64-unknown-linux-gnu" = "<...>"
-"spec-dna-0.8.0-x86_64-unknown-linux-musl" = "<...>"
+"spec-dna-0.8.1-aarch64-apple-darwin" = "<64 lowercase hexadecimal characters>"
+"spec-dna-0.8.1-aarch64-pc-windows-gnullvm.exe" = "<...>"
+"spec-dna-0.8.1-aarch64-unknown-linux-gnu" = "<...>"
+"spec-dna-0.8.1-x86_64-apple-darwin" = "<...>"
+"spec-dna-0.8.1-x86_64-pc-windows-gnu.exe" = "<...>"
+"spec-dna-0.8.1-x86_64-unknown-linux-gnu" = "<...>"
+"spec-dna-0.8.1-x86_64-unknown-linux-musl" = "<...>"
 ```
 
 - If the pin is the version of the binary, each command validates the table. Each key must be a release asset of that version: one of the 7 targets, with `.exe` for the 2 Windows targets. Each value must be 64 lowercase hexadecimal characters. A table error is a configuration error (exit code 3).
