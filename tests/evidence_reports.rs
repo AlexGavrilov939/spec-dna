@@ -963,7 +963,7 @@ fn evidence_stamp_writes_the_stamp_and_prints_the_counts() {
     assert_eq!(code, 0, "{out}{err}");
     let stamp_text = r.read("reports/junit.xml.stamp");
     let mut it = stamp_text.lines();
-    assert_eq!(it.next(), Some("spec-dna-stamp 1"));
+    assert_eq!(it.next(), Some("spec-dna-stamp 2"));
     let tree = it
         .next()
         .unwrap()
@@ -971,6 +971,8 @@ fn evidence_stamp_writes_the_stamp_and_prints_the_counts() {
         .unwrap()
         .to_string();
     assert!(it.next().unwrap().starts_with("report "), "{stamp_text}");
+    assert_eq!(it.next(), Some("kind plain"), "{stamp_text}");
+    assert_eq!(it.next(), None, "{stamp_text}");
     assert_eq!(tree.len(), 16);
     assert_eq!(
         out.trim(),
@@ -4672,7 +4674,7 @@ const LINE_REPORT: &str = "spec-dna-report 1\npass\ttests/test_valves.py\ttest_c
 /// A shell command that writes `LINE_REPORT` to `path`.
 fn write_report(path: &str) -> String {
     format!(
-        "printf 'spec-dna-report 1\\npass\\ttests/test_valves.py\\ttest_closes_on_timeout\\n' > {path}"
+        "mkdir -p reports; printf 'spec-dna-report 1\\npass\\ttests/test_valves.py\\ttest_closes_on_timeout\\n' > {path}"
     )
 }
 
@@ -4889,6 +4891,8 @@ fn evidence_stamp_json_gives_the_field_reused() {
     assert!(out.contains("\"reused\":null"), "{out}");
     r.write("src/valves.py", "x = 2\n");
     set_time(&r, "src/valves.py", 20);
+    // With the first stamp, R1 would name it: R2 is the case of this test.
+    std::fs::remove_file(r.dir.join("reports/r.txt.stamp")).unwrap();
     let (code, out, err) = r.run(&["evidence", "stamp", "--json"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("\"reused\":\"file src/valves.py\""), "{out}");
@@ -4904,7 +4908,7 @@ fn evidence_run_writes_a_stamp_of_the_kind_run_and_the_report_is_fresh() {
     assert!(stamp_text.contains("\nkind run\n"), "{stamp_text}");
     assert!(stamp_text.contains("\nexit 0\n"), "{stamp_text}");
     assert!(
-        stamp_text.contains("\ncommand sh -c printf "),
+        stamp_text.contains("\ncommand sh -c mkdir -p reports; printf "),
         "{stamp_text}"
     );
     let tree = stamp_tree(&r, "reports/r.txt");

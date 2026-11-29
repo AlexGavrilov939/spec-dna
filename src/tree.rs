@@ -167,6 +167,29 @@ pub fn entries_of(git: &Git, config: &Config) -> Result<Vec<Entry>, String> {
     Ok(keep)
 }
 
+/// The newest file of the code tree, with its modification time (design 0.8.2,
+/// D103, R2). A submodule is no file, so it does not count. A file that cannot
+/// be read does not count. A file is newer only when its time is later, so of
+/// 2 files with the same time the first path of the order of the bytes wins.
+pub fn newest(
+    root: &std::path::Path,
+    entries: &[Entry],
+) -> Option<(String, std::time::SystemTime)> {
+    let mut sorted: Vec<&Entry> = entries.iter().filter(|e| e.0 != "160000").collect();
+    sorted.sort_by(|a, b| a.2.cmp(&b.2));
+    let mut best: Option<(String, std::time::SystemTime)> = None;
+    for (_, _, path) in sorted {
+        let Ok(at) = std::fs::symlink_metadata(disk_path(root, path)).and_then(|m| m.modified())
+        else {
+            continue;
+        };
+        if best.as_ref().is_none_or(|(_, t)| at > *t) {
+            best = Some((String::from_utf8_lossy(path).into_owned(), at));
+        }
+    }
+    best
+}
+
 /// The git mode of a regular file on disk: `100755` with an execute bit,
 /// else `100644`. `None` where the platform has no such bit.
 #[cfg(unix)]

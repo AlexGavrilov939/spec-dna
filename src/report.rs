@@ -25,8 +25,14 @@ pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// The first line of the line format.
 pub const LINES_HEADER: &str = "spec-dna-report 1";
 
-/// The first line of a stamp.
-pub const STAMP_HEADER: &str = "spec-dna-stamp 1";
+/// The first line of a stamp that spec-dna writes (version 2, design 0.8.2).
+pub const STAMP_HEADER: &str = "spec-dna-stamp 2";
+
+/// The first line of a stamp of 0.8.1. 0.8.2 reads it as a plain stamp.
+pub const STAMP_HEADER_V1: &str = "spec-dna-stamp 1";
+
+/// The most bytes of the `command` of a stamp of the kind `run`.
+pub const COMMAND_MAX: usize = 1024;
 
 /// The result of one test case.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -479,11 +485,24 @@ fn close(
     Ok(())
 }
 
-/// The stamp of a report: the tree hash and the hash of the report bytes.
+/// The kind of a stamp (design 0.8.2, D102 and D103).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// `evidence run` wrote it: the exit code of the program and its command.
+    Run { exit: i32, command: String },
+    /// `evidence stamp` wrote it, or it is a stamp of version 1. `reused` is the
+    /// evidence that the report is older than the code tree: `stamp <tree>` or
+    /// `file <path>`.
+    Plain { reused: Option<String> },
+}
+
+/// The stamp of a report: the tree hash, the hash of the report bytes and the
+/// kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stamp {
     pub tree: String,
     pub report: String,
+    pub kind: Kind,
 }
 
 /// The hash of the bytes of a report, as 16 hexadecimal digits.
@@ -491,39 +510,132 @@ pub fn report_hash(bytes: &[u8]) -> String {
     hash::hex(&hash::hash_bytes(bytes))
 }
 
+/// The text of a value that a stamp holds on one line: a control character
+/// becomes `?`, and the text is cut to `max` bytes at a character boundary.
+fn one_line(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        let c = if c.is_control() { '?' } else { c };
+        if out.len() + c.len_utf8() > max {
+            break;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The `command` of a stamp: the program and its arguments, with one space
+/// between 2 of them.
+pub fn command_text(program: &[String]) -> String {
+    one_line(&program.join(" "), COMMAND_MAX)
+}
+
+fn is_hash(value: &str) -> bool {
+    value.len() == 16 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 impl Stamp {
     pub fn render(&self) -> String {
-        format!(
+        let mut out = format!(
             "{STAMP_HEADER}\ntree {}\nreport {}\n",
             self.tree, self.report
-        )
+        );
+        match &self.kind {
+            Kind::Run { exit, command } => {
+                out.push_str(&format!("kind run\nexit {exit}\ncommand {command}\n"));
+            }
+            Kind::Plain { reused } => {
+                out.push_str("kind plain\n");
+                if let Some(r) = reused {
+                    out.push_str(&format!("reused {r}\n"));
+                }
+            }
+        }
+        out
     }
 
     pub fn parse(text: &str) -> Result<Stamp, String> {
         let mut lines = text.lines().map(|l| l.trim_end_matches('\r'));
-        if lines.next() != Some(STAMP_HEADER) {
-            return Err(format!("line 1 must be `{STAMP_HEADER}`"));
-        }
+        let v2 = match lines.next() {
+            Some(STAMP_HEADER) => true,
+            Some(STAMP_HEADER_V1) => false,
+            _ => {
+                return Err(format!(
+                    "line 1 must be `{STAMP_HEADER}` (or `{STAMP_HEADER_V1}`)"
+                ));
+            }
+        };
         let mut tree = None;
         let mut report = None;
+        let mut kind = None;
+        let mut exit = None;
+        let mut command = None;
+        let mut reused = None;
         for line in lines.filter(|l| !l.trim().is_empty()) {
             let (key, value) = line
                 .split_once(' ')
-                .ok_or_else(|| format!("`{line}` is not `<key> <hash>`"))?;
-            let ok = value.len() == 16 && value.bytes().all(|b| b.is_ascii_hexdigit());
-            if !ok {
+                .ok_or_else(|| format!("`{line}` is not `<key> <value>`"))?;
+            // Version 1 holds the 2 keys `tree` and `report`, and each other key
+            // is unknown. A key of version 2 comes once.
+            let slot = match key {
+                "tree" => &mut tree,
+                "report" => &mut report,
+                "kind" if v2 => &mut kind,
+                "exit" if v2 => &mut exit,
+                "command" if v2 => &mut command,
+                "reused" if v2 => &mut reused,
+                other => return Err(format!("unknown key `{other}`")),
+            };
+            if v2 && slot.is_some() {
+                return Err(format!("the key `{key}` comes more than once"));
+            }
+            if matches!(key, "tree" | "report") && !is_hash(value) {
                 return Err(format!("`{value}` is not a hash of 16 hexadecimal digits"));
             }
-            match key {
-                "tree" => tree = Some(value.to_string()),
-                "report" => report = Some(value.to_string()),
-                other => return Err(format!("unknown key `{other}`")),
+            *slot = Some(value.to_string());
+        }
+        let (Some(tree), Some(report)) = (tree, report) else {
+            return Err("the stamp needs the lines `tree` and `report`".to_string());
+        };
+        let kind = match (v2, kind.as_deref()) {
+            (false, _) | (true, Some("plain")) => {
+                if exit.is_some() || command.is_some() {
+                    return Err("a plain stamp has no `exit` and no `command`".to_string());
+                }
+                if let Some(r) = &reused {
+                    let ok = r.strip_prefix("stamp ").is_some_and(is_hash)
+                        || r.strip_prefix("file ").is_some_and(|p| !p.is_empty());
+                    if !ok {
+                        return Err(format!(
+                            "`{r}` is not `stamp <hash>` or `file <path>` for the key `reused`"
+                        ));
+                    }
+                }
+                Kind::Plain { reused }
             }
-        }
-        match (tree, report) {
-            (Some(tree), Some(report)) => Ok(Stamp { tree, report }),
-            _ => Err("the stamp needs the lines `tree` and `report`".to_string()),
-        }
+            (true, Some("run")) => {
+                if reused.is_some() {
+                    return Err("a stamp of the kind `run` has no `reused`".to_string());
+                }
+                let (Some(exit), Some(command)) = (exit, command) else {
+                    return Err("a stamp of the kind `run` needs `exit` and `command`".to_string());
+                };
+                if command.is_empty() {
+                    return Err("the key `command` of the stamp is empty".to_string());
+                }
+                let exit = exit
+                    .parse::<i32>()
+                    .map_err(|_| format!("`{exit}` is not an integer for the key `exit`"))?;
+                Kind::Run { exit, command }
+            }
+            (true, Some(other)) => {
+                return Err(format!(
+                    "`{other}` is not `run` or `plain` for the key `kind`"
+                ));
+            }
+            (true, None) => return Err("the stamp needs the line `kind`".to_string()),
+        };
+        Ok(Stamp { tree, report, kind })
     }
 }
 
@@ -703,6 +815,10 @@ pub struct Reads {
     /// (design 0.8.1, D85): the stamp does not cover that file.
     pub in_tree: std::collections::HashSet<String>,
     pub problems: Vec<Problem>,
+    /// SD622: a plain stamp that holds the line `reused`. The report counts as
+    /// fresh, so these findings are no problem of the read, and `diags` leaves
+    /// them out (`finish` stops on `diags`).
+    pub reused: Vec<Problem>,
 }
 
 impl Reads {
@@ -714,11 +830,17 @@ impl Reads {
             .filter_map(|p| p.diag(config))
             .collect()
     }
+
+    /// The diagnostics of SD622, with the severity of the configuration.
+    pub fn reuse_diags(&self, config: &Config) -> Vec<Diag> {
+        self.reused.iter().filter_map(|p| p.diag(config)).collect()
+    }
 }
 
 /// Reads all reports: SD613 (no file, no stamp), SD614 (a stamp of another tree
-/// or of other bytes) and SD615 (an unreadable report, or a report that git
-/// tracks). With an empty `[evidence] reports`, it reads nothing.
+/// or of other bytes), SD615 (an unreadable report, or a report that git
+/// tracks) and SD622 (a fresh report with a plain stamp that holds the line
+/// `reused`). With an empty `[evidence] reports`, it reads nothing.
 pub fn read(repo: &Repo, config: &Config) -> Result<Reads, Fatal> {
     let mut out = Reads::default();
     if config.evidence_reports.is_empty() {
@@ -782,7 +904,7 @@ pub fn read(repo: &Repo, config: &Config) -> Result<Reads, Fatal> {
             code: Code::ReportMissing,
             path: crate::config::FILE_NAME.to_string(),
             message: format!(
-                "no file matches `[evidence] reports` ({}); run the tests so that they write the report, then run `spec-dna evidence stamp`",
+                "no file matches `[evidence] reports` ({}); run `spec-dna evidence run -- <test command>` so that the tests write the report and its stamp, or run the tests, then `spec-dna evidence stamp`",
                 config
                     .evidence_reports
                     .iter()
@@ -825,7 +947,7 @@ pub fn read(repo: &Repo, config: &Config) -> Result<Reads, Fatal> {
                     code: Code::ReportMissing,
                     path: f.clone(),
                     message: format!(
-                        "the report `{f}` has no stamp; run `spec-dna evidence stamp` after the tests, in the same job"
+                        "the report `{f}` has no stamp; run the tests with `spec-dna evidence run -- <test command>`, or run `spec-dna evidence stamp` after the tests, in the same job"
                     ),
                 });
                 continue;
@@ -836,7 +958,7 @@ pub fn read(repo: &Repo, config: &Config) -> Result<Reads, Fatal> {
                 code: Code::ReportStale,
                 path: f.clone(),
                 message: format!(
-                    "the bytes of the report `{f}` changed after its stamp, for example a commit hook or a second test run wrote it again; run the tests and `spec-dna evidence stamp` in one command line, or in one hook entry"
+                    "the bytes of the report `{f}` changed after its stamp, for example a commit hook or a second test run wrote it again; run the tests with `spec-dna evidence run -- <test command>`, or run the tests and `spec-dna evidence stamp` in one command line, or in one hook entry"
                 ),
             });
             continue;
@@ -846,11 +968,20 @@ pub fn read(repo: &Repo, config: &Config) -> Result<Reads, Fatal> {
                 code: Code::ReportStale,
                 path: f.clone(),
                 message: format!(
-                    "the stamp of `{f}` names the code tree {}, and the code tree now is {}; the code changed after the tests. Run the tests, then `spec-dna evidence stamp`",
+                    "the stamp of `{f}` names the code tree {}, and the code tree now is {}; the code changed after the tests. Run `spec-dna evidence run -- <test command>`, or run the tests, then `spec-dna evidence stamp`",
                     stamp.tree, out.tree
                 ),
             });
             continue;
+        }
+        if let Kind::Plain { reused: Some(why) } = &stamp.kind {
+            out.reused.push(Problem {
+                code: Code::ReportReused,
+                path: f.clone(),
+                message: format!(
+                    "the stamp of `{f}` says that the report is older than the code tree (reused {why}); the report still counts. Run the tests and the stamp in one step: `spec-dna evidence run -- <test command>`"
+                ),
+            });
         }
         out.cases.extend(loaded.cases);
         out.fresh += 1;
@@ -880,18 +1011,83 @@ impl Counts {
     }
 }
 
+/// One report that `evidence stamp` or `evidence run` stamped.
+pub struct StampedReport {
+    pub path: String,
+    pub format: Format,
+    pub counts: Counts,
+    /// The evidence of reuse that `evidence stamp` found (`stamp <tree>` or
+    /// `file <path>`). `evidence run` never gives it.
+    pub reused: Option<String>,
+}
+
 /// The result of `evidence stamp`.
 pub struct Stamped {
     pub tree: String,
-    /// Each stamped report with its format and counts.
-    pub reports: Vec<(String, Format, Counts)>,
+    pub reports: Vec<StampedReport>,
+}
+
+/// The modification time of a file, if the platform gives it.
+fn mtime(root: &Path, rel: &str) -> Option<std::time::SystemTime> {
+    std::fs::metadata(root.join(rel)).ok()?.modified().ok()
+}
+
+/// The evidence that a report is older than the code tree (design 0.8.2, D103).
+/// R1: the stamp file of the report names another tree and holds the same
+/// bytes, and nothing wrote the report after that stamp. R2: a file of the code
+/// tree is newer than the report. R1 comes first. Equal times are no evidence.
+fn reuse_of(
+    root: &Path,
+    loaded: &Loaded,
+    tree_now: &str,
+    newest: Option<&(String, std::time::SystemTime)>,
+) -> Option<String> {
+    let at = mtime(root, &loaded.path)?;
+    let old = std::fs::read(root.join(stamp_path(&loaded.path)))
+        .ok()
+        .and_then(|b| Stamp::parse(&String::from_utf8_lossy(&b)).ok());
+    if let Some(old) = old
+        && !tree::matches(&old.tree, tree_now)
+        && old.report == report_hash(&loaded.bytes)
+        && mtime(root, &stamp_path(&loaded.path)).is_some_and(|s| at <= s)
+    {
+        return Some(format!("stamp {}", old.tree));
+    }
+    newest
+        .filter(|(_, t)| at < *t)
+        .map(|(path, _)| format!("file {}", one_line(path, COMMAND_MAX)))
+}
+
+/// Reads each report of `files` that git does not track. A report that git
+/// tracks, or that is unreadable, makes `Fatal::Refused`, and nothing is written.
+fn load_reports(repo: &Repo, files: &[String], tracked: &[String]) -> Result<Vec<Loaded>, Fatal> {
+    let mut why: Vec<String> = Vec::new();
+    for t in tracked {
+        why.push(format!("git tracks `{t}`"));
+    }
+    let mut loaded: Vec<Loaded> = Vec::new();
+    for f in files.iter().filter(|f| !tracked.contains(f)) {
+        match load_file(&repo.root, f) {
+            Ok(l) => loaded.push(l),
+            Err(e) => why.push(format!("`{f}`: {e}")),
+        }
+    }
+    if !why.is_empty() {
+        return Err(Fatal::Refused(format!(
+            "a report is unreadable, so nothing got a stamp: {}",
+            why.join("; ")
+        )));
+    }
+    Ok(loaded)
 }
 
 /// `spec-dna evidence stamp`: reads each report, and writes `<report>.stamp`
-/// with the tree hash and the hash of the report bytes. A report that is
-/// unreadable, or a report that git tracks, stops it before any write. The
-/// errors are `Fatal::Config` (no `reports` key, exit code 3), `Fatal::Refused`
-/// (no file, or an unreadable file, exit code 1) and `Fatal::Io` (exit code 4).
+/// with the tree hash and the hash of the report bytes, as a stamp of the kind
+/// `plain`. It adds the line `reused` where it finds evidence that the report is
+/// older than the code tree (R1 and R2, D103). A report that is unreadable, or a
+/// report that git tracks, stops it before any write. The errors are
+/// `Fatal::Config` (no `reports` key, exit code 3), `Fatal::Refused` (no file,
+/// or an unreadable file, exit code 1) and `Fatal::Io` (exit code 4).
 pub fn stamp(repo: &Repo, config: &Config) -> Result<Stamped, Fatal> {
     if config.evidence_reports.is_empty() {
         return Err(Fatal::Config(
@@ -911,35 +1107,176 @@ pub fn stamp(repo: &Repo, config: &Config) -> Result<Stamped, Fatal> {
         )));
     }
     let tracked = tree::tracked_reports(repo, config).map_err(Fatal::Io)?;
-    let mut why: Vec<String> = Vec::new();
-    for t in &tracked {
-        why.push(format!("git tracks `{t}`"));
-    }
-    let mut loaded: Vec<Loaded> = Vec::new();
-    for f in files.iter().filter(|f| !tracked.contains(f)) {
-        match load_file(&repo.root, f) {
-            Ok(l) => loaded.push(l),
-            Err(e) => why.push(format!("`{f}`: {e}")),
-        }
-    }
-    if !why.is_empty() {
-        return Err(Fatal::Refused(format!(
-            "a report is unreadable, so nothing got a stamp: {}",
-            why.join("; ")
-        )));
-    }
-    let (now, _) = tree::compute(repo, config).map_err(Fatal::Io)?;
+    let loaded = load_reports(repo, &files, &tracked)?;
+    let entries = tree::entries(repo, config).map_err(Fatal::Io)?;
+    let now = tree::hash_entries(&entries);
+    let newest = tree::newest(&repo.root, &entries);
     let mut reports = Vec::new();
     for l in &loaded {
+        let reused = reuse_of(&repo.root, l, &now, newest.as_ref());
         let stamp = Stamp {
             tree: now.clone(),
             report: report_hash(&l.bytes),
+            kind: Kind::Plain {
+                reused: reused.clone(),
+            },
         };
         std::fs::write(repo.root.join(stamp_path(&l.path)), stamp.render())
             .map_err(|e| Fatal::Io(format!("cannot write the stamp of `{}`: {e}", l.path)))?;
-        reports.push((l.path.clone(), l.format, Counts::of(&l.cases)));
+        reports.push(StampedReport {
+            path: l.path.clone(),
+            format: l.format,
+            counts: Counts::of(&l.cases),
+            reused,
+        });
     }
     Ok(Stamped { tree: now, reports })
+}
+
+/// What `run` knows of a report file before the program starts, and after.
+#[derive(PartialEq, Eq)]
+struct Seen {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    /// The hash of the bytes. `None` for a file above the size limit.
+    hash: Option<String>,
+}
+
+/// The state of each file that `[evidence] reports` matches.
+fn snapshot(
+    root: &Path,
+    globs: &[String],
+) -> Result<std::collections::BTreeMap<String, Seen>, Fatal> {
+    let mut out = std::collections::BTreeMap::new();
+    for f in find(root, globs).map_err(Fatal::Io)? {
+        let Ok(meta) = std::fs::metadata(root.join(&f)) else {
+            continue;
+        };
+        let hash = if meta.len() <= MAX_BYTES {
+            std::fs::read(root.join(&f)).ok().map(|b| report_hash(&b))
+        } else {
+            None
+        };
+        out.insert(
+            f,
+            Seen {
+                len: meta.len(),
+                modified: meta.modified().ok(),
+                hash,
+            },
+        );
+    }
+    Ok(out)
+}
+
+/// The result of `evidence run`.
+pub struct Ran {
+    pub tree: String,
+    /// The exit code of the program.
+    pub exit: i32,
+    /// Each report of the run, with its stamp.
+    pub reports: Vec<StampedReport>,
+    /// Each file that `[evidence] reports` matches and that the run did not write.
+    pub kept: Vec<String>,
+}
+
+/// `spec-dna evidence run -- <program> [<arg>...]` (design 0.8.2, D102). It runs
+/// the program with no shell and stamps each report that the run wrote, with the
+/// kind `run`. A report of the run is a new file, or a file whose bytes or
+/// modification time changed. The errors are `Fatal::Config` (no `reports` key,
+/// exit code 3), `Fatal::Refused` (exit code 1: git tracks a report, the code
+/// tree changed during the run, a signal ended the program, no report of the
+/// run, or an unreadable report; nothing gets a stamp) and `Fatal::Io` (the
+/// program cannot start, or a file error, exit code 4). A program that exits
+/// with a code that is not 0 still gives `Ok`: the caller reads `exit`.
+pub fn run(repo: &Repo, config: &Config, program: &[String]) -> Result<Ran, Fatal> {
+    let Some((name, args)) = program.split_first() else {
+        return Err(Fatal::Usage(
+            "`evidence run` needs a program after `--`".to_string(),
+        ));
+    };
+    if config.evidence_reports.is_empty() {
+        return Err(Fatal::Config(
+            "`evidence run` needs `[evidence] reports` in spec-dna.toml: set it to the globs of the report files".to_string(),
+        ));
+    }
+    let tracked = tree::tracked_reports(repo, config).map_err(Fatal::Io)?;
+    if !tracked.is_empty() {
+        let list = tracked
+            .iter()
+            .map(|t| format!("`{t}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(Fatal::Refused(format!(
+            "git tracks {list}, and a committed report or stamp can be a hand-written one; remove it from git (`git rm --cached`) and add it to `.gitignore`. The program did not start"
+        )));
+    }
+    let (before_tree, _) = tree::compute(repo, config).map_err(Fatal::Io)?;
+    let before = snapshot(&repo.root, &config.evidence_reports)?;
+    let status = std::process::Command::new(name)
+        .args(args)
+        .status()
+        .map_err(|e| Fatal::Io(format!("cannot start `{name}`: {e}")))?;
+    let (after_tree, _) = tree::compute(repo, config).map_err(Fatal::Io)?;
+    if !tree::matches(&before_tree, &after_tree) {
+        return Err(Fatal::Refused(format!(
+            "the code tree changed during the run (before: {before_tree}, after: {after_tree}), and no tree holds for the whole run. Nothing got a stamp"
+        )));
+    }
+    let Some(exit) = status.code() else {
+        return Err(Fatal::Refused(format!(
+            "a signal ended `{name}`. Nothing got a stamp"
+        )));
+    };
+    let tracked = tree::tracked_reports(repo, config).map_err(Fatal::Io)?;
+    let after = snapshot(&repo.root, &config.evidence_reports)?;
+    let mut wrote: Vec<String> = Vec::new();
+    let mut kept: Vec<String> = Vec::new();
+    for (f, seen) in &after {
+        if before.get(f) == Some(seen) {
+            kept.push(f.clone());
+        } else {
+            wrote.push(f.clone());
+        }
+    }
+    if wrote.is_empty() {
+        return Err(Fatal::Refused(format!(
+            "the run wrote no report that `[evidence] reports` matches ({}). Nothing got a stamp, and each old stamp stays",
+            config
+                .evidence_reports
+                .iter()
+                .map(|g| format!("`{g}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
+    let loaded = load_reports(repo, &wrote, &tracked)?;
+    let command = command_text(program);
+    let mut reports = Vec::new();
+    for l in &loaded {
+        let stamp = Stamp {
+            tree: before_tree.clone(),
+            report: report_hash(&l.bytes),
+            kind: Kind::Run {
+                exit,
+                command: command.clone(),
+            },
+        };
+        std::fs::write(repo.root.join(stamp_path(&l.path)), stamp.render())
+            .map_err(|e| Fatal::Io(format!("cannot write the stamp of `{}`: {e}", l.path)))?;
+        reports.push(StampedReport {
+            path: l.path.clone(),
+            format: l.format,
+            counts: Counts::of(&l.cases),
+            reused: None,
+        });
+    }
+    Ok(Ran {
+        tree: before_tree,
+        exit,
+        reports,
+        kept,
+    })
 }
 
 #[cfg(test)]
@@ -1045,14 +1382,104 @@ mod tests {
 
     #[test]
     fn the_stamp_round_trips_and_rejects_bad_text() {
-        let s = Stamp {
+        let plain = Stamp {
             tree: "3f2a9c1b7e0d4a11".into(),
             report: "9c1b7e0d4a113f2a".into(),
+            kind: Kind::Plain { reused: None },
         };
-        assert_eq!(Stamp::parse(&s.render()).unwrap(), s);
+        assert_eq!(Stamp::parse(&plain.render()).unwrap(), plain);
         assert!(Stamp::parse("spec-dna-stamp 1\ntree 3f2a9c1b7e0d4a11\n").is_err());
         assert!(Stamp::parse("spec-dna-stamp 1\ntree xyz\nreport 9c1b7e0d4a113f2a\n").is_err());
         assert!(Stamp::parse("wrong\n").is_err());
+    }
+
+    #[test]
+    fn a_stamp_of_each_kind_round_trips() {
+        let tree = "3f2a9c1b7e0d4a11".to_string();
+        let report = "9c1b7e0d4a113f2a".to_string();
+        for kind in [
+            Kind::Plain {
+                reused: Some("stamp 0123456789abcdef".into()),
+            },
+            Kind::Plain {
+                reused: Some("file src/a b.rs".into()),
+            },
+            Kind::Run {
+                exit: 1,
+                command: "cargo test --workspace".into(),
+            },
+            Kind::Run {
+                exit: -1,
+                command: " x  y ".into(),
+            },
+        ] {
+            let s = Stamp {
+                tree: tree.clone(),
+                report: report.clone(),
+                kind,
+            };
+            assert_eq!(Stamp::parse(&s.render()).unwrap(), s, "{}", s.render());
+        }
+        let run = Stamp {
+            tree,
+            report,
+            kind: Kind::Run {
+                exit: 0,
+                command: "cargo test".into(),
+            },
+        };
+        assert_eq!(
+            run.render(),
+            "spec-dna-stamp 2\ntree 3f2a9c1b7e0d4a11\nreport 9c1b7e0d4a113f2a\nkind run\nexit 0\ncommand cargo test\n"
+        );
+    }
+
+    #[test]
+    fn a_stamp_of_version_1_is_a_plain_stamp_and_a_stamp_of_version_2_needs_its_kind() {
+        let t = "tree 3f2a9c1b7e0d4a11\nreport 9c1b7e0d4a113f2a\n";
+        let s = Stamp::parse(&format!("spec-dna-stamp 1\n{t}")).unwrap();
+        assert_eq!(s.kind, Kind::Plain { reused: None });
+        // Version 1 has the 2 keys only.
+        assert!(Stamp::parse(&format!("spec-dna-stamp 1\n{t}kind plain\n")).is_err());
+        assert!(Stamp::parse(&format!("spec-dna-stamp 1\n{t}reused file a\n")).is_err());
+        let bad = [
+            // No kind, an unknown kind, a duplicate key.
+            format!("spec-dna-stamp 2\n{t}"),
+            format!("spec-dna-stamp 2\n{t}kind other\n"),
+            format!("spec-dna-stamp 2\n{t}kind plain\nkind plain\n"),
+            // A key of the other kind, and a missing key.
+            format!("spec-dna-stamp 2\n{t}kind plain\nexit 0\n"),
+            format!("spec-dna-stamp 2\n{t}kind plain\ncommand x\n"),
+            format!("spec-dna-stamp 2\n{t}kind run\nexit 0\n"),
+            format!("spec-dna-stamp 2\n{t}kind run\ncommand x\n"),
+            format!("spec-dna-stamp 2\n{t}kind run\nexit 0\ncommand x\nreused file a\n"),
+            // A value of another form.
+            format!("spec-dna-stamp 2\n{t}kind run\nexit x\ncommand y\n"),
+            format!("spec-dna-stamp 2\n{t}kind plain\nreused stamp xyz\n"),
+            format!("spec-dna-stamp 2\n{t}kind plain\nreused other a\n"),
+            format!("spec-dna-stamp 2\n{t}kind plain\nreused file \n"),
+            format!("spec-dna-stamp 2\n{t}kind plain\nextra 1\n"),
+        ];
+        for text in bad {
+            assert!(Stamp::parse(&text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_command_of_a_stamp_is_one_short_line() {
+        let program = |parts: &[&str]| parts.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            command_text(&program(&["sh", "-c", "a && b"])),
+            "sh -c a && b"
+        );
+        assert_eq!(command_text(&program(&["x", "a\nb\tc"])), "x a?b?c");
+        let long = command_text(&program(&["x", &"\u{e9}".repeat(2000)]));
+        assert!(
+            long.len() <= COMMAND_MAX && long.len() > COMMAND_MAX - 2,
+            "{}",
+            long.len()
+        );
+        assert!(long.is_char_boundary(long.len()));
     }
 
     #[test]

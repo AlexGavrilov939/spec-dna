@@ -1125,6 +1125,10 @@ impl Profile {
             // only with a `[evidence] reports` key that is not empty.
             "SD613" | "SD614" | "SD615" | "SD617" => (None, Some(E), Some(E)),
             "SD616" | "SD621" => (None, Some(W), Some(E)),
+            // A plain stamp that holds the line `reused` (design 0.8.2, D103). A
+            // new rule is a warning (ADR 0003), and a touch with no change can
+            // give it, so it is a warning in `strict` too.
+            "SD622" => (None, Some(W), Some(W)),
             // The proof levels and the proof debt (design 0.8.0, D2). Off in
             // `lite`. SD618 and SD619 run on a marker, and SD620 on the key
             // `reliable-for`.
@@ -1185,7 +1189,9 @@ pub const GROUPS: [(&str, &[&str]); 13] = [
     ("evidence", &["SD103", "SD105", "SD608"]),
     (
         "reports",
-        &["SD613", "SD614", "SD615", "SD616", "SD617", "SD621"],
+        &[
+            "SD613", "SD614", "SD615", "SD616", "SD617", "SD621", "SD622",
+        ],
     ),
     ("proof", &["SD618", "SD619", "SD620"]),
     (
@@ -4106,6 +4112,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             (Code::ReportUnreadable, None, Some(E), Some(E)),
             (Code::RequirementUnproven, None, Some(W), Some(E)),
             (Code::ChangeUnproven, None, Some(E), Some(E)),
+            (Code::ReportReused, None, Some(W), Some(W)),
         ];
         for (code, lite, standard, strict) in rows {
             for (profile, want) in [("lite", lite), ("standard", standard), ("strict", strict)] {
@@ -4119,8 +4126,8 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
                 .collect();
             assert_eq!(groups, ["reports"], "{}", code.code());
         }
-        // SD613 to SD617, and SD621 (its row has a test of its own).
-        assert_eq!(Code::REPORT_CODES.len(), 6);
+        // SD613 to SD617, SD621 (its row has a test of its own) and SD622.
+        assert_eq!(Code::REPORT_CODES.len(), 7);
     }
 
     #[test]
