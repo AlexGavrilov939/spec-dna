@@ -638,6 +638,22 @@ The second exception is the steps of the hook in `acceptor.md` (design D93 item 
 
 The records of the reruns are in `bench/results/evals/`. The newest batch of a skill gives its row in the table `RELEASE` of `src/verdict.rs`. `spec-dna eval verdict --release` prints the table.
 
+### The freeze of the skill texts for the reruns of 0.8.1
+
+The skill texts of the profiles `standard` and `strict` of 0.8.1 are frozen at the commit c87f1f8 of `master`. No later commit of the release candidate changes one of them. Of the files of the table above and of the skill `execute`, only `execute` has a new text in 0.8.1:
+
+| File | `h:` hash | Against 0.8.0 |
+| --- | --- | --- |
+| `spec-dna-execute.md` | `a027cb96143977a2` | New: the lines of a task brief and the return states |
+| `spec-dna-specify.md` | `fa288a78b8aa58bd` | The same |
+| `spec-dna-write-plan.md` | `8757f6f2dd550c22` | The same |
+| `spec-dna-finish.md` | `16570fd7da0cebad` | The same |
+| `spec-dna-review.md` | `5e2e6537227c836b` | The same |
+| `acceptor.md` with `advisor = true` and the hook `protect-approvals` | `f541cad357de8926` | The same |
+| `acceptor.md` with `advisor = false` and no hook | `8d2fbb209d82b266` | The same |
+
+A rerun of 0.8.1 thus measures `execute`. The skill `review` gets no paid run in 0.8.1: it has no harder set of evals.
+
 ### The reruns of 0.8.0
 
 The reruns of D66 are paid runs with `--harness lean`. The tree was built with version 0.8.0: the commit 70b4349 for `specify` and `write-plan`, and the head of the branch of pull request 107 (commit 3af6947, squashed into 5bc5c17) for `finish`. That commit sets `class: routine` in the fixtures of `finish` (see below), and it changes no skill text. Claude Code was 2.1.330, with the model `claude-opus-5-5` and the advisor `claude-fable-5-2`. The skill texts are the frozen texts of the section above. Each skill has 5 evals, 3 runs and 2 arms: 15 pairs.
