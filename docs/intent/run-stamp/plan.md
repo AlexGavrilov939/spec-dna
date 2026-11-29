@@ -20,6 +20,10 @@ status: approved
 - `docs/init.md` The note of the hook.
 - `docs/guides/change.md` The section "Test reports in CI".
 - `docs/glossary.md` The terms "run stamp" and "plain stamp".
+- `src/finish.rs` The note of SD622 as a warning at step 5.1, the stop where a rule makes SD622 an error, and the text of the stop.
+- `tests/init_change.rs` The text of the note of a test hook.
+- `tests/upgrade_cli.rs` The text of the note of a test hook.
+- `docs/config.md` The codes of the group `reports`.
 
 ## Order
 
