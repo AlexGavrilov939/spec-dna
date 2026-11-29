@@ -1781,8 +1781,8 @@ fn flow_value<'a>(group: &'a str, key: &str) -> Option<&'a str> {
 }
 
 /// The id of each hook of a `.pre-commit-config.yaml` text whose entry runs the
-/// tests and does not run `spec-dna evidence stamp`, in the order of the file
-/// (design 0.8.1, D89). The scan reads lines, as `typos_hook` does. A line
+/// tests and does not run `spec-dna evidence stamp` or `spec-dna evidence run`,
+/// in the order of the file (design 0.8.1, D89, and 0.8.2, D102). The scan reads lines, as `typos_hook` does. A line
 /// `- id: <name>` starts a hook, and its `entry:` is the command: one line, a
 /// block (`|` or `>`) or a flow group `{id: <name>, entry: <command>}`. The id
 /// is a name, not a command, so a hook with no `entry:` is no finding.
@@ -1858,7 +1858,7 @@ pub fn test_hooks_without_stamp(pre_commit: &str) -> Vec<String> {
         .into_iter()
         .filter(|(_, entry)| {
             let flat = entry.split_whitespace().collect::<Vec<_>>().join(" ");
-            runs_tests(entry) && !flat.contains("evidence stamp")
+            runs_tests(entry) && !flat.contains("evidence stamp") && !flat.contains("evidence run")
         })
         .map(|(id, _)| id)
         .filter(|id| !id.is_empty())
@@ -2355,6 +2355,18 @@ mod test_hook_tests {
         assert!(test_hooks_without_stamp("").is_empty());
         // The entry of the hook before is not the entry of the next hook.
         let yaml = "- id: a\n  entry: sh -c 'pytest && spec-dna evidence stamp'\n- id: tests\n  entry: pytest\n";
+        assert_eq!(test_hooks_without_stamp(yaml), ["tests"]);
+    }
+
+    #[test]
+    fn a_hook_that_runs_evidence_run_is_not_named() {
+        let yaml = "      - id: tests\n        entry: spec-dna evidence run -- pytest -q\n";
+        assert!(test_hooks_without_stamp(yaml).is_empty());
+        let yaml =
+            "      - id: tests\n        entry: sh -c 'spec-dna evidence run -- cargo test'\n";
+        assert!(test_hooks_without_stamp(yaml).is_empty());
+        // The words of another command do not count.
+        let yaml = "      - id: tests\n        entry: sh -c 'pytest && echo evidence'\n";
         assert_eq!(test_hooks_without_stamp(yaml), ["tests"]);
     }
 

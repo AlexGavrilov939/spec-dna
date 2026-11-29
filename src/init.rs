@@ -2925,11 +2925,12 @@ pub fn typos_note(read: &dyn Fn(&str) -> Option<String>) -> Option<String> {
 }
 
 /// The note for a pre-commit hook that runs the tests and does not run `spec-dna
-/// evidence stamp` (design 0.8.1, D89). Each commit writes the report again, so
-/// the stamp of the report is stale.
+/// evidence stamp` or `spec-dna evidence run` (design 0.8.1, D89, and 0.8.2,
+/// D102). Each commit writes the report again, so the stamp of the report is
+/// stale. The text after the link names `evidence run`.
 fn test_hook_note_text(id: &str) -> String {
     format!(
-        "the pre-commit hook `{id}` runs the tests. If it writes a report that `[evidence] reports` matches, each commit writes the report again after `spec-dna evidence stamp`, and `check --reports` gives SD614. Run the stamp in the same hook: entry: sh -c '<test command> && spec-dna evidence stamp' (docs/test-report.md#a-hook-that-runs-the-tests)"
+        "the pre-commit hook `{id}` runs the tests. If it writes a report that `[evidence] reports` matches, each commit writes the report again after `spec-dna evidence stamp`, and `check --reports` gives SD614. Run the stamp in the same hook: entry: sh -c '<test command> && spec-dna evidence stamp' (docs/test-report.md#a-hook-that-runs-the-tests). As an alternative, use `spec-dna evidence run -- <test command>` as the entry: it runs the tests and stamps the reports of the run"
     )
 }
 
