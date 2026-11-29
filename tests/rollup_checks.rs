@@ -1147,7 +1147,12 @@ fn a_decision_that_is_not_accepted_is_no_item() {
     let r = with_storage_summary(r);
     assert!(!r.read("docs/summaries/storage.md").contains("decisions/"));
     let (_, out) = check_all(&r);
-    assert!(!out.contains("SD64"), "{out}");
+    // The area has no item, so the summary has no pin and an empty frontier:
+    // SD649 (design 0.8.2, item 4) is the one finding of the group.
+    for code in 641..=648 {
+        assert!(!out.contains(&format!("SD{code}")), "{out}");
+    }
+    assert_eq!(lines_of(&out, "SD649").len(), 1, "{out}");
 }
 
 #[test]
@@ -1891,7 +1896,7 @@ fn the_message_of_sd649_names_the_reason_of_the_empty_frontier() {
     );
     // An area folder that holds no document.
     let r = no_pin_project("standard", "draft");
-    r.git(&["rm", "-q", "-f", "docs/requirements/valves/closing.md"]);
+    std::fs::remove_file(r.dir.join("docs/requirements/valves/closing.md")).unwrap();
     r.write("docs/requirements/valves/.gitkeep", "");
     let (_, out) = check_all(&r);
     let found = lines_of(&out, "SD649");

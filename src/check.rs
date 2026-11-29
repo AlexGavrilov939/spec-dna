@@ -170,7 +170,8 @@ pub fn diagnose_against(config: &Config, c: &Corpus, base: Option<&Corpus>) -> V
 /// applies the severity. A tree with no such document gives nothing.
 fn rollup_diags(config: &Config, c: &Corpus, base: Option<&Corpus>) -> Vec<Diag> {
     use crate::rollup::Kind;
-    const CODES: [Code; 8] = [
+    const CODES: [Code; 9] = [
+        Code::SummaryNoPin,
         Code::SummaryAppliesToUnmatched,
         Code::SummaryStale,
         Code::SummaryIncomplete,
@@ -216,6 +217,7 @@ fn rollup_diags(config: &Config, c: &Corpus, base: Option<&Corpus>) -> Vec<Diag>
                 Kind::NoArea => Code::SummaryNoArea,
                 Kind::Note => Code::SummaryNoteChanged,
                 Kind::RestsOnNothing => Code::SummaryRestsOnNothing,
+                Kind::NoPin => Code::SummaryNoPin,
             };
             // With the key `rolls-up`, the message ends with the source layers,
             // and the fix of the code names them (design 0.8.1, D84).
