@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Two findings of `check`: a summary with no pin, and a tag above a group: plan
 
