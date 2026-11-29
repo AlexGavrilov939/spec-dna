@@ -158,7 +158,7 @@ An active requirement is a requirement of a document with the status `active`, a
 
 ### A summary with no pin
 
-A summary has no pin when the frontier of its area is empty. An example is an area whose requirements are all drafts: a draft is no item, so `refresh` writes no pin. `context` then serves an empty summary. SD649 gives a warning for it, and its message names the reason: each requirement under the summary is a draft, no requirement under it is active, or no document of a source layer is in its area. Make a requirement of the area active, then run `spec-dna refresh <id>`. As an alternative, delete the summary until the area has an active requirement.
+A summary has no pin when the frontier of its area is empty. An example is an area whose requirements are all drafts: a draft is no item, so `refresh` writes no pin. `context` then serves an empty summary. SD649 gives a warning for it, and its message names the reason: each requirement under the summary is a draft (or each document, where a document of the area has another type), no requirement under it is active, or no document of a source layer is in its area. Make a requirement of the area active, then run `spec-dna refresh <id>`. As an alternative, turn SD649 off with a rule until the area has an active requirement. Do not delete the summary: in a layer with `keep = "forever"`, a deleted document gives SD202.
 
 SD649 holds only where no roll-up document pins the summary. A summary with an item in its frontier and no pin has SD642. A summary that another roll-up document pins has SD646. Thus each case of a summary with no pin has one of the 3 codes ([diagnostics.md](diagnostics.md#roll-up-sd641-to-sd649)).
 

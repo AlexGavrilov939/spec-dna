@@ -970,9 +970,10 @@ impl<'a> Rollup<'a> {
                         line: 1,
                         target: String::new(),
                         message: format!(
-                            "`{}` has no pin and an empty frontier ({}), and no roll-up document pins it, so `context` serves an empty summary; add an active requirement to its area, or delete the summary",
+                            "`{}` has no pin and an empty frontier ({}), and no roll-up document pins it, so `context` serves an empty summary; add an active requirement to its area, then run `spec-dna refresh {}`",
                             d.id,
-                            self.empty_reason(area)
+                            self.empty_reason(area),
+                            d.id
                         ),
                     },
                 ));
