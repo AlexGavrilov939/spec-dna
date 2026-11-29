@@ -1717,7 +1717,15 @@ fn team_page(h: &Harness) -> String {
 /// `protect-approvals` is new in 0.7.0, `protect-tests` is new in 0.6.0, the
 /// other hooks are in 0.5.0.
 pub fn hooks_version(h: &Harness) -> &'static str {
-    if h.card_hook_on() || h.fix_hook_on() {
+    // The flags `--state`, `--agent` and `--blocked` are new in 0.8.2 (design
+    // 0.8.2, D105). A hook of 0.8.1 ignores them, so a command that carries one
+    // needs 0.8.2.
+    let states = h.states() != harness_text::States::Default;
+    if (h.card_hook_on() && (states || !h.card_agent_names().is_empty()))
+        || (h.fix_hook_on() && states)
+    {
+        "0.8.2"
+    } else if h.card_hook_on() || h.fix_hook_on() {
         "0.8.1"
     } else if h.approvals_hook_on() {
         "0.7.0"
