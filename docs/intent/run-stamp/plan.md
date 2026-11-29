@@ -34,7 +34,7 @@ The responsible agent of t1 is `test-engineer`, of t2 `core-engineer`, of t3 `di
 - [x] t3: Add R1 and R2, the `reused` line, SD622 with its profile rows, and the `reused` field of `evidence stamp --json`. Files: `src/report.rs`, `src/tree.rs`, `src/diag.rs`, `src/config.rs`, `src/main.rs`. Verify: the tests of SD622 and the unit test of the profile rows pass. Hours: 6.
 - [x] t4: Name `evidence run` in the note for a test hook. A hook entry that holds `evidence run` or `evidence stamp` gets no note. Files: `src/detect.rs`, `src/init.rs`. Verify: `cargo test --test init_profiles` passes. Hours: 2.
 - [x] t5: Write the reference pages. The entry of the CHANGELOG is left to the release change. Files: `docs/commands.md`, `docs/test-report.md`, `docs/diagnostics.md`, `docs/profiles.md`, `docs/init.md`, `docs/guides/change.md`, `docs/glossary.md`. Verify: `pre-commit run --all-files`. Hours: 3.
-- [ ] t6: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish run-stamp --dry-run`. Hours: 2.
+- [x] t6: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish run-stamp --dry-run`. Hours: 2.
 
 ## Risks
 
