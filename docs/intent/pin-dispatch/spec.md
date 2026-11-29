@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A command on a tree with an older pin runs the binary of the pin: spec
 
