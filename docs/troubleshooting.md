@@ -60,6 +60,20 @@ Each project pins one version in `spec-dna.toml`, so each person and CI get the 
 
 The exit code is 3.
 
+If the pin is an older pin of the minor line of the binary, the message has one more line:
+
+```text
+  Or install it in <versions>/0.6.0/bin/, and spec-dna runs it for this tree (docs/quickstart.md#keep-2-versions)
+```
+
+Install the pinned version in that folder ([Keep 2 versions](quickstart.md#keep-2-versions)). Then each command in that work tree runs the binary of the pin, and no upgrade is needed. Use these checks when the command still stops or runs the wrong binary:
+
+- The pin has 3 numbers, and its first 2 numbers are the first 2 numbers of the binary. A newer pin and a pin of another minor line keep the exit code 3.
+- The file is `<versions>/<pin>/bin/spec-dna`, and it has the execute mode. If it exists and cannot start, the exit code is 4, and the message names the file.
+- `SPEC_DNA_VERSIONS` is an absolute path, or it is not set. A relative path gives no folder.
+- The binary of the checkout of spec-dna itself (a tree binary) runs no other binary.
+- The binary that you started is not the file in the folder. A binary that finds its own canonical path in `SPEC_DNA_DISPATCHED` runs no other binary, and it stops with the message above.
+
 ## check
 
 ### Each document gives SD303
