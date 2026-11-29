@@ -154,7 +154,13 @@ The frontier of a document is the set of items that it must pin:
 
 An active requirement is a requirement of a document with the status `active`, as SD608 reads it. A pin must name an item of the frontier. The frontier holds only items below the document. Thus a pin to a document of the same or a higher level gives SD643, and no cycle can pass `check`.
 
-`check` compares the pins with the frontier and the current hashes ([SD641 to SD648](diagnostics.md#roll-up-sd641-to-sd649)). `spec-dna refresh` writes the pins ([commands.md](commands.md#refresh)). The gate checks the pins, never the meaning: a summary with a wrong text and current pins passes. A `system` or `product` document starts with `rests-on: []` in its front matter, and `spec-dna refresh system` writes the pins. A document with no `rests-on` is not a roll-up document, and a 0.7.1 tree has none.
+`check` compares the pins with the frontier and the current hashes ([SD641 to SD649](diagnostics.md#roll-up-sd641-to-sd649)). `spec-dna refresh` writes the pins ([commands.md](commands.md#refresh)). The gate checks the pins, never the meaning: a summary with a wrong text and current pins passes. A `system` or `product` document starts with `rests-on: []` in its front matter, and `spec-dna refresh system` writes the pins. A document with no `rests-on` is not a roll-up document, and a 0.7.1 tree has none.
+
+### A summary with no pin
+
+A summary has no pin when the frontier of its area is empty. An example is an area whose requirements are all drafts: a draft is no item, so `refresh` writes no pin. `context` then serves an empty summary. SD649 gives a warning for it, and its message names the reason: each requirement under the summary is a draft, no requirement under it is active, or no document of a source layer is in its area. Make a requirement of the area active, then run `spec-dna refresh <id>`. As an alternative, delete the summary until the area has an active requirement.
+
+SD649 holds only where no roll-up document pins the summary. A summary with an item in its frontier and no pin has SD642. A summary that another roll-up document pins has SD646. Thus each case of a summary with no pin has one of the 3 codes ([diagnostics.md](diagnostics.md#roll-up-sd641-to-sd649)).
 
 ### The source layers
 
