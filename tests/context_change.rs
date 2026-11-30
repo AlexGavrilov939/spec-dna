@@ -193,6 +193,7 @@ fn the_line_of_no_citation_reads_only_the_sections_outside_the_tier() {
     change(&r, "alpha-change", &Spec::files("- `src/x.rs`"));
     ready(&r);
     let out = ok(&r, &["context", "--path", "src/x.rs"]);
+    assert!(out.contains(NOTE), "{out}");
     assert!(
         out.contains("<!-- no document cites or applies to src/x.rs;"),
         "{out}"
@@ -240,7 +241,7 @@ fn a_path_that_a_valid_delta_line_names() {
 }
 
 #[test]
-fn a_delta_line_that_is_not_valid_names_no_path() {
+fn guard_a_delta_line_that_is_not_valid_names_no_path() {
     let r = project();
     let mut s = Spec::files("- none");
     s.delta = "- ADD requirements/valves: no key and no sentence.";
@@ -251,7 +252,7 @@ fn a_delta_line_that_is_not_valid_names_no_path() {
 }
 
 #[test]
-fn a_delta_line_names_the_document_of_its_id_only() {
+fn guard_a_delta_line_names_the_document_of_its_id_only() {
     let r = project();
     let mut s = Spec::files("- none");
     s.delta = "- ADD requirements/nothing#open: The controller SHALL open the valve.";
@@ -456,6 +457,49 @@ fn the_other_sections_get_the_budget_that_the_tier_leaves() {
         .expect("the tier");
     assert!(rule < tier, "{out}");
     assert!(!out.contains("on-request, not served"), "{out}");
+}
+
+#[test]
+fn the_output_stays_in_the_budget_when_other_sections_fill_it() {
+    // 20 rules of 1,500 characters apply to the path. Alone, they fill each
+    // budget of the loop, so the tier must take its room from them.
+    for budget in [4000u32, 8000, 20000] {
+        for count in [1usize, 3] {
+            let r = project();
+            for n in 0..20 {
+                r.write(
+                    &format!("docs/rules/valves-{n:02}.md"),
+                    &format!(
+                        "---\ntype: rule\nstatus: active\napplies-to: [\"src/**\"]\n---\n# Valve rules {n}\n\n## Rules\n\n- **close**: The controller SHALL close each valve after {n} minutes.\n\n{}\n",
+                        fill("rule", 1500)
+                    ),
+                );
+            }
+            for slug in ["alpha-change", "bravo-change", "carol-change"]
+                .iter()
+                .take(count)
+            {
+                change(&r, slug, &Spec::files("- `src/x.rs`"));
+            }
+            ready(&r);
+            let b = budget.to_string();
+            let json = ok(
+                &r,
+                &["context", "--path", "src/x.rs", "--budget", &b, "--json"],
+            );
+            let used = number(&json, "used");
+            assert!(used <= budget, "{count} at {budget}: used {used}");
+            assert!(json.contains("\"tier\":\"rule\""), "{count} at {budget}");
+            assert!(json.contains("\"tier\":\"change\""), "{count} at {budget}");
+            // The tier is last in the output: no other unit comes after it.
+            let tiers: Vec<bool> = units(&json)
+                .into_iter()
+                .map(|u| u.contains("\"tier\":\"change\""))
+                .collect();
+            let first = tiers.iter().position(|&t| t).unwrap();
+            assert!(tiers[first..].iter().all(|&t| t), "{count} at {budget}");
+        }
+    }
 }
 
 // The guards: each request that no started change names keeps the bytes of the
