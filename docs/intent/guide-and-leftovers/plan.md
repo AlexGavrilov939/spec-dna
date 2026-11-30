@@ -36,7 +36,7 @@ The responsible agent of t1 and t2 is `hygiene-engineer`, of t3 and t4 `transcri
 - [x] t6: List the files outside the set of `upgrade` that name the old version or tag, and say which acceptance records stay valid after its commit. Files: `src/upgrade.rs`, `tests/init_profiles.rs`. Verify: the tests on the fixtures of 0.8.1 pass and a second run is silent. Hours: 4.
 - [x] t7: Add `notes` to `upgrade --json`. Files: `src/upgrade.rs`, `src/main.rs`, `tests/init_profiles.rs`. Verify: the test of the `--json` output passes. Hours: 2.
 - [x] t8: Write the reference pages. The entry of the CHANGELOG is left to the release change. Files: `docs/commands.md`, `docs/transcript.md`, `docs/harness.md`. Verify: `pre-commit run --all-files`. Hours: 3.
-- [ ] t9: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish guide-and-leftovers --dry-run`. Hours: 2.
+- [x] t9: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish guide-and-leftovers --dry-run`. Hours: 2.
 
 ## Risks
 
