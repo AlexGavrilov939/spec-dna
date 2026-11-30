@@ -1,5 +1,5 @@
 ---
-status: draft
+status: accepted
 class: higher-risk
 ---
 # The first summary, the cost of a session, `outline` for shell and YAML, and the notes of `upgrade`
