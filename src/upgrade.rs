@@ -1149,7 +1149,7 @@ fn records_note(tree: &Tree, plan: &Plan, own: &BTreeSet<String>) -> Option<Stri
     };
     if effect.stale.is_empty() {
         return Some(format!(
-            "these acceptance records stay valid after the commit of upgrade: {}. upgrade changes no code path that a record lists or that its scope matches",
+            "the commit of upgrade makes none of these acceptance records stale (SD929): {}. upgrade changes no code path that a record lists or that its scope matches. The note does not check the state of a record before the commit",
             quote(effect.valid.iter().collect())
         ));
     }
@@ -1165,12 +1165,12 @@ fn records_note(tree: &Tree, plan: &Plan, own: &BTreeSet<String>) -> Option<Stri
         String::new()
     } else {
         format!(
-            "these acceptance records stay valid: {}; ",
+            "; it makes none of these stale: {}",
             quote(effect.valid.iter().collect())
         )
     };
     Some(format!(
-        "after the commit of upgrade, {valid}these are stale (SD929), because upgrade changes a code path that the record lists or that its scope matches: {}. Accept the change again after the commit",
+        "the commit of upgrade makes these acceptance records stale (SD929): {}, because upgrade changes a code path that the record lists or that its scope matches. Accept the change again after the commit{valid}",
         stale.join(", ")
     ))
 }
@@ -1195,7 +1195,20 @@ fn project_notes(repo: &Repo, tree: &Tree, plan: &Plan) -> Result<Vec<String>, F
                 .flat_map(|m| [m.from.clone(), m.to.clone()]),
         )
         .collect();
-    Ok(old_version_note(&repo.git, plan, &own)?
+    // A file that `upgrade` keeps has its own `kept` line: it is no file for a
+    // hand edit of the version.
+    let skip: BTreeSet<String> = own
+        .iter()
+        .cloned()
+        .chain(
+            plan.files
+                .kept
+                .iter()
+                .chain(&plan.docs.kept)
+                .map(|line| kept_path(line).0),
+        )
+        .collect();
+    Ok(old_version_note(&repo.git, plan, &skip)?
         .into_iter()
         .chain(records_note(tree, plan, &own))
         .collect())

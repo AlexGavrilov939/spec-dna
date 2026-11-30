@@ -2839,6 +2839,34 @@ fn upgrade_lists_the_files_outside_its_set_that_name_the_old_version() {
     assert!(!out.contains("old version"), "{out}");
 }
 
+/// A generated file that a person edited stays: `upgrade` reports it as `kept`,
+/// so it is not a file to edit by hand for the version.
+#[test]
+fn the_list_of_the_old_version_leaves_out_a_kept_harness_file() {
+    let r = project_of_0_7_1_with_old_names();
+    let path = ".claude/agents/verifier.md";
+    let text = r.read(path);
+    assert!(text.contains("<!-- spec-dna harness v0.7.1 "), "{text}");
+    r.write(path, &text.replacen("\n---\n", "\n---\nMy own rule.\n", 1));
+    r.commit("an edited generated file");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.lines().any(|l| l.contains("kept") && l.contains(path)),
+        "{out}"
+    );
+    assert_eq!(
+        r.read(path),
+        text.replacen("\n---\n", "\n---\nMy own rule.\n", 1)
+    );
+    let note = notes_of(&out)
+        .into_iter()
+        .find(|n| n.contains("old version"))
+        .expect("a note");
+    assert!(note.contains("is still in 3 files"), "{note}");
+    assert!(!note.contains(path), "{note}");
+}
+
 #[test]
 fn the_list_of_the_old_version_has_at_most_20_paths() {
     let r = project_of_0_7_1_with_old_names();
@@ -2943,8 +2971,9 @@ fn upgrade_names_the_acceptance_records_that_stay_valid() {
     let (code, out, err) = run(&r, &["upgrade"]);
     assert_eq!(code, 0, "{out}{err}");
     // `upgrade` writes the configuration only: it is a tool file, so it is no
-    // code path, and the hash of `paths` of each record stays.
-    let want = "note: these acceptance records stay valid after the commit of upgrade: `pump`, `valve`. upgrade changes no code path that a record lists or that its scope matches";
+    // code path, and the hash of `paths` of each record stays. The records of
+    // this test hold a made up `tree`: the note does not read it.
+    let want = "note: the commit of upgrade makes none of these acceptance records stale (SD929): `pump`, `valve`. upgrade changes no code path that a record lists or that its scope matches. The note does not check the state of a record before the commit";
     assert!(notes_of(&out).contains(&want), "{out}");
     // A second run is silent.
     r.commit("move to the new version");
