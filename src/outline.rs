@@ -1046,7 +1046,8 @@ fn items(family: Family, text: &str) -> Vec<Item> {
             (lines, defs)
         }
         Family::Yaml => {
-            let lines = plain_lines(text, false);
+            let mut lines = plain_lines(text, false);
+            attach_yaml(&mut lines);
             let defs = yaml_defs(&lines);
             (lines, defs)
         }
@@ -1137,13 +1138,32 @@ fn plain_lines(text: &str, shebang: bool) -> Vec<Line<'_>> {
         .collect()
 }
 
+/// Marks a comment line of YAML as part of the key below it only if both have the
+/// same indent. A comment out of a block, such as a key that a person turned off
+/// at the end of a mapping, belongs to the block above.
+fn attach_yaml(lines: &mut [Line]) {
+    let mut below = None;
+    for line in lines.iter_mut().rev() {
+        if line.raw.trim().is_empty() {
+            below = None;
+        } else if line.comment {
+            line.attached = below == Some(line.indent());
+        } else {
+            below = Some(line.indent());
+        }
+    }
+}
+
 /// The lines of a shell script. The lines of a heredoc, with its end line, start
 /// in a string, so no rule reads them.
 fn shell_lines(text: &str) -> Vec<Line<'_>> {
     let mut lines = plain_lines(text, true);
+    // A heredoc that has no end can make each search read the rest of the file, so
+    // the searches share a budget of 4 reads for each line, and 2,000 more.
+    let mut budget = lines.len() * 4 + MAX_HEREDOC;
     let mut at = 0;
     while at < lines.len() {
-        match heredoc_end(&lines, at) {
+        match heredoc_end(&lines, at, &mut budget) {
             Some(end) => {
                 for line in &mut lines[at + 1..=end] {
                     line.inside = true;
@@ -1160,8 +1180,9 @@ fn shell_lines(text: &str) -> Vec<Line<'_>> {
 
 /// The line that ends the heredoc that line `at` starts, if it starts one. The
 /// operator is `<<` or `<<-`, then a word, or a word in quotes. A word that
-/// starts with a digit is no heredoc (`$((1<<3))`).
-fn heredoc_end(lines: &[Line], at: usize) -> Option<usize> {
+/// starts with a digit is no heredoc (`$((1<<3))`). `budget` is the count of lines
+/// that the searches of the file can still read.
+fn heredoc_end(lines: &[Line], at: usize, budget: &mut usize) -> Option<usize> {
     let line = lines[at].raw;
     if lines[at].comment || !line.contains("<<") {
         return None;
@@ -1192,10 +1213,15 @@ fn heredoc_end(lines: &[Line], at: usize) -> Option<usize> {
             _ => None,
         };
         let Some(word) = word else { continue };
-        return (at + 1..lines.len().min(at + 1 + MAX_HEREDOC)).find(|&n| {
+        for n in at + 1..lines.len().min(at + 1 + MAX_HEREDOC) {
+            // The reads of all searches have one budget, so the work stays linear.
+            *budget = budget.checked_sub(1)?;
             let l = lines[n].raw;
-            (if tabs { l.trim_start_matches('\t') } else { l }) == word
-        });
+            if (if tabs { l.trim_start_matches('\t') } else { l }) == word {
+                return Some(n);
+            }
+        }
+        return None;
     }
     None
 }
@@ -1919,6 +1945,39 @@ services:
                 "8-9 0 key services",
             ]
         );
+    }
+
+    #[test]
+    fn a_yaml_comment_joins_the_key_below_it_only_at_the_same_indent() {
+        let text = "\
+jobs:
+    a:
+        x: 1
+        # y: 2
+    # The comment of b.
+    b: {}
+# The comment of other.
+other: 1
+";
+        let o = of_text("ci.yml", text);
+        assert_covered(&o, text);
+        assert_eq!(
+            rows(&o),
+            [
+                "1-6 0 key jobs",
+                "2-4 1 job a",
+                "5-6 1 job b",
+                "7-8 0 key other",
+            ]
+        );
+    }
+
+    #[test]
+    fn heredocs_with_no_end_do_not_hide_the_rest_and_do_not_cost_much() {
+        let mut text: String = (0..3000).map(|n| format!("cat <<X{n}\n")).collect();
+        text.push_str("f() {\n    :\n}\n");
+        let o = of_text("a.sh", &text);
+        assert_eq!(rows(&o), ["1-3000 0 header -", "3001-3003 0 function f"]);
     }
 
     #[test]
