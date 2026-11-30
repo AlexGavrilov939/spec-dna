@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Release candidate 0.8.2: plan
 
