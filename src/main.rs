@@ -242,7 +242,8 @@ does not combine with --reports.",
         "outline",
         "outline <path>... [--json]",
         "Prints the definitions of each code file with their line ranges: Rust,
-Python, Go, JavaScript and TypeScript, and Java. Read then only the lines of
+Python, Go, JavaScript and TypeScript, Java, shell (functions) and YAML (keys).
+Read then only the lines of
 the item that you need. A relative path starts at the root of the repository.
 For another file type, a binary file or a file above 4 MiB, it prints the
 line count and a note. It reads no spec-dna.toml. Exit codes: 2 no path, 3

@@ -9,7 +9,8 @@
 //! of depth 0.
 //!
 //! Shell and YAML have simple line rules with no scan: the text of a string is
-//! not read, but a heredoc of shell is skipped. The items of YAML are keys, and
+//! not read, but a heredoc of shell is skipped. A `<<` in a string of the same
+//! line starts no heredoc, and a string on many lines is not seen. The items of YAML are keys, and
 //! their text is the key only, never its value.
 
 use crate::cite;
@@ -1178,6 +1179,25 @@ fn shell_lines(text: &str) -> Vec<Line<'_>> {
     lines
 }
 
+/// True if the end of `text` is in a string that starts in `text`: a `'` string,
+/// or a `"` string in which `\` takes the next character. Only the line is read,
+/// so a string on many lines is not seen.
+fn in_quotes(text: &str) -> bool {
+    let mut open: Option<char> = None;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match (open, c) {
+            (None, '\'' | '"') => open = Some(c),
+            (Some(q), _) if c == q => open = None,
+            (None | Some('"'), '\\') => {
+                chars.next();
+            }
+            _ => {}
+        }
+    }
+    open.is_some()
+}
+
 /// The line that ends the heredoc that line `at` starts, if it starts one. The
 /// operator is `<<` or `<<-`, then a word, or a word in quotes. A word that
 /// starts with a digit is no heredoc (`$((1<<3))`). `budget` is the count of lines
@@ -1190,7 +1210,12 @@ fn heredoc_end(lines: &[Line], at: usize, budget: &mut usize) -> Option<usize> {
     let mut from = 0;
     while let Some(i) = line[from..].find("<<") {
         let rest = &line[from + i + 2..];
+        let before = &line[..from + i];
         from += i + 2;
+        if in_quotes(before) {
+            // An operator in a string of the same line is text.
+            continue;
+        }
         if rest.starts_with('<') {
             // A here-string.
             from += 1;
@@ -1996,6 +2021,35 @@ other: 1
                 "2-4 1 job a",
                 "5-6 1 job b",
                 "7-8 0 key other",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_operator_in_a_string_starts_no_heredoc() {
+        let text = "\
+a() { echo \"use <<EOF here\"; }
+b() { echo 'and <<EOF here'; }
+c() {
+    cat <<EOF
+x
+EOF
+}
+d() { echo \"it's\" <<EOF; }
+x
+EOF
+e() { :; }
+";
+        let o = of_text("a.sh", text);
+        assert_covered(&o, text);
+        assert_eq!(
+            rows(&o),
+            [
+                "1-1 0 function a",
+                "2-2 0 function b",
+                "3-7 0 function c",
+                "8-10 0 function d",
+                "11-11 0 function e",
             ]
         );
     }

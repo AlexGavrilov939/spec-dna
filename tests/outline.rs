@@ -237,6 +237,7 @@ fn the_help_gives_the_command() {
         help.starts_with("usage: spec-dna outline <path>... [--json]\n"),
         "{help}"
     );
+    assert!(help.contains("shell") && help.contains("YAML"), "{help}");
     assert!(
         ok(&r, &["--help"]).contains("outline <path>... [--json]"),
         "the list of all commands"
