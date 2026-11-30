@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Three fixes of the bind of a `covers:` tag: a name on the next line, a wildcard for the cases of a test, an empty report: spec
 
