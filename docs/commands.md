@@ -279,6 +279,7 @@ spec-dna context <target>... [--path <file>]... [--budget <chars>] [--query <tex
 7. The other normative documents whose `applies-to` matches an entry or a path, and the sections that cite only a directory of the path.
 8. The `depends-on` targets at depth 1, and the linked accepted decisions as summaries.
 9. The other sections.
+10. For a request with a code path, no document target and no `--query`: the spec, the plan and the intent of each started change that names the path (the tier `change`, [below](#the-started-change-of-a-source-file)). The tier packs first, and it comes last in the output.
 
 The tier `summary` ([design](design/0.8.0.md#d56-context-the-tier-summary)) exists only in a project that has a roll-up document: a `summary`, or a `system` or `product` document with `rests-on` ([refresh](#refresh)). It serves the chain of the request:
 
