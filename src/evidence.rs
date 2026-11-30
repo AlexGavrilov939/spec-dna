@@ -7959,21 +7959,29 @@ pub fn bind_covers(root: &std::path::Path, covers: &mut [Cover], reads: &Reads) 
             cv.case.as_deref(),
             &read,
         );
-        // The place of a failed case, for SD624: the first failed case of the
-        // name, and a case in the file of the tag before the others.
+        // The place of a failed case, for SD624. A case of the file of the tag
+        // comes first. Else the place is known only when each failed case of the
+        // name has one place, so the message never names a case of another test.
         if let Proof::Failed(name) = &proof
             && bind.decided.is_none()
         {
-            let mut failed = reads
+            let failed: Vec<&Case> = reads
                 .cases
                 .iter()
-                .filter(|c| c.outcome == Outcome::Fail && c.name == *name);
+                .filter(|c| c.outcome == Outcome::Fail && c.name == *name)
+                .collect();
             let own = failed
-                .clone()
+                .iter()
                 .find(|c| c.file.as_deref() == Some(cv.path.as_str()));
-            bind.failed_in = own
-                .or_else(|| failed.next())
-                .map(|c| (c.classname.clone(), c.file.clone()));
+            let place = |c: &Case| (c.classname.clone(), c.file.clone());
+            bind.failed_in = match own {
+                Some(c) => Some(place(c)),
+                None => {
+                    let mut places: Vec<_> = failed.iter().map(|c| place(c)).collect();
+                    places.dedup();
+                    (places.len() == 1).then(|| places.remove(0))
+                }
+            };
         }
         cv.proof = Some(proof);
         cv.bind = Some(bind);
@@ -8420,9 +8428,10 @@ impl Evidence {
         Some(unbound_text(at, &bind))
     }
 
-    /// The failed case of a requirement, for SD624: the text, and the paths of
-    /// the files that the case depends on (the file of the tag, and the file of
-    /// the case where the report has one). `None` in the cases where `unproven`
+    /// The failed case of a requirement, for SD624: the text of the first failed
+    /// tag, and the paths of the files of each failed tag (the file of the tag,
+    /// and the file of the case where the report has one). `None` in the cases
+    /// where `unproven`
     /// names no failed case: the reports are not read, the requirement has a
     /// `verified-by`, or no bound case failed. A requirement with a failed case
     /// and a passed case is failed too, as for SD616.
@@ -8433,21 +8442,22 @@ impl Evidence {
         }
         let binds = self.binds.get(&(di, r));
         let (i, n) = failed_of(proofs)?;
-        let at = &proofs[i].0;
-        let tag_path = at.rsplit_once(':').map_or(at.as_str(), |x| x.0);
-        let bind = binds.and_then(|b| b.get(i));
-        // The place of the case: its `classname` and its file, where the report
-        // has them. A case of a second name or a weak pass has them in `decided`.
-        let (class, file) = match bind {
-            Some(Bind {
-                decided: Some(dec), ..
-            }) => (dec.classname.clone(), dec.file.clone()),
-            Some(Bind {
-                failed_in: Some((c, f)),
-                ..
-            }) => (c.clone(), f.clone()),
-            _ => (None, None),
+        // The place of a case: its `classname` and its file, where the report has
+        // them. A case of a second name or a weak pass has them in `decided`.
+        let place_of = |i: usize| -> (Option<String>, Option<String>) {
+            match binds.and_then(|b| b.get(i)) {
+                Some(Bind {
+                    decided: Some(dec), ..
+                }) => (dec.classname.clone(), dec.file.clone()),
+                Some(Bind {
+                    failed_in: Some((c, f)),
+                    ..
+                }) => (c.clone(), f.clone()),
+                _ => (None, None),
+            }
         };
+        let at = &proofs[i].0;
+        let (class, file) = place_of(i);
         let place = match (&class, &file) {
             (Some(c), Some(f)) => format!(" (`{c}`, in {f})"),
             (Some(c), None) => format!(" (`{c}`)"),
@@ -8456,9 +8466,22 @@ impl Evidence {
         };
         let plain = format!("the bound case `{n}`{place} failed in the report");
         let text = case_text(proofs, binds, i, n, plain, "failed");
-        let mut files = vec![tag_path.to_string()];
-        files.extend(file);
-        Some((format!("{text}; the tag is at {at}"), files))
+        // Some texts name the tag already.
+        let text = if text.contains(at.as_str()) {
+            text
+        } else {
+            format!("{text}; the tag is at {at}")
+        };
+        // The files of each failed tag, not of the first one only: a change to any
+        // of them touches the finding.
+        let mut files: Vec<String> = Vec::new();
+        for (j, (at, proof)) in proofs.iter().enumerate() {
+            if matches!(proof, Proof::Failed(_)) {
+                files.push(at.rsplit_once(':').map_or(at.as_str(), |x| x.0).to_string());
+                files.extend(place_of(j).1);
+            }
+        }
+        Some((text, files))
     }
 
     /// The reason of the debt of requirement `r`, if the marker `proof-owed` has

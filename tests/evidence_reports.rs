@@ -1065,6 +1065,42 @@ fn sd624_a_failed_case_beside_a_passed_case_of_the_same_requirement_is_sd624() {
     assert_eq!(code, 1, "{out}{err}");
 }
 
+#[test]
+fn sd624_a_diff_that_touches_the_file_of_any_failed_tag_of_the_requirement_fails_check() {
+    // 2 tags of one requirement stand in 2 files, and each test failed. A diff
+    // that touches the second file touches the finding, as one that touches the
+    // first file does.
+    for touch in ["tests/test_valves.py", "tests/test_more.py"] {
+        let r = Repo::with_config(&config("standard", REPORTS));
+        r.write(".gitignore", "reports/\n");
+        r.write("docs/requirements/valves.md", &format!("{VALVES}{FLUSH}"));
+        r.write("tests/test_valves.py", PY_TEST);
+        r.write(
+            "tests/test_more.py",
+            "# covers: requirements/valves#flush\ndef test_flush_more():\n    assert True\n",
+        );
+        r.commit_base_of_0_7_1("base");
+        origin_head(&r.dir, "main");
+        r.git(&["checkout", "-q", "-b", "feature"]);
+        r.write(touch, &format!("{}\n# edit\n", r.read(touch)));
+        r.commit("feature");
+        r.write(
+            "reports/junit.xml",
+            &junit(
+                "pytest",
+                &[
+                    ("tests.test_valves", "test_closes_on_timeout", FAILED),
+                    ("tests.test_more", "test_flush_more", FAILED),
+                ],
+            ),
+        );
+        stamp(&r);
+        let (code, out) = check(&r, &[]);
+        assert_eq!(lines(&out, "SD624").len(), 1, "{touch}: {out}");
+        assert_eq!(code, 1, "{touch}: {out}");
+    }
+}
+
 // The profiles and the key
 
 #[test]
