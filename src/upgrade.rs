@@ -1493,6 +1493,7 @@ fn report_json(r: &Report) -> String {
         .num("folder_links", r.folder_links.len())
         .strs("warnings", &r.warnings)
         .strs("edits", &r.edits)
+        .strs("notes", &r.notes)
         .end()
 }
 
