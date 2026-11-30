@@ -5323,7 +5323,7 @@ fn transcript_cost(
 /// `candidates` that `log` lists. A change folder is a folder of the `intent`
 /// layer with `intent.md`, `spec.md` or `plan.md`. A record is read as `check`
 /// reads it: at most `acceptance::READ_LIMIT` bytes, and through no link. A
-/// session that is the acceptor of 2 changes gets the first one, in the order
+/// session that is the acceptor, or the follow-up, of 2 changes gets the first one, in the order
 /// of the folders and then of the archive files.
 fn change_ties(
     repo: &Repo,
@@ -5359,9 +5359,16 @@ fn change_ties(
         }
         ties.known.insert(slug.to_string());
         let record = record.and_then(|t| record::Record::parse(&t).ok());
-        for acceptor in record.iter().flat_map(|r| &r.acceptors) {
+        // An acceptor entry and a follow-up entry tie their session alike.
+        // `agent` is `unknown` in each follow-up entry, so only the session ties.
+        let acceptors = record.iter().flat_map(|r| &r.acceptors).map(|a| &a.session);
+        let follow_ups = record
+            .iter()
+            .flat_map(|r| &r.follow_ups)
+            .map(|u| &u.session);
+        for session in acceptors.chain(follow_ups) {
             ties.sessions
-                .entry(acceptor.session.clone())
+                .entry(session.clone())
                 .or_insert_with(|| slug.to_string());
         }
     };

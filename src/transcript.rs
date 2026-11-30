@@ -981,7 +981,8 @@ pub struct Ties {
     /// The changes of the repository. They include each slug of a call that
     /// names one.
     pub known: BTreeSet<String>,
-    /// The session of each acceptor entry of a record, and its change.
+    /// The session of each acceptor entry and of each follow-up entry of a
+    /// record, and its change.
     pub sessions: BTreeMap<String, String>,
     /// Each started change that has a plan, with the patterns of its `Files`,
     /// in the order of the folders.
@@ -1247,14 +1248,48 @@ fn role_of(s: &Session, q: &Request) -> String {
     }
 }
 
+/// The advisor blocks of a session that an entry on another request pays for,
+/// by request id. A call has a block, and it has an entry if the transcript
+/// records the tokens of the advisor. A block and its entry can be on 2
+/// requests, so the count of a session is the larger of its blocks and its
+/// entries. A block that has no entry on its own request pairs with an entry
+/// that has no block on its own request. A paired block adds no call and no
+/// lower limit: its entry is the call. The blocks with the largest context pair
+/// first, so the lower limit that is left is the smallest. Equal contexts pair
+/// in the order of the request ids, so the result does not depend on the order
+/// of a map.
+fn paid_blocks(s: &Session) -> HashMap<&str, u64> {
+    let mut blocks: Vec<(&str, u64, u64)> = Vec::new();
+    let mut entries = 0u64;
+    for (id, q) in &s.requests {
+        let own = q.billing.advice.len() as u64;
+        if q.calls > own {
+            blocks.push((id, q.calls - own, q.billing.context));
+        }
+        entries = entries.saturating_add(own.saturating_sub(q.calls));
+    }
+    blocks.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(b.0)));
+    let mut paid = HashMap::new();
+    for (id, blocks, _) in blocks {
+        let n = blocks.min(entries);
+        if n == 0 {
+            break;
+        }
+        entries -= n;
+        paid.insert(id, n);
+    }
+    paid
+}
+
 impl Analysis<'_> {
     fn count_costs(&self, ties: &Ties) -> BTreeMap<Option<String>, ChangeCost<'_>> {
         let mut changes: BTreeMap<Option<String>, ChangeCost> = BTreeMap::new();
         for (id, s) in &self.sessions {
             let tied = tie_episodes(id, s, ties);
+            let paid = paid_blocks(s);
             // The sums are of integers, so the order of the requests has no
             // effect on a price.
-            for q in s.requests.values() {
+            for (rid, q) in &s.requests {
                 let c = changes.entry(tied[q.episode].clone()).or_default();
                 c.sessions.insert(id);
                 let model = safe(Field::Model, &q.model);
@@ -1278,8 +1313,9 @@ impl Analysis<'_> {
                     c.advice.entry(model).or_default().add(&a.tokens, a.split);
                 }
                 let entries = q.billing.advice.len() as u64;
-                let rest = q.calls.saturating_sub(entries);
-                c.advisor_calls += q.calls.max(entries);
+                let calls = q.calls - paid.get(rid.as_str()).copied().unwrap_or(0);
+                let rest = calls.saturating_sub(entries);
+                c.advisor_calls += calls.max(entries);
                 c.limit_calls += rest;
                 c.limit_context = c
                     .limit_context
