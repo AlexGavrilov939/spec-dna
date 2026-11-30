@@ -17,11 +17,11 @@ None. This change adds, changes or removes no requirement, because this reposito
 
 ## Concerns
 
-- [ ] The rule of the assignment of a session must be exact and testable. Resolved when `docs/transcript.md` gives the rule in order (the option, the branch, the paths) and a test covers each step with 2 changes.
-- [ ] `upgrade` must edit no file outside its set. Resolved when a test compares the tree after `upgrade` with the list of its own files.
-- [ ] An outline of a long file must stay short. Resolved when a test asserts the size of the output for a long script and a long YAML file.
-- [ ] The first summary in one pull request is blocked by SD503 if the layer and the summary change together. Resolved when the guide gives the order that the rules of ADR 0013 allow, or the report names the rule that blocks it.
+- [x] The rule of the assignment of a session must be exact and testable. Resolved by the plan: it holds when `docs/transcript.md` gives the rule in order (the option, the branch, the paths) and a test covers each step with 2 changes.
+- [x] `upgrade` must edit no file outside its set. Resolved by the plan: it holds when a test compares the tree after `upgrade` with the list of its own files.
+- [x] An outline of a long file must stay short. Resolved by the plan: it holds when a test asserts the size of the output for a long script and a long YAML file.
+- [x] The first summary in one pull request is blocked by SD503 if the layer and the summary change together. Resolved by the plan: it holds when the guide gives the order that the rules of ADR 0013 allow, or the report names the rule that blocks it.
 
 ## Open questions
 
-- [ ] None.
+- [x] None.
