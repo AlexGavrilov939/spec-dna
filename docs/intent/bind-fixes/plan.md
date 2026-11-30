@@ -26,7 +26,7 @@ The responsible agent of t1 is `test-engineer`, of t2 to t4 `diagnostics-enginee
 - [x] t4: Say `empty` and name the file. Files: `src/report.rs`. Verify: `cargo test report` passes. Hours: 1.
 - [x] t5: Write the amendment of ADR 0024, dated, for the wildcard. Files: `docs/adr/0024-test-report-as-evidence.md`. Verify: `pre-commit run --all-files`. Hours: 1.
 - [x] t6: Add the layout to the fixture sources, write the reports again, and write the docs and the CHANGELOG lines. Files: `tests/fixtures/runners/**`, `tests/evidence_reports.rs`, `docs/test-report.md`, `docs/diagnostics.md`, `docs/commands.md`, `CHANGELOG.md`. Verify: `cargo test --test evidence_reports` passes, and `pre-commit run --all-files`. Hours: 4.
-- [ ] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish bind-fixes --dry-run`. Hours: 2.
+- [x] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish bind-fixes --dry-run`. Hours: 2.
 
 ## Risks
 
