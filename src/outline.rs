@@ -1213,10 +1213,10 @@ fn heredoc_end(lines: &[Line], at: usize, budget: &mut usize) -> Option<usize> {
             _ => None,
         };
         let Some(word) = word else { continue };
-        for n in at + 1..lines.len().min(at + 1 + MAX_HEREDOC) {
+        for (n, next) in lines.iter().enumerate().skip(at + 1).take(MAX_HEREDOC) {
             // The reads of all searches have one budget, so the work stays linear.
             *budget = budget.checked_sub(1)?;
-            let l = lines[n].raw;
+            let l = next.raw;
             if (if tabs { l.trim_start_matches('\t') } else { l }) == word {
                 return Some(n);
             }
