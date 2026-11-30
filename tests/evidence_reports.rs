@@ -867,6 +867,204 @@ fn sd616_is_an_error_in_strict_and_off_in_lite() {
     }
 }
 
+// SD624: a failed bound case (design 0.8.2, `gate-holes`)
+
+/// A project with the active requirement `flush`, its test `tests/test_valves.py`
+/// with the tag, and the unrelated file `src/other.py`. The base is on `main`.
+/// The branch `feature` appends a line to `touch`, then the project gets a
+/// report, and the report has `child` for the case of the test.
+fn failed_project(config: &str, touch: Option<&str>, child: &str) -> Repo {
+    let r = Repo::with_config(config);
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", &format!("{VALVES}{FLUSH}"));
+    r.write("tests/test_valves.py", PY_TEST);
+    r.write("src/other.py", "x = 1\n");
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    if let Some(path) = touch {
+        r.write(path, &format!("{}\n# edit\n", r.read(path)));
+    }
+    r.commit("feature");
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[("tests.test_valves", "test_closes_on_timeout", child)],
+        ),
+    );
+    stamp(&r);
+    r
+}
+
+#[test]
+fn sd624_a_failed_bound_case_is_an_error_in_standard_and_strict_and_off_in_lite() {
+    for (profile, want) in [("standard", true), ("strict", true), ("lite", false)] {
+        let r = failed_project(&config(profile, REPORTS), None, FAILED);
+        let (code, out, err) = r.run(&["check", "--reports", "--all"]);
+        let found = lines(&out, "SD624");
+        if !want {
+            assert!(found.is_empty() && !has(&out, "SD616"), "{profile}: {out}");
+            assert_eq!(code, 0, "{profile}: {out}{err}");
+            continue;
+        }
+        assert_eq!(found.len(), 1, "{profile}: {out}{err}");
+        let line = found[0];
+        assert!(line.contains(": error SD624 requirement-failed"), "{line}");
+        // The message names the requirement, the case and its classname.
+        assert!(line.contains("`requirements/valves#flush`"), "{line}");
+        assert!(line.contains("`test_closes_on_timeout`"), "{line}");
+        assert!(line.contains("tests.test_valves"), "{line}");
+        // SD624 replaces SD616 for the tag.
+        assert!(!has(&out, "SD616"), "{profile}: {out}");
+        assert_eq!(code, 1, "{profile}: {out}{err}");
+    }
+}
+
+#[test]
+fn sd624_the_json_of_a_failed_case_gives_the_fix() {
+    let r = failed_project(&config("standard", REPORTS), None, FAILED);
+    let (code, out, err) = r.run(&["check", "--reports", "--all", "--json"]);
+    assert_eq!(code, 1, "{out}{err}");
+    let at = out.find("\"code\":\"SD624\"").expect(&out);
+    let item = &out[at..];
+    let item = &item[..item[10..]
+        .find("\"code\":\"")
+        .map_or(item.len(), |i| i + 10)];
+    assert!(item.contains("\"name\":\"requirement-failed\""), "{item}");
+    assert!(item.contains("\"severity\":\"error\""), "{item}");
+    assert!(item.contains("verified-by"), "{item}");
+}
+
+#[test]
+fn sd624_a_diff_that_touches_the_test_the_tag_or_the_requirement_fails_check() {
+    for touch in ["tests/test_valves.py", "docs/requirements/valves.md"] {
+        let r = failed_project(&config("standard", REPORTS), Some(touch), FAILED);
+        let (code, out) = check(&r, &[]);
+        assert_eq!(lines(&out, "SD624").len(), 1, "{touch}: {out}");
+        assert_eq!(code, 1, "{touch}: {out}");
+    }
+}
+
+#[test]
+fn sd624_a_diff_that_touches_none_of_them_gives_no_new_error_but_all_still_does() {
+    let r = failed_project(&config("standard", REPORTS), Some("src/other.py"), FAILED);
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn sd624_the_filter_of_the_diff_needs_no_change_policy() {
+    // With the policy `none`, `check` has no lifecycle base and no diff of its
+    // own, so the filter reads the diff against the base of the gate.
+    let none = config("standard", REPORTS).replace(
+        "policy = \"three-class\"\ngate = \"block\"",
+        "policy = \"none\"",
+    );
+    assert!(none.contains("policy = \"none\""), "{none}");
+    let r = failed_project(&none, Some("tests/test_valves.py"), FAILED);
+    let (code, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert_eq!(code, 1, "{out}");
+    let r = failed_project(&none, Some("src/other.py"), FAILED);
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn sd624_a_requirement_with_no_bound_case_or_a_skipped_case_stays_sd616_in_standard() {
+    // No case of the report names the test: the tag binds no case.
+    let r = failed_project(&config("standard", REPORTS), None, "");
+    r.write(
+        "reports/junit.xml",
+        &junit("pytest", &[("tests.test_other", "test_x", "")]),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert_eq!(lines(&out, "SD616").len(), 1, "{out}");
+    assert!(
+        lines(&out, "SD616")[0].contains(": warning SD616 requirement-unproven"),
+        "{out}"
+    );
+    assert_eq!(code, 0, "{out}");
+    // A skipped case.
+    let r = failed_project(&config("standard", REPORTS), None, SKIPPED);
+    let (code, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert!(
+        lines(&out, "SD616")[0].contains(": warning SD616 requirement-unproven"),
+        "{out}"
+    );
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn sd624_a_rule_for_the_group_or_the_code_sets_it_down() {
+    // The group `reports` sets SD624 to a warning.
+    let c = config_with("standard", "reports = \"warning\"\n", REPORTS);
+    let r = failed_project(&c, None, FAILED);
+    let (code, out) = check(&r, &["--all"]);
+    let found = lines(&out, "SD624");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains(": warning SD624 "), "{out}");
+    assert_eq!(code, 0, "{out}");
+    // The code sets it to a warning, and a rule for the code wins.
+    let c = config_with("strict", "SD624 = \"warning\"\n", REPORTS);
+    let r = failed_project(&c, None, FAILED);
+    let (code, out) = check(&r, &["--all"]);
+    assert!(
+        lines(&out, "SD624")[0].contains(": warning SD624 "),
+        "{out}"
+    );
+    assert_eq!(code, 0, "{out}");
+    // A rule that turns SD624 off gives back the warning SD616 for the tag.
+    let c = config_with("standard", "SD624 = \"off\"\n", REPORTS);
+    let r = failed_project(&c, None, FAILED);
+    let (code, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD624"), "{out}");
+    let found = lines(&out, "SD616");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains(": warning SD616 "), "{out}");
+    assert!(found[0].contains("failed"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn sd624_a_failed_case_beside_a_passed_case_of_the_same_requirement_is_sd624() {
+    // 2 tests cover the requirement, and one of them failed: SD616 gave the
+    // reason "a failed case" for it, so SD624 does.
+    let r = Repo::with_config(&config("standard", REPORTS));
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", &format!("{VALVES}{FLUSH}"));
+    r.write(
+        "tests/test_valves.py",
+        "# covers: requirements/valves#flush\ndef test_flush_a():\n    assert True\n\n# covers: requirements/valves#flush\ndef test_flush_b():\n    assert True\n",
+    );
+    r.commit_base_of_0_7_1("base");
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_valves", "test_flush_a", ""),
+                ("tests.test_valves", "test_flush_b", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out, err) = r.run(&["check", "--reports", "--all"]);
+    let found = lines(&out, "SD624");
+    assert_eq!(found.len(), 1, "{out}{err}");
+    assert!(found[0].contains("`test_flush_b`"), "{out}");
+    assert_eq!(code, 1, "{out}{err}");
+}
+
 // The profiles and the key
 
 #[test]

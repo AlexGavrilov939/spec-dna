@@ -5863,6 +5863,54 @@ fn staged_reads_the_configuration_of_the_index() {
     assert!(err.contains("no spec-dna.toml in the git index"), "{err}");
 }
 
+/// A project with 2 active requirements and no test, with the rule `evidence`
+/// set to `rule` in `spec-dna.toml`. The base is on `main`. The branch
+/// `feature` sets the rule to `error`, and changes no other file.
+fn evidence_rule_repo(rule: &str) -> Repo {
+    let config = |rule: &str| {
+        format!(
+            "profile = \"standard\"\n\n[rules]\nevidence = \"{rule}\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[layers.requirements]\ntypes = [\"requirements\"]\n"
+        )
+    };
+    let r = Repo::empty();
+    r.write(
+        "spec-dna.toml",
+        &format!("spec-dna = \"{VERSION}\"\n{}", config(rule)),
+    );
+    r.write(
+        "docs/requirements/valves.md",
+        "---\nstatus: active\n---\n# Valves\n\n## Requirements\n\n- **close**: The controller SHALL close the valve in 5 seconds.\n- **open**: The controller SHALL open the valve in 5 seconds.\n",
+    );
+    r.commit("base");
+    git(&r.dir, &["checkout", "-q", "-b", "feature"]);
+    r.write(
+        "spec-dna.toml",
+        &format!("spec-dna = \"{VERSION}\"\n{}", config("error")),
+    );
+    r
+}
+
+#[test]
+fn a_rule_that_sets_a_group_up_alone_makes_its_findings_new_in_each_entry() {
+    // The rule `evidence` goes from "off" to "error": the base read with its
+    // own rule has no SD608, so the 2 findings of the head are new.
+    let n = |out: &str| out.matches("error SD608 ").count();
+    let r = evidence_rule_repo("off");
+    let (code, out, err) = r.run(&["check"]);
+    assert_eq!((code, n(&out)), (1, 2), "plain: {out}{err}");
+    git(&r.dir, &["add", "spec-dna.toml"]);
+    let (code, out, err) = r.run(&["check", "--staged"]);
+    assert_eq!((code, n(&out)), (1, 2), "--staged: {out}{err}");
+    r.commit("chore: the rule");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    assert_eq!((code, n(&out)), (1, 2), "--base: {out}{err}");
+    // A rule that does not change the severity of a finding adds nothing new.
+    let r = evidence_rule_repo("error");
+    r.commit("chore: no change of the rule");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
 #[test]
 fn staged_stops_on_unmerged_paths() {
     let r = staged_repo();

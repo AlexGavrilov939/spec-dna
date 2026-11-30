@@ -2146,3 +2146,84 @@ fn the_messages_of_the_first_summary_name_the_guide() {
     assert_eq!(found.len(), 1, "{out}");
     assert!(found[0].contains(GUIDE), "{}", found[0]);
 }
+
+// A change of `spec-dna.toml` makes the base read with its own configuration
+// (design 0.8.2, `gate-holes`, item B).
+
+/// A project with the layers `requirements`, `decisions` and `summaries`, no key
+/// `rolls-up`, a current summary of the area `valves` and a decision of the
+/// area. The commit on `main` is the base, and the branch `feature` is checked
+/// out. The decision is no source of the summary yet. `tail` is text that the
+/// base has at the end of `spec-dna.toml` and the branch removes.
+fn rollup_base(tail: &str) -> Repo {
+    let r = Repo::with_config(
+        "profile = \"standard\"\n[layers.requirements]\ntypes = [\"requirements\"]\n\n[layers.decisions]\ntypes = [\"decision\"]\n\n[layers.summaries]\ntypes = [\"summary\"]\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n",
+    );
+    r.write("docs/requirements/valves/closing.md", CLOSING);
+    r.write("docs/decisions/valves/use-sqlite.md", USE_SQLITE);
+    let r = with_summary_of(r);
+    let (code, out) = check_all(&r);
+    assert_eq!(code, 0, "the base is clean: {out}");
+    let good = r.read("spec-dna.toml");
+    r.write("spec-dna.toml", &format!("{good}{tail}"));
+    r.commit("base");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write("spec-dna.toml", &good);
+    r
+}
+
+/// Adds the key `rolls-up` with the layer `decisions` to `spec-dna.toml`, and
+/// changes no other file.
+fn add_rolls_up(r: &Repo) {
+    edit(
+        r,
+        "spec-dna.toml",
+        "types = [\"summary\"]\n",
+        "types = [\"summary\"]\nrolls-up = [\"requirements\", \"decisions\"]\n",
+    );
+}
+
+fn new_sd642(code: i32, out: &str, entry: &str) {
+    let found = lines_of(out, "SD642");
+    assert_eq!(found.len(), 1, "{entry}: {out}");
+    assert!(found[0].contains("error SD642 "), "{entry}: {}", found[0]);
+    assert_eq!(code, 1, "{entry}: {out}");
+    assert!(out.contains("1 new error"), "{entry}: {out}");
+}
+
+#[test]
+fn a_change_of_rolls_up_alone_is_new_in_check_staged() {
+    let r = rollup_base("");
+    add_rolls_up(&r);
+    r.git(&["add", "spec-dna.toml"]);
+    let (code, out, err) = r.run(&["check", "--staged"]);
+    new_sd642(code, &format!("{out}{err}"), "--staged");
+}
+
+#[test]
+fn a_change_of_rolls_up_alone_is_new_in_check_base() {
+    let r = rollup_base("");
+    add_rolls_up(&r);
+    r.commit("chore: roll up the decisions");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    new_sd642(code, &format!("{out}{err}"), "--base");
+}
+
+#[test]
+fn a_change_of_rolls_up_alone_is_new_in_a_plain_check() {
+    let r = rollup_base("");
+    add_rolls_up(&r);
+    let (code, out, err) = r.run(&["check"]);
+    new_sd642(code, &format!("{out}{err}"), "plain");
+}
+
+#[test]
+fn a_configuration_of_the_base_that_does_not_parse_makes_each_finding_new() {
+    // The base has a broken table at the end of its `spec-dna.toml`. The pin
+    // line still reads. The head has a good configuration and one finding.
+    let r = rollup_base("\n[broken\n");
+    add_rolls_up(&r);
+    r.commit("chore: roll up the decisions");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    new_sd642(code, &format!("{out}{err}"), "unreadable base");
+}
