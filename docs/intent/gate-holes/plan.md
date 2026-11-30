@@ -31,12 +31,12 @@ status: approved
 
 The responsible agent of t1 is `test-engineer`, of t2 to t4 `diagnostics-engineer`, of t5 `architect`, and of t6 `docs-editor`.
 
-- [ ] t1: Write the tests that fail before the fix: a failed bound case in `standard` with `check --all --reports`, in a diff that touches the test, in a diff that touches none of the 3 (guard), and the change of `rolls-up` alone in `check --staged` and `check --base`. Files: `tests/evidence_reports.rs`, `tests/rollup_checks.rs`, `tests/cli.rs`. Verify: each new test fails on the base and each guard passes. Hours: 4.
-- [ ] t2: Add SD624: the kind of a proof, the finding, the filter of the diff mode, the code, the profile row and the rule group. Files: `src/evidence.rs`, `src/check.rs`, `src/lifecycle.rs`, `src/diag.rs`, `src/config.rs`, `schema/spec-dna.schema.json`, `tests/golden/check-binds.json`. Verify: `cargo test --test evidence_reports` passes, and `cargo test config` passes. Hours: 6.
-- [ ] t3: Diagnose the base with the configuration of the base, when the pin is equal and the configuration changed. Files: `src/main.rs`, `src/check.rs`. Verify: `cargo test --test rollup_checks --test cli` passes. Hours: 5.
-- [ ] t4: Prove that an upgrade still gives no new finding. Files: `src/upgrade.rs`, `tests/upgrade_cli.rs`. Verify: `cargo test --test upgrade_cli` passes. Hours: 2.
-- [ ] t5: Write the 2 dated amendments of the ADRs. Files: `docs/adr/0001-information-model.md`, `docs/adr/0034-the-identity-of-a-test-case.md`. Verify: `pre-commit run --all-files`. Hours: 2.
-- [ ] t6: Write the docs and the CHANGELOG lines, with the upgrade note. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/config.md`, `docs/test-report.md`, `docs/commands.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files`. Hours: 3.
+- [x] t1: Write the tests that fail before the fix: a failed bound case in `standard` with `check --all --reports`, in a diff that touches the test, in a diff that touches none of the 3 (guard), and the change of `rolls-up` alone in `check --staged` and `check --base`. Files: `tests/evidence_reports.rs`, `tests/rollup_checks.rs`, `tests/cli.rs`. Verify: each new test fails on the base and each guard passes. Hours: 4.
+- [x] t2: Add SD624: the kind of a proof, the finding, the filter of the diff mode, the code, the profile row and the rule group. Files: `src/evidence.rs`, `src/check.rs`, `src/lifecycle.rs`, `src/diag.rs`, `src/config.rs`, `schema/spec-dna.schema.json`, `tests/golden/check-binds.json`. Verify: `cargo test --test evidence_reports` passes, and `cargo test config` passes. Hours: 6.
+- [x] t3: Diagnose the base with the configuration of the base, when the pin is equal and the configuration changed. Files: `src/main.rs`, `src/check.rs`. Verify: `cargo test --test rollup_checks --test cli` passes. Hours: 5.
+- [x] t4: Prove that an upgrade still gives no new finding. Files: `src/upgrade.rs`, `tests/upgrade_cli.rs`. Verify: `cargo test --test upgrade_cli` passes. Hours: 2.
+- [x] t5: Write the 2 dated amendments of the ADRs. Files: `docs/adr/0001-information-model.md`, `docs/adr/0034-the-identity-of-a-test-case.md`. Verify: `pre-commit run --all-files`. Hours: 2.
+- [x] t6: Write the docs and the CHANGELOG lines, with the upgrade note. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/config.md`, `docs/test-report.md`, `docs/commands.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files`. Hours: 3.
 - [ ] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish gate-holes --dry-run`. Hours: 2.
 
 ## Risks
