@@ -7,6 +7,10 @@
 //! so a rule does not read them. A definition ends before the next definition
 //! of the same or a lower depth. Thus each line that is not blank is in a range
 //! of depth 0.
+//!
+//! Shell and YAML have simple line rules with no scan: the text of a string is
+//! not read, but a heredoc of shell is skipped. The items of YAML are keys, and
+//! their text is the key only, never its value.
 
 use crate::cite;
 use crate::json::{self, Obj};
@@ -30,6 +34,10 @@ enum Family {
     /// JavaScript and TypeScript.
     Script,
     Java,
+    /// Shell: functions. A heredoc is skipped.
+    Shell,
+    /// YAML: top-level keys, and the jobs below the key `jobs`.
+    Yaml,
 }
 
 /// Returns the family and the language of a path, by its extension.
@@ -42,6 +50,8 @@ fn family(path: &str) -> Option<(Family, &'static str)> {
         "js" | "mjs" | "cjs" | "jsx" => (Family::Script, "javascript"),
         "ts" | "tsx" => (Family::Script, "typescript"),
         "java" => (Family::Java, "java"),
+        "sh" | "bash" | "zsh" => (Family::Shell, "shell"),
+        "yml" | "yaml" => (Family::Yaml, "yaml"),
         _ => return None,
     })
 }
@@ -370,7 +380,7 @@ fn scan<'a>(family: Family, text: &'a str) -> Vec<Line<'a>> {
     // For each `${` that is open: the count of open brackets before it.
     let mut templates: Vec<i64> = Vec::new();
     let (line_comment, block_comments) = match family {
-        Family::Python => ("#", false),
+        Family::Python | Family::Shell | Family::Yaml => ("#", false),
         Family::Rust | Family::Go | Family::Script | Family::Java => ("//", true),
     };
     for raw in text.lines() {
@@ -518,7 +528,7 @@ fn after_attributes(family: Family, mut code: &str) -> Result<&str, i64> {
             Family::Python | Family::Script | Family::Java => code
                 .strip_prefix('@')
                 .map(|rest| rest.trim_start_matches(|c| is_ident(c) || c == '.')),
-            Family::Go => None,
+            Family::Go | Family::Shell | Family::Yaml => None,
         };
         match group {
             Some(rest) if rest.starts_with(['(', '[']) => code = after_group(rest)?,
@@ -904,6 +914,7 @@ fn top_start(family: Family, code: &str) -> Option<Start> {
         Family::Go => go_start(code),
         Family::Script => script_start(code),
         Family::Java => java_start(code),
+        Family::Shell | Family::Yaml => None,
     }
 }
 
@@ -915,6 +926,7 @@ fn member_start(family: Family, code: &str, owner: Option<&str>) -> Option<Start
         Family::Go => None,
         Family::Script => script_member(code),
         Family::Java => java_member(code, owner),
+        Family::Shell | Family::Yaml => None,
     }
 }
 
@@ -925,7 +937,7 @@ fn is_container(family: Family, kind: &str, code: &str) -> bool {
             matches!(kind, "impl" | "trait" | "mod") && !code.trim_end().ends_with([';', '}'])
         }
         Family::Python => kind == "class",
-        Family::Go => false,
+        Family::Go | Family::Shell | Family::Yaml => false,
         Family::Script => kind == "class" && !code.trim_end().ends_with([';', '}']),
         // Each definition of depth 0 of Java is a type.
         Family::Java => !code.trim_end().ends_with([';', '}']),
@@ -941,7 +953,7 @@ fn closes(family: Family, line: &Line) -> bool {
         // Each other line with no indent is outside the class, unless a
         // bracket is open, as in a list of base classes.
         Family::Python => line.open == 0,
-        Family::Go => false,
+        Family::Go | Family::Shell | Family::Yaml => false,
     }
 }
 
@@ -951,6 +963,8 @@ struct Def {
     depth: u8,
     kind: &'static str,
     name: Option<String>,
+    /// The text of the item, if it is not the line of the definition.
+    text: Option<String>,
 }
 
 /// The definition that line `at` starts, with the rule `rule`.
@@ -971,6 +985,7 @@ fn definition(
         depth,
         kind,
         name,
+        text: None,
     })
 }
 
@@ -1023,9 +1038,25 @@ fn item_text(line: &str) -> String {
 }
 
 fn items(family: Family, text: &str) -> Vec<Item> {
-    let mut lines = scan(family, text.strip_prefix('\u{feff}').unwrap_or(text));
-    attach(family, &mut lines);
-    let defs = definitions(family, &lines);
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let (lines, defs) = match family {
+        Family::Shell => {
+            let lines = shell_lines(text);
+            let defs = shell_defs(&lines);
+            (lines, defs)
+        }
+        Family::Yaml => {
+            let lines = plain_lines(text, false);
+            let defs = yaml_defs(&lines);
+            (lines, defs)
+        }
+        _ => {
+            let mut lines = scan(family, text);
+            attach(family, &mut lines);
+            let defs = definitions(family, &lines);
+            (lines, defs)
+        }
+    };
     // The first line of each definition, with the lines that belong to it.
     let leads: Vec<usize> = defs
         .iter()
@@ -1074,10 +1105,239 @@ fn items(family: Family, text: &str) -> Vec<Item> {
             depth: d.depth,
             kind: d.kind,
             name: d.name.clone(),
-            text: Some(item_text(lines[d.at].raw)),
+            text: Some(d.text.clone().unwrap_or_else(|| item_text(lines[d.at].raw))),
         });
     }
     out
+}
+
+// Shell and YAML: lines with no scan.
+
+/// The maximum count of lines that the rule of shell reads ahead to find the end
+/// of a heredoc. A heredoc with no end in this range is no heredoc.
+const MAX_HEREDOC: usize = 2000;
+
+/// The lines of a file that has no quote and no bracket rule. A line that holds
+/// only a comment belongs to the definition below it, but a `#!` line at the
+/// start of a script does not.
+fn plain_lines(text: &str, shebang: bool) -> Vec<Line<'_>> {
+    text.lines()
+        .enumerate()
+        .map(|(at, raw)| {
+            let comment = raw.trim_start().starts_with('#');
+            Line {
+                raw,
+                code: raw.to_string(),
+                inside: false,
+                comment,
+                open: 0,
+                attached: comment && !(shebang && at == 0 && raw.starts_with("#!")),
+            }
+        })
+        .collect()
+}
+
+/// The lines of a shell script. The lines of a heredoc, with its end line, start
+/// in a string, so no rule reads them.
+fn shell_lines(text: &str) -> Vec<Line<'_>> {
+    let mut lines = plain_lines(text, true);
+    let mut at = 0;
+    while at < lines.len() {
+        match heredoc_end(&lines, at) {
+            Some(end) => {
+                for line in &mut lines[at + 1..=end] {
+                    line.inside = true;
+                    line.comment = false;
+                    line.attached = false;
+                }
+                at = end + 1;
+            }
+            None => at += 1,
+        }
+    }
+    lines
+}
+
+/// The line that ends the heredoc that line `at` starts, if it starts one. The
+/// operator is `<<` or `<<-`, then a word, or a word in quotes. A word that
+/// starts with a digit is no heredoc (`$((1<<3))`).
+fn heredoc_end(lines: &[Line], at: usize) -> Option<usize> {
+    let line = lines[at].raw;
+    if lines[at].comment || !line.contains("<<") {
+        return None;
+    }
+    let mut from = 0;
+    while let Some(i) = line[from..].find("<<") {
+        let rest = &line[from + i + 2..];
+        from += i + 2;
+        if rest.starts_with('<') {
+            // A here-string.
+            from += 1;
+            continue;
+        }
+        let (tabs, rest) = match rest.strip_prefix('-') {
+            Some(r) => (true, r),
+            None => (false, rest),
+        };
+        let rest = rest.trim_start_matches([' ', '\t']);
+        let word = match rest.chars().next() {
+            Some(q @ ('\'' | '"')) => rest[1..].split(q).next().filter(|w| !w.is_empty()),
+            Some(c) if c.is_alphabetic() || c == '_' || c == '\\' => {
+                let rest = rest.trim_start_matches('\\');
+                let end = rest
+                    .find(|c: char| c.is_whitespace() || ";|&()<>".contains(c))
+                    .unwrap_or(rest.len());
+                Some(&rest[..end]).filter(|w| !w.is_empty())
+            }
+            _ => None,
+        };
+        let Some(word) = word else { continue };
+        return (at + 1..lines.len().min(at + 1 + MAX_HEREDOC)).find(|&n| {
+            let l = lines[n].raw;
+            (if tabs { l.trim_start_matches('\t') } else { l }) == word
+        });
+    }
+    None
+}
+
+/// The name of the function that a line of shell with no indent starts: `name()`
+/// or `function name`, with a body that starts on the line or on the next line.
+fn shell_function(line: &str) -> Option<String> {
+    let name_end = |s: &str| {
+        s.find(|c: char| !(c.is_ascii_alphanumeric() || "_.:+@-".contains(c)))
+            .unwrap_or(s.len())
+    };
+    let keyword = line
+        .strip_prefix("function")
+        .filter(|r| r.starts_with([' ', '\t']))
+        .map(str::trim_start);
+    let source = keyword.unwrap_or(line);
+    let (name, tail) = source.split_at(name_end(source));
+    if name.is_empty() {
+        return None;
+    }
+    let tail = tail.trim_start();
+    let tail = match tail.strip_prefix('(') {
+        Some(t) => t.trim_start().strip_prefix(')')?.trim_start(),
+        None if keyword.is_some() => tail,
+        None => return None,
+    };
+    (tail.is_empty() || tail.starts_with(['{', '(', '#'])).then(|| name.to_string())
+}
+
+/// The functions of a shell script: the lines with no indent. A function in a
+/// block has an indent, so it is no item.
+fn shell_defs(lines: &[Line]) -> Vec<Def> {
+    (0..lines.len())
+        .filter(|&at| lines[at].significant() && lines[at].indent() == 0)
+        .filter_map(|at| {
+            let name = shell_function(lines[at].raw)?;
+            Some(Def {
+                at,
+                depth: 0,
+                kind: "function",
+                name: Some(name),
+                text: None,
+            })
+        })
+        .collect()
+}
+
+/// The key that a line of YAML starts, and the text of the line up to its
+/// colon. `line` has no indent. A sequence item, a document mark, a directive
+/// and a complex key are no key.
+fn yaml_key(line: &str) -> Option<(String, &str)> {
+    let first = line.chars().next()?;
+    let only = |m: &str| line.strip_prefix(m).is_some_and(|r| r.trim().is_empty());
+    if only("-") || only("---") || only("...") || line.starts_with("- ") || line.starts_with("-\t")
+    {
+        return None;
+    }
+    // After the colon: the end of the line, or a space.
+    let ends = |at: usize| line[at..].chars().next().is_none_or(char::is_whitespace);
+    let (name, colon) = match first {
+        '"' | '\'' => {
+            let mut chars = line.char_indices().skip(1);
+            let close = loop {
+                let (i, c) = chars.next()?;
+                if first == '"' && c == '\\' {
+                    chars.next();
+                } else if c == first {
+                    // A doubled single quote is a quote of the text.
+                    if first == '\'' && line[i + 1..].starts_with('\'') {
+                        chars.next();
+                    } else {
+                        break i;
+                    }
+                }
+            };
+            let after = line[close + 1..].trim_start();
+            let colon = line.len() - after.len();
+            after.starts_with(':').then_some(())?;
+            (line[1..close].to_string(), colon)
+        }
+        '#' | '?' | '%' | '&' | '*' | '!' | '|' | '>' | '[' | '{' | '@' | '`' | ',' | ':' => {
+            return None;
+        }
+        _ => {
+            let colon = line
+                .char_indices()
+                .find(|&(i, c)| c == ':' && ends(i + 1))
+                .map(|(i, _)| i)?;
+            let name = line[..colon].trim_end();
+            if name.contains(" #") {
+                return None;
+            }
+            (name.to_string(), colon)
+        }
+    };
+    ends(colon + 1).then(|| (name, &line[..colon + 1]))
+}
+
+/// The keys of a YAML file with no indent, and the keys one level below `jobs`.
+/// The text of an item is the key, so the value of a key never reaches the
+/// output.
+fn yaml_defs(lines: &[Line]) -> Vec<Def> {
+    let top: Vec<(usize, String, String)> = (0..lines.len())
+        .filter(|&at| lines[at].significant() && lines[at].indent() == 0)
+        .filter_map(|at| {
+            let (name, text) = yaml_key(lines[at].raw)?;
+            Some((at, name, text.chars().take(MAX_TEXT).collect()))
+        })
+        .collect();
+    let mut defs = Vec::new();
+    for (n, (at, name, text)) in top.iter().enumerate() {
+        defs.push(Def {
+            at: *at,
+            depth: 0,
+            kind: "key",
+            name: Some(name.clone()),
+            text: Some(text.clone()),
+        });
+        if name != "jobs" {
+            continue;
+        }
+        let block = at + 1..top.get(n + 1).map_or(lines.len(), |t| t.0);
+        // One indent level is the smallest indent below the key.
+        let level = block
+            .clone()
+            .filter(|&b| lines[b].significant())
+            .map(|b| lines[b].indent())
+            .filter(|&i| i > 0)
+            .min();
+        for b in block.filter(|&b| lines[b].significant() && Some(lines[b].indent()) == level) {
+            if let Some((job, text)) = yaml_key(lines[b].raw.trim_start()) {
+                defs.push(Def {
+                    at: b,
+                    depth: 1,
+                    kind: "job",
+                    name: Some(job),
+                    text: Some(text.chars().take(MAX_TEXT).collect()),
+                });
+            }
+        }
+    }
+    defs
 }
 
 #[cfg(test)]
