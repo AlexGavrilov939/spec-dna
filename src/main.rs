@@ -1657,6 +1657,44 @@ fn evidence_codes_on(cfg: &config::Config) -> bool {
         && diag::Code::PROOF_CODES.iter().all(|c| cfg.is_off(*c)))
 }
 
+/// The base of the gate, read with its own configuration.
+enum OwnBase {
+    /// The configuration of the base, and the corpus that it builds.
+    Read(Box<config::Config>, Box<model::Corpus>),
+    /// The configuration of the base does not parse.
+    Unreadable,
+}
+
+/// The base of the gate with its own configuration, or `None` to read it with
+/// the configuration of the head. The base has its own configuration when
+/// `spec-dna.toml` differs from its text in `commit` and the pin is the same
+/// in both. Then a finding that only the head configuration causes has no
+/// fingerprint in the base, so it is new. When the pins differ, the head
+/// configuration reads the base: a finding that an upgrade makes is not new
+/// (ADR 0009). A base with no `spec-dna.toml` has no own configuration.
+fn own_base(
+    repo: &Repo,
+    commit: &str,
+    snap: &Snapshot,
+    a: &Args,
+) -> Result<Option<OwnBase>, Fatal> {
+    let Some((old, new)) = config_texts(repo, commit)? else {
+        return Ok(None);
+    };
+    if old == new || config::scan_pin(&old) != config::scan_pin(&new) {
+        return Ok(None);
+    }
+    let Ok(bc) = config::Config::parse(&old) else {
+        return Ok(Some(OwnBase::Unreadable));
+    };
+    let mut loaded = repo::load(repo, &bc, &[snap], !a.no_cache, false)?;
+    let mut corpus = loaded.corpora.remove(0);
+    if reports_wanted(&bc, a.reports) || evidence_codes_on(&bc) {
+        corpus.covers = evidence::load(repo, &bc, Some(commit), false)?;
+    }
+    Ok(Some(OwnBase::Read(Box::new(bc), Box::new(corpus))))
+}
+
 fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     expect_args(a, 0, 0)?;
     if a.reports && a.staged {
@@ -1882,7 +1920,18 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         Some(b) => Some(lifecycle::Diff::read(&repo.git, b, untracked).map_err(Fatal::Io)?),
         None => None,
     };
-    let mut outcome = check::gate(&cfg, base, life, head);
+    // A change of `spec-dna.toml` with the same pin: the base is read with the
+    // configuration of the base (ADR 0001, the amendment of 2026-11-30).
+    let own_base = match &base_commit {
+        Some(c) if !plan_base => own_base(repo, c, &base_snap, a)?,
+        _ => None,
+    };
+    let base_read = match &own_base {
+        Some(OwnBase::Read(bc, corpus)) => check::BaseRead::Own(bc.as_ref(), corpus.as_ref()),
+        Some(OwnBase::Unreadable) => check::BaseRead::Unreadable,
+        None => check::BaseRead::Head,
+    };
+    let mut outcome = check::gate_read(&cfg, base, life, head, &base_read);
     // SD914 and SD937 are errors only for a spec that the diff touches (design,
     // K3 and 0.8.0 D6). With no lifecycle base, no spec is touched.
     {

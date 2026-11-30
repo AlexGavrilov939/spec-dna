@@ -2236,6 +2236,19 @@ pub struct Outcome {
     pub new: Vec<bool>,
 }
 
+/// How the gate reads the base for the fingerprints of the base diagnostics.
+pub enum BaseRead<'a> {
+    /// With the configuration of the head. This is the default.
+    Head,
+    /// With the configuration of the base, and the corpus that its layers build.
+    /// `spec-dna.toml` changed and the pin did not (ADR 0001, the amendment of
+    /// 2026-11-30), so a finding that only the head configuration causes is new.
+    Own(&'a Config, &'a Corpus),
+    /// The configuration of the base does not parse, so the base has no
+    /// fingerprint: each finding of the head is new.
+    Unreadable,
+}
+
 /// Gates the head tree against `base`. `lifecycle` is the lifecycle base tree,
 /// if there is one. The checks of the delta that need a tree before the change
 /// read it, and `base` is their fallback.
@@ -2244,6 +2257,17 @@ pub fn gate(
     base: Option<&Corpus>,
     lifecycle: Option<&Corpus>,
     head: &Corpus,
+) -> Outcome {
+    gate_read(config, base, lifecycle, head, &BaseRead::Head)
+}
+
+/// Like `gate`. `read` tells how the base diagnostics read the base.
+pub fn gate_read(
+    config: &Config,
+    base: Option<&Corpus>,
+    lifecycle: Option<&Corpus>,
+    head: &Corpus,
+    read: &BaseRead,
 ) -> Outcome {
     let mut head_diags = diagnose_against(config, head, lifecycle.or(base));
     let mut budget: Vec<(Diag, bool)> = hard_budget(config, base, head)
@@ -2266,7 +2290,11 @@ pub fn gate(
             new,
         };
     };
-    let base_diags = diagnose(config, base);
+    let base_diags = match read {
+        BaseRead::Head => diagnose(config, base),
+        BaseRead::Own(own, corpus) => diagnose(own, corpus),
+        BaseRead::Unreadable => Vec::new(),
+    };
     let mut base_fp: HashMap<(Code, &str, &str), usize> = HashMap::new();
     for d in &base_diags {
         *base_fp.entry(d.fingerprint()).or_default() += 1;
