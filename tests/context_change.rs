@@ -622,6 +622,38 @@ fn a_positional_new_file_is_a_code_path_as_with_path() {
 }
 
 #[test]
+fn a_mistyped_document_id_with_a_slash_still_gives_the_error() {
+    // The first segment of the target is the first segment of a document id
+    // (`requirements`), and the target has no extension: it is a mistake, not a
+    // new file. A target of another folder, or with an extension, is a path.
+    let r = project();
+    change(&r, "alpha-change", &Spec::files("- `src/x.rs`"));
+    ready(&r);
+    for target in [
+        "requirements/valvez",
+        "requirements/valves-nope",
+        "requirements/val",
+        "./requirements/nope",
+    ] {
+        let (code, out, err) = r.run(&["context", target]);
+        assert_eq!(code, 5, "{target}: {out}{err}");
+        assert!(
+            err.contains("names no document, section or tracked file"),
+            "{target}: {err}"
+        );
+    }
+    for target in [
+        "docs/new-file.md",
+        "requirements/new-file.md",
+        "src/brand/new",
+        "no/such-doc",
+    ] {
+        let want = ok(&r, &["context", "--path", target]);
+        assert_eq!(ok(&r, &["context", target]), want, "{target}");
+    }
+}
+
+#[test]
 fn guard_a_target_that_is_no_path_still_gives_the_error() {
     let r = project();
     change(&r, "alpha-change", &Spec::files("- `src/x.rs`"));

@@ -436,11 +436,18 @@ pub fn resolve_target(c: &Corpus, t: &str) -> Option<(u32, Option<String>)> {
 /// `#` (a section of a document that does not exist is a mistake, not a path),
 /// and no document id matches it. A bare word, such as `Makefile` or `notes`,
 /// is no code path. A name that starts with a dot and has no other dot, such as
-/// `.gitignore`, has no extension.
+/// `.gitignore`, has no extension. A target with no extension whose first
+/// folder is the first folder of a document id, such as a misspelled
+/// `adr/0028-roll-up-and-summaires`, is a mistyped id: it stays an error.
 pub fn is_new_code_path(c: &Corpus, t: &str) -> bool {
+    let has_extension = Path::new(t).extension().is_some();
     !t.contains('#')
-        && (t.contains('/') || Path::new(t).extension().is_some())
+        && (t.contains('/') || has_extension)
         && c.resolve(t) == Res::Missing
+        && (has_extension || {
+            let first = t.trim_start_matches("./").split('/').next().unwrap_or("");
+            !c.docs.iter().any(|d| d.id.split('/').next() == Some(first))
+        })
 }
 
 /// A pointer of `conventions`, resolved: a section of a document, or a

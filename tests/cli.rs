@@ -970,7 +970,9 @@ fn exit_codes() {
     assert_eq!(r.run(&["frobnicate"]).0, 2);
     assert_eq!(r.run(&["check", "--bogus"]).0, 2);
     assert_eq!(r.run(&["show", "no/such-doc"]).0, 5);
-    // A bare word is no code path. A word with a `/` is one (0.8.2, rule 3).
+    // A bare word is no code path. A word with a `/` is one, if no document id
+    // starts with its first folder (0.8.2, rule 3): the corpus has no `no/`.
+    // `context_change.rs` tests a mistyped id in a folder of the corpus.
     assert_eq!(r.run(&["context", "no-such-doc"]).0, 5);
     assert_eq!(r.run(&["context", "no/such-doc"]).0, 0);
     r.write(
