@@ -2450,6 +2450,236 @@ fn transcript_cost_ties_a_session_by_a_record_an_archive_and_the_history() {
     }
 }
 
+/// A request of a synthetic session with `input` input tokens and no other
+/// token, so the input of a change is the sum of its requests.
+fn plain_request(
+    agent: Option<(&str, Option<&str>)>,
+    id: &str,
+    input: u64,
+    content: &str,
+) -> String {
+    let usage = cost_usage(input, 0, 0, 0, "");
+    cost_line(agent, None, id, "model-x", &usage, content)
+}
+
+/// The text of a record that has `session` as its acceptor, and a follow-up
+/// entry for `follow_up` if it has a value.
+fn tie_record(change: &str, session: &str, follow_up: Option<&str>) -> String {
+    let mut text = format!(
+        "format = 2\nchange = \"{change}\"\nscope = []\npaths = []\ntree = \"\"\nresult = \"accepted\"\nacknowledged-by = []\n\n[[acceptor]]\nroles = [\"acceptor\"]\nbrief = \"b\"\nsession = \"{session}\"\nagent = \"unknown\"\nresult = \"accepted\"\n"
+    );
+    if let Some(follow_up) = follow_up {
+        text.push_str(&format!(
+            "\n[[follow-up]]\nbrief = \"b\"\nsession = \"{follow_up}\"\nagent = \"unknown\"\ntree = \"\"\ncloses = []\nresult = \"accepted\"\ntext = \"t\"\n"
+        ));
+    }
+    text
+}
+
+#[test]
+fn transcript_cost_leaves_the_work_before_the_first_change_unassigned() {
+    let r = tie_repo(&["feature-a"]);
+    r.write(
+        "docs/intent/feature-a/acceptance.toml",
+        &tie_record("feature-a", COST_SESSION, None),
+    );
+    // The acceptor is a subagent. It runs `accept --session` with the id of
+    // the session of its parent, so the record names the whole session.
+    let lines = [
+        // Work before the change: research.
+        at(prompt_line(None, "p1"), 1),
+        at(plain_request(None, "m1", 1, ""), 2),
+        // The episode that starts the change, and the one after it.
+        at(prompt_line(None, "p2"), 10),
+        at(
+            plain_request(
+                None,
+                "m2",
+                2,
+                &bash_block("t1", "spec-dna new intent feature-a"),
+            ),
+            11,
+        ),
+        at(prompt_line(None, "p3"), 20),
+        at(plain_request(None, "m3", 4, ""), 21),
+        at(prompt_line(Some("bbbb"), "q1"), 22),
+        at(
+            plain_request(
+                Some(("bbbb", Some("acceptor"))),
+                "s1",
+                8,
+                &bash_block(
+                    "t2",
+                    &format!("spec-dna accept feature-a --session {COST_SESSION}"),
+                ),
+            ),
+            23,
+        ),
+    ]
+    .concat();
+    let (_, json) = cost_of(&r, &lines);
+    for (change, input) in [("\"unassigned\"", 1), ("\"feature-a\"", 2 + 4 + 8)] {
+        assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
+    }
+}
+
+#[test]
+fn transcript_cost_keeps_a_verifier_in_the_change_that_it_checks() {
+    let r = tie_repo(&["sensor-timeout", "alarm-limits"]);
+    // The acceptor of `alarm-limits` has the id of the whole session.
+    r.write(
+        "docs/intent/alarm-limits/acceptance.toml",
+        &tie_record("alarm-limits", COST_SESSION, None),
+    );
+    let lines = [
+        at(prompt_line(None, "p1"), 1),
+        at(
+            plain_request(
+                None,
+                "m1",
+                1,
+                &bash_block("t1", "spec-dna next sensor-timeout"),
+            ),
+            2,
+        ),
+        // A checker of `sensor-timeout`. It names no change.
+        at(
+            plain_request(Some(("aaaa", Some("checker"))), "s1", 2, ""),
+            5,
+        ),
+        at(prompt_line(None, "p2"), 10),
+        at(
+            plain_request(
+                None,
+                "m2",
+                4,
+                &bash_block("t2", "spec-dna next alarm-limits"),
+            ),
+            11,
+        ),
+        // The acceptor of `alarm-limits` starts from the change of its parent.
+        at(prompt_line(Some("bbbb"), "q1"), 13),
+        at(
+            plain_request(Some(("bbbb", Some("acceptor"))), "s2", 8, ""),
+            14,
+        ),
+    ]
+    .concat();
+    let (_, json) = cost_of(&r, &lines);
+    for (change, input) in [("\"sensor-timeout\"", 1 + 2), ("\"alarm-limits\"", 4 + 8)] {
+        assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
+    }
+}
+
+#[test]
+fn transcript_cost_counts_a_block_and_an_entry_on_2_requests_as_1_call() {
+    let r = cost_repo(Some("fable"));
+    let top = |more: &str| cost_usage(30, 100, 3000, 200, more);
+    let block =
+        |id: &str, a: &str| cost_line(None, None, id, "model-x", &top(""), &advisor_block(a));
+    let entry = |id: &str| {
+        cost_line(
+            None,
+            None,
+            id,
+            "model-x",
+            &top(&exact_iterations("model-adv")),
+            "",
+        )
+    };
+    // Each block is on the request before its entry. The entry is the call:
+    // the report counts 2 calls, and it charges no lower limit.
+    let lines = [
+        block("m1", "a1"),
+        entry("m2"),
+        block("m3", "a2"),
+        entry("m4"),
+    ]
+    .concat();
+    let (text, json) = cost_of(&r, &lines);
+    assert_has(
+        &text,
+        &[
+            " USD for 6 requests (list price",
+            "  advisor: 2 calls, at least 0.016680 USD\n",
+            "advisor class unassigned: 2 calls, at least 0.016680 USD\n",
+        ],
+    );
+    assert_has(
+        &json,
+        &["\"advisor\":{\"calls\":2,\"usd_lower_limit\":0.01668}"],
+    );
+    // 2 blocks and 1 entry on other requests: 2 calls, and 1 lower limit. The
+    // limit is the smaller context (510 tokens, at 10 USD for 1 million).
+    let small = cost_line(
+        None,
+        None,
+        "m3",
+        "model-x",
+        &cost_usage(10, 0, 500, 200, ""),
+        &advisor_block("a2"),
+    );
+    let lines = [block("m1", "a1"), entry("m2"), small].concat();
+    let (text, _) = cost_of(&r, &lines);
+    assert_has(&text, &["  advisor: 2 calls, at least 0.013440 USD\n"]);
+}
+
+#[test]
+fn transcript_cost_keeps_one_call_for_a_block_and_an_entry_on_one_request() {
+    // Guard: the shape of docs/transcript.md. Each request has 1 block and 1
+    // entry. The 4 requests of the report are 2 requests and 2 entries.
+    let r = cost_repo(Some("fable"));
+    let usage = cost_usage(30, 100, 3000, 200, &exact_iterations("model-adv"));
+    let first = cost_line(None, None, "m1", "model-x", &usage, &advisor_block("a1"));
+    let second = cost_line(None, None, "m2", "model-x", &usage, &advisor_block("a2"));
+    let (text, _) = cost_of(&r, &format!("{first}{second}"));
+    assert_has(
+        &text,
+        &[
+            " USD for 4 requests (list price",
+            "  advisor: 2 calls, at least 0.016680 USD\n",
+        ],
+    );
+}
+
+#[test]
+fn transcript_cost_ties_a_session_by_the_follow_up_entry_of_a_record() {
+    let r = tie_repo(&["change-x", "change-y"]);
+    let session = |n: u32| COST_SESSION.replace("3f45", &format!("3f4{n}"));
+    // The acceptor of `change-y` has the session 6. Its follow-up has the
+    // session 7. The value of `agent` is `unknown` for each entry.
+    r.write(
+        "docs/intent/change-y/acceptance.toml",
+        &tie_record("change-y", &session(6), Some(&session(7))),
+    );
+    let request = |n: u32, id: &str, input: u64, content: &str| {
+        plain_request(None, id, input, content).replace(COST_SESSION, &session(n))
+    };
+    let prompt = |n: u32, id: &str| prompt_line(None, id).replace(COST_SESSION, &session(n));
+    let lines = [
+        // The session of the follow-up: the first episode names `change-x`,
+        // and the second names no change. The record gives it to `change-y`.
+        request(7, "a1", 1, &bash_block("t1", "spec-dna next change-x")),
+        prompt(7, "p2"),
+        request(7, "a2", 2, ""),
+        // The session of the acceptor, with the same shape.
+        request(6, "b1", 4, &bash_block("t2", "spec-dna next change-x")),
+        prompt(6, "p3"),
+        request(6, "b2", 8, ""),
+        // A session that no record names.
+        request(8, "c1", 16, ""),
+    ]
+    .concat();
+    let (_, json) = cost_of(&r, &lines);
+    for (change, input) in [
+        ("\"unassigned\"", 16),
+        ("\"change-x\"", 1 + 4),
+        ("\"change-y\"", 2 + 8),
+    ] {
+        assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
+    }
+}
+
 #[test]
 fn transcript_cost_exit_codes_and_help() {
     let r = tie_repo(&["sensor-timeout"]);
