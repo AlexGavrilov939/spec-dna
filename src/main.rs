@@ -614,8 +614,11 @@ Exit codes: 2 usage or an unknown name, 3 configuration.",
         "Reports token usage, tool calls and document reads per session and
 episode of agent transcripts. It prints counts and ids only. With --cost, it
 prints the list price of the transcripts in USD by change, model and role, in
-place of that report. --change <slug> puts each session on that change.
---prices <file> reads a TOML file with rows that replace rows of the price
+place of that report. A session that no rule ties to a change is unassigned.
+The rules are --change, the change that the session names, its branch and
+the paths that it edits against the Files of the started changes. It also
+reports the advisor calls by the class of the change. --change <slug> puts
+each session on that change. --prices <file> reads a TOML file with rows that replace rows of the price
 table of the release. The cost is not an invoice.
 Exit codes: 2 usage, also --change or --prices with no --cost, --expect with
 --cost or a prices file that is not valid, 5 a --change that names no
@@ -5203,8 +5206,13 @@ fn transcript(cwd: &std::path::Path, a: &Args) -> Result<u8, Fatal> {
     }
     let bad = |s: &&str| !transcript::is_change_name(s);
     if let Some(slug) = a.change.as_deref().filter(bad) {
+        let why = if slug == transcript::UNASSIGNED {
+            "it is the value of a session that no rule ties"
+        } else {
+            "one folder name, with no space and no leading `.`"
+        };
         return Err(Fatal::Usage(format!(
-            "--change: `{slug}` is not a name of a change: one folder name, with no space and no leading `.`"
+            "--change: `{slug}` is not a name of a change: {why}"
         )));
     }
     let files = transcript::collect_files(&a.positional).map_err(Fatal::Usage)?;
@@ -5279,6 +5287,7 @@ fn transcript_cost(
             candidates.extend(a.change.clone());
             let mut ties = change_ties(repo, cfg, &candidates)?;
             ties.forced = a.change.clone().filter(|c| ties.known.contains(c));
+            change_facts(repo, a, &mut ties)?;
             ties
         }
         None => transcript::Ties::default(),
@@ -5389,6 +5398,30 @@ fn change_ties(
         }
     }
     Ok(ties)
+}
+
+/// The facts of the changes that have a folder: their class, and the `Files`
+/// patterns of each started change that has a plan. The plans are read as they
+/// are in the working tree. A tree that cannot load gives no fact.
+fn change_facts(repo: &Repo, a: &Args, ties: &mut transcript::Ties) -> Result<(), Fatal> {
+    let corpus = match load_head(repo, a) {
+        Ok((_, c)) => c,
+        Err(Fatal::Config(_)) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    for ch in change::collect(&corpus) {
+        if !ties.known.contains(&ch.slug) {
+            continue;
+        }
+        if let Some(class) = ch.class_shown() {
+            ties.classes.insert(ch.slug.clone(), class);
+        }
+        if ch.intent_status() == "accepted" && ch.plan.is_some() {
+            ties.scopes
+                .push((ch.slug.clone(), ch.scope_patterns(&corpus)));
+        }
+    }
+    Ok(())
 }
 
 /// The model id of the role `advisor`, if the harness has the role on.

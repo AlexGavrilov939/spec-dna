@@ -14,6 +14,9 @@
 //!
 //! An adapter converts one transcript format into `Record`s. The analysis does
 //! not depend on the format. `ClaudeCode` reads Claude Code JSONL files.
+//!
+//! The branch and the edited paths of an episode only decide which change it
+//! belongs to (`tie_episodes`). No report prints them.
 
 use crate::json::{self, Obj, Value};
 use crate::model::{Corpus, Res};
@@ -51,11 +54,18 @@ fn safe(field: Field, v: &str) -> String {
     }
 }
 
+/// The change of a session that no rule ties. It is the value of `change` in
+/// the cost report, so it is no name of a change.
+pub const UNASSIGNED: &str = "unassigned";
+
 /// True if `v` can be the name of a change: a name that the commands of a
 /// change take (`finish::valid_slug`), with no space and no control character,
-/// so that it cannot break a line of the report.
+/// so that it cannot break a line of the report. `unassigned` is the value of
+/// a session with no change, so it is no name.
 pub fn is_change_name(v: &str) -> bool {
-    crate::finish::valid_slug(v) && !v.chars().any(|c| c.is_whitespace() || c.is_control())
+    v != UNASSIGNED
+        && crate::finish::valid_slug(v)
+        && !v.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 /// True if the value has the pattern of a model name.
@@ -159,6 +169,9 @@ pub struct Record {
     /// Milliseconds since 1970-01-01T00:00:00Z.
     pub time: Option<i64>,
     pub cwd: Option<String>,
+    /// The branch of the repository that the agent was on. It only ties an
+    /// episode to a change: no report prints it.
+    pub branch: Option<String>,
     pub event: Event,
 }
 
@@ -276,6 +289,7 @@ impl Adapter for ClaudeCode {
             agent,
             time: o.get("timestamp").as_str().and_then(parse_time),
             cwd: o.get("cwd").as_str().map(str::to_string),
+            branch: o.get("gitBranch").as_str().map(str::to_string),
             event: Event::Prompt {
                 origin: String::new(),
                 id: String::new(),
@@ -532,6 +546,10 @@ struct DocStat {
     first_ms: Option<i64>,
 }
 
+/// The most branches that an episode keeps. A session changes its branch a few
+/// times at most.
+const MAX_BRANCHES: usize = 16;
+
 /// A request, with its kept usage.
 struct Request {
     /// Index into `Session::episodes` of its first record.
@@ -555,6 +573,12 @@ struct Episode {
     /// The slugs that a call names or edits, in the order of the calls. Only
     /// `--cost` reads them, and it prints one only if it names a change.
     mentions: Vec<String>,
+    /// The branches that its records name, in the order of the records. Only
+    /// `--cost` reads them, and it prints none.
+    branches: Vec<String>,
+    /// The files that its edit tools name, from the repository root (see
+    /// `touched_path`). Only `--cost` reads them, and it prints none.
+    touched: BTreeSet<String>,
     start: Option<i64>,
     end: Option<i64>,
     requests: u32,
@@ -638,7 +662,14 @@ impl<'a> Analysis<'a> {
         self.sessions
             .values()
             .flat_map(|s| &s.episodes)
-            .flat_map(|e| e.mentions.iter().cloned())
+            .flat_map(|e| {
+                let segments = e.branches.iter().flat_map(|b| b.split('/'));
+                e.mentions
+                    .iter()
+                    .map(String::as_str)
+                    .chain(segments.filter(|s| is_change_name(s)))
+            })
+            .map(str::to_string)
             .collect()
     }
 
@@ -720,6 +751,12 @@ impl<'a> Analysis<'a> {
         }
         let ei = agent.current.unwrap_or(0);
         s.episodes[ei].touch(r.time);
+        if let Some(branch) = &r.branch {
+            let e = &mut s.episodes[ei];
+            if e.branches.len() < MAX_BRANCHES && !e.branches.contains(branch) {
+                e.branches.push(branch.clone());
+            }
+        }
         match r.event {
             Event::Prompt { .. } => {}
             Event::Usage {
@@ -762,6 +799,11 @@ impl<'a> Analysis<'a> {
                         }
                     }
                     Target::Write { path } => {
+                        e.touched.extend(touched_path(
+                            self.root.as_deref(),
+                            r.cwd.as_deref(),
+                            path,
+                        ));
                         e.mentions.extend(edit_slug(
                             &self.intent_dirs,
                             self.root.as_deref(),
@@ -941,16 +983,27 @@ pub struct Ties {
     pub known: BTreeSet<String>,
     /// The session of each acceptor entry of a record, and its change.
     pub sessions: BTreeMap<String, String>,
+    /// Each started change that has a plan, with the patterns of its `Files`,
+    /// in the order of the folders.
+    pub scopes: Vec<(String, Vec<String>)>,
+    /// The class of each change that has a folder with a valid class.
+    pub classes: BTreeMap<String, &'static str>,
 }
 
 /// Returns the change of each episode of a session, by the first of these
-/// rules that gives one (design 0.8.1, item 21, step 5):
+/// rules that gives one (design 0.8.1, item 21, step 5, and 0.8.2, item 8):
 ///
 /// 1. `--change`
 /// 2. the first slug of a change that the episode names or edits
 /// 3. the record that has the session as an acceptor
-/// 4. the change of the episode before it in the same agent. For the first
+/// 4. the branch: the last segment of a branch of the episode that is the name
+///    of a change
+/// 5. the paths: the started change whose `Files` match most of the files that
+///    the episode edits. An equal number gives no change.
+/// 6. the change of the episode before it in the same agent. For the first
 ///    episode of a subagent: the change of the main agent at its start.
+///
+/// An episode that no rule ties has no change.
 fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
     if ties.forced.is_some() {
         return vec![ties.forced.clone(); s.episodes.len()];
@@ -961,6 +1014,8 @@ fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
             .find(|m| ties.known.contains(*m))
             .or_else(|| ties.sessions.get(id))
             .cloned()
+            .or_else(|| branch_change(e, ties))
+            .or_else(|| path_change(e, ties))
     };
     let mut out: Vec<Option<String>> = vec![None; s.episodes.len()];
     // The files of a session can come in any order, so the order of the
@@ -992,6 +1047,42 @@ fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
         out[i] = change;
     }
     out
+}
+
+/// The change that a branch of the episode names: the last segment of a branch
+/// that is the name of a change of the repository. Thus `feat/sensor-timeout`
+/// names `sensor-timeout`, and `sensor-timeout-2` names no change.
+fn branch_change(e: &Episode, ties: &Ties) -> Option<String> {
+    e.branches.iter().find_map(|b| {
+        b.rsplit('/')
+            .find(|segment| ties.known.contains(*segment))
+            .map(str::to_string)
+    })
+}
+
+/// The started change whose `Files` match most of the files that the episode
+/// edits. A file that the plans of 2 changes match counts for both, and an
+/// equal number gives no change, because the paths do not decide.
+fn path_change(e: &Episode, ties: &Ties) -> Option<String> {
+    let mut best: Option<(&str, usize)> = None;
+    let mut tied = false;
+    for (slug, patterns) in &ties.scopes {
+        let n = e
+            .touched
+            .iter()
+            .filter(|path| crate::change::in_scope(patterns, path))
+            .count();
+        match best {
+            _ if n == 0 => {}
+            Some((_, most)) if n == most => tied = true,
+            Some((_, most)) if n < most => {}
+            _ => {
+                best = Some((slug, n));
+                tied = false;
+            }
+        }
+    }
+    best.filter(|_| !tied).map(|(slug, _)| slug.to_string())
 }
 
 /// What `--cost` needs besides the transcripts.
@@ -1197,16 +1288,15 @@ impl Analysis<'_> {
             .flat_map(|p| p.models.iter().map(|m| m.1.requests))
             .sum();
         let unpriced: Vec<String> = unpriced.into_iter().collect();
+        let classes = advisor_classes(&priced, input.ties);
         let out = if as_json {
-            cost_json(
-                input.prices,
-                &priced,
-                total,
+            let totals = Totals {
+                usd: total,
                 requests,
                 estimated,
                 partial,
-                &unpriced,
-            )
+            };
+            cost_json(input.prices, &priced, &totals, &classes, &unpriced)
         } else {
             let mut flags = String::from("list price");
             if estimated {
@@ -1226,6 +1316,17 @@ impl Analysis<'_> {
             );
             for p in &priced {
                 out.push_str(&cost_text(p));
+            }
+            for row in &classes {
+                out.push_str(&format!(
+                    "advisor class {}: {} calls, {}\n",
+                    row.class,
+                    row.calls,
+                    row.usd.map_or("no price".into(), |v| format!(
+                        "at least {} USD",
+                        usd_text(v)
+                    ))
+                ));
             }
             let list = match unpriced.is_empty() {
                 true => "none".into(),
@@ -1326,7 +1427,7 @@ fn usd_json(micro: u64) -> String {
 fn cost_text(p: &Priced) -> String {
     let mut out = format!(
         "change {}: {} sessions, {} USD\n",
-        p.change.as_deref().unwrap_or("-"),
+        p.change.as_deref().unwrap_or(UNASSIGNED),
         p.cost.sessions.len(),
         usd_text(p.usd)
     );
@@ -1350,13 +1451,54 @@ fn cost_text(p: &Priced) -> String {
     out
 }
 
-fn cost_json(
-    prices: &Prices,
-    priced: &[Priced],
-    total: u64,
+/// The sums of the report.
+struct Totals {
+    usd: u64,
     requests: u64,
     estimated: bool,
     partial: bool,
+}
+
+/// The classes of a change, in the order of the report. A change with no
+/// folder, such as a finished one, or with no valid class, is `unknown`.
+const CLASSES: [&str; 4] = ["higher-risk", "routine", "unknown", UNASSIGNED];
+
+/// The advisor calls of the changes of one class.
+struct ClassRow {
+    class: &'static str,
+    calls: u64,
+    /// The sum of the lower limits of its changes. `None`: a change has no
+    /// price for a part of it.
+    usd: Option<u64>,
+}
+
+/// The class of the change of a row of the report.
+fn class_of(change: &Option<String>, ties: &Ties) -> &'static str {
+    match change {
+        None => UNASSIGNED,
+        Some(slug) => ties.classes.get(slug).copied().unwrap_or("unknown"),
+    }
+}
+
+/// The advisor calls by the class of the change. A class with no call has no
+/// row.
+fn advisor_classes(priced: &[Priced], ties: &Ties) -> Vec<ClassRow> {
+    CLASSES
+        .iter()
+        .filter_map(|&class| {
+            let of_class = || priced.iter().filter(|p| class_of(p.change, ties) == class);
+            let calls = total_of(of_class().map(|p| p.cost.advisor_calls));
+            let usd = of_class().try_fold(0u64, |sum, p| p.advisor.map(|v| sum.saturating_add(v)));
+            (calls > 0).then_some(ClassRow { class, calls, usd })
+        })
+        .collect()
+}
+
+fn cost_json(
+    prices: &Prices,
+    priced: &[Priced],
+    totals: &Totals,
+    classes: &[ClassRow],
     unpriced: &[String],
 ) -> String {
     let usd = |v: Option<u64>| v.map_or("null".into(), usd_json);
@@ -1378,7 +1520,7 @@ fn cost_json(
             .raw("usd_lower_limit", &usd(p.advisor))
             .end();
         Obj::new()
-            .opt_str("change", p.change.as_deref())
+            .str("change", p.change.as_deref().unwrap_or(UNASSIGNED))
             .num("sessions", p.cost.sessions.len())
             .raw("usd", &usd_json(p.usd))
             .raw("models", &json::array(models))
@@ -1395,11 +1537,18 @@ fn cost_json(
         .opt_str("date", prices.date.as_deref())
         .end();
     let total = Obj::new()
-        .raw("usd", &usd_json(total))
-        .num("requests", requests)
-        .bool("estimated", estimated)
-        .bool("partial", partial)
+        .raw("usd", &usd_json(totals.usd))
+        .num("requests", totals.requests)
+        .bool("estimated", totals.estimated)
+        .bool("partial", totals.partial)
         .end();
+    let classes = classes.iter().map(|c| {
+        Obj::new()
+            .str("class", c.class)
+            .num("calls", c.calls)
+            .raw("usd_lower_limit", &usd(c.usd))
+            .end()
+    });
     format!(
         "{}\n",
         Obj::new()
@@ -1409,6 +1558,7 @@ fn cost_json(
             .raw("total", &total)
             .raw("changes", &json::array(changes))
             .strs("unpriced", unpriced)
+            .raw("advisor_classes", &json::array(classes))
             .end()
     )
 }
@@ -1924,6 +2074,14 @@ fn command_slugs(command: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// The path of an edit from the repository root, or from the working directory
+/// of the agent (the first form of `path_tries`). A path outside both gives
+/// none, so a file of another repository never matches a plan.
+fn touched_path(root: Option<&str>, cwd: Option<&str>, path: &str) -> Option<String> {
+    let path = absolute(cwd, path);
+    path_tries(root, cwd, &path).into_iter().next()
 }
 
 /// Returns the slug of an edit below `<intent folder>/<slug>/`. The path
