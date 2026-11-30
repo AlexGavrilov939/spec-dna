@@ -96,3 +96,14 @@ This corrects the amendment above. Its sentence "Each gives a second full name o
 - A subclass that defines the test itself, and each class below it, gives no second name: in Python a definition or a binding of the name in its body, in Java, Kotlin and C# a method of the name with the parameter types of the test, and in PHP a function of the name. A method with other parameter types keeps the second name.
 - An import gives a second name only at the module level, and only when no later line of that module binds the name again.
 - When the read of the test files reaches its bound, or a class header has no end within its bound, each failed case of the name of the test under another class counts as a case of a second name. That can give a false fail, never a false pass.
+
+### 2026-11-30: a wildcard for the cases of a test (0.8.2)
+
+Status: accepted by the word of the owner of 2026-11-30 for the opt-in wildcard only. The change is `bind-fixes` of 0.8.2.
+
+This amends one rule of [ADR 0024](0024-test-report-as-evidence.md), the sentence "`case:<name>` binds the cases whose name equals the value", for a trailing `*` only. No other rule changes.
+
+- A `case:` value that ends with `*`, with 1 or more characters before it, binds each case of the test file whose name starts with the text before the `*`. The `*` is no other part of the value.
+- A value with no `*` at its end, and the value `*` alone, bind the cases whose name equals the value, as before. So no existing tag binds another case.
+- A wildcard that binds no case gives the reason `no-case`.
+- Each case follows the rule of the identity of this ADR. A case with the `file` of another file is no case of the tag. A case that no full field ties to the test file, or whose `classname` names more than one file, is a weak link (SD621), as for an exact name.
