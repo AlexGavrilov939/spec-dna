@@ -2218,12 +2218,30 @@ fn a_change_of_rolls_up_alone_is_new_in_a_plain_check() {
 }
 
 #[test]
-fn a_configuration_of_the_base_that_does_not_parse_makes_each_finding_new() {
+fn a_configuration_of_the_base_that_does_not_parse_is_read_with_the_head_and_a_note() {
     // The base has a broken table at the end of its `spec-dna.toml`. The pin
-    // line still reads. The head has a good configuration and one finding.
+    // line still reads. The commit repairs the file, and it adds `rolls-up`. The
+    // head configuration reads the base (as in 0.8.1), so a finding that the
+    // base has under that configuration is not new, and a note says so. A
+    // commit that repairs the configuration must pass the gate.
+    let note = "the configuration of the base does not parse, so the configuration of the head read the base";
     let r = rollup_base("\n[broken\n");
     add_rolls_up(&r);
     r.commit("chore: roll up the decisions");
     let (code, out, err) = r.run(&["check", "--base", "main"]);
-    new_sd642(code, &format!("{out}{err}"), "unreadable base");
+    assert_eq!(code, 0, "--base: {out}{err}");
+    assert!(out.contains("0 new errors"), "{out}");
+    assert_eq!(err.matches(note).count(), 1, "--base: {err}");
+    // The hook: the repaired file is staged alone.
+    let r = rollup_base("\n[broken\n");
+    add_rolls_up(&r);
+    r.git(&["add", "spec-dna.toml"]);
+    let (code, out, err) = r.run(&["check", "--staged"]);
+    assert_eq!(code, 0, "--staged: {out}{err}");
+    assert_eq!(err.matches(note).count(), 1, "--staged: {err}");
+    // A base that parses gives no note.
+    let r = rollup_base("");
+    add_rolls_up(&r);
+    let (_, _, err) = r.run(&["check"]);
+    assert!(!err.contains("does not parse"), "{err}");
 }

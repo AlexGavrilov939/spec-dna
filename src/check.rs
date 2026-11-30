@@ -777,7 +777,7 @@ fn doc_diags(config: &Config, c: &Corpus, d: &Doc, facts: &Facts) -> Vec<Diag> {
             && config
                 .severity(Code::RequirementFailed, config.root_of(&d.path))
                 .is_some()
-            && let Some((why, _)) = ev.failed(di, d, ri)
+            && let Some((why, ..)) = ev.failed(di, d, ri)
         {
             // A bound test case failed. SD624 replaces SD616 for the tag where
             // SD624 is on, and with SD624 off the tag keeps SD616. It is no
@@ -2203,19 +2203,18 @@ pub fn by_name_texts(ev: &Evidence, di: u32, ri: usize) -> Vec<String> {
 }
 
 /// True if the diff touches what the finding `d` of SD624 depends on: the
-/// document of the requirement, the file of its tag, or the file of the failed
-/// case where the report has one (design 0.8.2, `gate-holes`). `touched` tells
-/// if the diff has a path. The base has no report, so the gate calls each
-/// SD624 new. This is the filter of the diff mode: an unrelated change does not
-/// stop on a failed test of another area. A finding that this function cannot
-/// place is touched, so it stays new.
-pub fn failed_is_touched(
-    c: &Corpus,
-    ev: &Evidence,
-    d: &Diag,
-    touched: &dyn Fn(&str) -> bool,
-) -> bool {
-    if touched(&d.path) {
+/// document of the requirement, the file of a failed tag, or the file of a
+/// failed case where the report has one (design 0.8.2, `gate-holes`). `paths`
+/// are the paths of the diff, from the repository root. A document and a tag
+/// match by the whole path. A case file can be shorter, because a runner that
+/// starts in a subfolder writes a shorter path, so it matches a path that ends
+/// with it at a `/`. The base has no report, so the gate calls each SD624 new.
+/// This is the filter of the diff mode: an unrelated change does not stop on a
+/// failed test of another area. A finding that this function cannot place is
+/// touched, so it stays new.
+pub fn failed_is_touched(c: &Corpus, ev: &Evidence, d: &Diag, paths: &[&str]) -> bool {
+    let exact = |f: &str| paths.contains(&f);
+    if exact(&d.path) {
         return true;
     }
     let Some((di, doc)) = c.docs.iter().enumerate().find(|(_, x)| x.path == d.path) else {
@@ -2225,7 +2224,29 @@ pub fn failed_is_touched(
         return true;
     };
     ev.failed(di as u32, doc, ri)
-        .is_none_or(|(_, files)| files.iter().any(|f| touched(f)))
+        .is_none_or(|(_, tags, cases)| {
+            tags.iter().any(|f| exact(f))
+                || cases
+                    .iter()
+                    .any(|f| exact(f) || paths.iter().any(|t| t.ends_with(&format!("/{f}"))))
+        })
+}
+
+/// The errors SD624 of `c` that the diff touches (`failed_is_touched`). `finish`
+/// stops on them at step 5, as the pull request of `finish` does.
+pub fn failed_in_diff(config: &Config, c: &Corpus, paths: &[&str]) -> Vec<Diag> {
+    let found: Vec<Diag> = diagnose(config, c)
+        .into_iter()
+        .filter(|d| d.code == Code::RequirementFailed && d.severity == Severity::Error)
+        .collect();
+    if found.is_empty() {
+        return found;
+    }
+    let (ev, _) = Evidence::build(c);
+    found
+        .into_iter()
+        .filter(|d| failed_is_touched(c, &ev, d, paths))
+        .collect()
 }
 
 /// The result of the gate against the base.
@@ -2244,9 +2265,6 @@ pub enum BaseRead<'a> {
     /// `spec-dna.toml` changed and the pin did not (ADR 0001, the amendment of
     /// 2026-11-30), so a finding that only the head configuration causes is new.
     Own(&'a Config, &'a Corpus),
-    /// The configuration of the base does not parse, so the base has no
-    /// fingerprint: each finding of the head is new.
-    Unreadable,
 }
 
 /// Gates the head tree against `base`. `lifecycle` is the lifecycle base tree,
@@ -2293,7 +2311,6 @@ pub fn gate_read(
     let base_diags = match read {
         BaseRead::Head => diagnose(config, base),
         BaseRead::Own(own, corpus) => diagnose(own, corpus),
-        BaseRead::Unreadable => Vec::new(),
     };
     let mut base_fp: HashMap<(Code, &str, &str), usize> = HashMap::new();
     // With the configuration of the base, the base error count of each

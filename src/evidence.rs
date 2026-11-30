@@ -8429,13 +8429,14 @@ impl Evidence {
     }
 
     /// The failed case of a requirement, for SD624: the text of the first failed
-    /// tag, and the paths of the files of each failed tag (the file of the tag,
-    /// and the file of the case where the report has one). `None` in the cases
+    /// tag, the files of the tags that failed, and the files of their failed
+    /// cases where the report has one (the form of a path of a report). `None`
+    /// in the cases
     /// where `unproven`
     /// names no failed case: the reports are not read, the requirement has a
     /// `verified-by`, or no bound case failed. A requirement with a failed case
     /// and a passed case is failed too, as for SD616.
-    pub fn failed(&self, di: u32, d: &Doc, r: usize) -> Option<(String, Vec<String>)> {
+    pub fn failed(&self, di: u32, d: &Doc, r: usize) -> Option<(String, Vec<String>, Vec<String>)> {
         let proofs = self.proofs.get(&(di, r))?;
         if !d.verified_by.is_empty() || !d.parsed.reqs[r].verified_by.is_empty() {
             return None;
@@ -8474,14 +8475,14 @@ impl Evidence {
         };
         // The files of each failed tag, not of the first one only: a change to any
         // of them touches the finding.
-        let mut files: Vec<String> = Vec::new();
+        let (mut tags, mut cases): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
         for (j, (at, proof)) in proofs.iter().enumerate() {
             if matches!(proof, Proof::Failed(_)) {
-                files.push(at.rsplit_once(':').map_or(at.as_str(), |x| x.0).to_string());
-                files.extend(place_of(j).1);
+                tags.push(at.rsplit_once(':').map_or(at.as_str(), |x| x.0).to_string());
+                cases.extend(place_of(j).1.map(|f| report_path(&f)));
             }
         }
-        Some((text, files))
+        Some((text, tags, cases))
     }
 
     /// The reason of the debt of requirement `r`, if the marker `proof-owed` has

@@ -874,6 +874,16 @@ fn sd616_is_an_error_in_strict_and_off_in_lite() {
 /// The branch `feature` appends a line to `touch`, then the project gets a
 /// report, and the report has `child` for the case of the test.
 fn failed_project(config: &str, touch: Option<&str>, child: &str) -> Repo {
+    failed_project_with(config, touch, &[], child)
+}
+
+/// Like `failed_project`. The branch `feature` also adds the files `added`.
+fn failed_project_with(
+    config: &str,
+    touch: Option<&str>,
+    added: &[(&str, &str)],
+    child: &str,
+) -> Repo {
     let r = Repo::with_config(config);
     r.write(".gitignore", "reports/\n");
     r.write("docs/requirements/valves.md", &format!("{VALVES}{FLUSH}"));
@@ -884,6 +894,9 @@ fn failed_project(config: &str, touch: Option<&str>, child: &str) -> Repo {
     r.git(&["checkout", "-q", "-b", "feature"]);
     if let Some(path) = touch {
         r.write(path, &format!("{}\n# edit\n", r.read(path)));
+    }
+    for (path, text) in added {
+        r.write(path, text);
     }
     r.commit("feature");
     r.write(
@@ -955,6 +968,21 @@ fn sd624_a_diff_that_touches_none_of_them_gives_no_new_error_but_all_still_does(
     let (code, out) = check(&r, &["--all"]);
     assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
     assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn sd624_a_file_of_the_same_name_in_another_folder_does_not_touch_the_finding() {
+    // The diff adds `valves.md` and `test_valves.py` at the top of the
+    // repository. The paths of the requirement and of the test end with these
+    // names, but they are other files: the finding is not touched.
+    let added = [
+        ("valves.md", "# Notes\n"),
+        ("test_valves.py", "def test_other():\n    pass\n"),
+    ];
+    let r = failed_project_with(&config("standard", REPORTS), None, &added, FAILED);
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert_eq!(code, 0, "{out}");
 }
 
 #[test]
@@ -1366,6 +1394,74 @@ fn finish_stops_at_step_5_without_a_stamp_and_with_a_skipped_case() {
     let (code, out, err) = r.run(&["finish", "dose"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(!r.dir.join(FOLDER).exists());
+}
+
+#[test]
+fn finish_stops_at_step_5_on_a_failed_case_that_the_diff_touches() {
+    // The requirement `close` is old, and its test file is in the plan. The
+    // change edits that file, and the case of `close` failed. The result adds no
+    // error, but the pull request of `finish` would stop on SD624 (the diff
+    // touches the test of the tag), so `finish` stops at step 5 too.
+    let setup = |touch_the_test: bool| {
+        let r = Repo::with_config(&config("standard", REPORTS));
+        r.write(".gitignore", "reports/\n");
+        r.write("docs/requirements/valves.md", VALVES);
+        r.write("src/valves.py", "x = 1\n");
+        r.write(
+            "tests/test_close.py",
+            "# covers: requirements/valves#close\ndef test_close_ok():\n    assert True\n",
+        );
+        r.write(
+            &format!("{FOLDER}/intent.md"),
+            "---\nstatus: accepted\nclass: higher-risk\n---\n# Dose\n\n## Intent\n\nFlush the line.\n",
+        );
+        r.write(
+            &format!("{FOLDER}/plan.md"),
+            "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n- `src/valves.py`\n- `tests/test_valves.py`\n- `tests/test_close.py`\n\n## Order\n\n- Edit the code.\n\n## Risks\n\n- None.\n\n## Proof\n\n- A test.\n",
+        );
+        r.write(
+            &format!("{FOLDER}/spec.md"),
+            &format!("---\nstatus: approved\n---\n# Spec\n\n## Delta\n\n- ADD {TAG}: The controller SHALL flush the line.\n"),
+        );
+        r.commit_base_of_0_7_1("base");
+        origin_head(&r.dir, "main");
+        r.git(&["checkout", "-q", "-b", "feature"]);
+        r.write("tests/test_valves.py", PY_TEST);
+        if touch_the_test {
+            r.write(
+                "tests/test_close.py",
+                &format!("{}\n# edit\n", r.read("tests/test_close.py")),
+            );
+        } else {
+            r.write("src/valves.py", "x = 2\n");
+        }
+        r.commit("test");
+        r.write(
+            "reports/junit.xml",
+            &junit(
+                "pytest",
+                &[
+                    ("tests.test_valves", "test_closes_on_timeout", ""),
+                    ("tests.test_close", "test_close_ok", FAILED),
+                ],
+            ),
+        );
+        stamp(&r);
+        r
+    };
+    let r = setup(true);
+    let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("step 5"), "{err}");
+    assert!(
+        out.contains("SD624") && out.contains("test_close_ok"),
+        "{out}"
+    );
+    assert!(r.dir.join(FOLDER).exists());
+    // A failed case that the diff does not touch does not stop `finish`.
+    let r = setup(false);
+    let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
 }
 
 #[test]

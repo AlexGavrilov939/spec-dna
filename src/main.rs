@@ -1672,7 +1672,9 @@ enum OwnBase {
 /// in both. Then a finding that only the head configuration causes has no
 /// fingerprint in the base, so it is new. When the pins differ, the head
 /// configuration reads the base: a finding that an upgrade makes is not new
-/// (ADR 0009). A base with no `spec-dna.toml` has no own configuration.
+/// (ADR 0009). A base with no `spec-dna.toml` has no own configuration. A base
+/// whose configuration does not parse gives `Unreadable`: the head configuration
+/// reads it, with a note, so a commit that repairs the file can pass.
 fn own_base(
     repo: &Repo,
     commit: &str,
@@ -1929,9 +1931,14 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     };
     let base_read = match &own_base {
         Some(OwnBase::Read(bc, corpus)) => check::BaseRead::Own(bc.as_ref(), corpus.as_ref()),
-        Some(OwnBase::Unreadable) => check::BaseRead::Unreadable,
-        None => check::BaseRead::Head,
+        // The configuration of the base does not parse, so the head
+        // configuration reads the base, as in 0.8.1. A commit that repairs the
+        // file must pass the gate, and a note says what was read.
+        Some(OwnBase::Unreadable) | None => check::BaseRead::Head,
     };
+    let base_note = matches!(own_base, Some(OwnBase::Unreadable)).then_some(
+        "the configuration of the base does not parse, so the configuration of the head read the base",
+    );
     let mut outcome = check::gate_read(&cfg, base, life, head, &base_read);
     // SD914 and SD937 are errors only for a spec that the diff touches (design,
     // K3 and 0.8.0 D6). With no lifecycle base, no spec is touched.
@@ -2171,11 +2178,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             .any(|d| d.code == diag::Code::RequirementFailed)
         && let Ok(paths) = repo.git.diff_paths(c, untracked)
     {
-        let touched = |p: &str| {
-            paths
-                .iter()
-                .any(|(t, _)| t == p || p.ends_with(&format!("/{t}")))
-        };
+        let touched: Vec<&str> = paths.iter().map(|(t, _)| t.as_str()).collect();
         let (ev, _) = evidence::Evidence::build(head);
         for (d, new) in outcome.head.iter().zip(outcome.new.iter_mut()) {
             if d.code == diag::Code::RequirementFailed {
@@ -2363,6 +2366,9 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         eprintln!("note: {n}");
     }
     if let Some(n) = &raised_note {
+        eprintln!("note: {n}");
+    }
+    if let Some(n) = base_note {
         eprintln!("note: {n}");
     }
     for n in &early_notes {
