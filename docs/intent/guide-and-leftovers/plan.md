@@ -28,14 +28,14 @@ status: approved
 
 The responsible agent of t1 and t2 is `hygiene-engineer`, of t3 and t4 `transcript-engineer`, of t5 `context-engineer`, of t6 and t7 `init-engineer`, and of t8 `docs-editor`.
 
-- [ ] t1: Write the guide of the first summary and link it. Files: `docs/guides/first-summary.md`, `docs/README.md`. Verify: `pre-commit run --all-files`. Hours: 2.
-- [ ] t2: Add the hint to the message of `new summary` and of SD644, and the test of a project that gets its first summary. Files: `src/rollup.rs`, `src/templates.rs`, `tests/rollup_checks.rs`. Verify: the test passes. Hours: 3.
-- [ ] t3: Write the tests of #154 that fail before the fix: 2 changes and a session that edits the files of the second; a session on no change; the option `--change`; the advisor rows. Files: `tests/cli.rs`, `tests/fixtures/transcripts-cost/`. Verify: the new tests fail on the base. Hours: 3.
-- [ ] t4: Assign a session by the option, then by the branch, then by the paths that it touched; report the rest as `unassigned`. Report the advisor calls by the class of the change. Files: `src/transcript.rs`, `src/main.rs`. Verify: `cargo test --test cli transcript` passes. Hours: 6.
-- [ ] t5: Add the outline rules for shell (functions) and YAML (top-level keys) with fixtures and tests. Files: `src/outline.rs`, `tests/outline.rs`, `tests/fixtures/outline/`. Verify: `cargo test --test outline` passes. Hours: 4.
-- [ ] t6: List the files outside the set of `upgrade` that name the old version or tag, and say which acceptance records stay valid after its commit. Files: `src/upgrade.rs`, `tests/init_profiles.rs`. Verify: the tests on the fixtures of 0.8.1 pass and a second run is silent. Hours: 4.
-- [ ] t7: Add `notes` to `upgrade --json`. Files: `src/upgrade.rs`, `src/main.rs`, `tests/init_profiles.rs`. Verify: the test of the `--json` output passes. Hours: 2.
-- [ ] t8: Write the reference pages. The entry of the CHANGELOG is left to the release change. Files: `docs/commands.md`, `docs/transcript.md`, `docs/harness.md`. Verify: `pre-commit run --all-files`. Hours: 3.
+- [x] t1: Write the guide of the first summary and link it. Files: `docs/guides/first-summary.md`, `docs/README.md`. Verify: `pre-commit run --all-files`. Hours: 2.
+- [x] t2: Add the hint to the message of `new summary` and of SD644, and the test of a project that gets its first summary. Files: `src/rollup.rs`, `src/templates.rs`, `tests/rollup_checks.rs`. Verify: the test passes. Hours: 3.
+- [x] t3: Write the tests of #154 that fail before the fix: 2 changes and a session that edits the files of the second; a session on no change; the option `--change`; the advisor rows. Files: `tests/cli.rs`, `tests/fixtures/transcripts-cost/`. Verify: the new tests fail on the base. Hours: 3.
+- [x] t4: Assign a session by the option, then by the branch, then by the paths that it touched; report the rest as `unassigned`. Report the advisor calls by the class of the change. Files: `src/transcript.rs`, `src/main.rs`. Verify: `cargo test --test cli transcript` passes. Hours: 6.
+- [x] t5: Add the outline rules for shell (functions) and YAML (top-level keys) with fixtures and tests. Files: `src/outline.rs`, `tests/outline.rs`, `tests/fixtures/outline/`. Verify: `cargo test --test outline` passes. Hours: 4.
+- [x] t6: List the files outside the set of `upgrade` that name the old version or tag, and say which acceptance records stay valid after its commit. Files: `src/upgrade.rs`, `tests/init_profiles.rs`. Verify: the tests on the fixtures of 0.8.1 pass and a second run is silent. Hours: 4.
+- [x] t7: Add `notes` to `upgrade --json`. Files: `src/upgrade.rs`, `src/main.rs`, `tests/init_profiles.rs`. Verify: the test of the `--json` output passes. Hours: 2.
+- [x] t8: Write the reference pages. The entry of the CHANGELOG is left to the release change. Files: `docs/commands.md`, `docs/transcript.md`, `docs/harness.md`. Verify: `pre-commit run --all-files`. Hours: 3.
 - [ ] t9: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish guide-and-leftovers --dry-run`. Hours: 2.
 
 ## Risks
