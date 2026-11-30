@@ -1468,7 +1468,7 @@ spec-dna transcript <file or dir>... --cost [--change <slug>] [--prices <file>] 
 
 It prints counts and ids only. It never prints the text of a prompt, a command or a file. [transcript.md](transcript.md) gives the details.
 
-With `--cost`, the command prints the list price of the transcripts in USD, by change, model and role, in place of the report. It also reports the advisor calls by the class of the change. A session that no rule ties to a change is `unassigned`. The rules, in order, are the option `--change`, the change that the session names, the record of a change that has the session in an acceptor entry or a follow-up entry, the branch and the paths that the session edits against the `Files` of the started changes. It does not take `--expect`. [transcript.md](transcript.md) gives the rules, the count, the price table, the output and the limits.
+With `--cost`, the command prints the list price of the transcripts in USD, by change, model and role, in place of the report. It also reports the advisor calls by the class of the change. A session that no rule ties to a change is `unassigned`. The rules, in order, are the option `--change`, the change that the session names, the branch, the paths that the session edits against the `Files` of the started changes, the change of the episode before, and the record of a change that has the session in an acceptor entry or a follow-up entry. It does not take `--expect`. [transcript.md](transcript.md) gives the rules, the count, the price table, the output and the limits.
 
 | Option | Effect |
 | --- | --- |
