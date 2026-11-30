@@ -2722,3 +2722,294 @@ fn a_line_or_a_name_that_starts_with_a_dash_is_a_value_of_its_flag() {
     let fix = hook_command(&r, "fix-limit").unwrap();
     assert!(fix.contains(" --blocked=''"), "{fix}");
 }
+
+// 0.8.2, the change `guide-and-leftovers`: the notes of `upgrade` for the files
+// that name the old version, and for the acceptance records.
+
+/// The files that name the old version `0.7.1`, and a decoy file for each rule
+/// of the list.
+const OLD_NAMES: [(&str, &str); 3] = [
+    (
+        ".github/workflows/ci.yml",
+        "jobs:\n  check:\n    steps:\n      - run: cargo install spec-dna --version 0.7.1\n",
+    ),
+    (
+        "scripts/install.sh",
+        "#!/bin/sh\ncurl -L https://example.test/spec-dna/releases/download/v0.7.1/spec-dna.tgz\n",
+    ),
+    ("NOTES.txt", "The project pins spec-dna 0.7.1.\n"),
+];
+
+/// A project of 0.7.1 with the files of `OLD_NAMES`, and files that name the
+/// version and do not count: a lock file, a changelog, a binary file, the version
+/// inside a longer number, and a file of the state of spec-dna.
+fn project_of_0_7_1_with_old_names() -> Repo {
+    let r = Repo::from_fixture("v071", &[]);
+    for (path, text) in OLD_NAMES {
+        r.write(path, text);
+    }
+    r.write(
+        "Cargo.lock",
+        "[[package]]\nname = \"other\"\nversion = \"0.7.1\"\n",
+    );
+    r.write("CHANGELOG.md", "# Changelog\n\n## 0.7.1\n\nA fix.\n");
+    r.write("data/blob.bin", "0.7.1\0\n");
+    r.write(
+        "data/longer.txt",
+        "10.7.1 and 0.7.10 and 0.7.1.2 and 0.7.1x\n",
+    );
+    r.write(".spec-dna/state.txt", "0.7.1\n");
+    r.commit("files that name the old version");
+    r
+}
+
+/// The `note:` lines of the text output of `upgrade`.
+fn notes_of(out: &str) -> Vec<&str> {
+    out.lines().filter(|l| l.starts_with("note: ")).collect()
+}
+
+/// The text of the note about the old version, for the paths `list`.
+fn old_version_note(from: &str, count: usize, list: &str) -> String {
+    let files = if count == 1 {
+        "1 file that upgrade does not write".to_string()
+    } else {
+        format!("{count} files that upgrade does not write")
+    };
+    format!(
+        "note: the old version `{from}` is still in {files}: {list}. A tag such as `v{from}` counts. upgrade edits none of them. If a file names the version of spec-dna, change it to `{VERSION}` by hand"
+    )
+}
+
+#[test]
+fn upgrade_lists_the_files_outside_its_set_that_name_the_old_version() {
+    let r = project_of_0_7_1_with_old_names();
+    // The files of `upgrade`, from its own list.
+    let (code, json, err) = run(&r, &["upgrade", "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{json}{err}");
+    let own: Vec<&str> = json
+        .split("\"path\":\"")
+        .skip(1)
+        .filter_map(|s| s.split('"').next())
+        .collect();
+    assert!(own.contains(&"spec-dna.toml"), "{own:?}");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // The tree after `upgrade` differs from the commit in its own files only.
+    for line in r.git_out(&["status", "--porcelain", "-uall"]).lines() {
+        assert!(own.contains(&&line[3..]), "{line}\n{own:?}");
+    }
+    // The 3 files, in the order of their paths. No file that `upgrade` writes
+    // (the generated files name 0.7.1 too), no lock file, no changelog, no
+    // binary file, no longer number and no file of `.spec-dna/`.
+    let want = old_version_note(
+        "0.7.1",
+        3,
+        "`.github/workflows/ci.yml`, `NOTES.txt`, `scripts/install.sh`",
+    );
+    assert!(notes_of(&out).contains(&want.as_str()), "{out}");
+    assert_eq!(
+        notes_of(&out)
+            .iter()
+            .filter(|n| n.contains("old version"))
+            .count(),
+        1,
+        "{out}"
+    );
+    // `upgrade` edits none of them: each file keeps its bytes, and git sees no
+    // change in them.
+    for (path, text) in OLD_NAMES {
+        assert_eq!(r.read(path), text, "{path}");
+    }
+    let status = r.git_out(&["status", "--porcelain"]);
+    for path in OLD_NAMES.map(|(p, _)| p).into_iter().chain([
+        "Cargo.lock",
+        "CHANGELOG.md",
+        "data/blob.bin",
+        "data/longer.txt",
+    ]) {
+        assert!(!status.contains(path), "{path}\n{status}");
+    }
+    assert!(status.contains("spec-dna.toml"), "{status}");
+    // Guard: after the commit the pin is the new version, so a second run is
+    // silent about the files that it no longer changes.
+    r.commit("move to the new version");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("nothing to change"), "{out}");
+    assert!(!out.contains("old version"), "{out}");
+}
+
+/// A generated file that a person edited stays: `upgrade` reports it as `kept`,
+/// so it is not a file to edit by hand for the version.
+#[test]
+fn the_list_of_the_old_version_leaves_out_a_kept_harness_file() {
+    let r = project_of_0_7_1_with_old_names();
+    let path = ".claude/agents/verifier.md";
+    let text = r.read(path);
+    assert!(text.contains("<!-- spec-dna harness v0.7.1 "), "{text}");
+    r.write(path, &text.replacen("\n---\n", "\n---\nMy own rule.\n", 1));
+    r.commit("an edited generated file");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.lines().any(|l| l.contains("kept") && l.contains(path)),
+        "{out}"
+    );
+    assert_eq!(
+        r.read(path),
+        text.replacen("\n---\n", "\n---\nMy own rule.\n", 1)
+    );
+    let note = notes_of(&out)
+        .into_iter()
+        .find(|n| n.contains("old version"))
+        .expect("a note");
+    assert!(note.contains("is still in 3 files"), "{note}");
+    assert!(!note.contains(path), "{note}");
+}
+
+#[test]
+fn the_list_of_the_old_version_has_at_most_20_paths() {
+    let r = project_of_0_7_1_with_old_names();
+    for n in 0..25 {
+        r.write(&format!("old/f{n:02}.txt"), "spec-dna 0.7.1\n");
+    }
+    r.commit("25 more files");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let note = notes_of(&out)
+        .into_iter()
+        .find(|n| n.contains("old version"))
+        .expect("a note");
+    assert!(
+        note.contains("is still in 28 files that upgrade does not write: "),
+        "{note}"
+    );
+    // 2 files sort before `old/`, and `scripts/install.sh` after it.
+    assert_eq!(note.matches("`old/f").count(), 18, "{note}");
+    assert!(note.contains(", and 8 more. A tag such as"), "{note}");
+    assert!(!note.contains('\n'), "{note}");
+}
+
+#[test]
+fn a_project_with_no_file_that_names_the_old_version_gets_no_note() {
+    let r = Repo::from_fixture("v071", &[]);
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("old version"), "{out}");
+}
+
+/// The text of a note or of a JSON array item, as JSON writes it.
+fn json_text(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+#[test]
+fn upgrade_json_has_the_notes_of_the_text_output() {
+    let r = project_of_0_7_1_with_old_names();
+    let (code, text, err) = run(&r, &["upgrade", "--dry-run"]);
+    assert_eq!(code, 0, "{text}{err}");
+    let notes: Vec<String> = notes_of(&text)
+        .iter()
+        .map(|n| json_text(n.strip_prefix("note: ").unwrap()))
+        .collect();
+    // The advisor rule and the old version: more than one note.
+    assert!(notes.len() >= 2, "{text}");
+    let (code, json, err) = run(&r, &["upgrade", "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{json}{err}");
+    let want = format!("\"notes\":[\"{}\"]", notes.join("\",\""));
+    assert!(json.contains(&want), "{want}\n{json}");
+    // A second run has the field, and none of the 2 notes of the first run. The
+    // note about `typos` is not about a change of the plan, so it stays.
+    let (code, _, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{err}");
+    r.commit("move to the new version");
+    let (code, json, err) = run(&r, &["upgrade", "--json"]);
+    assert_eq!(code, 0, "{json}{err}");
+    assert!(json.contains("\"notes\":["), "{json}");
+    assert!(!json.contains("old version"), "{json}");
+    assert!(!json.contains("acceptance record"), "{json}");
+}
+
+/// A record of an open change, with the minimal fields that the reader needs.
+fn record_of(paths: &str) -> String {
+    format!(
+        "format = 2\nchange = \"demo\"\nscope = [\"src/**\"]\npaths = [{paths}]\ntree = \"0000000000000000\"\nresult = \"accepted\"\nacknowledged-by = []\n"
+    )
+}
+
+/// A project of 0.8.1 with a pin of 0.8.0, 2 open changes with a record, and the
+/// code that the records list.
+fn project_with_2_records() -> Repo {
+    let r = project_of_0_8_1("standard");
+    let cfg = r.read("spec-dna.toml");
+    assert!(cfg.contains(&format!("spec-dna = \"{VERSION}\"")), "{cfg}");
+    r.write(
+        "spec-dna.toml",
+        &cfg.replacen(
+            &format!("spec-dna = \"{VERSION}\""),
+            "spec-dna = \"0.8.0\"",
+            1,
+        ),
+    );
+    r.write("src/a.rs", "fn a() {}\n");
+    r.write("src/b.rs", "fn b() {}\n");
+    r.write(
+        "docs/intent/pump/acceptance.toml",
+        &record_of("\"src/a.rs\""),
+    );
+    r.write(
+        "docs/intent/valve/acceptance.toml",
+        &record_of("\"src/a.rs\", \"src/b.rs\""),
+    );
+    r.commit("2 open changes with a record");
+    r
+}
+
+#[test]
+fn upgrade_names_the_acceptance_records_that_stay_valid() {
+    let r = project_with_2_records();
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // `upgrade` writes the configuration only: it is a tool file, so it is no
+    // code path, and the hash of `paths` of each record stays. The records of
+    // this test hold a made up `tree`: the note does not read it.
+    let want = "note: the commit of upgrade makes none of these acceptance records stale (SD929): `pump`, `valve`. upgrade changes no code path that a record lists or that its scope matches. The note does not check the state of a record before the commit";
+    assert!(notes_of(&out).contains(&want), "{out}");
+    // A second run is silent.
+    r.commit("move to the new version");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("nothing to change"), "{out}");
+    assert!(!out.contains("acceptance record"), "{out}");
+}
+
+#[test]
+fn the_note_on_records_counts_the_records_that_it_cannot_read() {
+    let r = project_with_2_records();
+    r.write("docs/intent/bad/acceptance.toml", "format = 2\n[[[\n");
+    r.commit("a record that does not read");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let want = "note: the commit of upgrade makes none of these acceptance records stale (SD929): `pump`, `valve`. upgrade changes no code path that a record lists or that its scope matches. The note does not check the state of a record before the commit. 1 record could not be read, so the note leaves it out";
+    assert!(notes_of(&out).contains(&want), "{out}");
+    // Only unreadable records: the note says so.
+    let r = project_with_2_records();
+    r.git(&["rm", "-q", "docs/intent/pump/acceptance.toml"]);
+    r.git(&["rm", "-q", "docs/intent/valve/acceptance.toml"]);
+    r.write("docs/intent/bad/acceptance.toml", "format = 2\n[[[\n");
+    r.write("docs/intent/bad2/acceptance.toml", "format = 2\n[[[\n");
+    r.commit("only records that do not read");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let want = "note: 2 acceptance records could not be read, so the note on the records that the commit of upgrade makes stale (SD929) names no record";
+    assert!(notes_of(&out).contains(&want), "{out}");
+}
+
+/// Guard: no record, no note.
+#[test]
+fn upgrade_prints_no_note_on_records_for_a_project_with_none() {
+    let r = project_of_0_7_1_with_old_names();
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("acceptance record"), "{out}");
+}

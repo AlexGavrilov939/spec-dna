@@ -443,9 +443,9 @@ With `--json`, the output is one object: `{"files":[{"path","language","lines","
 
 | Field | Value |
 | --- | --- |
-| `language` | `rust`, `python`, `go`, `javascript`, `typescript` or `java`. `null` for a file with a note |
+| `language` | `rust`, `python`, `go`, `javascript`, `typescript`, `java`, `shell` or `yaml`. `null` for a file with a note |
 | `depth` | `0` or `1` |
-| `kind` | `header`, or the word of the definition. A Python function gives `def`, also with `async`. A Rust macro gives `macro_rules`. A member of a JavaScript or TypeScript class gives `method`, `get`, `set` or `field`. A member in Java gives `method` or `constructor`. `@interface` gives `interface` |
+| `kind` | `header`, or the word of the definition. A Python function gives `def`, also with `async`. A Rust macro gives `macro_rules`. A member of a JavaScript or TypeScript class gives `method`, `get`, `set` or `field`. A member in Java gives `method` or `constructor`. `@interface` gives `interface`. A shell function gives `function`. A YAML key gives `key`, and a job gives `job` |
 | `name` | The name, or `null`: for the header and for a definition with no name, such as a Go block `var (`. For an `impl` block of Rust: the type after `for`, else the type of the block |
 | `text` | The text of the item. `null` for the header |
 | `more` | The count of the items that the output leaves out |
@@ -460,6 +460,16 @@ With `--json`, the output is one object: `{"files":[{"path","language","lines","
 | Go | `.go` | `func`, `type`, `var` or `const`. A method `func (r T) Name` is of depth 0 | None |
 | JavaScript and TypeScript | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx` | `function`, `class`, `interface` or `enum`. `type` with a name and then `=` or `<`. `const`, `let` or `var` with a name and then `=` or `:`. Also after `export`, `export default`, `declare`, `abstract` or `async` | In a class: a method, `get`, `set`, or a field with a modifier |
 | Java | `.java` | `class`, `interface`, `enum` or `record`, after its modifiers | In such a type: a method or a constructor, also a method with no body |
+| Shell | `.sh`, `.bash`, `.zsh` | `name() {` or `function name {`. The forms `name ()`, `function name()` and a `{` on the next line also count | None |
+| YAML | `.yml`, `.yaml` | A key. A quoted key counts | Below the key `jobs` only: a job |
+
+### Shell and YAML
+
+These 2 rules read lines only. They read no string and no bracket. [The ranges](#the-ranges) follow the same rules as for the other languages.
+
+A shell function starts on a line with no indent. A function in a block has an indent, so it is not an item. The text of the item is the line with no final `{`, so `start() {` gives `start()`. A heredoc (`<<EOF`, `<<-EOF`, `<<'EOF'`) is skipped with its end line, so a text in it is no definition. A `<<` inside a string of the same line starts no heredoc. A string on many lines is not seen, so a line with no indent in it can read as a function. If the end line is not in the next 2,000 lines, the line is not a heredoc. The searches for the end lines of a file read at most 4 lines for each line of the file, and 2,000 more, so the work stays linear. A `#!` line at the start of the file belongs to the header. Code with no function, after the last function, is in the range of that function.
+
+A YAML item has the text of its key and its colon, such as `jobs:`, and never its value, so a value that is a secret or a long text does not reach the output. A key with an indent is not an item, with one exception: a job. The job names are the keys one level below the key `jobs` of a workflow file. They have depth 1, and their range ends at the next job. A sequence item (a dash and a space), a comment, a document mark (`---` and `...`) and a complex key (a question mark and a space) are not keys. A document mark is in the range of the key above it. A comment line joins the key below it only if both have the same indent, so a key that a person turned off with `#` at the end of a block stays in that block. Another nested key is not an item: read it by range.
 
 ### The ranges
 
@@ -475,7 +485,7 @@ With `--json`, the output is one object: `{"files":[{"path","language","lines","
 For a file type with no rule, `outline` prints the line count and a note, and the exit code is 0:
 
 ```text
-config/pumps.yaml: 40 lines; no outline rule for this file type; read it by ranges
+config/pumps.toml: 40 lines; no outline rule for this file type; read it by ranges
 ```
 
 A file with a NUL byte in its first 8 KiB gets the reason `binary file`. A file above 4 MiB gets the reason `file above 4 MiB`. With `--json`, `language` is `null` and `items` is empty.
@@ -489,7 +499,7 @@ The output gives at most 300 items for each file. A longer list ends with the li
 ### What outline cannot prove
 
 - That a range is exact. A signature on many lines, a macro that makes definitions, generated code, a minified file and code in a string can move a boundary. Check the first and the last line of a range. For example, the rule does not see a Java method when its result type is on the line before its name.
-- That a list is complete. A rule reads depth 0 and depth 1 only. A field with no modifier in a JavaScript class is not an item. A test file that has only calls such as `describe` and `it` gives only `(header)`.
+- That a list is complete. A rule reads depth 0 and depth 1 only. A field with no modifier in a JavaScript class is not an item. A test file that has only calls such as `describe` and `it` gives only `(header)`. A shell script with no function gives only `(header)`, and a YAML file that is a list gives only `(header)`.
 - That an agent uses the command. The count `spec_dna_commands` of [`transcript`](transcript.md#metrics) can show it.
 - That a read by range lowers the cost of a task. An agent can read many ranges. Only a measure of the reads of code files in transcripts, before and after, can show it.
 
@@ -1432,12 +1442,12 @@ spec-dna transcript <file or dir>... --cost [--change <slug>] [--prices <file>] 
 
 It prints counts and ids only. It never prints the text of a prompt, a command or a file. [transcript.md](transcript.md) gives the details.
 
-With `--cost`, the command prints the list price of the transcripts in USD, by change, model and role, in place of the report. It does not take `--expect`. [transcript.md](transcript.md) gives the count, the price table, the output and the limits.
+With `--cost`, the command prints the list price of the transcripts in USD, by change, model and role, in place of the report. It also reports the advisor calls by the class of the change. A session that no rule ties to a change is `unassigned`. The rules, in order, are the option `--change`, the change that the session names, the branch and the paths that the session edits against the `Files` of the started changes. It does not take `--expect`. [transcript.md](transcript.md) gives the rules, the count, the price table, the output and the limits.
 
 | Option | Effect |
 | --- | --- |
 | `--cost` | Print the cost report. `--json` gives it as one JSON object |
-| `--change <slug>` | Put each session on this change. It needs `--cost` |
+| `--change <slug>` | Put each session on this change, before each other rule. It needs `--cost`. `unassigned` is no name of a change |
 | `--prices <file>` | Read a TOML file of prices. Each of its rows replaces the row of that model in the price table of the release. It needs `--cost` |
 
 | Code | Meaning |
@@ -1643,6 +1653,18 @@ The paths start with `:/`, so the command works from each folder. The command li
 
 One `next:` line follows the command. SD503 does not count `spec-dna.toml` when only its pin, its table `[spec-dna-sha256]` and the new skill names in the list `skills` change to a later version ([diagnostics.md](diagnostics.md#files-that-sd503-counts)). In that case the line says that the commit can also hold other work. If `spec-dna.toml` has other edits, or the project is at 0.5 or earlier, the line says that the commit goes in a pull request of its own. A plan that leaves `spec-dna.toml` as it is has no `next:` line. If the plan writes a file that holds an older advisor rule, one `note:` line names the files and the new rule: the model-team line and the team page ask for a consult only in a change of class `higher-risk`. The plan changes no role and no key, and a second run prints no such line. If the project runs the pre-commit hook `typos` and has no setting for the hashes of the markers, a `note:` line follows ([init.md](init.md#spell-checkers)).
 
+`upgrade` can print 2 more `note:` lines. Both read the committed tree (`HEAD`), and `upgrade` edits no file for them. A second run prints none of them, because its plan is empty.
+
+- The first note names the files that `upgrade` does not write and that still name the old version. The old version is the old pin, and a tag such as `v0.7.1` counts too. The search reads the files that git tracks in `HEAD`, and it looks for a whole version number: `0.7.1` is not in `10.7.1`, `0.7.10`, `0.7.1.2` or `0.7.1x`. It skips these files:
+  - a binary file;
+  - a file that `upgrade` writes, removes or moves, and a file that it keeps (it has its own `kept` line);
+  - a lock file: a name that ends with `.lock`, `-lock.json`, `-lock.yaml` or `-lock.yml`, and `go.sum`;
+  - a changelog: a name whose part before the first dot is `changelog`, `changes`, `history` or `news`, in any case;
+  - each file below `.spec-dna/`.
+
+  These files name other versions by design. The note names at most 20 paths, in the order of the paths, then the count of the others. The list is a list of candidates: a file can name the version in prose, a pre-release id (`0.7.1-rc1`, `0.7.1+b`) counts as the version, and so does a file name such as `docs/changelog/0.7.1.md`. A pin that is not a version number (it needs 2 dots) gives no note.
+- The second note names the acceptance records that the commit of `upgrade` does not make stale. It reads `<folder of the intent layer>/<slug>/acceptance.toml` of each open change. A record is stale (SD929) when the hash of the code paths that it lists changes, or when a changed code path is in its scope and not in its list. The configuration, the adapters, the harness files, the hook files and the starter files of the evals are tool files, and a tool file is no code path. The default `tree-exclude` also leaves out the Markdown files. Thus a normal upgrade makes no record stale, and the note says so. If a path that `upgrade` changes is a code path that a record lists or that its scope matches, the note names the record and the path, and it asks to accept the change again after the commit. The note does not read the state of a record before the commit: a record that is stale now stays stale, and `check` reports it. A record in `.spec-dna/accepted/` belongs to a finished change, and no check reads it again, so the note leaves it out. A record that does not read (a file that is not valid TOML, or that has an unknown key) is not in the note. The note says how many records it could not read, in one clause, and `check` reports them. A project with no open record gets no note.
+
 The report lists these items:
 
 - each `done` or `rejected` change that no document references, as a proposal to delete;
@@ -1670,7 +1692,7 @@ With `--json`, the output is one object with these fields:
 | `version`, `from`, `to`, `dry_run` | The version of the binary, the old pin, the new pin and a flag |
 | `files` | One entry for each file: `path`, `action` (`write`, `move`, `remove` or `keep`), `note` and `diff`. A `move` entry also has `from`, the old path |
 | `proof` | `ok`, `ids`, `requirements`, `sections`, `types` and `failures` |
-| `report` | `proposals`, `no_status`, `locked_cites` (`decision` and `change`), `kept`, `ended_roles` (`role` and `model`), `behavior`, `errors` (`code` and `count`), `sums_added`, `outside_links`, `folder_links`, `warnings` and `edits` (the edits of a 0.6 `spec-dna.toml` beyond the pin, as lines of text) |
+| `report` | `proposals`, `no_status`, `locked_cites` (`decision` and `change`), `kept`, `ended_roles` (`role` and `model`), `behavior`, `errors` (`code` and `count`), `sums_added`, `outside_links`, `folder_links`, `warnings`, `edits` (the edits of a 0.6 `spec-dna.toml` beyond the pin, as lines of text) and `notes` (the text of each `note:` line of the text output, with no `note:` at the start) |
 
 `outside_links` and `folder_links` are counts. A failed proof gives the object on stdout and exit code 1. A second run gives `files: []`.
 

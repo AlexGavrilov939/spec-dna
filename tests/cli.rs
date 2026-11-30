@@ -1655,7 +1655,7 @@ fn transcript_cost_gives_the_json_of_the_design() {
     assert_eq!(
         json,
         format!(
-            "{{\"version\":\"{VERSION}\",\"currency\":\"USD\",\"prices\":{{\"source\":\"file\",\"date\":null}},\"total\":{{\"usd\":0.003466,\"requests\":9,\"estimated\":true,\"partial\":false}},\"changes\":[{{\"change\":null,\"sessions\":1,\"usd\":0.003466,\"models\":[{{\"model\":\"model-x\",\"requests\":9,\"tokens\":{{\"input\":23,\"cache_creation\":1200,\"cache_write_5m\":null,\"cache_write_1h\":null,\"cache_read\":10930,\"output\":170}},\"usd\":0.003466}}],\"roles\":[{{\"role\":\"main\",\"usd\":0.003466}}],\"advisor\":{{\"calls\":0,\"usd_lower_limit\":0}}}}],\"unpriced\":[]}}\n"
+            "{{\"version\":\"{VERSION}\",\"currency\":\"USD\",\"prices\":{{\"source\":\"file\",\"date\":null}},\"total\":{{\"usd\":0.003466,\"requests\":9,\"estimated\":true,\"partial\":false}},\"changes\":[{{\"change\":\"unassigned\",\"sessions\":1,\"usd\":0.003466,\"models\":[{{\"model\":\"model-x\",\"requests\":9,\"tokens\":{{\"input\":23,\"cache_creation\":1200,\"cache_write_5m\":null,\"cache_write_1h\":null,\"cache_read\":10930,\"output\":170}},\"usd\":0.003466}}],\"roles\":[{{\"role\":\"main\",\"usd\":0.003466}}],\"advisor\":{{\"calls\":0,\"usd_lower_limit\":0}}}}],\"unpriced\":[],\"advisor_classes\":[]}}\n"
         )
     );
 }
@@ -1674,13 +1674,14 @@ fn transcript_cost_counts_the_split_the_advisor_and_the_subagent() {
         text,
         concat!(
             "cost: 0.252995 USD for 4 requests (list price, partial); prices: file\n",
-            "change -: 1 sessions, 0.252995 USD\n",
+            "change unassigned: 1 sessions, 0.252995 USD\n",
             "  model model-unpriced: 1 requests, no price\n",
             "  model model-x: 3 requests, 0.017495 USD\n",
             "  role advisor: 0.235500 USD\n",
             "  role main: 0.015325 USD\n",
             "  role reviewer: 0.002170 USD\n",
             "  advisor: 1 calls, at least 0.235500 USD\n",
+            "advisor class unassigned: 1 calls, at least 0.235500 USD\n",
             "unpriced: model-unpriced\n",
         )
     );
@@ -1695,7 +1696,7 @@ fn transcript_cost_counts_the_split_the_advisor_and_the_subagent() {
             "{\"model\":\"model-x\",\"requests\":3,\"tokens\":{\"input\":170,\"cache_creation\":4300,\"cache_write_5m\":2300,\"cache_write_1h\":2000,\"cache_read\":47000,\"output\":1150},\"usd\":0.017495}",
             "{\"role\":\"reviewer\",\"usd\":0.00217}",
             "\"advisor\":{\"calls\":1,\"usd_lower_limit\":0.2355}",
-            "\"unpriced\":[\"model-unpriced\"]",
+            "\"unpriced\":[\"model-unpriced\"],\"advisor_classes\":[{\"class\":\"unassigned\",\"calls\":1,\"usd_lower_limit\":0.2355}]",
         ],
     );
     assert!(!json.contains("SECRET"), "{json}");
@@ -1733,12 +1734,13 @@ fn transcript_cost_prices_an_advisor_entry_at_its_model() {
         text,
         concat!(
             "cost: 0.009795 USD for 2 requests (list price); prices: file\n",
-            "change -: 1 sessions, 0.009795 USD\n",
+            "change unassigned: 1 sessions, 0.009795 USD\n",
             "  model model-adv: 1 requests, 0.008340 USD\n",
             "  model model-x: 1 requests, 0.001455 USD\n",
             "  role advisor: 0.008340 USD\n",
             "  role main: 0.001455 USD\n",
             "  advisor: 1 calls, at least 0.008340 USD\n",
+            "advisor class unassigned: 1 calls, at least 0.008340 USD\n",
             "unpriced: none\n",
         )
     );
@@ -1932,7 +1934,7 @@ fn transcript_does_not_merge_2_copies_of_a_request() {
             text,
             concat!(
                 "cost: 0.000955 USD for 1 requests (list price, estimated); prices: file\n",
-                "change -: 1 sessions, 0.000955 USD\n",
+                "change unassigned: 1 sessions, 0.000955 USD\n",
                 "  model model-x: 1 requests, 0.000955 USD\n",
                 "  role main: 0.000955 USD\n",
                 "  advisor: 0 calls, at least 0.000000 USD\n",
@@ -2010,7 +2012,7 @@ fn transcript_cost_gives_a_lower_limit_for_a_call_with_no_entry() {
 fn transcript_cost_marks_an_advisor_with_no_price_as_partial() {
     let usage = cost_usage(30, 100, 3000, 200, "");
     let line = cost_line(None, None, "m1", "model-x", &usage, &advisor_block("a1"));
-    let executor = "change -: 1 sessions, 0.001455 USD\n";
+    let executor = "change unassigned: 1 sessions, 0.001455 USD\n";
     // The advisor is off, or the folder has no configuration: no model.
     for advisor in [Some("none"), None] {
         let (text, json) = cost_of(&cost_repo(advisor), &line);
@@ -2113,7 +2115,7 @@ fn transcript_cost_rounds_each_role_and_adds_the_rounded_values() {
     assert_has(
         &text,
         &[
-            "change -: 1 sessions, 0.000000 USD\n",
+            "change unassigned: 1 sessions, 0.000000 USD\n",
             "  model model-t: 2 requests, 0.000001 USD\n",
         ],
     );
@@ -2283,10 +2285,13 @@ fn transcript_cost_ties_session_2_to_the_change_that_it_names() {
     assert_has(&json, &["\"changes\":[{\"change\":\"other\","]);
     // A repository with no such change, and a folder with no configuration.
     let json = run(&tie_repo(&["other"]), &[]);
-    assert_has(&json, &["\"changes\":[{\"change\":null,"]);
+    assert_has(&json, &["\"changes\":[{\"change\":\"unassigned\","]);
     let bare = cost_repo(None);
     bare.write("docs/intent/sensor-timeout/intent.md", "# A change\n");
-    assert_has(&run(&bare, &[]), &["\"changes\":[{\"change\":null,"]);
+    assert_has(
+        &run(&bare, &[]),
+        &["\"changes\":[{\"change\":\"unassigned\","],
+    );
 }
 
 #[test]
@@ -2366,7 +2371,7 @@ fn transcript_cost_ties_each_episode_by_the_order_of_the_rules() {
     .concat();
     let (_, json) = cost_of(&r, &lines);
     for (change, input) in [
-        ("null", 1 + 2),
+        ("\"unassigned\"", 1 + 2),
         ("\"first-change\"", 4 + 8 + 16 + 64 + 512),
         ("\"second-change\"", 32 + 128),
         ("\"third-change\"", 256),
@@ -2426,7 +2431,7 @@ fn transcript_cost_ties_a_session_by_a_record_an_archive_and_the_history() {
     .concat();
     let (text, json) = cost_of(&r, &lines);
     for (change, input) in [
-        ("null", 32),
+        ("\"unassigned\"", 32),
         ("\"in-review\"", 1 + 4),
         ("\"named\"", 2),
         ("\"old-change\"", 8),
@@ -2538,15 +2543,45 @@ fn transcript_cost_is_the_same_in_lite_and_standard() {
 #[test]
 fn transcript_cost_prints_no_secret_text() {
     let dir = transcript_fixture("transcripts-unsafe");
-    // The repository has a change, so the report checks each slug.
-    let r = tie_repo(&["sensor-timeout"]);
+    // The repository has a started change, so the report checks each slug, and
+    // the branch and the paths of a session can tie it. 3 more sessions have
+    // secret text in their branch and path: the branch names the change, the
+    // path is in its `Files`, and no rule ties the third.
+    let r = tie_repo(&[]);
+    started_change(&r, "sensor-timeout", "routine", &["src/**"]);
+    let secret_edit = |n: u32, branch: &str, path: &str| {
+        format!(
+            "{{\"sessionId\":\"5a1c9f0e-3b7d-4e2a-8c6f-0d9b1a2e3f4{n}\",\"cwd\":\"/work/SECRET-PATH-sk-cwd\",\"gitBranch\":\"{branch}\",\"isSidechain\":false,\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:1{n}.000Z\",\"message\":{{\"id\":\"SECRET-MESSAGE-sk-t{n}\",\"model\":\"claude-opus-5-5\",\"content\":[{{\"type\":\"tool_use\",\"id\":\"SECRET-CALL-sk-t{n}\",\"name\":\"Edit\",\"input\":{{\"file_path\":\"{path}\",\"old_string\":\"SECRET-OLD sk-old\"}}}}],\"usage\":{{\"input_tokens\":1,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}}}}\n"
+        )
+    };
+    r.write(
+        "ties/s.jsonl",
+        &[
+            secret_edit(
+                6,
+                "SECRET-BRANCH sk-branch/sensor-timeout",
+                "/work/SECRET-PATH-sk-cwd/SECRET-DIR-sk/SECRET-FILE-sk.rs",
+            ),
+            secret_edit(
+                7,
+                "SECRET-BRANCH-sk-other",
+                "/work/SECRET-PATH-sk-cwd/src/SECRET-FILE-sk.rs",
+            ),
+            secret_edit(
+                8,
+                "SECRET-BRANCH-sk-none",
+                "/work/SECRET-PATH-sk-cwd/SECRET-OTHER-sk.rs",
+            ),
+        ]
+        .concat(),
+    );
     for more in [
         vec![],
         vec!["--json"],
         vec!["--change", "sensor-timeout"],
         vec!["--json", "--prices", "prices.toml"],
     ] {
-        let mut args = vec!["transcript", &dir, "--cost"];
+        let mut args = vec!["transcript", &dir, "ties", "--cost"];
         args.extend(more);
         let (code, out, err) = r.run(&args);
         assert_eq!(code, 0, "{err}");
@@ -2557,21 +2592,36 @@ fn transcript_cost_prints_no_secret_text() {
         }
         assert!(out.contains("<redacted>"), "{out}");
     }
-    let (_, text, _) = r.run(&["transcript", &dir, "--cost"]);
+    // The read report reads the branch and the paths too. It prints none.
+    for more in [vec![], vec!["--json"]] {
+        let mut args = vec!["transcript", "ties"];
+        args.extend(more);
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 0, "{err}");
+        for text in [&out, &err] {
+            for secret in ["SECRET", "sk-", "/work"] {
+                assert!(!text.contains(secret), "{secret} in {text}");
+            }
+        }
+        assert!(out.contains("Edit"), "{out}");
+    }
+    let (_, text, _) = r.run(&["transcript", &dir, "ties", "--cost"]);
     assert_has(
         &text,
         &[
-            "\nchange -: 2 sessions, ",
+            "\nchange sensor-timeout: 2 sessions, ",
+            "\nchange unassigned: 3 sessions, ",
             "  model <redacted>: ",
             "  role <redacted>: ",
             "unpriced: <redacted>\n",
         ],
     );
-    let (_, json, _) = r.run(&["transcript", &dir, "--cost", "--json"]);
+    let (_, json, _) = r.run(&["transcript", &dir, "ties", "--cost", "--json"]);
     assert_has(
         &json,
         &[
-            "\"change\":null",
+            "\"change\":\"sensor-timeout\"",
+            "\"change\":\"unassigned\"",
             "\"role\":\"<redacted>\"",
             "\"unpriced\":[\"<redacted>\"]",
         ],
@@ -2622,7 +2672,7 @@ fn transcript_cost_reads_no_record_through_a_link() {
     .unwrap();
     let usage = cost_usage(1, 0, 0, 0, "");
     let (text, _) = cost_of(&r, &cost_line(None, None, "m1", "model-x", &usage, ""));
-    assert_has(&text, &["\nchange -: 1 sessions, "]);
+    assert_has(&text, &["\nchange unassigned: 1 sessions, "]);
 }
 
 #[test]
@@ -6913,4 +6963,410 @@ fn a_project_with_no_summary_sees_no_roll_up_text_in_mv() {
         !out.contains("summaries") && !out.contains("roll-up"),
         "{out}"
     );
+}
+
+// The assignment of a session to a change (0.8.2, #154) and the advisor calls
+// by the class of the change. The rules, in order: `--change`; the change that
+// an episode names; the acceptor record; the branch; the paths that the episode
+// edits against the `Files` of the plans of the started changes; the change of
+// the episode before it. A session that no rule ties is `unassigned`.
+
+/// A started change: its intent is `accepted`, and has the class `class`
+/// (an empty text: no class). Its plan lists `files` under `Files`.
+fn started_change(r: &Repo, slug: &str, class: &str, files: &[&str]) {
+    let class = if class.is_empty() {
+        String::new()
+    } else {
+        format!("class: {class}\n")
+    };
+    r.write(
+        &format!("docs/intent/{slug}/intent.md"),
+        &format!("---\nstatus: accepted\n{class}---\n# A change\n"),
+    );
+    let items: String = files.iter().map(|f| format!("- `{f}`\n")).collect();
+    r.write(
+        &format!("docs/intent/{slug}/plan.md"),
+        &format!("---\nstatus: approved\n---\n# A plan\n\n## Files\n\n{items}"),
+    );
+}
+
+/// A repository with the started changes `first-change` (`src/first.rs`) and
+/// `second-change` (`src/second/**`).
+fn two_started_changes() -> Repo {
+    let r = cost_repo(Some("fable"));
+    started_change(&r, "first-change", "routine", &["src/first.rs"]);
+    started_change(&r, "second-change", "routine", &["src/second/**"]);
+    r
+}
+
+/// A request of the main agent, in the copy `/work/copy` of the repository,
+/// on `branch`. It edits each of `paths`, written from the root of the copy.
+fn editing(id: &str, input: u64, branch: Option<&str>, paths: &[&str]) -> String {
+    let calls: Vec<String> = paths
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            format!(
+                "{{\"type\":\"tool_use\",\"id\":\"{id}-{i}\",\"name\":\"Edit\",\"input\":{{\"file_path\":\"/work/copy/{p}\"}}}}"
+            )
+        })
+        .collect();
+    let usage = cost_usage(input, 0, 0, 0, "");
+    let line = cost_line(None, None, id, "model-x", &usage, &calls.join(","));
+    let branch = branch.map_or(String::new(), |b| format!(",\"gitBranch\":\"{b}\""));
+    line.replace(
+        "\"type\":\"assistant\"",
+        &format!("\"type\":\"assistant\",\"cwd\":\"/work/copy\"{branch}"),
+    )
+}
+
+/// The change of the one request of `lines`, in a repository `r`: the name in
+/// the text report, with `unassigned` for no change.
+fn change_of(r: &Repo, lines: &str) -> String {
+    let (text, json) = cost_of(r, lines);
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("change "))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert_eq!(text.matches("\nchange ").count(), 1, "{text}");
+    let name = line["change ".len()..].split(':').next().unwrap();
+    assert!(json.contains(&format!("\"change\":\"{name}\"")), "{json}");
+    name.to_string()
+}
+
+#[test]
+fn transcript_cost_ties_a_session_by_the_paths_that_it_edits() {
+    // 2 started changes, and a session that edits the files of the second.
+    let r = two_started_changes();
+    let lines = editing("m1", 1, None, &["src/second/a.rs"]);
+    assert_eq!(change_of(&r, &lines), "second-change");
+    // The change that has more of the paths takes the episode.
+    let lines = editing(
+        "m1",
+        1,
+        None,
+        &["src/first.rs", "src/second/a.rs", "src/second/b.rs"],
+    );
+    assert_eq!(change_of(&r, &lines), "second-change");
+    // An equal number of paths is no proof: the session stays `unassigned`.
+    let lines = editing("m1", 1, None, &["src/first.rs", "src/second/a.rs"]);
+    assert_eq!(change_of(&r, &lines), "unassigned");
+    // A path that 2 plans list is no proof either.
+    started_change(&r, "third-change", "routine", &["src/second/**"]);
+    let lines = editing("m1", 1, None, &["src/second/a.rs"]);
+    assert_eq!(change_of(&r, &lines), "unassigned");
+    // A path that no plan lists, and a path outside the repository.
+    let lines = editing("m1", 1, None, &["src/other.rs"]);
+    assert_eq!(change_of(&r, &lines), "unassigned");
+    let r = two_started_changes();
+    let outside = editing("m1", 1, None, &["src/first.rs"])
+        .replace("/work/copy/src/first.rs", "/elsewhere/src/first.rs");
+    assert_eq!(change_of(&r, &outside), "unassigned");
+}
+
+#[test]
+fn transcript_cost_reports_a_session_that_no_rule_ties_as_unassigned() {
+    let r = two_started_changes();
+    let lines = editing("m1", 1, Some("feature/unrelated"), &["docs/notes.md"]);
+    let (text, json) = cost_of(&r, &lines);
+    assert_has(&text, &["\nchange unassigned: 1 sessions, "]);
+    assert_has(&json, &["\"changes\":[{\"change\":\"unassigned\","]);
+    // Neither started change gets the cost.
+    assert!(!text.contains("change first-change"), "{text}");
+    assert!(!text.contains("change second-change"), "{text}");
+    // The same holds with a project that has one started change only.
+    let r = cost_repo(Some("fable"));
+    started_change(&r, "only-change", "routine", &["src/only.rs"]);
+    assert_eq!(change_of(&r, &lines), "unassigned");
+}
+
+#[test]
+fn transcript_cost_ties_a_session_by_its_branch() {
+    let r = two_started_changes();
+    // A segment of the branch is the name of a change. The last one counts.
+    for (branch, change) in [
+        ("second-change", "second-change"),
+        ("feat/second-change", "second-change"),
+        ("first-change/second-change", "second-change"),
+        ("second-change/first-change", "first-change"),
+        // The whole segment must be the name.
+        ("feat/second-change-2", "unassigned"),
+        ("main", "unassigned"),
+    ] {
+        let lines = editing("m1", 1, Some(branch), &[]);
+        assert_eq!(change_of(&r, &lines), change, "{branch}");
+    }
+    // The branch comes before the paths.
+    let lines = editing("m1", 1, Some("feat/first-change"), &["src/second/a.rs"]);
+    assert_eq!(change_of(&r, &lines), "first-change");
+    // A name of a change that is no change leaves the decision to the branch.
+    let usage = cost_usage(1, 0, 0, 0, "");
+    let named = bash_block("t1", "spec-dna next not-a-change");
+    let line = cost_line(None, None, "m1", "model-x", &usage, &named).replace(
+        "\"type\":\"assistant\"",
+        "\"type\":\"assistant\",\"gitBranch\":\"second-change\"",
+    );
+    assert_eq!(change_of(&r, &line), "second-change");
+    // A branch that names no change leaves the decision to the paths.
+    let lines = editing("m1", 1, Some("feat/other"), &["src/second/a.rs"]);
+    assert_eq!(change_of(&r, &lines), "second-change");
+    // A change that finished still has its name: the branch of an old session
+    // ties it, with no folder to read.
+    let r = two_started_changes();
+    r.commit("changes");
+    fs::remove_dir_all(r.dir.join("docs/intent/first-change")).unwrap();
+    r.commit("finish a change");
+    let lines = editing("m1", 1, Some("feat/first-change"), &[]);
+    assert_eq!(change_of(&r, &lines), "first-change");
+}
+
+/// A guard: the rules of 0.8.1 keep their place before the new rules.
+#[test]
+fn transcript_cost_keeps_the_names_and_the_option_before_the_branch_and_the_paths() {
+    let r = two_started_changes();
+    let named = bash_block("t1", "spec-dna next first-change");
+    let usage = cost_usage(1, 0, 0, 0, "");
+    let line = cost_line(None, None, "m1", "model-x", &usage, &named).replace(
+        "\"type\":\"assistant\"",
+        "\"type\":\"assistant\",\"cwd\":\"/work/copy\",\"gitBranch\":\"feat/second-change\"",
+    );
+    // The episode names `first-change`, on the branch of `second-change`.
+    assert_eq!(change_of(&r, &line), "first-change");
+    // `--change` puts each session on its slug, whatever the other rules say.
+    let lines = editing("m1", 1, Some("feat/second-change"), &["src/second/a.rs"]);
+    r.write("s.jsonl", &lines);
+    let args = [
+        "transcript",
+        "s.jsonl",
+        "--cost",
+        "--change",
+        "first-change",
+    ];
+    let (code, out, err) = r.run(&args);
+    assert_eq!(code, 0, "{err}");
+    assert_has(&out, &["\nchange first-change: 1 sessions, "]);
+}
+
+/// A guard: a project with one started change keeps the cost of a session that
+/// names it.
+#[test]
+fn transcript_cost_keeps_the_cost_of_a_session_on_the_only_started_change() {
+    let r = cost_repo(Some("fable"));
+    started_change(&r, "only-change", "routine", &["src/only/**"]);
+    // The episode edits the plan of the change and a file of its `Files`.
+    let lines = editing(
+        "m1",
+        1,
+        None,
+        &["docs/intent/only-change/plan.md", "src/only/a.rs"],
+    );
+    assert_eq!(change_of(&r, &lines), "only-change");
+}
+
+#[test]
+fn transcript_cost_gives_a_session_on_the_paths_of_the_only_started_change_its_cost() {
+    let r = cost_repo(Some("fable"));
+    started_change(&r, "only-change", "routine", &["src/only/**"]);
+    // With no name, the paths give the change.
+    let lines = editing("m1", 1, None, &["src/only/a.rs"]);
+    assert_eq!(change_of(&r, &lines), "only-change");
+    // A session on no path of the change is not given to it.
+    let lines = editing("m1", 1, None, &["src/else.rs"]);
+    assert_eq!(change_of(&r, &lines), "unassigned");
+}
+
+#[test]
+fn transcript_cost_gives_an_episode_its_own_proof_before_the_change_of_the_episode_before() {
+    let r = two_started_changes();
+    // Each request has its own power of 2 of input tokens.
+    let lines = [
+        at(prompt_line(None, "p1"), 1),
+        at(editing("m1", 1, None, &["src/second/a.rs"]), 2),
+        // No proof: the change of the episode before.
+        at(prompt_line(None, "p2"), 10),
+        at(editing("m2", 2, None, &[]), 11),
+        // Proof of its own, for the other change.
+        at(prompt_line(None, "p3"), 20),
+        at(editing("m3", 4, None, &["src/first.rs"]), 21),
+        // The branch is proof too.
+        at(prompt_line(None, "p4"), 30),
+        at(editing("m4", 8, Some("feat/second-change"), &[]), 31),
+    ]
+    .concat();
+    let (_, json) = cost_of(&r, &lines);
+    for (change, input) in [("\"second-change\"", 1 + 2 + 8), ("\"first-change\"", 4)] {
+        assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
+    }
+    assert!(!json.contains("\"change\":\"unassigned\""), "{json}");
+}
+
+#[test]
+fn transcript_cost_reports_the_advisor_calls_by_the_class_of_the_change() {
+    let r = cost_repo(Some("fable"));
+    started_change(&r, "risky-change", "higher-risk", &["src/risky.rs"]);
+    started_change(&r, "plain-change", "routine", &["src/plain.rs"]);
+    started_change(&r, "no-class-change", "", &["src/none.rs"]);
+    let session = |n: u32| COST_SESSION.replace("3f45", &format!("3f4{n}"));
+    // Each call has no entry, so it costs its context at the input rate of the
+    // advisor model: 3,130 tokens, at 10 USD for 1 million, is 0.031300 USD.
+    let usage = cost_usage(30, 100, 3000, 200, "");
+    let request = |n: u32, id: &str, name: &str, calls: &[&str]| {
+        let mut content = Vec::new();
+        if !name.is_empty() {
+            content.push(bash_block("t1", &format!("spec-dna next {name}")));
+        }
+        content.extend(calls.iter().map(|c| advisor_block(c)));
+        cost_line(None, None, id, "model-x", &usage, &content.join(","))
+            .replace(COST_SESSION, &session(n))
+    };
+    let lines = [
+        request(1, "m1", "risky-change", &["a1"]),
+        request(2, "m2", "plain-change", &["a1", "a2"]),
+        request(3, "m3", "no-class-change", &["a1"]),
+        request(4, "m4", "", &["a1"]),
+    ]
+    .concat();
+    let (text, json) = cost_of(&r, &lines);
+    // A class with no call has no row. The classes come in a fixed order, and
+    // `unknown` is a change with no valid class.
+    assert_has(
+        &text,
+        &[concat!(
+            "advisor class higher-risk: 1 calls, at least 0.031300 USD\n",
+            "advisor class routine: 2 calls, at least 0.062600 USD\n",
+            "advisor class unknown: 1 calls, at least 0.031300 USD\n",
+            "advisor class unassigned: 1 calls, at least 0.031300 USD\n",
+            "unpriced: none\n",
+        )],
+    );
+    assert_has(
+        &json,
+        &[concat!(
+            "\"advisor_classes\":[",
+            "{\"class\":\"higher-risk\",\"calls\":1,\"usd_lower_limit\":0.0313},",
+            "{\"class\":\"routine\",\"calls\":2,\"usd_lower_limit\":0.0626},",
+            "{\"class\":\"unknown\",\"calls\":1,\"usd_lower_limit\":0.0313},",
+            "{\"class\":\"unassigned\",\"calls\":1,\"usd_lower_limit\":0.0313}]}\n",
+        )],
+    );
+    // A class has the sum of the rows of its changes.
+    for (change, calls) in [
+        ("risky-change", 1),
+        ("plain-change", 2),
+        ("no-class-change", 1),
+    ] {
+        let head = format!("\nchange {change}: 1 sessions, ");
+        let at = text.find(&head).unwrap_or_else(|| panic!("{text}"));
+        let block = &text[at..];
+        let row = block
+            .lines()
+            .find(|l| l.starts_with("  advisor: "))
+            .unwrap();
+        assert!(
+            row.starts_with(&format!("  advisor: {calls} calls")),
+            "{row}"
+        );
+    }
+    // A report with no advisor call has no row.
+    let usage = cost_usage(1, 0, 0, 0, "");
+    let (text, json) = cost_of(&r, &cost_line(None, None, "m1", "model-x", &usage, ""));
+    assert!(!text.contains("advisor class"), "{text}");
+    assert_has(&json, &["\"advisor_classes\":[]}\n"]);
+}
+
+/// A guard: an episode with no proof of its own keeps the change of the episode
+/// before it, as in 0.8.1. Only an episode that has no such episode before it
+/// is `unassigned`.
+#[test]
+fn transcript_cost_keeps_the_change_of_the_episode_before_for_an_episode_with_no_proof() {
+    let r = two_started_changes();
+    let named = bash_block("t1", "spec-dna next first-change");
+    let lines = [
+        // No proof, and no episode before it.
+        at(prompt_line(None, "p1"), 1),
+        at(editing("m1", 1, None, &["src/other.rs"]), 2),
+        // It names the change.
+        at(prompt_line(None, "p2"), 10),
+        at(
+            cost_line(
+                None,
+                None,
+                "m2",
+                "model-x",
+                &cost_usage(2, 0, 0, 0, ""),
+                &named,
+            ),
+            11,
+        ),
+        // A file that no plan lists is no proof: the change before it stays.
+        at(prompt_line(None, "p3"), 20),
+        at(editing("m3", 4, None, &["src/other.rs"]), 21),
+    ]
+    .concat();
+    let (_, json) = cost_of(&r, &lines);
+    for (change, input) in [("\"unassigned\"", 1), ("\"first-change\"", 2 + 4)] {
+        assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
+    }
+}
+
+#[test]
+fn transcript_cost_gives_a_change_with_no_intent_the_class_unknown() {
+    let r = cost_repo(Some("fable"));
+    r.write(
+        "docs/intent/no-intent-change/plan.md",
+        "---\nstatus: draft\n---\n# A plan\n\n## Files\n\n- `src/none.rs`\n",
+    );
+    let usage = cost_usage(30, 100, 3000, 200, "");
+    let content = format!(
+        "{},{}",
+        bash_block("t1", "spec-dna next no-intent-change"),
+        advisor_block("a1")
+    );
+    let line = cost_line(None, None, "m1", "model-x", &usage, &content);
+    let (text, _) = cost_of(&r, &line);
+    assert_has(
+        &text,
+        &[
+            "\nchange no-intent-change: 1 sessions, ",
+            "advisor class unknown: 1 calls, at least 0.031300 USD\n",
+        ],
+    );
+    assert!(!text.contains("advisor class routine"), "{text}");
+}
+
+#[test]
+fn transcript_cost_warns_about_the_pin_once() {
+    let r = tie_repo(&["first-change"]);
+    // `write` sets the pin of the binary, so the test writes the file itself.
+    let config = r.read("spec-dna.toml").replacen(VERSION, "0.0.1", 1);
+    fs::write(r.dir.join("spec-dna.toml"), config).unwrap();
+    let usage = cost_usage(1, 0, 0, 0, "");
+    r.write(
+        "s.jsonl",
+        &cost_line(None, None, "m1", "model-x", &usage, ""),
+    );
+    for more in [vec![], vec!["--json"]] {
+        let mut args = vec!["transcript", "s.jsonl", "--cost"];
+        args.extend(more);
+        let (code, _, err) = r.run(&args);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(err.matches("spec-dna.toml pins").count(), 1, "{err}");
+    }
+}
+
+#[test]
+fn new_refuses_the_slug_that_the_cost_report_keeps_for_a_session_with_no_change() {
+    let r = cost_repo(Some("fable"));
+    for ty in ["intent", "spec", "plan"] {
+        let (code, out, err) = r.run(&["new", ty, "unassigned"]);
+        assert_eq!(code, 2, "{ty}: {out}{err}");
+        assert!(
+            err.contains("`unassigned`") && err.contains("reserved"),
+            "{err}"
+        );
+        assert!(!r.dir.join("docs/intent/unassigned").exists(), "{ty}");
+    }
+    // Another slug is fine.
+    let (code, out, err) = r.run(&["new", "intent", "assigned-later"]);
+    assert_eq!(code, 0, "{out}{err}");
 }

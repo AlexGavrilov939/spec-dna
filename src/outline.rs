@@ -7,6 +7,11 @@
 //! so a rule does not read them. A definition ends before the next definition
 //! of the same or a lower depth. Thus each line that is not blank is in a range
 //! of depth 0.
+//!
+//! Shell and YAML have simple line rules with no scan: the text of a string is
+//! not read, but a heredoc of shell is skipped. A `<<` in a string of the same
+//! line starts no heredoc, and a string on many lines is not seen. The items of YAML are keys, and
+//! their text is the key only, never its value.
 
 use crate::cite;
 use crate::json::{self, Obj};
@@ -30,6 +35,10 @@ enum Family {
     /// JavaScript and TypeScript.
     Script,
     Java,
+    /// Shell: functions. A heredoc is skipped.
+    Shell,
+    /// YAML: top-level keys, and the jobs below the key `jobs`.
+    Yaml,
 }
 
 /// Returns the family and the language of a path, by its extension.
@@ -42,6 +51,8 @@ fn family(path: &str) -> Option<(Family, &'static str)> {
         "js" | "mjs" | "cjs" | "jsx" => (Family::Script, "javascript"),
         "ts" | "tsx" => (Family::Script, "typescript"),
         "java" => (Family::Java, "java"),
+        "sh" | "bash" | "zsh" => (Family::Shell, "shell"),
+        "yml" | "yaml" => (Family::Yaml, "yaml"),
         _ => return None,
     })
 }
@@ -370,7 +381,7 @@ fn scan<'a>(family: Family, text: &'a str) -> Vec<Line<'a>> {
     // For each `${` that is open: the count of open brackets before it.
     let mut templates: Vec<i64> = Vec::new();
     let (line_comment, block_comments) = match family {
-        Family::Python => ("#", false),
+        Family::Python | Family::Shell | Family::Yaml => ("#", false),
         Family::Rust | Family::Go | Family::Script | Family::Java => ("//", true),
     };
     for raw in text.lines() {
@@ -518,7 +529,7 @@ fn after_attributes(family: Family, mut code: &str) -> Result<&str, i64> {
             Family::Python | Family::Script | Family::Java => code
                 .strip_prefix('@')
                 .map(|rest| rest.trim_start_matches(|c| is_ident(c) || c == '.')),
-            Family::Go => None,
+            Family::Go | Family::Shell | Family::Yaml => None,
         };
         match group {
             Some(rest) if rest.starts_with(['(', '[']) => code = after_group(rest)?,
@@ -904,6 +915,7 @@ fn top_start(family: Family, code: &str) -> Option<Start> {
         Family::Go => go_start(code),
         Family::Script => script_start(code),
         Family::Java => java_start(code),
+        Family::Shell | Family::Yaml => None,
     }
 }
 
@@ -915,6 +927,7 @@ fn member_start(family: Family, code: &str, owner: Option<&str>) -> Option<Start
         Family::Go => None,
         Family::Script => script_member(code),
         Family::Java => java_member(code, owner),
+        Family::Shell | Family::Yaml => None,
     }
 }
 
@@ -925,7 +938,7 @@ fn is_container(family: Family, kind: &str, code: &str) -> bool {
             matches!(kind, "impl" | "trait" | "mod") && !code.trim_end().ends_with([';', '}'])
         }
         Family::Python => kind == "class",
-        Family::Go => false,
+        Family::Go | Family::Shell | Family::Yaml => false,
         Family::Script => kind == "class" && !code.trim_end().ends_with([';', '}']),
         // Each definition of depth 0 of Java is a type.
         Family::Java => !code.trim_end().ends_with([';', '}']),
@@ -941,7 +954,7 @@ fn closes(family: Family, line: &Line) -> bool {
         // Each other line with no indent is outside the class, unless a
         // bracket is open, as in a list of base classes.
         Family::Python => line.open == 0,
-        Family::Go => false,
+        Family::Go | Family::Shell | Family::Yaml => false,
     }
 }
 
@@ -951,6 +964,8 @@ struct Def {
     depth: u8,
     kind: &'static str,
     name: Option<String>,
+    /// The text of the item, if it is not the line of the definition.
+    text: Option<String>,
 }
 
 /// The definition that line `at` starts, with the rule `rule`.
@@ -971,6 +986,7 @@ fn definition(
         depth,
         kind,
         name,
+        text: None,
     })
 }
 
@@ -1023,9 +1039,26 @@ fn item_text(line: &str) -> String {
 }
 
 fn items(family: Family, text: &str) -> Vec<Item> {
-    let mut lines = scan(family, text.strip_prefix('\u{feff}').unwrap_or(text));
-    attach(family, &mut lines);
-    let defs = definitions(family, &lines);
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let (lines, defs) = match family {
+        Family::Shell => {
+            let lines = shell_lines(text);
+            let defs = shell_defs(&lines);
+            (lines, defs)
+        }
+        Family::Yaml => {
+            let mut lines = plain_lines(text, false);
+            attach_yaml(&mut lines);
+            let defs = yaml_defs(&lines);
+            (lines, defs)
+        }
+        _ => {
+            let mut lines = scan(family, text);
+            attach(family, &mut lines);
+            let defs = definitions(family, &lines);
+            (lines, defs)
+        }
+    };
     // The first line of each definition, with the lines that belong to it.
     let leads: Vec<usize> = defs
         .iter()
@@ -1074,10 +1107,288 @@ fn items(family: Family, text: &str) -> Vec<Item> {
             depth: d.depth,
             kind: d.kind,
             name: d.name.clone(),
-            text: Some(item_text(lines[d.at].raw)),
+            text: Some(d.text.clone().unwrap_or_else(|| item_text(lines[d.at].raw))),
         });
     }
     out
+}
+
+// Shell and YAML: lines with no scan.
+
+/// The maximum count of lines that the rule of shell reads ahead to find the end
+/// of a heredoc. A heredoc with no end in this range is no heredoc.
+const MAX_HEREDOC: usize = 2000;
+
+/// The lines of a file that has no quote and no bracket rule. A line that holds
+/// only a comment belongs to the definition below it, but a `#!` line at the
+/// start of a script does not.
+fn plain_lines(text: &str, shebang: bool) -> Vec<Line<'_>> {
+    text.lines()
+        .enumerate()
+        .map(|(at, raw)| {
+            let comment = raw.trim_start().starts_with('#');
+            Line {
+                raw,
+                code: raw.to_string(),
+                inside: false,
+                comment,
+                open: 0,
+                attached: comment && !(shebang && at == 0 && raw.starts_with("#!")),
+            }
+        })
+        .collect()
+}
+
+/// Marks a comment line of YAML as part of the key below it only if both have the
+/// same indent. A comment out of a block, such as a key that a person turned off
+/// at the end of a mapping, belongs to the block above.
+fn attach_yaml(lines: &mut [Line]) {
+    let mut below = None;
+    for line in lines.iter_mut().rev() {
+        if line.raw.trim().is_empty() {
+            below = None;
+        } else if line.comment {
+            line.attached = below == Some(line.indent());
+        } else {
+            below = Some(line.indent());
+        }
+    }
+}
+
+/// The lines of a shell script. The lines of a heredoc, with its end line, start
+/// in a string, so no rule reads them.
+fn shell_lines(text: &str) -> Vec<Line<'_>> {
+    let mut lines = plain_lines(text, true);
+    // A heredoc that has no end can make each search read the rest of the file, so
+    // the searches share a budget of 4 reads for each line, and 2,000 more.
+    let mut budget = lines.len() * 4 + MAX_HEREDOC;
+    let mut at = 0;
+    while at < lines.len() {
+        match heredoc_end(&lines, at, &mut budget) {
+            Some(end) => {
+                for line in &mut lines[at + 1..=end] {
+                    line.inside = true;
+                    line.comment = false;
+                    line.attached = false;
+                }
+                at = end + 1;
+            }
+            None => at += 1,
+        }
+    }
+    lines
+}
+
+/// True if the end of `text` is in a string that starts in `text`: a `'` string,
+/// or a `"` string in which `\` takes the next character. Only the line is read,
+/// so a string on many lines is not seen.
+fn in_quotes(text: &str) -> bool {
+    let mut open: Option<char> = None;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match (open, c) {
+            (None, '\'' | '"') => open = Some(c),
+            (Some(q), _) if c == q => open = None,
+            (None | Some('"'), '\\') => {
+                chars.next();
+            }
+            _ => {}
+        }
+    }
+    open.is_some()
+}
+
+/// The line that ends the heredoc that line `at` starts, if it starts one. The
+/// operator is `<<` or `<<-`, then a word, or a word in quotes. A word that
+/// starts with a digit is no heredoc (`$((1<<3))`). `budget` is the count of lines
+/// that the searches of the file can still read.
+fn heredoc_end(lines: &[Line], at: usize, budget: &mut usize) -> Option<usize> {
+    let line = lines[at].raw;
+    if lines[at].comment || !line.contains("<<") {
+        return None;
+    }
+    let mut from = 0;
+    while let Some(i) = line[from..].find("<<") {
+        let rest = &line[from + i + 2..];
+        let before = &line[..from + i];
+        from += i + 2;
+        if in_quotes(before) {
+            // An operator in a string of the same line is text.
+            continue;
+        }
+        if rest.starts_with('<') {
+            // A here-string.
+            from += 1;
+            continue;
+        }
+        let (tabs, rest) = match rest.strip_prefix('-') {
+            Some(r) => (true, r),
+            None => (false, rest),
+        };
+        let rest = rest.trim_start_matches([' ', '\t']);
+        let word = match rest.chars().next() {
+            Some(q @ ('\'' | '"')) => rest[1..].split(q).next().filter(|w| !w.is_empty()),
+            Some(c) if c.is_alphabetic() || c == '_' || c == '\\' => {
+                let rest = rest.trim_start_matches('\\');
+                let end = rest
+                    .find(|c: char| c.is_whitespace() || ";|&()<>".contains(c))
+                    .unwrap_or(rest.len());
+                Some(&rest[..end]).filter(|w| !w.is_empty())
+            }
+            _ => None,
+        };
+        let Some(word) = word else { continue };
+        for (n, next) in lines.iter().enumerate().skip(at + 1).take(MAX_HEREDOC) {
+            // The reads of all searches have one budget, so the work stays linear.
+            *budget = budget.checked_sub(1)?;
+            let l = next.raw;
+            if (if tabs { l.trim_start_matches('\t') } else { l }) == word {
+                return Some(n);
+            }
+        }
+        return None;
+    }
+    None
+}
+
+/// The name of the function that a line of shell with no indent starts: `name()`
+/// or `function name`, with a body that starts on the line or on the next line.
+fn shell_function(line: &str) -> Option<String> {
+    let name_end = |s: &str| {
+        s.find(|c: char| !(c.is_ascii_alphanumeric() || "_.:+@-".contains(c)))
+            .unwrap_or(s.len())
+    };
+    let keyword = line
+        .strip_prefix("function")
+        .filter(|r| r.starts_with([' ', '\t']))
+        .map(str::trim_start);
+    let source = keyword.unwrap_or(line);
+    let (name, tail) = source.split_at(name_end(source));
+    if name.is_empty() {
+        return None;
+    }
+    let tail = tail.trim_start();
+    let tail = match tail.strip_prefix('(') {
+        Some(t) => t.trim_start().strip_prefix(')')?.trim_start(),
+        None if keyword.is_some() => tail,
+        None => return None,
+    };
+    (tail.is_empty() || tail.starts_with(['{', '(', '#'])).then(|| name.to_string())
+}
+
+/// The functions of a shell script: the lines with no indent. A function in a
+/// block has an indent, so it is no item.
+fn shell_defs(lines: &[Line]) -> Vec<Def> {
+    (0..lines.len())
+        .filter(|&at| lines[at].significant() && lines[at].indent() == 0)
+        .filter_map(|at| {
+            let name = shell_function(lines[at].raw)?;
+            Some(Def {
+                at,
+                depth: 0,
+                kind: "function",
+                name: Some(name),
+                text: None,
+            })
+        })
+        .collect()
+}
+
+/// The key that a line of YAML starts, and the text of the line up to its
+/// colon. `line` has no indent. A sequence item, a document mark, a directive
+/// and a complex key are no key.
+fn yaml_key(line: &str) -> Option<(String, &str)> {
+    let first = line.chars().next()?;
+    let only = |m: &str| line.strip_prefix(m).is_some_and(|r| r.trim().is_empty());
+    if only("-") || only("---") || only("...") || line.starts_with("- ") || line.starts_with("-\t")
+    {
+        return None;
+    }
+    // After the colon: the end of the line, or a space.
+    let ends = |at: usize| line[at..].chars().next().is_none_or(char::is_whitespace);
+    let (name, colon) = match first {
+        '"' | '\'' => {
+            let mut chars = line.char_indices().skip(1);
+            let close = loop {
+                let (i, c) = chars.next()?;
+                if first == '"' && c == '\\' {
+                    chars.next();
+                } else if c == first {
+                    // A doubled single quote is a quote of the text.
+                    if first == '\'' && line[i + 1..].starts_with('\'') {
+                        chars.next();
+                    } else {
+                        break i;
+                    }
+                }
+            };
+            let after = line[close + 1..].trim_start();
+            let colon = line.len() - after.len();
+            after.starts_with(':').then_some(())?;
+            (line[1..close].to_string(), colon)
+        }
+        '#' | '?' | '%' | '&' | '*' | '!' | '|' | '>' | '[' | '{' | '@' | '`' | ',' | ':' => {
+            return None;
+        }
+        _ => {
+            let colon = line
+                .char_indices()
+                .find(|&(i, c)| c == ':' && ends(i + 1))
+                .map(|(i, _)| i)?;
+            let name = line[..colon].trim_end();
+            if name.contains(" #") {
+                return None;
+            }
+            (name.to_string(), colon)
+        }
+    };
+    ends(colon + 1).then(|| (name, &line[..colon + 1]))
+}
+
+/// The keys of a YAML file with no indent, and the keys one level below `jobs`.
+/// The text of an item is the key, so the value of a key never reaches the
+/// output.
+fn yaml_defs(lines: &[Line]) -> Vec<Def> {
+    let top: Vec<(usize, String, String)> = (0..lines.len())
+        .filter(|&at| lines[at].significant() && lines[at].indent() == 0)
+        .filter_map(|at| {
+            let (name, text) = yaml_key(lines[at].raw)?;
+            Some((at, name, text.chars().take(MAX_TEXT).collect()))
+        })
+        .collect();
+    let mut defs = Vec::new();
+    for (n, (at, name, text)) in top.iter().enumerate() {
+        defs.push(Def {
+            at: *at,
+            depth: 0,
+            kind: "key",
+            name: Some(name.clone()),
+            text: Some(text.clone()),
+        });
+        if name != "jobs" {
+            continue;
+        }
+        let block = at + 1..top.get(n + 1).map_or(lines.len(), |t| t.0);
+        // One indent level is the smallest indent below the key.
+        let level = block
+            .clone()
+            .filter(|&b| lines[b].significant())
+            .map(|b| lines[b].indent())
+            .filter(|&i| i > 0)
+            .min();
+        for b in block.filter(|&b| lines[b].significant() && Some(lines[b].indent()) == level) {
+            if let Some((job, text)) = yaml_key(lines[b].raw.trim_start()) {
+                defs.push(Def {
+                    at: b,
+                    depth: 1,
+                    kind: "job",
+                    name: Some(job),
+                    text: Some(text.chars().take(MAX_TEXT).collect()),
+                });
+            }
+        }
+    }
+    defs
 }
 
 #[cfg(test)]
@@ -1181,12 +1492,18 @@ fn main() {}
     /// makes the check of the design.
     fn assert_golden(name: &str, golden: &str) {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let golden = root.join("tests/golden/outline").join(golden);
+        assert_outline(name, &std::fs::read_to_string(golden).unwrap());
+    }
+
+    /// Compares the outline of the fixture `name` with the text `want`, and makes
+    /// the check of the design.
+    fn assert_outline(name: &str, want: &str) {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let path = format!("tests/fixtures/outline/{name}");
         let text = std::fs::read_to_string(root.join(&path)).unwrap();
         let o = of_text(&path, &text);
         assert_covered(&o, &text);
-        let golden = root.join("tests/golden/outline").join(golden);
-        let want = std::fs::read_to_string(golden).unwrap();
         assert_eq!(render_text(&[o]), want);
     }
 
@@ -1482,6 +1799,275 @@ use std::fmt;
             \x20 2-2 fn a() {}\n\
             \x20 4-5 fn b() {}\n"
         );
+    }
+
+    #[test]
+    fn the_outline_of_the_shell_fixture() {
+        // The text is inline: a path of `tests/golden/` is not in the plan.
+        assert_outline(
+            "sample.sh",
+            "tests/fixtures/outline/sample.sh: shell, 56 lines\n\
+            1-7 (header)\n\
+            9-17 usage()\n\
+            19-21 log ()\n\
+            23-29 function start_pump\n\
+            31-34 function stop_pump()\n\
+            36-45 cleanup()\n\
+            47-56 main()\n",
+        );
+    }
+
+    #[test]
+    fn the_outline_of_the_yaml_fixture() {
+        assert_outline(
+            "sample.yml",
+            "tests/fixtures/outline/sample.yml: yaml, 32 lines\n\
+            1-3 (header)\n\
+            4-4 name:\n\
+            5-8 \"on\":\n\
+            10-12 env:\n\
+            14-28 jobs:\n\
+            \x20 15-23 build:\n\
+            \x20 24-28 test:\n\
+            30-32 permissions:\n",
+        );
+    }
+
+    #[test]
+    fn each_extension_of_shell_and_yaml_has_its_rule() {
+        let shell = ("a() {\n  :\n}\n", "1-3 0 function a");
+        let yaml = ("a:\n  b: 1\n", "1-2 0 key a");
+        for (ext, language, (text, row)) in [
+            ("sh", "shell", shell),
+            ("bash", "shell", shell),
+            ("zsh", "shell", shell),
+            ("yml", "yaml", yaml),
+            ("yaml", "yaml", yaml),
+        ] {
+            let o = of_text(&format!("x.{ext}"), text);
+            assert_eq!(o.language, Some(language), "{ext}");
+            assert_eq!(rows(&o), [row], "{ext}");
+        }
+    }
+
+    #[test]
+    fn the_shell_rule_reads_the_forms_of_a_function() {
+        let text = "\
+a() { :; }
+b () {
+    :
+}
+function c {
+    :
+}
+function d() {
+    :
+}
+function e ( ) { :; }
+f()
+{
+    :
+}
+g() ( cd /; ls )
+h() # a comment
+{ :; }
+    indented() { :; }
+if_it_is_code() { :; }
+not a function() {
+echo() ; ls
+function
+x=$(y() { :; })
+";
+        let o = of_text("a.sh", text);
+        assert_covered(&o, text);
+        assert_eq!(
+            rows(&o),
+            [
+                "1-1 0 function a",
+                "2-4 0 function b",
+                "5-7 0 function c",
+                "8-10 0 function d",
+                "11-11 0 function e",
+                "12-15 0 function f",
+                "16-16 0 function g",
+                "17-19 0 function h",
+                "20-24 0 function if_it_is_code",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_heredoc_hides_its_body_from_the_shell_rule() {
+        let text = "\
+a() {
+    cat <<EOF
+b() {
+EOF
+    cat <<-'END'
+\tc() {
+\tEND
+    cat <<\"X Y\"
+d() {
+X Y
+}
+e() {
+    echo $((1<<3))
+}
+f() {
+    cat <<NEVER_CLOSED
+g() {
+}
+";
+        let o = of_text("a.sh", text);
+        assert_covered(&o, text);
+        // The heredoc of `f` has no end, so it hides nothing.
+        assert_eq!(
+            rows(&o),
+            [
+                "1-11 0 function a",
+                "12-14 0 function e",
+                "15-16 0 function f",
+                "17-18 0 function g",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_yaml_rule_reads_the_top_level_keys() {
+        let text = "\
+%YAML 1.2
+---
+a: 1
+'b c': 2
+\"d\": 3
+e:
+- x
+- y: 1
+? f
+: 4
+\x20g: 5
+# a: comment
+h : 6
+i:j: 7
+k: |
+    l: 8
+---
+m: 9
+...
+- n: 1
+";
+        let o = of_text("a.yaml", text);
+        assert_covered(&o, text);
+        assert_eq!(
+            rows(&o),
+            [
+                "1-2 0 header -",
+                "3-3 0 key a",
+                "4-4 0 key b c",
+                "5-5 0 key d",
+                "6-11 0 key e",
+                "12-13 0 key h",
+                "14-14 0 key i:j",
+                "15-17 0 key k",
+                "18-20 0 key m",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_yaml_rule_lists_the_jobs_only_below_the_key_jobs() {
+        let text = "\
+jobs:
+    build:
+        steps:
+            - run: a
+    test: {}
+other:
+    x: 1
+services:
+    db: {}
+";
+        let o = of_text("ci.yml", text);
+        assert_eq!(
+            rows(&o),
+            [
+                "1-5 0 key jobs",
+                "2-4 1 job build",
+                "5-5 1 job test",
+                "6-7 0 key other",
+                "8-9 0 key services",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_yaml_comment_joins_the_key_below_it_only_at_the_same_indent() {
+        let text = "\
+jobs:
+    a:
+        x: 1
+        # y: 2
+    # The comment of b.
+    b: {}
+# The comment of other.
+other: 1
+";
+        let o = of_text("ci.yml", text);
+        assert_covered(&o, text);
+        assert_eq!(
+            rows(&o),
+            [
+                "1-6 0 key jobs",
+                "2-4 1 job a",
+                "5-6 1 job b",
+                "7-8 0 key other",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_operator_in_a_string_starts_no_heredoc() {
+        let text = "\
+a() { echo \"use <<EOF here\"; }
+b() { echo 'and <<EOF here'; }
+c() {
+    cat <<EOF
+x
+EOF
+}
+d() { echo \"it's\" <<EOF; }
+x
+EOF
+e() { :; }
+";
+        let o = of_text("a.sh", text);
+        assert_covered(&o, text);
+        assert_eq!(
+            rows(&o),
+            [
+                "1-1 0 function a",
+                "2-2 0 function b",
+                "3-7 0 function c",
+                "8-10 0 function d",
+                "11-11 0 function e",
+            ]
+        );
+    }
+
+    #[test]
+    fn heredocs_with_no_end_do_not_hide_the_rest_and_do_not_cost_much() {
+        let mut text: String = (0..3000).map(|n| format!("cat <<X{n}\n")).collect();
+        text.push_str("f() {\n    :\n}\n");
+        let o = of_text("a.sh", &text);
+        assert_eq!(rows(&o), ["1-3000 0 header -", "3001-3003 0 function f"]);
+    }
+
+    #[test]
+    fn the_text_of_a_yaml_item_is_its_key_and_never_its_value() {
+        let o = of_text("a.yml", "token: s3cret value\n\"q\": 1\n");
+        let text = render_text(&[o]);
+        assert_eq!(text, "a.yml: yaml, 2 lines\n1-1 token:\n2-2 \"q\":\n");
+        assert!(!text.contains("s3cret"), "{text}");
     }
 
     #[test]
