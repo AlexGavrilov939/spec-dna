@@ -20,12 +20,12 @@ status: approved
 
 The responsible agent of t1 is `test-engineer`, of t2 to t4 `diagnostics-engineer`, of t5 `architect`, and of t6 `docs-editor`.
 
-- [ ] t1: Write the tests that fail before the fix: a call head over 2 lines for each form, the wildcard in the parser and the binder, and an empty report at `stamp` and SD615. Files: `tests/evidence_reports.rs`, `src/evidence.rs`, `src/report.rs`. Verify: each new test fails on the base and each guard passes. Hours: 4.
-- [ ] t2: Join the next code line of a call head that ends with `(`, in the scanner and in the reference binder. Files: `src/evidence.rs`. Verify: `cargo test evidence` passes, with the parity test. Hours: 5.
-- [ ] t3: Read the wildcard in the parser and the binder. Files: `src/evidence.rs`, `src/diag.rs`. Verify: `cargo test evidence` passes. Hours: 4.
-- [ ] t4: Say `empty` and name the file. Files: `src/report.rs`. Verify: `cargo test report` passes. Hours: 1.
-- [ ] t5: Write the amendment of ADR 0024, dated, for the wildcard. Files: `docs/adr/0024-test-report-as-evidence.md`. Verify: `pre-commit run --all-files`. Hours: 1.
-- [ ] t6: Add the layout to the fixture sources, write the reports again, and write the docs and the CHANGELOG lines. Files: `tests/fixtures/runners/**`, `tests/evidence_reports.rs`, `docs/test-report.md`, `docs/diagnostics.md`, `docs/commands.md`, `CHANGELOG.md`. Verify: `cargo test --test evidence_reports` passes, and `pre-commit run --all-files`. Hours: 4.
+- [x] t1: Write the tests that fail before the fix: a call head over 2 lines for each form, the wildcard in the parser and the binder, and an empty report at `stamp` and SD615. Files: `tests/evidence_reports.rs`, `src/evidence.rs`, `src/report.rs`. Verify: each new test fails on the base and each guard passes. Hours: 4.
+- [x] t2: Join the next code line of a call head that ends with `(`, in the scanner and in the reference binder. Files: `src/evidence.rs`. Verify: `cargo test evidence` passes, with the parity test. Hours: 5.
+- [x] t3: Read the wildcard in the parser and the binder. Files: `src/evidence.rs`, `src/diag.rs`. Verify: `cargo test evidence` passes. Hours: 4.
+- [x] t4: Say `empty` and name the file. Files: `src/report.rs`. Verify: `cargo test report` passes. Hours: 1.
+- [x] t5: Write the amendment of ADR 0024, dated, for the wildcard. Files: `docs/adr/0024-test-report-as-evidence.md`. Verify: `pre-commit run --all-files`. Hours: 1.
+- [x] t6: Add the layout to the fixture sources, write the reports again, and write the docs and the CHANGELOG lines. Files: `tests/fixtures/runners/**`, `tests/evidence_reports.rs`, `docs/test-report.md`, `docs/diagnostics.md`, `docs/commands.md`, `CHANGELOG.md`. Verify: `cargo test --test evidence_reports` passes, and `pre-commit run --all-files`. Hours: 4.
 - [ ] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish bind-fixes --dry-run`. Hours: 2.
 
 ## Risks
