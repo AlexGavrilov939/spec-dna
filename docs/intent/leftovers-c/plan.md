@@ -26,6 +26,10 @@ status: approved
 - `tests/rollup_checks.rs` The tests of the messages.
 - `tests/harness_roles.rs` The tests of the golden files of the acceptor.
 - `tests/golden/harness/**` The golden files of the acceptor.
+- `src/git.rs` The test that a file is in the tree of `HEAD` (the note of `Proof`).
+- `tests/harness_skills.rs` The comment that names the hash of the acceptor file.
+- `tests/upgrade_v070.rs` The guard line of `_typos.toml` that the test writes.
+- `docs/evals.md` The hashes of the acceptor file and the third exception of the freeze.
 - `docs/init.md` The pattern and the note.
 - `docs/commands.md` The text of `finish`, `context` and the note of `Proof`.
 - `docs/harness.md` The line for the acceptor.
