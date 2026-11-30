@@ -1684,7 +1684,15 @@ fn own_base(
     let Some((old, new)) = config_texts(repo, commit)? else {
         return Ok(None);
     };
-    if old == new || config::scan_pin(&old) != config::scan_pin(&new) {
+    // The pins are the values of the key `spec-dna` as TOML reads it. A pin that
+    // cannot be read from either text counts as the same pin: the base keeps its
+    // own configuration, the stricter reading.
+    if old == new {
+        return Ok(None);
+    }
+    if let (Some(a), Some(b)) = (config::read_pin(&old), config::read_pin(&new))
+        && a != b
+    {
         return Ok(None);
     }
     let Ok(bc) = config::Config::parse(&old) else {
@@ -2172,6 +2180,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     // requirement, its test or its tag. The diff is the diff of the base of the
     // gate: it needs no change policy. With no base, each finding is new.
     if let Some(c) = &base_commit
+        && let Some(base) = base
         && outcome
             .head
             .iter()
@@ -2179,10 +2188,12 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         && let Ok(paths) = repo.git.diff_paths(c, untracked)
     {
         let touched: Vec<&str> = paths.iter().map(|(t, _)| t.as_str()).collect();
+        let tree: &[String] = reads.as_ref().map_or(&[], |r| r.paths.as_slice());
+        let changed = check::changed_requirements(base, head);
         let (ev, _) = evidence::Evidence::build(head);
         for (d, new) in outcome.head.iter().zip(outcome.new.iter_mut()) {
             if d.code == diag::Code::RequirementFailed {
-                *new = check::failed_is_touched(head, &ev, d, &touched);
+                *new = check::failed_is_touched(head, &ev, d, &touched, tree, &changed);
             }
         }
     }

@@ -2156,6 +2156,17 @@ fn the_messages_of_the_first_summary_name_the_guide() {
 /// out. The decision is no source of the summary yet. `tail` is text that the
 /// base has at the end of `spec-dna.toml` and the branch removes.
 fn rollup_base(tail: &str) -> Repo {
+    rollup_base_in(tail, false)
+}
+
+/// The text of `spec-dna.toml` with the key of the pin in quotes. TOML reads
+/// `"spec-dna" = "<pin>"` as the same key.
+fn quote_pin(text: &str) -> String {
+    text.replacen("spec-dna = ", "\"spec-dna\" = ", 1)
+}
+
+/// Like `rollup_base`. With `quoted`, the base writes its pin as a quoted key.
+fn rollup_base_in(tail: &str, quoted: bool) -> Repo {
     let r = Repo::with_config(
         "profile = \"standard\"\n[layers.requirements]\ntypes = [\"requirements\"]\n\n[layers.decisions]\ntypes = [\"decision\"]\n\n[layers.summaries]\ntypes = [\"summary\"]\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n",
     );
@@ -2165,7 +2176,12 @@ fn rollup_base(tail: &str) -> Repo {
     let (code, out) = check_all(&r);
     assert_eq!(code, 0, "the base is clean: {out}");
     let good = r.read("spec-dna.toml");
-    r.write("spec-dna.toml", &format!("{good}{tail}"));
+    let first = if quoted {
+        quote_pin(&good)
+    } else {
+        good.clone()
+    };
+    r.write("spec-dna.toml", &format!("{first}{tail}"));
     r.commit("base");
     r.git(&["checkout", "-q", "-b", "feature"]);
     r.write("spec-dna.toml", &good);
@@ -2244,4 +2260,24 @@ fn a_configuration_of_the_base_that_does_not_parse_is_read_with_the_head_and_a_n
     add_rolls_up(&r);
     let (_, _, err) = r.run(&["check"]);
     assert!(!err.contains("does not parse"), "{err}");
+}
+
+#[test]
+fn a_quoted_key_of_the_pin_is_the_same_pin_in_each_entry() {
+    // TOML reads `"spec-dna" = "<pin>"` as the key `spec-dna`. The pin is the
+    // same in both trees, so the base is read with its own configuration and the
+    // finding that `rolls-up` causes is new, whichever side quotes the key.
+    for quoted_base in [false, true] {
+        let r = rollup_base_in("", quoted_base);
+        add_rolls_up(&r);
+        if !quoted_base {
+            r.write("spec-dna.toml", &quote_pin(&r.read("spec-dna.toml")));
+        }
+        r.git(&["add", "spec-dna.toml"]);
+        let (code, out, err) = r.run(&["check", "--staged"]);
+        new_sd642(code, &format!("{out}{err}"), "--staged");
+        r.commit("chore: roll up the decisions");
+        let (code, out, err) = r.run(&["check", "--base", "main"]);
+        new_sd642(code, &format!("{out}{err}"), "--base");
+    }
 }

@@ -740,7 +740,10 @@ pub fn plan(cx: &Ctx) -> Result<Plan, Failure> {
         && let Some(diff) = cx.diff
     {
         let paths: Vec<&str> = diff.files.iter().map(|(p, _)| p.as_str()).collect();
-        let failed = crate::check::failed_in_diff(cx.config, cx.head, &paths);
+        // The same rule as `check`, on the result of `finish`: the requirement
+        // itself changed, or the diff touches its test or its tag.
+        let tree: &[String] = cx.reports.map_or(&[], |r| r.paths.as_slice());
+        let failed = crate::check::failed_in_diff(cx.config, &rebuilt, base, &paths, tree);
         if !failed.is_empty() {
             return stop(
                 5,

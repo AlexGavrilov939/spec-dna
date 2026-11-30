@@ -927,6 +927,17 @@ pub fn scan_pin(text: &str) -> Option<String> {
     None
 }
 
+/// Reads the key `spec-dna` of a configuration text as TOML does, so the quoted
+/// key `"spec-dna" = "0.8.2"` is the same pin as `spec-dna = "0.8.2"`. A text
+/// that is not TOML gives the result of `scan_pin`.
+pub fn read_pin(text: &str) -> Option<String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    match text.parse::<toml::Table>() {
+        Ok(table) => table.get("spec-dna")?.as_str().map(str::to_string),
+        Err(_) => scan_pin(text),
+    }
+}
+
 /// True if `line` is the pin line `spec-dna = "..."`. It follows the rule of
 /// `scan_pin`, so the key `spec-dna-sha256` is not a pin line.
 fn is_pin_line(line: &str) -> bool {
@@ -3263,6 +3274,26 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             let c = with_table("0.0.1", &format!("\"{own}\" = \"{SUM}\"\n\"other\" = 1")).unwrap();
             assert_eq!(c.sha256, Some(vec![(own, SUM.to_string())]));
         }
+    }
+
+    #[test]
+    fn read_pin_reads_a_quoted_key_as_toml_does() {
+        for text in [
+            "spec-dna = \"1.2.3\"\n",
+            "\"spec-dna\" = \"1.2.3\"\n[[roots]]\npath = \"docs\"\n",
+            "'spec-dna' = '1.2.3'\n",
+            "\u{feff}spec-dna = \"1.2.3\"\n",
+        ] {
+            assert_eq!(read_pin(text).as_deref(), Some("1.2.3"), "{text}");
+        }
+        // A key that is only a table or a part of a name is no pin.
+        assert_eq!(read_pin("[[roots]]\nspec-dna = \"1.2.3\"\n"), None);
+        assert_eq!(read_pin("spec-dna-sha256 = \"x\"\n"), None);
+        // A text that is no TOML gives the line scan.
+        assert_eq!(
+            read_pin("spec-dna = \"1.2.3\"\n[broken\n").as_deref(),
+            Some("1.2.3")
+        );
     }
 
     #[test]

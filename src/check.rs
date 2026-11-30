@@ -2202,19 +2202,35 @@ pub fn by_name_texts(ev: &Evidence, di: u32, ri: usize) -> Vec<String> {
         .collect()
 }
 
+/// The requirements that `head` adds or changes against `base`, as (path of the
+/// document, key). This is the meaning of "the requirement is touched" for SD624:
+/// the requirement itself changed, not its document (design 0.8.2, `gate-holes`).
+pub fn changed_requirements(base: &Corpus, head: &Corpus) -> HashSet<(String, String)> {
+    crate::lifecycle::requirement_changes(base, head, |_| true)
+        .into_iter()
+        .filter(|c| c.kind != crate::lifecycle::ReqChangeKind::Removed)
+        .map(|c| (c.path, c.key))
+        .collect()
+}
+
 /// True if the diff touches what the finding `d` of SD624 depends on: the
-/// document of the requirement, the file of a failed tag, or the file of a
-/// failed case where the report has one (design 0.8.2, `gate-holes`). `paths`
-/// are the paths of the diff, from the repository root. A document and a tag
-/// match by the whole path. A case file can be shorter, because a runner that
-/// starts in a subfolder writes a shorter path, so it matches a path that ends
-/// with it at a `/`. The base has no report, so the gate calls each SD624 new.
-/// This is the filter of the diff mode: an unrelated change does not stop on a
-/// failed test of another area. A finding that this function cannot place is
-/// touched, so it stays new.
-pub fn failed_is_touched(c: &Corpus, ev: &Evidence, d: &Diag, paths: &[&str]) -> bool {
-    let exact = |f: &str| paths.contains(&f);
-    if exact(&d.path) {
+/// requirement itself (`changed`: added, or its text changed), the file of a
+/// failed tag, or the file of a failed case where the report has one (design
+/// 0.8.2, `gate-holes`). `paths` are the paths of the diff, from the repository
+/// root. A tag file matches by the whole path. A case file is read as the binder
+/// reads it (`evidence::case_file`, `same_file`): `tree` is the code tree. The base
+/// has no report, so the gate calls each SD624 new. This is the filter of the
+/// diff mode: an unrelated change does not stop on a failed test of another
+/// area. A finding that this function cannot place is touched, so it stays new.
+pub fn failed_is_touched(
+    c: &Corpus,
+    ev: &Evidence,
+    d: &Diag,
+    paths: &[&str],
+    tree: &[String],
+    changed: &HashSet<(String, String)>,
+) -> bool {
+    if changed.contains(&(d.path.clone(), d.target.clone())) {
         return true;
     }
     let Some((di, doc)) = c.docs.iter().enumerate().find(|(_, x)| x.path == d.path) else {
@@ -2225,16 +2241,24 @@ pub fn failed_is_touched(c: &Corpus, ev: &Evidence, d: &Diag, paths: &[&str]) ->
     };
     ev.failed(di as u32, doc, ri)
         .is_none_or(|(_, tags, cases)| {
-            tags.iter().any(|f| exact(f))
-                || cases
-                    .iter()
-                    .any(|f| exact(f) || paths.iter().any(|t| t.ends_with(&format!("/{f}"))))
+            tags.iter().any(|f| paths.contains(&f.as_str()))
+                || cases.iter().any(|f| {
+                    let f = crate::evidence::case_file(f, tree);
+                    paths.iter().any(|t| crate::evidence::same_file(&f, t))
+                })
         })
 }
 
-/// The errors SD624 of `c` that the diff touches (`failed_is_touched`). `finish`
-/// stops on them at step 5, as the pull request of `finish` does.
-pub fn failed_in_diff(config: &Config, c: &Corpus, paths: &[&str]) -> Vec<Diag> {
+/// The errors SD624 of `c` that the diff touches (`failed_is_touched`), against
+/// `base`. `finish` stops on them at step 5, as the check of the pull request of
+/// `finish` does.
+pub fn failed_in_diff(
+    config: &Config,
+    c: &Corpus,
+    base: &Corpus,
+    paths: &[&str],
+    tree: &[String],
+) -> Vec<Diag> {
     let found: Vec<Diag> = diagnose(config, c)
         .into_iter()
         .filter(|d| d.code == Code::RequirementFailed && d.severity == Severity::Error)
@@ -2243,9 +2267,10 @@ pub fn failed_in_diff(config: &Config, c: &Corpus, paths: &[&str]) -> Vec<Diag> 
         return found;
     }
     let (ev, _) = Evidence::build(c);
+    let changed = changed_requirements(base, c);
     found
         .into_iter()
-        .filter(|d| failed_is_touched(c, &ev, d, paths))
+        .filter(|d| failed_is_touched(c, &ev, d, paths, tree, &changed))
         .collect()
 }
 

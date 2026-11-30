@@ -3285,7 +3285,7 @@ fn relates(a: &str, b: &str) -> bool {
 /// forward slashes and no leading `./`. A runner that starts in a subfolder
 /// writes a shorter path, so the tag path can also end with `/` and the path of
 /// the case.
-fn same_file(case_file: &str, path: &str) -> bool {
+pub(crate) fn same_file(case_file: &str, path: &str) -> bool {
     let ends = |long: &str, short: &str| {
         long.strip_suffix(short)
             .is_some_and(|rest| rest.ends_with('/'))
@@ -3294,8 +3294,36 @@ fn same_file(case_file: &str, path: &str) -> bool {
 }
 
 /// A path of a report with forward slashes and no leading `./`.
-fn report_path(path: &str) -> String {
+pub(crate) fn report_path(path: &str) -> String {
     path.replace('\\', "/").trim_start_matches("./").to_string()
+}
+
+/// The file of a failed case as a path of the code tree, for the filter of SD624.
+/// It reads the path as the binder does (`report_path`), takes out the `.` and
+/// `..` segments, and makes an absolute path the longest path of `tree` that it
+/// ends with. A path that names no file of the tree stays as it is.
+pub fn case_file(file: &str, tree: &[String]) -> String {
+    let path = report_path(file);
+    let absolute = path.starts_with('/') || path.as_bytes().get(1) == Some(&b':');
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in path.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|p| *p != "..") => {
+                parts.pop();
+            }
+            _ => parts.push(seg),
+        }
+    }
+    let clean = parts.join("/");
+    if !absolute {
+        return clean;
+    }
+    tree.iter()
+        .filter(|t| clean.ends_with(&format!("/{t}")) || clean == **t)
+        .max_by_key(|t| t.len())
+        .cloned()
+        .unwrap_or(path)
 }
 
 /// The separators of the segments of a case name. A space inside a name is no
@@ -8479,7 +8507,7 @@ impl Evidence {
         for (j, (at, proof)) in proofs.iter().enumerate() {
             if matches!(proof, Proof::Failed(_)) {
                 tags.push(at.rsplit_once(':').map_or(at.as_str(), |x| x.0).to_string());
-                cases.extend(place_of(j).1.map(|f| report_path(&f)));
+                cases.extend(place_of(j).1);
             }
         }
         Some((text, tags, cases))
@@ -16740,5 +16768,35 @@ mod loads {
             out.tags.push((path, text));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod case_file_tests {
+    use super::case_file;
+
+    #[test]
+    fn a_case_file_loses_its_dot_segments_and_an_absolute_root() {
+        let tree = vec!["tests/test_fast.py".to_string(), "test_fast.py".to_string()];
+        assert_eq!(
+            case_file("tests/../tests/test_fast.py", &tree),
+            "tests/test_fast.py"
+        );
+        assert_eq!(
+            case_file("./tests/./test_fast.py", &tree),
+            "tests/test_fast.py"
+        );
+        assert_eq!(
+            case_file("tests\\test_fast.py", &tree),
+            "tests/test_fast.py"
+        );
+        // The longest path of the tree that the absolute path ends with.
+        assert_eq!(
+            case_file("/ci/work/tests/test_fast.py", &tree),
+            "tests/test_fast.py"
+        );
+        // A path that names no file of the tree stays as it is.
+        assert_eq!(case_file("/ci/work/other.py", &tree), "/ci/work/other.py");
+        assert_eq!(case_file("../up.py", &tree), "../up.py");
     }
 }

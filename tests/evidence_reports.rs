@@ -951,12 +951,37 @@ fn sd624_the_json_of_a_failed_case_gives_the_fix() {
 
 #[test]
 fn sd624_a_diff_that_touches_the_test_the_tag_or_the_requirement_fails_check() {
-    for touch in ["tests/test_valves.py", "docs/requirements/valves.md"] {
-        let r = failed_project(&config("standard", REPORTS), Some(touch), FAILED);
+    // The test file, and the text of the requirement itself.
+    let changed = format!(
+        "{VALVES}{}",
+        FLUSH.replace("flush the line", "flush the line in 9 seconds")
+    );
+    for (touch, added) in [
+        (Some("tests/test_valves.py"), vec![]),
+        (
+            None,
+            vec![("docs/requirements/valves.md", changed.as_str())],
+        ),
+    ] {
+        let r = failed_project_with(&config("standard", REPORTS), touch, &added, FAILED);
         let (code, out) = check(&r, &[]);
-        assert_eq!(lines(&out, "SD624").len(), 1, "{touch}: {out}");
-        assert_eq!(code, 1, "{touch}: {out}");
+        assert_eq!(lines(&out, "SD624").len(), 1, "{touch:?}: {out}");
+        assert_eq!(code, 1, "{touch:?}: {out}");
     }
+}
+
+#[test]
+fn sd624_an_edit_of_the_document_that_leaves_the_requirement_alone_does_not_touch_it() {
+    // The requirement is the same, so the finding is the same as in the base. A
+    // note below the list and the text of another requirement do not touch it.
+    let r = failed_project(
+        &config("standard", REPORTS),
+        Some("docs/requirements/valves.md"),
+        FAILED,
+    );
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert_eq!(code, 0, "{out}");
 }
 
 #[test]
@@ -983,6 +1008,45 @@ fn sd624_a_file_of_the_same_name_in_another_folder_does_not_touch_the_finding() 
     let (code, out) = check(&r, &[]);
     assert!(!has(&out, "SD624"), "{out}");
     assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn sd624_a_failed_case_of_a_second_file_is_touched_by_any_form_of_its_path() {
+    // The subclass in `tests/test_fast.py` runs the test of the tag again, and
+    // its case failed. The report writes the file of the case with a `..`
+    // segment, or as an absolute path. The diff touches only that file. The
+    // binder reads each form as the file, so the filter does too.
+    const PY: &str = "class TestValve:\n    # covers: requirements/valves#flush\n    def test_closes(self):\n        pass\n";
+    const FAST: &str =
+        "from tests.test_valves import TestValve\n\n\nclass TestFastValve(TestValve):\n    pass\n";
+    for form in ["tests/../tests/test_fast.py", "<root>/tests/test_fast.py"] {
+        let config = "profile = \"standard\"\n\n[rules]\nSD608 = \"off\"\n\n[evidence]\nreports = [\"reports/*\"]\ntests = [\"tests/**\"]\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n";
+        let r = Repo::with_config(config);
+        let file = form.replace("<root>", &r.dir.display().to_string());
+        r.write(".gitignore", "reports/\n");
+        r.write("docs/requirements/valves.md", &format!("{VALVES}{FLUSH}"));
+        r.write("tests/test_valves.py", PY);
+        r.write("tests/test_fast.py", FAST);
+        r.write("src/other.py", "x = 1\n");
+        r.commit_base_of_0_7_1("base");
+        origin_head(&r.dir, "main");
+        r.git(&["checkout", "-q", "-b", "feature"]);
+        r.write("tests/test_fast.py", &format!("{FAST}\n# edit\n"));
+        r.commit("feature");
+        let cases = format!(
+            "<testcase classname=\"tests.test_valves.TestValve\" name=\"test_closes\"/><testcase classname=\"tests.test_fast.TestFastValve\" file=\"{file}\" name=\"test_closes\"><failure/></testcase>"
+        );
+        r.write(
+            "reports/r1.xml",
+            &format!("<testsuite name=\"s\">{cases}</testsuite>\n"),
+        );
+        stamp(&r);
+        let (code, out) = check(&r, &["--all"]);
+        assert_eq!(lines(&out, "SD624").len(), 1, "{form}: {out}");
+        let (code_new, out) = check(&r, &[]);
+        assert_eq!(lines(&out, "SD624").len(), 1, "{form}: {out}");
+        assert_eq!((code, code_new), (1, 1), "{form}: {out}");
+    }
 }
 
 #[test]
@@ -1402,54 +1466,7 @@ fn finish_stops_at_step_5_on_a_failed_case_that_the_diff_touches() {
     // change edits that file, and the case of `close` failed. The result adds no
     // error, but the pull request of `finish` would stop on SD624 (the diff
     // touches the test of the tag), so `finish` stops at step 5 too.
-    let setup = |touch_the_test: bool| {
-        let r = Repo::with_config(&config("standard", REPORTS));
-        r.write(".gitignore", "reports/\n");
-        r.write("docs/requirements/valves.md", VALVES);
-        r.write("src/valves.py", "x = 1\n");
-        r.write(
-            "tests/test_close.py",
-            "# covers: requirements/valves#close\ndef test_close_ok():\n    assert True\n",
-        );
-        r.write(
-            &format!("{FOLDER}/intent.md"),
-            "---\nstatus: accepted\nclass: higher-risk\n---\n# Dose\n\n## Intent\n\nFlush the line.\n",
-        );
-        r.write(
-            &format!("{FOLDER}/plan.md"),
-            "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n- `src/valves.py`\n- `tests/test_valves.py`\n- `tests/test_close.py`\n\n## Order\n\n- Edit the code.\n\n## Risks\n\n- None.\n\n## Proof\n\n- A test.\n",
-        );
-        r.write(
-            &format!("{FOLDER}/spec.md"),
-            &format!("---\nstatus: approved\n---\n# Spec\n\n## Delta\n\n- ADD {TAG}: The controller SHALL flush the line.\n"),
-        );
-        r.commit_base_of_0_7_1("base");
-        origin_head(&r.dir, "main");
-        r.git(&["checkout", "-q", "-b", "feature"]);
-        r.write("tests/test_valves.py", PY_TEST);
-        if touch_the_test {
-            r.write(
-                "tests/test_close.py",
-                &format!("{}\n# edit\n", r.read("tests/test_close.py")),
-            );
-        } else {
-            r.write("src/valves.py", "x = 2\n");
-        }
-        r.commit("test");
-        r.write(
-            "reports/junit.xml",
-            &junit(
-                "pytest",
-                &[
-                    ("tests.test_valves", "test_closes_on_timeout", ""),
-                    ("tests.test_close", "test_close_ok", FAILED),
-                ],
-            ),
-        );
-        stamp(&r);
-        r
-    };
-    let r = setup(true);
+    let r = failed_close_setup(&config("standard", REPORTS), true, "");
     let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
     assert_eq!(code, 1, "{out}{err}");
     assert!(err.contains("step 5"), "{err}");
@@ -1459,9 +1476,118 @@ fn finish_stops_at_step_5_on_a_failed_case_that_the_diff_touches() {
     );
     assert!(r.dir.join(FOLDER).exists());
     // A failed case that the diff does not touch does not stop `finish`.
-    let r = setup(false);
+    let r = failed_close_setup(&config("standard", REPORTS), false, "");
     let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
     assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn finish_and_the_pull_request_agree_on_a_requirement_that_the_delta_does_not_touch() {
+    // `close` is old and its case failed. The change edits `src/valves.py` and
+    // its delta adds `flush` to the document `valves.md`. The result writes that
+    // document, but the requirement `close` is the same: no SD624 for it, in
+    // `finish` and in the check of the pull request that holds its result.
+    let r = failed_close_setup(&config("standard", REPORTS), false, "");
+    let (code, out, err) = r.run(&["finish", "dose"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("finish");
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn finish_and_the_pull_request_agree_on_a_requirement_whose_own_text_changed() {
+    // The delta changes the text of `close`, and its case failed. With SD617 off,
+    // `finish` stops on SD624 at step 5, and the check of a pull request that
+    // holds the changed text gives SD624 as new.
+    let rules = "SD617 = \"off\"\n";
+    let r = failed_close_setup(&config_with("standard", rules, REPORTS), false, "CHANGE");
+    let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("step 5"), "{err}");
+    assert!(
+        out.contains("SD624") && out.contains("test_close_ok"),
+        "{out}"
+    );
+    // The pull request: the text of `close` is changed and the folder is gone.
+    let r = failed_close_setup(&config_with("standard", rules, REPORTS), false, "");
+    let doc = r.read("docs/requirements/valves.md");
+    r.write(
+        "docs/requirements/valves.md",
+        &doc.replace(
+            "close the valve in 5 seconds",
+            "close the valve in 6 seconds",
+        ),
+    );
+    std::fs::remove_dir_all(r.dir.join(FOLDER)).unwrap();
+    r.commit("finish");
+    let (code, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+/// A change `dose` with the old requirement `close`, whose test file
+/// `tests/test_close.py` has a case that failed. The delta adds `flush`, or with
+/// `delta = "CHANGE"` it changes the text of `close`. With `touch_the_test`, the
+/// branch edits the test file of `close`, else `src/valves.py`.
+fn failed_close_setup(config: &str, touch_the_test: bool, delta: &str) -> Repo {
+    let r = Repo::with_config(config);
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", VALVES);
+    r.write("src/valves.py", "x = 1\n");
+    r.write(
+        "tests/test_close.py",
+        "# covers: requirements/valves#close\ndef test_close_ok():\n    assert True\n",
+    );
+    let line = if delta == "CHANGE" {
+        // The hash that `show` prints for `close`.
+        let shown = r.run(&["show", "requirements/valves#close"]).1;
+        let at = shown.find(" h:").expect(&shown);
+        let hash = shown[at + 3..].split_whitespace().next().unwrap();
+        format!(
+            "CHANGE requirements/valves#close@{hash}: The controller SHALL close the valve in 6 seconds."
+        )
+    } else {
+        format!("ADD {TAG}: The controller SHALL flush the line.")
+    };
+    r.write(
+        &format!("{FOLDER}/intent.md"),
+        "---\nstatus: accepted\nclass: higher-risk\n---\n# Dose\n\n## Intent\n\nFlush the line.\n",
+    );
+    r.write(
+        &format!("{FOLDER}/plan.md"),
+        "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n- `src/valves.py`\n- `tests/test_valves.py`\n- `tests/test_close.py`\n\n## Order\n\n- Edit the code.\n\n## Risks\n\n- None.\n\n## Proof\n\n- A test.\n",
+    );
+    r.write(
+        &format!("{FOLDER}/spec.md"),
+        &format!("---\nstatus: approved\n---\n# Spec\n\n## Delta\n\n- {line}\n"),
+    );
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write("tests/test_valves.py", PY_TEST);
+    if touch_the_test {
+        r.write(
+            "tests/test_close.py",
+            &format!("{}\n# edit\n", r.read("tests/test_close.py")),
+        );
+    } else {
+        r.write("src/valves.py", "x = 2\n");
+    }
+    r.commit("test");
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_valves", "test_closes_on_timeout", ""),
+                ("tests.test_close", "test_close_ok", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    r
 }
 
 #[test]
