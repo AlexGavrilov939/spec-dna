@@ -2683,6 +2683,95 @@ fn transcript_cost_ties_a_session_by_the_follow_up_entry_of_a_record() {
 }
 
 #[test]
+fn transcript_cost_keeps_an_episode_with_no_name_in_the_change_before_it() {
+    let r = tie_repo(&["sensor-timeout", "alarm-limits"]);
+    r.write(
+        "docs/intent/alarm-limits/acceptance.toml",
+        &tie_record("alarm-limits", COST_SESSION, None),
+    );
+    let lines = [
+        // Episode 1 names `sensor-timeout`. Episode 2 names no change, and a
+        // checker starts in it. Both are in `sensor-timeout`, not in the
+        // change of the record.
+        at(prompt_line(None, "p1"), 1),
+        at(
+            plain_request(
+                None,
+                "m1",
+                1,
+                &bash_block("t1", "spec-dna next sensor-timeout"),
+            ),
+            2,
+        ),
+        at(prompt_line(None, "p2"), 10),
+        at(plain_request(None, "m2", 2, ""), 11),
+        at(
+            plain_request(Some(("aaaa", Some("checker"))), "s1", 4, ""),
+            12,
+        ),
+        // Episode 3 names `alarm-limits`, and its acceptor names no change.
+        at(prompt_line(None, "p3"), 20),
+        at(
+            plain_request(
+                None,
+                "m3",
+                8,
+                &bash_block("t2", "spec-dna next alarm-limits"),
+            ),
+            21,
+        ),
+        at(prompt_line(Some("bbbb"), "q1"), 22),
+        at(
+            plain_request(Some(("bbbb", Some("acceptor"))), "s2", 16, ""),
+            23,
+        ),
+    ]
+    .concat();
+    let (_, json) = cost_of(&r, &lines);
+    for (change, input) in [
+        ("\"sensor-timeout\"", 1 + 2 + 4),
+        ("\"alarm-limits\"", 8 + 16),
+    ] {
+        assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
+    }
+}
+
+#[test]
+fn transcript_cost_does_not_put_an_episode_with_no_time_before_the_first_change() {
+    let r = tie_repo(&["feature-a"]);
+    r.write(
+        "docs/intent/feature-a/acceptance.toml",
+        &tie_record("feature-a", COST_SESSION, None),
+    );
+    let no_time = |line: String| line.replace("\"timestamp\":\"2026-01-03T00:00:01.000Z\",", "");
+    let lines = [
+        // Work before the change.
+        at(prompt_line(None, "p1"), 1),
+        at(plain_request(None, "m1", 1, ""), 2),
+        // The episode that names the change.
+        at(prompt_line(None, "p2"), 10),
+        at(
+            plain_request(
+                None,
+                "m2",
+                2,
+                &bash_block("t1", "spec-dna new intent feature-a"),
+            ),
+            11,
+        ),
+        // An episode with no time: its place in the session is not known, so
+        // the record of the change gives it the change.
+        no_time(prompt_line(None, "p3")),
+        no_time(plain_request(None, "m3", 4, "")),
+    ]
+    .concat();
+    let (_, json) = cost_of(&r, &lines);
+    for (change, input) in [("\"unassigned\"", 1), ("\"feature-a\"", 2 + 4)] {
+        assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
+    }
+}
+
+#[test]
 fn transcript_cost_exit_codes_and_help() {
     let r = tie_repo(&["sensor-timeout"]);
     let dir = transcript_fixture("transcripts-cost");
