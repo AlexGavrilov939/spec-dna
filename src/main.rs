@@ -1637,6 +1637,26 @@ fn bind_objects(head: &model::Corpus) -> Vec<String> {
     out
 }
 
+/// True if `check` reads the test reports (design 0.8.0, D1): the option
+/// `--reports` (`reports`), a key `[evidence] reports` that is not empty, and a
+/// report code that is on.
+fn reports_wanted(cfg: &config::Config, reports: bool) -> bool {
+    reports
+        && !cfg.evidence_reports.is_empty()
+        && diag::Code::REPORT_CODES
+            .iter()
+            .chain([&diag::Code::ProofNotReliable])
+            .any(|c| !cfg.is_off(*c))
+}
+
+/// True if a code that reads the `covers:` tags is on.
+fn evidence_codes_on(cfg: &config::Config) -> bool {
+    !(cfg.is_off(diag::Code::CoversUnresolved)
+        && cfg.is_off(diag::Code::RequirementUnverified)
+        && cfg.is_off(diag::Code::DeltaEvidenceMissing)
+        && diag::Code::PROOF_CODES.iter().all(|c| cfg.is_off(*c)))
+}
+
 fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     expect_args(a, 0, 0)?;
     if a.reports && a.staged {
@@ -1815,19 +1835,9 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let mut loaded = repo::load(repo, &cfg, &snaps, !a.no_cache, true)?;
     // The test reports (design 0.8.0, D1): only with `--reports`, a key that is
     // not empty, and a report code that is on.
-    let want_reports = a.reports
-        && !cfg.evidence_reports.is_empty()
-        && diag::Code::REPORT_CODES
-            .iter()
-            .chain([&diag::Code::ProofNotReliable])
-            .any(|c| !cfg.is_off(*c));
+    let want_reports = reports_wanted(&cfg, a.reports);
     // The `covers:` tags of the test files, for the evidence checks.
-    if want_reports
-        || !(cfg.is_off(diag::Code::CoversUnresolved)
-            && cfg.is_off(diag::Code::RequirementUnverified)
-            && cfg.is_off(diag::Code::DeltaEvidenceMissing)
-            && diag::Code::PROOF_CODES.iter().all(|c| cfg.is_off(*c)))
-    {
+    if want_reports || evidence_codes_on(&cfg) {
         // The working tree and the base, in parallel. The snapshots do not
         // tell whether a test file outside the document roots changed, so the
         // command reads both trees.
@@ -2098,6 +2108,29 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         for d in r.diags(&cfg).into_iter().chain(r.reuse_diags(&cfg)) {
             outcome.head.push(d);
             outcome.new.push(true);
+        }
+    }
+    // SD624 is no state code, and the base has no report, so the gate calls each
+    // finding new. In the diff mode it is new only where the diff touches the
+    // requirement, its test or its tag. The diff is the diff of the base of the
+    // gate: it needs no change policy. With no base, each finding is new.
+    if let Some(c) = &base_commit
+        && outcome
+            .head
+            .iter()
+            .any(|d| d.code == diag::Code::RequirementFailed)
+        && let Ok(paths) = repo.git.diff_paths(c, untracked)
+    {
+        let touched = |p: &str| {
+            paths
+                .iter()
+                .any(|(t, _)| t == p || p.ends_with(&format!("/{t}")))
+        };
+        let (ev, _) = evidence::Evidence::build(head);
+        for (d, new) in outcome.head.iter().zip(outcome.new.iter_mut()) {
+            if d.code == diag::Code::RequirementFailed {
+                *new = check::failed_is_touched(head, &ev, d, &touched);
+            }
         }
     }
     // A state code is never new, whichever check made it.

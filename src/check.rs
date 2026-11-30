@@ -774,6 +774,23 @@ fn doc_diags(config: &Config, c: &Corpus, d: &Doc, facts: &Facts) -> Vec<Diag> {
                 message,
             ));
         } else if needs_evidence(d)
+            && config
+                .severity(Code::RequirementFailed, config.root_of(&d.path))
+                .is_some()
+            && let Some((why, _)) = ev.failed(di, d, ri)
+        {
+            // A bound test case failed. SD624 replaces SD616 for the tag where
+            // SD624 is on, and with SD624 off the tag keeps SD616. It is no
+            // state code: the diff mode reports it where the diff touches the
+            // requirement, the test or the tag (`failed_files`).
+            out.push(diag(
+                d,
+                r.line,
+                Code::RequirementFailed,
+                r.key.clone(),
+                format!("`{}#{}` is active, and {why}", d.id, r.key),
+            ));
+        } else if needs_evidence(d)
             && let Some(why) = ev.unproven(di, d, ri)
         {
             // A tag names the requirement, and the test reports do not prove
@@ -2183,6 +2200,32 @@ pub fn by_name_texts(ev: &Evidence, di: u32, ri: usize) -> Vec<String> {
             format!("{link} (cause `{key}`): {cause}; {fix}", key = why.key())
         })
         .collect()
+}
+
+/// True if the diff touches what the finding `d` of SD624 depends on: the
+/// document of the requirement, the file of its tag, or the file of the failed
+/// case where the report has one (design 0.8.2, `gate-holes`). `touched` tells
+/// if the diff has a path. The base has no report, so the gate calls each
+/// SD624 new. This is the filter of the diff mode: an unrelated change does not
+/// stop on a failed test of another area. A finding that this function cannot
+/// place is touched, so it stays new.
+pub fn failed_is_touched(
+    c: &Corpus,
+    ev: &Evidence,
+    d: &Diag,
+    touched: &dyn Fn(&str) -> bool,
+) -> bool {
+    if touched(&d.path) {
+        return true;
+    }
+    let Some((di, doc)) = c.docs.iter().enumerate().find(|(_, x)| x.path == d.path) else {
+        return true;
+    };
+    let Some(ri) = doc.req(&d.target) else {
+        return true;
+    };
+    ev.failed(di as u32, doc, ri)
+        .is_none_or(|(_, files)| files.iter().any(|f| touched(f)))
 }
 
 /// The result of the gate against the base.

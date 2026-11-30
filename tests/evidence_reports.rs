@@ -1333,6 +1333,48 @@ fn finish_stops_at_step_5_without_a_stamp_and_with_a_skipped_case() {
 }
 
 #[test]
+fn finish_stops_at_step_5_on_sd624_where_sd617_is_off() {
+    // SD617 stops `finish` for a failed case of a requirement that the change
+    // adds. With a rule that turns SD617 off, SD624 stops it: the check of the
+    // result counts an error that the result adds.
+    let r = Repo::with_config(&config_with("standard", "SD617 = \"off\"\n", REPORTS));
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", VALVES);
+    r.write("src/valves.py", "x = 1\n");
+    r.write(
+        &format!("{FOLDER}/intent.md"),
+        "---\nstatus: accepted\nclass: higher-risk\n---\n# Dose\n\n## Intent\n\nFlush the line.\n",
+    );
+    r.write(
+        &format!("{FOLDER}/plan.md"),
+        "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n- `src/valves.py`\n- `tests/test_valves.py`\n\n## Order\n\n- Edit the code.\n\n## Risks\n\n- None.\n\n## Proof\n\n- A test.\n",
+    );
+    r.write(
+        &format!("{FOLDER}/spec.md"),
+        &format!("---\nstatus: approved\n---\n# Spec\n\n## Delta\n\n- ADD {TAG}: The controller SHALL flush the line.\n"),
+    );
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write("tests/test_valves.py", PY_TEST);
+    r.commit("test");
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[("tests.test_valves", "test_closes_on_timeout", FAILED)],
+        ),
+    );
+    stamp(&r);
+    let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("step 5"), "{err}");
+    assert!(out.contains("SD624"), "{out}");
+    assert!(!out.contains("SD617"), "{out}");
+    assert!(r.dir.join(FOLDER).exists());
+}
+
+#[test]
 fn finish_reads_untracked_test_files_too_so_a_twin_case_does_not_prove_a_skipped_one() {
     // `finish` reads the working tree, also the files that git does not track.
     // The tagged test is skipped. An untracked file has a passed case of the
@@ -4632,10 +4674,16 @@ vitest/strong|total|unbound|-|-|template|-
                 if row != *want {
                     red.push(format!("{shape} in {profile}: want {want}, got {row}"));
                 }
-                // The requirement is not proven.
+                // The requirement is not proven: a failed case gives SD624, and a
+                // skipped case gives SD616.
                 let (_, out, _) = r.run(&["check", "--reports", "--all"]);
-                if !out.contains(" SD616 requirement-unproven: ") {
-                    red.push(format!("{shape} in {profile}: no SD616"));
+                let (code, name) = if want.starts_with("failed") {
+                    ("SD624", "requirement-failed")
+                } else {
+                    ("SD616", "requirement-unproven")
+                };
+                if !out.contains(&format!(" {code} {name}: ")) {
+                    red.push(format!("{shape} in {profile}: no {code}"));
                 }
             }
         }
@@ -4722,10 +4770,11 @@ vitest/strong|total|unbound|-|-|template|-
         none_red(&red);
     }
 
-    /// R7 of section 8.14: SD616 names the `classname` of the case that
-    /// decided, for a second name and for the rule beside a weak pass.
+    /// R7 of section 8.14: SD624 names the `classname` of the case that
+    /// decided, for a second name and for the rule beside a weak pass. These
+    /// cases failed, so the code is SD624 and no more SD616 (design 0.8.2).
     #[test]
-    fn the_text_of_sd616_names_the_case_that_decided() {
+    fn the_text_of_sd624_names_the_case_that_decided() {
         const PY: &str = "class TestValve:\n    # covers: requirements/gates#shut\n    def test_closes(self):\n        pass\n";
         const FAST: &str = "from tests.test_valves import TestValve\n\n\nclass TestFastValve(TestValve):\n    pass\n";
         const TAG: &str = "describe('Valves', () => {\n  // covers: requirements/gates#shut\n  it('closes', () => {\n  });\n});\n";
@@ -4766,12 +4815,11 @@ vitest/strong|total|unbound|-|-|template|-
             );
             stamp(&r);
             let (_, out, _) = r.run(&["check", "--reports", "--all"]);
-            let line = out
-                .lines()
-                .find(|l| l.contains("SD616 requirement-unproven"));
+            let line = out.lines().find(|l| l.contains("SD624 requirement-failed"));
             if !line.is_some_and(|l| l.contains(want)) {
-                red.push(format!("want {want}\n got {}", line.unwrap_or("no SD616")));
+                red.push(format!("want {want}\n got {}", line.unwrap_or("no SD624")));
             }
+            assert!(!out.contains("SD616"), "SD624 replaces SD616: {out}");
             let (_, json, _) = r.run(&["check", "--reports", "--all", "--json"]);
             for key in ["\"decided\"", "\"classname_of_case\""] {
                 assert!(!json.contains(key), "{key} is no field of the JSON output");

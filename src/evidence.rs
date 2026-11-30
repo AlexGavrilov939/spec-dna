@@ -157,6 +157,11 @@ pub struct Bind {
     /// the text of the definition line (`group_head`). It is for SD623 only
     /// (design 0.8.2, D106), and no field of the JSON output.
     pub group: Option<String>,
+    /// The `classname` and the `file` of the failed case that decides a failed
+    /// proof, where the report has them. `None` for a proof that is not failed,
+    /// and for a failed case that `decided` describes. It is for SD624 only
+    /// (design 0.8.2, `gate-holes`), and no field of the JSON output.
+    pub failed_in: Option<(Option<String>, Option<String>)>,
 }
 
 /// The case that decided a proof by a rule beside the set.
@@ -7947,13 +7952,29 @@ pub fn bind_covers(root: &std::path::Path, covers: &mut [Cover], reads: &Reads) 
                 .ok()
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
         };
-        let (proof, bind) = binder.bind_with(
+        let (proof, mut bind) = binder.bind_with(
             &cv.path,
             &lines,
             (cv.line as usize).saturating_sub(1),
             cv.case.as_deref(),
             &read,
         );
+        // The place of a failed case, for SD624: the first failed case of the
+        // name, and a case in the file of the tag before the others.
+        if let Proof::Failed(name) = &proof
+            && bind.decided.is_none()
+        {
+            let mut failed = reads
+                .cases
+                .iter()
+                .filter(|c| c.outcome == Outcome::Fail && c.name == *name);
+            let own = failed
+                .clone()
+                .find(|c| c.file.as_deref() == Some(cv.path.as_str()));
+            bind.failed_in = own
+                .or_else(|| failed.next())
+                .map(|c| (c.classname.clone(), c.file.clone()));
+        }
         cv.proof = Some(proof);
         cv.bind = Some(bind);
     }
@@ -8173,6 +8194,43 @@ pub fn group_tag_diags(c: &Corpus) -> Vec<Diag> {
         .collect()
 }
 
+/// The first failed bound case of the proofs of a requirement: its place in
+/// the list, and the name of the case.
+fn failed_of(proofs: &[(String, Proof)]) -> Option<(usize, &String)> {
+    proofs.iter().enumerate().find_map(|(i, p)| match &p.1 {
+        Proof::Failed(n) => Some((i, n)),
+        _ => None,
+    })
+}
+
+/// The text of a failed or skipped case. A shared set names its tests, and a
+/// case that a rule beside the set decided names its `classname` and its file.
+/// `plain` is the text of any other case, and `what` says what happened to it.
+fn case_text(
+    proofs: &[(String, Proof)],
+    binds: Option<&Vec<Bind>>,
+    i: usize,
+    n: &str,
+    plain: String,
+    what: &str,
+) -> String {
+    let bind = binds.and_then(|b| b.get(i));
+    if let Some((b, d)) = bind.and_then(|b| Some((b, b.decided.as_ref()?))) {
+        return decided_text(&proofs[i].0, b.test.as_deref().unwrap_or(n), n, d, what);
+    }
+    match bind.filter(|b| b.shared) {
+        Some(b) => {
+            let at = &proofs[i].0;
+            let path = at.rsplit_once(':').map_or(at.as_str(), |x| x.0);
+            let name = b.test.as_deref().unwrap_or(n);
+            format!(
+                "the tests of the name `{name}` in {path} share their cases, and the case `{n}` {what}"
+            )
+        }
+        None => plain,
+    }
+}
+
 fn unbound_text(at: &str, bind: &Bind) -> String {
     let name = bind.test.as_deref().unwrap_or("");
     match bind.reason {
@@ -8341,30 +8399,9 @@ impl Evidence {
             return None;
         }
         let binds = self.binds.get(&(di, r));
-        // The text of a failed or skipped case. A shared set names its tests.
-        let text = |i: usize, n: &str, plain: String, what: &str| -> String {
-            let bind = binds.and_then(|b| b.get(i));
-            if let Some((b, d)) = bind.and_then(|b| Some((b, b.decided.as_ref()?))) {
-                return decided_text(&proofs[i].0, b.test.as_deref().unwrap_or(n), n, d, what);
-            }
-            match bind.filter(|b| b.shared) {
-                Some(b) => {
-                    let at = &proofs[i].0;
-                    let path = at.rsplit_once(':').map_or(at.as_str(), |x| x.0);
-                    let name = b.test.as_deref().unwrap_or(n);
-                    format!(
-                        "the tests of the name `{name}` in {path} share their cases, and the case `{n}` {what}"
-                    )
-                }
-                None => plain,
-            }
-        };
-        if let Some((i, n)) = proofs.iter().enumerate().find_map(|(i, p)| match &p.1 {
-            Proof::Failed(n) => Some((i, n)),
-            _ => None,
-        }) {
+        if let Some((i, n)) = failed_of(proofs) {
             let plain = format!("the bound case `{n}` failed in the report");
-            return Some(text(i, n, plain, "failed"));
+            return Some(case_text(proofs, binds, i, n, plain, "failed"));
         }
         if proofs.iter().any(|p| matches!(p.1, Proof::Passed(..))) {
             return None;
@@ -8376,11 +8413,52 @@ impl Evidence {
             let plain = format!(
                 "the bound case `{n}` was skipped in the report, and a skipped case is no pass"
             );
-            return Some(text(i, n, plain, "was skipped"));
+            return Some(case_text(proofs, binds, i, n, plain, "was skipped"));
         }
         let at = &proofs[0].0;
         let bind = binds.and_then(|b| b.first()).cloned().unwrap_or_default();
         Some(unbound_text(at, &bind))
+    }
+
+    /// The failed case of a requirement, for SD624: the text, and the paths of
+    /// the files that the case depends on (the file of the tag, and the file of
+    /// the case where the report has one). `None` in the cases where `unproven`
+    /// names no failed case: the reports are not read, the requirement has a
+    /// `verified-by`, or no bound case failed. A requirement with a failed case
+    /// and a passed case is failed too, as for SD616.
+    pub fn failed(&self, di: u32, d: &Doc, r: usize) -> Option<(String, Vec<String>)> {
+        let proofs = self.proofs.get(&(di, r))?;
+        if !d.verified_by.is_empty() || !d.parsed.reqs[r].verified_by.is_empty() {
+            return None;
+        }
+        let binds = self.binds.get(&(di, r));
+        let (i, n) = failed_of(proofs)?;
+        let at = &proofs[i].0;
+        let tag_path = at.rsplit_once(':').map_or(at.as_str(), |x| x.0);
+        let bind = binds.and_then(|b| b.get(i));
+        // The place of the case: its `classname` and its file, where the report
+        // has them. A case of a second name or a weak pass has them in `decided`.
+        let (class, file) = match bind {
+            Some(Bind {
+                decided: Some(dec), ..
+            }) => (dec.classname.clone(), dec.file.clone()),
+            Some(Bind {
+                failed_in: Some((c, f)),
+                ..
+            }) => (c.clone(), f.clone()),
+            _ => (None, None),
+        };
+        let place = match (&class, &file) {
+            (Some(c), Some(f)) => format!(" (`{c}`, in {f})"),
+            (Some(c), None) => format!(" (`{c}`)"),
+            (None, Some(f)) => format!(" (in {f})"),
+            (None, None) => String::new(),
+        };
+        let plain = format!("the bound case `{n}`{place} failed in the report");
+        let text = case_text(proofs, binds, i, n, plain, "failed");
+        let mut files = vec![tag_path.to_string()];
+        files.extend(file);
+        Some((format!("{text}; the tag is at {at}"), files))
     }
 
     /// The reason of the debt of requirement `r`, if the marker `proof-owed` has

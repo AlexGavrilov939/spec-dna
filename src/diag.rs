@@ -25,7 +25,7 @@ macro_rules! codes {
 
         impl Code {
             pub const ALL: &[Code] = &[$(Code::$variant),*];
-            /// The codes of the test reports (SD613 to SD617, SD621 to SD623). They
+            /// The codes of the test reports (SD613 to SD617, SD621 to SD624). They
             /// run only with `[evidence] reports`.
             pub const REPORT_CODES: &[Code] = &[
                 Code::ReportMissing,
@@ -36,6 +36,7 @@ macro_rules! codes {
                 Code::CaseBoundByName,
                 Code::ReportReused,
                 Code::TagAboveGroup,
+                Code::RequirementFailed,
             ];
             /// The codes of the proof levels and the proof debt (SD618 to
             /// SD620). SD618 and SD619 run on a marker `proof-owed`, and SD620
@@ -118,6 +119,7 @@ codes! {
     CaseBoundByName = "SD621", "case-bound-by-name", Warning, "A `covers:` tag has a weak bind: no full identity ties the case to the test, or the identity is not unique. The bind counts, and the worst of all its cases decides, but a case of another test can take the place of the case of the test. The message names the cause and the fix. `by-name`: use the setting that gives a strong bind where the runner has one (jest-junit: `addFileAttribute: \"true\"`; Vitest: the default `classname`; gotestsum: the default `--junitfile-testcase-classname=full`), else keep the `Cargo.toml` or `go.mod` above the test file. `not-unique`: rename one of the tests or files, or set the runner so that its report tells them apart. `no-identity`: spec-dna cannot read the layout of the test, so add `case:\"<case>\"` to the tag if the case is the test under the tag. In `strict`, with no rule for SD621 or for the group `reports`, a line is an error only where such a setting removes each weak link of the tag, and else a warning.";
     ReportReused = "SD622", "report-reused", Warning, "The stamp says that the report is older than the code tree. An earlier stamp of another tree held the same bytes, or a file of the code tree changed after the report. The report still counts. Run the tests and the stamp in one step: `spec-dna evidence run -- <test command>`. As an alternative, run the tests again, then run `spec-dna evidence stamp`.";
     TagAboveGroup = "SD623", "tag-above-group", Warning, "A full `covers:` tag stands above a group (`describe`, `context`, `suite`, `class` or a like block), and it binds no test case. This is so also when the requirement has other proof. The message names the head of the group. Put the tag above each test of the group. As an alternative, add one tag with `case:\"<name>\"` for each case of a test that a loop declares.";
+    RequirementFailed = "SD624", "requirement-failed", Warning, "A `covers:` tag names the requirement, and a test case that binds to the tag failed in the report. This is so also when another case of the requirement passed, and for a case of the test that runs under another name (a subclass or an import) or as a case of the same name in another file. The message names the case, and its `classname` and file where the report has them. Fix the test or the code, then run the tests again with `spec-dna evidence run -- <test command>`. As an alternative, add `<!-- verified-by: <path> -->` for a check by a person. A rule for the group `reports` or for SD624 sets the severity.";
     BudgetSoft = "SD701", "budget-soft", Warning, "As a warning, it needs no change in this task. Do not split the document for a warning.";
     BudgetHard = "SD702", "budget-hard", Error, "The document is new and too large, or it went over the hard budget, or it grew by more than `[budgets] growth` characters. Put the new text into a new document and link it, or move sections out with `spec-dna mv`.";
     BudgetGrew = "SD703", "budget-grew", Warning, "The document is over a budget and it grew a little. Add only the text that the task needs. Do not split the document for a warning.";
