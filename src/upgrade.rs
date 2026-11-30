@@ -968,6 +968,36 @@ fn advisor_rule_note(
     ))
 }
 
+/// True if `line` names `version` as a whole version number: a digit or a dot and
+/// a digit before it, or after it, makes it part of a longer number. A tag such as
+/// `v0.8.1` and a name such as `spec-dna-0.8.1` count.
+#[allow(dead_code)]
+fn names_version(_line: &str, _version: &str) -> bool {
+    false
+}
+
+/// The effect of the commit of `upgrade` on the acceptance records of the open
+/// changes: the slugs that stay valid, and each slug that goes stale with the
+/// code paths that cause it.
+#[allow(dead_code)]
+#[derive(Debug, Default, PartialEq, Eq)]
+struct RecordEffect {
+    valid: Vec<String>,
+    stale: Vec<(String, Vec<String>)>,
+}
+
+/// Decides for each record (SD929): it is stale if a path that the plan changes is
+/// a code path and the record lists it, or its scope matches it. Else it stays
+/// valid.
+#[allow(dead_code)]
+fn record_effects(
+    _records: &[(String, crate::record::Record)],
+    _changed: &BTreeSet<String>,
+    _is_code: &dyn Fn(&str) -> bool,
+) -> RecordEffect {
+    RecordEffect::default()
+}
+
 // --- the command ---
 
 /// What the command line gives to `run`.
@@ -2687,5 +2717,84 @@ mod tests {
         );
         assert!(!r.sums_added);
         assert!(p.config.is_some());
+    }
+
+    #[test]
+    fn a_version_is_a_whole_number() {
+        for line in [
+            "cargo install spec-dna --version 0.7.1",
+            "spec-dna 0.7.1",
+            "v0.7.1",
+            "download/v0.7.1/spec-dna.tgz",
+            "spec-dna-0.7.1-linux.tar.gz",
+            "version: \"0.7.1\"",
+            "pinned at 0.7.1.",
+            "0.7.1",
+            "see 0.7.1, 0.8.0",
+        ] {
+            assert!(names_version(line, "0.7.1"), "{line}");
+        }
+        for line in [
+            "10.7.1", "0.7.10", "0.7.1.2", "1.0.7.1", "0.7.1x1", "0071", "0.7", "0x7x1", "",
+        ] {
+            assert!(!names_version(line, "0.7.1"), "{line}");
+        }
+        // The text after a failed match is read too.
+        assert!(names_version("10.7.1 and v0.7.1", "0.7.1"));
+    }
+
+    fn record_with(paths: &[&str], scope: &[&str]) -> crate::record::Record {
+        let list = |l: &[&str]| {
+            l.iter()
+                .map(|p| format!("\"{p}\""))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        crate::record::Record::parse(&format!(
+            "format = 2\nchange = \"demo\"\nscope = [{}]\npaths = [{}]\ntree = \"0000000000000000\"\nresult = \"accepted\"\nacknowledged-by = []\n",
+            list(scope),
+            list(paths)
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_record_goes_stale_where_upgrade_changes_a_code_path_that_it_covers() {
+        let is_code = |p: &str| !p.ends_with(".md") && !p.starts_with("spec-dna");
+        let records = [
+            ("lists".to_string(), record_with(&["src/a.rs"], &["src/**"])),
+            ("scope".to_string(), record_with(&["src/b.rs"], &["src/**"])),
+            ("far".to_string(), record_with(&["lib/x.rs"], &["lib/**"])),
+        ];
+        let changed =
+            |paths: &[&str]| -> BTreeSet<String> { paths.iter().map(|p| p.to_string()).collect() };
+        // The configuration and a document are no code path: all stay valid.
+        let e = record_effects(
+            &records,
+            &changed(&["spec-dna.toml", "docs/a.md"]),
+            &is_code,
+        );
+        assert_eq!(e.valid, ["far", "lists", "scope"]);
+        assert!(e.stale.is_empty(), "{e:?}");
+        // `src/a.rs` is listed by one record, and `src/c.rs` is matched by the
+        // scope of 2 records.
+        let e = record_effects(&records, &changed(&["src/a.rs", "src/c.rs"]), &is_code);
+        assert_eq!(e.valid, ["far"]);
+        assert_eq!(
+            e.stale,
+            [
+                (
+                    "lists".to_string(),
+                    vec!["src/a.rs".to_string(), "src/c.rs".to_string()]
+                ),
+                (
+                    "scope".to_string(),
+                    vec!["src/a.rs".to_string(), "src/c.rs".to_string()]
+                ),
+            ]
+        );
+        // A path outside the scope and outside `paths` changes nothing.
+        let e = record_effects(&records, &changed(&["other/z.rs"]), &is_code);
+        assert_eq!(e.valid, ["far", "lists", "scope"]);
     }
 }
