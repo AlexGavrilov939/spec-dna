@@ -67,7 +67,7 @@ The summary must give no new finding. A placeholder that is left gives SD306.
 
 Last, commit the move and the summary in one commit, or in 2 commits, and open the pull request.
 
-Each later edit of a requirement of the area makes the summary stale (SD641). Edit the text of the summary if its meaning changes, then run `spec-dna refresh valves`. If the text still holds, run `spec-dna refresh valves --holds`. [commands.md](../commands.md#refresh) gives the options.
+Each later edit of a requirement of the area makes the summary stale (SD641). Edit the text of the summary if its meaning changes, then run `spec-dna refresh summaries/valves`. If the text still holds, run `spec-dna refresh summaries/valves --holds`. [commands.md](../commands.md#refresh) gives the options.
 
 ## Errors of the first summary
 
