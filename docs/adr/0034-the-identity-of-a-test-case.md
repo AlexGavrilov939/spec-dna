@@ -96,3 +96,15 @@ This corrects the amendment above. Its sentence "Each gives a second full name o
 - A subclass that defines the test itself, and each class below it, gives no second name: in Python a definition or a binding of the name in its body, in Java, Kotlin and C# a method of the name with the parameter types of the test, and in PHP a function of the name. A method with other parameter types keeps the second name.
 - An import gives a second name only at the module level, and only when no later line of that module binds the name again.
 - When the read of the test files reaches its bound, or a class header has no end within its bound, each failed case of the name of the test under another class counts as a case of a second name. That can give a false fail, never a false pass.
+
+### 2026-11-30: SD624 for a failed bound case (0.8.2)
+
+Status: accepted under the owner's word of 2026-11-30 for the 2 amendments of the change `gate-holes`.
+
+This amends the line "Neutral: no new code, reason, key or JSON field" of "Consequences", for the code SD624 only. A failed bound case gave the warning SD616 in `standard`, so a test that fails could reach `master`. These rules apply:
+
+- A new code, SD624 (`requirement-failed`), reports the case that SD616 names today as a failed case: a bound case failed, also a case of the same name in another file or under a second name. SD624 replaces SD616 for that tag. It adds no reason, no key and no JSON field.
+- A skipped case, a shared set and each reason of a tag with no bound case stay SD616. SD617 does not change.
+- SD624 is in the group `reports`. It is off in `lite`, and an error in `standard` and `strict`. [ADR 0003](0003-distribution.md) gives a new rule the severity warning in a minor release. SD624 does not follow that default, because a failed test is a defect and not a note. A rule for the group `reports` or for the code sets it down, and `upgrade` says so for a project that sets `[evidence] reports`.
+- SD624 is no state code. With `--all`, or with no base, it reports each such requirement. In the diff mode it is new only where the diff touches the requirement document, the test file of the tag, or the file that holds the tag.
+- A `verified-by` of the requirement clears SD624, as it clears SD616.
