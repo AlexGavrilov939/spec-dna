@@ -768,7 +768,7 @@ fn the_acceptor_has_the_tools_of_a_reader_and_one_write_and_no_edit() {
     for w in [
         "Tries to break a finished change from the brief of `spec-dna accept --brief`, and writes its acceptance record. It edits no code.",
         "Your prompt is one line: `cd '<root>' && spec-dna accept <slug> --brief`",
-        "7. Commit the record alone. This commit is part of your task. It is no approval commit: it changes no `status` line, and it needs no go-ahead of the owner.",
+        "7. Commit the record alone. This commit is part of your task. It is no approval commit: it changes no `status` line, and it needs no go-ahead of the owner. Never skip a hook for it. A failed hook is a stop for the owner.",
         "Write only `acceptance.toml`",
         "Report each defect as a finding. Do not fix it.",
     ] {
@@ -930,7 +930,7 @@ fn both_golden_files_of_the_acceptor_differ_by_the_line_and_the_steps_of_the_hoo
     let strict = golden("acceptor.md");
     let standard = golden("acceptor-no-advisor.md");
     // The frozen file keeps its hash.
-    assert!(strict.ends_with(" h:f541cad357de8926 -->\n"), "{strict}");
+    assert!(strict.ends_with(" h:03b9e61d64dafb51 -->\n"), "{strict}");
     assert!(!strict.contains("Advisor:"), "{strict}");
     assert_eq!(standard.matches(NO_ADVISOR).count(), 1, "{standard}");
     assert!(strict.contains(HOOK_STEPS) && !strict.contains(NO_HOOK_STEP));
