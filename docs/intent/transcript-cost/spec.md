@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Four findings of `transcript --cost`: work before the first change, a verifier in the wrong change, an advisor call counted twice, and a follow-up record with no agent: spec
 
