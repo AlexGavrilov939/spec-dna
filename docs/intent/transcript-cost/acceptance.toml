@@ -1,0 +1,90 @@
+format = 2
+change = "transcript-cost"
+scope = ["CHANGELOG.md", "docs/commands.md", "docs/transcript.md", "src/main.rs", "src/record.rs", "src/transcript.rs", "tests/cli.rs", "tests/fixtures/transcripts-cost/**"]
+paths = ["src/main.rs", "src/transcript.rs", "tests/cli.rs"]
+tree = "de2a237829d278a9"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "041e6bb4449876f9"
+session = "6de8be71-5c21-4988-9354-b22185da2143"
+agent = "unknown"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof commands at HEAD af4c8a95: pre-commit run --all-files passed, cargo fmt --check passed, cargo clippy --all-targets -- -D warnings gave no warning, cargo test passed (88 test binaries, 3963 passed, 0 failed). spec-dna check gives 0 new errors and 0 new warnings."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Each new test fails before the fix: the base 9238fbf3 with tests/cli.rs of HEAD gives 8 failed tests of transcript_cost (the 7 new tests and the changed test of the record, the archive and the history). The guard of 1 block and 1 entry on one id passes on the base."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Delta point 1 read as a test, with equal start times. Main episode at second 1 names nothing (input 1). 2 subagents start at second 5: X names nothing (input 2), Y runs `spec-dna next feature-a` (input 4). A record of feature-b has the session. X starts at the first named episode, so rule 3 must give it feature-b. With X first in the file: unassigned 3, feature-a 4, X is unassigned. With Y first in the file (the same lines): unassigned 1, feature-a 4, feature-b 2. The order of the lines changes the figures."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "2 main episodes with no timestamp after a timed one: E2 names nothing (input 2), E3 names feature-a (input 4), a record of feature-a has the session. docs/transcript.md says that an episode with no timestamp is never before the first named episode, so E2 must get feature-a (6). The code gives unassigned 3 and feature-a 4: E2 is before E3 by its place in the file."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "A session with a record and no name and no branch: each episode gets the change of the record, as docs/transcript.md and the CHANGELOG say (the 0.8.1 fallback). The spec says that rule 3 applies only from the first named episode, but its next sentence makes unassigned only an episode before that point, and Proof item 5 needs the fallback. Read as consistent."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4 gives the first change: master (input 1), feat/feature-a (input 2), master again (input 4), then an acceptor of feature-b (input 8) with a record of feature-b. Result: unassigned 1, feature-a 6, feature-b 8."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The first named episode is the acceptor subagent: main work before it (input 1) is unassigned, the acceptor (input 2) and the main episode after it with no name (input 4) are feature-b by the record."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Advisor shapes: 2 blocks and 1 entry on one request plus 1 entry with no block on another gives 2 calls and no lower limit (the same USD as 2 entries only). 3 blocks with no entry and 1 entry with no block gives 3 calls and 2 lower limits on the 2 smallest contexts (510 and 110 tokens): at least 0.014540 USD. The sum per session is max(blocks, entries), and q.calls minus the paid blocks cannot underflow."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Advisor block in a checker of feature-a and its entry in a main episode of feature-b: feature-a has 0 calls, feature-b has 1 call, as docs/transcript.md says (the call is in the change of the entry)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Follow-up ties: a follow-up entry and an acceptor entry of 2 records with the same session give the first change folder by name. A follow-up with session unknown ties only a transcript whose sessionId is the literal unknown, as an acceptor entry did before; Claude Code session ids are UUIDs. The session values are map keys only and the report prints none of them."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Scope and shape: the diff from the base touches only paths of Files and the folder of the change. No writer of the JSON output changed, so no key is added, retired or renamed. docs/commands.md on the follow-up session matches record::add_follow_up and session_value."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/transcript.rs"
+line = 1040
+text = "The record rule compares places in the sorted order (place[i] < f, lines 1031-1041), not start times. Spec Delta point 1 gives rule 3 to each episode that starts at or after the first episode with a change by rule 2 or rule 4, and docs/transcript.md rule 3 excludes only an episode that starts before it. An episode with the same start time as the first named episode, but earlier in the input, gets no record and is unassigned. The same lines in another order give other figures (unassigned 3, feature-a 4 against unassigned 1, feature-a 4, feature-b 2)."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/transcript.md"
+line = 130
+text = "Rule 3 says that an episode with no timestamp counts as the last one, so it is never before the first named episode. When the first named episode has no timestamp too, an episode with no timestamp that comes earlier in the input is before it, and it is unassigned. Same cause as the place comparison at src/transcript.rs line 1040."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/transcript.rs"
+line = 1055
+text = "The code moves rule 3 after rules 4, 5 and 6 for main episodes too, so an episode that a branch or the paths tie now keeps that change over the record. Spec Delta point 2 names only subagent episodes, and no Delta point names the move after rules 4 and 5. Plan t2, docs/transcript.md and the CHANGELOG state it, so this is a gap of the spec text, not of the docs."
