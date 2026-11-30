@@ -18,10 +18,10 @@ status: approved
 
 The responsible agent of t1 is `test-engineer`, of t2 and t3 `transcript-engineer`, and of t4 `docs-editor`.
 
-- [ ] t1: Write the tests that fail before the fix: work before the first change in a session of an acceptor, a verifier of A in a session of an acceptor of B, a block and an entry on 2 message ids, and a follow-up entry that ties its session. Files: `tests/cli.rs`, `tests/fixtures/transcripts-cost/**`. Verify: each new test fails on the base and each guard passes. Hours: 4.
-- [ ] t2: Change the assignment: rule 3 starts at the first episode that has a change, and the inheritance wins over rule 3. Files: `src/transcript.rs`, `tests/cli.rs`. Verify: `cargo test --test cli transcript` passes. Hours: 4.
-- [ ] t3: Count the calls of the advisor per session, and tie the follow-up entries. Files: `src/transcript.rs`, `src/main.rs`. Verify: `cargo test --test cli transcript` passes. Hours: 3.
-- [ ] t4: Write the rules and the CHANGELOG lines. Files: `docs/transcript.md`, `docs/commands.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files`. Hours: 2.
+- [x] t1: Write the tests that fail before the fix: work before the first change in a session of an acceptor, a verifier of A in a session of an acceptor of B, a block and an entry on 2 message ids, and a follow-up entry that ties its session. Files: `tests/cli.rs`, `tests/fixtures/transcripts-cost/**`. Verify: each new test fails on the base and each guard passes. Hours: 4.
+- [x] t2: Change the assignment: rule 3 starts at the first episode that has a change, and the inheritance wins over rule 3. Files: `src/transcript.rs`, `tests/cli.rs`. Verify: `cargo test --test cli transcript` passes. Hours: 4.
+- [x] t3: Count the calls of the advisor per session, and tie the follow-up entries. Files: `src/transcript.rs`, `src/main.rs`. Verify: `cargo test --test cli transcript` passes. Hours: 3.
+- [x] t4: Write the rules and the CHANGELOG lines. Files: `docs/transcript.md`, `docs/commands.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files`. Hours: 2.
 - [ ] t5: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish transcript-cost --dry-run`. Hours: 2.
 
 ## Risks
