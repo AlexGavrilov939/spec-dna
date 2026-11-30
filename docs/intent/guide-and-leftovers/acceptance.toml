@@ -1,0 +1,123 @@
+format = 2
+change = "guide-and-leftovers"
+scope = ["docs/README.md", "docs/commands.md", "docs/guides/first-summary.md", "docs/harness.md", "docs/test-report.md", "docs/transcript.md", "src/main.rs", "src/outline.rs", "src/rollup.rs", "src/templates.rs", "src/transcript.rs", "src/upgrade.rs", "tests/cli.rs", "tests/fixtures/outline/", "tests/fixtures/transcripts-cost/", "tests/init_profiles.rs", "tests/outline.rs", "tests/rollup_checks.rs"]
+paths = ["src/main.rs", "src/outline.rs", "src/rollup.rs", "src/transcript.rs", "src/upgrade.rs", "tests/cli.rs", "tests/fixtures/outline/sample.sh", "tests/fixtures/outline/sample.yml", "tests/init_profiles.rs", "tests/outline.rs", "tests/rollup_checks.rs"]
+tree = "89ef73d10bd79caf"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "cdaf2126ca1b43d2"
+session = "c421dbd1-cbaf-4474-b34d-578e5724fda6"
+agent = "claude-code"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: pre-commit run --all-files passes, cargo fmt --check passes, cargo clippy --all-targets -- -D warnings has no issue. spec-dna check --base f9c5eb4e gives 0 new errors and 0 new warnings."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Targeted tests: --test outline 13 passed, --test cli transcript 38 passed, --test cli new_refuses 1 passed, --test init_profiles 66 passed, --test rollup_checks 62 passed, unit tests outline:: 29 and upgrade:: 40 passed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The full cargo test that the caller started in this worktree: 1 test of tests/context_layers.rs (a_request_with_a_query_gets_the_output_from_before_d101) died by SIGKILL while other test runs loaded the machine. That file is outside Files. A rerun of cargo test --test context_layers passed 63 of 63. At the time of this record the full run had not printed its exit line, and it had no other failure."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "transcript --cost on a hand-written transcript, in a scratch project with 2 started changes (alpha-change with src/alpha.rs, beta-change with src/beta/) and a hand-made folder unassigned whose plan lists src/: branch feat/unassigned with an edit of src/x.rs gives unassigned; branch unassigned/beta-change gives beta-change; an edit of one file of each change gives unassigned; spec-dna next unassigned gives unassigned; a relative edit path from the cwd gives alpha-change; advisor rows are higher-risk 1 and unassigned 1, in text and --json."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Reserved slug: transcript --cost --change unassigned exits 2 with the reserved reason; new intent unassigned exits 2 and writes no folder. new intent Unassigned is accepted, and it is a distinct name in the report."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Code review of the tie rules: path_change keeps the largest count and drops a tie at the top, also when a tie follows a larger count or a larger count follows a tie; branch_change takes the last segment that is a known change, as docs/transcript.md rule 4 says. Rules 2 and 3 of 0.8.1 stay before the branch and the paths. A change with no intent has the class unknown."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Privacy: the branch and the edit paths only feed the tie. The read report and the cost report print neither (test transcript_cost_prints_no_secret_text, and my own run). Branch segments reach git only as candidates that pass is_change_name."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "upgrade from a 0.8.0 pin in a scratch project: the note lists NOTES.txt, notes/0.8.0.md, notes/rc.txt (0.8.0-rc1) and notes/tags.txt (v0.8.0), and not a file whose only version is in its name. report.notes of --json has the same text. A project with no commit stops on the dirty tree as before. The grep is git grep -I -F on HEAD."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "outline of a YAML file with secret values (password: hunter2, a URL with user:pass), a quoted key with a colon, a merge key, a non-ASCII key, key:value with no space, and jobs with a quoted job: each item is the key only, and no value is in the text or the JSON."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "outline of a shell script with a line `echo hi # see <<EOF` in function a and a later line EOF: the comment starts a heredoc, so the function b between them is not listed and a has the range 2-9."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "outline of a shell script with `cat <<A <<B`: only the heredoc A is skipped, so a line `d() {` in the body of B is listed as a function."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Help text: transcript --help has a prose line of 103 characters, and outline --help has a broken short line."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/outline.rs"
+line = 1207
+text = "heredoc_end skips only a line that is a whole comment. A `<<` after a `#` at the end of a code line starts a heredoc search, and a later line that equals the word hides the lines between (a function goes missing). docs/commands.md names strings on many lines as a limit, but not this case."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/outline.rs"
+line = 1249
+text = "heredoc_end returns after the first heredoc of a line. With `cat <<A <<B`, the body of B is read as code, and a line in it with no indent can read as a function. docs/commands.md does not name this limit."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "tests/cli.rs"
+line = 2454
+text = "No test asserts that `transcript --cost --change unassigned` is a usage error (exit 2), which docs/transcript.md states. A manual run gives exit 2 with the reserved reason."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 622
+text = "The help of transcript has a prose line of 103 characters, and it says twice what --change does. The help of outline (line 246) has a broken short line. Cosmetic."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/rollup.rs"
+line = 1276
+text = "The hint names docs/guides/first-summary.md, a path of the spec-dna repository. In a consumer project that relative path does not exist, so a reader can look for it in their own tree. check.rs uses the same form for docs/test-report.md, so this follows a precedent."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/upgrade.rs"
+line = 1098
+text = "The branch of the records note that names a stale record has a unit test of record_effects only, with no CLI test, because a normal upgrade changes no code path. I could not decide if a real upgrade can reach that branch."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/guide-and-leftovers/plan.md"
+text = "The plan lists src/templates.rs and tests/fixtures/transcripts-cost/, but the change edits neither: the hint of new summary is in src/main.rs (new_doc) and src/rollup.rs, and the new tests write their transcripts inline. Each edited file is in Files. Also docs/commands.md says that jobs are read in a workflow file, while the code reads them below a top-level `jobs` of any YAML file."
