@@ -1866,6 +1866,38 @@ fn a_task_that_names_finish_without_its_slug_stops_at_step_0_with_the_hint() {
     assert!(!err.contains("a task closes with `finish`"), "{err}");
 }
 
+/// The result of `finish` goes in the pull request of the code or in a pull
+/// request of its own. `next` and `finish` do not say "with the code" (0.8.2).
+const FINISH_PLACE: &str = "in the pull request of the code or in a pull request of its own";
+
+#[test]
+fn next_at_the_step_deploy_says_where_the_result_of_finish_goes() {
+    // The only task is done, so the next step is `finish`.
+    let r = with_tasks(&task("t1", true, "Hours: 1."));
+    let (code, out, err) = r.run(&["next", "dose"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains(
+            "run `spec-dna finish dose --dry-run`, read the diff, then run `spec-dna finish dose`"
+        ),
+        "the hint of the step Deploy: {out}"
+    );
+    assert!(!out.contains("with the code"), "{out}");
+    assert!(out.contains(FINISH_PLACE), "{out}");
+}
+
+#[test]
+fn finish_says_where_to_commit_its_result() {
+    let (code, out, err) = fin(&with_tasks(&task("t1", true, "Hours: 1.")), &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("Read the diff, then commit it"),
+        "the line of `finish`: {out}"
+    );
+    assert!(!out.contains("with the code"), "{out}");
+    assert!(out.contains(FINISH_PLACE), "{out}");
+}
+
 #[test]
 fn a_task_that_closes_with_finish_does_not_hide_another_open_task() {
     let order = format!(

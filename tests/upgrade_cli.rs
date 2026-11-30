@@ -262,7 +262,7 @@ fn project_0_6_1(skills: &str) -> Repo {
     repo
 }
 
-const TYPOS_NOTE: &str = "note: the pre-commit hook `typos` can rewrite the 16-digit hashes of the spec-dna markers (`h:<hash>`), and a marker with a changed hash gives SD501. Add this line under `[default]` in _typos.toml: extend-ignore-re = ['(?:h:|@)[0-9a-f]{16}\\b'] (docs/init.md#spell-checkers)";
+const TYPOS_NOTE: &str = "note: the pre-commit hook `typos` can rewrite the 16-digit hashes of the spec-dna markers (`h:<hash>`) and of the lines `tree` and `brief` of an acceptance record. A changed hash makes `check` fail. Add this line under `[default]` in _typos.toml: extend-ignore-re = ['(?:h:|@|tree = \"|brief = \")[0-9a-f]{16}\\b'] (docs/init.md#spell-checkers)";
 
 const TYPOS_HOOK: &str =
     "repos:\n  - repo: https://example.org/typos\n    rev: v1\n    hooks:\n      - id: typos\n";
@@ -282,9 +282,13 @@ fn upgrade_notes_a_typos_hook_and_a_guard_or_another_checker_silences_it() {
     };
     let out = hook(&[], TYPOS_HOOK);
     assert_eq!(out.matches(TYPOS_NOTE).count(), 1, "{out}");
-    let guard = "[default]\nextend-ignore-re = ['(?:h:|@)[0-9a-f]{16}\\b']\n";
+    let guard = "[default]\nextend-ignore-re = ['(?:h:|@|tree = \"|brief = \")[0-9a-f]{16}\\b']\n";
     let out = hook(&[("_typos.toml", guard)], TYPOS_HOOK);
     assert!(!out.contains("`typos`"), "{out}");
+    // The pattern of 0.8.1 misses the lines of a record: the note comes again.
+    let old = "[default]\nextend-ignore-re = ['(?:h:|@)[0-9a-f]{16}\\b']\n";
+    let out = hook(&[("_typos.toml", old)], TYPOS_HOOK);
+    assert_eq!(out.matches(TYPOS_NOTE).count(), 1, "{out}");
     let out = hook(
         &[],
         "repos:\n  - repo: x\n    hooks:\n      - id: codespell\n",

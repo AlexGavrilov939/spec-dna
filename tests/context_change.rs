@@ -599,3 +599,43 @@ fn a_positional_code_file_is_a_code_path() {
     let out = ok(&r, &["context", "src/x.rs"]);
     assert!(out.contains(NOTE), "{out}");
 }
+
+#[test]
+fn a_positional_new_file_is_a_code_path_as_with_path() {
+    // `src/new.rs` and `new.rs` exist nowhere: an agent asks for the context
+    // before it adds the file. The output equals the output of `--path`.
+    let r = project();
+    change(&r, "alpha-change", &Spec::files("- `src/new.rs`"));
+    ready(&r);
+    for target in ["src/new.rs", "./src/new.rs", "src/deep/new.rs"] {
+        let want = ok(&r, &["context", "--path", target]);
+        let out = ok(&r, &["context", target]);
+        assert_eq!(out, want, "{target}");
+    }
+    let out = ok(&r, &["context", "src/new.rs"]);
+    assert!(out.contains(NOTE), "{out}");
+    // `--json` and a file with an extension and no `/`.
+    let want = ok(&r, &["context", "--path", "src/new.rs", "--json"]);
+    assert_eq!(ok(&r, &["context", "src/new.rs", "--json"]), want);
+    let want = ok(&r, &["context", "--path", "new.rs"]);
+    assert_eq!(ok(&r, &["context", "new.rs"]), want);
+}
+
+#[test]
+fn guard_a_target_that_is_no_path_still_gives_the_error() {
+    let r = project();
+    change(&r, "alpha-change", &Spec::files("- `src/x.rs`"));
+    ready(&r);
+    // A bare word has no `/` and no extension. A section of a document that
+    // exists is no code path, also with a `/` in its id.
+    for target in ["nothing", "Makefile", "requirements/valves#nosuch"] {
+        let (code, out, err) = r.run(&["context", target]);
+        assert_ne!(code, 0, "{target}: {out}{err}");
+        assert!(
+            err.contains(&format!(
+                "`{target}` names no document, section or tracked file"
+            )),
+            "{target}: {err}"
+        );
+    }
+}

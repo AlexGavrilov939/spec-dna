@@ -1307,7 +1307,7 @@ fn a_summary_with_no_pin_and_no_item_that_system_pins_gives_sd646() {
         assert_eq!(found.len(), 1, "{profile}: {out}");
         assert!(
             found[0].starts_with("docs/summaries/valves.md:")
-                && found[0].ends_with("warning SD646 summary-rests-on-nothing: `summaries/valves` rests on nothing: it has no pin and no item of a source layer is in its area, and `system` pins it; add the layer of its sources to `rolls-up`, or add a source to its area; after a change that removed its last item, keep its text true"),
+                && found[0].ends_with("warning SD646 summary-rests-on-nothing: `summaries/valves` rests on nothing: it has no pin and no item of a source layer is in its area, and `system` pins it; add a source to its area: a source at the root of its layer is in no area, so move it into a folder of the area with `spec-dna mv`; or add the layer of its sources to `rolls-up`, if it is not there; after a change that removed its last item, keep its text true"),
             "{}",
             found[0]
         );
@@ -1876,6 +1876,13 @@ fn a_summary_over_draft_requirements_only_gives_sd649_with_the_reason() {
             "{}",
             found[0]
         );
+        // The message names the 2 ways out: an active requirement in the area,
+        // and a rule that turns the code off for the project.
+        assert!(
+            found[0].ends_with("so `context` serves an empty summary; add an active requirement to its area, then run `spec-dna refresh summaries/valves`, or turn the code off for the project with `SD649 = \"off\"` under `[rules]`"),
+            "{}",
+            found[0]
+        );
         // A warning does not fail the run.
         assert_eq!(code, 0, "{profile}: {out}");
         assert_eq!(no_pin_codes(&out), ["SD649"], "{profile}: {out}");
@@ -1904,6 +1911,72 @@ fn the_message_of_sd649_names_the_reason_of_the_empty_frontier() {
     assert_eq!(found.len(), 1, "{out}");
     assert!(
         found[0].contains("no document of a source layer is in its area"),
+        "{}",
+        found[0]
+    );
+}
+
+/// A project with the area `valves` (a folder with no document) and an active
+/// requirements document `motor` at the root of the layer `requirements`.
+fn root_source_project(status: &str) -> Repo {
+    let r = no_pin_project("standard", "draft");
+    std::fs::remove_file(r.dir.join("docs/requirements/valves/closing.md")).unwrap();
+    r.write("docs/requirements/valves/.gitkeep", "");
+    r.write(
+        "docs/requirements/motor.md",
+        &MOTOR.replace("status: active", &format!("status: {status}")),
+    );
+    r
+}
+
+#[test]
+fn sd649_names_a_source_at_the_root_of_its_layer_and_the_move() {
+    // The source is in no area: no summary has it in its frontier. The way out
+    // is to move it into a folder of the area.
+    let r = root_source_project("active");
+    let (_, out) = check_all(&r);
+    let found = lines_of(&out, "SD649");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].contains("(no document of a source layer is in its area; `docs/requirements/motor.md` is at the root of its layer, so it is in no area: run `spec-dna mv docs/requirements/motor.md docs/requirements/valves/motor.md`)"),
+        "{}",
+        found[0]
+    );
+    // The move does what the message says: the summary then has the item.
+    let (code, out, err) = r.run(&[
+        "mv",
+        "docs/requirements/motor.md",
+        "docs/requirements/valves/motor.md",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (_, out) = check_all(&r);
+    assert!(!out.contains("SD649"), "{out}");
+    assert_eq!(lines_of(&out, "SD642").len(), 1, "{out}");
+    // A second root source is counted, and a root source with no item (a draft)
+    // is not named (guard).
+    let r = root_source_project("active");
+    r.write("docs/requirements/pump.md", &MOTOR.replace("Motor", "Pump"));
+    r.write(
+        "docs/requirements/gate.md",
+        &ZONES.replace("status: active", "status: draft"),
+    );
+    let (_, out) = check_all(&r);
+    let found = lines_of(&out, "SD649");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].contains("`docs/requirements/motor.md` is at the root of its layer")
+            && found[0].contains("(and 1 more at the root)")
+            && !found[0].contains("gate.md"),
+        "{}",
+        found[0]
+    );
+    let r = root_source_project("draft");
+    let (_, out) = check_all(&r);
+    let found = lines_of(&out, "SD649");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].contains("(no document of a source layer is in its area)")
+            && !found[0].contains("spec-dna mv"),
         "{}",
         found[0]
     );

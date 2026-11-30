@@ -2864,6 +2864,52 @@ fn next_notes_a_proof_test_outside_files() {
 }
 
 #[test]
+fn next_notes_a_proof_test_only_when_it_is_new_or_the_branch_edits_it() {
+    // Rule 4 of 0.8.2: a test file that exists in the tree of `HEAD` and that the
+    // branch does not change gives no note. A test file that does not exist, or
+    // that the branch edits, still gives it.
+    const EXISTING: &str = "tests/test_existing.py";
+    let r = Repo::with_config(&config(""));
+    r.write(REQ, VALVES);
+    r.write(CODE, CODE_OLD);
+    r.write(TEST, TEST_OLD);
+    r.write(EXISTING, TEST_OLD);
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write(INTENT, &intent("accepted", "routine"));
+    r.write(SPEC, &spec("approved"));
+    let covers = "The test covers `requirements/valves#sensor-timeout`.";
+    let proof = format!("Run `{TEST}` and `{EXISTING}`.");
+    r.write(PLAN, &plan("approved", &FILES).replace(covers, &proof));
+    r.commit("the change");
+    let (code, out, err) = r.run(&["next", "valve-timeout"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("`Proof` names"), "an unchanged test: {out}");
+    let (_, json, _) = r.run(&["next", "valve-timeout", "--json"]);
+    assert!(!json.contains("`Proof` names"), "{json}");
+    // The branch edits the test: the note comes (the test is outside `Files`).
+    r.write(EXISTING, &format!("{TEST_OLD}# edited\n"));
+    r.commit("edit the test");
+    let (_, out, _) = r.run(&["next", "valve-timeout"]);
+    assert!(
+        out.contains(&format!(
+            "note: `Proof` names `{EXISTING}`, and no item of `Files` matches it;"
+        )),
+        "an edited test: {out}"
+    );
+    // A test file that exists nowhere gives the note (guard).
+    let gone = format!("Run `{TEST}` and `tests/test_new.py`.");
+    r.write(PLAN, &plan("approved", &FILES).replace(covers, &gone));
+    r.commit("a new test");
+    let (_, out, _) = r.run(&["next", "valve-timeout"]);
+    assert!(
+        out.contains("note: `Proof` names `tests/test_new.py`, and no item of `Files` matches it;"),
+        "{out}"
+    );
+}
+
+#[test]
 fn next_gives_no_false_note_for_a_path_that_files_already_lists() {
     // The forms that name a path that `Files` lists, and the paths that are no
     // test file by name, give no note. A suffix is removed before the match.

@@ -1908,7 +1908,8 @@ mod typos_tests {
             ".pre-commit-config.yaml",
             hook
         )])));
-        let guard = "[default]\nextend-ignore-re = ['(?:h:|@)[0-9a-f]{16}\\b']\n";
+        let guard =
+            "[default]\nextend-ignore-re = ['(?:h:|@|tree = \"|brief = \")[0-9a-f]{16}\\b']\n";
         for name in ["_typos.toml", "typos.toml", ".typos.toml", "pyproject.toml"] {
             assert!(
                 !typos_unguarded(&files(&[(".pre-commit-config.yaml", hook), (name, guard)])),
@@ -1920,6 +1921,42 @@ mod typos_tests {
             ".pre-commit-config.yaml",
             &in_hook
         )])));
+        // The pattern of 0.8.1 covers the markers and the delta lines only. It
+        // misses the lines `tree` and `brief` of a record, so it guards nothing.
+        let old = "[default]\nextend-ignore-re = ['(?:h:|@)[0-9a-f]{16}\\b']\n";
+        for name in ["_typos.toml", "pyproject.toml"] {
+            assert!(
+                typos_unguarded(&files(&[(".pre-commit-config.yaml", hook), (name, old)])),
+                "{name}"
+            );
+        }
+        // A pattern of any 16-digit word guards the lines of a record too.
+        for any in [
+            "extend-ignore-re = [\"\\\\b[0-9a-f]{16}\\\\b\"]\n",
+            "extend-ignore-re = ['\\b[0-9a-f]{16}\\b']\n",
+            "extend-ignore-re = ['[0-9a-f]{16}']\n",
+        ] {
+            assert!(
+                !typos_unguarded(&files(&[
+                    (".pre-commit-config.yaml", hook),
+                    ("_typos.toml", any)
+                ])),
+                "{any}"
+            );
+        }
+        // A pattern in a double-quoted TOML string names the same 2 lines.
+        let quoted =
+            "extend-ignore-re = [\"(?:h:|@|tree = \\\"|brief = \\\")[0-9a-f]{16}\\\\b\"]\n";
+        assert!(!typos_unguarded(&files(&[
+            (".pre-commit-config.yaml", hook),
+            ("_typos.toml", quoted)
+        ])));
+        // A pattern that names only one of the 2 lines misses the other.
+        let half = "extend-ignore-re = ['(?:h:|@|tree = \")[0-9a-f]{16}\\b']\n";
+        assert!(typos_unguarded(&files(&[
+            (".pre-commit-config.yaml", hook),
+            ("_typos.toml", half)
+        ])));
         // No hook, no note.
         assert!(!typos_unguarded(&files(&[("_typos.toml", "")])));
         assert!(!typos_unguarded(&files(&[(

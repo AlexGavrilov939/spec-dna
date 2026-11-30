@@ -6524,7 +6524,7 @@ fn git_status(r: &Repo, args: &[&str]) -> bool {
         .success()
 }
 
-const TYPOS_NOTE: &str = "note: the pre-commit hook `typos` can rewrite the 16-digit hashes of the spec-dna markers (`h:<hash>`), and a marker with a changed hash gives SD501. Add this line under `[default]` in _typos.toml: extend-ignore-re = ['(?:h:|@)[0-9a-f]{16}\\b'] (docs/init.md#spell-checkers)";
+const TYPOS_NOTE: &str = "note: the pre-commit hook `typos` can rewrite the 16-digit hashes of the spec-dna markers (`h:<hash>`) and of the lines `tree` and `brief` of an acceptance record. A changed hash makes `check` fail. Add this line under `[default]` in _typos.toml: extend-ignore-re = ['(?:h:|@|tree = \"|brief = \")[0-9a-f]{16}\\b'] (docs/init.md#spell-checkers)";
 
 const TYPOS_HOOK: &str =
     "repos:\n  - repo: https://example.org/typos\n    rev: v1\n    hooks:\n      - id: typos\n";
@@ -6564,7 +6564,17 @@ fn init_gives_no_typos_note_for_a_guard_or_another_checker() {
                 (".pre-commit-config.yaml", TYPOS_HOOK),
                 (
                     "_typos.toml",
-                    "[default]\nextend-ignore-re = ['(?:h:|@)[0-9a-f]{16}\\b']\n",
+                    "[default]\nextend-ignore-re = ['(?:h:|@|tree = \"|brief = \")[0-9a-f]{16}\\b']\n",
+                ),
+            ],
+        ),
+        (
+            "the pattern of any 16-digit word",
+            vec![
+                (".pre-commit-config.yaml", TYPOS_HOOK),
+                (
+                    "_typos.toml",
+                    "[default]\nextend-ignore-re = [\"\\\\b[0-9a-f]{16}\\\\b\"]\n",
                 ),
             ],
         ),
@@ -6589,6 +6599,22 @@ fn init_gives_no_typos_note_for_a_guard_or_another_checker() {
         assert_eq!(code, 0, "{name}: {out}{err}");
         assert!(!out.contains("`typos`"), "{name}: {out}");
     }
+}
+
+/// The pattern of 0.8.1 does not cover the lines `tree` and `brief` of an
+/// acceptance record, so a project that has it gets the note again.
+#[test]
+fn init_notes_a_typos_hook_whose_pattern_misses_the_record_lines() {
+    let r = Repo::empty();
+    r.write(".pre-commit-config.yaml", TYPOS_HOOK);
+    r.write(
+        "_typos.toml",
+        "[default]\nextend-ignore-re = ['(?:h:|@)[0-9a-f]{16}\\b']\n",
+    );
+    r.commit("start");
+    let (code, out, err) = r.run(&["init", "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(out.matches(TYPOS_NOTE).count(), 1, "{out}");
 }
 
 #[test]
