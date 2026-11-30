@@ -970,7 +970,9 @@ fn exit_codes() {
     assert_eq!(r.run(&["frobnicate"]).0, 2);
     assert_eq!(r.run(&["check", "--bogus"]).0, 2);
     assert_eq!(r.run(&["show", "no/such-doc"]).0, 5);
-    assert_eq!(r.run(&["context", "no/such-doc"]).0, 5);
+    // A bare word is no code path. A word with a `/` is one (0.8.2, rule 3).
+    assert_eq!(r.run(&["context", "no-such-doc"]).0, 5);
+    assert_eq!(r.run(&["context", "no/such-doc"]).0, 0);
     r.write(
         "spec-dna.toml",
         &r.read("spec-dna.toml")
