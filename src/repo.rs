@@ -146,8 +146,27 @@ impl Repo {
             )
     }
 
+    /// The text of `spec-dna.toml` for the dispatch to the binary of the pin
+    /// (D104): the working tree, or the git index with `staged`. It parses
+    /// nothing and prints nothing. A file that is absent or that cannot be
+    /// read gives `None`.
+    pub fn config_text(&self, staged: bool) -> Option<String> {
+        if staged {
+            self.staged_config_text().ok()
+        } else {
+            std::fs::read(self.config_path())
+                .ok()
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+        }
+    }
+
     /// Reads `spec-dna.toml` as the git index has it.
     pub fn load_staged_config(&self) -> Result<Config, Fatal> {
+        Self::parse_config(&self.staged_config_text()?)
+    }
+
+    /// The text of `spec-dna.toml` in the git index.
+    fn staged_config_text(&self) -> Result<String, Fatal> {
         let blob = self
             .git
             .ls_files()
@@ -169,7 +188,7 @@ impl Repo {
         let bytes = blobs
             .get(&blob)
             .ok_or_else(|| Fatal::Io(format!("blob {blob} is missing")))?;
-        Self::parse_config(&String::from_utf8_lossy(bytes))
+        Ok(String::from_utf8_lossy(bytes).into_owned())
     }
 
     /// Reads the text of `spec-dna.toml`.

@@ -1134,6 +1134,9 @@ fn run(a: Args) -> Result<u8, Fatal> {
             "--compare is an option of `eval verdict`".into(),
         ));
     }
+    if let Some(code) = dispatch_to_pin(&a, &cwd)? {
+        return Ok(code);
+    }
     match a.command.as_str() {
         "" => {
             println!("{}", usage());
@@ -1199,6 +1202,108 @@ fn pin_mismatch(cfg: &config::Config) -> Fatal {
         &cfg.install_source,
         cfg.sha256.as_deref(),
     ))
+}
+
+/// True if the command reads the pin of `spec-dna.toml` and is not `upgrade`
+/// (D104). `hook` and `outline` read no pin. `eval records` and `eval verdict
+/// --release` read no configuration, and `skill show` reads none.
+fn command_reads_pin(a: &Args) -> bool {
+    let sub = a.positional.first().map(String::as_str);
+    match a.command.as_str() {
+        "init" | "import" | "check" | "evidence" | "context" | "show" | "new" | "layer" | "mv"
+        | "refresh" | "history" | "index" | "finish" | "approve" | "accept" | "next" | "status"
+        | "log" | "stats" | "transcript" => true,
+        "skill" => sub == Some("list"),
+        "eval" => matches!(sub, Some("run" | "pack" | "verdict")) && !a.release,
+        _ => false,
+    }
+}
+
+/// The dispatch to the binary of the pin (D104). If the pin of `spec-dna.toml`
+/// is an older pin of the minor line of this binary, and the binary of that pin
+/// is installed, it runs that binary with the same arguments and returns its
+/// exit code. On Unix it replaces this process, so it returns only on an
+/// error. `Ok(None)`: no dispatch, and the command goes on as in 0.8.1.
+fn dispatch_to_pin(a: &Args, cwd: &std::path::Path) -> Result<Option<u8>, Fatal> {
+    if !command_reads_pin(a) {
+        return Ok(None);
+    }
+    let Ok(repo) = Repo::discover(cwd) else {
+        return Ok(None);
+    };
+    let staged = a.staged && a.command == "check";
+    // Only the key `spec-dna` is read: the text can have keys of another
+    // version, and a command must not print the warnings of the parser twice.
+    let Some(pin) = repo
+        .config_text(staged)
+        .and_then(|t| config::scan_pin(&t))
+        .filter(|p| config::dispatch_pin(p, VERSION))
+    else {
+        return Ok(None);
+    };
+    // The variable stops a loop: it holds the canonical path of the binary that
+    // started this one. A binary that sees its own path runs no other binary.
+    let Some(own) = std::env::current_exe().and_then(|p| p.canonicalize()).ok() else {
+        return Ok(None);
+    };
+    if std::env::var_os("SPEC_DNA_DISPATCHED").is_some_and(|v| std::path::Path::new(&v) == own) {
+        return Ok(None);
+    }
+    let Some(dir) = config::versions_dir() else {
+        return Ok(None);
+    };
+    let target = dir.join(&pin).join("bin").join(config::program_name());
+    let Some(canonical) = target
+        .is_file()
+        .then(|| target.canonicalize().ok())
+        .flatten()
+    else {
+        return Ok(None);
+    };
+    // An empty file or a file of text would start `/bin/sh` and could pass in
+    // silence, so the file must start as a program.
+    let mut head = [0u8; 4];
+    let read = std::fs::File::open(&target)
+        .and_then(|mut f| std::io::Read::read(&mut f, &mut head))
+        .map_err(|e| Fatal::Io(format!("cannot read {}: {e}", repo::shown(&target))))?;
+    if !config::looks_like_program(&head[..read]) {
+        return Err(Fatal::Io(format!(
+            "cannot run {}: the file is not a program (it is empty, or it has no script line or program header)",
+            repo::shown(&target)
+        )));
+    }
+    // A tree binary runs no other binary, so the gap between the commit of the
+    // version and the commit of the pin still stops `check` (ADR 0013).
+    let head = if staged { repo.staged() } else { repo };
+    if head.is_tree_binary() {
+        return Ok(None);
+    }
+    eprintln!(
+        "spec-dna: spec-dna.toml pins {pin}, and this binary is {VERSION}; it runs {}",
+        repo::shown(&target)
+    );
+    let mut child = std::process::Command::new(&target);
+    child
+        .args(std::env::args_os().skip(1))
+        .env("SPEC_DNA_DISPATCHED", &canonical);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // `exec` returns only if it fails.
+        let e = child.exec();
+        Err(Fatal::Io(format!(
+            "cannot run {}: {e}",
+            repo::shown(&target)
+        )))
+    }
+    #[cfg(not(unix))]
+    {
+        let status = child
+            .status()
+            .map_err(|e| Fatal::Io(format!("cannot run {}: {e}", repo::shown(&target))))?;
+        // The exit code of Windows has 32 bits: `u8` would cut it.
+        std::process::exit(status.code().unwrap_or(1))
+    }
 }
 
 fn init(repo: &Repo, a: &Args) -> Result<u8, Fatal> {

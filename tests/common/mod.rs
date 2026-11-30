@@ -322,7 +322,11 @@ impl Repo {
             // machine of a developer does, and a CI runner does not.
             .env("GIT_CONFIG_COUNT", "1")
             .env("GIT_CONFIG_KEY_0", "user.useConfigOnly")
-            .env("GIT_CONFIG_VALUE_0", "true");
+            .env("GIT_CONFIG_VALUE_0", "true")
+            // No test reads the folder of the versions of the person, and no test
+            // inherits the variable that stops the dispatch to another binary.
+            .env("SPEC_DNA_VERSIONS", self.dir.join(".no-versions"))
+            .env_remove("SPEC_DNA_DISPATCHED");
         for (name, value) in set {
             cmd.env(name, value);
         }
