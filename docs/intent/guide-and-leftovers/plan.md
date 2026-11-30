@@ -21,6 +21,7 @@ status: approved
 - `tests/init_profiles.rs` The tests of the notes of `upgrade` and of `--json`.
 - `tests/rollup_checks.rs` The test of a project that gets its first summary.
 - `docs/commands.md` The sections `outline`, `upgrade` and `transcript`.
+- `docs/test-report.md` The list of the languages of `outline` in its limit 5.
 - `docs/transcript.md` The rule of the assignment, and the advisor rule as text that no check reads.
 - `docs/harness.md` The sentence that the advisor rule is text that no check reads.
 
