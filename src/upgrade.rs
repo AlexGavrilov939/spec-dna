@@ -1124,19 +1124,33 @@ fn record_effects(
 /// check reads it again, so it is not in the note.
 fn records_note(tree: &Tree, plan: &Plan, own: &BTreeSet<String>) -> Option<String> {
     let intent_dirs = crate::lifecycle::intent_dirs(&plan.fin);
-    let records: Vec<(String, crate::record::Record)> = tree
-        .files
-        .iter()
-        .filter_map(|p| {
-            crate::acceptance::record_folder(p, &intent_dirs).map(|(_, slug)| (p, slug))
-        })
-        .filter_map(|(p, slug)| {
-            let rec = crate::record::Record::parse(&tree_text(tree, p).ok()?).ok()?;
-            Some((slug, rec))
-        })
-        .collect();
+    let mut records: Vec<(String, crate::record::Record)> = Vec::new();
+    let mut unread = 0;
+    for p in tree.files.iter() {
+        let Some((_, slug)) = crate::acceptance::record_folder(p, &intent_dirs) else {
+            continue;
+        };
+        match tree_text(tree, p)
+            .ok()
+            .and_then(|t| crate::record::Record::parse(&t).ok())
+        {
+            Some(rec) => records.push((slug, rec)),
+            None => unread += 1,
+        }
+    }
+    // The clause for the records that the note cannot read: `check` reports them.
+    let unread_clause = match unread {
+        0 => String::new(),
+        1 => ". 1 record could not be read, so the note leaves it out".to_string(),
+        n => format!(". {n} records could not be read, so the note leaves them out"),
+    };
     if records.is_empty() {
-        return None;
+        return (unread > 0).then(|| {
+            format!(
+                "{unread} acceptance record{} could not be read, so the note on the records that the commit of upgrade makes stale (SD929) names no record",
+                if unread == 1 { "" } else { "s" }
+            )
+        });
     }
     let is_code = |p: &str| crate::tree::is_code_path(&plan.fin, p, &intent_dirs);
     let effect = record_effects(&records, own, &is_code);
@@ -1149,7 +1163,7 @@ fn records_note(tree: &Tree, plan: &Plan, own: &BTreeSet<String>) -> Option<Stri
     };
     if effect.stale.is_empty() {
         return Some(format!(
-            "the commit of upgrade makes none of these acceptance records stale (SD929): {}. upgrade changes no code path that a record lists or that its scope matches. The note does not check the state of a record before the commit",
+            "the commit of upgrade makes none of these acceptance records stale (SD929): {}. upgrade changes no code path that a record lists or that its scope matches. The note does not check the state of a record before the commit{unread_clause}",
             quote(effect.valid.iter().collect())
         ));
     }
@@ -1170,7 +1184,7 @@ fn records_note(tree: &Tree, plan: &Plan, own: &BTreeSet<String>) -> Option<Stri
         )
     };
     Some(format!(
-        "the commit of upgrade makes these acceptance records stale (SD929): {}, because upgrade changes a code path that the record lists or that its scope matches. Accept the change again after the commit{valid}",
+        "the commit of upgrade makes these acceptance records stale (SD929): {}, because upgrade changes a code path that the record lists or that its scope matches. Accept the change again after the commit{valid}{unread_clause}",
         stale.join(", ")
     ))
 }

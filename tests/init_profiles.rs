@@ -2983,6 +2983,28 @@ fn upgrade_names_the_acceptance_records_that_stay_valid() {
     assert!(!out.contains("acceptance record"), "{out}");
 }
 
+#[test]
+fn the_note_on_records_counts_the_records_that_it_cannot_read() {
+    let r = project_with_2_records();
+    r.write("docs/intent/bad/acceptance.toml", "format = 2\n[[[\n");
+    r.commit("a record that does not read");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let want = "note: the commit of upgrade makes none of these acceptance records stale (SD929): `pump`, `valve`. upgrade changes no code path that a record lists or that its scope matches. The note does not check the state of a record before the commit. 1 record could not be read, so the note leaves it out";
+    assert!(notes_of(&out).contains(&want), "{out}");
+    // Only unreadable records: the note says so.
+    let r = project_with_2_records();
+    r.git(&["rm", "-q", "docs/intent/pump/acceptance.toml"]);
+    r.git(&["rm", "-q", "docs/intent/valve/acceptance.toml"]);
+    r.write("docs/intent/bad/acceptance.toml", "format = 2\n[[[\n");
+    r.write("docs/intent/bad2/acceptance.toml", "format = 2\n[[[\n");
+    r.commit("only records that do not read");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let want = "note: 2 acceptance records could not be read, so the note on the records that the commit of upgrade makes stale (SD929) names no record";
+    assert!(notes_of(&out).contains(&want), "{out}");
+}
+
 /// Guard: no record, no note.
 #[test]
 fn upgrade_prints_no_note_on_records_for_a_project_with_none() {
