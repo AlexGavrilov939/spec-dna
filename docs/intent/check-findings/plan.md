@@ -31,7 +31,7 @@ The responsible agent of t1 is `test-engineer`, of t2 `hygiene-engineer`, of t3 
 - [x] t4: Add the codes, the profile rows and the rule groups, and check that the unit test of the profile table lists the 2 codes. Files: `src/diag.rs`, `src/config.rs`. Verify: `cargo test config` passes. Hours: 2.
 - [x] t5: Write the rows in the tables of codes and profiles. Files: `docs/diagnostics.md`, `docs/profiles.md`. Verify: `pre-commit run --all-files`. Hours: 1.
 - [x] t6: Write the limits and the summary with no pin. Files: `docs/test-report.md`, `docs/types.md`. Verify: `pre-commit run --all-files`. Hours: 1.
-- [ ] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish check-findings --dry-run`. Hours: 2.
+- [x] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish check-findings --dry-run`. Hours: 2.
 
 ## Risks
 
