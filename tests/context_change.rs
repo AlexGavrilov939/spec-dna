@@ -157,12 +157,18 @@ fn a_path_in_files_names_the_change() {
     // The tier serves the spec, then the plan, then the intent, each in heading
     // order: the delta and the files come first.
     let ids = full_ids(&out);
-    assert_eq!(ids[0], "intent/alpha-change/spec", "{out}");
+    assert!(ids[0].starts_with("intent/alpha-change/spec#"), "{out}");
     assert_eq!(ids[1], "intent/alpha-change/spec#delta", "{out}");
-    let first = |id: &str| ids.iter().position(|i| i.starts_with(id)).unwrap();
-    assert!(first("intent/alpha-change/spec") < first("intent/alpha-change/plan"));
-    assert!(first("intent/alpha-change/plan") < first("intent/alpha-change/intent"));
     assert!(ids.contains(&"intent/alpha-change/plan#files".to_string()));
+    // The order of the whole tier, with the stub lines, is in `--json`.
+    let json = ok(&r, &["context", "--path", "src/x.rs", "--json"]);
+    let order: Vec<&str> = units(&json)
+        .into_iter()
+        .map(|u| u.split('"').next().unwrap())
+        .collect();
+    let first = |id: &str| order.iter().position(|i| i.starts_with(id)).unwrap();
+    assert!(first("intent/alpha-change/spec#") < first("intent/alpha-change/plan#"));
+    assert!(first("intent/alpha-change/plan#") < first("intent/alpha-change/intent#"));
     assert!(out.contains(" spec/approved change -->"), "{out}");
     // The documents leave the count of the documents that `context` holds back.
     assert!(!out.contains("on-request, not served"), "{out}");
@@ -210,7 +216,7 @@ fn json_has_the_key_changes_and_the_tier_name() {
         .collect();
     assert!(!tiers.is_empty(), "{out}");
     assert_eq!(tiers.len(), units(&out).len(), "{out}");
-    assert!(tiers[0].starts_with("intent/alpha-change/spec\""), "{out}");
+    assert!(tiers[0].starts_with("intent/alpha-change/spec#"), "{out}");
 }
 
 // A path that a delta line names.

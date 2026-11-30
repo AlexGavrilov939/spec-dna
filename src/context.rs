@@ -61,6 +61,19 @@
 //! stale document (SD641 or SD642) has the word `stale` after the tier. A tree
 //! with no roll-up document has no tier, and the output is the output of 0.7.1.
 //!
+//! The tier `change` (ADR 0037) is for a request with a code path, no document
+//! target and no `--query`. A started change (an `accepted` intent) names a path
+//! if its plan lists the path in `Files` or in the label `Files:` of a task (the
+//! match of SD913), or if a valid line of the delta of its spec has an id that
+//! resolves to the document at the path. The tier has the spec, the plan and the
+//! intent of each such change, by slug, each document in heading order. It packs
+//! first, in a half of the budget at most: the stub lines in a half of that cap,
+//! then the full text of the listed sections. The other sections pack in the
+//! rest of the budget. The tier comes after all other sections in the output. Its
+//! documents are in no other tier, and the count of the on-request documents
+//! leaves them out. A research document of the folder stays held. `render` prints
+//! the note `started change`, and `--json` has the key `changes`.
+//!
 //! The order of the layers is the order of the graph: by level from 0 up, and
 //! the order of the configuration inside one level (`Graph::context_order`).
 //! It orders the first tier, and the documents that cite, in one citation class.
@@ -125,6 +138,9 @@ pub enum Tier {
     Decision,
     Rest,
     Related,
+    /// The intent, the spec and the plan of a started change that names a path
+    /// of the request (ADR 0037).
+    Change,
 }
 
 impl Tier {
@@ -140,6 +156,7 @@ impl Tier {
             Tier::Decision => "decision",
             Tier::Rest => "more",
             Tier::Related => "linked",
+            Tier::Change => "change",
         }
     }
 }
@@ -595,6 +612,69 @@ const CITING_SUMMARIES: usize = 5;
 /// query, and `summary_after_entry` for each other request.
 const SUMMARY_SHARE: u32 = 2;
 
+/// The tier `change`, in full text and in stubs together, uses at most
+/// `budget / CHANGE_SHARE` characters (ADR 0037): a half.
+const CHANGE_SHARE: u32 = 2;
+
+/// Packs the tier `change` (ADR 0037) before the other sections. The sections
+/// are the spec, the plan and the intent of each change in `named`, in this
+/// order, in heading order, and the changes by slug. The cap is a half of the
+/// budget. The stub lines come first, while they use at most a half of the cap.
+/// Then the listed sections come in full, in the same order, while the cap has
+/// room. In each step, the first section that does not fit stops the step.
+///
+/// It returns the units, the characters that they use, and the number of
+/// sections with no line.
+fn pack_change_tier(c: &Corpus, named: &[Change], budget: u32) -> (Vec<Unit>, u32, usize) {
+    let cap = budget / CHANGE_SHARE;
+    let sections: Vec<(u32, usize)> = named
+        .iter()
+        .flat_map(|ch| [&ch.spec, &ch.plan, &ch.intent])
+        .flatten()
+        .flat_map(|a| (0..c.docs[a.doc as usize].parsed.chunks.len()).map(move |j| (a.doc, j)))
+        .collect();
+    let costs: Vec<(u32, u32)> = sections
+        .iter()
+        .map(|&(d, j)| {
+            let doc = &c.docs[d as usize];
+            let full = doc.parsed.chunks[j].chars
+                + header(doc, j, Tier::Change.name()).chars().count() as u32;
+            let stub = stub_line(c, doc, j, Tier::Change, false).chars().count() as u32;
+            (full, stub)
+        })
+        .collect();
+    let mut used = 0u32;
+    let mut listed = 0;
+    for &(_, stub) in &costs {
+        if used + stub > cap / 2 {
+            break;
+        }
+        used += stub;
+        listed += 1;
+    }
+    let mut fulls = 0;
+    for &(full, stub) in &costs[..listed] {
+        let extra = full.saturating_sub(stub);
+        if used + extra > cap {
+            break;
+        }
+        used += extra;
+        fulls += 1;
+    }
+    let units = sections[..listed]
+        .iter()
+        .enumerate()
+        .map(|(k, &(doc, chunk))| Unit {
+            doc,
+            chunk,
+            tier: Tier::Change,
+            full: k < fulls,
+            stale: false,
+        })
+        .collect();
+    (units, used, sections.len() - listed)
+}
+
 /// Plans and packs the sections for the targets and the code paths. `cited`
 /// contains the sections that cite the paths, best first (`cite::citing`).
 #[allow(clippy::too_many_arguments)]
@@ -666,7 +746,18 @@ pub fn assemble(
     // assembly counts it.
     let held: RefCell<BTreeSet<u32>> = RefCell::new(BTreeSet::new());
     let other: RefCell<BTreeSet<u32>> = RefCell::new(BTreeSet::new());
+    // The documents of the tier `change` (ADR 0037) are in no other tier, and
+    // the count of the held documents does not have them.
+    let tier_docs: HashSet<u32> = named
+        .iter()
+        .flat_map(|ch| [&ch.intent, &ch.spec, &ch.plan])
+        .flatten()
+        .map(|a| a.doc)
+        .collect();
     let hold = |d: u32| -> bool {
+        if tier_docs.contains(&d) {
+            return true;
+        }
         if entry_docs.contains(&d) {
             return false;
         }
@@ -992,6 +1083,12 @@ pub fn assemble(
         }
     }
 
+    // The tier `change` packs first, in a half of the budget at most. The other
+    // sections pack in the rest of the budget (ADR 0037).
+    let total_budget = budget;
+    let (tier_units, tier_used, tier_omitted) = pack_change_tier(c, &named, budget);
+    let budget = budget - tier_used;
+
     // The packing order: the order of the plan, or the ranking under a query.
     let terms = query.map(|q| q.terms.clone()).filter(|t| !t.is_empty());
     let (order, mut eligible) = match (query, &terms) {
@@ -1167,6 +1264,8 @@ pub fn assemble(
             omitted += 1;
         }
     }
+    // The tier `change` comes after all other sections in the output.
+    units.extend(tier_units);
     Assembly {
         entries: entry_docs
             .iter()
@@ -1175,9 +1274,9 @@ pub fn assemble(
         paths: paths.to_vec(),
         files,
         units,
-        omitted,
-        budget,
-        used,
+        omitted: omitted + tier_omitted,
+        budget: total_budget,
+        used: used + tier_used,
         query: terms,
         held: count_held(c, places, &held.into_inner()),
         other_area: places.group.clone().map(|g| (g, other.into_inner().len())),
@@ -2235,7 +2334,9 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
     // A group that holds back a document that the request reaches: the
     // group line says why the plan is empty, and "no document cites" is false.
     let group_held = a.other_area.as_ref().is_some_and(|(_, n)| *n > 0);
-    if a.units.is_empty() && a.files.is_empty() && !a.paths.is_empty() && !group_held {
+    // The sections of the tier `change` do not cite or apply to a path.
+    let outside_tier = a.units.iter().all(|u| u.tier == Tier::Change);
+    if outside_tier && a.files.is_empty() && !a.paths.is_empty() && !group_held {
         out.push_str(&format!(
             "<!-- no document cites or applies to {}; to search by words, add --query \"<the task>\" -->\n",
             a.paths.join(", ")
