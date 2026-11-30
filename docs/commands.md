@@ -279,6 +279,7 @@ spec-dna context <target>... [--path <file>]... [--budget <chars>] [--query <tex
 7. The other normative documents whose `applies-to` matches an entry or a path, and the sections that cite only a directory of the path.
 8. The `depends-on` targets at depth 1, and the linked accepted decisions as summaries.
 9. The other sections.
+10. For a request with a code path, no document target and no `--query`: the spec, the plan and the intent of each started change that names the path (the tier `change`, [below](#the-started-change-of-a-source-file)). The tier packs first, and it comes last in the output.
 
 The tier `summary` ([design](design/0.8.0.md#d56-context-the-tier-summary)) exists only in a project that has a roll-up document: a `summary`, or a `system` or `product` document with `rests-on` ([refresh](#refresh)). It serves the chain of the request:
 
@@ -372,6 +373,31 @@ The output says which rule applied, in one line after the stub lists and before 
 ```
 
 The line has one of the forms `applies-to`, `evidence, tests under <directories>` (the nearest directories of the paths that have a tag, sorted, joined with a comma and a space), `citation`, `fallback` and `none` (no roll-up document is active). With `--json`, the key `summary_by` has the value `applies-to`, `evidence`, `citation`, `fallback` or `none`, after `omitted` and before `units`. A request with a document target or with `--query`, and a tree with no roll-up document, have no such line and no such key, and their output does not change. `context` reads the `covers:` tags only for a request that uses these rules.
+
+### The started change of a source file
+
+For a request with a code path, no document target and no `--query`, `context` serves the started change that names the path ([ADR 0037](adr/0037-a-path-names-the-change-that-lists-it.md)). A started change has an `accepted` intent. It names a path in one of these cases:
+
+- Its plan lists the path in `Files`, or in the label `Files:` of a task. The match is the match of SD913: a file, a folder with a final `/`, or a glob. `shared-paths` has no effect.
+- A valid line of the section `Delta` of its spec has an id that resolves to the document at the path. Use `--path` for a document: a positional path of a document is a target.
+
+With `--group`, a change whose intent has `areas`, none of them in the group, names no path.
+
+`context` serves the spec, the plan and the intent of each such change in the tier `change`. The changes come by slug. In one change, the order is the spec, the plan and the intent, and each document keeps its heading order. Thus the delta and the files come first. A research document of the folder stays held. The key `context` of the layer has no effect.
+
+The documents of the tier are in no other tier. They bring no convention, dependency, decision or linked stub, and the 4 rules of the tier `summary` do not read them. They are not in the count of the line `on-request, not served`. The line `no document cites or applies to` reads only the sections outside the tier.
+
+The tier packs first, and it has at most a half of the budget: 4,000 of the 8,000 characters of the default. Its stub lines use at most a half of this cap. Then the tier serves the listed sections in full, in the same order, while the cap has room. In each step, the first section that does not fit stops the step. The line of omitted sections counts each section with no line. The other sections pack in the rest of the budget. In the output, the tier comes after all other sections.
+
+With several changes, the first slugs take the cap, and a later change can get only the note. A folder or a glob in `Files` names each file below it.
+
+The output has the note below, after the note of the tier `summary` and before the line of omitted sections. The slugs are sorted and joined with a comma and a space. The note does not count in `used`.
+
+```text
+<!-- started change: <slug>, <slug> -->
+```
+
+With `--json`, the key `changes` is the array of the slugs, after `summary_by` or, with no `summary_by`, after `omitted`, and before `units`. Each section of the tier has `"tier":"change"`. When no section of a change fits, the key still names the change. A request that no started change names has no note and no key, and its output does not change. The same holds for a request with a document target or with `--query`.
 
 ## show
 

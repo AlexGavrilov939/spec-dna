@@ -1,0 +1,130 @@
+format = 2
+change = "path-of-change"
+scope = ["docs/commands.md", "docs/glossary.md", "src/context.rs", "src/main.rs", "tests/context_change.rs"]
+paths = ["src/context.rs", "tests/context_change.rs"]
+tree = "53fa86f5b2fb3eed"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "ba7aa6d2d66586f4"
+session = "c421dbd1-cbaf-4474-b34d-578e5724fda6"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, targeted: `cargo test --test context_change` passes (22 tests). The other context suites pass: context_layers 63, context_evidence 17 (1 ignored). `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `pre-commit run --all-files` pass. The full suite was not run again: the builder ran it (88 suites)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Tests fail before the fix: tests/context_change.rs on a build of the base b8d888f4 gives 16 failed and 6 passed. The 6 that pass are the guards (the names start with `guard_`). Each other test fails, as the Proof says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Retrieval benchmark (t5): the result files of the base build b8d888f4 and of the change build for `medium` and `large` at 4,000, 8,000 and 12,000 differ only in `latency_ms` and `load_avg_1m`. Recall, precision, sizes and the counts of each task are equal."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Byte guards on this repository, base release build against change build: `--path src/check.rs`, `--path src/evidence.rs --json`, `--path src/model.rs --budget 4000`, `--path src/context.rs --query budget` (text and `--json`), `adr/0037-... --path src/context.rs`, the positional document `intent/path-of-change/plan`, `--path src/cite.rs --budget 20000 --json` and `--path Cargo.toml` give equal bytes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Path forms in a fixture with `src/x.rs` in `Files`: `./src/x.rs` gets the tier. `src/X.rs`, `src//x.rs`, `src` and `src/` get no tier. The same path 2 times, and 2 paths that name the same change, give the change 1 time with 15 sections, not 30."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Leading slash: `--path /src/x.rs` in a fixture and `--path /src/context.rs` on this repository get the tier, but no other tier: the output says `no document cites or applies to /src/context.rs`. The tier and the citations read the path in 2 ways. Known point, see the finding."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Budget limits: `--budget 0`, `1`, `50` and `300` do not panic. Each output has the note and `changes`, `used` 0 and `omitted` 15. `--budget 1000000` serves the 15 sections in full. `--budget -1` gives the usage error of the base."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A research document in the folder of the change that cites the path stays held: the line is `on-request, not served: research 1`. The base line is `research 1, intent 1`, so only the documents of the tier left the count."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "With a roll-up document (`system.md` with `rests-on: []`): the note `summary: fallback` comes before the note `started change`. In `--json` the order is `omitted`, `summary_by`, `changes`, `units`. `summary_by` is `fallback` on the base too, so the 4 rules of ADR 0035 do not read the documents of the tier."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Match: the glob `src/*.rs` names `src/x.rs` and not `src/deep/c.rs`. A change with no plan and a valid ADD line for `requirements/valves` is named by `docs/requirements/valves.md` and serves the spec and the intent. It is not named by `src/x.rs`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Started change: an intent with the status `approved`, `rejected`, `draft` or `Accepted` names no path. Only `accepted` names a path, as for SD912."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Group: an intent with no `areas` is named under each group. An intent with `areas: [valves, sensors]` is named under the group of `sensors`. An unknown group gives the usage error of the base."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The sizes of ADR 0037 on this repository with `--path src/context.rs`: at 8,000 the tier lists 15 sections and serves 7 in full, as the ADR says. At 4,000 it lists 9 sections and serves 4 in full. The ADR says 6 to 8 listed. The code follows the rule (stub lines in a half of the cap). The figure of the ADR is wrong, see the finding."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Order of the output: `--json` has the units of the tier after all other units. The text output keeps its 2 blocks: the full sections of the tier come after the other full sections, and its stub lines after the other stub lines. Each other tier renders in the same 2 blocks."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Code review of src/context.rs: `pack_change_tier` uses at most `budget / 2`, so `budget - tier_used` cannot underflow. The stub step stops at the first stub over a half of the cap, and the full step stops at the first section over the cap, as the ADR says. `hold` keeps the documents of the tier out of each other tier and out of the held count. `omitted` and `used` add the values of the tier. The note is not in `used`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Security: the change reads no new file and runs no command. The path goes only to the glob match of SD913 and to an equal test with the path of a document. The diff has no secret."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules for `Files`: `context --path` for each path of `Files` serves only the tiers `cites`, `more` and `change`. This repository has no rule layer, so no rule applies. `spec-dna next` lists no stale summary."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Non-ASCII text: with Cyrillic sections at 4,000, `used` is 1,978 characters, inside a half of the budget, but the text of the tier has 1,700 bytes for 1,025 characters. The budget counts characters, as on the base. Known point, see the finding."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0037-a-path-names-the-change-that-lists-it.md"
+line = 47
+text = "The ADR says that at 4,000 with 1 change the tier lists 6 to 8 sections. On this repository it lists 9 and serves 4 in full. With 1,600 to 1,900 characters of stub lines for 15 sections and a stub room of 1,000, the ADR figures give 8 or 9. The code follows the rule, and the number of the ADR is a small error. Only the owner can amend the accepted ADR."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+text = "`--path /src/context.rs` with a leading slash gets the tier `change`, because `change::in_scope` matches it. The citations and the other tiers do not match the path, and the output says that no document cites it. `main.rs` removes only a leading `./` from a path."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+text = "The budget counts characters. With non-ASCII text the tier can use more than a half of the budget in bytes. The base has the same rule for each tier."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/path-of-change/plan.md"
+text = "`Files` lists `src/main.rs` for the read of the started changes, but the change does not edit `src/main.rs`. The read is in `named_changes` of `src/context.rs`. This has no effect on the behavior."
