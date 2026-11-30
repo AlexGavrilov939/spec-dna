@@ -2409,8 +2409,10 @@ fn transcript_cost_ties_a_session_by_a_record_an_archive_and_the_history() {
     };
     let prompt = |n: u32, id: &str| prompt_line(None, id).replace(COST_SESSION, &session(n));
     let lines = [
-        // The record gives the change. A slug that the episode names comes
-        // first, and the record comes before the episode before.
+        // The record gives the change from the first episode that names a
+        // change. A slug that the episode names comes first, and the record
+        // comes before the episode before. The work before that episode is
+        // unassigned.
         request(6, "a1", 1, ""),
         prompt(6, "p2"),
         request(6, "a2", 2, &bash_block("t1", "spec-dna next named")),
@@ -2431,8 +2433,8 @@ fn transcript_cost_ties_a_session_by_a_record_an_archive_and_the_history() {
     .concat();
     let (text, json) = cost_of(&r, &lines);
     for (change, input) in [
-        ("\"unassigned\"", 32),
-        ("\"in-review\"", 1 + 4),
+        ("\"unassigned\"", 1 + 32),
+        ("\"in-review\"", 4),
         ("\"named\"", 2),
         ("\"old-change\"", 8),
         ("\"done-change\"", 16),

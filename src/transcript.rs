@@ -991,11 +991,15 @@ pub struct Ties {
 }
 
 /// Returns the change of each episode of a session, by the first of these
-/// rules that gives one (design 0.8.1, item 21, step 5, and 0.8.2, item 8):
+/// rules that gives one (design 0.8.1, item 21, step 5, and 0.8.2, items 8
+/// and 9):
 ///
 /// 1. `--change`
 /// 2. the first slug of a change that the episode names or edits
-/// 3. the record that has the session as an acceptor
+/// 3. the record that has the session as an acceptor or as a follow-up. It
+///    applies only to the episodes that start at or after the first episode
+///    that rule 2 or rule 4 ties, in the order of the start times. If no
+///    episode has such a change, it applies to each episode.
 /// 4. the branch: the last segment of a branch of the episode that is the name
 ///    of a change
 /// 5. the paths: the started change whose `Files` match most of the files that
@@ -1003,31 +1007,51 @@ pub struct Ties {
 /// 6. the change of the episode before it in the same agent. For the first
 ///    episode of a subagent: the change of the main agent at its start.
 ///
+/// A main agent follows the order 1 to 6. A subagent has rule 6 before rule 3:
+/// with no change by rule 2, 4 or 5, it takes the change of its parent, and only
+/// then the change of the record. The record of an acceptor has the session of
+/// the parent, because the shell of a subagent has the session id of its
+/// parent. So rule 3 first would tie each subagent of the session to one change.
+///
 /// An episode that no rule ties has no change.
 fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
     if ties.forced.is_some() {
         return vec![ties.forced.clone(); s.episodes.len()];
     }
+    // The files of a session can come in any order, so the order of the
+    // episodes is the order of their start times. Episodes with the same
+    // start time keep the order of their first record.
+    let mut order: Vec<usize> = (0..s.episodes.len()).collect();
+    order.sort_by_key(|&i| s.episodes[i].start);
+    let named = |e: &Episode| e.mentions.iter().find(|m| ties.known.contains(*m)).cloned();
+    // The place of the first episode that rule 2 or rule 4 ties. The place in
+    // the order, not the time, decides, because episodes can start together.
+    let first = order.iter().position(|&i| {
+        let e = &s.episodes[i];
+        named(e).is_some() || branch_change(e, ties).is_some()
+    });
+    let mut place = vec![0; order.len()];
+    for (at, &i) in order.iter().enumerate() {
+        place[i] = at;
+    }
+    let by_record = |i: usize| {
+        let before_first = first.is_some_and(|f| place[i] < f);
+        ties.sessions.get(id).filter(|_| !before_first).cloned()
+    };
     let own = |e: &Episode| {
-        e.mentions
-            .iter()
-            .find(|m| ties.known.contains(*m))
-            .or_else(|| ties.sessions.get(id))
-            .cloned()
+        named(e)
             .or_else(|| branch_change(e, ties))
             .or_else(|| path_change(e, ties))
     };
     let mut out: Vec<Option<String>> = vec![None; s.episodes.len()];
-    // The files of a session can come in any order, so the order of the
-    // episodes is the order of their start times.
-    let mut order: Vec<usize> = (0..s.episodes.len()).collect();
-    order.sort_by_key(|&i| s.episodes[i].start);
     let (main, subagents): (Vec<usize>, Vec<usize>) = order
         .into_iter()
         .partition(|&i| s.episodes[i].raw_agent == "main");
     let mut before = None;
     for &i in &main {
-        before = own(&s.episodes[i]).or(before);
+        let e = &s.episodes[i];
+        let change = named(e).or_else(|| by_record(i)).or_else(|| own(e));
+        before = change.or(before);
         out[i] = before.clone();
     }
     let mut previous: HashMap<&str, Option<String>> = HashMap::new();
@@ -1042,7 +1066,7 @@ fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
                 open.and_then(|&m| out[m].clone())
             }),
         };
-        let change = own(e).or(before);
+        let change = own(e).or(before).or_else(|| by_record(i));
         previous.insert(&e.raw_agent, change.clone());
         out[i] = change;
     }
