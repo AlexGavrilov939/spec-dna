@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Two holes of the gate: a failed bound case, and a finding that a change of `spec-dna.toml` causes: plan
 
