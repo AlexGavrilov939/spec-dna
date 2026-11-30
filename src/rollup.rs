@@ -906,8 +906,9 @@ impl<'a> Rollup<'a> {
     }
 
     /// The reason why the area of a summary has no item in its frontier (design
-    /// 0.8.2, item 4). The documents of a source layer under the area give it.
-    fn empty_reason(&self, area: &[String]) -> &'static str {
+    /// 0.8.2, item 4). It says only what is true for each document of a source
+    /// layer under the area: they are all drafts, or they have these statuses.
+    fn empty_reason(&self, area: &[String]) -> String {
         let under: Vec<&Doc> = self
             .c
             .docs
@@ -919,23 +920,34 @@ impl<'a> Rollup<'a> {
                     && source_area(self.config, d).is_some_and(|a| within(&a, area))
             })
             .collect();
+        let mut statuses: Vec<&str> = under.iter().map(|d| d.status_str()).collect();
+        statuses.sort_unstable();
+        statuses.dedup();
         if under.is_empty() {
-            "no document of a source layer is in its area"
-        } else if under.iter().all(|d| d.status_str() == "draft") {
+            "no document of a source layer is in its area".to_string()
+        } else if statuses == ["draft"] {
             if under.iter().all(|d| d.ty.has_requirements()) {
-                "each requirement under it is a draft"
+                "each requirement under it is a draft".to_string()
             } else {
-                "each document under it is a draft"
+                "each document under it is a draft".to_string()
             }
         } else {
-            "no requirement under it is active"
+            let list: Vec<&str> = statuses
+                .iter()
+                .map(|s| if s.is_empty() { "none" } else { *s })
+                .collect();
+            format!(
+                "no document under it has an item to pin (status: {})",
+                list.join(", ")
+            )
         }
     }
 
     /// SD649 (design 0.8.2, item 4, #151): a summary that has no pin and an
     /// empty frontier, and that no roll-up document pins. A summary that another
     /// roll-up document pins is SD646, and a summary with an item in its
-    /// frontier is SD642, so each summary with no pin has one of the 3 codes.
+    /// frontier is SD642, so a summary with no pin and an area folder has one of the 3
+    /// codes, except where a stale or invalid pin of the pinning document speaks.
     /// A pin of another document that is stale or has a bad form still pins: the
     /// code of that document speaks. The target is empty.
     fn no_pin(&self) -> Vec<(u32, Finding)> {

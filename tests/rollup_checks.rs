@@ -1890,7 +1890,8 @@ fn the_message_of_sd649_names_the_reason_of_the_empty_frontier() {
     let found = lines_of(&out, "SD649");
     assert_eq!(found.len(), 1, "{out}");
     assert!(
-        found[0].contains("no requirement under it is active") && !found[0].contains("draft"),
+        found[0].contains("no document under it has an item to pin (status: retired)")
+            && !found[0].contains("draft"),
         "{}",
         found[0]
     );
@@ -1982,4 +1983,34 @@ fn sd649_is_not_new_against_a_base_that_has_it() {
     let (code, out) = check_all(&r);
     assert!(out.contains("error SD649"), "{out}");
     assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn the_reason_of_sd649_is_true_for_each_document_of_a_mixed_area() {
+    // The area `storage` holds a draft requirement and a proposed decision.
+    let r = note_project("standard", "[\"requirements\", \"decisions\"]");
+    r.write(
+        "docs/requirements/storage/log.md",
+        &CLOSING.replace("status: active", "status: draft"),
+    );
+    edit(
+        &r,
+        "docs/decisions/storage/use-sqlite.md",
+        "status: accepted",
+        "status: proposed",
+    );
+    r.write(
+        "docs/summaries/storage.md",
+        "---\nrests-on: []\n---\n# Storage\n\nThe service keeps its data in one file.\n",
+    );
+    let (_, out) = check_all(&r);
+    let found = lines_of(&out, "SD649");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].contains("no document under it has an item to pin (status: draft, proposed)")
+            && !found[0].contains("no requirement under it is active")
+            && !found[0].contains("each requirement under it is a draft"),
+        "{}",
+        found[0]
+    );
 }
