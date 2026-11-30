@@ -20,7 +20,7 @@ The responsible agent of t1 is `test-engineer`, of t2 and t3 `context-engineer`,
 - [x] t3: Build the tier `change` with its cap, its order, the note line and the key `changes`. Files: `src/context.rs`. Verify: `cargo test --test context_change` passes. Hours: 6.
 - [x] t4: Write the rule in the section of `context` and the term in the glossary. Files: `docs/commands.md`, `docs/glossary.md`. Verify: `pre-commit run --all-files`. Hours: 2.
 - [x] t5: Run the retrieval benchmark on the synthetic corpora `medium` and `large` at 4,000, 8,000 and 12,000 with a release build of the base and a release build of the change: the numbers must be equal, because the tasks have document targets. The numbers go in the pull request and the report. Files: none. Verify: the commands of the `Proof` section. Hours: 2.
-- [ ] t6: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish path-of-change --dry-run`. Hours: 2.
+- [x] t6: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish path-of-change --dry-run`. Hours: 2.
 
 ## Risks
 
