@@ -968,34 +968,237 @@ fn advisor_rule_note(
     ))
 }
 
-/// True if `line` names `version` as a whole version number: a digit or a dot and
-/// a digit before it, or after it, makes it part of a longer number. A tag such as
-/// `v0.8.1` and a name such as `spec-dna-0.8.1` count.
-#[allow(dead_code)]
-fn names_version(_line: &str, _version: &str) -> bool {
+/// The most paths that the note about the old version names.
+const MAX_OLD_VERSION_PATHS: usize = 20;
+
+/// True if `version` is a version number that a note can look for: it starts
+/// with a digit, it has at least 2 dots, and it has only letters, digits and
+/// `.`, `-` and `+`. A pin of an old project can be another text.
+fn is_searchable_version(version: &str) -> bool {
+    version.starts_with(|c: char| c.is_ascii_digit())
+        && version.matches('.').count() >= 2
+        && version
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
+}
+
+/// True if `line` names `version` as a whole version number: a digit, or a dot and
+/// a digit, before it or after it makes it part of a longer number, and so does a
+/// letter after it. A tag such as `v0.8.1` and a name such as `spec-dna-0.8.1`
+/// count. The text of `version` is ASCII.
+fn names_version(line: &str, version: &str) -> bool {
+    let mut from = 0;
+    while !version.is_empty() {
+        let Some(i) = line[from..].find(version) else {
+            return false;
+        };
+        let at = from + i;
+        let mut before = line[..at].chars().rev();
+        let before_ok = match before.next() {
+            None => true,
+            Some('v') => !before.next().is_some_and(char::is_alphanumeric),
+            Some('.') => !before.next().is_some_and(|c| c.is_ascii_digit()),
+            Some(c) => !c.is_alphanumeric(),
+        };
+        let mut after = line[at + version.len()..].chars();
+        let after_ok = match after.next() {
+            None => true,
+            Some('.') => !after.next().is_some_and(|c| c.is_ascii_digit()),
+            Some(c) => !c.is_alphanumeric(),
+        };
+        if before_ok && after_ok {
+            return true;
+        }
+        from = at + 1;
+    }
     false
+}
+
+/// True if a file is no place for a hand edit of the version of spec-dna, though
+/// it names the version: a lock file (it names the versions of other packages), a
+/// changelog (it names each old version, as its job), and a file in the folder of
+/// the state of spec-dna.
+fn names_versions_by_design(path: &str) -> bool {
+    if path == ".spec-dna" || path.starts_with(".spec-dna/") {
+        return true;
+    }
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    let stem = name.split('.').next().unwrap_or_default();
+    name.ends_with(".lock")
+        || name.ends_with("-lock.json")
+        || name.ends_with("-lock.yaml")
+        || name.ends_with("-lock.yml")
+        || name == "go.sum"
+        || name == "go.work.sum"
+        || ["changelog", "changes", "history", "news"].contains(&stem)
+}
+
+/// The note about the files that name the old version, or `None`. It searches the
+/// files that git tracks in `HEAD` (the tree that `upgrade` reads), and it skips a
+/// file that `upgrade` writes, removes or moves (`own`). A binary file does not
+/// count. The note names at most `MAX_OLD_VERSION_PATHS` paths, in the order of
+/// the paths. It is silent when the pin does not change, so a second run prints
+/// nothing.
+fn old_version_note(
+    git: &Git,
+    plan: &Plan,
+    own: &BTreeSet<String>,
+) -> Result<Option<String>, Fatal> {
+    let (from, to) = (plan.from.as_str(), plan.to.as_str());
+    if from == to || !is_searchable_version(from) {
+        return Ok(None);
+    }
+    let hits = git
+        .grep_lines(from, Some("HEAD"), false, &[])
+        .map_err(Fatal::Io)?;
+    let files: BTreeSet<&str> = hits
+        .iter()
+        .filter(|(path, _, line)| {
+            !own.contains(path) && !names_versions_by_design(path) && names_version(line, from)
+        })
+        .map(|(path, _, _)| path.as_str())
+        .collect();
+    if files.is_empty() {
+        return Ok(None);
+    }
+    let count = files.len();
+    let mut list = files
+        .iter()
+        .take(MAX_OLD_VERSION_PATHS)
+        .map(|p| format!("`{p}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if count > MAX_OLD_VERSION_PATHS {
+        list.push_str(&format!(", and {} more", count - MAX_OLD_VERSION_PATHS));
+    }
+    let what = if count == 1 {
+        "1 file that upgrade does not write".to_string()
+    } else {
+        format!("{count} files that upgrade does not write")
+    };
+    Ok(Some(format!(
+        "the old version `{from}` is still in {what}: {list}. A tag such as `v{from}` counts. upgrade edits none of them. If a file names the version of spec-dna, change it to `{to}` by hand"
+    )))
 }
 
 /// The effect of the commit of `upgrade` on the acceptance records of the open
 /// changes: the slugs that stay valid, and each slug that goes stale with the
-/// code paths that cause it.
-#[allow(dead_code)]
+/// code paths that cause it. Both lists are in the order of the slugs.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct RecordEffect {
     valid: Vec<String>,
     stale: Vec<(String, Vec<String>)>,
 }
 
-/// Decides for each record (SD929): it is stale if a path that the plan changes is
-/// a code path and the record lists it, or its scope matches it. Else it stays
-/// valid.
-#[allow(dead_code)]
+/// Decides for each record (SD929). The record has the hash of the code paths that
+/// `paths` lists, and the rule of the diff: a changed code path that `scope`
+/// matches must be in `paths`. So a record is stale if a path in `changed` is a
+/// code path (`is_code`) and the record lists it or its scope matches it. Else it
+/// stays valid.
 fn record_effects(
-    _records: &[(String, crate::record::Record)],
-    _changed: &BTreeSet<String>,
-    _is_code: &dyn Fn(&str) -> bool,
+    records: &[(String, crate::record::Record)],
+    changed: &BTreeSet<String>,
+    is_code: &dyn Fn(&str) -> bool,
 ) -> RecordEffect {
-    RecordEffect::default()
+    let code: Vec<&String> = changed.iter().filter(|p| is_code(p)).collect();
+    let mut sorted: Vec<&(String, crate::record::Record)> = records.iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut out = RecordEffect::default();
+    for (slug, rec) in sorted {
+        let hit: Vec<String> = code
+            .iter()
+            .filter(|p| rec.paths.contains(p) || crate::change::in_scope(&rec.scope, p))
+            .map(|p| p.to_string())
+            .collect();
+        if hit.is_empty() {
+            out.valid.push(slug.clone());
+        } else {
+            out.stale.push((slug.clone(), hit));
+        }
+    }
+    out
+}
+
+/// The note about the acceptance records of the open changes, or `None` if no
+/// change has a record. A record of a finished change is in the archive, and no
+/// check reads it again, so it is not in the note.
+fn records_note(tree: &Tree, plan: &Plan, own: &BTreeSet<String>) -> Option<String> {
+    let intent_dirs = crate::lifecycle::intent_dirs(&plan.fin);
+    let records: Vec<(String, crate::record::Record)> = tree
+        .files
+        .iter()
+        .filter_map(|p| {
+            crate::acceptance::record_folder(p, &intent_dirs).map(|(_, slug)| (p, slug))
+        })
+        .filter_map(|(p, slug)| {
+            let rec = crate::record::Record::parse(&tree_text(tree, p).ok()?).ok()?;
+            Some((slug, rec))
+        })
+        .collect();
+    if records.is_empty() {
+        return None;
+    }
+    let is_code = |p: &str| crate::tree::is_code_path(&plan.fin, p, &intent_dirs);
+    let effect = record_effects(&records, own, &is_code);
+    let quote = |slugs: Vec<&String>| {
+        slugs
+            .iter()
+            .map(|s| format!("`{s}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    if effect.stale.is_empty() {
+        return Some(format!(
+            "these acceptance records stay valid after the commit of upgrade: {}. upgrade changes no code path that a record lists or that its scope matches",
+            quote(effect.valid.iter().collect())
+        ));
+    }
+    let stale: Vec<String> = effect
+        .stale
+        .iter()
+        .map(|(slug, paths)| {
+            let paths: Vec<String> = paths.iter().map(|p| format!("`{p}`")).collect();
+            format!("`{slug}` (upgrade changes {})", paths.join(", "))
+        })
+        .collect();
+    let valid = if effect.valid.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "these acceptance records stay valid: {}; ",
+            quote(effect.valid.iter().collect())
+        )
+    };
+    Some(format!(
+        "after the commit of upgrade, {valid}these are stale (SD929), because upgrade changes a code path that the record lists or that its scope matches: {}. Accept the change again after the commit",
+        stale.join(", ")
+    ))
+}
+
+/// The notes that need the files of the project and git: the files that name the
+/// old version, and the acceptance records. `own` is the set of `upgrade`: each
+/// path that it writes, removes or moves.
+fn project_notes(repo: &Repo, tree: &Tree, plan: &Plan) -> Result<Vec<String>, Fatal> {
+    // No commit follows an empty plan, so a second run is silent.
+    if plan.is_empty() {
+        return Ok(Vec::new());
+    }
+    let own: BTreeSet<String> = plan
+        .writes
+        .keys()
+        .chain(&plan.removes)
+        .cloned()
+        .chain(
+            plan.docs
+                .moves
+                .iter()
+                .flat_map(|m| [m.from.clone(), m.to.clone()]),
+        )
+        .collect();
+    Ok(old_version_note(&repo.git, plan, &own)?
+        .into_iter()
+        .chain(records_note(tree, plan, &own))
+        .collect())
 }
 
 // --- the command ---
@@ -1636,7 +1839,8 @@ pub fn run(repo: &Repo, o: &RunOpts) -> Result<u8, Fatal> {
         } else {
             prove(tree, &plan)?
         };
-        let report = report(tree, &plan, &proof)?;
+        let mut report = report(tree, &plan, &proof)?;
+        report.notes.extend(project_notes(repo, tree, &plan)?);
         let files = if plan.is_empty() {
             Vec::new()
         } else {

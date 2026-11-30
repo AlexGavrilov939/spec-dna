@@ -2783,8 +2783,21 @@ fn old_version_note(from: &str, count: usize, list: &str) -> String {
 #[test]
 fn upgrade_lists_the_files_outside_its_set_that_name_the_old_version() {
     let r = project_of_0_7_1_with_old_names();
+    // The files of `upgrade`, from its own list.
+    let (code, json, err) = run(&r, &["upgrade", "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{json}{err}");
+    let own: Vec<&str> = json
+        .split("\"path\":\"")
+        .skip(1)
+        .filter_map(|s| s.split('"').next())
+        .collect();
+    assert!(own.contains(&"spec-dna.toml"), "{own:?}");
     let (code, out, err) = run(&r, &["upgrade"]);
     assert_eq!(code, 0, "{out}{err}");
+    // The tree after `upgrade` differs from the commit in its own files only.
+    for line in r.git_out(&["status", "--porcelain", "-uall"]).lines() {
+        assert!(own.contains(&&line[3..]), "{line}\n{own:?}");
+    }
     // The 3 files, in the order of their paths. No file that `upgrade` writes
     // (the generated files name 0.7.1 too), no lock file, no changelog, no
     // binary file, no longer number and no file of `.spec-dna/`.
@@ -2877,13 +2890,16 @@ fn upgrade_json_has_the_notes_of_the_text_output() {
     assert_eq!(code, 0, "{json}{err}");
     let want = format!("\"notes\":[\"{}\"]", notes.join("\",\""));
     assert!(json.contains(&want), "{want}\n{json}");
-    // A second run has an empty array.
+    // A second run has the field, and none of the 2 notes of the first run. The
+    // note about `typos` is not about a change of the plan, so it stays.
     let (code, _, err) = run(&r, &["upgrade"]);
     assert_eq!(code, 0, "{err}");
     r.commit("move to the new version");
     let (code, json, err) = run(&r, &["upgrade", "--json"]);
     assert_eq!(code, 0, "{json}{err}");
-    assert!(json.contains("\"notes\":[]"), "{json}");
+    assert!(json.contains("\"notes\":["), "{json}");
+    assert!(!json.contains("old version"), "{json}");
+    assert!(!json.contains("acceptance record"), "{json}");
 }
 
 /// A record of an open change, with the minimal fields that the reader needs.
