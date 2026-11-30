@@ -279,22 +279,23 @@ If `.claude/settings.json` of the project has `enabledPlugins` with a plugin who
 
 ## Spell checkers
 
-A spell checker can rewrite the hashes that spec-dna writes in text. The hash is a word to the checker. A marker with a changed hash gives SD501. The hashes have these forms:
+A spell checker can rewrite the hashes that spec-dna writes in text. The hash is a word to the checker. A marker with a changed hash gives SD501. A record with a changed hash fails `check`. The hashes have these forms:
 
 - `h:<16 hex digits>` in each marker: `<!-- spec-dna v… h:… -->`, `<!-- spec-dna:begin … h:… -->` and `<!-- spec-dna harness … h:… -->`;
 - `@<16 hex digits>` in a `CHANGE` or `REMOVE` delta line;
+- `tree = "<16 hex digits>"` and `brief = "<16 hex digits>"` in an acceptance record (`acceptance.toml`);
 - 64 hex digits in `[spec-dna-sha256]`.
 
-A test of `typos` 1.52.0 found only the hashes of the markers. Its pre-commit hook writes its fixes by default. The pattern below also covers the delta form. `codespell` and `cspell` found nothing in these forms. Add this line under `[default]` in `_typos.toml`, `typos.toml` or `.typos.toml`:
+A test of `typos` 1.52.0 found the hashes of the markers and the hashes of the 2 lines of a record: `tree` and `brief`. Its pre-commit hook writes its fixes by default. The pattern below also covers the delta form. `codespell` and `cspell` found nothing in these forms. Add this line under `[default]` in `_typos.toml`, `typos.toml` or `.typos.toml`:
 
 ```toml
 [default]
-extend-ignore-re = ['(?:h:|@)[0-9a-f]{16}\b']
+extend-ignore-re = ['(?:h:|@|tree = "|brief = ")[0-9a-f]{16}\b']
 ```
 
-With another tool, exclude the regular expression `(?:h:|@)[0-9a-f]{16}\b`.
+With another tool, exclude the regular expression `(?:h:|@|tree = "|brief = ")[0-9a-f]{16}\b`. The pattern `\b[0-9a-f]{16}\b` covers the same forms, and any other 16-digit word.
 
-`init` and `upgrade` print the line `note:` for a project that runs the hook `typos` and has no such setting. The detection reads the text of the files with no YAML parser. A line of `.pre-commit-config.yaml` is the hook when, with its indent, a leading dash and a trailing comment removed, it is `id: <name>` or `entry: <command>`, and the name, or the first word of the command, is `typos` or starts with `typos-`. No note is printed if `.pre-commit-config.yaml`, `_typos.toml`, `typos.toml`, `.typos.toml` or `pyproject.toml` holds the text `[0-9a-f]{16}`. `init` prints the note in each mode (a preview, a write and `--reconfigure`), and `upgrade` prints it after the `next:` line.
+`init` and `upgrade` print the line `note:` for a project that runs the hook `typos` and has no such setting. The detection reads the text of the files with no YAML parser. A line of `.pre-commit-config.yaml` is the hook when, with its indent, a leading dash and a trailing comment removed, it is `id: <name>` or `entry: <command>`, and the name, or the first word of the command, is `typos` or starts with `typos-`. No note is printed if `.pre-commit-config.yaml`, `_typos.toml`, `typos.toml`, `.typos.toml` or `pyproject.toml` has a line with the text `[0-9a-f]{16}` that guards the markers, the delta lines and the lines of a record. A line does it in one of 2 ways: it names the text `tree =` and the text `brief =`, as the pattern above does, or it names neither `h:` nor `@`, so the pattern is any 16-digit word. The pattern of 0.8.1, `(?:h:|@)[0-9a-f]{16}\b`, covers the markers and the delta lines only. A project that has it gets the note again. `init` prints the note in each mode (a preview, a write and `--reconfigure`), and `upgrade` prints it after the `next:` line.
 
 ## A hook that runs the tests
 

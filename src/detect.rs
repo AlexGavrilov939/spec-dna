@@ -1544,10 +1544,32 @@ pub const TYPOS_FILES: [&str; 5] = [
     "pyproject.toml",
 ];
 
-/// The pattern that keeps `typos` away from the 16-digit hashes of the
-/// markers of spec-dna (docs/init.md, "Spell checkers"). A file that holds it
-/// is a file of a project that has set `typos` already.
+/// The part of a pattern that keeps `typos` away from the 16-digit hashes that
+/// spec-dna writes (docs/init.md, "Spell checkers"). A line of a file of the
+/// project that holds it guards the hashes, if it also covers each line form
+/// (see [`typos_guard_line`]).
 const TYPOS_GUARD: &str = "[0-9a-f]{16}";
+
+/// The text of the 2 lines of an acceptance record that hold a hash: the
+/// pattern of 0.8.1 covered the markers and the delta lines only.
+const TYPOS_RECORD_LINES: [&str; 2] = ["tree = ", "brief = "];
+
+/// True if a line of a spell-check setting guards the hashes of the markers, of
+/// the delta lines and of the lines of an acceptance record. It has
+/// [`TYPOS_GUARD`], and one of 2 things holds:
+///
+/// - it names the 2 lines of a record (`tree = ` and `brief = `), as the
+///   documented pattern does, or
+/// - it names no marker or delta form (`h:` or `@`), so the pattern is any
+///   16-digit word, such as `\b[0-9a-f]{16}\b`.
+///
+/// The pattern of 0.8.1, `(?:h:|@)[0-9a-f]{16}\b`, names the forms of the
+/// markers and the delta lines only, so it guards nothing here.
+fn typos_guard_line(line: &str) -> bool {
+    line.contains(TYPOS_GUARD)
+        && (TYPOS_RECORD_LINES.iter().all(|form| line.contains(form))
+            || !(line.contains("h:") || line.contains('@')))
+}
 
 /// True if a `.pre-commit-config.yaml` text runs the hook `typos`. A line scan
 /// reads each line, with no YAML parser: a line that is `id: <name>` or
@@ -1588,7 +1610,7 @@ pub fn typos_unguarded(read: &dyn Fn(&str) -> Option<String>) -> bool {
     read(TYPOS_FILES[0]).is_some_and(|t| typos_hook(&t))
         && !TYPOS_FILES
             .iter()
-            .any(|f| read(f).is_some_and(|t| t.contains(TYPOS_GUARD)))
+            .any(|f| read(f).is_some_and(|t| t.lines().any(typos_guard_line)))
 }
 
 /// The commands that run the tests (design 0.8.1, D89): the words of an entry,

@@ -2926,7 +2926,7 @@ pub fn profile_skills(profile: Profile, level: Level, on: &dyn Fn(Skill) -> bool
 /// The note for a project whose pre-commit hook `typos` can rewrite the hashes
 /// of the markers (docs/init.md, "Spell checkers"). The hash is a word to
 /// `typos`, which writes its fixes by default.
-const TYPOS_NOTE: &str = "the pre-commit hook `typos` can rewrite the 16-digit hashes of the spec-dna markers (`h:<hash>`), and a marker with a changed hash gives SD501. Add this line under `[default]` in _typos.toml: extend-ignore-re = ['(?:h:|@)[0-9a-f]{16}\\b'] (docs/init.md#spell-checkers)";
+const TYPOS_NOTE: &str = "the pre-commit hook `typos` can rewrite the 16-digit hashes of the spec-dna markers (`h:<hash>`) and of the lines `tree` and `brief` of an acceptance record. A changed hash makes `check` fail. Add this line under `[default]` in _typos.toml: extend-ignore-re = ['(?:h:|@|tree = \"|brief = \")[0-9a-f]{16}\\b'] (docs/init.md#spell-checkers)";
 
 /// The note `TYPOS_NOTE`, if the project runs the hook `typos` and has no
 /// setting for the hashes. `read` gives the text of a file of the project.
