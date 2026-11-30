@@ -109,6 +109,8 @@ In `standard`, a mature corpus that links no tests yet gets one SD608 for each a
 | `[harness] protect-approvals` | not written | not written | `true` |
 | `[harness] subagent-card` | `false` | `true` | `true` |
 | `[harness] fix-limit` | `0` | `3` | `3` |
+| `[harness] card-agents` | `["spec-dna"]` | `["spec-dna"]` | `["spec-dna"]` |
+| `[harness] return-states` | not written, and `[]` for a project with [agent files of its own](harness.md#agent-files-of-the-project) | as `lite` | as `lite` |
 | `[evidence] reports` | not written | `[]`, with a comment | `[]`, with a comment |
 | `[evidence] reliable-for` | not written | not written | `# reliable-for = "higher-risk"`, as a comment |
 | `[change] acceptance-for` | not written | not written | not written |
@@ -118,7 +120,7 @@ In `standard`, a mature corpus that links no tests yet gets one SD608 for each a
 | `[harness.roles]` `advisor` (question 13) | `none` | `none` | `fable` |
 | `[budgets.area]` | not written | `soft = 60000`, `hard = 120000` | `soft = 40000`, `hard = 80000` |
 
-- `init` writes `subagent-card` and `fix-limit` in a new configuration only. `--reconfigure` and `upgrade` add none, and keep the keys of the file. A key that is on writes its [hooks](harness.md#spec-dna-hook-subagent-card) in each profile, also in `lite`. In a new `lite` project, only `spec-dna.toml` has the 2 more lines.
+- `init` writes `subagent-card` and `fix-limit` in a new configuration only. `--reconfigure` and `upgrade` add none, and keep the keys of the file. A key that is on writes its [hooks](harness.md#spec-dna-hook-subagent-card) in each profile, also in `lite`. In a new `lite` project, only `spec-dna.toml` has the 2 more lines. `card-agents` and `return-states` follow the same rule, and a project with agent files of its own also gets `subagent-card = false` ([init.md](init.md#a-project-with-agent-files-of-its-own)).
 - `[budgets.area]` scales with the budget level of question 9. The level `relaxed` doubles the 2 values, the level `tight` halves them, and the level `off` writes no table. This applies to a new project only. `--reconfigure` keeps the table of the file at each budget level, and writes none for a file that has none ([config.md](config.md#area-budget)).
 - The profile also sets the default of `[change] acceptance-for` at run time: `all` in `strict`, and `higher-risk` in `standard` and `lite` ([config.md](config.md#the-acceptance-record)). `init` writes nothing, so a change of `profile` moves the default. In `standard`, only a `higher-risk` change needs an acceptance record. In `strict`, each change that has a plan needs one. In `lite` the codes are off, so the key has an effect only with a rule for the group `acceptance`. A key in the file replaces the default.
 - The key `advisor` of the entry `acceptor` has a default for each profile: `false` in `standard` and `true` in `strict`. `init` writes it only where the role `acceptor` is on, and `lite` has no such role. A file with the entry and no key gets the default of its profile at run time. With `false`, `acceptor.md` has a line that asks the agent not to consult the advisor ([config.md](config.md#the-key-advisor-of-the-entry-acceptor)).

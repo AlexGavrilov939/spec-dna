@@ -877,13 +877,24 @@ fn settle_approvals_hook(plan: &mut Plan) {
 /// 0.8.1). `new_config` is true when no `spec-dna.toml` exists. A current file
 /// keeps its keys, and a file with no key gets none, so `--reconfigure` adds no
 /// hook to a project of 0.8.0.
-fn settle_report_hooks(plan: &mut Plan, new_config: bool) {
+///
+/// A new configuration also gets `card-agents = ["spec-dna"]`. For a project with
+/// agent files of its own (`own`, design 0.8.2, D105), it gets
+/// `subagent-card = false` and `return-states = []` too: the words and the commit
+/// rules of its team stay.
+fn settle_report_hooks(plan: &mut Plan, new_config: bool, own: bool) {
     if !new_config || plan.harness.level == Level::None {
         return;
     }
     let on = plan.profile != Profile::Lite;
-    plan.harness.subagent_card.get_or_insert(on);
+    plan.harness.subagent_card.get_or_insert(on && !own);
     plan.harness.fix_limit.get_or_insert(if on { 3 } else { 0 });
+    plan.harness
+        .card_agents
+        .get_or_insert_with(|| vec!["spec-dna".to_string()]);
+    if own {
+        plan.harness.return_states.get_or_insert_with(Vec::new);
+    }
 }
 
 /// Sets `[harness.roles] acceptor.advisor` (design 0.8.0, D81 items 2, 6 and 7)
@@ -3960,6 +3971,9 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         defaults(&facts, Some(&root))
     };
     let existing = harness_existing(repo);
+    // The agent files of the project, on the disk: also a file that git does not
+    // track yet (design 0.8.2, D105).
+    let own_agents = !harness::own_agent_files(&existing).is_empty();
     let was_none = plan
         .harness_old
         .as_ref()
@@ -4024,7 +4038,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     settle_evals(&mut plan);
     settle_approvals_hook(&mut plan);
     settle_advisor(&mut plan);
-    settle_report_hooks(&mut plan, !exists);
+    settle_report_hooks(&mut plan, !exists, own_agents);
     let mut offered = before.clone();
     // The offered defaults are the defaults of the profile that was chosen.
     offered.apply_preset(plan.profile);
@@ -4035,7 +4049,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     settle_evals(&mut offered);
     settle_approvals_hook(&mut offered);
     settle_advisor(&mut offered);
-    settle_report_hooks(&mut offered, !exists);
+    settle_report_hooks(&mut offered, !exists, own_agents);
     let text = render(&plan);
     // spec-dna never writes a configuration that it cannot read.
     let parsed = Config::parse(&text)

@@ -139,6 +139,16 @@ The role `advisor` of a new configuration is `none` in `lite` and `standard`, an
 
 `init` writes the keys `subagent-card` and `fix-limit` of [the 3 hooks](harness.md#spec-dna-hook-subagent-card) only when no `spec-dna.toml` exists and the level is not `none`. No question and no answers key sets them: edit the file to change them. `init --reconfigure` and `upgrade` keep the keys of the file, and add none, also for a new harness. So a project of 0.8.0 gets no new hook until a person adds the keys.
 
+### A project with agent files of its own
+
+A project has [agent files of its own](harness.md#agent-files-of-the-project) when `.claude/agents/` has a file `<name>.md` with a front matter `name` and no harness marker. `init` reads the files on the disk, also a file that git does not track yet. Such a team can have status words and commit rules of its own, so the card and the return states of spec-dna would give its agents 2 sets of rules. For a new configuration, `init` then writes these keys:
+
+- `subagent-card = false`, so the hooks `subagent-card` and `return-state` are off.
+- `return-states = []`, so no text of the harness names a state: step 3 of the skill `execute` tells the main session to act by the rules of the agent file, and the message of `fix-limit` has no sentence on a state.
+- `card-agents = ["spec-dna"]`, as for each new configuration. A project that turns the card on later gives the card to the agents of spec-dna only.
+
+`init` never edits the agent file of the project, and it never replaces it. To use your own words, set `return-states` to the 4 lines of your team ([harness.md](harness.md#return-states)). To use the 4 lines of 0.8.1, write them in the key: with no key, `upgrade` adds `[]` again. To turn the card on, set `subagent-card = true`. `init --reconfigure` keeps the keys of the file and adds none, so a project of 0.8.1 with agent files of its own gets the 2 lines from `upgrade` only ([Upgrade](#upgrade)).
+
 `init` with no `--reconfigure` on a project that has a `spec-dna.toml` applies no preset, and `upgrade` applies none. With `--reconfigure`, a harness is new if the file has no `[harness]` table or has the level `none`. A new harness takes the advisor of the profile. A harness that the file has keeps its role `advisor`, also with a new answer to question 1.
 
 If the advisor is on and the change policy is `none`, no change has a class. The model-team line then asks for no consult ([harness.md](harness.md#the-advisor-of-the-team)), and `init` prints this warning:
@@ -241,7 +251,7 @@ Then the preview shows the full `spec-dna.toml` and each file to create or chang
 
 The harness block of the preview shows each harness file with `create`, `change` or `remove` and a note. It also shows the warnings and the reasons for disabled roles. When `init` creates or changes `.claude/agents/Explore.md`, a note says that the file replaces the built-in `Explore` subagent of Claude Code. The note also says how to remove it: `researcher = { claude-code = "none" }` and `init --reconfigure`.
 
-The block shows the bytes that the harness adds to each request of the main session. After a write, `init` tells you to restart Claude Code. The block also has a note on the hooks. The note names 0.8.1 if `subagent-card` or `fix-limit` writes its hook entries, which is the default of a new project of `standard` or `strict`. Else it names 0.7.0 if `protect-approvals` writes its hook entry. Else it names 0.6.0 if `protect-tests` writes its hook entry. Otherwise, the note is `Each teammate needs spec-dna 0.5.0 or later on PATH for the hooks.`
+The block shows the bytes that the harness adds to each request of the main session. After a write, `init` tells you to restart Claude Code. The block also has a note on the hooks. The note names 0.8.2 if a command of these hooks has a flag `--state`, `--agent` or `--blocked`, which is the default of a new project of `standard` or `strict` (`card-agents = ["spec-dna"]`). Else it names 0.8.1 if `subagent-card` or `fix-limit` writes its hook entries. Else it names 0.7.0 if `protect-approvals` writes its hook entry. Else it names 0.6.0 if `protect-tests` writes its hook entry. Otherwise, the note is `Each teammate needs spec-dna 0.5.0 or later on PATH for the hooks.`
 
 After the list, the preview gives the diff of each file other than `spec-dna.toml`. This includes the harness files and the files that `init` removes. A new file shows as a diff against `/dev/null`. A file that `init` removes shows as a diff to `/dev/null`.
 
@@ -380,3 +390,4 @@ A smaller level removes the generated files that it no longer produces, if you d
 - `init` keeps a generated file that you edited, or that has text after its marker, and it prints `kept <path>: edited by hand (SD501)`. `check` reports the file. Delete it. Then run `init` to generate it again.
 - `init` never removes a file on this path. Only `--reconfigure` removes files.
 - `init --dry-run` on this path shows the diff of each file, also of the harness files. With `--json`, `files` has a `diff` for each file.
+- `spec-dna upgrade` also reads the agent files of the project in the tree of `HEAD` ([above](#a-project-with-agent-files-of-its-own)). If there are some, it adds `return-states = []` to a `[harness]` that has no such key, and `card-agents = ["spec-dna"]` to a file that sets `subagent-card = true` and has no such key. It prints a `note:` line for each line that it adds, and it changes no key that the file sets. `init` on this path adds none.

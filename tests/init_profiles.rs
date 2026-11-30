@@ -1896,3 +1896,829 @@ fn the_ci_jobs_that_init_writes_install_the_version_of_the_binary() {
         "the pin is the version"
     );
 }
+
+// ---- The return states and the card agents (design 0.8.2, D105) ----
+
+/// An agent file of the project: a front matter `name`, and no marker.
+const OWN_AGENT: &str =
+    "---\nname: builder\ndescription: Builds the code of this project.\n---\nBuild the task.\n";
+
+/// The 0.8.1 text of step 3 of the skill `execute`, in its first words.
+const STEP_3_OF_0_8_1: &str = "3. If the report ends with `State: <state>`, act on it.";
+
+/// The text of step 3 when `return-states` is `[]`.
+const STEP_3_OFF: &str = "3. Read the report, and act on it by the rules of the agent file of the subagent. Do not send the same brief again.";
+
+/// The words of a team, in the order of the 4 meanings.
+const TEAM_WORDS: [&str; 4] = ["FINISHED", "FINISHED_WITH_NOTES", "NEED_INFO", "STUCK"];
+
+/// The file `spec-dna.toml` without the 2 keys of 0.8.2. The result is the file
+/// of a project of 0.8.1.
+fn without_new_keys(cfg: &str) -> String {
+    cfg.lines()
+        .filter(|l| !l.starts_with("card-agents") && !l.starts_with("return-states"))
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
+/// A project of 0.8.1: the file of a new project with none of the 2 new keys,
+/// and the files that `init --reconfigure` writes for it. A build that writes
+/// the keys in a new file gets the project of 0.8.1 by this step.
+fn project_of_0_8_1(profile: &str) -> Repo {
+    project_of_0_8_1_with(profile, false)
+}
+
+/// Like `project_of_0_8_1`, with the skill `execute` on: it is off by default,
+/// and its step 3 holds the states.
+fn project_with_execute(profile: &str) -> Repo {
+    project_of_0_8_1_with(profile, true)
+}
+
+fn project_of_0_8_1_with(profile: &str, execute: bool) -> Repo {
+    let mut answers = format!("profile = \"{profile}\"\n");
+    if execute {
+        let mut skills = default_skills();
+        skills.push("execute".to_string());
+        let list: Vec<String> = skills.iter().map(|s| format!("\"{s}\"")).collect();
+        answers += &format!("harness-skills = [{}]\n", list.join(", "));
+    }
+    let r = repo();
+    let (code, out, err) = init_with(&r, &answers, &[]);
+    assert_eq!(code, 0, "{profile}: {out}{err}");
+    r.commit("adopt spec-dna");
+    r.write("spec-dna.toml", &without_new_keys(&r.read("spec-dna.toml")));
+    reconfigure(&r, "");
+    r
+}
+
+/// Commits an agent file of the project in `.claude/agents/builder.md`.
+fn add_own_agent(r: &Repo) {
+    r.write(".claude/agents/builder.md", OWN_AGENT);
+    r.commit("an agent of the project");
+}
+
+/// The strings of a list key of `[harness]`, or `None` if the key is absent.
+fn harness_list(r: &Repo, key: &str) -> Option<Vec<String>> {
+    at(&table(r), &format!("harness.{key}"))
+        .and_then(toml::Value::as_array)
+        .map(|a| a.iter().map(|v| v.as_str().unwrap().to_string()).collect())
+}
+
+/// The words of a shell command, as a POSIX shell gives them: single quotes
+/// keep a word, and `''` is an empty word.
+fn shell_words(command: &str) -> Vec<String> {
+    let (mut words, mut word, mut open, mut quoted) = (Vec::new(), String::new(), false, false);
+    for c in command.chars() {
+        match c {
+            '\'' => {
+                open = !open;
+                quoted = true;
+            }
+            c if c.is_whitespace() && !open => {
+                if quoted || !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                quoted = false;
+            }
+            c => word.push(c),
+        }
+    }
+    if quoted || !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+/// The command of the hook `name` in `.claude/settings.json`, without the
+/// `spec-dna hook ` and the end `2>/dev/null || true`.
+fn hook_command(r: &Repo, name: &str) -> Option<String> {
+    let settings = r.read(".claude/settings.json");
+    let head = format!("\"command\": \"spec-dna hook {name}");
+    let line = settings.lines().find(|l| l.contains(&head))?;
+    let text = line.trim().strip_prefix("\"command\": \"")?;
+    let text = text
+        .strip_suffix('"')?
+        .strip_suffix(" 2>/dev/null || true")?;
+    text.strip_prefix("spec-dna hook ").map(str::to_string)
+}
+
+/// Runs the hook `name` as the settings file of the project runs it: the same
+/// flags, `stdin` as the event, and the folder `tmp` as `TMPDIR`. Returns the
+/// output.
+fn run_hook(r: &Repo, tmp: &Repo, name: &str, stdin: &str) -> String {
+    let command = hook_command(r, name).unwrap_or_else(|| panic!("no hook {name}"));
+    run_hook_args(r, tmp, &shell_words(&command), stdin)
+}
+
+fn run_hook_args(r: &Repo, tmp: &Repo, args: &[String], stdin: &str) -> String {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(BIN)
+        .arg("hook")
+        .args(args)
+        .current_dir(&r.dir)
+        .env("TMPDIR", &tmp.dir)
+        .env("CLAUDE_PROJECT_DIR", &r.dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{args:?}");
+    assert_eq!(out.stderr, b"", "{args:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn start_event(agent_type: &str) -> String {
+    format!(
+        r#"{{"session_id":"s1","hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"{agent_type}"}}"#
+    )
+}
+
+fn stop_event(agent_type: &str, report: &str) -> String {
+    format!(
+        r#"{{"session_id":"s1","hook_event_name":"SubagentStop","agent_id":"a1","agent_type":"{agent_type}","stop_hook_active":false,"last_assistant_message":"{}"}}"#,
+        report.replace('\n', "\\n")
+    )
+}
+
+/// The card in the output of `subagent-card`, or `None` for no output.
+fn card_of(out: &str) -> Option<String> {
+    let rest = out.split("\"additionalContext\":\"").nth(1)?;
+    Some(rest.strip_suffix("\"}}\n")?.replace("\\n", "\n"))
+}
+
+/// The reason in the output of `return-state`, or `None` for no output.
+fn block_reason(out: &str) -> Option<String> {
+    out.strip_prefix("{\"decision\":\"block\",\"reason\":\"")?
+        .strip_suffix("\"}\n")
+        .map(str::to_string)
+}
+
+/// Commits the key `return-states` with `words`, after the key
+/// `subagent-card`.
+fn set_states(r: &Repo, words: &[&str]) {
+    let list: Vec<String> = words.iter().map(|w| format!("\"{w}\"")).collect();
+    let cfg = r.read("spec-dna.toml");
+    assert_eq!(cfg.matches("subagent-card = true\n").count(), 1, "{cfg}");
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace(
+            "subagent-card = true\n",
+            &format!(
+                "subagent-card = true\nreturn-states = [{}]\n",
+                list.join(", ")
+            ),
+        ),
+    );
+    r.commit("set the return states");
+}
+
+/// #153: the test of the change. A project with an agent file of its own gets
+/// no state of spec-dna from `upgrade`.
+#[test]
+fn upgrade_turns_the_return_states_off_for_an_agent_file_of_the_project() {
+    let r = project_with_execute("standard");
+    let skill = skill_file("execute");
+    // The positive control: the skill holds the 4 states, and with no agent file
+    // of the project `upgrade` changes nothing.
+    assert!(r.read(&skill).contains(STEP_3_OF_0_8_1));
+    assert!(hook_command(&r, "return-state").is_some());
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("nothing to change"), "{out}");
+    add_own_agent(&r);
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(harness_list(&r, "return-states"), Some(Vec::new()), "{out}");
+    // The entry of `return-state` goes too: it would block each agent that has
+    // no line of the 0.8.1 states. The card hook stays.
+    assert_eq!(hook_command(&r, "return-state"), None);
+    assert!(!r.read(".claude/settings.json").contains("return-state"));
+    assert!(hook_command(&r, "subagent-card").is_some());
+    let text = r.read(&skill);
+    assert!(!text.contains("State:"), "{text}");
+    assert!(text.contains(STEP_3_OFF), "{text}");
+    let note = "note: .claude/agents/ has 1 agent files of the project, so upgrade turned the return states of spec-dna off ([harness] return-states = []); to use them, set the 4 lines of your team (docs/harness.md#return-states)";
+    assert!(out.lines().any(|l| l == note), "{out}");
+    // A second run is silent.
+    r.commit("upgrade");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("nothing to change"), "{out}");
+    assert!(!out.contains("agent files of the project"), "{out}");
+}
+
+#[test]
+fn upgrade_gives_the_card_to_the_agents_of_spec_dna_only() {
+    let r = project_of_0_8_1("standard");
+    add_own_agent(&r);
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(
+        harness_list(&r, "card-agents"),
+        Some(vec!["spec-dna".to_string()]),
+        "{out}"
+    );
+    let note = "note: .claude/agents/ has 1 agent files of the project, so upgrade gave the card of spec-dna to the agents of spec-dna only ([harness] card-agents = [\"spec-dna\"]); to give it to each agent, set card-agents = [\"*\"]";
+    assert!(out.lines().any(|l| l == note), "{out}");
+    // The files follow the keys, and `check` agrees.
+    let command = hook_command(&r, "subagent-card").unwrap();
+    assert!(command.contains("--agent=general-purpose"), "{command}");
+    assert!(!command.contains("--agent=builder"), "{command}");
+    r.commit("upgrade");
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // A key that the file sets stays: `["*"]` is the choice of the person.
+    let r = project_of_0_8_1("standard");
+    let cfg = r.read("spec-dna.toml");
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace(
+            "subagent-card = true\n",
+            "subagent-card = true\ncard-agents = [\"*\"]\n",
+        ),
+    );
+    add_own_agent(&r);
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(harness_list(&r, "card-agents"), Some(vec!["*".to_string()]));
+    assert!(!out.contains("gave the card of spec-dna"), "{out}");
+    // No `subagent-card = true`: no card to limit.
+    let r = project_of_0_8_1("lite");
+    add_own_agent(&r);
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(harness_list(&r, "card-agents"), None, "{out}");
+    assert!(!out.contains("gave the card of spec-dna"), "{out}");
+}
+
+/// Guard: a file that is no agent file of the project gives no new line.
+#[test]
+fn upgrade_adds_no_line_where_the_project_has_no_agent_file_of_its_own() {
+    let r = project_of_0_8_1("standard");
+    let before = r.read("spec-dna.toml");
+    // A README with no front matter, a file in a folder, a file with a front
+    // matter and no `name`, and a generated file that a person edited.
+    r.write(".claude/agents/README.md", "# The agents\n\nNotes.\n");
+    r.write(".claude/agents/old/builder.md", OWN_AGENT);
+    r.write(
+        ".claude/agents/notes.md",
+        "---\ndescription: Notes.\n---\nText.\n",
+    );
+    let generated = names_in(&r, ".claude/agents")
+        .into_iter()
+        .find(|n| n != "model-team.md" && r.read(&format!(".claude/agents/{n}")).contains("name: "))
+        .expect("the project has a generated agent file");
+    let path = format!(".claude/agents/{generated}");
+    let text = r.read(&path);
+    assert!(text.contains("<!-- spec-dna harness v"), "{text}");
+    r.write(&path, &text.replacen("\n---\n", "\n---\nMy own rule.\n", 1));
+    r.commit("files that are no agent file of the project");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(r.read("spec-dna.toml"), before, "{out}");
+    assert!(!out.contains("agent files of the project"), "{out}");
+    // `init --reconfigure` adds no key to a file of 0.8.1 either, also with an
+    // agent file of the project.
+    add_own_agent(&r);
+    reconfigure(&r, "");
+    assert_eq!(r.read("spec-dna.toml"), before);
+}
+
+/// Guard: a project of 0.8.1 with no new key keeps the bytes of 0.8.1, and
+/// `check` gives no SD502.
+#[test]
+fn a_project_of_0_8_1_with_no_new_key_keeps_the_bytes_of_0_8_1() {
+    let r = project_of_0_8_1("standard");
+    assert_eq!(
+        r.read(".claude/settings.json"),
+        harness_golden("settings-standard-0.8.1.json")
+    );
+    assert_eq!(
+        normalize_marker(&r.read(".claude/agents/model-team.md")),
+        harness_golden("model-team-no-advisor-0.8.1.md")
+    );
+    let tmp = Repo::empty();
+    let card = harness_golden("card-0.8.1.txt");
+    let card = card.trim_end_matches('\n');
+    assert_eq!(card.len(), 788);
+    let out = run_hook(&r, &tmp, "subagent-card", &start_event("builder"));
+    assert_eq!(card_of(&out).as_deref(), Some(card));
+    let out = run_hook(&r, &tmp, "subagent-card", &start_event("acceptor"));
+    let acceptor = card_of(&out).unwrap();
+    assert_eq!(acceptor.len(), 791);
+    assert_eq!(
+        acceptor,
+        card.replacen(
+            "3. Do not commit, push or change the git state.",
+            "3. Commit only `acceptance.toml`, and do not push.",
+            1
+        )
+    );
+    let out = run_hook(&r, &tmp, "return-state", &stop_event("builder", "Done."));
+    assert!(block_reason(&out).unwrap().ends_with(
+        "`State: COMPLETE`, `State: COMPLETE_WITH_CONCERNS`, `State: NEEDS_CONTEXT` or `State: BLOCKED`."
+    ));
+    let done = stop_event("builder", "Done.\nState: BLOCKED");
+    assert_eq!(run_hook(&r, &tmp, "return-state", &done), "");
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("SD502"), "{out}");
+    // The skill `execute` of such a project is the skill of 0.8.1.
+    let r = project_with_execute("standard");
+    assert_eq!(
+        normalize_marker(&r.read(&skill_file("execute"))),
+        harness_golden("skills/spec-dna-execute.md")
+    );
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn the_return_states_of_the_file_reach_the_card_and_the_hook() {
+    let r = project_with_execute("standard");
+    set_states(&r, &TEAM_WORDS);
+    let (code, out, err) = run(&r, &["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let tmp = Repo::empty();
+    let out = run_hook(&r, &tmp, "subagent-card", &start_event("builder"));
+    let card = card_of(&out).unwrap();
+    let line6 = "6. End the report with one line: `FINISHED`, `FINISHED_WITH_NOTES`, `NEED_INFO` or `STUCK`.";
+    assert_eq!(card.lines().last(), Some(line6), "{card}");
+    assert!(!card.contains("State:"), "{card}");
+    // A report that ends with the first word gives no block, and the state of
+    // 0.8.1 is no state of this team.
+    let done = stop_event("builder", "Done.\nFINISHED");
+    assert_eq!(run_hook(&r, &tmp, "return-state", &done), "");
+    let old = stop_event("builder", "Done.\nState: COMPLETE");
+    let reason = block_reason(&run_hook(&r, &tmp, "return-state", &old)).expect("a block");
+    assert!(
+        reason.ends_with("`FINISHED`, `FINISHED_WITH_NOTES`, `NEED_INFO` or `STUCK`."),
+        "{reason}"
+    );
+    // The skill holds the words too.
+    let skill = r.read(&skill_file("execute"));
+    assert!(!skill.contains("State:"), "{skill}");
+    for word in TEAM_WORDS {
+        assert!(skill.contains(word), "{word}\n{skill}");
+    }
+    // The card of `acceptor` keeps 800 bytes or fewer with 80 bytes of words.
+    let long = [
+        "A".repeat(20),
+        "B".repeat(20),
+        "C".repeat(20),
+        "D".repeat(20),
+    ];
+    let cfg = r.read("spec-dna.toml");
+    let old = cfg
+        .lines()
+        .find(|l| l.starts_with("return-states"))
+        .unwrap();
+    let quoted: Vec<String> = long.iter().map(|w| format!("\"{w}\"")).collect();
+    let new = format!("return-states = [{}]", quoted.join(", "));
+    r.write("spec-dna.toml", &cfg.replace(old, &new));
+    reconfigure(&r, "");
+    let out = run_hook(&r, &tmp, "subagent-card", &start_event("acceptor"));
+    let card = card_of(&out).unwrap();
+    assert!(card.len() <= 800, "{} bytes\n{card}", card.len());
+    assert!(card.contains(&format!("`{}`", long[3])), "{card}");
+}
+
+#[test]
+fn an_empty_list_of_return_states_has_no_line_6_and_no_check() {
+    let r = project_with_execute("standard");
+    set_states(&r, &[]);
+    let (code, out, err) = run(&r, &["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let tmp = Repo::empty();
+    let out = run_hook(&r, &tmp, "subagent-card", &start_event("builder"));
+    let card = card_of(&out).unwrap();
+    assert_eq!(card.lines().count(), 6, "{card}");
+    assert!(!card.contains("State"), "{card}");
+    assert!(
+        card.contains("add `Lessons:` at the end of the report, with one line for each:"),
+        "{card}"
+    );
+    // The harness writes no entry for `return-state`.
+    assert_eq!(hook_command(&r, "return-state"), None);
+    let skill = r.read(&skill_file("execute"));
+    assert!(skill.contains(STEP_3_OFF), "{skill}");
+    // The message of `fix-limit` has no last sentence.
+    let args = shell_words(&hook_command(&r, "fix-limit").unwrap());
+    let fail = r#"{"session_id":"s1","hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_input":{"command":"make test"}}"#;
+    let edit = format!(
+        r#"{{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{{"file_path":"{}/src/a.rs"}}}}"#,
+        r.dir.display()
+    );
+    assert_eq!(run_hook_args(&r, &tmp, &args, fail), "");
+    let mut said = String::new();
+    for _ in 0..3 {
+        run_hook_args(&r, &tmp, &args, &edit);
+        said = run_hook_args(&r, &tmp, &args, fail);
+    }
+    assert!(
+        said.contains("spec-dna fix limit: this command failed after 3 fixes."),
+        "{said}"
+    );
+    assert!(!said.contains("State"), "{said}");
+    assert!(said.contains("the next step that you propose.\""), "{said}");
+}
+
+#[test]
+fn card_agents_limit_the_card_and_the_check() {
+    let r = project_of_0_8_1("standard");
+    let cfg = r.read("spec-dna.toml");
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace(
+            "subagent-card = true\n",
+            "subagent-card = true\ncard-agents = [\"spec-dna\"]\n",
+        ),
+    );
+    reconfigure(&r, "");
+    let tmp = Repo::empty();
+    for (agent, card) in [
+        ("builder", false),
+        ("Plan", false),
+        ("Explore", true),
+        ("general-purpose", true),
+        ("verifier", true),
+    ] {
+        let out = run_hook(&r, &tmp, "subagent-card", &start_event(agent));
+        assert_eq!(card_of(&out).is_some(), card, "{agent}: {out}");
+        let out = run_hook(&r, &tmp, "return-state", &stop_event(agent, "Done."));
+        assert_eq!(block_reason(&out).is_some(), card, "{agent}: {out}");
+    }
+    // Names of the project join the agents of spec-dna.
+    let cfg = r.read("spec-dna.toml");
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace(
+            "card-agents = [\"spec-dna\"]",
+            "card-agents = [\"spec-dna\", \"builder\"]",
+        ),
+    );
+    reconfigure(&r, "");
+    let out = run_hook(&r, &tmp, "subagent-card", &start_event("builder"));
+    assert!(card_of(&out).is_some(), "{out}");
+    let out = run_hook(&r, &tmp, "subagent-card", &start_event("Plan"));
+    assert_eq!(out, "");
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn init_writes_the_keys_of_a_new_configuration() {
+    for profile in ["lite", "standard", "strict"] {
+        let answers = format!("profile = \"{profile}\"\n");
+        // No file of the project.
+        let r = repo();
+        let (code, out, err) = init_with(&r, &answers, &[]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        let agents = Some(vec!["spec-dna".to_string()]);
+        assert_eq!(harness_list(&r, "card-agents"), agents, "{profile}");
+        assert_eq!(harness_list(&r, "return-states"), None, "{profile}");
+        // An agent file of the project, not in git yet: `init` reads the disk.
+        let r = repo();
+        r.write(".claude/agents/builder.md", OWN_AGENT);
+        let (code, out, err) = init_with(&r, &answers, &[]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        assert_eq!(harness_list(&r, "card-agents"), agents, "{profile}");
+        let states = Some(Vec::new());
+        assert_eq!(harness_list(&r, "return-states"), states, "{profile}");
+        assert_eq!(
+            at(&table(&r), "harness.subagent-card").and_then(toml::Value::as_bool),
+            Some(false),
+            "{profile}"
+        );
+        assert!(
+            !r.read(".claude/settings.json")
+                .contains("hook subagent-card")
+        );
+        assert_eq!(r.read(".claude/agents/builder.md"), OWN_AGENT);
+        r.commit("adopt spec-dna");
+        let (code, out, err) = run(&r, &["check"]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+    }
+}
+
+#[test]
+fn a_value_of_the_new_keys_that_the_rules_refuse_is_exit_code_3() {
+    let r = project_of_0_8_1("standard");
+    let cfg = r.read("spec-dna.toml");
+    let try_value = |line: &str| {
+        let with = format!("subagent-card = true\n{line}\n");
+        r.write(
+            "spec-dna.toml",
+            &cfg.replace("subagent-card = true\n", &with),
+        );
+        run(&r, &["check"])
+    };
+    // The positive control: 4 valid lines. The files are not written again, so
+    // `check` gives SD502 (exit code 1), and a configuration error is exit code 3.
+    let (code, out, err) =
+        try_value(r#"return-states = ["Done", "Done: notes", "Need info", "Stuck"]"#);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("SD502"), "{out}");
+    let long = |n: usize| "D".repeat(n);
+    let bad_states = [
+        r#"return-states = ["A", "B", "C"]"#.to_string(),
+        r#"return-states = ["A", "B", "C", "D", "E"]"#.to_string(),
+        r#"return-states = ["A", "B", "C", "it's"]"#.to_string(),
+        r#"return-states = ["A", "B", "C", "D;"]"#.to_string(),
+        r#"return-states = ["A", "B", "C", " D"]"#.to_string(),
+        r#"return-states = ["A", "B", "C", "A"]"#.to_string(),
+        r#"return-states = ["A", "B", "C", ""]"#.to_string(),
+        format!(r#"return-states = ["A", "B", "C", "{}"]"#, long(41)),
+        // 4 lines of 20 bytes and 1 more: 81 bytes together.
+        format!(
+            r#"return-states = ["{}", "{}", "{}", "{}"]"#,
+            "A".repeat(20),
+            "B".repeat(20),
+            "C".repeat(20),
+            long(21)
+        ),
+        "return-states = [1, 2, 3, 4]".to_string(),
+        "return-states = \"A\"".to_string(),
+    ];
+    for line in &bad_states {
+        let (code, out, err) = try_value(line);
+        assert_eq!(code, 3, "{line}: {out}{err}");
+        assert!(err.contains("harness.return-states"), "{line}: {err}");
+    }
+    // 80 bytes together are valid.
+    let line = format!(
+        r#"return-states = ["{}", "{}", "{}", "{}"]"#,
+        "A".repeat(20),
+        "B".repeat(20),
+        "C".repeat(20),
+        long(20)
+    );
+    let (code, out, err) = try_value(&line);
+    assert_eq!(code, 1, "{out}{err}");
+    let many = format!("card-agents = [{}]", vec!["\"a\""; 33].join(", "));
+    let name_of_65 = format!("card-agents = [\"{}\"]", "a".repeat(65));
+    for line in [
+        r#"card-agents = ["*", "builder"]"#,
+        "card-agents = []",
+        r#"card-agents = ["bad name"]"#,
+        r#"card-agents = ["it's"]"#,
+        r#"card-agents = [""]"#,
+        "card-agents = \"spec-dna\"",
+        &many,
+        &name_of_65,
+    ] {
+        let (code, out, err) = try_value(line);
+        assert_eq!(code, 3, "{line}: {out}{err}");
+        assert!(err.contains("harness.card-agents"), "{line}: {err}");
+    }
+    let name_of_64 = format!("card-agents = [\"{}\"]", "a".repeat(64));
+    for line in [
+        r#"card-agents = ["*"]"#,
+        r#"card-agents = ["spec-dna", "my_agent-2"]"#,
+        &name_of_64,
+    ] {
+        let (code, out, err) = try_value(line);
+        assert!(code == 0 || code == 1, "{line}: {out}{err}");
+    }
+}
+
+#[test]
+fn sd503_does_not_count_the_pin_and_the_2_lines_of_upgrade() {
+    let r = project_of_0_8_1("standard");
+    let cfg = r.read("spec-dna.toml");
+    let pin = format!("spec-dna = \"{VERSION}\"");
+    // The base is a project of an earlier version.
+    r.write(
+        "spec-dna.toml",
+        &cfg.replacen(&pin, "spec-dna = \"0.8.0\"", 1),
+    );
+    r.commit("an earlier pin");
+    // The first commit of a branch: the edit of `upgrade`, and a code file.
+    let upgraded = cfg.replace(
+        "subagent-card = true\n",
+        "subagent-card = true\ncard-agents = [\"spec-dna\"]\nreturn-states = []\n",
+    );
+    r.write("spec-dna.toml", &upgraded);
+    r.write("src/lib.rs", "pub fn a() {}\n");
+    // `--base` reads the files that git tracks.
+    r.git(&["add", "src/lib.rs"]);
+    let (code, out, err) = run(&r, &["check", "--base", "HEAD"]);
+    assert_ne!(code, 3, "{out}{err}");
+    assert!(!out.contains("SD503"), "{out}");
+    // The positive control: another edit of the file counts.
+    let other = upgraded.replace("fix-limit = 3", "fix-limit = 4");
+    assert_ne!(other, upgraded);
+    r.write("spec-dna.toml", &other);
+    let (code, out, err) = run(&r, &["check", "--base", "HEAD"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("SD503"), "{out}");
+    // Another value of the key counts too.
+    let words = cfg.replace(
+        "subagent-card = true\n",
+        "subagent-card = true\nreturn-states = [\"A\", \"B\", \"C\", \"D\"]\n",
+    );
+    r.write("spec-dna.toml", &words);
+    let (code, out, err) = run(&r, &["check", "--base", "HEAD"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("SD503"), "{out}");
+}
+
+// ---- `skill show` and the version of the hooks (design 0.8.2, D105) ----
+
+/// The text that `spec-dna skill show execute` prints.
+fn shown_execute(r: &Repo) -> String {
+    let (code, out, err) = run(r, &["skill", "show", "execute"]);
+    assert_eq!(code, 0, "{out}{err}");
+    out
+}
+
+#[test]
+fn skill_show_execute_follows_the_return_states_of_the_file() {
+    let r = project_with_execute("standard");
+    // No key: the text of 0.8.1.
+    let out = shown_execute(&r);
+    assert!(out.contains(STEP_3_OF_0_8_1), "{out}");
+    // 4 lines.
+    set_states(&r, &TEAM_WORDS);
+    let out = shown_execute(&r);
+    assert!(!out.contains("State:"), "{out}");
+    let words = "3. Act on the last line. `FINISHED`: done. `FINISHED_WITH_NOTES`:";
+    assert!(out.contains(words), "{out}");
+    let (code, json, err) = run(&r, &["skill", "show", "execute", "--json"]);
+    assert_eq!(code, 0, "{json}{err}");
+    assert!(
+        json.contains("3. Act on the last line. `FINISHED`: done."),
+        "{json}"
+    );
+    // `[]`, and the shown text is the text of the file that `init` writes.
+    let r = project_with_execute("standard");
+    set_states(&r, &[]);
+    let out = shown_execute(&r);
+    assert!(out.contains(STEP_3_OFF), "{out}");
+    assert!(!out.contains("State:"), "{out}");
+    reconfigure(&r, "");
+    assert!(r.read(&skill_file("execute")).contains(STEP_3_OFF));
+    // A folder with no project shows the text of 0.8.1.
+    let none = Repo::new();
+    let out = shown_execute(&none);
+    assert!(out.contains(STEP_3_OF_0_8_1), "{out}");
+}
+
+#[test]
+fn the_note_on_the_hooks_names_0_8_2_only_where_a_flag_is_written() {
+    let note = "Each teammate needs spec-dna 0.8.2 or later on PATH for the hooks.";
+    let page = |v: &str| format!("Each teammate needs spec-dna {v} or later on `PATH`.");
+    let team = |r: &Repo| r.read(".claude/agents/model-team.md");
+    // A new standard project has `card-agents = ["spec-dna"]`: the flags need 0.8.2.
+    let r = repo();
+    let (code, out, err) = init_with(&r, "profile = \"standard\"\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains(note), "{out}");
+    assert!(team(&r).contains(&page("0.8.2")));
+    // A project of 0.8.1 with no new key writes no flag, so it keeps the text of 0.8.1.
+    let r = project_of_0_8_1("standard");
+    assert!(team(&r).contains(&page("0.8.1")));
+    // `["*"]` is no flag either.
+    let cfg = r.read("spec-dna.toml");
+    let star = "subagent-card = true\ncard-agents = [\"*\"]\n";
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace("subagent-card = true\n", star),
+    );
+    reconfigure(&r, "");
+    assert!(team(&r).contains(&page("0.8.1")));
+    // Another state line is a flag.
+    set_states(&r, &TEAM_WORDS);
+    reconfigure(&r, "");
+    assert!(team(&r).contains(&page("0.8.2")));
+    // A limited list is a flag.
+    let r = project_of_0_8_1("standard");
+    let cfg = r.read("spec-dna.toml");
+    let list = "subagent-card = true\ncard-agents = [\"spec-dna\"]\n";
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace("subagent-card = true\n", list),
+    );
+    reconfigure(&r, "");
+    assert!(team(&r).contains(&page("0.8.2")));
+    // `return-states = []` writes `--blocked ''` into `fix-limit`.
+    let r = project_of_0_8_1("lite");
+    let cfg = r.read("spec-dna.toml");
+    let off = "fix-limit = 3\nreturn-states = []\n";
+    r.write("spec-dna.toml", &cfg.replace("fix-limit = 0\n", off));
+    reconfigure(&r, "");
+    assert!(team(&r).contains(&page("0.8.2")));
+}
+
+// ---- The old entry of `return-state`, and a value that starts with `-` ----
+
+#[test]
+fn the_entry_of_return_state_goes_in_each_mode_when_the_states_are_off() {
+    // A person sets `[]`. The entry of 0.8.1 still blocks each agent, so `check`
+    // says so (SD502), and a plain `init` removes it.
+    let r = project_of_0_8_1("standard");
+    assert!(hook_command(&r, "return-state").is_some());
+    // Not committed: the base of `check` is the tree before the edit.
+    let cfg = r.read("spec-dna.toml");
+    let off = "subagent-card = true\nreturn-states = []\n";
+    r.write("spec-dna.toml", &cfg.replace("subagent-card = true\n", off));
+    let (code, out, err) = run(&r, &["check", "--base", "HEAD"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        out.contains("SD502") && out.contains("return-state"),
+        "{out}"
+    );
+    let (code, out, err) = run(&r, &["init"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(hook_command(&r, "return-state"), None, "{out}");
+    assert!(hook_command(&r, "subagent-card").is_some());
+    r.commit("init");
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // The stale entry no longer blocks: no hook runs for a report with no line.
+    assert!(
+        !r.read(".claude/settings.json")
+            .contains("hook return-state")
+    );
+    // `upgrade` with `card-agents = ["*"]` set by the person removes it too.
+    let r = project_of_0_8_1("standard");
+    let cfg = r.read("spec-dna.toml");
+    let star = "subagent-card = true\ncard-agents = [\"*\"]\n";
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace("subagent-card = true\n", star),
+    );
+    reconfigure(&r, "");
+    add_own_agent(&r);
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(harness_list(&r, "return-states"), Some(Vec::new()));
+    assert_eq!(hook_command(&r, "return-state"), None, "{out}");
+    // With the card off, the key `[]` has no entry to remove: nothing changes.
+    let r = project_of_0_8_1("lite");
+    let cfg = r.read("spec-dna.toml");
+    let off = "subagent-card = false\nreturn-states = []\n";
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace("subagent-card = false\n", off),
+    );
+    let (code, out, err) = run(&r, &["check", "--base", "HEAD"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn a_line_or_a_name_that_starts_with_a_dash_is_a_value_of_its_flag() {
+    let r = project_of_0_8_1("standard");
+    let cfg = r.read("spec-dna.toml");
+    let keys = "subagent-card = true\ncard-agents = [\"spec-dna\", \"--state\"]\nreturn-states = [\"--agent\", \"--state\", \"-x\", \"--blocked\"]\n";
+    r.write(
+        "spec-dna.toml",
+        &cfg.replace("subagent-card = true\n", keys),
+    );
+    reconfigure(&r, "");
+    let card = hook_command(&r, "subagent-card").unwrap();
+    assert!(
+        card.starts_with("subagent-card --state='--agent' --state='--state' --state='-x' --state='--blocked' --agent=verifier "),
+        "{card}"
+    );
+    assert!(card.contains(" --agent=--state"), "{card}");
+    assert!(
+        !card.contains(" --state '") && !card.contains(" --agent v"),
+        "{card}"
+    );
+    let fix = hook_command(&r, "fix-limit").unwrap();
+    assert!(fix.contains(" --blocked='--blocked'"), "{fix}");
+    let tmp = Repo::empty();
+    // The agent named `--state` gets the card, with the 4 lines as values.
+    let out = run_hook(&r, &tmp, "subagent-card", &start_event("--state"));
+    let text = card_of(&out).expect("a card");
+    assert!(
+        text.ends_with(
+            "6. End the report with one line: `--agent`, `--state`, `-x` or `--blocked`."
+        ),
+        "{text}"
+    );
+    let out = run_hook(&r, &tmp, "subagent-card", &start_event("builder"));
+    assert_eq!(out, "");
+    // The 4 lines are the states: a report that ends with `--agent` passes.
+    let done = stop_event("verifier", "Done.\n--agent");
+    assert_eq!(run_hook(&r, &tmp, "return-state", &done), "");
+    let old = stop_event("verifier", "Done.\nState: COMPLETE");
+    assert!(block_reason(&run_hook(&r, &tmp, "return-state", &old)).is_some());
+    // The key `[]` keeps the empty value in the form with `=`.
+    let cfg = r.read("spec-dna.toml");
+    let line = cfg
+        .lines()
+        .find(|l| l.starts_with("return-states"))
+        .unwrap();
+    r.write("spec-dna.toml", &cfg.replace(line, "return-states = []"));
+    reconfigure(&r, "");
+    let card = hook_command(&r, "subagent-card").unwrap();
+    assert!(card.contains(" --state='' "), "{card}");
+    let fix = hook_command(&r, "fix-limit").unwrap();
+    assert!(fix.contains(" --blocked=''"), "{fix}");
+}

@@ -797,6 +797,96 @@ pub struct Repair {
     /// One line for each edit that the plan could not make and that stops
     /// nothing: the report gives it as a warning.
     pub warnings: Vec<String>,
+    /// One line for each fact that the person must know after an edit: the
+    /// report gives it as a `note:`.
+    pub notes: Vec<String>,
+}
+
+/// The start of the report line for the line `return-states = []`. SD503 does
+/// not count such an edit of `spec-dna.toml` (`config::pin_upgrade_only_change`),
+/// and the line `next:` of `upgrade` reads the start to say so.
+pub const STATES_ADDED: &str = "`return-states` of `[harness]`: added `[]`";
+
+/// The start of the report line for the line `card-agents = ["spec-dna"]`. SD503
+/// does not count it either.
+pub const CARD_AGENTS_ADDED: &str = "`card-agents` of `[harness]`: added `[\"spec-dna\"]`";
+
+/// The 2 lines of `[harness]` for a project with `own` agent files of its own
+/// (design 0.8.2, D105). `upgrade` writes them only where the file has no such
+/// key, so a key that a person set stays:
+///
+/// - `return-states = []` turns the return states of spec-dna off, for a file
+///   with a table `[harness]` of a level other than `none`.
+/// - `card-agents = ["spec-dna"]` gives the card to the agents of spec-dna only,
+///   for a file that sets `subagent-card = true`.
+///
+/// Each line has an edit for the report and a note. The result of a second call
+/// is the same text, with no edit. A table `[harness]` that has no header, such
+/// as an inline table, is left as it is, and the report names the lines to add by
+/// hand.
+pub fn repair_states(text: &str, own: usize) -> Result<Repair, Fatal> {
+    let mut out = Repair {
+        text: text.to_string(),
+        ..Repair::default()
+    };
+    if own == 0 {
+        return Ok(out);
+    }
+    let Ok(table) = parse_table(text) else {
+        return Ok(out);
+    };
+    let Some(h) = table.get("harness").and_then(Value::as_table) else {
+        return Ok(out);
+    };
+    let level = h
+        .get("level")
+        .and_then(Value::as_str)
+        .and_then(Level::from_name);
+    if level.is_none_or(|l| l == Level::None) {
+        return Ok(out);
+    }
+    let mut add: Vec<(&str, Value)> = Vec::new();
+    let mut edits = Vec::new();
+    let mut notes = Vec::new();
+    let of_own = format!(".claude/agents/ has {own} agent files of the project");
+    if !h.contains_key("return-states") {
+        add.push(("return-states", Value::Array(Vec::new())));
+        edits.push(format!("{STATES_ADDED}: {of_own}"));
+        notes.push(format!(
+            "{of_own}, so upgrade turned the return states of spec-dna off ([harness] return-states = []); to use them, set the 4 lines of your team (docs/harness.md#return-states)"
+        ));
+    }
+    if h.get("subagent-card") == Some(&Value::Boolean(true)) && !h.contains_key("card-agents") {
+        add.push((
+            "card-agents",
+            Value::Array(vec![Value::String("spec-dna".into())]),
+        ));
+        edits.push(format!("{CARD_AGENTS_ADDED}: {of_own}"));
+        notes.push(format!(
+            "{of_own}, so upgrade gave the card of spec-dna to the agents of spec-dna only ([harness] card-agents = [\"spec-dna\"]); to give it to each agent, set card-agents = [\"*\"]"
+        ));
+    }
+    if add.is_empty() {
+        return Ok(out);
+    }
+    match insert_keys(text, &[k("harness")], &add) {
+        Ok(t) => {
+            out.text = t;
+            out.edits = edits;
+            out.notes = notes;
+        }
+        Err(_) => {
+            let names: Vec<&str> = add.iter().map(|(n, _)| *n).collect();
+            out.by_hand.push(format!(
+                "`[harness]` has no table header of its own, so upgrade did not add {}; {of_own}, so add the lines by hand (docs/harness.md#return-states)",
+                code_list(&names.iter().map(|n| n.to_string()).collect::<Vec<_>>())
+            ));
+        }
+    }
+    if out.text != text {
+        Config::parse(&out.text).map_err(invalid)?;
+    }
+    Ok(out)
 }
 
 /// The skill names of 0.6 that end in 0.7.0, with the names that replace them
@@ -2782,5 +2872,70 @@ mod tests {
             assert_eq!(r.text, t, "{change}");
             assert!(r.edits.is_empty() && r.warnings.is_empty(), "{change}");
         }
+    }
+
+    // ----- the lines of the return states and the card agents (D105) -----
+
+    const HARNESS_08: &str = "spec-dna = \"0.8.1\"\n\n[[roots]]\npath = \"docs\"\n\n[harness]\nlevel = \"lean\"\nsubagent-card = true\nfix-limit = 3\n\n[harness.roles]\nhelper = { claude-code = \"haiku\" }\n";
+
+    #[test]
+    fn a_project_with_agent_files_gets_the_2_lines_and_the_2_notes() {
+        let r = repair_states(HARNESS_08, 2).unwrap();
+        assert_eq!(
+            r.text,
+            HARNESS_08.replace(
+                "fix-limit = 3\n",
+                "fix-limit = 3\nreturn-states = []\ncard-agents = [\"spec-dna\"]\n"
+            )
+        );
+        assert_eq!(r.edits.len(), 2, "{:?}", r.edits);
+        assert!(r.edits[0].starts_with(STATES_ADDED), "{:?}", r.edits);
+        assert!(r.edits[1].starts_with(CARD_AGENTS_ADDED), "{:?}", r.edits);
+        assert_eq!(r.notes.len(), 2);
+        assert_eq!(
+            r.notes[0],
+            ".claude/agents/ has 2 agent files of the project, so upgrade turned the return states of spec-dna off ([harness] return-states = []); to use them, set the 4 lines of your team (docs/harness.md#return-states)"
+        );
+        assert_eq!(
+            r.notes[1],
+            ".claude/agents/ has 2 agent files of the project, so upgrade gave the card of spec-dna to the agents of spec-dna only ([harness] card-agents = [\"spec-dna\"]); to give it to each agent, set card-agents = [\"*\"]"
+        );
+        // A second call changes nothing.
+        let again = repair_states(&r.text, 2).unwrap();
+        assert_eq!(again.text, r.text);
+        assert!(again.edits.is_empty() && again.notes.is_empty());
+    }
+
+    #[test]
+    fn the_2_lines_follow_the_keys_of_the_file() {
+        // No agent file of the project: no line.
+        let r = repair_states(HARNESS_08, 0).unwrap();
+        assert_eq!(r.text, HARNESS_08);
+        assert!(r.edits.is_empty() && r.notes.is_empty());
+        // A key that the file sets stays, with its value.
+        let set = HARNESS_08.replace(
+            "fix-limit = 3\n",
+            "fix-limit = 3\nreturn-states = [\"A\", \"B\", \"C\", \"D\"]\ncard-agents = [\"*\"]\n",
+        );
+        let r = repair_states(&set, 1).unwrap();
+        assert_eq!(r.text, set);
+        // No `subagent-card = true`: no card to limit, but the states go.
+        for off in ["subagent-card = false\n", ""] {
+            let t = HARNESS_08.replace("subagent-card = true\n", off);
+            let r = repair_states(&t, 1).unwrap();
+            assert!(r.text.contains("\nreturn-states = []\n"), "{off}");
+            assert!(!r.text.contains("card-agents"), "{off}");
+            assert_eq!(r.edits.len(), 1, "{off}");
+        }
+        // The level `none`, and a file with no table `[harness]`.
+        let none = HARNESS_08.replace("level = \"lean\"", "level = \"none\"");
+        assert_eq!(repair_states(&none, 1).unwrap().text, none);
+        let no_table = "spec-dna = \"0.8.1\"\n\n[[roots]]\npath = \"docs\"\n";
+        assert_eq!(repair_states(no_table, 1).unwrap().text, no_table);
+        // The text of a line ending stays.
+        let crlf = HARNESS_08.replace('\n', "\r\n");
+        let r = repair_states(&crlf, 1).unwrap();
+        assert!(r.text.contains("return-states = []\r\n"), "{:?}", r.text);
+        assert!(!r.text.replace("\r\n", "").contains('\n'));
     }
 }

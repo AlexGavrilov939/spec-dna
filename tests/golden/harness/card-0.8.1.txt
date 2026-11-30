@@ -1,0 +1,7 @@
+Subagent card. Your agent file and your brief have priority over this card.
+1. Do only the task of the brief. Change only the files of `Files`. If the task needs more, stop and report it.
+2. Read the brief, then the files that it names. Run `spec-dna context <file>` before an edit. Search only for a fact that these do not give.
+3. Do not commit, push or change the git state.
+4. Report the result, the changed files, each command that you ran with its result, and the open issues.
+5. For a rule that the project files do not state, add `Lessons:` before the last line, with one line for each: `- Target: <file>. Text: <sentence>. Evidence: <what happened>.`
+6. End the report with one line: `State: COMPLETE`, `State: COMPLETE_WITH_CONCERNS`, `State: NEEDS_CONTEXT` or `State: BLOCKED`.
