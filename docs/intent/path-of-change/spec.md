@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # `context --path` serves the change that names the file: spec
 
