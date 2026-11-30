@@ -2810,6 +2810,55 @@ fn transcript_cost_counts_an_episode_with_no_time_as_the_last_one_that_names_a_c
 }
 
 #[test]
+fn transcript_cost_does_not_depend_on_the_order_of_the_lines_of_episodes_that_start_together() {
+    let r = tie_repo(&["feature-a", "feature-b"]);
+    r.write(
+        "docs/intent/feature-b/acceptance.toml",
+        &tie_record("feature-b", COST_SESSION, None),
+    );
+    let research = [
+        at(prompt_line(None, "p1"), 1),
+        at(plain_request(None, "m1", 1, ""), 2),
+    ]
+    .concat();
+    // 2 subagents start at the same second. One names `feature-a`, and one
+    // names no change. The unnamed one does not start before the first name,
+    // so the record gives it `feature-b`.
+    let unnamed = [
+        at(prompt_line(Some("bbbb"), "q2"), 10),
+        at(
+            plain_request(Some(("bbbb", Some("checker"))), "s2", 2, ""),
+            10,
+        ),
+    ]
+    .concat();
+    let named = [
+        at(prompt_line(Some("aaaa"), "q1"), 10),
+        at(
+            plain_request(
+                Some(("aaaa", Some("builder"))),
+                "s1",
+                4,
+                &bash_block("t1", "spec-dna next feature-a"),
+            ),
+            10,
+        ),
+    ]
+    .concat();
+    let r_unnamed_first = cost_of(&r, &format!("{research}{unnamed}{named}")).1;
+    let r_named_first = cost_of(&r, &format!("{research}{named}{unnamed}")).1;
+    assert_eq!(r_unnamed_first, r_named_first);
+    for (change, input) in [
+        ("\"unassigned\"", 1),
+        ("\"feature-a\"", 4),
+        ("\"feature-b\"", 2),
+    ] {
+        let json = &r_named_first;
+        assert_eq!(input_of_change(json, change), input, "{change}: {json}");
+    }
+}
+
+#[test]
 fn transcript_cost_exit_codes_and_help() {
     let r = tie_repo(&["sensor-timeout"]);
     let dir = transcript_fixture("transcripts-cost");
