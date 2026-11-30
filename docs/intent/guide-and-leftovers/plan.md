@@ -17,11 +17,9 @@ status: approved
 - `tests/fixtures/transcripts-cost/` The transcripts of 2 changes and of a session with no change.
 - `tests/outline.rs` The tests of the outline for shell and YAML.
 - `tests/fixtures/outline/` The fixtures of a shell script and of a YAML file.
-- `tests/golden/outline/` The golden files of the outline of the shell and the YAML fixtures.
 - `tests/init_profiles.rs` The tests of the notes of `upgrade` and of `--json`.
 - `tests/rollup_checks.rs` The test of a project that gets its first summary.
 - `docs/commands.md` The sections `outline`, `upgrade` and `transcript`.
-- `docs/test-report.md` The list of the languages of `outline` in its limit 5.
 - `docs/transcript.md` The rule of the assignment, and the advisor rule as text that no check reads.
 - `docs/harness.md` The sentence that the advisor rule is text that no check reads.
 

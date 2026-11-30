@@ -1,8 +1,0 @@
-tests/fixtures/outline/sample.sh: shell, 56 lines
-1-7 (header)
-9-17 usage()
-19-21 log ()
-23-29 function start_pump
-31-34 function stop_pump()
-36-45 cleanup()
-47-56 main()

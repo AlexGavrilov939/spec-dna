@@ -1467,12 +1467,18 @@ fn main() {}
     /// makes the check of the design.
     fn assert_golden(name: &str, golden: &str) {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let golden = root.join("tests/golden/outline").join(golden);
+        assert_outline(name, &std::fs::read_to_string(golden).unwrap());
+    }
+
+    /// Compares the outline of the fixture `name` with the text `want`, and makes
+    /// the check of the design.
+    fn assert_outline(name: &str, want: &str) {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let path = format!("tests/fixtures/outline/{name}");
         let text = std::fs::read_to_string(root.join(&path)).unwrap();
         let o = of_text(&path, &text);
         assert_covered(&o, &text);
-        let golden = root.join("tests/golden/outline").join(golden);
-        let want = std::fs::read_to_string(golden).unwrap();
         assert_eq!(render_text(&[o]), want);
     }
 
@@ -1771,13 +1777,35 @@ use std::fmt;
     }
 
     #[test]
-    fn the_golden_file_of_shell() {
-        assert_golden("sample.sh", "shell.txt");
+    fn the_outline_of_the_shell_fixture() {
+        // The text is inline: a path of `tests/golden/` is not in the plan.
+        assert_outline(
+            "sample.sh",
+            "tests/fixtures/outline/sample.sh: shell, 56 lines\n\
+            1-7 (header)\n\
+            9-17 usage()\n\
+            19-21 log ()\n\
+            23-29 function start_pump\n\
+            31-34 function stop_pump()\n\
+            36-45 cleanup()\n\
+            47-56 main()\n",
+        );
     }
 
     #[test]
-    fn the_golden_file_of_yaml() {
-        assert_golden("sample.yml", "yaml.txt");
+    fn the_outline_of_the_yaml_fixture() {
+        assert_outline(
+            "sample.yml",
+            "tests/fixtures/outline/sample.yml: yaml, 32 lines\n\
+            1-3 (header)\n\
+            4-4 name:\n\
+            5-8 \"on\":\n\
+            10-12 env:\n\
+            14-28 jobs:\n\
+            \x20 15-23 build:\n\
+            \x20 24-28 test:\n\
+            30-32 permissions:\n",
+        );
     }
 
     #[test]
