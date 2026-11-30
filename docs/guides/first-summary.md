@@ -4,7 +4,7 @@ This guide adds the first summary to a project that has none. It takes 2 pull re
 
 ## Before you start
 
-- Use the profile `standard` or `strict`. In `lite`, the roll-up codes SD641 to SD648 are off, and `init` writes no layer `summaries`.
+- Use the profile `standard` or `strict`. In `lite`, the roll-up codes SD641 to SD649 are off, and `init` writes no layer `summaries`.
 - The project has the layer `requirements`, and at least one active requirement.
 - Start each pull request from a clean working tree on a new branch.
 

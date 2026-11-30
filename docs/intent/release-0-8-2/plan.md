@@ -11,7 +11,8 @@ status: approved
 - `CHANGELOG.md` The section 0.8.2 with the upgrade notes from 0.8.1.
 - `README.md` The version in the install line.
 - `docs/quickstart.md` The examples that name the version.
-- `docs/config.md` The examples that name the version, if a check of the proof finds one that is wrong.
+- `docs/config.md` The examples that name the version, and the list of commands that the pin stops.
+- `docs/guides/first-summary.md` The range of the roll-up codes that `lite` turns off.
 
 ## Order
 
