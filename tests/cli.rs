@@ -2395,7 +2395,7 @@ fn transcript_cost_ties_a_session_by_a_record_an_archive_and_the_history() {
     };
     r.write(
         "docs/intent/in-review/acceptance.toml",
-        &record("in-review", 6),
+        &tie_record("in-review", &session(6), Some(&session(4))),
     );
     r.write(
         ".spec-dna/accepted/old-change-2.toml",
@@ -2409,15 +2409,19 @@ fn transcript_cost_ties_a_session_by_a_record_an_archive_and_the_history() {
     };
     let prompt = |n: u32, id: &str| prompt_line(None, id).replace(COST_SESSION, &session(n));
     let lines = [
-        // The record gives the change from the first episode that names a
-        // change. A slug that the episode names comes first, and the record
-        // comes before the episode before. The work before that episode is
-        // unassigned.
+        // The record of `in-review` has the session 6, but a name of the
+        // episode comes first, and the episode after it keeps that change.
+        // The work before the first name is unassigned.
         request(6, "a1", 1, ""),
         prompt(6, "p2"),
         request(6, "a2", 2, &bash_block("t1", "spec-dna next named")),
         prompt(6, "p3"),
         request(6, "a3", 4, ""),
+        // The follow-up entry of that record has the session 4. A session
+        // that names no change gets the change of the record for each episode.
+        request(4, "e1", 64, ""),
+        prompt(4, "p4"),
+        request(4, "e2", 128, ""),
         // The archive file gives the change of its field `change`.
         request(7, "b1", 8, ""),
         // A change that `spec-dna log` lists. A slug that no commit had gives
@@ -2434,8 +2438,8 @@ fn transcript_cost_ties_a_session_by_a_record_an_archive_and_the_history() {
     let (text, json) = cost_of(&r, &lines);
     for (change, input) in [
         ("\"unassigned\"", 1 + 32),
-        ("\"in-review\"", 4),
-        ("\"named\"", 2),
+        ("\"in-review\"", 64 + 128),
+        ("\"named\"", 2 + 4),
         ("\"old-change\"", 8),
         ("\"done-change\"", 16),
     ] {
@@ -2448,7 +2452,7 @@ fn transcript_cost_ties_a_session_by_a_record_an_archive_and_the_history() {
         let args = ["transcript", "s.jsonl", "--cost", "--change", slug];
         let (code, out, err) = r.run(&args);
         assert_eq!(code, 0, "{err}");
-        assert_has(&out, &[&format!("\nchange {slug}: 4 sessions, ")]);
+        assert_has(&out, &[&format!("\nchange {slug}: 5 sessions, ")]);
     }
 }
 
@@ -2659,24 +2663,28 @@ fn transcript_cost_ties_a_session_by_the_follow_up_entry_of_a_record() {
     };
     let prompt = |n: u32, id: &str| prompt_line(None, id).replace(COST_SESSION, &session(n));
     let lines = [
-        // The session of the follow-up: the first episode names `change-x`,
-        // and the second names no change. The record gives it to `change-y`.
-        request(7, "a1", 1, &bash_block("t1", "spec-dna next change-x")),
+        // The session of the follow-up names no change. Each episode of it
+        // is in the change of the record, as in a session of an acceptor.
+        request(7, "a1", 1, ""),
         prompt(7, "p2"),
         request(7, "a2", 2, ""),
-        // The session of the acceptor, with the same shape.
-        request(6, "b1", 4, &bash_block("t2", "spec-dna next change-x")),
+        request(6, "b1", 4, ""),
         prompt(6, "p3"),
         request(6, "b2", 8, ""),
         // A session that no record names.
         request(8, "c1", 16, ""),
+        // A session that names `change-x` and has no record: the episode
+        // after the name keeps that change.
+        request(9, "d1", 32, &bash_block("t1", "spec-dna next change-x")),
+        prompt(9, "p4"),
+        request(9, "d2", 64, ""),
     ]
     .concat();
     let (_, json) = cost_of(&r, &lines);
     for (change, input) in [
         ("\"unassigned\"", 16),
-        ("\"change-x\"", 1 + 4),
-        ("\"change-y\"", 2 + 8),
+        ("\"change-x\"", 32 + 64),
+        ("\"change-y\"", 1 + 2 + 4 + 8),
     ] {
         assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
     }

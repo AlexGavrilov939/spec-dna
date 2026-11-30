@@ -997,10 +997,7 @@ pub struct Ties {
 ///
 /// 1. `--change`
 /// 2. the first slug of a change that the episode names or edits
-/// 3. the record that has the session as an acceptor or as a follow-up. It
-///    applies only to the episodes that start at or after the first episode
-///    that rule 2 or rule 4 ties, in the order of the start times. If no
-///    episode has such a change, it applies to each episode.
+/// 3. the record that has the session as an acceptor or as a follow-up
 /// 4. the branch: the last segment of a branch of the episode that is the name
 ///    of a change
 /// 5. the paths: the started change whose `Files` match most of the files that
@@ -1008,11 +1005,13 @@ pub struct Ties {
 /// 6. the change of the episode before it in the same agent. For the first
 ///    episode of a subagent: the change of the main agent at its start.
 ///
-/// A main agent follows the order 1 to 6. A subagent has rule 6 before rule 3:
-/// with no change by rule 2, 4 or 5, it takes the change of its parent, and only
-/// then the change of the record. The record of an acceptor has the session of
-/// the parent, because the shell of a subagent has the session id of its
-/// parent. So rule 3 first would tie each subagent of the session to one change.
+/// The order of use is 1, 2, 4, 5, 6 and then 3. The record of an acceptor has
+/// the session of the parent, because the shell of a subagent has the session
+/// id of its parent. So rule 3 first would tie each episode of the session to
+/// one change. Rule 3 applies only to an episode that no other rule ties, and
+/// that does not start before the first episode that rule 2 or rule 4 ties
+/// (in the order of the start times). An episode with no start time counts as
+/// the last one. If no episode has such a change, rule 3 applies to each episode.
 ///
 /// An episode that no rule ties has no change.
 fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
@@ -1021,15 +1020,18 @@ fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
     }
     // The files of a session can come in any order, so the order of the
     // episodes is the order of their start times. Episodes with the same
-    // start time keep the order of their first record.
+    // start time keep the order of their first record. An episode with no
+    // start time is the last: its place in time is not known.
     let mut order: Vec<usize> = (0..s.episodes.len()).collect();
-    order.sort_by_key(|&i| s.episodes[i].start);
+    order.sort_by_key(|&i| (s.episodes[i].start.is_none(), s.episodes[i].start));
     let named = |e: &Episode| e.mentions.iter().find(|m| ties.known.contains(*m)).cloned();
-    // The place of the first episode that rule 2 or rule 4 ties. The place in
-    // the order, not the time, decides, because episodes can start together.
+    // The place of the first episode with a start time that rule 2 or rule 4
+    // ties. The place in the order, not the time, decides, because episodes
+    // can start together. An episode with no start time is after each other
+    // one, so it is never before this place.
     let first = order.iter().position(|&i| {
         let e = &s.episodes[i];
-        named(e).is_some() || branch_change(e, ties).is_some()
+        e.start.is_some() && (named(e).is_some() || branch_change(e, ties).is_some())
     });
     let mut place = vec![0; order.len()];
     for (at, &i) in order.iter().enumerate() {
@@ -1051,8 +1053,7 @@ fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
     let mut before = None;
     for &i in &main {
         let e = &s.episodes[i];
-        let change = named(e).or_else(|| by_record(i)).or_else(|| own(e));
-        before = change.or(before);
+        before = own(e).or(before).or_else(|| by_record(i));
         out[i] = before.clone();
     }
     let mut previous: HashMap<&str, Option<String>> = HashMap::new();
