@@ -175,7 +175,7 @@ The rule "consult the advisor only in a change of class `higher-risk`" is text. 
 | --- | --- |
 | `higher-risk` | A change with a folder, and the `class` `higher-risk` in its `intent.md` |
 | `routine` | A change with a folder, and the `class` `routine` |
-| `unknown` | A change with no valid `class`, or with no folder, such as a finished change |
+| `unknown` | A change with no `intent.md`, or with no valid `class`, or with no folder, such as a finished change |
 | `unassigned` | The sessions that no rule ties to a change |
 
 A row has the calls and the lower limit of their price, as the row `advisor` of a change has. A row with a call in `routine` or `unassigned` shows an advisor call outside a change of class `higher-risk`. A `small-fix` has no intent, so it is `unassigned`. The report counts calls. It does not say if a call was right.
@@ -204,7 +204,7 @@ To add a format, implement the `Adapter` trait in `src/transcript.rs` and add it
 
 ### Facts of the Claude Code format
 
-The cost report reads these keys. Local session files of Claude Code 2.1.319 showed them on 2026-11-25.
+The cost report reads these keys. Local session files of Claude Code 2.1.319 showed them on 2026-11-25, except `gitBranch` (see its row).
 
 | Key | What the adapter takes | Seen in these files |
 | --- | --- | --- |
@@ -212,6 +212,7 @@ The cost report reads these keys. Local session files of Claude Code 2.1.319 sho
 | `attributionAgent`, on a line with `isSidechain: true` | The type of the subagent | In each subagent file, but not on each assistant line. The same type was also in `agentType` of `agent-<id>.meta.json` and in `input.subagent_type` of the `Agent` call. The adapter does not read these 2 places |
 | `message.usage.iterations` | The advisor entries (type `advisor_message`) and the first entry of type `message` | In almost each request |
 | A `server_tool_use` block with the name `advisor` | A call of the advisor | No session file had one |
+| `gitBranch`, on a `user` or `assistant` line | The branch of the agent. It ties an episode to a change ([Changes](#changes)) and is never printed | A non-empty string on each such line of 12 local session files of Claude Code 2.1.332 (6 main files and 6 subagent files) on 2026-11-30 |
 
 The file of a forked subagent can repeat a request of its parent as an early copy. In Claude Code 2.1.319, such a copy had the same input and cache counts, fewer output tokens, and no `iterations` and no `server_tool_use`. The command keeps the usage of the parent ([Count](#count)).
 
