@@ -105,4 +105,4 @@ This amends "Neutral: no new code, reason, key or JSON field" of "Consequences",
 
 - SD624 (`requirement-failed`) reports the case that SD616 names as a failed case, also under a second name or in another file. It replaces SD616 for that tag, and it adds no reason, key or JSON field. A skipped case and each reason of a tag with no bound case stay SD616. SD617 does not change. A `verified-by` clears SD624.
 - SD624 is in the group `reports`: off in `lite`, an error in `standard` and `strict`. The owner ordered this error, so it is a named exception to the default of [ADR 0003](0003-distribution.md) for a new rule. A rule for the group or the code sets it down.
-- SD624 is no state code. In the diff mode, and at step 5 of `finish`, it counts only where the diff touches the requirement document or the file of the tag or of the case.
+- SD624 is no state code. In the diff mode, and at step 5 of `finish`, it counts only where the requirement itself is added or changed, or the diff touches the file of the tag or of the case.
