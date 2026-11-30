@@ -114,6 +114,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | task brief | The text that the main session writes for a subagent, with the lines `Task`, `Files`, `Out of scope`, `Read first` and `Done when`. It is not the brief of the acceptor | | [harness](harness.md#task-brief) |
 | template | The text that `spec-dna new` writes for a new document | | [types](types.md#templates) |
 | `terms` | The type of `terms.md`: a table of terms, meanings and forbidden synonyms. SD904 reads it | | [types](types.md) |
+| tier change | The tier of `context` that serves the spec, the plan and the intent of each started change that names a path of the request. A started change has an `accepted` intent. The tier has at most a half of the budget, and it packs before the other sections | | [commands](commands.md#the-started-change-of-a-source-file) |
 | top file | A document of a layer that has a fixed file name, such as `terms.md` or `roadmap.md` | | [types](types.md#place-gives-the-type) |
 | verdict | The result of the measure of a skill: `on`, `off` or `inconclusive`. `eval verdict` prints it, or `unmeasured` | | [evals](evals.md#the-verdict) |
 | `verified-by` | A front matter field with the paths of the tests or verification records of a document | | [config](config.md#evidence) |
