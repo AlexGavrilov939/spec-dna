@@ -1992,6 +1992,58 @@ fn sd649_names_a_source_at_the_root_of_its_layer_and_the_move() {
 }
 
 #[test]
+fn sd649_names_a_root_source_of_a_layer_that_rolls_up_already_names() {
+    // The layer `decisions` is in `rolls-up`, and an accepted decision lies at
+    // its root. It is in no area, so the summary of the area `pumps` has an
+    // empty frontier, and adding the layer to `rolls-up` would change nothing.
+    let r = note_project("standard", "[\"requirements\", \"decisions\"]");
+    r.write("docs/requirements/pumps/.gitkeep", "");
+    r.write("docs/decisions/choose-pump.md", USE_SQLITE);
+    r.write("docs/summaries/pumps.md", NO_PIN_SUMMARY);
+    let (_, out) = check_all(&r);
+    let found: Vec<&str> = lines_of(&out, "SD649")
+        .into_iter()
+        .filter(|l| l.starts_with("docs/summaries/pumps.md:"))
+        .collect();
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].contains("`docs/decisions/choose-pump.md` is at the root of its layer, so it is in no area: if it belongs to this area, run `spec-dna mv docs/decisions/choose-pump.md docs/decisions/pumps/choose-pump.md`"),
+        "{}",
+        found[0]
+    );
+    let (code, out, err) = r.run(&[
+        "mv",
+        "docs/decisions/choose-pump.md",
+        "docs/decisions/pumps/choose-pump.md",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (_, out) = check_all(&r);
+    assert!(
+        !lines_of(&out, "SD649")
+            .iter()
+            .any(|l| l.starts_with("docs/summaries/pumps.md:")),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_system_document_pins_a_root_source_but_the_summary_then_gives_sd646() {
+    // `docs/types.md`: `system` has the whole of each source layer in its
+    // frontier, so it pins the root source. It is no way out for the summary: it
+    // stays empty, and `system` pins it, so SD646 replaces SD649.
+    let r = root_source_project("active");
+    r.write("docs/system.md", SYSTEM_TOP);
+    let (code, out, err) = r.run(&["refresh", "system"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let text = r.read("docs/system.md");
+    assert!(text.contains("requirements/motor#spin-up@"), "{text}");
+    let (_, out) = check_all(&r);
+    assert!(!out.contains("SD649"), "{out}");
+    assert!(!out.contains("SD641") && !out.contains("SD642"), "{out}");
+    assert_eq!(lines_of(&out, "SD646").len(), 1, "{out}");
+}
+
+#[test]
 fn a_summary_with_a_pin_gives_no_sd649() {
     for profile in ["lite", "standard", "strict"] {
         let r = with_summary(profile);
