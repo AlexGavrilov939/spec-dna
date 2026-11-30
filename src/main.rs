@@ -2995,8 +2995,15 @@ fn new_doc(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 } else {
                     format!("layer add <name> --types {}", ty.name())
                 };
+                // The first summary of a project needs the layer in a pull
+                // request of its own: the guide gives the steps (#156).
+                let guide = if ty == DocType::Summary {
+                    format!("; see {}", rollup::FIRST_SUMMARY_GUIDE)
+                } else {
+                    String::new()
+                };
                 Fatal::Usage(format!(
-                    "no layer of spec-dna.toml has type `{}`; run `spec-dna {add}` to add one",
+                    "no layer of spec-dna.toml has type `{}`; run `spec-dna {add}` to add one{guide}",
                     ty.name()
                 ))
             })?;

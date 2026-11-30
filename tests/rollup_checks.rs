@@ -2014,3 +2014,135 @@ fn the_reason_of_sd649_is_true_for_each_document_of_a_mixed_area() {
         found[0]
     );
 }
+
+// The first summary of a project (0.8.2, #156). The guide
+// `docs/guides/first-summary.md` gives the steps. These tests follow them with
+// real commits, so the claims of the guide have proof.
+
+const GUIDE: &str = "docs/guides/first-summary.md";
+
+/// A flat project with a change policy and no layer `summaries`, committed on
+/// `main`. Its one requirement document has no area folder.
+fn project_with_no_summary() -> Repo {
+    let r = Repo::with_config(
+        "profile = \"standard\"\n\n[change]\npolicy = \"three-class\"\ngate = \"block\"\n\n[layers.foundation]\ntypes = [\"product\", \"system\", \"terms\"]\nfiles = [\"product.md\", \"system.md\", \"terms.md\"]\n\n[layers.requirements]\ntypes = [\"requirements\"]\n\n[layers.intent]\ntypes = [\"intent\", \"spec\", \"plan\"]\ndir = \"intent\"\nkeep = \"until-finished\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n",
+    );
+    r.write("docs/requirements/closing.md", CLOSING);
+    r.commit("base");
+    r
+}
+
+/// `check --staged` after `git add`: the check that a commit hook runs.
+fn staged_check(r: &Repo) -> (i32, String) {
+    r.git(&["add", "-A"]);
+    let (code, out, err) = r.run(&["check", "--staged"]);
+    (code, format!("{out}{err}"))
+}
+
+/// Writes a body with no placeholder into the summary `docs/summaries/<area>.md`.
+fn write_summary_body(r: &Repo, area: &str, title: &str) {
+    let path = format!("docs/summaries/{area}.md");
+    let text = r.read(&path);
+    let at = text.find(&format!("# {title}")).unwrap();
+    r.write(
+        &path,
+        &format!(
+            "{}# {title}\n\nA valve closes 30 seconds after its sensor stops.\n",
+            &text[..at]
+        ),
+    );
+}
+
+/// The move of the guide: the flat document goes into the area folder `valves`.
+fn move_into_area(r: &Repo) {
+    let (code, out, err) = r.run(&[
+        "mv",
+        "requirements/closing",
+        "docs/requirements/valves/closing.md",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn a_project_with_no_summary_gets_its_first_one_in_2_pull_requests() {
+    let r = project_with_no_summary();
+    // Pull request 1: the layer, alone.
+    r.git(&["checkout", "-q", "-b", "add-summaries-layer"]);
+    let (code, out, err) = r.run(&["layer", "add", "summaries"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out) = staged_check(&r);
+    assert_eq!(code, 0, "{out}");
+    r.commit("chore: add the layer summaries");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    let out = format!("{out}{err}");
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("SD503"), "{out}");
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&["merge", "-q", "--ff-only", "add-summaries-layer"]);
+    // Pull request 2: the area folder (a move), then the summary.
+    r.git(&["checkout", "-q", "-b", "first-summary"]);
+    move_into_area(&r);
+    let (code, out, err) = r.run(&["new", "summary", "valves"]);
+    assert_eq!(code, 0, "{out}{err}");
+    write_summary_body(&r, "valves", "Valves");
+    let (code, out) = staged_check(&r);
+    assert_eq!(code, 0, "{out}");
+    r.commit("docs: add the first summary");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    let out = format!("{out}{err}");
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("0 new errors and 0 new warnings"),
+        "the first summary gives a finding: {out}"
+    );
+    assert!(!out.contains("SD64") && !out.contains("SD503"), "{out}");
+    let (_, out) = check_all(&r);
+    assert!(!out.contains("SD64"), "{out}");
+}
+
+#[test]
+fn the_layer_and_the_first_summary_in_one_pull_request_give_sd503() {
+    // The guide says that 2 commits do not help: SD503 compares the whole
+    // pull request with its base, while a hook checks each commit.
+    let r = project_with_no_summary();
+    r.git(&["checkout", "-q", "-b", "first-summary"]);
+    let (code, out, err) = r.run(&["layer", "add", "summaries"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out) = staged_check(&r);
+    assert_eq!(code, 0, "{out}");
+    r.commit("chore: add the layer summaries");
+    move_into_area(&r);
+    let (code, out, err) = r.run(&["new", "summary", "valves"]);
+    assert_eq!(code, 0, "{out}{err}");
+    write_summary_body(&r, "valves", "Valves");
+    let (code, out) = staged_check(&r);
+    assert_eq!(code, 0, "each commit passes alone: {out}");
+    r.commit("docs: add the first summary");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    let out = format!("{out}{err}");
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("error SD503 config-not-alone"), "{out}");
+}
+
+#[test]
+fn the_messages_of_the_first_summary_name_the_guide() {
+    // No layer: the message of `new summary`.
+    let r = project_with_no_summary();
+    let (code, _, err) = r.run(&["new", "summary", "valves"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(
+        err.contains("layer add summaries") && err.contains(GUIDE),
+        "{err}"
+    );
+    // The layer, and an area with no folder: the message of `new summary`.
+    let r = project("standard");
+    let (code, _, err) = r.run(&["new", "summary", "nope"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("no folder") && err.contains(GUIDE), "{err}");
+    // A summary that names no area: the message of SD644.
+    r.write("docs/summaries/nope.md", "# Nope\n\nText.\n");
+    let (_, out) = check_all(&r);
+    let found = lines_of(&out, "SD644");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains(GUIDE), "{}", found[0]);
+}

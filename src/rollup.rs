@@ -838,7 +838,7 @@ impl<'a> Rollup<'a> {
             kind: Kind::NoArea,
             line: 1,
             target: String::new(),
-            message,
+            message: format!("{message}; see {FIRST_SUMMARY_GUIDE}"),
         }
     }
 
@@ -1271,6 +1271,10 @@ pub fn parse_area(name: &str) -> Result<Vec<String>, String> {
     Ok(area)
 }
 
+/// The guide of the first summary of a project (0.8.2, #156). The messages of
+/// `new summary` and of SD644 name it.
+pub const FIRST_SUMMARY_GUIDE: &str = "docs/guides/first-summary.md";
+
 /// The pins of a new summary of `area`: the frontier of the area in the tree,
 /// sorted by id. The error says that the layer `requirements` has no folder for
 /// the area.
@@ -1281,7 +1285,7 @@ pub fn new_summary_pins(
 ) -> Result<Vec<String>, String> {
     if !area_exists(config, c, area) {
         let dirs = source_dirs(config);
-        return Err(match dirs.first() {
+        let msg = match dirs.first() {
             Some(dir) if only_requirements(config) => format!(
                 "the layer `requirements` has no folder `{dir}/{}`; an area is a folder of that layer",
                 area.join("/")
@@ -1298,7 +1302,8 @@ pub fn new_summary_pins(
             }
             None if only_requirements(config) => "no layer with the type `requirements` has a folder, so there is no area; run `spec-dna layer add requirements --types requirements`".to_string(),
             None => "no source layer of the roll-up has a folder, so there is no area; name a layer with a folder in `rolls-up`".to_string(),
-        });
+        };
+        return Err(format!("{msg}; see {FIRST_SUMMARY_GUIDE}"));
     }
     let r = Rollup::full(config, c);
     Ok(r.pins_for(&Level::Summary(area.to_vec()))
