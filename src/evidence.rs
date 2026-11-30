@@ -8072,11 +8072,22 @@ fn decided_text(at: &str, test: &str, case: &str, decided: &Decided, what: &str)
 }
 
 /// The head of a group, for SD623: the definition line of the group, without
-/// the opening of its body (`{`, `:`, `do`, `=>`, `()`) and without the closing
-/// of its arguments, so that `describe('Valves', () => {` gives
-/// `describe('Valves'`. At most 80 characters.
+/// the opening of its body (`{`, `:`, `do`, `=>`, `()`) and, for a call, without
+/// the arguments after the first one, so that `describe('Valves', () => {`
+/// gives `describe('Valves'`. At most 80 characters. A backtick becomes an
+/// apostrophe, so that the head stays inside a code span of the message.
 fn group_head(text: &str) -> String {
     let mut head = text.trim();
+    // A call (`describe(...)`, `describe.each(...)(...)`) ends at the comma that
+    // follows its first argument. A definition with no call has no such comma.
+    if head
+        .split_whitespace()
+        .next()
+        .is_some_and(|w| w.contains('('))
+        && let Some(at) = first_argument_end(head)
+    {
+        head = head[..at].trim_end();
+    }
     loop {
         let before = head;
         for tail in [" do", "{", ":", "=>", "()", " function", " async", ","] {
@@ -8088,7 +8099,38 @@ fn group_head(text: &str) -> String {
             break;
         }
     }
-    head.chars().take(80).collect()
+    head.chars()
+        .take(80)
+        .map(|c| if c == '`' { '\'' } else { c })
+        .collect()
+}
+
+/// The byte index of the first comma that stands directly inside one bracket
+/// and outside a string literal, or `None`.
+fn first_argument_end(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (i, c) in text.char_indices() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '\'' | '"' | '`' => quote = Some(c),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 1 => return Some(i),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// SD623 (design 0.8.2, D106, #152): each full `covers:` tag of `c` that stands
@@ -8144,7 +8186,7 @@ fn unbound_text(at: &str, bind: &Bind) -> String {
             )
         }
         Some(Reason::Group) => format!(
-            "the tag at {at} stands above a group, not a test; put the tag above one test, or add `case:\"<name>\"`"
+            "the tag at {at} stands above a group, not a test; put the tag above each test of the group, or add `case:\"<name>\"`"
         ),
         Some(Reason::Template) => format!(
             "the test under the tag at {at} has a template name; add `case:\"<name>\"` with one name of the report"
@@ -8543,6 +8585,17 @@ mod tests {
             ),
             ("public class ValveTest {", "public class ValveTest"),
             ("mod tests {", "mod tests"),
+            // The head has no callback and no table of the cases.
+            ("describe('Valves', (done) => {", "describe('Valves'"),
+            (
+                "describe.each([1, 2])('each %s', (n) => {",
+                "describe.each([1, 2])('each %s'",
+            ),
+            ("describe(Valve, () => {", "describe(Valve"),
+            ("describe('a, b', function () {", "describe('a, b'"),
+            ("class Pair(Left, Right):", "class Pair(Left, Right)"),
+            // A backtick of the title would break the code span of the message.
+            ("describe(`Seals`, (done) => {", "describe('Seals'"),
             // A name that ends with the letters of a keyword stays whole.
             ("class Todo {", "class Todo"),
             ("class Todo", "class Todo"),

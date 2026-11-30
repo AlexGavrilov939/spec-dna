@@ -1963,6 +1963,11 @@ fn a_tag_above_a_group_binds_no_test_of_the_group() {
     let found = lines(&out, "SD617");
     assert_eq!(found.len(), 1, "{out}");
     assert!(found[0].contains("stands above a group"), "{out}");
+    // The fix is the one of SD623.
+    assert!(
+        found[0].contains("put the tag above each test of the group, or add `case:\"<name>\"`"),
+        "{out}"
+    );
     assert_eq!(code, 1, "{out}");
 }
 
