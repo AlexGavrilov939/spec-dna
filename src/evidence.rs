@@ -1658,6 +1658,28 @@ fn tests_of(lines: &[&str]) -> (Vec<Found>, Vec<(usize, String)>) {
     (out, templates)
 }
 
+/// The whole names that the other literal tests of a test file give, for the
+/// bind of a wildcard: the name of each definition of `tests` but the test under
+/// the tag, and, for a call, its full titles with the titles of its groups. A
+/// row of a parameterised test (`test_closes[1]`) and a title with a placeholder
+/// never equal such a name.
+fn other_names(lines: &[&str], tests: &[Found], tag: usize) -> HashSet<String> {
+    let own = (tag < lines.len())
+        .then(|| under_tag_line(lines, tag))
+        .filter(|scan| matches!(scan.under, Under::Test(_)))
+        .map(|scan| scan.line);
+    let mut out = HashSet::new();
+    for f in tests.iter().filter(|f| Some(f.line) != own) {
+        out.insert(f.test.name.clone());
+        if f.test.call
+            && let Some(chain) = ancestors(lines, f.line)
+        {
+            out.extend(full_titles(&chain, &f.test.name));
+        }
+    }
+    out
+}
+
 /// True if the literal of a template can give `title`, when each placeholder
 /// reads as any text: `%s`, `$name`, `${...}` and `#{...}`.
 fn template_makes(literal: &str, title: &str) -> bool {
@@ -6828,7 +6850,14 @@ impl<'a> Binder<'a> {
     /// The cases that `case:` names: the cases with this whole name. A case
     /// with the `file` of another file is another test. Each other case is in
     /// the set, and it is own only when a full field ties it to the tag file.
-    fn named(&self, path: &str, lines: &[&str], value: &str, read: Read) -> Vec<Judged<'a>> {
+    fn named(
+        &self,
+        path: &str,
+        lines: &[&str],
+        tag: usize,
+        value: &str,
+        read: Read,
+    ) -> Vec<Judged<'a>> {
         let file = TagFile {
             path,
             classes: lines
@@ -6904,6 +6933,19 @@ impl<'a> Binder<'a> {
             if own.get(j.name).is_some_and(|keys| keys.len() > 1) {
                 j.own = None;
                 j.why = Some(Why::NotUnique);
+            }
+        }
+        // A wildcard can bind the case of another test of the tag file: a case
+        // with the whole name of another literal test is weak.
+        if wildcard(value).is_some() && out.iter().any(|j| j.own.is_some()) {
+            let facts = self.facts(path, lines);
+            let others = other_names(lines, &facts.tests, tag);
+            for j in out.iter_mut().filter(|j| j.own.is_some()) {
+                if others.contains(without_project(j.name)) {
+                    j.own = None;
+                    j.why = Some(Why::NotUnique);
+                    j.setting = self.setting_of_case(path, j.case, Why::NotUnique, read);
+                }
             }
         }
         out
@@ -7714,7 +7756,7 @@ impl<'a> Binder<'a> {
             Some(name) => {
                 bind.by = By::Case;
                 bind.test = Some(name.to_string());
-                let set = self.named(path, lines, name, read);
+                let set = self.named(path, lines, tag, name, read);
                 if set.is_empty() && wildcard(name).is_none() {
                     bind.near = self.near(name);
                 }
@@ -15483,6 +15525,11 @@ mod index_cost {
             ("t/m.test.js", "// covers: a#b case:\"T.*\"\n"),
             ("t/n.test.js", "// covers: a#b case:\"[smoke]*\"\n"),
             ("t/o.test.js", "// covers: a#b case:*\n"),
+            // A wildcard above a template, with another test of the file below.
+            (
+                "t/q.test.js",
+                "describe('Tab', () => {\n  // covers: a#b case:\"Tab renders*\"\n  it.each([1])('renders %s', () => {\n  });\n\n  it('renders slowly', () => {\n  });\n});\n",
+            ),
             // A call head over 2 lines.
             (
                 "t/p.test.js",
@@ -15533,6 +15580,7 @@ mod index_cost {
             "renders",
             " renders",
             "Tab renders",
+            "Tab renders slowly",
             "Tab > renders",
             "a > b renders",
             "a > b > renders",
@@ -16313,7 +16361,14 @@ mod reference {
         /// The cases that `case:` names: the cases with this whole name. A case
         /// with the `file` of another file is another test. Each other case is in
         /// the set, and it is own only when a full field ties it to the tag file.
-        fn named(&self, path: &str, lines: &[&str], value: &str, read: Read) -> Vec<Judged<'a>> {
+        fn named(
+            &self,
+            path: &str,
+            lines: &[&str],
+            tag: usize,
+            value: &str,
+            read: Read,
+        ) -> Vec<Judged<'a>> {
             let file = TagFile {
                 path,
                 classes: lines
@@ -16394,6 +16449,19 @@ mod reference {
                     j.why = Some(Why::NotUnique);
                 }
             }
+            // A wildcard can bind the case of another test of the tag file.
+            if wildcard(value).is_some() {
+                let others = other_names(lines, &tests_of(lines).0, tag);
+                for j in out.iter_mut().filter(|j| j.own.is_some()) {
+                    if others.contains(without_project(j.name)) {
+                        j.own = None;
+                        j.why = Some(Why::NotUnique);
+                        j.setting = self
+                            .binder
+                            .setting_of_case(path, j.case, Why::NotUnique, read);
+                    }
+                }
+            }
             out
         }
 
@@ -16451,7 +16519,7 @@ mod reference {
                 Some(name) => {
                     bind.by = By::Case;
                     bind.test = Some(name.to_string());
-                    let set = self.named(path, lines, name, read);
+                    let set = self.named(path, lines, tag, name, read);
                     if set.is_empty() && wildcard(name).is_none() {
                         bind.near = self.near(name);
                     }

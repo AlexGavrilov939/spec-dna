@@ -689,7 +689,7 @@ fn a_value_with_no_star_stays_exact_and_a_wildcard_needs_a_text_before_it() {
 }
 
 #[test]
-fn a_wildcard_that_binds_a_case_of_another_test_is_a_weak_bind() {
+fn a_wildcard_that_binds_cases_of_a_module_name_of_2_files_is_a_weak_bind() {
     // `test_valves` is the module of 2 files, so the 2 cases fit both of them.
     let r = pr(
         "strict",
@@ -750,6 +750,78 @@ fn a_weak_pass_of_a_wildcard_does_not_stand_beside_a_failed_case_of_another_file
         assert!(found[0].contains("failed"), "{value}: {out}");
         assert_eq!(code, 1, "{value}: {out}");
     }
+}
+
+/// The cases of the parameterised test are absent from the report (a rename or
+/// a delete), and a test of the same file with a longer name has a case that
+/// starts with the same text. The wildcard binds that case of another test, so
+/// the bind is weak (SD621 `not-unique`), as the exact name gives `no-case`.
+#[test]
+fn a_wildcard_that_binds_a_case_of_another_test_of_the_file_is_a_weak_bind() {
+    let py = "# covers: requirements/valves#flush case:\"test_closes*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n\n\ndef test_closes_slowly():\n    assert True\n";
+    let js = "describe('Valves', () => {\n  // covers: requirements/valves#flush case:\"Valves closes*\"\n  it.each([1, 2])('closes %s', (n) => {\n    expect(n).toBe(n);\n  });\n\n  it('closes slowly', () => {\n    expect(1).toBe(1);\n  });\n});\n";
+    let jest = |name: &str| {
+        format!(
+            "<testcase classname=\"{name}\" name=\"{name}\" time=\"0.002\" file=\"tests/valves.test.js\"></testcase>"
+        )
+    };
+    let jest_report = |cases: &[&str]| {
+        let body: String = cases.iter().map(|c| jest(c)).collect();
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites name=\"jest tests\" tests=\"{n}\" failures=\"0\" errors=\"0\" time=\"0.5\"><testsuite name=\"Valves\" errors=\"0\" failures=\"0\" skipped=\"0\" time=\"0.3\" tests=\"{n}\">{body}</testsuite></testsuites>",
+            n = cases.len()
+        )
+    };
+    let pytest = |cases: &[&str]| {
+        let cases: Vec<(&str, &str, &str)> =
+            cases.iter().map(|n| ("tests.test_valve", *n, "")).collect();
+        junit("pytest", &cases)
+    };
+    // (path, test file, report) for the rows of the parameterised test absent,
+    // and for the rows present.
+    let rows: [(&str, &str, String); 4] = [
+        ("tests/test_valve.py", py, pytest(&["test_closes_slowly"])),
+        (
+            "tests/valves.test.js",
+            js,
+            jest_report(&["Valves closes slowly"]),
+        ),
+        (
+            "tests/test_valve.py",
+            py,
+            pytest(&["test_closes[1]", "test_closes[2]", "test_closes_slowly"]),
+        ),
+        (
+            "tests/valves.test.js",
+            js,
+            jest_report(&["Valves closes 1", "Valves closes 2", "Valves closes slowly"]),
+        ),
+    ];
+    for (i, (path, text, report)) in rows.iter().enumerate() {
+        let r = pr("strict", REPORTS, &[(path, text)]);
+        r.write("reports/r.xml", report);
+        stamp(&r);
+        let (_, out) = check(&r, &[]);
+        let found = lines(&out, "SD621");
+        assert_eq!(found.len(), 1, "{i}: {out}");
+        assert!(found[0].contains("cause `not-unique`"), "{i}: {out}");
+        assert!(!has(&out, "SD617"), "{i}: {out}");
+    }
+    // Guard: the exact name of the parameterised rows binds no case here.
+    let exact = py.replace("\"test_closes*\"", "\"test_closes[1]\"");
+    let r = pr("strict", REPORTS, &[("tests/test_valve.py", &exact)]);
+    r.write("reports/r.xml", &pytest(&["test_closes_slowly"]));
+    stamp(&r);
+    let (_, out) = check(&r, &[]);
+    assert!(has(&out, "SD617"), "{out}");
+    // Guard: the test under the tag is no other test. Its own case stays own.
+    let own = "# covers: requirements/valves#flush case:\"test_closes*\"\ndef test_closes():\n    assert True\n";
+    let r = pr("strict", REPORTS, &[("tests/test_valve.py", own)]);
+    r.write("reports/r.xml", &pytest(&["test_closes"]));
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{out}");
+    assert_eq!(code, 0, "{out}");
 }
 
 #[test]
