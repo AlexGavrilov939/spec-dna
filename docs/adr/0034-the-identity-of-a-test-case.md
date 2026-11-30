@@ -66,7 +66,7 @@ Status: accepted by the answer of the owner of 2026-11-28 to question Q6 of [sec
 - Where the set of a tag alone gives passed and has no passed own case, the tag reads failed when a case that names its test failed. It reads skipped when such a case was skipped and none failed. This counts each such case of the reports, also one that left the set. A tag with a passed own case, and a tag that binds no case, keep the earlier rule.
 - A passed own case: a case of the set that has the built identity, where that identity is unique, and that passed (for one identity in more than one report: a pass and no fail).
 - A case that names the test: its name has a name form of the test, and its head is a built head of the test in the row of the case. Where that row holds no full name, where the `file` or the locator of the case names the tag file, or, for a call, where the `classname` alone or followed by a space and the name is a full title of the test, the name form is enough. For `case:`, it is each case whose name equals the value.
-- The tag keeps its SD621. SD616 and SD617 name the case that failed or was skipped, and `shared` is true. No new code, reason or field.
+- The tag keeps its SD621. SD616 and SD617 name the case that failed or was skipped, and `shared` is true. No new code, reason or field (SD624 later takes the failed case: see 2026-11-30).
 - Limits: one test that passed as its own case in one report, and failed in another report under a template or a runner whose field names another file or differs (S2 and S5 of the design). No option of Q6 closes them.
 
 Consequences:
@@ -101,10 +101,8 @@ This corrects the amendment above. Its sentence "Each gives a second full name o
 
 Status: accepted under the owner's word of 2026-11-30 for the 2 amendments of the change `gate-holes`.
 
-This amends the line "Neutral: no new code, reason, key or JSON field" of "Consequences", for the code SD624 only. A failed bound case gave the warning SD616 in `standard`, so a test that fails could reach `master`. These rules apply:
+This amends "Neutral: no new code, reason, key or JSON field" of "Consequences", for the code SD624 only. A failed bound case gave the warning SD616, so a failed test could reach `master`.
 
-- A new code, SD624 (`requirement-failed`), reports the case that SD616 names today as a failed case: a bound case failed, also a case of the same name in another file or under a second name. SD624 replaces SD616 for that tag. It adds no reason, no key and no JSON field.
-- A skipped case, a shared set and each reason of a tag with no bound case stay SD616. SD617 does not change.
-- SD624 is in the group `reports`. It is off in `lite`, and an error in `standard` and `strict`. [ADR 0003](0003-distribution.md) gives a new rule the severity warning in a minor release. SD624 does not follow that default: the owner ordered that a failed bound case is an error in `standard` and `strict`. This is a named exception to that default. A rule for the group `reports` or for the code sets it down, and `upgrade` says so for a project that sets `[evidence] reports`.
-- SD624 is no state code. With `--all`, or with no base, it reports each such requirement. In the diff mode it is new only where the diff touches the requirement document, the test file of the tag, or the file that holds the tag.
-- A `verified-by` of the requirement clears SD624, as it clears SD616.
+- SD624 (`requirement-failed`) reports the case that SD616 names as a failed case, also under a second name or in another file. It replaces SD616 for that tag, and it adds no reason, key or JSON field. A skipped case and each reason of a tag with no bound case stay SD616. SD617 does not change. A `verified-by` clears SD624.
+- SD624 is in the group `reports`: off in `lite`, an error in `standard` and `strict`. The owner ordered this error, so it is a named exception to the default of [ADR 0003](0003-distribution.md) for a new rule. A rule for the group or the code sets it down.
+- SD624 is no state code. In the diff mode, and at step 5 of `finish`, it counts only where the diff touches the requirement document or the file of the tag or of the case.
