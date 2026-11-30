@@ -2768,13 +2768,43 @@ fn transcript_cost_does_not_put_an_episode_with_no_time_before_the_first_change(
             11,
         ),
         // An episode with no time: its place in the session is not known, so
-        // the record of the change gives it the change.
+        // it counts as the last one and is not before the first change. It
+        // names no change, so it gets the change of the episode before it.
         no_time(prompt_line(None, "p3")),
         no_time(plain_request(None, "m3", 4, "")),
     ]
     .concat();
     let (_, json) = cost_of(&r, &lines);
     for (change, input) in [("\"unassigned\"", 1), ("\"feature-a\"", 2 + 4)] {
+        assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
+    }
+}
+
+#[test]
+fn transcript_cost_counts_an_episode_with_no_time_as_the_last_one_that_names_a_change() {
+    let r = tie_repo(&["change-a"]);
+    r.write(
+        "docs/intent/change-a/acceptance.toml",
+        &tie_record("change-a", COST_SESSION, None),
+    );
+    let no_time = |line: String| line.replace("\"timestamp\":\"2026-01-03T00:00:01.000Z\",", "");
+    let lines = [
+        // The work with a time names no change. The only name is in an episode
+        // with no time, which counts as the last one. So the work before it is
+        // `unassigned`, and the record does not tie it.
+        at(prompt_line(None, "p1"), 1),
+        at(plain_request(None, "m1", 1, ""), 2),
+        no_time(prompt_line(None, "p2")),
+        no_time(plain_request(
+            None,
+            "m2",
+            2,
+            &bash_block("t1", "spec-dna next change-a"),
+        )),
+    ]
+    .concat();
+    let (_, json) = cost_of(&r, &lines);
+    for (change, input) in [("\"unassigned\"", 1), ("\"change-a\"", 2)] {
         assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
     }
 }
@@ -7295,10 +7325,12 @@ fn a_project_with_no_summary_sees_no_roll_up_text_in_mv() {
 }
 
 // The assignment of a session to a change (0.8.2, #154) and the advisor calls
-// by the class of the change. The rules, in order: `--change`; the change that
-// an episode names; the acceptor record; the branch; the paths that the episode
-// edits against the `Files` of the plans of the started changes; the change of
-// the episode before it. A session that no rule ties is `unassigned`.
+// by the class of the change. The rules, in the order of use: `--change`; the
+// change that an episode names; the branch; the paths that the episode edits
+// against the `Files` of the plans of the started changes; the change of the
+// episode before it; the acceptor record or follow-up record, only for an
+// episode that no other rule ties and that is not before the first change that
+// a name or a branch gives. A session that no rule ties is `unassigned`.
 
 /// A started change: its intent is `accepted`, and has the class `class`
 /// (an empty text: no class). Its plan lists `files` under `Files`.
