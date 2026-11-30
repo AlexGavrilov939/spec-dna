@@ -7333,3 +7333,40 @@ fn transcript_cost_gives_a_change_with_no_intent_the_class_unknown() {
     );
     assert!(!text.contains("advisor class routine"), "{text}");
 }
+
+#[test]
+fn transcript_cost_warns_about_the_pin_once() {
+    let r = tie_repo(&["first-change"]);
+    // `write` sets the pin of the binary, so the test writes the file itself.
+    let config = r.read("spec-dna.toml").replacen(VERSION, "0.0.1", 1);
+    fs::write(r.dir.join("spec-dna.toml"), config).unwrap();
+    let usage = cost_usage(1, 0, 0, 0, "");
+    r.write(
+        "s.jsonl",
+        &cost_line(None, None, "m1", "model-x", &usage, ""),
+    );
+    for more in [vec![], vec!["--json"]] {
+        let mut args = vec!["transcript", "s.jsonl", "--cost"];
+        args.extend(more);
+        let (code, _, err) = r.run(&args);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(err.matches("spec-dna.toml pins").count(), 1, "{err}");
+    }
+}
+
+#[test]
+fn new_refuses_the_slug_that_the_cost_report_keeps_for_a_session_with_no_change() {
+    let r = cost_repo(Some("fable"));
+    for ty in ["intent", "spec", "plan"] {
+        let (code, out, err) = r.run(&["new", ty, "unassigned"]);
+        assert_eq!(code, 2, "{ty}: {out}{err}");
+        assert!(
+            err.contains("`unassigned`") && err.contains("reserved"),
+            "{err}"
+        );
+        assert!(!r.dir.join("docs/intent/unassigned").exists(), "{ty}");
+    }
+    // Another slug is fine.
+    let (code, out, err) = r.run(&["new", "intent", "assigned-later"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
