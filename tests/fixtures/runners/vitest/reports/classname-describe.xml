@@ -61,7 +61,7 @@ AssertionError: expected 1 to be 2 // Object.is equality
 - 2
 + 1
 
- ❯ tests/exit.test.ts:6:15
+ ❯ tests/exit.test.ts:8:17
             </failure>
         </testcase>
     </testsuite>

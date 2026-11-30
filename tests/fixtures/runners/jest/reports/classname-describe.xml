@@ -161,7 +161,7 @@ Received: 1
 
 Expected: 2
 Received: 1
-    at Object.toBe (tests/exit.test.js:4:15)
+    at Object.toBe (tests/exit.test.js:6:17)
     at Promise.finally.completed (../node_modules/jest-circus/build/jestAdapterInit.js:1834:28)
     at new Promise (&lt;anonymous&gt;)
     at callAsyncCircusFn (../node_modules/jest-circus/build/jestAdapterInit.js:1774:10)
