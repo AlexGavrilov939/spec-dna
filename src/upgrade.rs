@@ -1225,7 +1225,28 @@ fn project_notes(repo: &Repo, tree: &Tree, plan: &Plan) -> Result<Vec<String>, F
     Ok(old_version_note(&repo.git, plan, &skip)?
         .into_iter()
         .chain(records_note(tree, plan, &own))
+        .chain(failed_case_note(tree))
         .collect())
+}
+
+/// The first release that gives SD624, the error for a failed bound test case.
+const SD624_SINCE: config::Version = config::Version(0, 8, 2);
+
+/// The words of the note of SD624. A test says them with the same words.
+const FAILED_CASE_NOTE: &str = "a failed test case that a `covers:` tag binds now gives the error SD624 (requirement-failed) in `standard` and `strict`, because this project sets `[evidence] reports`. Before 0.8.2, it gave the warning SD616. `check --reports` and `finish` apply the rule. To set it down, add the rule `reports = \"warning\"` (the group `reports`) or `SD624 = \"warning\"` to `[rules]` in spec-dna.toml (docs/profiles.md)";
+
+/// The note of SD624 (design 0.8.2, `gate-holes`). A project that pins a release
+/// before 0.8.2 and sets `[evidence] reports` gets a new error from the same
+/// state, so `upgrade` says so. A configuration that does not parse, a pin that
+/// is no release, and a project with no `reports` key get no note.
+fn failed_case_note(tree: &Tree) -> Option<String> {
+    let text = tree_text(tree, config::FILE_NAME).ok()?;
+    let pin = config::Version::parse(&config::scan_pin(&text)?)?;
+    if pin >= SD624_SINCE {
+        return None;
+    }
+    let reports = Config::parse(&text).ok()?.evidence_reports;
+    (!reports.is_empty()).then(|| FAILED_CASE_NOTE.to_string())
 }
 
 // --- the command ---
