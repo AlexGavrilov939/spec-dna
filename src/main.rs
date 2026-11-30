@@ -616,8 +616,9 @@ Exit codes: 2 usage or an unknown name, 3 configuration.",
 episode of agent transcripts. It prints counts and ids only. With --cost, it
 prints the list price of the transcripts in USD by change, model and role, in
 place of that report. A session that no rule ties to a change is unassigned.
-The rules are --change, the change that the session names, its branch and
-the paths that it edits against the Files of the started changes. It also
+The rules are --change, the change that the session names, its branch, the
+paths that it edits against the Files of the started changes, the change of the
+episode before, and the record of the change. It also
 reports the advisor calls by the class of the change. --change <slug> puts
 each session on that change. --prices <file> reads a TOML file with rows that replace rows of the price
 table of the release. The cost is not an invoice.

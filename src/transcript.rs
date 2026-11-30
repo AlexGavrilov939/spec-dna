@@ -1025,13 +1025,12 @@ fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
     let mut order: Vec<usize> = (0..s.episodes.len()).collect();
     order.sort_by_key(|&i| (s.episodes[i].start.is_none(), s.episodes[i].start));
     let named = |e: &Episode| e.mentions.iter().find(|m| ties.known.contains(*m)).cloned();
-    // The place of the first episode with a start time that rule 2 or rule 4
-    // ties. The place in the order, not the time, decides, because episodes
-    // can start together. An episode with no start time is after each other
-    // one, so it is never before this place.
+    // The place of the first episode that rule 2 or rule 4 ties. The place in
+    // the order, not the time, decides, because episodes can start together.
+    // An episode with no start time is the last one in the order.
     let first = order.iter().position(|&i| {
         let e = &s.episodes[i];
-        e.start.is_some() && (named(e).is_some() || branch_change(e, ties).is_some())
+        named(e).is_some() || branch_change(e, ties).is_some()
     });
     let mut place = vec![0; order.len()];
     for (at, &i) in order.iter().enumerate() {
