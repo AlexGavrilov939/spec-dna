@@ -183,9 +183,10 @@ with a note. With --reports and [evidence] reports, it also reads the test
 reports from the disk: a missing report (SD613), a stale report (SD614), an
 unreadable report (SD615), a plain stamp that says that the report is older
 than the code tree (SD622), a requirement whose tag binds to no passed test
-case (SD616 with --all, SD617 for a change), and a tag that binds a case by
-its name only (SD621 with --all, and for a change), and a tag above a group
-(SD623). It does not combine with --staged. --json lists all diagnostics. With --reports, it also gives the
+case (SD616 with --all, SD617 for a change), a requirement whose bound test
+case failed (SD624, an error in standard and strict), and a tag that binds a
+case by its name only (SD621 with --all, and for a change), and a tag above a
+group (SD623). It does not combine with --staged. --json lists all diagnostics. With --reports, it also gives the
 field binds: the test and the result of each full tag. A report is JUnit XML
 or the line format `spec-dna-report 1`
 (docs/test-report.md#the-report-formats).",

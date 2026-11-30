@@ -203,9 +203,9 @@ spec-dna builds the index one time in each run, when the first tag needs it. It 
 
 The worst of all identities of the set decides: a failed case, then a skipped case, then a passed case. An empty set gives `no-case`. A case that passed after a rerun (`flakyFailure`, `rerunFailure`) counts as a fail. A skipped case is no pass and no fail. Each row of a table and each subtest is a case of its own, so a skipped row leaves the requirement unproven. Each weak link is a case of its own too.
 
-A failed case of [a second name](#the-limits-of-the-bind) of the test (limit 5) makes the tag read failed, after the set decides, also beside a passed own case. SD616 and SD617 name that case with its `classname`, and its `file` where the report has one, and the set is shared. A skipped or passed case of a second name changes nothing, so a second name never proves a tag. Such a case is no case of the set: `cases`, `fit` and SD621 keep the values of the set. A tag that binds no case keeps its reason, and `case:` has no second name.
+A failed case of [a second name](#the-limits-of-the-bind) of the test (limit 5) makes the tag read failed, after the set decides, also beside a passed own case. SD624 and SD617 name that case with its `classname`, and its `file` where the report has one, and the set is shared. A skipped or passed case of a second name changes nothing, so a second name never proves a tag. Such a case is no case of the set: `cases`, `fit` and SD621 keep the values of the set. A tag that binds no case keeps its reason, and `case:` has no second name.
 
-A weak pass does not stand beside a failed or skipped case of the name. Where the set alone gives passed and has no passed own case, spec-dna also reads each case of the reports that names the test, in the set or not. A failed one makes the tag read failed. Else a skipped one makes it read skipped. SD616 and SD617 say that the tag has no passed case of its own test, and name that case with its `classname`, and its `file` where the report has one. The set is shared, SD621 keeps its cause, and `cases` and `fit` stay those of the set. A tag with a passed own case keeps its result, and so does a tag with no bound case.
+A weak pass does not stand beside a failed or skipped case of the name. Where the set alone gives passed and has no passed own case, spec-dna also reads each case of the reports that names the test, in the set or not. A failed one makes the tag read failed. Else a skipped one makes it read skipped. SD624 (a failed case), SD616 (a skipped case) and SD617 say that the tag has no passed case of its own test, and name that case with its `classname`, and its `file` where the report has one. The set is shared, SD621 keeps its cause, and `cases` and `fit` stay those of the set. A tag with a passed own case keeps its result, and so does a tag with no bound case.
 
 Here a case names the test when its name has a form of the name of the test ([The cases that spec-dna reads](#the-cases-that-spec-dna-reads)), and one of these facts holds:
 
@@ -221,7 +221,7 @@ An own case that comes more than once is one test that ran again. It passed when
 
 A requirement passes when a tag of it is proven and no case of its tags failed. A `verified-by` record is a check by a person: the report does not apply to it.
 
-When a tag binds no passed case, SD616 or SD617 gives one reason. The list is closed:
+A bound case that failed gives SD624 with `check --reports`: an error in `standard` and `strict`, also when another case of the requirement passed ([Diagnostics](diagnostics.md#test-reports-sd613-to-sd617-and-sd621-to-sd624)). A requirement that a change adds or changes gives SD617 as well. When a tag binds no passed case and no bound case failed, SD616 or SD617 gives one reason. The list is closed:
 
 | Reason | Meaning |
 | --- | --- |
@@ -233,7 +233,7 @@ When a tag binds no passed case, SD616 or SD617 gives one reason. The list is cl
 | `long-name` | No case names the test, and a case that can be of the test file holds the name of the test in a name with more than 256 characters or more than 32 separators. spec-dna does not read each part of such a name: add `case:"<name>"` |
 | `no-report` | No report is fresh |
 
-A failed case and a skipped case give their own text, with the name of the case. When more than one identity or repeat of the set decided (a shared set), the message names the test and the case: ``the tests of the name `<name>` in <path> share their cases, and the case `<case>` was skipped``. Where a rule beside the set decided, the message names the case with its `classname`, and its `file` where the report has one: ``the test `<test>` of the tag at <at> runs again as `<classname>` (a subclass or an import), and that case `<case>` failed``, or ``the tag at <at> has no passed case of its own test `<test>`, and the case `<case>` of `<classname>` with the name of the test failed`` (or ``was skipped``).
+A failed case and a skipped case give their own text, with the name of the case. The text of SD624 also names the `classname` and the `file` of the failed case where the report has them, and the place of the tag. When more than one identity or repeat of the set decided (a shared set), the message names the test and the case: ``the tests of the name `<name>` in <path> share their cases, and the case `<case>` was skipped``. Where a rule beside the set decided, the message names the case with its `classname`, and its `file` where the report has one: ``the test `<test>` of the tag at <at> runs again as `<classname>` (a subclass or an import), and that case `<case>` failed``, or ``the tag at <at> has no passed case of its own test `<test>`, and the case `<case>` of `<classname>` with the name of the test failed`` (or ``was skipped``).
 
 ### The name of a case with `case:`
 
