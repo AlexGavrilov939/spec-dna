@@ -15,7 +15,7 @@ Run the command in a repository with `spec-dna.toml`. Then the report maps file 
 
 ## Privacy
 
-A transcript can contain secrets: prompts, commands, file contents and tool output. The command prints counts, tool names, model names, times, session and agent ids, and spec-dna document and section ids. It never prints prompt, command, path or file text. It reads that text in memory to find document reads, and then discards it. A test with secret text in every field checks this rule.
+A transcript can contain secrets: prompts, commands, file contents and tool output. The command prints counts, tool names, model names, times, session and agent ids, and spec-dna document and section ids. It never prints prompt, command, path or file text. It reads that text in memory to find document reads, and then discards it. With `--cost`, it also reads the branch and the paths that the edit tools name, to tie a session to a change ([Changes](#changes)). It prints none of them. A test with secret text in every field checks this rule.
 
 The names and ids that the command prints come from the transcript. Each one must match a strict pattern, or the command prints `<redacted>` instead:
 
@@ -30,7 +30,7 @@ The names and ids that the command prints come from the transcript. Each one mus
 
 Thus a malformed or hostile transcript cannot put free text into the report.
 
-The cost report keeps the same rule. It prints USD values, counts, model names, roles and change slugs. A slug prints only if it names a change of the repository ([Changes](#changes)). Else the change is `null`. A model name that does not match its pattern has no price, and it prints as `<redacted>`, also in `unpriced`. A test with secret text in each field that the cost report reads checks this rule.
+The cost report keeps the same rule. It prints USD values, counts, model names, roles, change slugs, the names of the 4 classes and the word `unassigned`. A slug prints only if it names a change of the repository ([Changes](#changes)). Else the change is `unassigned`. A model name that does not match its pattern has no price, and it prints as `<redacted>`, also in `unpriced`. A test with secret text in each field that the cost report reads checks this rule.
 
 ## Terms
 
@@ -128,29 +128,35 @@ The command ties each episode to a change. The first of these rules that gives a
 1. `--change <slug>` puts each session on that change.
 2. The episode names the change. The first such name counts: a slug in a `spec-dna new intent`, `next`, `accept`, `approve` or `finish` command, or an edit below `<intent folder>/<slug>/`.
 3. A record of a change has the session as an acceptor (`accept --session`). If 2 changes have it, the command takes the first change folder by name, else the first archive file.
-4. The episode gets the change of the episode before it in the same agent. The first episode of a subagent gets the change of the main agent at its start.
+4. The branch. A record of the episode names the branch of the agent (the key `gitBranch` of Claude Code). The branch gives a change when a segment of it is the name of a change. A `/` ends a segment, and the last such segment counts. Thus `feat/sensor-timeout` gives `sensor-timeout`, and `sensor-timeout-2` gives no change. If the episode names more than 1 branch, the first branch that gives a change counts.
+5. The paths. The edit tools of the episode name files. The command takes each file as a path from the repository root, or from the working directory of the agent. It compares the paths with the `Files` of the plan of each started change, with the matcher of SD913. A started change has an `accepted` intent and a plan. The change with the most matching files counts. An equal number gives no change, also for a file that the plans of 2 changes match, because then the paths do not decide. A path outside the repository matches no plan. The command reads the plans as they are in the working tree.
+6. The episode gets the change of the episode before it in the same agent. The first episode of a subagent gets the change of the main agent at its start.
 
-With no such rule, the change is `null`, and the text output shows `-`. A name is a change only in 3 cases:
+Rules 2 and 3 come before rules 4 and 5, so a session that 0.8.1 tied keeps its change. The command never gives a session to a change only because the repository has one started change. A session that no rule ties is `unassigned`, and the text output shows `unassigned` in place of a slug. `unassigned` is no name of a change, so `--change unassigned` is a usage error.
+
+A name is a change only in 3 cases:
 
 - It is a change folder of the working tree: a folder of the `intent` layer with `intent.md`, `spec.md` or `plan.md`.
 - An archive file under `.spec-dna/accepted/` belongs to it.
 - `spec-dna log` lists it.
 
-A name is the name of one folder, with no space and no leading `.`. A name that is no change has no effect on a rule. The command does not read a record through a link, or a record of more than 256 KiB. With no `spec-dna.toml`, each change is `null`.
+A name is the name of one folder, with no space and no leading `.`. A name that is no change has no effect on a rule. The command does not read a record through a link, or a record of more than 256 KiB. With no `spec-dna.toml`, each session is `unassigned`.
 
 ### Output
 
 ```text
 cost: <usd> USD for <n> requests (list price[, estimated][, partial]); prices: built-in <date> | file [<date>]
-change <slug or ->: <n> sessions, <usd> USD
+change <slug or unassigned>: <n> sessions, <usd> USD
   model <model id>: <n> requests, <usd> USD | no price
   role <role>: <usd> USD
   advisor: <n> calls, at least <usd> USD | no price
+advisor class <class>: <n> calls, at least <usd> USD | no price
 unpriced: <model ids, or none>
 ```
 
-`--json` prints one object with the keys `version`, `currency`, `prices` (`source`, `date`), `total` (`usd`, `requests`, `estimated`, `partial`), `changes` and `unpriced`. Each item of `changes` has `change`, `sessions`, `usd`, `models` (`model`, `requests`, `tokens`, `usd`), `roles` (`role`, `usd`) and `advisor` (`calls`, `usd_lower_limit`).
+`--json` prints one object with the keys `version`, `currency`, `prices` (`source`, `date`), `total` (`usd`, `requests`, `estimated`, `partial`), `changes`, `unpriced` and `advisor_classes`. Each item of `changes` has `change` (a slug, or `unassigned`), `sessions`, `usd`, `models` (`model`, `requests`, `tokens`, `usd`), `roles` (`role`, `usd`) and `advisor` (`calls`, `usd_lower_limit`).
 
+- `advisor_classes` lists the classes that have an advisor call ([Advisor calls by class](#advisor-calls-by-class)). Each item has `class`, `calls` and `usd_lower_limit`. The list is empty if the report has no advisor call.
 - The text output has USD values with 6 decimals. A USD value of the JSON has at most 6 decimals and no trailing zero.
 - The command rounds the cost of each role to 6 decimals. The cost of a change is the sum of its rounded roles, and the total is the sum of the changes. Thus the printed values add up.
 - A model row has its own rounded value. The sum of the model rows leaves out the lower limit, and it can differ in the last decimal.
@@ -161,13 +167,30 @@ unpriced: <model ids, or none>
 - A token count or a sum of USD that does not fit in 64 bits stops at the largest value. The true value is then more than the printed one, and the report has the mark `partial`. The read report stops at the same value, with no mark.
 - If a session calls the tool `Agent` and no file of a subagent is there, the command writes a note to stderr. It does this with and without `--json`.
 
+### Advisor calls by class
+
+The rule "consult the advisor only in a change of class `higher-risk`" is text. No hook and no check reads it ([harness.md](harness.md#the-advisor-of-the-team)). The report lets a person see whether it holds. It adds the advisor calls of the changes of one class. Each class has one row, in this order, and a class with no advisor call has no row:
+
+| Class | The changes in it |
+| --- | --- |
+| `higher-risk` | A change with a folder, and the `class` `higher-risk` in its `intent.md` |
+| `routine` | A change with a folder, and the `class` `routine` |
+| `unknown` | A change with no valid `class`, or with no folder, such as a finished change |
+| `unassigned` | The sessions that no rule ties to a change |
+
+A row has the calls and the lower limit of their price, as the row `advisor` of a change has. A row with a call in `routine` or `unassigned` shows an advisor call outside a change of class `higher-risk`. A `small-fix` has no intent, so it is `unassigned`. The report counts calls. It does not say if a call was right.
+
 ### What the cost report cannot prove
 
 - The invoice. The result is a list price. The table has no fixed fee and no discount. It has no price for a tier, a speed or a long request. The price page has a higher price for a `claude-haiku-5-5` prompt of more than 100,000 tokens. The report gives such a request too low a price.
 - The cost of the advisor. For a call with no entry, the report gives a lower limit only.
 - The exact price of an advisor entry in a session file. It rests on a shape of `usage.iterations` that was seen only in `tool_use_result.usage` of headless stream files of Claude Code 2.1.325 and 2.1.330 ([Facts of the Claude Code format](#facts-of-the-claude-code-format)). No session file with an advisor call confirmed it yet.
 - The count of the advisor calls. In a stream file, an `advisor` block can stand for several billed calls.
-- That the tie to a change is complete. A session that names no change, and that comes after no such episode, has the change `null`.
+- That the tie to a change is complete. A session that no rule ties is `unassigned`.
+- That a branch names the change by its name. The rule is a convention: a branch with another name gives no change.
+- The `Files` of a plan that was edited or deleted after the session. The command reads the plans as they are now.
+- The class of a finished change. Its folder is gone, so its advisor calls are in the class `unknown`.
+- That a call of the advisor in `routine` or `unassigned` broke the rule. The report shows where the calls are, and a person judges them.
 
 ## Adapters
 

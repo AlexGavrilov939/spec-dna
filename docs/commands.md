@@ -1432,12 +1432,12 @@ spec-dna transcript <file or dir>... --cost [--change <slug>] [--prices <file>] 
 
 It prints counts and ids only. It never prints the text of a prompt, a command or a file. [transcript.md](transcript.md) gives the details.
 
-With `--cost`, the command prints the list price of the transcripts in USD, by change, model and role, in place of the report. It does not take `--expect`. [transcript.md](transcript.md) gives the count, the price table, the output and the limits.
+With `--cost`, the command prints the list price of the transcripts in USD, by change, model and role, in place of the report. It also reports the advisor calls by the class of the change. A session that no rule ties to a change is `unassigned`. The rules, in order, are the option `--change`, the change that the session names, the branch and the paths that the session edits against the `Files` of the started changes. It does not take `--expect`. [transcript.md](transcript.md) gives the rules, the count, the price table, the output and the limits.
 
 | Option | Effect |
 | --- | --- |
 | `--cost` | Print the cost report. `--json` gives it as one JSON object |
-| `--change <slug>` | Put each session on this change. It needs `--cost` |
+| `--change <slug>` | Put each session on this change, before each other rule. It needs `--cost`. `unassigned` is no name of a change |
 | `--prices <file>` | Read a TOML file of prices. Each of its rows replaces the row of that model in the price table of the release. It needs `--cost` |
 
 | Code | Meaning |
