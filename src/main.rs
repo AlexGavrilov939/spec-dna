@@ -5413,7 +5413,10 @@ fn change_facts(repo: &Repo, a: &Args, ties: &mut transcript::Ties) -> Result<()
         if !ties.known.contains(&ch.slug) {
             continue;
         }
-        if let Some(class) = ch.class_shown() {
+        // A change with no intent has no class: its class is `unknown`.
+        if ch.intent.is_some()
+            && let Some(class) = ch.class_shown()
+        {
             ties.classes.insert(ch.slug.clone(), class);
         }
         if ch.intent_status() == "accepted" && ch.plan.is_some() {

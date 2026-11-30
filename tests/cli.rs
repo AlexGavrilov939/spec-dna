@@ -2592,6 +2592,19 @@ fn transcript_cost_prints_no_secret_text() {
         }
         assert!(out.contains("<redacted>"), "{out}");
     }
+    // The read report reads the branch and the paths too. It prints none.
+    for more in [vec![], vec!["--json"]] {
+        let mut args = vec!["transcript", "ties"];
+        args.extend(more);
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 0, "{err}");
+        for text in [&out, &err] {
+            for secret in ["SECRET", "sk-", "/work"] {
+                assert!(!text.contains(secret), "{secret} in {text}");
+            }
+        }
+        assert!(out.contains("Edit"), "{out}");
+    }
     let (_, text, _) = r.run(&["transcript", &dir, "ties", "--cost"]);
     assert_has(
         &text,
@@ -7259,4 +7272,64 @@ fn transcript_cost_reports_the_advisor_calls_by_the_class_of_the_change() {
     let (text, json) = cost_of(&r, &cost_line(None, None, "m1", "model-x", &usage, ""));
     assert!(!text.contains("advisor class"), "{text}");
     assert_has(&json, &["\"advisor_classes\":[]}\n"]);
+}
+
+/// A guard: an episode with no proof of its own keeps the change of the episode
+/// before it, as in 0.8.1. Only an episode that has no such episode before it
+/// is `unassigned`.
+#[test]
+fn transcript_cost_keeps_the_change_of_the_episode_before_for_an_episode_with_no_proof() {
+    let r = two_started_changes();
+    let named = bash_block("t1", "spec-dna next first-change");
+    let lines = [
+        // No proof, and no episode before it.
+        at(prompt_line(None, "p1"), 1),
+        at(editing("m1", 1, None, &["src/other.rs"]), 2),
+        // It names the change.
+        at(prompt_line(None, "p2"), 10),
+        at(
+            cost_line(
+                None,
+                None,
+                "m2",
+                "model-x",
+                &cost_usage(2, 0, 0, 0, ""),
+                &named,
+            ),
+            11,
+        ),
+        // A file that no plan lists is no proof: the change before it stays.
+        at(prompt_line(None, "p3"), 20),
+        at(editing("m3", 4, None, &["src/other.rs"]), 21),
+    ]
+    .concat();
+    let (_, json) = cost_of(&r, &lines);
+    for (change, input) in [("\"unassigned\"", 1), ("\"first-change\"", 2 + 4)] {
+        assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
+    }
+}
+
+#[test]
+fn transcript_cost_gives_a_change_with_no_intent_the_class_unknown() {
+    let r = cost_repo(Some("fable"));
+    r.write(
+        "docs/intent/no-intent-change/plan.md",
+        "---\nstatus: draft\n---\n# A plan\n\n## Files\n\n- `src/none.rs`\n",
+    );
+    let usage = cost_usage(30, 100, 3000, 200, "");
+    let content = format!(
+        "{},{}",
+        bash_block("t1", "spec-dna next no-intent-change"),
+        advisor_block("a1")
+    );
+    let line = cost_line(None, None, "m1", "model-x", &usage, &content);
+    let (text, _) = cost_of(&r, &line);
+    assert_has(
+        &text,
+        &[
+            "\nchange no-intent-change: 1 sessions, ",
+            "advisor class unknown: 1 calls, at least 0.031300 USD\n",
+        ],
+    );
+    assert!(!text.contains("advisor class routine"), "{text}");
 }
