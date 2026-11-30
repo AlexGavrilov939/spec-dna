@@ -18,10 +18,10 @@ status: approved
 
 The responsible agent of t1 and t2 is `release-engineer`, of t3 and t4 `release-engineer` with `docs-editor`, and of t5 `checker`.
 
-- [ ] t1: Set the version 0.8.2 in `Cargo.toml` and `Cargo.lock`, and the pin 0.8.2 in `spec-dna.toml`, in one commit. Files: `Cargo.toml`, `Cargo.lock`, `spec-dna.toml`. Verify: `cargo run --quiet -- check` has 0 errors, and `spec-dna --version` prints 0.8.2. Hours: 1.
-- [ ] t2: Write the section 0.8.2 of the CHANGELOG with the upgrade notes from 0.8.1, and set the version in `README.md` and `docs/quickstart.md`. Files: `CHANGELOG.md`, `README.md`, `docs/quickstart.md`, `docs/config.md`. Verify: `pre-commit run --all-files`. Hours: 3.
-- [ ] t3: Prove `upgrade` on a fixture project that the 0.8.1 binary wrote, and on this repository: one commit, a second run that changes nothing, no new error of `check --all`. Files: none. Verify: the commands of the `Proof` section. Hours: 3.
-- [ ] t4: Run the paired benchmark against v0.8.1 and write the ratio in the pull request and the report. Files: none. Verify: the median ratio of the field `full` is at most 1.10. Hours: 3.
+- [x] t1: Set the version 0.8.2 in `Cargo.toml` and `Cargo.lock`, and the pin 0.8.2 in `spec-dna.toml`, in one commit. Files: `Cargo.toml`, `Cargo.lock`, `spec-dna.toml`. Verify: `cargo run --quiet -- check` has 0 errors, and `spec-dna --version` prints 0.8.2. Hours: 1.
+- [x] t2: Write the section 0.8.2 of the CHANGELOG with the upgrade notes from 0.8.1, and set the version in `README.md` and `docs/quickstart.md`. Files: `CHANGELOG.md`, `README.md`, `docs/quickstart.md`, `docs/config.md`. Verify: `pre-commit run --all-files`. Hours: 3.
+- [x] t3: Prove `upgrade` on a fixture project that the 0.8.1 binary wrote, and on this repository: one commit, a second run that changes nothing, no new error of `check --all`. Files: none. Verify: the commands of the `Proof` section. Hours: 3.
+- [x] t4: Run the paired benchmark against v0.8.1 and write the ratio in the pull request and the report. Files: none. Verify: the median ratio of the field `full` is at most 1.10. Hours: 3.
 - [ ] t5: Run `checker` on the whole diff since v0.8.1 and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish release-0-8-2 --dry-run`. Hours: 3.
 
 ## Risks
