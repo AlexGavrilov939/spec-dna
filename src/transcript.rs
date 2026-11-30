@@ -992,8 +992,8 @@ pub struct Ties {
 }
 
 /// Returns the change of each episode of a session, by the first of these
-/// rules that gives one (design 0.8.1, item 21, step 5, and 0.8.2, items 8
-/// and 9):
+/// rules that gives one (design 0.8.1, item 21, step 5, 0.8.2, item 8, and
+/// the change `transcript-cost`):
 ///
 /// 1. `--change`
 /// 2. the first slug of a change that the episode names or edits
