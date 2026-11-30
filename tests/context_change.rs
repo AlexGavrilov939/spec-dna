@@ -362,6 +362,7 @@ fn the_tier_stays_in_a_half_of_the_budget() {
             assert_eq!(number(&json, "budget"), budget);
             // The project has no other section for the path, so the tier uses
             // all the room that the output uses.
+            assert!(used > 0, "{count} at {budget}: the tier serves nothing");
             assert!(used <= budget / 2, "{count} at {budget}: used {used}");
             let slugs = json.split("\"changes\":[").nth(1).unwrap();
             let slugs = slugs.split(']').next().unwrap();
@@ -382,7 +383,7 @@ fn one_change_at_8000_lists_each_section_and_serves_the_first_in_full() {
     let stubs = stub_ids(&out);
     assert_eq!(full.len() + stubs.len(), 15, "{out}");
     assert!(full.len() >= 5, "{out}");
-    assert!(stubs.len() >= 1, "{out}");
+    assert!(!stubs.is_empty(), "{out}");
     assert!(!out.contains("more sections did not fit"), "{out}");
 }
 

@@ -101,6 +101,7 @@
 //! The assembly serves a listed-only section (`more`, `linked`) in full only
 //! if it matches.
 
+use crate::change::{self, Change};
 use crate::config::Config;
 use crate::hash::hex;
 use crate::json::{self, Obj};
@@ -218,6 +219,10 @@ pub struct Assembly {
     /// a code path, no document target and no `--query`, in a tree that has a
     /// roll-up document. Each other request has no such line and no such key.
     pub summary_by: Option<SummaryBy>,
+    /// The slugs of the started changes that name a path of the request, sorted
+    /// (ADR 0037). Empty for each request that has no such change, so it has
+    /// no note line and no key.
+    pub changes: Vec<String>,
 }
 
 /// What the plan needs to know of the layer of each document. The index of a
@@ -606,6 +611,13 @@ pub fn assemble(
 ) -> Assembly {
     let mut plan: Vec<(u32, usize, Tier)> = Vec::new();
     let mut seen: HashSet<(u32, usize)> = HashSet::new();
+    // The started changes that name a path (ADR 0037): only a request with a
+    // code path, no document target and no `--query` has them.
+    let named = if targets.is_empty() && !paths.is_empty() && query.is_none() {
+        named_changes(c, places, paths)
+    } else {
+        Vec::new()
+    };
     let entry_docs: Vec<u32> = {
         let mut v: Vec<u32> = targets.iter().map(|t| t.0).collect();
         v.dedup();
@@ -1170,7 +1182,49 @@ pub fn assemble(
         held: count_held(c, places, &held.into_inner()),
         other_area: places.group.clone().map(|g| (g, other.into_inner().len())),
         summary_by,
+        changes: named.iter().map(|ch| ch.slug.clone()).collect(),
     }
+}
+
+/// The started changes that name a path of the request, by slug (ADR 0037). A
+/// started change has an `accepted` intent, as SD912 counts it. It names a path
+/// when one of these is true:
+///
+/// - The path is in the scope of its plan by the match of SD913
+///   ([`Change::files`] and [`change::in_scope`]): the items of `Files` and the
+///   label `Files:` of each task. `shared-paths` has no effect.
+/// - A valid line of the section `Delta` of its spec has an id that resolves
+///   to the document at the path.
+///
+/// With `--group`, a change whose intent has areas, none of them in the group,
+/// names no path (`Places::with_group`).
+fn named_changes(c: &Corpus, places: &Places, paths: &[String]) -> Vec<Change> {
+    let mut found: Vec<Change> = change::collect(c)
+        .into_iter()
+        .filter(|ch| {
+            let Some(intent) = &ch.intent else {
+                return false;
+            };
+            if ch.intent_status() != "accepted" || places.other_area[intent.doc as usize] {
+                return false;
+            }
+            let files = ch.files(c);
+            let delta: Vec<&str> = ch
+                .delta(c)
+                .into_iter()
+                .filter_map(|l| l.parsed.ok())
+                .filter_map(|d| match c.resolve(&d.id) {
+                    Res::Found(i, None, _) => Some(c.docs[i as usize].path.as_str()),
+                    _ => None,
+                })
+                .collect();
+            paths
+                .iter()
+                .any(|p| change::in_scope(&files, p) || delta.contains(&p.as_str()))
+        })
+        .collect();
+    found.sort_by(|a, b| a.slug.cmp(&b.slug).then_with(|| a.dir.cmp(&b.dir)));
+    found
 }
 
 /// The documents of the tier `summary` for a plan (D56), in the order of the
@@ -2137,6 +2191,9 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
         if let Some(by) = &a.summary_by {
             body = body.str("summary_by", by.name());
         }
+        if !a.changes.is_empty() {
+            body = body.strs("changes", &a.changes);
+        }
         let body = body.raw("units", &json::array(units)).end();
         let tokens = estimate_tokens(&body);
         return format!(
@@ -2199,6 +2256,12 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
     }
     if let Some(by) = &a.summary_by {
         out.push_str(&by.note());
+    }
+    if !a.changes.is_empty() {
+        out.push_str(&format!(
+            "<!-- started change: {} -->\n",
+            a.changes.join(", ")
+        ));
     }
     if a.omitted > 0 {
         out.push_str(&format!(
