@@ -78,5 +78,6 @@ Each later edit of a requirement of the area makes the summary stale (SD641). Ed
 | SD503 on a pull request | The pull request edits `spec-dna.toml` and a document | Move the layer to a pull request of its own |
 | SD644 on an existing summary | The path of the summary names no area | Move the summary to the path of an existing area, or delete it |
 | SD642 after a new requirement | The new requirement has no pin | Edit the summary, then `spec-dna refresh <id>` |
+| SD649 on a new summary | The area has no active requirement, or its source is at the root of its layer, in no area | Make a requirement of the area active, then `spec-dna refresh <id>`. Or move the source into a folder of the area with `spec-dna mv`. Or write `SD649 = "off"` under `[rules]` for the project ([types.md](../types.md#a-summary-with-no-pin)) |
 
 A summary can also cover the decisions or the research documents of an area. For this, set `rolls-up` on the layer `summaries` ([config.md](../config.md)).

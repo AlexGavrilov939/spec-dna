@@ -1477,6 +1477,15 @@ fn a_system_with_no_pin_that_product_pins_gives_sd646_and_a_system_with_no_field
         "{}",
         found[0]
     );
+    // The advice about a source at the root of a layer is for a summary: the
+    // text of a `system` document keeps its advice (guard).
+    assert!(
+        found[0]
+            .contains("add the layer of its sources to `rolls-up`, or add a source to its area;")
+            && !found[0].contains("spec-dna mv"),
+        "{}",
+        found[0]
+    );
     // The field `rests-on` goes: `system` is no roll-up document, and the pin of
     // `product` is SD641, as in 0.8.0.
     r.write(
@@ -1938,7 +1947,7 @@ fn sd649_names_a_source_at_the_root_of_its_layer_and_the_move() {
     let found = lines_of(&out, "SD649");
     assert_eq!(found.len(), 1, "{out}");
     assert!(
-        found[0].contains("(no document of a source layer is in its area; `docs/requirements/motor.md` is at the root of its layer, so it is in no area: run `spec-dna mv docs/requirements/motor.md docs/requirements/valves/motor.md`)"),
+        found[0].contains("(no document of a source layer is in its area; `docs/requirements/motor.md` is at the root of its layer, so it is in no area: if it belongs to this area, run `spec-dna mv docs/requirements/motor.md docs/requirements/valves/motor.md`)"),
         "{}",
         found[0]
     );
@@ -1965,7 +1974,7 @@ fn sd649_names_a_source_at_the_root_of_its_layer_and_the_move() {
     assert_eq!(found.len(), 1, "{out}");
     assert!(
         found[0].contains("`docs/requirements/motor.md` is at the root of its layer")
-            && found[0].contains("(and 1 more at the root)")
+            && found[0].contains("valves/motor.md`; 1 more at the root)")
             && !found[0].contains("gate.md"),
         "{}",
         found[0]

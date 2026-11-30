@@ -158,7 +158,17 @@ An active requirement is a requirement of a document with the status `active`, a
 
 ### A summary with no pin
 
-A summary can have no pin because the frontier of its area is empty. An example is an area whose requirements are all drafts: a draft is no item, so `refresh` writes no pin. `context` then serves an empty summary. SD649 gives a warning for it, and its message names the reason: each requirement under the summary is a draft (or each document, where a document of the area has another type), the statuses of the documents under it (none of them has an item to pin), or no document of a source layer is in its area. Make a requirement of the area active, then run `spec-dna refresh <id>`. As an alternative, turn SD649 off with a rule until the area has an active requirement. Do not delete the summary: in a layer with `keep = "forever"`, a deleted document gives SD202.
+A summary can have no pin because the frontier of its area is empty. An example is an area whose requirements are all drafts: a draft is no item, so `refresh` writes no pin. `context` then serves an empty summary. SD649 gives a warning for it, and its message names the reason: each requirement under the summary is a draft (or each document, where a document of the area has another type), the statuses of the documents under it (none of them has an item to pin), or no document of a source layer is in its area. The message names 2 ways out:
+
+- Make a requirement of the area active, then run `spec-dna refresh <id>`.
+- Turn SD649 off for the project: write `SD649 = "off"` under `[rules]` in `spec-dna.toml` ([config.md](config.md#keys), the key `rules`). A rule applies to the whole project, and no key or field turns SD649 off for one summary.
+
+Do not delete the summary: in a layer with `keep = "forever"`, a deleted document gives SD202.
+
+A source document at the root of its layer is in no area. An example is `docs/interfaces/http.md`, where `docs/interfaces` is a layer that `rolls-up` names. The root area has no summary, so no summary has the document in its frontier, also when `rolls-up` names the layer. A summary of an area has an empty frontier then, and SD649 (or SD646) names the file. There are 2 ways out:
+
+- Move the source into a folder of the area, for example `spec-dna mv docs/interfaces/http.md docs/interfaces/valves/http.md`. The frontier of the summary of the area `valves` then holds the document, and SD642 asks for a pin. Edit the text of the summary, then run `spec-dna refresh <id>`.
+- Pin the source from a `system` document. Write `rests-on: []` in the front matter of `system`, then run `spec-dna refresh system`. The frontier of `system` is the whole of each source layer, so it holds the root source.
 
 Take a summary with no pin whose area has a folder. If the frontier has an item, SD642 names the item. If the frontier is empty and another roll-up document pins the summary, SD646 names that document. If the frontier is empty and no roll-up document pins the summary, SD649 names the reason. Thus such a summary has one of the 3 codes. Two cases have none of them: a pin of another document to the summary is stale or not valid, so that document has SD641 or SD643 and the summary stays silent, and a summary with no area folder has SD644 ([diagnostics.md](diagnostics.md#roll-up-sd641-to-sd649)).
 
