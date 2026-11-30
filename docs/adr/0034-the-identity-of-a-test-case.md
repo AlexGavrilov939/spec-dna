@@ -103,7 +103,7 @@ Status: accepted by the word of the owner of 2026-11-30 for the opt-in wildcard 
 
 This amends one rule of [ADR 0024](0024-test-report-as-evidence.md), the sentence "`case:<name>` binds the cases whose name equals the value", for a trailing `*` only. No other rule changes.
 
-- A `case:` value that ends with `*`, with 1 or more characters before it, binds each case of the test file whose name starts with the text before the `*`. The `*` is no other part of the value.
+- A `case:` value that ends with `*`, with 1 or more characters before it, binds each case of the reports whose name starts with the text before the `*`. The `*` is no other part of the value.
 - A value with no `*` at its end, and the value `*` alone, bind the cases whose name equals the value, as before. So no existing tag binds another case.
 - A wildcard that binds no case gives the reason `no-case`.
-- Each case follows the rule of the identity of this ADR. A case with the `file` of another file is no case of the tag. A case that no full field ties to the test file, or whose `classname` names more than one file, is a weak link (SD621), as for an exact name.
+- Each case follows the rule of the identity of this ADR. A case with the `file` of another file is no case of the tag. A case that no full field ties to the test file, or whose `classname` names more than one file, is a weak link (SD621), as for an exact name. So is a case whose whole name equals the name of another literal test of the tag file, such as `closes slowly` for `closes*` (`not-unique`).
