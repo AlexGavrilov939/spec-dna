@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Leftovers of a real project on 0.8.1: the spell-check note, the wording of `next` and `finish`, `context` for a new file, the note of `Proof`, and the ways out of SD649 and SD646: spec
 
