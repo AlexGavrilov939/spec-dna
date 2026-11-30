@@ -123,7 +123,7 @@ The layer `summaries` and the type are new in 0.8.0. A project with no `[layers]
 
 ### The field `applies-to` of a summary
 
-A summary can have the field `applies-to`: a list of path globs or paths. `spec-dna context --path <file>` serves the summary of each file that the list matches, and the roll-up documents above it ([the summary of a source file](commands.md#the-summary-of-a-source-file-4-rules), rule 1). A glob matches the whole path: `**` is any number of folders, and `*` is a part of one name. A plain value is a file, or a folder and all files below it. `check` gives SD648 for an entry that matches no tracked file ([SD648](diagnostics.md#roll-up-sd641-to-sd648)).
+A summary can have the field `applies-to`: a list of path globs or paths. `spec-dna context --path <file>` serves the summary of each file that the list matches, and the roll-up documents above it ([the summary of a source file](commands.md#the-summary-of-a-source-file-4-rules), rule 1). A glob matches the whole path: `**` is any number of folders, and `*` is a part of one name. A plain value is a file, or a folder and all files below it. `check` gives SD648 for an entry that matches no tracked file ([SD648](diagnostics.md#roll-up-sd641-to-sd649)).
 
 ### The field `rests-on` and its pins
 
@@ -154,7 +154,13 @@ The frontier of a document is the set of items that it must pin:
 
 An active requirement is a requirement of a document with the status `active`, as SD608 reads it. A pin must name an item of the frontier. The frontier holds only items below the document. Thus a pin to a document of the same or a higher level gives SD643, and no cycle can pass `check`.
 
-`check` compares the pins with the frontier and the current hashes ([SD641 to SD648](diagnostics.md#roll-up-sd641-to-sd648)). `spec-dna refresh` writes the pins ([commands.md](commands.md#refresh)). The gate checks the pins, never the meaning: a summary with a wrong text and current pins passes. A `system` or `product` document starts with `rests-on: []` in its front matter, and `spec-dna refresh system` writes the pins. A document with no `rests-on` is not a roll-up document, and a 0.7.1 tree has none.
+`check` compares the pins with the frontier and the current hashes ([SD641 to SD649](diagnostics.md#roll-up-sd641-to-sd649)). `spec-dna refresh` writes the pins ([commands.md](commands.md#refresh)). The gate checks the pins, never the meaning: a summary with a wrong text and current pins passes. A `system` or `product` document starts with `rests-on: []` in its front matter, and `spec-dna refresh system` writes the pins. A document with no `rests-on` is not a roll-up document, and a 0.7.1 tree has none.
+
+### A summary with no pin
+
+A summary can have no pin because the frontier of its area is empty. An example is an area whose requirements are all drafts: a draft is no item, so `refresh` writes no pin. `context` then serves an empty summary. SD649 gives a warning for it, and its message names the reason: each requirement under the summary is a draft (or each document, where a document of the area has another type), the statuses of the documents under it (none of them has an item to pin), or no document of a source layer is in its area. Make a requirement of the area active, then run `spec-dna refresh <id>`. As an alternative, turn SD649 off with a rule until the area has an active requirement. Do not delete the summary: in a layer with `keep = "forever"`, a deleted document gives SD202.
+
+Take a summary with no pin whose area has a folder. If the frontier has an item, SD642 names the item. If the frontier is empty and another roll-up document pins the summary, SD646 names that document. If the frontier is empty and no roll-up document pins the summary, SD649 names the reason. Thus such a summary has one of the 3 codes. Two cases have none of them: a pin of another document to the summary is stale or not valid, so that document has SD641 or SD643 and the summary stays silent, and a summary with no area folder has SD644 ([diagnostics.md](diagnostics.md#roll-up-sd641-to-sd649)).
 
 ### The source layers
 

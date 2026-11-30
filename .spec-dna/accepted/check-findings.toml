@@ -1,0 +1,76 @@
+format = 2
+change = "check-findings"
+scope = ["docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/profiles.md", "docs/test-report.md", "docs/types.md", "src/check.rs", "src/config.rs", "src/diag.rs", "src/evidence.rs", "src/finish.rs", "src/main.rs", "src/rollup.rs", "tests/evidence_reports.rs", "tests/rollup_checks.rs"]
+paths = ["src/check.rs", "src/config.rs", "src/diag.rs", "src/evidence.rs", "src/finish.rs", "src/main.rs", "src/rollup.rs", "tests/evidence_reports.rs", "tests/rollup_checks.rs"]
+tree = "8da9a622572571ef"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "2ba54acbcd63f341"
+session = "c421dbd1-cbaf-4474-b34d-578e5724fda6"
+agent = "acceptor"
+result = "accepted"
+model = "claude-opus-5-5"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test (87 suites, 3,894 tests passed, 0 failed, 4 ignored) and pre-commit run --all-files pass on 25f0e23e. The tree binary gives check --base 8f0e9246: 0 new errors and 0 new warnings. spec-dna next lists no stale summary. The project has no [evidence] reports, so no stamp is due."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof claim 'each test fails before the fix': the final tests/rollup_checks.rs and tests/evidence_reports.rs on the code of 8f0e9246 in a scratch copy. evidence_reports: 6 fail (the 3 SD623 check tests, the 2 finish tests, and the changed fix text of the group reason); the guards a_tag_above_a_test_gives_no_sd623 and sd623_needs_the_reports_and_is_off_in_lite pass. rollup_checks: 7 fail (the 6 SD649 tests and the changed a_decision_that_is_not_accepted_is_no_item); the guard a_summary_with_a_pin_gives_no_sd649 passes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD623 in a scratch repository with a fresh JUnit report: a group tag above describe with a non-ASCII title and a second tag above a test gives one SD623 on line 1 with the whole head, and no SD616. A group tag that names no requirement gives SD105 only. A partial tag above a group gives nothing. A line with 2 ids above describe.each gives 2 SD623 with 2 targets. check --json has SD623 with new = true and the requirement as target, and no bind has a field group. check without --reports gives no SD623. lite gives none, strict gives a warning."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD649 in a scratch repository: a summary with no front matter over one draft requirement gives SD649 with 'each requirement under it is a draft'. An area with one active document and no requirement line gives the reason with the status active. An area whose only draft is in a sub-area with no summary gives the draft reason. The target in --json is empty, check --staged gives the same 3 lines, and a warning keeps exit 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "finish --dry-run with a tag above a Python class and a tag above its test: standard prints one note 'warning SD623 tag-above-group: tests/test_valves.py:1: ...' and exits 0, with no second SD623 line. lite prints no SD623. With SD623 = \"error\" it stops with exit 1 and names SD623."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Code read for side effects: only check reads Rollup::all, so SD649 does not change the stale tier of context, refresh, the due list of finish, stage or split. scan_bind (show) never writes cv.bind. Each Under::Group site of the binder and of the reference binder sets the head. group_head slices at the byte index of an ASCII comma, so a non-ASCII line cannot panic. The SD623 message is the text of D106 item 2."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Concerns of the spec as tests: each_case_of_a_summary_with_no_pin_gives_exactly_one_of_sd642_sd646_and_sd649 covers SD649, SD646, SD642 and the stale-pin exception. a_requirement_whose_only_tag_is_the_group_tag_gives_sd616_with_the_reason_group_and_sd623 asserts SD616 and SD623, and SD617 and SD623 for a change. docs/diagnostics.md and docs/profiles.md have both rows. the_profile_rows_of_sd623_and_sd649_are_in_their_groups checks lite, standard, strict, the groups, REPORT_CODES and the rules."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Compliance of the paths: each path of the diff from 8f0e9246 is in Files of the plan now. Against the plan of the approval commit c64213c1, which has 11 entries, docs/commands.md, src/finish.rs, docs/config.md and src/main.rs are outside Files."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/check-findings/plan.md"
+line = 19
+text = "The builder added 4 entries to Files of the approved plan (docs/commands.md, src/finish.rs, docs/config.md, src/main.rs) in 07235380, c551a5c1 and 07ed936e, and no new approval followed. SD910 gives nothing with gate = warn, and D106 item 1 needs src/finish.rs, so the scope is right. The owner did not approve the 4 entries."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 188
+text = "The text of check --help has a line of 107 characters after the edit. The other lines of the text wrap at about 76 characters."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/rollup.rs"
+line = 940
+text = "The SD649 message puts the reason in parentheses, and the reason 'no document under it has an item to pin (status: ...)' has its own parentheses, so the line reads '(... (status: active))'."

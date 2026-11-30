@@ -25,7 +25,7 @@ macro_rules! codes {
 
         impl Code {
             pub const ALL: &[Code] = &[$(Code::$variant),*];
-            /// The codes of the test reports (SD613 to SD617, SD621 and SD622). They
+            /// The codes of the test reports (SD613 to SD617, SD621 to SD623). They
             /// run only with `[evidence] reports`.
             pub const REPORT_CODES: &[Code] = &[
                 Code::ReportMissing,
@@ -35,6 +35,7 @@ macro_rules! codes {
                 Code::ChangeUnproven,
                 Code::CaseBoundByName,
                 Code::ReportReused,
+                Code::TagAboveGroup,
             ];
             /// The codes of the proof levels and the proof debt (SD618 to
             /// SD620). SD618 and SD619 run on a marker `proof-owed`, and SD620
@@ -116,6 +117,7 @@ codes! {
     ProofNotReliable = "SD620", "proof-not-reliable", Warning, "A requirement of the change needs the level `reliable`: each bound case must pass `[evidence] reliable-runs` times on one code tree. Run the tests that many times, write one report for each run, then run `spec-dna evidence stamp`.";
     CaseBoundByName = "SD621", "case-bound-by-name", Warning, "A `covers:` tag has a weak bind: no full identity ties the case to the test, or the identity is not unique. The bind counts, and the worst of all its cases decides, but a case of another test can take the place of the case of the test. The message names the cause and the fix. `by-name`: use the setting that gives a strong bind where the runner has one (jest-junit: `addFileAttribute: \"true\"`; Vitest: the default `classname`; gotestsum: the default `--junitfile-testcase-classname=full`), else keep the `Cargo.toml` or `go.mod` above the test file. `not-unique`: rename one of the tests or files, or set the runner so that its report tells them apart. `no-identity`: spec-dna cannot read the layout of the test, so add `case:\"<case>\"` to the tag if the case is the test under the tag. In `strict`, with no rule for SD621 or for the group `reports`, a line is an error only where such a setting removes each weak link of the tag, and else a warning.";
     ReportReused = "SD622", "report-reused", Warning, "The stamp says that the report is older than the code tree. An earlier stamp of another tree held the same bytes, or a file of the code tree changed after the report. The report still counts. Run the tests and the stamp in one step: `spec-dna evidence run -- <test command>`. As an alternative, run the tests again, then run `spec-dna evidence stamp`.";
+    TagAboveGroup = "SD623", "tag-above-group", Warning, "A full `covers:` tag stands above a group (`describe`, `context`, `suite`, `class` or a like block), and it binds no test case. This is so also when the requirement has other proof. The message names the head of the group. Put the tag above each test of the group. As an alternative, add one tag with `case:\"<name>\"` for each case of a test that a loop declares.";
     BudgetSoft = "SD701", "budget-soft", Warning, "As a warning, it needs no change in this task. Do not split the document for a warning.";
     BudgetHard = "SD702", "budget-hard", Error, "The document is new and too large, or it went over the hard budget, or it grew by more than `[budgets] growth` characters. Put the new text into a new document and link it, or move sections out with `spec-dna mv`.";
     BudgetGrew = "SD703", "budget-grew", Warning, "The document is over a budget and it grew a little. Add only the text that the task needs. Do not split the document for a warning.";
@@ -174,6 +176,7 @@ ApproverAgent = "SD926", "approver-agent", Warning, "Remove the address from `[c
     SummaryRestsOnNothing = "SD646", "summary-rests-on-nothing", Warning, "A roll-up document has no pin and an empty frontier, and another roll-up document pins it, so the chain rests on nothing. The message names the document that pins it. Add the layer of the sources of its area to `rolls-up`, or add the sources. After a change that removed the last item of the area, the warning needs no other action: keep the text of the summary true.";
     SummaryNoteChanged = "SD647", "summary-note-changed", Warning, "A pin to a research document no longer holds: the note changed, was removed or left the frontier. Or a research document of the frontier has no pin. A changed note does not make a normative text wrong, so this finding is a warning. Read the note. If the meaning of the summary changes, edit its text. Then run `spec-dna refresh <id>`. If the text still holds, run `spec-dna refresh <id> --holds`: the diff and SD645 show that claim.";
     SummaryAppliesToUnmatched = "SD648", "summary-applies-to-unmatched", Warning, "An entry of `applies-to` in the front matter of a summary matches no file of the tree, or it is no path of the repository (empty, absolute, with a backslash, or with `..`). `context --path <file>` serves a summary for the files that its `applies-to` matches, so this entry has no effect. Fix the glob, or remove the entry. A glob matches the whole path: `**` any number of folders, `*` a part of one name. A plain value is a file or a folder.";
+    SummaryNoPin = "SD649", "summary-no-pin", Warning, "A summary has no pin and an empty frontier, and no roll-up document pins it, so `context` serves an empty summary. The message names the reason, for example that each requirement under the summary is a draft. Make a requirement of the area active, then run `spec-dna refresh <id>`. As an alternative, turn SD649 off with a rule until the area has an active requirement.";
     DeviationUnresolved = "SD940", "deviation-unresolved", Warning, "A `spec` deviation needs a way to fix the difference. Write `Delta: <verb> <doc-id>#<key>` that names a line of the delta of the spec, or `Follow-up: <slug>` that names a change folder of the tree.";
     DeviationIdRepeated = "SD942", "deviation-id-repeated", Warning, "A plan that a commit added before the pin 0.8.0 repeats the id of an item of `Deviations`. SD939 keeps the meaning of 0.7.1 for such a plan, but the brief gives the acceptor each item, and the record takes one `[[deviation]]` entry for each id (SD928). The builder gives each item its own id and commits. The acceptor does not edit the plan.";
 }

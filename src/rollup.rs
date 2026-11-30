@@ -174,6 +174,10 @@ pub enum Kind {
     /// SD646: a roll-up document has no pin and an empty frontier, and another
     /// roll-up document pins it. The target is the id of the pinning document.
     RestsOnNothing,
+    /// SD649: a summary has no pin and an empty frontier, and no roll-up
+    /// document pins it. The target is empty, so a change of the reason in the
+    /// message does not make the finding new.
+    NoPin,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -865,11 +869,7 @@ impl<'a> Rollup<'a> {
                 if pi == di || !is_rollup(p) {
                     continue;
                 }
-                let pins_it = p.rests_on.iter().flatten().any(|(text, _)| {
-                    parse_pin(text).is_ok_and(|pin| {
-                        pin.key.is_none() && resolve(self.c, &pin) == Resolved::Item(Item::Doc(di))
-                    })
-                });
+                let pins_it = self.pins_doc(p, di);
                 // The pin of the pinning document has another code.
                 let spoken = found.iter().any(|(i, f)| {
                     *i == pi
@@ -890,6 +890,105 @@ impl<'a> Rollup<'a> {
                         },
                     ));
                 }
+            }
+        }
+        out
+    }
+
+    /// True if a pin of the roll-up document `p` resolves to the whole document
+    /// `di`. The hash of the pin is not read: a stale pin still pins.
+    fn pins_doc(&self, p: &Doc, di: u32) -> bool {
+        p.rests_on.iter().flatten().any(|(text, _)| {
+            parse_pin(text).is_ok_and(|pin| {
+                pin.key.is_none() && resolve(self.c, &pin) == Resolved::Item(Item::Doc(di))
+            })
+        })
+    }
+
+    /// The reason why the area of a summary has no item in its frontier (design
+    /// 0.8.2, item 4). It says only what is true for each document of a source
+    /// layer under the area: they are all drafts, or they have these statuses.
+    fn empty_reason(&self, area: &[String]) -> String {
+        let under: Vec<&Doc> = self
+            .c
+            .docs
+            .iter()
+            .filter(|d| {
+                d.ty != DocType::Summary
+                    && d.moved_to.is_none()
+                    && !d.type_failed
+                    && source_area(self.config, d).is_some_and(|a| within(&a, area))
+            })
+            .collect();
+        let mut statuses: Vec<&str> = under.iter().map(|d| d.status_str()).collect();
+        statuses.sort_unstable();
+        statuses.dedup();
+        if under.is_empty() {
+            "no document of a source layer is in its area".to_string()
+        } else if statuses == ["draft"] {
+            if under.iter().all(|d| d.ty.has_requirements()) {
+                "each requirement under it is a draft".to_string()
+            } else {
+                "each document under it is a draft".to_string()
+            }
+        } else {
+            let list: Vec<&str> = statuses
+                .iter()
+                .map(|s| if s.is_empty() { "none" } else { *s })
+                .collect();
+            format!(
+                "no document under it has an item to pin (status: {})",
+                list.join(", ")
+            )
+        }
+    }
+
+    /// SD649 (design 0.8.2, item 4, #151): a summary that has no pin and an
+    /// empty frontier, and that no roll-up document pins. A summary that another
+    /// roll-up document pins is SD646, and a summary with an item in its
+    /// frontier is SD642, so a summary with no pin and an area folder has one of the 3
+    /// codes, except where a stale or invalid pin of the pinning document speaks.
+    /// A pin of another document that is stale or has a bad form still pins: the
+    /// code of that document speaks. The target is empty.
+    fn no_pin(&self) -> Vec<(u32, Finding)> {
+        let mut out = Vec::new();
+        for (di, d) in self.c.docs.iter().enumerate() {
+            let di = di as u32;
+            if d.ty != DocType::Summary
+                || !is_rollup(d)
+                || d.rests_on.as_ref().is_some_and(|p| !p.is_empty())
+                || self.config.layers.layer_of_type(DocType::Summary).is_none()
+            {
+                continue;
+            }
+            let Some(level) = self.level(d) else { continue };
+            let Level::Summary(area) = &level else {
+                continue;
+            };
+            if !area_exists(self.config, self.c, area) || !self.frontier(&level).is_empty() {
+                continue;
+            }
+            let pinned = self
+                .c
+                .docs
+                .iter()
+                .enumerate()
+                .any(|(pi, p)| pi as u32 != di && is_rollup(p) && self.pins_doc(p, di));
+            if !pinned {
+                out.push((
+                    di,
+                    Finding {
+                        kind: Kind::NoPin,
+                        line: 1,
+                        target: String::new(),
+                        message: format!(
+                            "`{}` has no pin and an empty frontier ({}), and no roll-up document pins it, so `context` serves an empty summary; add an active requirement to its area, then run `spec-dna refresh {}`",
+                            d.id,
+                            self.empty_reason(area),
+                            d.id
+                        ),
+                    },
+                ));
             }
         }
         out
@@ -946,6 +1045,7 @@ impl<'a> Rollup<'a> {
         }
         let nothing = self.rests_on_nothing(&out);
         out.extend(nothing);
+        out.extend(self.no_pin());
         out
     }
 

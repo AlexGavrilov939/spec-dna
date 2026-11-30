@@ -1283,6 +1283,9 @@ impl Profile {
             // new rule is a warning (ADR 0003), and a touch with no change can
             // give it, so it is a warning in `strict` too.
             "SD622" => (None, Some(W), Some(W)),
+            // A `covers:` tag above a group (design 0.8.2, D106). A new rule is a
+            // warning (ADR 0003).
+            "SD623" => (None, Some(W), Some(W)),
             // The proof levels and the proof debt (design 0.8.0, D2). Off in
             // `lite`. SD618 and SD619 run on a marker, and SD620 on the key
             // `reliable-for`.
@@ -1314,6 +1317,9 @@ impl Profile {
             // An `applies-to` of a summary that matches no file (ADR 0035,
             // amendment of 2026-11-29). Off in `lite`, a warning in the 2 others.
             "SD648" => (None, Some(W), Some(W)),
+            // A summary with no pin, an empty frontier and no pinning document
+            // (design 0.8.2, item 4). A new rule is a warning (ADR 0003).
+            "SD649" => (None, Some(W), Some(W)),
             // The budget of an area (design 0.8.0, D55). Off in `lite`. The
             // codes run only with the key `[budgets.area]`.
             "SD705" => (None, Some(W), Some(E)),
@@ -1344,7 +1350,7 @@ pub const GROUPS: [(&str, &[&str]); 13] = [
     (
         "reports",
         &[
-            "SD613", "SD614", "SD615", "SD616", "SD617", "SD621", "SD622",
+            "SD613", "SD614", "SD615", "SD616", "SD617", "SD621", "SD622", "SD623",
         ],
     ),
     ("proof", &["SD618", "SD619", "SD620"]),
@@ -1358,7 +1364,7 @@ pub const GROUPS: [(&str, &[&str]); 13] = [
     (
         "rollup",
         &[
-            "SD641", "SD642", "SD643", "SD644", "SD645", "SD646", "SD647", "SD648",
+            "SD641", "SD642", "SD643", "SD644", "SD645", "SD646", "SD647", "SD648", "SD649",
         ],
     ),
     ("lint", &["SD801", "SD802", "SD803", "SD804", "SD805"]),
@@ -4545,8 +4551,9 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
                 .collect();
             assert_eq!(groups, ["reports"], "{}", code.code());
         }
-        // SD613 to SD617, SD621 (its row has a test of its own) and SD622.
-        assert_eq!(Code::REPORT_CODES.len(), 7);
+        // SD613 to SD617, SD621 (its row has a test of its own), SD622 and SD623
+        // (its row has a test of its own).
+        assert_eq!(Code::REPORT_CODES.len(), 8);
     }
 
     #[test]
@@ -4572,6 +4579,52 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         let c = with("profile = \"strict\"", "[rules]\nSD621 = \"warning\"\n").unwrap();
         assert_eq!(c.severity(code, None), Some(W));
         assert_eq!(c.severity(Code::RequirementUnproven, None), Some(E));
+    }
+
+    #[test]
+    fn the_profile_rows_of_sd623_and_sd649_are_in_their_groups() {
+        use Severity::{Error as E, Warning as W};
+        // Design 0.8.2, D106 and item 4: off in `lite`, a warning in the 2 other
+        // profiles. SD623 is in the group `reports` and SD649 in the group
+        // `rollup`, each in no other group.
+        for (name, group) in [("SD623", "reports"), ("SD649", "rollup")] {
+            let code = Code::from_code(name).unwrap_or_else(|| panic!("the code {name} exists"));
+            assert_eq!(code.severity(), W, "{name}");
+            for (profile, want) in [("lite", None), ("standard", Some(W)), ("strict", Some(W))] {
+                let c = with(&format!("profile = \"{profile}\""), "").unwrap();
+                assert_eq!(c.severity(code, None), want, "{name} {profile}");
+            }
+            let groups: Vec<&str> = GROUPS
+                .iter()
+                .filter(|g| g.1.contains(&name))
+                .map(|g| g.0)
+                .collect();
+            assert_eq!(groups, [group], "{name}");
+            assert_eq!(
+                Code::REPORT_CODES.contains(&code),
+                group == "reports",
+                "{name}"
+            );
+            // A rule for the group sets it, and a rule for the code wins.
+            let c = with(
+                "profile = \"lite\"",
+                &format!("[rules]\n{group} = \"warning\"\n"),
+            )
+            .unwrap();
+            assert_eq!(c.severity(code, None), Some(W), "{name}");
+            let c = with(
+                "profile = \"strict\"",
+                &format!("[rules]\n{name} = \"error\"\n"),
+            )
+            .unwrap();
+            assert_eq!(c.severity(code, None), Some(E), "{name}");
+            let c = with(
+                "profile = \"strict\"",
+                &format!("[rules]\n{group} = \"off\"\n"),
+            )
+            .unwrap();
+            assert_eq!(c.severity(code, None), None, "{name}");
+        }
     }
 
     #[test]
