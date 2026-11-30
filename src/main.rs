@@ -3040,6 +3040,11 @@ fn new_doc(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                         "`{slug}` is not a slug: the folder of a change has one name"
                     )));
                 }
+                if slug == transcript::UNASSIGNED {
+                    return Err(Fatal::Usage(format!(
+                        "`{slug}` is reserved: `transcript --cost` uses it for a session that no rule ties to a change"
+                    )));
+                }
                 let folder = repo.root.join(&root.path).join(dir).join(slug);
                 if ty != DocType::Intent && !folder.is_dir() {
                     return Err(Fatal::NotFound(format!(
@@ -5288,7 +5293,7 @@ fn transcript_cost(
             candidates.extend(a.change.clone());
             let mut ties = change_ties(repo, cfg, &candidates)?;
             ties.forced = a.change.clone().filter(|c| ties.known.contains(c));
-            change_facts(repo, a, &mut ties)?;
+            change_facts(repo, cfg, a, &mut ties)?;
             ties
         }
         None => transcript::Ties::default(),
@@ -5404,9 +5409,17 @@ fn change_ties(
 /// The facts of the changes that have a folder: their class, and the `Files`
 /// patterns of each started change that has a plan. The plans are read as they
 /// are in the working tree. A tree that cannot load gives no fact.
-fn change_facts(repo: &Repo, a: &Args, ties: &mut transcript::Ties) -> Result<(), Fatal> {
-    let corpus = match load_head(repo, a) {
-        Ok((_, c)) => c,
+fn change_facts(
+    repo: &Repo,
+    cfg: &config::Config,
+    a: &Args,
+    ties: &mut transcript::Ties,
+) -> Result<(), Fatal> {
+    // The caller has the configuration and has warned about its pin, so this
+    // loads the working tree only (`load_head` would warn a second time).
+    let snap = Snapshot::worktree(repo, &repo::root_paths(cfg), true)?;
+    let corpus = match repo::load(repo, cfg, &[&snap], !a.no_cache, false) {
+        Ok(mut loaded) => loaded.corpora.remove(0),
         Err(Fatal::Config(_)) => return Ok(()),
         Err(e) => return Err(e),
     };
