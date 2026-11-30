@@ -18,6 +18,8 @@ status: approved
 - `docs/types.md` The summary with no pin.
 - `docs/commands.md` The links to the 2 headings of `docs/diagnostics.md` that now name SD623 and SD649, and the line of `check --reports`.
 - `src/finish.rs` The note of SD623 as a warning at step 5.
+- `docs/config.md` The codes of the groups `reports` and `rollup`.
+- `src/main.rs` The text of `check --help` names SD623.
 
 ## Order
 
