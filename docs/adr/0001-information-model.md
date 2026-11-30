@@ -335,4 +335,4 @@ This amends "Growth controls". A change of `spec-dna.toml` alone hid new errors 
 - When the pins differ, the head configuration reads the base, as before. A finding that an upgrade makes is not new ([ADR 0009](0009-upgrade-from-0-5.md)).
 - When the configuration of the base does not parse, the base has no fingerprint, so each finding of the head is new.
 - The rules apply to `check --base`, to `check --staged` (the hook) and to `check` with no option. The budgets, the transitions and the checks of the change keep the configuration of the head.
-- A rule that only raises the severity of a finding that the base has keeps the fingerprint, so that finding is not new.
+- The same rules apply to a severity. When `spec-dna.toml` differs from its text in the base and the pins are the same, a head error whose fingerprint the base has only as a warning is new. A change of `[rules]` or `profile` that raises a warning to an error is such a change. With no change of `spec-dna.toml`, or with a changed pin, a severity does not make a finding new. This extends the first rule from a finding to its severity.
