@@ -1226,7 +1226,7 @@ impl<'a> Ctx<'a> {
             false,
             Step::Finish,
             format!(
-                "run `spec-dna finish {slug} --dry-run`, read the diff, then run `spec-dna finish {slug}` and commit the result with the code"
+                "run `spec-dna finish {slug} --dry-run`, read the diff, then run `spec-dna finish {slug}` and commit the result in the pull request of the code or in a pull request of its own"
             ),
         ));
         report(Stage::Deploy, items, None)

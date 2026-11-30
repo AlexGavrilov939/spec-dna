@@ -958,7 +958,7 @@ The roll-up also runs with `--dry-run`, and it writes nothing then. It prints th
 
 With `--dry-run`, the first 2 lines say `would re-pin` and `would hold`. The `<reason>` lists each stale pin as `<pin> changed`, and each item with no pin as `<item> has no pin`. A project with no roll-up document has none of these lines.
 
-If no step stops, `finish` writes all the files in one pass. Then it deletes the tracked files of the folder and stages each path with `git add -A`. It makes no commit: the author reads the diff and commits it with the code.
+If no step stops, `finish` writes all the files in one pass. Then it deletes the tracked files of the folder and stages each path with `git add -A`. It makes no commit: the author reads the diff and commits it in the pull request of the code or in a pull request of its own.
 
 `finish` adds the label `Hours:` (the estimate) of each task of the plan that is not a duplicate and is not skipped, and the label `Actual:` (the real hours) of each task that is not a duplicate, also a skipped one, because its time was spent ([types.md](types.md#tasks-of-a-plan)). It prints the line `Hours: <low>` or `Hours: <low>-<high>` (also with `--dry-run`), with no zero after the last digit (`3.5`, `4`). If a task has `Actual:`, the line is `Hours: <estimate>, actual <n>`, or `Hours: actual <n>` if no task has an estimate. A plan with no `Actual:` prints the line as before. A task with a number counts as the range of equal ends, so a plan with `Hours: 1-2` and `Hours: 1.5` gives `Hours: 2.5-3.5`. The next line says to add this line to the commit message of the change and to keep it in the squash message, because `finish` makes no commit. No task and no value of `Hours:` stops `finish`. It prints these notes:
 

@@ -117,7 +117,7 @@ This repository uses its own change process ([ADR 0006](docs/adr/0006-change-lif
 - An agent writes an approval commit only when the owner says so explicitly in the chat. The owner can make the approval commit in the web editor of the host. The owner can also run `spec-dna approve <slug> <artifact>`.
 - A change of class `higher-risk` needs an acceptance record before `spec-dna finish`. The agent `acceptor` writes the record, `acceptance.toml` in the folder of the change, and commits it alone. This commit is no approval commit, so it needs no go-ahead of the owner. `spec-dna next <slug>` prints the line that starts the agent. After 2 `rejected` records, stop and tell the owner.
 - The order of the pull requests. The first pull request holds the intent, the spec and the plan with their approval commits. The code and the result of `spec-dna finish` follow in a second pull request. The squash merge keeps the net diff only, so a change that starts and ends in one pull request leaves no record in `spec-dna log`, and `check` gives SD910 for it.
-- `spec-dna next <slug>` gives the next step. `spec-dna finish <slug>` applies the change and deletes the folder. Commit the result with the code.
+- `spec-dna next <slug>` gives the next step. `spec-dna finish <slug>` applies the change and deletes the folder. Commit the result in the pull request of the code or in a pull request of its own.
 - Use spec-dna at the version of the pin in `spec-dna.toml`, because `check` does not run with another version. Before the release of that version, run the binary of this tree: `cargo run --quiet -- <command>`.
 
 ## Pull requests

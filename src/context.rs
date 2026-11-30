@@ -430,6 +430,19 @@ pub fn resolve_target(c: &Corpus, t: &str) -> Option<(u32, Option<String>)> {
     }
 }
 
+/// True if a positional target that `resolve_target` did not find, and that is
+/// no file, is a code path (0.8.2, rule 3). An agent asks for the context of a
+/// file that it will add. The target has a `/` or a file extension, it has no
+/// `#` (a section of a document that does not exist is a mistake, not a path),
+/// and no document id matches it. A bare word, such as `Makefile` or `notes`,
+/// is no code path. A name that starts with a dot and has no other dot, such as
+/// `.gitignore`, has no extension.
+pub fn is_new_code_path(c: &Corpus, t: &str) -> bool {
+    !t.contains('#')
+        && (t.contains('/') || Path::new(t).extension().is_some())
+        && c.resolve(t) == Res::Missing
+}
+
 /// A pointer of `conventions`, resolved: a section of a document, or a
 /// section of a convention file outside the documents (`Corpus::outside`).
 #[derive(Clone, Debug, PartialEq, Eq)]

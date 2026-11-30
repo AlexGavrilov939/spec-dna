@@ -1872,8 +1872,11 @@ const FINISH_PLACE: &str = "in the pull request of the code or in a pull request
 
 #[test]
 fn next_at_the_step_deploy_says_where_the_result_of_finish_goes() {
-    // The only task is done, so the next step is `finish`.
+    // The only task is done and the branch edits a file of `Files`, so the next
+    // step is `finish`.
     let r = with_tasks(&task("t1", true, "Hours: 1."));
+    r.write("src/dose.py", "x = 2\n");
+    r.commit("the code");
     let (code, out, err) = r.run(&["next", "dose"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(
