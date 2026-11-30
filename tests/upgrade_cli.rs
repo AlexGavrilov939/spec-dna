@@ -2844,3 +2844,27 @@ fn a_move_of_the_pin_with_other_lines_of_the_configuration_gives_no_new_finding(
     assert_eq!(code, 1, "{out}{err}");
     assert!(out.contains("error SD608 "), "{out}");
 }
+
+#[test]
+fn a_move_of_the_pin_with_a_raise_of_a_severity_gives_no_new_error() {
+    // The base has SD608 as a warning, and the head raises it to an error. The
+    // pins differ, so the head configuration reads the base: no new error.
+    let config = |pin: &str, rule: &str| {
+        format!(
+            "spec-dna = \"{pin}\"\nprofile = \"standard\"\n\n[rules]\nevidence = \"{rule}\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[layers.requirements]\ntypes = [\"requirements\"]\n"
+        )
+    };
+    let repo = Repo::new();
+    repo.write("spec-dna.toml", &config("0.8.1", "warning"));
+    repo.write(
+        "docs/requirements/valves.md",
+        "---\nstatus: active\n---\n# Valves\n\n## Requirements\n\n- **close**: The controller SHALL close the valve in 5 seconds.\n",
+    );
+    repo.commit("base");
+    repo.git(&["checkout", "-q", "-b", "feature"]);
+    repo.write("spec-dna.toml", &config(VERSION, "error"));
+    repo.commit("upgrade");
+    let (code, out, err) = repo.run(&["check", "--base", "main"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("0 new errors"), "{out}");
+}

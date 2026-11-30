@@ -2296,8 +2296,18 @@ pub fn gate_read(
         BaseRead::Unreadable => Vec::new(),
     };
     let mut base_fp: HashMap<(Code, &str, &str), usize> = HashMap::new();
+    // With the configuration of the base, the base error count of each
+    // fingerprint. A head error whose fingerprint the base has only as a
+    // warning is new: the change of `spec-dna.toml` raised it (ADR 0001, the
+    // amendment of 2026-11-30). With the configuration of the head, a severity
+    // does not move, so the count is not used.
+    let raises = matches!(read, BaseRead::Own(..));
+    let mut base_err: HashMap<(Code, &str, &str), usize> = HashMap::new();
     for d in &base_diags {
         *base_fp.entry(d.fingerprint()).or_default() += 1;
+        if raises && d.severity == Severity::Error {
+            *base_err.entry(d.fingerprint()).or_default() += 1;
+        }
     }
     // A moved document keeps its old id as an alias. Compare it under the old
     // id. A document that a split made has the section aliases of its source.
@@ -2320,12 +2330,23 @@ pub fn gate_read(
                 .get(d.doc.as_str())
                 .copied()
                 .unwrap_or(d.doc.as_str());
-            (d.code, doc, d.target.as_str())
+            ((d.code, doc, d.target.as_str()), d.severity)
         })
-        .map(|fp| match base_fp.get_mut(&fp) {
+        .map(|(fp, severity)| match base_fp.get_mut(&fp) {
             Some(n) if *n > 0 => {
                 *n -= 1;
-                false
+                // A head error needs a base error with the same fingerprint.
+                if raises && severity == Severity::Error {
+                    match base_err.get_mut(&fp) {
+                        Some(e) if *e > 0 => {
+                            *e -= 1;
+                            false
+                        }
+                        _ => true,
+                    }
+                } else {
+                    false
+                }
             }
             _ => true,
         })

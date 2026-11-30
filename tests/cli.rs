@@ -5912,6 +5912,28 @@ fn a_rule_that_sets_a_group_up_alone_makes_its_findings_new_in_each_entry() {
 }
 
 #[test]
+fn a_rule_that_raises_a_warning_to_an_error_alone_makes_it_new_in_each_entry() {
+    // The base has SD608 as a warning, and the head only raises the rule to
+    // "error". The fingerprint is the same, but a head error that the base has
+    // only as a warning is new (ADR 0001, the amendment of 2026-11-30).
+    let n = |out: &str| out.matches("error SD608 ").count();
+    let r = evidence_rule_repo("warning");
+    let (code, out, err) = r.run(&["check"]);
+    assert_eq!((code, n(&out)), (1, 2), "plain: {out}{err}");
+    git(&r.dir, &["add", "spec-dna.toml"]);
+    let (code, out, err) = r.run(&["check", "--staged"]);
+    assert_eq!((code, n(&out)), (1, 2), "--staged: {out}{err}");
+    r.commit("chore: the rule");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    assert_eq!((code, n(&out)), (1, 2), "--base: {out}{err}");
+    // With no change of `spec-dna.toml`, a base error stays old.
+    let r = evidence_rule_repo("error");
+    r.commit("chore: no change of the rule");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
 fn staged_stops_on_unmerged_paths() {
     let r = staged_repo();
     let oid = |text: &str| {
