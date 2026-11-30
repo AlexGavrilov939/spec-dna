@@ -2411,12 +2411,15 @@ fn transcript_cost_ties_a_session_by_a_record_an_archive_and_the_history() {
     let lines = [
         // The record of `in-review` has the session 6, but a name of the
         // episode comes first, and the episode after it keeps that change.
-        // The work before the first name is unassigned.
+        // The work before the first name is unassigned: it starts earlier.
         request(6, "a1", 1, ""),
-        prompt(6, "p2"),
-        request(6, "a2", 2, &bash_block("t1", "spec-dna next named")),
-        prompt(6, "p3"),
-        request(6, "a3", 4, ""),
+        at(prompt(6, "p2"), 10),
+        at(
+            request(6, "a2", 2, &bash_block("t1", "spec-dna next named")),
+            11,
+        ),
+        at(prompt(6, "p3"), 20),
+        at(request(6, "a3", 4, ""), 21),
         // The follow-up entry of that record has the session 4. A session
         // that names no change gets the change of the record for each episode.
         request(4, "e1", 64, ""),

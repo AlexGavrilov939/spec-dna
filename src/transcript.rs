@@ -1009,9 +1009,12 @@ pub struct Ties {
 /// the session of the parent, because the shell of a subagent has the session
 /// id of its parent. So rule 3 first would tie each episode of the session to
 /// one change. Rule 3 applies only to an episode that no other rule ties, and
-/// that does not start before the first episode that rule 2 or rule 4 ties
-/// (in the order of the start times). An episode with no start time counts as
-/// the last one. If no episode has such a change, rule 3 applies to each episode.
+/// that does not start before the first episode that rule 2 or rule 4 ties.
+/// The start times decide, so an episode that starts with that episode is not
+/// before it, and the order of the lines of the input has no effect. An episode
+/// with no start time counts as the last one: if the first such episode has no
+/// start time, each episode with a start time is before it. If no episode has
+/// such a change, rule 3 applies to each episode.
 ///
 /// An episode that no rule ties has no change.
 fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
@@ -1025,19 +1028,19 @@ fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
     let mut order: Vec<usize> = (0..s.episodes.len()).collect();
     order.sort_by_key(|&i| (s.episodes[i].start.is_none(), s.episodes[i].start));
     let named = |e: &Episode| e.mentions.iter().find(|m| ties.known.contains(*m)).cloned();
-    // The place of the first episode that rule 2 or rule 4 ties. The place in
-    // the order, not the time, decides, because episodes can start together.
-    // An episode with no start time is the last one in the order.
-    let first = order.iter().position(|&i| {
-        let e = &s.episodes[i];
-        named(e).is_some() || branch_change(e, ties).is_some()
-    });
-    let mut place = vec![0; order.len()];
-    for (at, &i) in order.iter().enumerate() {
-        place[i] = at;
-    }
+    // The start time of the first episode that rule 2 or rule 4 ties. An
+    // episode with no start time counts as the last one, so its time is the
+    // largest. The time decides, not the order of the lines of the input: an
+    // episode that starts with the first named episode is not before it.
+    let when = |e: &Episode| e.start.unwrap_or(i64::MAX);
+    let first = s
+        .episodes
+        .iter()
+        .filter(|e| named(e).is_some() || branch_change(e, ties).is_some())
+        .map(when)
+        .min();
     let by_record = |i: usize| {
-        let before_first = first.is_some_and(|f| place[i] < f);
+        let before_first = first.is_some_and(|f| when(&s.episodes[i]) < f);
         ties.sessions.get(id).filter(|_| !before_first).cloned()
     };
     let own = |e: &Episode| {
