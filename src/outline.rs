@@ -1485,6 +1485,191 @@ use std::fmt;
     }
 
     #[test]
+    fn the_golden_file_of_shell() {
+        assert_golden("sample.sh", "shell.txt");
+    }
+
+    #[test]
+    fn the_golden_file_of_yaml() {
+        assert_golden("sample.yml", "yaml.txt");
+    }
+
+    #[test]
+    fn each_extension_of_shell_and_yaml_has_its_rule() {
+        let shell = ("a() {\n  :\n}\n", "1-3 0 function a");
+        let yaml = ("a:\n  b: 1\n", "1-2 0 key a");
+        for (ext, language, (text, row)) in [
+            ("sh", "shell", shell),
+            ("bash", "shell", shell),
+            ("zsh", "shell", shell),
+            ("yml", "yaml", yaml),
+            ("yaml", "yaml", yaml),
+        ] {
+            let o = of_text(&format!("x.{ext}"), text);
+            assert_eq!(o.language, Some(language), "{ext}");
+            assert_eq!(rows(&o), [row], "{ext}");
+        }
+    }
+
+    #[test]
+    fn the_shell_rule_reads_the_forms_of_a_function() {
+        let text = "\
+a() { :; }
+b () {
+    :
+}
+function c {
+    :
+}
+function d() {
+    :
+}
+function e ( ) { :; }
+f()
+{
+    :
+}
+g() ( cd /; ls )
+h() # a comment
+{ :; }
+    indented() { :; }
+if_it_is_code() { :; }
+not a function() {
+echo() ; ls
+function
+x=$(y() { :; })
+";
+        let o = of_text("a.sh", text);
+        assert_covered(&o, text);
+        assert_eq!(
+            rows(&o),
+            [
+                "1-1 0 function a",
+                "2-4 0 function b",
+                "5-7 0 function c",
+                "8-10 0 function d",
+                "11-11 0 function e",
+                "12-15 0 function f",
+                "16-16 0 function g",
+                "17-19 0 function h",
+                "20-24 0 function if_it_is_code",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_heredoc_hides_its_body_from_the_shell_rule() {
+        let text = "\
+a() {
+    cat <<EOF
+b() {
+EOF
+    cat <<-'END'
+\tc() {
+\tEND
+    cat <<\"X Y\"
+d() {
+X Y
+}
+e() {
+    echo $((1<<3))
+}
+f() {
+    cat <<NEVER_CLOSED
+g() {
+}
+";
+        let o = of_text("a.sh", text);
+        assert_covered(&o, text);
+        // The heredoc of `f` has no end, so it hides nothing.
+        assert_eq!(
+            rows(&o),
+            [
+                "1-11 0 function a",
+                "12-14 0 function e",
+                "15-16 0 function f",
+                "17-18 0 function g",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_yaml_rule_reads_the_top_level_keys() {
+        let text = "\
+%YAML 1.2
+---
+a: 1
+'b c': 2
+\"d\": 3
+e:
+- x
+- y: 1
+? f
+: 4
+\x20g: 5
+# a: comment
+h : 6
+i:j: 7
+k: |
+    l: 8
+---
+m: 9
+...
+- n: 1
+";
+        let o = of_text("a.yaml", text);
+        assert_covered(&o, text);
+        assert_eq!(
+            rows(&o),
+            [
+                "1-2 0 header -",
+                "3-3 0 key a",
+                "4-4 0 key b c",
+                "5-5 0 key d",
+                "6-11 0 key e",
+                "12-13 0 key h",
+                "14-14 0 key i:j",
+                "15-17 0 key k",
+                "18-20 0 key m",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_yaml_rule_lists_the_jobs_only_below_the_key_jobs() {
+        let text = "\
+jobs:
+    build:
+        steps:
+            - run: a
+    test: {}
+other:
+    x: 1
+services:
+    db: {}
+";
+        let o = of_text("ci.yml", text);
+        assert_eq!(
+            rows(&o),
+            [
+                "1-5 0 key jobs",
+                "2-4 1 job build",
+                "5-5 1 job test",
+                "6-7 0 key other",
+                "8-9 0 key services",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_text_of_a_yaml_item_is_its_key_and_never_its_value() {
+        let o = of_text("a.yml", "token: s3cret value\n\"q\": 1\n");
+        let text = render_text(&[o]);
+        assert_eq!(text, "a.yml: yaml, 2 lines\n1-1 token:\n2-2 \"q\":\n");
+        assert!(!text.contains("s3cret"), "{text}");
+    }
+
+    #[test]
     fn a_file_with_no_outline_gives_a_note() {
         let dir = std::env::temp_dir().join(format!("spec-dna-outline-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

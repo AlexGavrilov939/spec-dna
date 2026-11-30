@@ -1,0 +1,32 @@
+# A made up workflow, for the golden file of the rule of YAML.
+
+---
+name: pumps
+"on":
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  LINE: line-1 # not a key: of its own
+  NOTE: it's a plain text
+
+jobs:
+  # The first job.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo "text: not a key"
+          # not a comment of the file
+          make build
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: make test
+
+# The last key.
+permissions:
+  contents: read

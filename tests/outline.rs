@@ -242,3 +242,79 @@ fn the_help_gives_the_command() {
         "the list of all commands"
     );
 }
+
+/// #155: a shell script gives its functions, and the output stays short.
+#[test]
+fn a_shell_script_gives_its_functions_and_a_long_one_stays_short() {
+    let r = Repo::new();
+    r.write(
+        "run.sh",
+        "#!/bin/sh\nset -e\n\nstart() {\n  :\n}\n\nfunction stop {\n  :\n}\n",
+    );
+    assert_eq!(
+        ok(&r, &["outline", "run.sh"]),
+        "run.sh: shell, 10 lines\n1-2 (header)\n4-6 start()\n8-10 function stop\n"
+    );
+    let json = ok(&r, &["outline", "run.sh", "--json"]);
+    assert!(json.contains("\"language\":\"shell\""), "{json}");
+    assert!(
+        json.contains("\"kind\":\"function\",\"name\":\"start\",\"text\":\"start()\""),
+        "{json}"
+    );
+    // 1,000 functions: the output has the cap of 300 items and one more line.
+    let long: String = (0..1000).map(|n| format!("f{n}() {{\n  :\n}}\n")).collect();
+    r.write("long.sh", &long);
+    let out = ok(&r, &["outline", "long.sh"]);
+    assert_eq!(out.lines().count(), 1 + 300 + 1, "{out}");
+    assert!(out.ends_with("700 more items\n"), "{out}");
+    assert!(out.len() < 8_000, "{} bytes", out.len());
+}
+
+/// #155: a YAML file gives its top-level keys, and the jobs of a workflow.
+#[test]
+fn a_yaml_file_gives_its_keys_and_a_long_one_stays_short() {
+    let r = Repo::new();
+    r.write(
+        ".github/workflows/ci.yml",
+        "name: CI\non:\n  push:\njobs:\n  build:\n    runs-on: x\n  test:\n    runs-on: x\n",
+    );
+    assert_eq!(
+        ok(&r, &["outline", ".github/workflows/ci.yml"]),
+        ".github/workflows/ci.yml: yaml, 8 lines\n1-1 name:\n2-3 on:\n4-8 jobs:\n  5-6 build:\n  7-8 test:\n"
+    );
+    let json = ok(&r, &["outline", ".github/workflows/ci.yml", "--json"]);
+    assert!(json.contains("\"language\":\"yaml\""), "{json}");
+    assert!(
+        json.contains("\"depth\":1,\"kind\":\"job\",\"name\":\"build\",\"text\":\"build:\""),
+        "{json}"
+    );
+    // 10 keys with 5,000 lines of nested text give 10 lines.
+    let mut big = String::new();
+    for k in 0..10 {
+        big.push_str(&format!("key{k}:\n"));
+        for n in 0..500 {
+            big.push_str(&format!("  item{n}: value{n}\n"));
+        }
+    }
+    r.write("big.yaml", &big);
+    let out = ok(&r, &["outline", "big.yaml"]);
+    assert_eq!(out.lines().count(), 1 + 10, "{out}");
+    // 1,000 top-level keys give the cap of 300 items.
+    let many: String = (0..1000).map(|n| format!("k{n}: {n}\n")).collect();
+    r.write("many.yml", &many);
+    let out = ok(&r, &["outline", "many.yml"]);
+    assert_eq!(out.lines().count(), 1 + 300 + 1, "{out}");
+    assert!(out.ends_with("700 more items\n"), "{out}");
+}
+
+/// Guard: a file type with no rule still gives the note. The docs use TOML as
+/// the example now, because YAML has a rule.
+#[test]
+fn a_toml_file_has_no_outline_rule() {
+    let r = Repo::new();
+    r.write("pumps.toml", "a = 1\n");
+    assert_eq!(
+        ok(&r, &["outline", "pumps.toml"]),
+        "pumps.toml: 1 lines; no outline rule for this file type; read it by ranges\n"
+    );
+}
