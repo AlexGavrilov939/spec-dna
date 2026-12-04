@@ -13,7 +13,7 @@ status: approved
 - `docs/test-report.md` The rule of the call head over 2 lines, the wildcard and the limit that it removes.
 - `docs/diagnostics.md` SD615 and the reason `no-case`.
 - `docs/commands.md` The text of `evidence stamp` for an empty report.
-- `docs/adr/0024-test-report-as-evidence.md` A dated amendment for the wildcard.
+- `docs/adr/0034-the-identity-of-a-test-case.md` A dated amendment for the wildcard. It amends a rule of ADR 0024, and ADR 0024 stays as it is: it has 9 characters left under the hard budget (SD702).
 - `CHANGELOG.md` The 3 lines of the section 0.8.2.
 
 ## Order
@@ -24,7 +24,7 @@ The responsible agent of t1 is `test-engineer`, of t2 to t4 `diagnostics-enginee
 - [x] t2: Join the next code line of a call head that ends with `(`, in the scanner and in the reference binder. Files: `src/evidence.rs`. Verify: `cargo test evidence` passes, with the parity test. Hours: 5.
 - [x] t3: Read the wildcard in the parser and the binder. Files: `src/evidence.rs`, `src/diag.rs`. Verify: `cargo test evidence` passes. Hours: 4.
 - [x] t4: Say `empty` and name the file. Files: `src/report.rs`. Verify: `cargo test report` passes. Hours: 1.
-- [x] t5: Write the amendment of ADR 0024, dated, for the wildcard. Files: `docs/adr/0024-test-report-as-evidence.md`. Verify: `pre-commit run --all-files`. Hours: 1.
+- [x] t5: Write the dated amendment for the wildcard in ADR 0034. It amends a rule of ADR 0024. Files: `docs/adr/0034-the-identity-of-a-test-case.md`. Verify: `pre-commit run --all-files`. Hours: 1.
 - [x] t6: Add the layout to the fixture sources, write the reports again, and write the docs and the CHANGELOG lines. Files: `tests/fixtures/runners/**`, `tests/evidence_reports.rs`, `docs/test-report.md`, `docs/diagnostics.md`, `docs/commands.md`, `CHANGELOG.md`. Verify: `cargo test --test evidence_reports` passes, and `pre-commit run --all-files`. Hours: 4.
 - [x] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish bind-fixes --dry-run`. Hours: 2.
 

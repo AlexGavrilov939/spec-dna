@@ -8,7 +8,7 @@ status: approved
 None. This change adds, changes or removes no requirement, because this repository has no layer of requirements. It changes 3 rules of the bind:
 
 Rule 1: Test head over 2 lines. When the first code line under a tag is a call head that ends with `(` after the name of the call (`it(`, `test(`, `specify(`, `it.each([...])(`), the scanner joins the next code line, and it reads the title from that line. A head that the scanner reads on one line today reads the same on 2 lines. The scanner covers each call form of the table in [the test report page](../../test-report.md#how-a-tag-binds-to-a-test-case). It also covers the title of a group head.
-Rule 2: Wildcard. A `case:` value that ends with `*`, with 1 or more characters before it, binds each case of the test file whose name starts with the text before the `*`. The `*` is no other part of the value. A value with no `*` binds the cases whose name equals the value, as before. A wildcard that binds no case gives the reason `no-case`. A wildcard that binds a case of another test is a weak bind (SD621 `not-unique`).
+Rule 2: Wildcard. A `case:` value that ends with `*`, with 1 or more characters before it, binds each case of the test file whose name starts with the text before the `*`. The `*` is no other part of the value. A value with no `*` binds the cases whose name equals the value, as before. A wildcard that binds no case gives the reason `no-case`. A wildcard that binds a case of another test is a weak bind (SD621 `not-unique`). A case is of another test of the tag file when its name is the name of that test, or when it is a row of that test: the name of the test before a row tail or a `/`, or a title that a template of that test makes. The test under the tag is no other test.
 Rule 3: Empty report. A report file of 0 bytes, or with only white space, gives the message `empty` and the path of the file at `evidence stamp`, `evidence run` and SD615. `stamp` of the other reports still stops.
 
 ## Interfaces
@@ -24,7 +24,7 @@ Rule 3: Empty report. A report file of 0 bytes, or with only white space, gives 
 
 - [x] The reference binder in `src/evidence.rs` and the binder must agree on the 3 rules. Resolved by the plan: the parity test passes with a row for each rule.
 - [x] The runner fixtures hold real reports. Resolved by the plan: the layout is in a fixture source file and `tests/fixtures/runners/generate.sh` writes the reports again. No report is edited by hand.
-- [x] The wildcard changes line 136 of ADR 0024 ("binds the cases whose name equals the value"). The owner said yes in the chat of this session, for the opt-in wildcard only. The amendment is dated and names no other change.
+- [x] The wildcard changes line 136 of ADR 0024 ("binds the cases whose name equals the value"). The owner said yes in the chat of this session, for the opt-in wildcard only. The amendment is dated and names no other change. It stands in ADR 0034, because ADR 0024 has 9 characters left under the hard budget (SD702). ADR 0024 does not change.
 
 ## Open questions
 
