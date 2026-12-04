@@ -99,11 +99,10 @@ This corrects the amendment above. Its sentence "Each gives a second full name o
 
 ### 2026-11-30: a wildcard for the cases of a test (0.8.2)
 
-Status: accepted by the word of the owner of 2026-11-30 for the opt-in wildcard only. The change is `bind-fixes` of 0.8.2.
+Status: accepted by the word of the owner of 2026-11-30 for the opt-in wildcard only (the change `bind-fixes`).
 
-This amends one rule of [ADR 0024](0024-test-report-as-evidence.md), the sentence "`case:<name>` binds the cases whose name equals the value", for a trailing `*` only. No other rule changes.
+This amends the sentence "`case:<name>` binds the cases whose name equals the value" of [ADR 0024](0024-test-report-as-evidence.md), for a trailing `*` only.
 
-- A `case:` value that ends with `*`, with 1 or more characters before it, binds each case of the reports whose name starts with the text before the `*`. The `*` is no other part of the value.
-- A value with no `*` at its end, and the value `*` alone, bind the cases whose name equals the value, as before. So no existing tag binds another case.
-- A wildcard that binds no case gives the reason `no-case`.
-- Each case follows the rule of the identity of this ADR. A case with the `file` of another file is no case of the tag. A case that no full field ties to the test file, or whose `classname` names more than one file, is a weak link (SD621), as for an exact name. So is a case of another test of the tag file (`not-unique`): its whole name is the name of that test, such as `closes slowly` for `closes*`, or it is a row of that test (the name before a row tail or a `/`, or a title that a template of that test makes, such as `closes slowly 1`). The test under the tag is no other test.
+- A `case:` value that ends with `*`, with 1 or more characters before it, binds each case of the reports whose name starts with the text before the `*`. A value with no `*` at its end, and `*` alone, stay exact: no existing tag binds another case. A wildcard that binds no case gives `no-case`.
+- A case that the report places in another file is no case of the tag: it has the `file` of another file, or its `classname` names another file of the code tree. Each other case follows the identity rule of this ADR: a case that no full field ties to the test file is a weak link (SD621).
+- A case of another test of the tag file is weak (`not-unique`): its name is the name of that test, or a row of it (the name before a row tail or a `/`, or a title that a template of that test makes). The test under the tag is no other test.
