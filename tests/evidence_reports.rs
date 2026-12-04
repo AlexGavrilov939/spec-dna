@@ -824,6 +824,91 @@ fn a_wildcard_that_binds_a_case_of_another_test_of_the_file_is_a_weak_bind() {
     assert_eq!(code, 0, "{out}");
 }
 
+/// The wildcard binds the rows of another parameterised test of the file: the
+/// rows have the name of that test before a row tail, or a template of that test
+/// makes their title. The report has no row of the test under the tag, so the
+/// tag must not read as proven. The test under the tag keeps its own rows.
+#[test]
+fn a_wildcard_that_binds_the_rows_of_another_parameterised_test_is_a_weak_bind() {
+    let py = "# covers: requirements/valves#flush case:\"test_closes*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n\n\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes_slowly(n):\n    assert n\n";
+    let js = "describe('Valves', () => {\n  // covers: requirements/valves#flush case:\"Valves closes*\"\n  it.each([1, 2])('closes %s', (n) => {\n    expect(n).toBe(n);\n  });\n\n  it.each([1, 2])('closes slowly %s', (n) => {\n    expect(n).toBe(n);\n  });\n});\n";
+    let jest_report = |cases: &[&str]| {
+        let body: String = cases
+            .iter()
+            .map(|name| {
+                format!(
+                    "<testcase classname=\"{name}\" name=\"{name}\" time=\"0.002\" file=\"tests/valves.test.js\"></testcase>"
+                )
+            })
+            .collect();
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites name=\"jest tests\" tests=\"{n}\" failures=\"0\" errors=\"0\" time=\"0.5\"><testsuite name=\"Valves\" errors=\"0\" failures=\"0\" skipped=\"0\" time=\"0.3\" tests=\"{n}\">{body}</testsuite></testsuites>",
+            n = cases.len()
+        )
+    };
+    let pytest = |cases: &[&str]| {
+        let cases: Vec<(&str, &str, &str)> =
+            cases.iter().map(|n| ("tests.test_valve", *n, "")).collect();
+        junit("pytest", &cases)
+    };
+    // The rows of the other test only: the test under the tag never ran.
+    let weak: [(&str, &str, String); 2] = [
+        (
+            "tests/test_valve.py",
+            py,
+            pytest(&["test_closes_slowly[1]", "test_closes_slowly[2]"]),
+        ),
+        (
+            "tests/valves.test.js",
+            js,
+            jest_report(&["Valves closes slowly 1", "Valves closes slowly 2"]),
+        ),
+    ];
+    for (i, (path, text, report)) in weak.iter().enumerate() {
+        let r = pr("strict", REPORTS, &[(path, text)]);
+        r.write("reports/r.xml", report);
+        stamp(&r);
+        let (_, out) = check(&r, &[]);
+        let found = lines(&out, "SD621");
+        assert_eq!(found.len(), 1, "{i}: {out}");
+        assert!(found[0].contains("cause `not-unique`"), "{i}: {out}");
+        assert!(!has(&out, "SD617"), "{i}: {out}");
+    }
+    // Guard: the rows of the test under the tag, with the rows of the other
+    // test beside them, are not read as the other test's rows.
+    let strong: [(&str, &str, String); 2] = [
+        (
+            "tests/test_valve.py",
+            py,
+            pytest(&["test_closes[1]", "test_closes[2]"]),
+        ),
+        (
+            "tests/valves.test.js",
+            js,
+            jest_report(&["Valves closes 1", "Valves closes 2"]),
+        ),
+    ];
+    for (i, (path, text, report)) in strong.iter().enumerate() {
+        let r = pr("strict", REPORTS, &[(path, text)]);
+        r.write("reports/r.xml", report);
+        stamp(&r);
+        let (code, out) = check(&r, &[]);
+        assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{i}: {out}");
+        assert_eq!(code, 0, "{i}: {out}");
+    }
+    // Guard: another test with a shorter name is no owner of a longer row.
+    let short = "# covers: requirements/valves#flush case:\"test_closes*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n\n\ndef test_close():\n    assert True\n";
+    let r = pr("strict", REPORTS, &[("tests/test_valve.py", short)]);
+    r.write(
+        "reports/r.xml",
+        &pytest(&["test_closes[1]", "test_closes[2]"]),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
 #[test]
 fn a_wildcard_binds_the_cases_of_a_parameterised_test_with_a_file_of_its_runner() {
     // Jest with `addFileAttribute`: `it.each` makes 1 title for each row.

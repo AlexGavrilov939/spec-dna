@@ -1658,24 +1658,61 @@ fn tests_of(lines: &[&str]) -> (Vec<Found>, Vec<(usize, String)>) {
     (out, templates)
 }
 
-/// The whole names that the other literal tests of a test file give, for the
-/// bind of a wildcard: the name of each definition of `tests` but the test under
-/// the tag, and, for a call, its full titles with the titles of its groups. A
-/// row of a parameterised test (`test_closes[1]`) and a title with a placeholder
-/// never equal such a name.
-fn other_names(lines: &[&str], tests: &[Found], tag: usize) -> HashSet<String> {
+/// What the other tests of a test file claim, for the bind of a wildcard: the
+/// test under the tag is no other test.
+struct Others {
+    /// The whole names of the other literal tests: the name of each definition
+    /// and, for a call, its full titles with the titles of its groups.
+    names: HashSet<String>,
+    /// The full titles of the templates with a placeholder of the other tests
+    /// (`closes slowly %s`, also with the titles of its groups).
+    templates: Vec<String>,
+}
+
+impl Others {
+    /// True if a case of a wildcard belongs to another test of the file: its
+    /// whole name is the name of another test, or it is a row of one. A row has
+    /// the name of its test before a row tail (`test_closes_slowly[1]`,
+    /// `testClosesSlowly(int)`), or before a `/` (`TestOpensSlowly/a`), or a
+    /// template of another test makes its title (`closes slowly 1`).
+    fn claims(&self, case: &str) -> bool {
+        let name = without_project(case);
+        let subtest = name.split('/').next().unwrap_or(name);
+        [name, head_of(name), subtest, head_of(subtest)]
+            .iter()
+            .any(|n| self.names.contains(*n))
+            || self.templates.iter().any(|t| template_makes(t, name))
+    }
+}
+
+/// The other tests of a test file, for the bind of a wildcard: the definitions
+/// of `tests` and the `templates` that are not the test under the tag.
+fn other_names(
+    lines: &[&str],
+    tests: &[Found],
+    templates: &[(usize, String)],
+    tag: usize,
+) -> Others {
     let own = (tag < lines.len())
         .then(|| under_tag_line(lines, tag))
-        .filter(|scan| matches!(scan.under, Under::Test(_)))
+        .filter(|scan| matches!(scan.under, Under::Test(_) | Under::Template(_)))
         .map(|scan| scan.line);
-    let mut out = HashSet::new();
+    let mut out = Others {
+        names: HashSet::new(),
+        templates: Vec::new(),
+    };
     for f in tests.iter().filter(|f| Some(f.line) != own) {
-        out.insert(f.test.name.clone());
+        out.names.insert(f.test.name.clone());
         if f.test.call
             && let Some(chain) = ancestors(lines, f.line)
         {
-            out.extend(full_titles(&chain, &f.test.name));
+            out.names.extend(full_titles(&chain, &f.test.name));
         }
+    }
+    for (line, literal) in templates.iter().filter(|(line, _)| Some(*line) != own) {
+        let chain = ancestors(lines, *line).unwrap_or_default();
+        out.templates.extend(full_titles(&chain, literal));
+        out.templates.push(literal.clone());
     }
     out
 }
@@ -6939,9 +6976,9 @@ impl<'a> Binder<'a> {
         // with the whole name of another literal test is weak.
         if wildcard(value).is_some() && out.iter().any(|j| j.own.is_some()) {
             let facts = self.facts(path, lines);
-            let others = other_names(lines, &facts.tests, tag);
+            let others = other_names(lines, &facts.tests, &facts.templates, tag);
             for j in out.iter_mut().filter(|j| j.own.is_some()) {
-                if others.contains(without_project(j.name)) {
+                if others.claims(j.name) {
                     j.own = None;
                     j.why = Some(Why::NotUnique);
                     j.setting = self.setting_of_case(path, j.case, Why::NotUnique, read);
@@ -8366,7 +8403,7 @@ fn unbound_text(at: &str, bind: &Bind) -> String {
             "the tag at {at} stands above a group, not a test; put the tag above each test of the group, or add `case:\"<name>\"`"
         ),
         Some(Reason::Template) => format!(
-            "the test under the tag at {at} has a template name; add `case:\"<name>\"` with one name of the report"
+            "the test under the tag at {at} has a template name; add `case:\"<name>\"` with one name of the report, or `case:\"<text>*\"` for all the names that start with the text"
         ),
         Some(Reason::NoCase) if bind.by == By::Case && bind.test.is_none() => format!(
             "the `case:` of the tag at {at} is not valid: write one `case:\"<name>\"` in the tag, with the whole name of a case between 2 double quotes and no `\"` inside the name"
@@ -16451,9 +16488,10 @@ mod reference {
             }
             // A wildcard can bind the case of another test of the tag file.
             if wildcard(value).is_some() {
-                let others = other_names(lines, &tests_of(lines).0, tag);
+                let (tests, templates) = tests_of(lines);
+                let others = other_names(lines, &tests, &templates, tag);
                 for j in out.iter_mut().filter(|j| j.own.is_some()) {
-                    if others.contains(without_project(j.name)) {
+                    if others.claims(j.name) {
                         j.own = None;
                         j.why = Some(Why::NotUnique);
                         j.setting = self
