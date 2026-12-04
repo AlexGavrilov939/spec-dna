@@ -81,7 +81,7 @@ SD923, SD924, SD925 and SD926 are new in 0.7.0. SD926 is a warning in each profi
 
 These codes compare with the lifecycle base: SD905 for a change with no delta, SD910, SD913, SD915, SD916, SD917 and SD918. SD920 for a decision that is not `accepted` and SD921 do the same. This base is the merge base of `--base`, of `origin/HEAD` or of the branch of `[change] base`, with `HEAD`. These codes do not run if git cannot name it.
 
-SD911 reads the base and the history. It is silent without a base. SD911 is a state code: it is never new, and `check` shows it only with `--all`.
+SD911 reads the base and the history. It is silent without a base. SD911 is a state code: it is never new, and `check` shows it only with `--all`. The exception is an error that a change of `spec-dna.toml` raised ([the gate](diagnostics.md#the-gate)).
 
 SD914 has one exception to the profile column. `check` lowers an error of SD914 to a warning when the diff does not touch the spec. It does the same when git cannot name the lifecycle base.
 

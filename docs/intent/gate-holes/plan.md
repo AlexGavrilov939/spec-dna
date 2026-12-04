@@ -19,6 +19,7 @@ status: approved
 - `tests/cli.rs` The tests of `check --staged` and `check --base` for a change of the configuration.
 - `tests/golden/check-binds.json` The golden file of the codes, where it lists them.
 - `tests/upgrade_cli.rs` The test that an upgrade gives no new finding.
+- `tests/lifecycle_finished.rs` The test of SD911, a state code that a rule raises.
 - `docs/diagnostics.md` The row of SD624 and the text of the gate.
 - `docs/profiles.md` The row of SD624.
 - `docs/config.md` The group `reports` and the base configuration.
