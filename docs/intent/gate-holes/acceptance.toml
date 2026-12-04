@@ -1,0 +1,112 @@
+format = 2
+change = "gate-holes"
+scope = ["CHANGELOG.md", "docs/adr/0001-information-model.md", "docs/adr/0034-the-identity-of-a-test-case.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/profiles.md", "docs/test-report.md", "schema/spec-dna.schema.json", "src/check.rs", "src/config.rs", "src/diag.rs", "src/evidence.rs", "src/finish.rs", "src/lifecycle.rs", "src/main.rs", "src/upgrade.rs", "tests/cli.rs", "tests/evidence_reports.rs", "tests/golden/check-binds.json", "tests/lifecycle_finished.rs", "tests/rollup_checks.rs", "tests/upgrade_cli.rs"]
+paths = ["src/check.rs", "src/config.rs", "src/diag.rs", "src/evidence.rs", "src/finish.rs", "src/main.rs", "src/upgrade.rs", "tests/cli.rs", "tests/evidence_reports.rs", "tests/lifecycle_finished.rs", "tests/rollup_checks.rs", "tests/upgrade_cli.rs"]
+tree = "055a9852917c2c69"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "a6e3cd37ee1ebfb5"
+session = "6de8be71-5c21-4988-9354-b22185da2143"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` pass. `cargo test --bin spec-dna` passes (1172). `cargo test --test evidence_reports --test rollup_checks --test lifecycle_finished --test upgrade_cli` passes (399), with the finish step 5, pin move, quoted pin and unreadable base tests. The 2 new tests of `tests/cli.rs` pass. `pre-commit run --all-files` passes and leaves the tree clean. The full `cargo test` was not run again: the log of this HEAD shows a pass."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Scratch project, standard, `[evidence] reports`, 1 failed bound pytest case. `check --reports --all` gives the error SD624 with the requirement, the case and the classname, no SD616, and exit code 1. A diff against `main` that edits only the test file of the tag gives 1 new error SD624."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A commit that adds only a comment to `spec-dna.toml` (same pin), with an untouched failed bound case: `check --reports` and `check --reports --base main` give 0 new errors. The base is read with its own configuration, and the unrelated change raises nothing."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "State code: `SD616 = error` in both trees, a skipped bound case, and a comment-only change of `spec-dna.toml`. The SD616 error is not new in the diff mode, with or without `--reports`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule for the group: `reports = warning` makes SD624 a warning (exit code 0). A change that only removes that rule gives 1 new error SD624 against `main`, and `check` without `--reports` gives 0 new errors."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Hook path: a staged `spec-dna.toml` that sets SD608 from off to error, with no other change. `check --staged` and `check --staged --base main` give 1 new error SD608. `check --all` fails with the same error."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Looked for a base configuration that parses but stops the second load of the base (`repo::load`, `evidence::load` in `own_base`): they return only IO errors, and a root that does not exist is no error. A `spec-dna.toml` change with the same pin cannot make `check` exit with a fatal error."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Code read: `gate_read` counts base errors per fingerprint, so a head error needs a base error, also with 2 diagnostics of one fingerprint. The new `Bind` fields are not in the JSON output. The schema accepts `SD624` by its pattern `SD[0-9]{3}`, so it needs no change. A skipped case and a shared set keep SD616."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Two classes in one file, `tests/test_valves.py`: `TestA.test_closes` has the tag, and `TestB.test_closes` is another test with no tag. Both fail. The branch changes only `src/other.py`. `check --reports --base <base>` gives 1 new error SD624, exit code 1. With `TestB` passed, the same diff gives 0 new errors, and with only `TestB` failed, the requirement has no finding. So the failure of an unbound test of the same file makes an untouched SD624 new. The result is the same with and without a `file` attribute."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "The same report with `file=tests/test_valves.py` on both cases and `TestB` first: the message of SD624 says that the bound case is `tests.test_valves.TestB`. That is a case of another test."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "A commit that only reorders the 2 globs of `[evidence] reports` (the same files are read), with an untouched failed bound case: `check --reports --base <base>` gives 1 new error SD624."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/evidence.rs"
+line = 8291
+text = "`failed_unplaced` is true when the failed cases of the name have more than one (classname, file) place in the whole report, bound to the tag or not. A failed case of another, unbound test of the same name in another class of the SAME file thus makes SD624 touched by each diff. Repro: `TestA.test_closes` (tagged) and `TestB.test_closes` (no tag) in `tests/test_valves.py` both fail, and the branch edits only `src/other.py`. `check --reports --base <base>` gives 1 new error SD624, exit code 1. This breaks the delta (Rule 1: in the diff mode it reports only where ..., and only failed cases of one name in more than one file count as touched) and the guard of Proof (a diff that touches none of the requirement, the test and the tag gives no SD624). `failed_in_diff` uses the same flag, so step 5 of `finish` stops on it too. Count only the files of the failed cases, or only the cases that the tag binds."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/evidence.rs"
+line = 8293
+text = "`failed_in` takes the first failed case of the name whose `file` is the file of the tag, and does not compare its classname with the bound case. With an unbound `TestB.test_closes` of the same file first in the report, the SD624 message names `tests.test_valves.TestB` as the bound case. The comment above says that the message never names a case of another test, and docs/diagnostics.md says that it names the classname of the case."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 1966
+text = "`evidence_read_changed` compares the lists `evidence_reports` and `evidence_tests` as written. A reorder of the same globs reads the same files but makes each finding of a report code new, so an untouched SD624 stops the commit. Rule 2 says that a change of the files that it reads makes them new. Compare the globs as sets, or the files that they match."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/check.rs"
+line = 785
+text = "The comment names the function `failed_files`, which does not exist. The filter is `failed_is_touched`."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/gate-holes/spec.md"
+line = 11
+text = "The delta of the approved spec changed after the approval (4a34de7c, 87b0a123, cc00e804), and no new approval follows. One edit reverses an approved rule: Rule 2 said that with a base configuration that does not parse, each finding of the head is new. Now the head configuration reads the base and `check` prints a note. The code follows the new text. The owner must confirm the amended rules."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/gate-holes/plan.md"
+line = 42
+text = "Task t7 (the independent check, the acceptance pass and `finish`) is ticked in 98128c94, before the acceptance pass and before `finish`."
