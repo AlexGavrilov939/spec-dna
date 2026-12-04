@@ -78,6 +78,12 @@ pub fn parse(bytes: &[u8]) -> Result<(Format, Vec<Case>), String> {
         .map_err(|_| "the report is not UTF-8 text; spec-dna reads UTF-8 only".to_string())?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let head = text.trim_start();
+    if head.is_empty() {
+        return Err(
+            "the report is empty: the file has no bytes, or white space only; a report is JUnit XML or the line format"
+                .to_string(),
+        );
+    }
     if head.starts_with(LINES_HEADER) {
         Ok((Format::Lines, parse_lines(text)?))
     } else if head.starts_with('<') {
@@ -1356,6 +1362,13 @@ mod tests {
         );
         assert!(bad("<testsuite><testcase name=\"a").contains("cut"));
         assert!(bad("plain text").contains("unknown format"));
+        // A file of 0 bytes, white space only, or a byte order mark only is
+        // empty. It is no unknown format.
+        for empty in ["", " ", "\n\t \r\n", "\u{feff}", "\u{feff}\n"] {
+            let why = bad(empty);
+            assert!(why.contains("the report is empty"), "{empty:?}: {why}");
+            assert!(!why.contains("unknown format"), "{empty:?}: {why}");
+        }
         assert!(parse(&[0xff, 0xfe, 0x3c]).unwrap_err().contains("UTF-8"));
     }
 

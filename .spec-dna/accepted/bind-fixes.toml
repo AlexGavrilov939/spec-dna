@@ -1,0 +1,126 @@
+format = 2
+change = "bind-fixes"
+scope = ["CHANGELOG.md", "docs/adr/0034-the-identity-of-a-test-case.md", "docs/commands.md", "docs/diagnostics.md", "docs/test-report.md", "generate.sh", "src/diag.rs", "src/evidence.rs", "src/report.rs", "tests/evidence_reports.rs", "tests/fixtures/runners/**"]
+paths = ["src/diag.rs", "src/evidence.rs", "src/report.rs", "tests/evidence_reports.rs", "tests/fixtures/runners/jest/project/tests/entry.test.js", "tests/fixtures/runners/jest/project/tests/exit.test.js", "tests/fixtures/runners/jest/reports/classname-describe.xml", "tests/fixtures/runners/jest/reports/classname-filepath.xml", "tests/fixtures/runners/jest/reports/cwd-above.xml", "tests/fixtures/runners/jest/reports/default.xml", "tests/fixtures/runners/jest/reports/separator.xml", "tests/fixtures/runners/jest/reports/strong.xml", "tests/fixtures/runners/jest/reports/title-only.xml", "tests/fixtures/runners/vitest/project/tests/entry.test.ts", "tests/fixtures/runners/vitest/project/tests/exit.test.ts", "tests/fixtures/runners/vitest/reports/classname-describe.xml", "tests/fixtures/runners/vitest/reports/default.xml", "tests/fixtures/runners/vitest/reports/strong.xml"]
+tree = "ac4ed4f21e350de5"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "52269bfea7c9d097"
+session = "6de8be71-5c21-4988-9354-b22185da2143"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof commands at HEAD 8ff42195: `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` pass, and `pre-commit run --all-files` passes (each of the 20 hooks passed or skipped). `cargo test --test evidence_reports`: 171 passed. `cargo test --bin spec-dna`: 1169 passed, 3 ignored, with the parity tests and the new matrix row `vitest-2-lines`. The whole `cargo test` was not run again: the log checks-5.log of the lab is newer than the last commit and passes. The fail-first logs of the lab show the new tests failing on the code before each fix. `spec-dna check --base 0f46c58f`: 0 new errors, 2 new warnings (SD703 and SD605 on ADR 0034, as for its earlier amendments)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, one Jest file with `file`, each head over 2 lines: `test.failing(`, `it.sequential(`, `it.skipIf(slow)(`, `example(` with a double quote, `specify.only(` with a backtick, `test.concurrent.skip(`, `it(` with a block comment before the title, and `it(` with trailing spaces each bind `Valves <title>` with fit `file`. `it(` with `'a8 %s'` and `test.each([1])(` give `template`. `it` with its `(` on the next line gives `no-test` (the documented limit). A tag above `it(` then `);` gives `no-test` and does not bind the next test. A tag above `describe(` with its title on the next line gives `group` and SD623, and the tag above a 2-line `it(` in that group binds `Valves Inner a13`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2, the earlier blocker: Jest with `file`, `case:\"Valves closes*\"` above `it.each([1, 2])('closes %s')`, rows 1 and 2 passed, and `Valves closes fast` of tests/other.test.js failed with the `file` of that file. The failed case leaves the set: passed, fit `file`, no SD616, no SD621."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2, a case of another module with no `file`: `case:\"test_closes*\"` in tests/test_a.py, its 2 rows passed, and `test_closes_fast` of `tests.test_b` failed. SD616 error 'the bound case `test_closes_fast` failed' and SD621 `by-name`, as the amended Rule 2 says ('a test of another file whose name starts with the same text can fail the tag')."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2, the rows of another test only: `case:\"test_closes*\"` above the parameterised `test_closes`, and the report has only `test_closes_slowly[1]` and `test_closes_slowly[2]` of the same file. The tag reads passed with SD621 `not-unique` and no SD616, also in strict: the test under the tag never ran. This is the weak bind of the delta, and the integration test asserts it. docs/test-report.md:264 says that the tag does not read proven by them alone (finding)."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2, a weak case alone: `case:\"closes*\"` in tests/valves.test.ts with no test under it, and 2 passed cases whose `classname` is tests/pumps.test.ts and that have no `file`. The tag reads passed with SD621 `by-name`, as the exact name `case:\"closes a\"` does. docs/test-report.md:261 says that such a weak case can only fail the tag, never prove it (finding)."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2, Vitest with its default `classname` (a path): own rows `Valves > closes 1` and `2` of tests/valves.test.ts, and `Valves > closes fast` of tests/other.test.ts passed. SD621 `by-name` on the tag, and its text says that the report does not hold the field and that no setting of the runner writes it, but the `classname` is a full path of another file. The text names the value `Valves > closes*`, not the weak case (finding)."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2, values: `/* ... case:closes* */` and `case:\"closes*\"   trailing words` bind both rows. `case:clo*ses` is exact and binds only the case `clo*ses`. `*` alone and a value with no `*` stay exact (tests). `/* ... case:closes*/` reads the value `closes*/` and gives `no-case` with that value: no false pass, and the same parser rule holds for an exact name."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2, cost: one Jest file with N tags `case:\"Valves tN *\"`, each above `it.each([1, 2, 3])('tN %s')`, and a report with the 3 rows of each test. `check --reports --all`: N=100 0.49 s, N=300 1.91 s (exact names, N=300: 0.49 s), N=1000 8.86 s. The earlier record measured 16 s for N=300."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3: reports of 0 bytes, of a BOM with CRLF and spaces, and a `.txt` of 2 newlines. `evidence stamp` exits 1, names each path with 'the report is empty', and writes no stamp, also for the good report. SD615 gives the same text for each file. A stamped report cut to 0 bytes gives SD615 with 'empty'. `evidence run -- sh -c 'printf \"  \\n\" > reports/r.xml'` exits 1 with the same text."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Files and fixtures: each path of `git diff 0f46c58f..HEAD` is in the scope of the plan or in the folder of the change. The 10 runner reports differ only in the stack line of exit.test (4:15 to 6:17 for Jest, 6:15 to 8:17 for Vitest), which is the line and column of `expect` in the new layout, and generate.log of the lab lists each report. `spec-dna next bind-fixes` lists no stale summary."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "History of the spec: Rule 2 of the approved spec (9238fbf3) changed in 8efd8a6e, 27f93a18 and 8ff42195 after the rejected record 7be3e0be. The new sentences put a case of another test file with no `file` in the set. No approval commit and no `Deviations` item covers them (finding)."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/test-report.md"
+line = 264
+text = "The section 'The wildcard' states a false rule twice. Line 264: 'the rows of another test are weak for `case:\"closes*\"`, and the tag does not read proven by them alone'. Line 261: a weak case 'can only fail the tag, never prove it'. The code reads the tag passed with SD621 only in both cases (attempts 5 and 6), as line 277 of the same page says ('A weak bind still counts') and as the delta says (a weak bind, SD621). A user who trusts these lines expects SD616 when the test under the tag did not run. Line 261 also repeats 2 sentences ('It is an own case when a full field ties it to the tag file. Else it is weak (SD621) ...'), and the wildcard entry of CHANGELOG.md says twice that a case with no full field is weak."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "tests/evidence_reports.rs"
+line = 830
+text = "The comment of `a_wildcard_that_binds_the_rows_of_another_parameterised_test_is_a_weak_bind` says 'The report has no row of the test under the tag, so the tag must not read as proven', but the test asserts no SD617 for that report (line 875): it proves that the tag reads proven, with SD621. The comment and the assertion disagree."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/check.rs"
+line = 2160
+text = "For a wildcard, SD621 names the value (`Valves > closes*`), not the weak case, so the user cannot tell which case of the set is weak (attempts 5 and 7: `test_closes_slowly[1]`, `Valves > closes fast`). When the weak case has a `classname` that is the path of another file (Vitest default), the cause text says that the report does not hold the field and that no setting writes it, which is not true. The fix that helps, a text that only the rows of the test start with, is only in docs/test-report.md."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/bind-fixes/spec.md"
+line = 11
+text = "The delta of the approved spec changed after its approval and after the rejected record: 8efd8a6e, 27f93a18 and 8ff42195 add to Rule 2 that a case with no `file` is in the set, so a test of another file can fail the tag. The approved text said 'binds each case of the test file'. The edits keep `status: approved` with no draft step, no approval commit and no item of `Deviations` (docs/types.md, section Deviations), so no record or acknowledgement carries the owner's word on the new sentences. The code meets the current delta. The owner should confirm the new Rule 2."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/bind-fixes/intent.md"
+line = 9
+text = "The accepted intent says that ADR 0024 gets a dated amendment for the wildcard. The amendment is in ADR 0034, and ADR 0024 does not change. The spec (Concerns) and the plan give the reason (9 characters left under the hard budget of ADR 0024), but they were edited after approval (55b54ef9) to say so."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/evidence.rs"
+line = 16557
+text = "For the rule of another test of the tag file, the reference binder calls the same `tests_of`, `all_names`, `other_names` and `AllNames::claimed_by` as the binder (line 7042). The parity tests thus cannot find a defect in that rule. Only the integration tests of tests/evidence_reports.rs check it."
+
+[[follow-up]]
+brief = "89449aa9fa480cc5"
+session = "6de8be71-5c21-4988-9354-b22185da2143"
+agent = "unknown"
+tree = "c40a35e3759bc733"
+closes = [2]
+result = "accepted"
+text = "Fix at HEAD d7402fba. The diff over `paths` changes only the doc comment of `a_wildcard_that_binds_the_rows_of_another_parameterised_test_is_a_weak_bind` (tests/evidence_reports.rs:827-831). The new comment says that the bind is weak (SD621), and the test asserts 1 SD621 with cause `not-unique` and no SD617, so the comment and the assertion agree (note 2). The words 'as an exact name gives `no-case`' follow the comment of the test above it (line 758). No code or assertion changes, so no other behavior changes. Notes 3, 5 and 6 name paths that the diff does not change. Note 4 is about the history of the spec. The same commit edits docs/test-report.md:261,264 and CHANGELOG.md for note 1, but a Markdown file is outside `paths`, so that fix is not in the diff and note 1 stays open (docs/commands.md, accept). Commands: `pre-commit run --all-files` passed (19 hooks passed, 1 skipped). `cargo fmt --check` passed. `cargo clippy --all-targets -- -D warnings` passed with no issues. `cargo test --test evidence_reports`: 171 passed, 0 failed. `cargo test --bin spec-dna -- evidence:: report::`: 96 passed, 1 ignored. The whole `cargo test` was not run: the fix changes only a comment, docs and the CHANGELOG."

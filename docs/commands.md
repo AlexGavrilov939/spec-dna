@@ -260,7 +260,7 @@ Before the write, the command looks for evidence that the report is older than t
 
 It prints `stamped <n> report(s) at tree <hash>: <p> pass, <f> fail, <s> skip`. With `--json`, the output has `stamped`, `tree`, `pass`, `fail`, `skip` and `reports`: for each report, its `path`, `format` (`junit` or `lines`), counts and `reused` (the evidence as a string, or `null`).
 
-It reads the whole set before it writes. If one report is unreadable, nothing gets a stamp. A report that git tracks is a refusal too, because a committed report can be a hand-written one. Exit codes: 0 stamped; 1 a report is unreadable, git tracks a report, or no file matches (nothing got a stamp); 2 usage (no `stamp` or `run`); 3 configuration (no `[evidence] reports`, a glob of it that is absolute or has `..`, or a different pin); 4 git or file error (also a folder of reports that exists and cannot be read).
+It reads the whole set before it writes. If one report is unreadable, nothing gets a stamp. An empty report (0 bytes, or white space only) is unreadable: the message names the file and says `empty`. A report that git tracks is a refusal too, because a committed report can be a hand-written one. Exit codes: 0 stamped; 1 a report is unreadable, git tracks a report, or no file matches (nothing got a stamp); 2 usage (no `stamp` or `run`); 3 configuration (no `[evidence] reports`, a glob of it that is absolute or has `..`, or a different pin); 4 git or file error (also a folder of reports that exists and cannot be read).
 
 ## context
 
@@ -419,7 +419,7 @@ With `--json`, each item of `evidence` has the field `binds`: one object for eac
 | Field | Value |
 | --- | --- |
 | `tag` | `<path>:<line>` of the tag, the string of `sources` |
-| `test` | the name of the test under the tag, or the value of `case:`. `null` for the reasons `no-test` and `group` |
+| `test` | the name of the test under the tag, or the value of `case:` (with its `*` for a wildcard). `null` for the reasons `no-test` and `group` |
 | `by` | `"definition"` (the test under the tag) or `"case"` (the value of `case:`) |
 | `case` | the name of the case that decides the result, as SD616 and SD617 name it. `null` with no bound case, or without `--reports` |
 | `cases` | the number of bound cases. `0` without `--reports` |

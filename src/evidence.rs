@@ -426,6 +426,10 @@ pub fn tags(line: &str) -> Vec<(String, bool)> {
 /// word does, so a binary of 0.7.1 reads the same ids. It applies to each id of
 /// the tag. One tag takes one `case:`: a second one before the next `covers:`
 /// of the line makes the name not valid.
+///
+/// The name can end with `*`: a wildcard for the cases whose name starts with
+/// the text before it. The parser keeps the `*` in the name, and the binders
+/// read it (`wildcard`).
 pub fn tags_with_case(line: &str) -> Vec<Tag> {
     let mut out = Vec::new();
     let mut rest = line;
@@ -539,6 +543,13 @@ fn case_name(value: &str) -> Option<String> {
         }
     };
     (!name.is_empty()).then_some(name)
+}
+
+/// The text before the `*` of a wildcard `case:` value: a value that ends with
+/// `*` and has 1 or more characters before it. It binds each case whose name
+/// starts with that text. Any other value, also `*` alone, is a whole name.
+fn wildcard(value: &str) -> Option<&str> {
+    value.strip_suffix('*').filter(|prefix| !prefix.is_empty())
 }
 
 /// Finds the `covers:` tags in the test files of a tree. Without `rev`, it
@@ -750,10 +761,72 @@ struct Def<'a> {
     /// The index of the first line that is code. Its indent is the indent of the
     /// definition.
     first: usize,
-    /// The text of the definition line, after the items.
-    text: &'a str,
+    /// The text of the definition line, after the items. For a call head that
+    /// ends with `(`, it goes on with the next code line (`join_head`).
+    text: Cow<'a, str>,
+    /// The index of the last line that the text holds: `line`, or the line of
+    /// the title of a call head over 2 lines.
+    last: usize,
     /// True when an item came before the text.
     annotated: bool,
+}
+
+/// The words that open a call with a title or a group: the call forms of
+/// `classify` and the groups of `group_title`.
+const CALL_WORDS: &[&str] = &[
+    "it",
+    "test",
+    "specify",
+    "example",
+    "scenario",
+    "describe",
+    "context",
+    "suite",
+    "it_behaves_like",
+    "it_should_behave_like",
+];
+
+/// True for a call head with no title on its line: a call word, its suffixes
+/// (`.only`, `.each(rows)`), and a `(` at the end of the line.
+fn is_call_head(text: &str) -> bool {
+    // The `(` of `.each(`, `.runIf(` and `.skipIf(` opens a table or a condition,
+    // not the title.
+    if !text.ends_with('(')
+        || [".each(", ".runIf(", ".skipIf("]
+            .iter()
+            .any(|s| text.ends_with(s))
+    {
+        return false;
+    }
+    let body = strip_modifiers(text);
+    let body = body.strip_prefix("RSpec.").unwrap_or(body);
+    CALL_WORDS.contains(&&body[..ident_end(body)])
+}
+
+/// The index of the first line at or after `from` that is code: not blank and
+/// no comment. It reads the lines before `end` only.
+fn next_code(lines: &[&str], from: usize, end: usize) -> Option<usize> {
+    (from..end.min(lines.len())).find(|&k| {
+        let t = lines[k].trim();
+        !t.is_empty() && !is_comment(t)
+    })
+}
+
+/// A call head that ends with `(` goes on with the next code line, which holds
+/// the title: `it(` then `'closes', () => {` read as `it('closes', () => {`.
+/// The text and the index of its last line.
+fn join_head<'a>(
+    lines: &[&'a str],
+    line: usize,
+    text: &'a str,
+    end: usize,
+) -> (Cow<'a, str>, usize) {
+    if is_call_head(text)
+        && let Some(next) = next_code(lines, line + 1, end)
+    {
+        return (Cow::Owned(format!("{text}{}", lines[next].trim())), next);
+    }
+    (Cow::Borrowed(text), line)
 }
 
 /// The definition line at or after `lines[from]`: the first line that is not
@@ -780,10 +853,12 @@ fn definition<'a>(lines: &[&'a str], from: usize, mut annotated: bool) -> Option
             i = line + 1;
             continue;
         }
+        let (text, last) = join_head(lines, line, text, end);
         return Some(Def {
             line,
             first,
             text,
+            last,
             annotated,
         });
     }
@@ -1074,7 +1149,9 @@ struct Scan<'a> {
     under: Under,
     line: usize,
     first: usize,
-    text: &'a str,
+    /// The text of the definition: also the title line of a call head over 2
+    /// lines.
+    text: Cow<'a, str>,
 }
 
 impl Scan<'_> {
@@ -1083,7 +1160,7 @@ impl Scan<'_> {
             under: Under::NoTest(None),
             line: tag,
             first: tag,
-            text: "",
+            text: Cow::Borrowed(""),
         }
     }
 }
@@ -1114,7 +1191,7 @@ fn under_tag_line<'a>(lines: &[&'a str], tag: usize) -> Scan<'a> {
                 under,
                 line: tag,
                 first: tag,
-                text,
+                text: Cow::Borrowed(text),
             };
         }
     }
@@ -1125,7 +1202,7 @@ fn under_tag_line<'a>(lines: &[&'a str], tag: usize) -> Scan<'a> {
     let under = if indent(lines[d.first]) < tag_indent {
         below
     } else {
-        classify(d.text, d.annotated).unwrap_or(below)
+        classify(&d.text, d.annotated).unwrap_or(below)
     };
     Scan {
         under,
@@ -1342,6 +1419,23 @@ fn twin_ancestors(lines: &[&str], def: usize) -> Option<(Vec<Title>, bool)> {
     Some((chain, templates.get()))
 }
 
+/// The head of a group over more than 1 line, for the line `lines[k]` that
+/// stands below it with the indent `ind`: the nearest code line above that has
+/// less indent and ends with `(`, joined with its next code line. With the index
+/// of the head. `None` when no such line stands above.
+fn group_head_above(lines: &[&str], k: usize, ind: usize) -> Option<(String, usize)> {
+    let head = (0..k).rev().find(|&j| {
+        let t = lines[j].trim();
+        !t.is_empty() && !is_comment(t) && indent(lines[j]) < ind
+    })?;
+    let text = lines[head].trim();
+    if !is_call_head(text) {
+        return None;
+    }
+    let next = next_code(lines, head + 1, k + 1)?;
+    Some((format!("{text}{}", lines[next].trim()), head))
+}
+
 /// `ancestors`, with `group` for the group that a line opens.
 fn ancestors_by(
     lines: &[&str],
@@ -1356,7 +1450,13 @@ fn ancestors_by(
     let mut closed = 0usize;
     // A line `{` at the indent `want`: the line above it opens the block.
     let mut brace = false;
+    // The lines from here on are the arguments of a group head over more than
+    // 1 line, which the walk has read already.
+    let mut until = def;
     for k in (0..def).rev() {
+        if k >= until {
+            continue;
+        }
         let t = lines[k].trim().trim_start_matches('\u{feff}');
         if t.is_empty() || is_comment(t) {
             continue;
@@ -1374,8 +1474,20 @@ fn ancestors_by(
             continue;
         }
         if ind < want {
-            out.push(group(t)??);
-            want = ind;
+            match group(t) {
+                Some(title) => {
+                    out.push(title?);
+                    want = ind;
+                }
+                // The line is no group: it can be the title of a group head over
+                // more than 1 line, like `'Valves', () => {` below `describe(`.
+                None => {
+                    let (head, at) = group_head_above(lines, k, ind)?;
+                    out.push(group(&head)??);
+                    want = indent(lines[at]);
+                    until = at;
+                }
+            }
             closed = 0;
             brace = false;
             continue;
@@ -1512,7 +1624,7 @@ fn tests_of(lines: &[&str]) -> (Vec<Found>, Vec<(usize, String)>) {
             i += SCAN_LINES;
             continue;
         };
-        let test = match classify(d.text, d.annotated) {
+        let test = match classify(&d.text, d.annotated) {
             Some(Under::Test(t)) => Some(t),
             Some(Under::Template(name)) if name.contains(['%', '$']) || name.contains("#{") => {
                 templates.push((d.line, name));
@@ -1536,14 +1648,126 @@ fn tests_of(lines: &[&str]) -> (Vec<Found>, Vec<(usize, String)>) {
             out.push(Found {
                 line: d.line,
                 first: d.first,
-                form: form_of(&test, d.text),
-                plain: !test.call || test.bt || plain_call(d.text, &test.name),
+                form: form_of(&test, &d.text),
+                plain: !test.call || test.bt || plain_call(&d.text, &test.name),
                 test,
             });
         }
-        i = d.line + 1;
+        i = d.last + 1;
     }
     (out, templates)
+}
+
+/// The names that the tests of a test file give, for the bind of a wildcard. It
+/// is built once for each file.
+struct AllNames {
+    /// The whole names of the literal tests: the name of each definition and,
+    /// for a call, its full titles with the titles of its groups. Each name has
+    /// the lines of the definitions that give it.
+    names: HashMap<String, Vec<usize>>,
+    /// The full titles of the templates with a placeholder (`closes slowly %s`,
+    /// also with the titles of its groups), each with the line of its template.
+    templates: Vec<(usize, String)>,
+    /// A case name to at most 2 lines of tests or templates that claim it, read
+    /// once for each name: a tag asks for each case of its prefix.
+    claimed: RefCell<HashMap<String, Vec<usize>>>,
+}
+
+impl AllNames {
+    /// At most 2 distinct lines of the tests or templates of the file that claim
+    /// the case `case`: its whole name is the name of the test, or it is a row of
+    /// the test. A row has the name of its test before a row tail
+    /// (`test_closes_slowly[1]`, `testClosesSlowly(int)`), or before a `/`
+    /// (`TestOpensSlowly/a`), or a template of the test makes its title
+    /// (`closes slowly 1`).
+    fn claimed_by(&self, case: &str) -> Vec<usize> {
+        if let Some(known) = self.claimed.borrow().get(case) {
+            return known.clone();
+        }
+        let name = without_project(case);
+        let subtest = name.split('/').next().unwrap_or(name);
+        let mut lines: Vec<usize> = Vec::new();
+        let add = |lines: &mut Vec<usize>, line: usize| {
+            if lines.len() < 2 && !lines.contains(&line) {
+                lines.push(line);
+            }
+        };
+        for key in [name, head_of(name), subtest, head_of(subtest)] {
+            for line in self.names.get(key).into_iter().flatten() {
+                add(&mut lines, *line);
+            }
+        }
+        for (line, t) in &self.templates {
+            if lines.len() >= 2 {
+                break;
+            }
+            if template_makes(t, name) {
+                add(&mut lines, *line);
+            }
+        }
+        self.claimed
+            .borrow_mut()
+            .insert(case.to_string(), lines.clone());
+        lines
+    }
+}
+
+fn all_names(lines: &[&str], tests: &[Found], templates: &[(usize, String)]) -> AllNames {
+    let mut names: HashMap<String, Vec<usize>> = HashMap::new();
+    for f in tests {
+        names.entry(f.test.name.clone()).or_default().push(f.line);
+        if f.test.call
+            && let Some(chain) = ancestors(lines, f.line)
+        {
+            for title in full_titles(&chain, &f.test.name) {
+                names.entry(title).or_default().push(f.line);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (line, literal) in templates {
+        let chain = ancestors(lines, *line).unwrap_or_default();
+        out.extend(full_titles(&chain, literal).map(|t| (*line, t)));
+        out.push((*line, literal.clone()));
+    }
+    AllNames {
+        names,
+        templates: out,
+        claimed: RefCell::new(HashMap::new()),
+    }
+}
+
+/// What the other tests of a test file claim, for the bind of a wildcard: the
+/// test under the tag is no other test.
+struct Others<'a> {
+    all: &'a AllNames,
+    /// The line of the test, or of the template, under the tag.
+    own: Option<usize>,
+}
+
+impl Others<'_> {
+    /// True if a case of a wildcard belongs to another test of the file (see
+    /// `AllNames::claimed_by`).
+    fn claims(&self, case: &str) -> bool {
+        self.all
+            .claimed_by(case)
+            .iter()
+            .any(|l| Some(*l) != self.own)
+    }
+}
+
+/// The other tests of the file of a tag, for the bind of a wildcard, or `None`
+/// where no test or template stands under the tag. Then the tag names its cases
+/// by the text alone, and no test of the file is another test.
+fn other_names<'a>(lines: &[&str], all: &'a AllNames, tag: usize) -> Option<Others<'a>> {
+    let own = (tag < lines.len())
+        .then(|| under_tag_line(lines, tag))
+        .filter(|scan| matches!(scan.under, Under::Test(_) | Under::Template(_)))
+        .map(|scan| scan.line)?;
+    Some(Others {
+        all,
+        own: Some(own),
+    })
 }
 
 /// True if the literal of a template can give `title`, when each placeholder
@@ -1618,6 +1842,9 @@ struct Facts {
     chains: Chains,
     /// The chain of the twin check of each line that a bind asked for.
     twin_chains: TwinChains,
+    /// The names of the tests, for the wildcards of the file: built by the first
+    /// wildcard.
+    names: OnceCell<AllNames>,
 }
 
 impl Facts {
@@ -1665,7 +1892,14 @@ impl Facts {
             displays,
             chains: RefCell::new(HashMap::new()),
             twin_chains: RefCell::new(HashMap::new()),
+            names: OnceCell::new(),
         }
+    }
+
+    /// The names of the tests of the file, built once.
+    fn all_names(&self, lines: &[&str]) -> &AllNames {
+        self.names
+            .get_or_init(|| all_names(lines, &self.tests, &self.templates))
     }
 
     /// `twin_ancestors` of a line, once for each line.
@@ -6716,7 +6950,14 @@ impl<'a> Binder<'a> {
     /// The cases that `case:` names: the cases with this whole name. A case
     /// with the `file` of another file is another test. Each other case is in
     /// the set, and it is own only when a full field ties it to the tag file.
-    fn named(&self, path: &str, lines: &[&str], value: &str, read: Read) -> Vec<Judged<'a>> {
+    fn named(
+        &self,
+        path: &str,
+        lines: &[&str],
+        tag: usize,
+        value: &str,
+        read: Read,
+    ) -> Vec<Judged<'a>> {
         let file = TagFile {
             path,
             classes: lines
@@ -6749,11 +6990,23 @@ impl<'a> Binder<'a> {
                 });
             if twin { Err(Why::NotUnique) } else { Ok(fit) }
         };
-        let mut out: Vec<Judged> = self
-            .lookup(value)
-            .iter()
-            .map(|i| &self.cases[*i as usize])
-            .filter(|c| c.name == value)
+        // A wildcard has no key in the index, so it reads each case in the order
+        // of the reports. A name is an exact key.
+        let by_name: Vec<&Case> = match wildcard(value) {
+            Some(prefix) => self
+                .cases
+                .iter()
+                .filter(|c| c.name.starts_with(prefix))
+                .collect(),
+            None => self
+                .lookup(value)
+                .iter()
+                .map(|i| &self.cases[*i as usize])
+                .filter(|c| c.name == value)
+                .collect(),
+        };
+        let mut out: Vec<Judged> = by_name
+            .into_iter()
             .filter(|c| {
                 c.file
                     .as_deref()
@@ -6770,16 +7023,29 @@ impl<'a> Binder<'a> {
                 judged
             })
             .collect();
-        // The name does not tell 2 own cases of 2 identities apart.
-        let own: HashSet<_> = out
-            .iter()
-            .filter(|j| j.own.is_some())
-            .map(Judged::key)
-            .collect();
-        if own.len() > 1 {
-            for j in out.iter_mut().filter(|j| j.own.is_some()) {
+        // A name does not tell 2 own cases of 2 identities apart. The names of a
+        // wildcard are told apart by the name: the cases of one name only.
+        let mut own: HashMap<&str, HashSet<_>> = HashMap::new();
+        for j in out.iter().filter(|j| j.own.is_some()) {
+            own.entry(j.name).or_default().insert(j.key());
+        }
+        for j in out.iter_mut().filter(|j| j.own.is_some()) {
+            if own.get(j.name).is_some_and(|keys| keys.len() > 1) {
                 j.own = None;
                 j.why = Some(Why::NotUnique);
+            }
+        }
+        // A wildcard can bind the case of another test of the tag file: a case
+        // with the whole name of another literal test is weak.
+        if wildcard(value).is_some() && out.iter().any(|j| j.own.is_some()) {
+            let facts = self.facts(path, lines);
+            let others = other_names(lines, facts.all_names(lines), tag);
+            for j in out.iter_mut().filter(|j| j.own.is_some()) {
+                if others.as_ref().is_some_and(|o| o.claims(j.name)) {
+                    j.own = None;
+                    j.why = Some(Why::NotUnique);
+                    j.setting = self.setting_of_case(path, j.case, Why::NotUnique, read);
+                }
             }
         }
         out
@@ -7451,8 +7717,8 @@ impl<'a> Binder<'a> {
         test: TestName,
         read: Read,
     ) -> Identity<'p> {
-        let form = form_of(&test, scan.text);
-        let plain = !test.call || test.bt || plain_call(scan.text, &test.name);
+        let form = form_of(&test, &scan.text);
+        let plain = !test.call || test.bt || plain_call(&scan.text, &test.name);
         let facts = self.facts(path, lines);
         let mut identity = self.built_identity(
             path,
@@ -7590,8 +7856,8 @@ impl<'a> Binder<'a> {
             Some(name) => {
                 bind.by = By::Case;
                 bind.test = Some(name.to_string());
-                let set = self.named(path, lines, name, read);
-                if set.is_empty() {
+                let set = self.named(path, lines, tag, name, read);
+                if set.is_empty() && wildcard(name).is_none() {
                     bind.near = self.near(name);
                 }
                 // The set is in the order of the reports.
@@ -7609,7 +7875,7 @@ impl<'a> Binder<'a> {
                         return (Proof::Unbound, bind.unbound(Reason::NoTest));
                     }
                     Under::Group => {
-                        bind.group = Some(group_head(scan.text));
+                        bind.group = Some(group_head(&scan.text));
                         return (Proof::Unbound, bind.unbound(Reason::Group));
                     }
                     Under::Template(name) => {
@@ -7716,8 +7982,19 @@ impl<'a> Binder<'a> {
                     self.beside(self.lists_beside(id, read), counts)
                 }
                 // With `case:`, each case of the name counts, in any file.
-                None => case.and_then(|value| {
-                    self.beside(self.lists_of_value(value, read), |c| c.name == value)
+                None => case.and_then(|value| match wildcard(value) {
+                    // A wildcard has no key in the lists: read each case.
+                    Some(prefix) => {
+                        // As the lists do, it holds the cases that did not pass.
+                        let all: Vec<u32> = (0..self.cases.len() as u32)
+                            .filter(|&i| {
+                                let c = &self.cases[i as usize];
+                                c.outcome != Outcome::Pass && c.name.starts_with(prefix)
+                            })
+                            .collect();
+                        self.beside(vec![&all[..]], |c| c.name.starts_with(prefix))
+                    }
+                    None => self.beside(self.lists_of_value(value, read), |c| c.name == value),
                 }),
             };
             if let Some(other) = other {
@@ -7729,7 +8006,10 @@ impl<'a> Binder<'a> {
                 bind.decided = Decided::of(DecidedBy::WeakPass, other);
             }
         }
-        bind.shared = shared;
+        // The rows of one parameterised test that a wildcard names are no tests
+        // that share their cases: the text of a failed row names the case.
+        bind.shared =
+            shared && !(bind.decided.is_none() && case.is_some_and(|v| wildcard(v).is_some()));
         bind.case = match &proof {
             Proof::Passed(n, _) | Proof::Skipped(n) | Proof::Failed(n) => Some(n.clone()),
             Proof::Unbound => None,
@@ -8189,10 +8469,13 @@ fn unbound_text(at: &str, bind: &Bind) -> String {
             "the tag at {at} stands above a group, not a test; put the tag above each test of the group, or add `case:\"<name>\"`"
         ),
         Some(Reason::Template) => format!(
-            "the test under the tag at {at} has a template name; add `case:\"<name>\"` with one name of the report"
+            "the test under the tag at {at} has a template name; add `case:\"<name>\"` with one name of the report, or `case:\"<text>*\"` for all the names that start with the text"
         ),
         Some(Reason::NoCase) if bind.by == By::Case && bind.test.is_none() => format!(
             "the `case:` of the tag at {at} is not valid: write one `case:\"<name>\"` in the tag, with the whole name of a case between 2 double quotes and no `\"` inside the name"
+        ),
+        Some(Reason::NoCase) if bind.by == By::Case && wildcard(name).is_some() => format!(
+            "no case of the test file of the tag at {at} has a name that starts with the text before the `*` of `{name}` in a fresh report; a `*` at the end of `case:` binds the cases of the test file whose name starts with the text before it"
         ),
         Some(Reason::NoCase) if bind.by == By::Case => {
             let near = if bind.near.is_empty() {
@@ -8719,6 +9002,33 @@ mod tests {
         assert_eq!(ids("# covers: a#b case:x"), ["a#b"]);
         // A partial tag can have a name too.
         assert!(t("# covers: partial a#b case:x")[0].partial);
+    }
+
+    /// Guard: the parser keeps a `*` at the end of the name. The binders read
+    /// the wildcard, so the tag and the JSON have no new field.
+    #[test]
+    fn tags_with_case_keeps_the_star_of_a_wildcard_in_the_name() {
+        let t = |l: &str| tags_with_case(l)[0].case.clone();
+        assert_eq!(t("# covers: a#b case:closes*").as_deref(), Some("closes*"));
+        assert_eq!(
+            t("# covers: a#b case:\"closes*\"").as_deref(),
+            Some("closes*")
+        );
+        assert_eq!(
+            t("// covers: a#b case:\"closes on *\" */").as_deref(),
+            Some("closes on *")
+        );
+        assert_eq!(
+            t("/* covers: a#b case:closes* */").as_deref(),
+            Some("closes*")
+        );
+        assert_eq!(t("# covers: a#b case:*").as_deref(), Some("*"));
+        assert_eq!(t("# covers: a#b case:\"*\"").as_deref(), Some("*"));
+        // One tag takes one `case:`, also with a wildcard.
+        assert_eq!(
+            t("# covers: a#b case:closes* case:opens*").as_deref(),
+            Some("")
+        );
     }
 
     /// The setting of a weak bind, for the level of SD621 in `strict` (design
@@ -9830,6 +10140,122 @@ mod tests {
         }
     }
 
+    /// Rule 1 of the change `bind-fixes`: a call head that ends with `(` has its
+    /// title on the next code line. Each row gives the head on 1 line and on 2
+    /// lines: the scan reads the same test from both.
+    #[test]
+    fn the_scan_reads_a_call_head_over_2_lines() {
+        let call = |n: &str| Under::Test(test_name(n, true));
+        let rows: Vec<(&str, &str, Under)> = vec![
+            (
+                "// covers: a#b\nit('closes', () => {\n",
+                "// covers: a#b\nit(\n  'closes', () => {\n",
+                call("closes"),
+            ),
+            (
+                "// covers: a#b\ntest(\"closes on timeout\", async () => {\n",
+                "// covers: a#b\ntest(\n  \"closes on timeout\",\n  async () => {\n",
+                call("closes on timeout"),
+            ),
+            (
+                "// covers: a#b\nspecify('closes', () => {\n",
+                "// covers: a#b\nspecify(\n  'closes',\n  () => {\n",
+                call("closes"),
+            ),
+            (
+                "// covers: a#b\nit.only('closes', () => {\n",
+                "// covers: a#b\nit.only(\n  'closes',\n  () => {\n",
+                call("closes"),
+            ),
+            (
+                "// covers: a#b\ntest.skip(`closes`, () => {\n",
+                "// covers: a#b\ntest.skip(\n  `closes`,\n  () => {\n",
+                call("closes"),
+            ),
+            (
+                "// covers: a#b\nit.concurrent('closes', async () => {\n",
+                "// covers: a#b\nit.concurrent(\n  'closes',\n  async () => {\n",
+                call("closes"),
+            ),
+            (
+                "// covers: a#b\nit.runIf(ok)('closes', () => {\n",
+                "// covers: a#b\nit.runIf(ok)(\n  'closes',\n  () => {\n",
+                call("closes"),
+            ),
+            // Ruby, and a modifier before the call.
+            (
+                "# covers: a#b\nit(\"closes\") do\n",
+                "# covers: a#b\nit(\n  \"closes\"\n) do\n",
+                call("closes"),
+            ),
+            (
+                "# covers: a#b\nscenario('closes') do\n",
+                "# covers: a#b\nscenario(\n  'closes'\n) do\n",
+                call("closes"),
+            ),
+            // A blank line or a comment between the head and the title.
+            (
+                "// covers: a#b\nit('closes', () => {\n",
+                "// covers: a#b\nit(\n\n  // the title\n  'closes',\n  () => {\n",
+                call("closes"),
+            ),
+            // A template: the table, then the title on the next line.
+            (
+                "// covers: a#b\nit.each(rows)('closes %s', (r) => {\n",
+                "// covers: a#b\nit.each(rows)(\n  'closes %s',\n  (r) => {\n",
+                Under::Template("closes %s".into()),
+            ),
+            (
+                "// covers: a#b\nit('closes ${name}', () => {\n",
+                "// covers: a#b\nit(\n  'closes ${name}',\n  () => {\n",
+                Under::Template("closes ${name}".into()),
+            ),
+            // A table over more than 1 line: the title is a template of the file.
+            (
+                "// covers: a#b\nit.each(\n  [[1], [2]],\n)(\n  'closes %s',\n  (r) => {\n",
+                "// covers: a#b\nit.each(\n  [[1], [2]],\n)(\n  'closes %s',\n  (r) => {\n",
+                Under::Template(String::new()),
+            ),
+            // A group head: a tag above it binds no test.
+            (
+                "// covers: a#b\ndescribe('Valves', () => {\n",
+                "// covers: a#b\ndescribe(\n  'Valves',\n  () => {\n",
+                Under::Group,
+            ),
+            (
+                "// covers: a#b\ntest.describe('Valves', () => {\n",
+                "// covers: a#b\ntest.describe(\n  'Valves',\n  () => {\n",
+                Under::Group,
+            ),
+            // A title that is no literal is no test, on 1 line and on 2 lines.
+            (
+                "// covers: a#b\nit(title, () => {\n",
+                "// covers: a#b\nit(\n  title,\n  () => {\n",
+                Under::NoTest(Some(2)),
+            ),
+            // The head at the end of the file has no title.
+            (
+                "// covers: a#b\nit(\n",
+                "// covers: a#b\nit(\n",
+                Under::NoTest(Some(2)),
+            ),
+            // A method head over 2 lines is the same method (guard).
+            (
+                "// covers: a#b\n@Test\nvoid closes(int a) {\n",
+                "// covers: a#b\n@Test\nvoid closes(\n    int a) {\n",
+                def_of("closes"),
+            ),
+        ];
+        for (one, two, want) in rows {
+            assert_eq!(under(one), want, "1 line: {one:?}");
+            assert_eq!(under(two), want, "2 lines: {two:?}");
+        }
+    }
+
+    fn def_of(name: &str) -> Under {
+        Under::Test(test_name(name, false))
+    }
+
     #[test]
     fn the_scan_reads_at_most_50_lines() {
         let far = format!("# covers: a#b\n{}def test_x():\n", "# text\n".repeat(60));
@@ -10836,6 +11262,33 @@ mod matrix {
                 silent: true,
             },
             Runner {
+                label: "vitest-2-lines",
+                path: "tests/valves.test.ts",
+                text: "describe('Valves', () => {\n  // covers: a#b\n  it(\n    'closes',\n    () => {\n    },\n  );\n});\n\ndescribe('Pumps', () => {\n  it('closes', () => {\n  });\n  it('never closes', () => {\n  });\n});\n",
+                own: ("Valves > closes", Some("tests/valves.test.ts"), None),
+                rows: None,
+                near: vec![
+                    near(
+                        "same-file",
+                        ("Pumps > closes", Some("tests/valves.test.ts"), None),
+                        None,
+                    ),
+                    near(
+                        "same-end",
+                        ("Pumps > never closes", Some("tests/valves.test.ts"), None),
+                        None,
+                    ),
+                    near(
+                        "other-file",
+                        ("Valves > closes", Some("tests/pumps.test.ts"), None),
+                        Some("tests/pumps.test.ts"),
+                    ),
+                    pytest("Valves closes"),
+                ],
+                manifests: &[],
+                silent: true,
+            },
+            Runner {
                 label: "playwright",
                 path: "e2e/valves.spec.ts",
                 text: "test.describe('Valves', () => {\n  // covers: a#b\n  test('closes', async () => {\n  });\n});\n\ntest.describe('Pumps', () => {\n  test('closes', async () => {\n  });\n});\n",
@@ -10965,7 +11418,7 @@ mod matrix {
     /// `tools/test_pumps.py` cannot have the name `Valves closes`, which has a
     /// space.
     fn no_definition_builds(runner: &str, neighbor: &str) -> bool {
-        runner == "vitest" && neighbor == "other-runner-pytest"
+        matches!(runner, "vitest" | "vitest-2-lines") && neighbor == "other-runner-pytest"
     }
 
     fn case_of(shape: Shape, name: &str, outcome: Outcome) -> Case {
@@ -15169,6 +15622,22 @@ mod index_cost {
             ("tests/h.rs", "// covers: a#b\n#[test]\nfn renders() {\n}\n"),
             ("t/i_test.go", "// covers: a#b\nfunc TestTab(t *testing.T) {\n}\n"),
             ("t/j.test.js", "// covers: a#b case:renders\n"),
+            // The wildcard of `case:`.
+            ("t/k.test.js", "// covers: a#b case:renders*\n"),
+            ("t/l.test.js", "// covers: a#b case:\"Tab*\"\n"),
+            ("t/m.test.js", "// covers: a#b case:\"T.*\"\n"),
+            ("t/n.test.js", "// covers: a#b case:\"[smoke]*\"\n"),
+            ("t/o.test.js", "// covers: a#b case:*\n"),
+            // A wildcard above a template, with another test of the file below.
+            (
+                "t/q.test.js",
+                "describe('Tab', () => {\n  // covers: a#b case:\"Tab renders*\"\n  it.each([1])('renders %s', () => {\n  });\n\n  it('renders slowly', () => {\n  });\n});\n",
+            ),
+            // A call head over 2 lines.
+            (
+                "t/p.test.js",
+                "describe('Tab', () => {\n  // covers: a#b\n  it(\n    'renders',\n    () => {\n    },\n  );\n});\n",
+            ),
             (
                 "pumps/z_test.go",
                 "func helper() {\n\t// covers: a#b\n\tfunc TestTab(t *testing.T) {\n\t}\n}\n",
@@ -15214,6 +15683,7 @@ mod index_cost {
             "renders",
             " renders",
             "Tab renders",
+            "Tab renders slowly",
             "Tab > renders",
             "a > b renders",
             "a > b > renders",
@@ -15994,7 +16464,14 @@ mod reference {
         /// The cases that `case:` names: the cases with this whole name. A case
         /// with the `file` of another file is another test. Each other case is in
         /// the set, and it is own only when a full field ties it to the tag file.
-        fn named(&self, path: &str, lines: &[&str], value: &str, read: Read) -> Vec<Judged<'a>> {
+        fn named(
+            &self,
+            path: &str,
+            lines: &[&str],
+            tag: usize,
+            value: &str,
+            read: Read,
+        ) -> Vec<Judged<'a>> {
             let file = TagFile {
                 path,
                 classes: lines
@@ -16027,11 +16504,23 @@ mod reference {
                     });
                 if twin { Err(Why::NotUnique) } else { Ok(fit) }
             };
-            let mut out: Vec<Judged> = self
-                .lookup(value)
-                .iter()
-                .map(|i| &self.cases[*i as usize])
-                .filter(|c| c.name == value)
+            // The reference reads each case for a wildcard: no index has a prefix.
+            let by_name: Vec<&Case> = match wildcard(value) {
+                Some(prefix) => self
+                    .binder
+                    .cases
+                    .iter()
+                    .filter(|c| c.name.starts_with(prefix))
+                    .collect(),
+                None => self
+                    .lookup(value)
+                    .iter()
+                    .map(|i| &self.binder.cases[*i as usize])
+                    .filter(|c| c.name == value)
+                    .collect(),
+            };
+            let mut out: Vec<Judged> = by_name
+                .into_iter()
                 .filter(|c| {
                     c.file
                         .as_deref()
@@ -16048,16 +16537,34 @@ mod reference {
                     judged
                 })
                 .collect();
-            // The name does not tell 2 own cases of 2 identities apart.
-            let own: HashSet<_> = out
-                .iter()
-                .filter(|j| j.own.is_some())
-                .map(Judged::key)
-                .collect();
-            if own.len() > 1 {
-                for j in out.iter_mut().filter(|j| j.own.is_some()) {
+            // The name does not tell 2 own cases of 2 identities apart: for each
+            // name of the set.
+            let keys_of = |name: &str| -> HashSet<_> {
+                out.iter()
+                    .filter(|j| j.own.is_some() && j.name == name)
+                    .map(Judged::key)
+                    .collect()
+            };
+            let clash: Vec<bool> = out.iter().map(|j| keys_of(j.name).len() > 1).collect();
+            for (j, clash) in out.iter_mut().zip(clash) {
+                if j.own.is_some() && clash {
                     j.own = None;
                     j.why = Some(Why::NotUnique);
+                }
+            }
+            // A wildcard can bind the case of another test of the tag file.
+            if wildcard(value).is_some() {
+                let (tests, templates) = tests_of(lines);
+                let all = all_names(lines, &tests, &templates);
+                let others = other_names(lines, &all, tag);
+                for j in out.iter_mut().filter(|j| j.own.is_some()) {
+                    if others.as_ref().is_some_and(|o| o.claims(j.name)) {
+                        j.own = None;
+                        j.why = Some(Why::NotUnique);
+                        j.setting = self
+                            .binder
+                            .setting_of_case(path, j.case, Why::NotUnique, read);
+                    }
                 }
             }
             out
@@ -16117,8 +16624,8 @@ mod reference {
                 Some(name) => {
                     bind.by = By::Case;
                     bind.test = Some(name.to_string());
-                    let set = self.named(path, lines, name, read);
-                    if set.is_empty() {
+                    let set = self.named(path, lines, tag, name, read);
+                    if set.is_empty() && wildcard(name).is_none() {
                         bind.near = self.near(name);
                     }
                     set
@@ -16135,7 +16642,7 @@ mod reference {
                             return (Proof::Unbound, bind.unbound(Reason::NoTest));
                         }
                         Under::Group => {
-                            bind.group = Some(group_head(scan.text));
+                            bind.group = Some(group_head(&scan.text));
                             return (Proof::Unbound, bind.unbound(Reason::Group));
                         }
                         Under::Template(name) => {
@@ -16214,7 +16721,10 @@ mod reference {
                 bind.decided = Decided::of(DecidedBy::SecondName, c);
             } else if weak && matches!(proof, Proof::Passed(..)) {
                 let counted = |c: &Case| match &ident {
-                    None => Some(c.name.as_str()) == case,
+                    None => case.is_some_and(|value| match wildcard(value) {
+                        Some(prefix) => c.name.starts_with(prefix),
+                        None => c.name == value,
+                    }),
                     Some(id) => {
                         let (row, _) = id.row_and_file(c);
                         let names_the_file = match c.file.as_deref() {
@@ -16267,7 +16777,10 @@ mod reference {
                     bind.decided = Decided::of(DecidedBy::WeakPass, c);
                 }
             }
-            bind.shared = shared;
+            // The rows of one parameterised test that a wildcard names are no
+            // tests that share their cases.
+            bind.shared =
+                shared && !(bind.decided.is_none() && case.is_some_and(|v| wildcard(v).is_some()));
             bind.case = match &proof {
                 Proof::Passed(n, _) | Proof::Skipped(n) | Proof::Failed(n) => Some(n.clone()),
                 Proof::Unbound => None,

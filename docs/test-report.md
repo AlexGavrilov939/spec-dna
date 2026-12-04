@@ -20,7 +20,7 @@ With no fresh report, each full tag is unbound, so SD616 or SD617 still tell tha
 
 ## How a tag binds to a test case
 
-A tag binds to the test that it stands directly above, or to the case that `case:` names in full. [The rule of a bind](#the-rule-of-a-bind) says which cases of the reports prove that test. The sections below give the details.
+A tag binds to the test that it stands directly above, to the case that `case:` names in full, or to the cases that a `case:` wildcard names. [The rule of a bind](#the-rule-of-a-bind) says which cases of the reports prove that test. The sections below give the details.
 
 ### The test under the tag
 
@@ -32,6 +32,10 @@ The scan starts at the line after the tag and reads at most 50 lines. It skips t
 
 The first other line is the definition line. A definition on the line of the tag, before the text `covers:`, is the test of the tag: `def test_x():  # covers: ...`. A tag that stands in a comment on its own line has no definition before it.
 
+A call head can stand on 2 lines. When the definition line is a call head that ends with `(` (`it(`, `test(`, `specify(`, `it.skip(`, `it.each(rows)(`, or the head of a group such as `describe(`), the scan joins the next code line to it, and it reads the title from that line. Blank lines and comment lines between the 2 lines do not count. A head that the scan reads on 1 line reads the same on 2 lines. The line of the definition stays the line of the head. The same layout of a group head (`describe(` with its title on the next code line) gives the group of a test below it. A head that ends with `.each(`, `.runIf(` or `.skipIf(` is no such head, because its `(` opens a table or a condition.
+
+This layout is for the form call only. The forms `def`, `fn`, `func` and method have the name before the `(`, so a head over 2 lines has nothing to join. A name that stands on a line of its own, before its `(` (`it\n('closes'`), stays a limit (`no-test`).
+
 A definition line with less indent than the tag ends the scope of the tag. A tag in the body of a test thus stands above no test, also when the next test follows.
 
 The definition line is a test when one form of this closed list matches it. The first form that matches decides.
@@ -41,9 +45,9 @@ The definition line is a test when one form of this closed list matches it. The 
 | `def` | Python | `def <name>(` or `async def <name>(` | `<name>` |
 | `fn` | Rust | `fn <name>(`, after any of `pub`, `pub(crate)`, `async`, `const` and `unsafe` | `<name>` |
 | `func` | Go | `func <Name>(`, or `func (<receiver>) <Name>(` | `<Name>` |
-| call | JavaScript, TypeScript, Ruby, Kotlin | `it`, `test`, `specify`, `example` or `scenario`, with any of `.only`, `.skip`, `.todo`, `.concurrent`, `.failing`, `.fails` and `.sequential`, and `.runIf(<condition>)` and `.skipIf(<condition>)` with the condition on the same line, then `(` or a space, then a literal in `'`, `"` or a backtick. In Kotlin, `fun`, a text in backticks, then `(` | the text of the literal, or the text in the backticks |
+| call | JavaScript, TypeScript, Ruby, Kotlin | `it`, `test`, `specify`, `example` or `scenario`, with any of `.only`, `.skip`, `.todo`, `.concurrent`, `.failing`, `.fails` and `.sequential`, and `.runIf(<condition>)` and `.skipIf(<condition>)` with the condition on the same line, then `(` or a space, then a literal in `'`, `"` or a backtick. The literal can stand on the next code line when the line of the call ends with `(`. In Kotlin, `fun`, a text in backticks, then `(` | the text of the literal, or the text in the backticks |
 | method | Java, Kotlin, C#, PHP, Scala | a word and `(`, where an annotation or an attribute came before, or where the line has `void`, `fun`, `function` or `def` before the word. | the word |
-| explicit | each | `case:<name>` in the tag | `<name>` |
+| explicit | each | `case:<name>` in the tag, or a wildcard `case:<text>*` | `<name>`, or each name that starts with `<text>` |
 
 A tag binds no case in these 3 cases:
 
@@ -51,7 +55,7 @@ A tag binds no case in these 3 cases:
 | --- | --- | --- |
 | `no-test` | The definition line matches no form: an import, a statement in the body of a test, or a helper function that a runner does not collect | Put the tag on the line above one test, or add `case:"<name>"` |
 | `group` | The definition line opens a group: `describe`, `context` or `suite` (also `RSpec.describe` and `test.describe`), or `class`, `object`, `mod`, `impl`, `module` or `namespace` with a space. A tag above a group binds no test of the group, and `check --reports` gives SD623 for it, also when the requirement has other proof | Put the tag above each test of the group, or add `case:"<name>"` |
-| `template` | The literal of a call has a placeholder (`%`, `$` or `#{`), or the call has `.each`. One literal gives many names | Add `case:"<name>"` with one name of the report |
+| `template` | The literal of a call has a placeholder (`%`, `$` or `#{`), or the call has `.each`. One literal gives many names | Add `case:"<name>"` with one name of the report, or `case:"<text>*"` for all the names that start with the text |
 
 ### The rule of a bind
 
@@ -215,7 +219,7 @@ Here a case names the test when its name has a form of the name of the test ([Th
 - for a call, its `classname`, alone or followed by a space and its `name`, is a full title of the test, as a template of jest-junit can write it;
 - for a call in 2 or more groups with a literal title, its name is the titles joined by 1 separator with no letter and no digit, then a space and the title of the test, as jest-junit writes it with that `ancestorSeparator`. The separators ` > ` and ` › ` give built names, so such a case is in the set.
 
-A skipped case of a second name does not count here. With `case:`, each case whose `name` equals the value counts, also one with the `file` of another file. Thus a tag with weak links only also reads failed when a test of the same name in another file or language failed, such as an end-to-end test with the same titles. A case of another full name, such as `Pump closes` for the test `Valves closes`, does not count where its row holds a full name, neither its `file` nor its `classname` names the tag file, and its `classname` gives no full title of the test. The clause of the full title also counts a case of another file or language whose `classname`, alone or with its name, gives that title, such as a JUnit case of the class `Valves` with the method `closes`.
+A skipped case of a second name does not count here. With `case:`, each case whose `name` equals the value counts (for a wildcard, each case whose `name` starts with the text before the `*`), also one with the `file` of another file. Thus a tag with weak links only also reads failed when a test of the same name in another file or language failed, such as an end-to-end test with the same titles. A case of another full name, such as `Pump closes` for the test `Valves closes`, does not count where its row holds a full name, neither its `file` nor its `classname` names the tag file, and its `classname` gives no full title of the test. The clause of the full title also counts a case of another file or language whose `classname`, alone or with its name, gives that title, such as a JUnit case of the class `Valves` with the method `closes`.
 
 An own case that comes more than once is one test that ran again. It passed when a run passed and no run failed. This applies to a case once in each of several reports. In one report, it applies only to the projects of Playwright: a title joined with ` › `, or a title with a `[<project>]` prefix, in a `classname` that is a path. Each other repeat is a case of its own, so a skipped repeat leaves the requirement unproven. This includes each repeat of an identity that is not unique, and each repeat in one report of jest-junit or Vitest. [Limit 14](#the-limits-of-the-bind) tells which test of Playwright is no such run.
 
@@ -228,7 +232,7 @@ When a tag binds no passed case, SD616 or SD617 gives one reason. The list is cl
 | `no-test` | The tag stands above no test |
 | `group` | The tag stands above a group |
 | `template` | The test under the tag has a template name |
-| `no-case` | No case of a fresh report names the test in the file of the tag. For `case:`, no case has the name |
+| `no-case` | No case of a fresh report names the test in the file of the tag. For `case:`, no case has the name. For a wildcard, no case of the test file has a name that starts with the text before the `*` |
 | `outside-tree` | The test file of the tag is not in the code tree ([The code tree and the stamp](#the-code-tree-and-the-stamp)) |
 | `long-name` | No case names the test, and a case that can be of the test file holds the name of the test in a name with more than 256 characters or more than 32 separators. spec-dna does not read each part of such a name: add `case:"<name>"` |
 | `no-report` | No report is fresh |
@@ -237,7 +241,7 @@ A failed case and a skipped case give their own text, with the name of the case.
 
 ### The name of a case with `case:`
 
-`case:<name>` follows the ids of the tag: `# covers: loans#renew case:test_renew_on_time`. Use `case:"<name>"` when the name has a space or a `#`. The value is the whole `name` of the case as the report writes it, and it equals the name byte for byte. A part of a name binds nothing: `case:closes` does not bind the case `Valves closes`, and the message names the cases of the report that end with the value. A tag with `case:` needs no test under it. These make the `case:` not valid: no name, a space after the colon, a quote that is not closed, an empty name in quotes, a `"` inside the name, another `"` in the rest of the line, and a second `case:` word before the next `covers:` of the line. One tag takes one `case:`, so write one tag for each case. Such a tag binds no case (the reason `no-case`, and the message says that the `case:` is not valid), and it never binds the test under it. Write the name without a `"`, with no space after the colon.
+`case:<name>` follows the ids of the tag: `# covers: loans#renew case:test_renew_on_time`. Use `case:"<name>"` when the name has a space or a `#`. The value is the whole `name` of the case as the report writes it, and it equals the name byte for byte. A part of a name binds nothing: `case:closes` does not bind the case `Valves closes`, and the message names the cases of the report that end with the value. A `*` at the end of the value is the exception. A tag with `case:` needs no test under it. These make the `case:` not valid: no name, a space after the colon, a quote that is not closed, an empty name in quotes, a `"` inside the name, another `"` in the rest of the line, and a second `case:` word before the next `covers:` of the line. One tag takes one `case:`, so write one tag for each case, or one wildcard for the cases of a test. Such a tag binds no case (the reason `no-case`, and the message says that the `case:` is not valid), and it never binds the test under it. Write the name without a `"`, with no space after the colon.
 
 The value takes the place of the built name, and spec-dna builds no name. A case with the `file` of another file is another test. Each other case of the name is in the set. Such a case is an own case when a full field ties it to the tag file:
 
@@ -247,6 +251,18 @@ The value takes the place of the built name, and spec-dna builds no name. A case
 - a dotted `classname` that names the file. Classes that the tag file declares can follow the file. They can also follow the package or namespace of the file.
 
 A case whose `classname` names another file is weak, never another test, because `case:` exists for a layout that spec-dna reads wrong. Thus [the step of another file](#a-case-of-another-file) reads only the `file` for `case:`. A case with no full field is weak, also when it is the one case of the name. 2 own cases of 2 identities are not unique. Thus `case:` ends only the SD621 of the cause `no-identity`.
+
+#### The wildcard
+
+A `case:` value that ends with `*`, with 1 or more characters before it, binds each case of the reports whose name starts with the text before the `*`. Write the start of the name as the report writes it, with the titles of the groups: `case:"Counter daily counts car*"` binds `Counter daily counts car 1` and `Counter daily counts car 2`. Use it for a parameterised test, where each row has a name of its own: `closes[1]` and `closes[2]`, or `Valves closes a` and `Valves closes b`. These rules hold:
+
+- The `*` is no other part of the value, and there is no other wildcard. A value that does not end with `*` equals the name, as before. The value `*` alone has no text before it, so it is a whole name: it binds a case whose name is `*`, and no other case.
+- The compare is by the start of the whole name, byte for byte, as for an exact value. It reads the name that the report writes, with its project prefix (`[<project>]`) and its row tail.
+- The compare reads each case of the reports. A case with the `file` of another file is another test, and it is no case of the tag. Each other case is in the set, also a case with a `classname` that names another file: a report with no `file` does not say that the case is no case of the tag, and a test of another file can run the test of the tag again (a subclass). It is an own case when a full field ties it to the tag file. Else it is weak (SD621), and a weak case that failed fails the tag. So a test of another file whose name starts with the same text can fail the tag: write a text that only the rows of the test start with. The worst case of the set decides.
+- The identity is judged for each name: the cases of 2 names are 2 cases of the set, and they are no clash. The cases of one name in 2 identities are not unique, so they are weak (`not-unique`, SD621).
+- A wildcard that binds no case gives the reason `no-case`. The message says that no case of the test file has a name that starts with the text before the `*`.
+- A case of another test of the tag file is weak. An own case is weak (`not-unique`, SD621) when it belongs to another test of the tag file. Its whole name, without a project prefix, equals the name of another literal test: the name of the definition, or for a call its full title with the titles of its groups (`Valves closes slowly`). Or it is a row of another test: its name is the name of that test before a row tail (`test_closes_slowly[1]`, `testClosesSlowly(int)`) or before a `/` (`TestOpensSlowly/a`), or a template of that test makes its title (`Valves closes slowly 1` for `closes slowly %s`). The test under the tag is no other test, and a test with a shorter name does not own a row of the test under the tag. A tag that stands above no test has no test under it, so no test of the file is another test. Thus the rows of another test are weak for `case:"closes*"`, and the tag gets SD621. Write the text so that it names the parameterised test only.
+- [ADR 0034](adr/0034-the-identity-of-a-test-case.md), the amendment of 2026-11-30, holds the rule.
 
 ### The weak bind (SD621)
 
@@ -345,7 +361,7 @@ A report cannot tell these cases apart, or the scanner cannot read them. Each on
     - Ruby, Go, Rust, JavaScript and TypeScript. In Ruby, a case of a subclass of minitest is already a weak link, because no row decides for a `.rb` file.
     A tag on a base with no run of its own gives a weak bind or `no-case`. A tag in a group with `include_examples` or `include_context` is weak.
 6. Generated names: templates, `.each`, `@TestFactory`, a display name that is not a literal, the phrased names of Surefire. A tag above a template has no name to compare. Use `case:`, which stays weak where [The name of a case with `case:`](#the-name-of-a-case-with-case) says. A template that can give the title of a plain test makes that test weak. spec-dna does not see the title of a table in a template literal of more than one line, or a `.runIf` whose condition takes more than one line.
-7. Lines that the scanner cannot read: no indent, a title from a variable or a constant path, a group head on 2 lines, a test on 2 lines before its `(` (`no-test`).
+7. Lines that the scanner cannot read: no indent, a title from a variable or a constant path, a group head with its call word and its `(` on 2 lines, a test on 2 lines before its `(` (`no-test`). A call head that ends with `(` with its title on the next code line is read.
 8. Custom Rust targets (`[[test]] path`, `harness = false`, `#[path]`, a binary of `[[bin]]` with another name): the mapping is wrong, so the bind is weak or `no-case`.
 9. A runner that does not write a skipped test (nextest by default): `no-case`, which is the correct result.
 10. With another `ancestorSeparator` than a space, ` > ` or ` › `, the name of the case of a test in 2 or more groups holds none of the built names, so the case is not in the set. Beside a weak pass it still decides where the separator has no letter and no digit ([The proof](#the-proof)). With another separator, a weak passed case of the name can prove the tag. A custom `titleTemplate` of jest-junit that drops the titles of the groups changes the name of the case. With no other case, the tag gets `no-case`. With a passed case of the full name in another report, the set of the tag gives that pass, with SD621. A failed case under the short name then decides beside the pass when its `file` or its `classname` names the tag file, or its `classname`, alone or followed by a space and the name, is a full title of the test ([The proof](#the-proof)). This covers `titleTemplate: "{title}"` alone, and with `classNameTemplate: "{classname}"`. It does not cover a case with no `file` whose `classname` holds no full title: `{suitename}` in a chain of 2 or more groups, `{displayName}`, or a text with no variable. Then the tag reads passed, also when its test failed. With a `titleTemplate` that drops the title of the test, no case names the test, so a passed case of another test of the full name gives a weak pass (SD621). A custom `classNameTemplate` keeps the case in the set of the tag, as a weak link (SD621), unless spec-dna finds a test of the same name in the one other file that the text names. Then the case leaves the set, also when it failed. Beside a weak pass it still decides. When the same test also passed as its own case, in the same report or another one, such as a second run with another setting, the tag reads passed with no SD621. An example is the template `Valves.spec.js` with a file of that name that has the same test.
@@ -445,7 +461,7 @@ spec-dna reads 2 formats:
 - `junit` is a subset of JUnit XML: the elements `testsuites`, `testsuite` and `testcase`, the attributes `name`, `classname` and `file`, and the children `failure`, `error`, `skipped`, `flakyFailure`, `flakyError`, `rerunFailure` and `rerunError`. spec-dna reads UTF-8 only, and it rejects a DTD.
 - `lines` is a format for any runner. The first line is `spec-dna-report 1`, and each other line is `pass`, `fail` or `skip`, a tab, a path from the repository root or `-`, a tab and the name of the case. A blank line and a line that starts with `#` do not count.
 
-A report is unreadable (SD615) in these cases: an unknown format, a parse error (also a `testcase` inside a `testcase`), a `testsuite` whose `tests` count is not its number of `testcase` elements (a cut file), a file over 64 MiB, a `<!DOCTYPE`, and a report or a stamp that git tracks. A report in git can be a hand-written one. Add the reports to `.gitignore`.
+A report is unreadable (SD615) in these cases: an empty file (0 bytes, or white space only: the message says `empty`), an unknown format, a parse error (also a `testcase` inside a `testcase`), a `testsuite` whose `tests` count is not its number of `testcase` elements (a cut file), a file over 64 MiB, a `<!DOCTYPE`, and a report or a stamp that git tracks. A report in git can be a hand-written one. Add the reports to `.gitignore`.
 
 ## Proof levels and the proof debt
 
