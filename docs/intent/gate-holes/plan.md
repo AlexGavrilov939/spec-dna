@@ -9,6 +9,7 @@ status: approved
 - `src/check.rs` The call of SD624, the filter of the diff mode, and the base diagnosis with the base configuration.
 - `src/main.rs` The load of the base with the configuration of the base, for `check --base`, `check --staged` and the hook.
 - `src/lifecycle.rs` The helper that tells whether the diff touches a path of the requirement or of the tag.
+- `src/finish.rs` Step 5 of `finish`: the same SD624 rule as the check of the pull request.
 - `src/diag.rs` The code SD624 and `Code::REPORT_CODES`.
 - `src/config.rs` The profile row and the rule group of SD624.
 - `src/upgrade.rs` The upgrade note of SD624.
