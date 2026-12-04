@@ -50,7 +50,7 @@ The responsible agent of t1 is `test-engineer`, of t2 `init-engineer`, of t3 and
 - [x] t4: Narrow the note of `Proof`. Files: `src/stage.rs`, `tests/branch_approval.rs`. Verify: `cargo test --test branch_approval` passes. Hours: 2.
 - [x] t5: Change the messages of SD649 and SD646, and add the reason for a source at the root of its layer. Files: `src/rollup.rs`, `src/diag.rs`, `tests/rollup_checks.rs`. Verify: `cargo test --test rollup_checks` passes. Hours: 3.
 - [x] t6: Write the docs and the CHANGELOG lines. Files: `docs/init.md`, `docs/commands.md`, `docs/harness.md`, `docs/diagnostics.md`, `docs/types.md`, `docs/guides/first-summary.md`, `docs/guides/change.md`, `CONTRIBUTING.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files`. Hours: 3.
-- [ ] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish leftovers-c --dry-run`. Hours: 2.
+- [x] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish leftovers-c --dry-run`. Hours: 2.
 
 ## Risks
 
