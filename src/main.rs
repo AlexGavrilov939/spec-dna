@@ -1956,14 +1956,19 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         Some(OwnBase::Read(bc, _)) => Some(bc.as_ref()),
         _ => None,
     };
-    // A change of `spec-dna.toml` that turns the reports on: the base config
-    // read no report, so a finding of a report code is the change's (ADR 0001,
-    // the amendment of 2026-11-30).
-    let reports_turned_on =
-        own_cfg.is_some_and(|o| !reports_wanted(o, true) && reports_wanted(&cfg, true));
+    // A change of `spec-dna.toml` that turns the reports on, or that changes
+    // the files of the reports or of the tests that it reads: the base config
+    // did not read the same files, so a finding of a report code is the change's
+    // (ADR 0001, the amendment of 2026-11-30).
+    let evidence_read_changed = own_cfg.is_some_and(|o| {
+        reports_wanted(&cfg, true)
+            && (!reports_wanted(o, true)
+                || o.evidence_reports != cfg.evidence_reports
+                || o.evidence_tests != cfg.evidence_tests)
+    });
     let made_by_config = |d: &diag::Diag| {
         check::raised_by_config(own_cfg, d)
-            || (reports_turned_on && diag::Code::REPORT_CODES.contains(&d.code))
+            || (evidence_read_changed && diag::Code::REPORT_CODES.contains(&d.code))
     };
     let mut outcome = check::gate_read(&cfg, base, life, head, &base_read);
     // SD914 and SD937 are errors only for a spec that the diff touches (design,

@@ -2163,6 +2163,65 @@ fn a_change_that_turns_the_reports_on_makes_each_finding_of_them_new() {
 }
 
 #[test]
+fn a_change_of_the_report_or_test_files_that_it_reads_makes_each_finding_new() {
+    // The base reads `reports/a.xml` only, and the failure stands in
+    // `reports/b.xml`. The head widens the glob: the failed case is the change's.
+    let text = format!("{VALVES}{FLUSH}");
+    let base = config("standard", "reports = [\"reports/a.xml\"]\n");
+    let r = Repo::with_config(&base);
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", &text);
+    r.write("tests/test_valves.py", PY_TEST);
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    let toml = r.read("spec-dna.toml");
+    assert!(toml.contains("reports/a.xml"), "{toml}");
+    r.write("spec-dna.toml", &toml.replace("reports/a.xml", "reports/*"));
+    r.commit("feature");
+    r.write(
+        "reports/b.xml",
+        &junit(
+            "pytest",
+            &[("tests.test_valves", "test_closes_on_timeout", FAILED)],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert_eq!(code, 1, "{out}");
+    // The same for the test files: the base reads the tests of `spec/` only.
+    let base = format!(
+        "{}",
+        config("standard", REPORTS).replace("[evidence]\n", "[evidence]\ntests = [\"spec/**\"]\n")
+    );
+    let r = Repo::with_config(&base);
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", &text);
+    r.write("tests/test_valves.py", PY_TEST);
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    let toml = r.read("spec-dna.toml");
+    r.write(
+        "spec-dna.toml",
+        &toml.replace("tests = [\"spec/**\"]\n", ""),
+    );
+    r.commit("feature");
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[("tests.test_valves", "test_closes_on_timeout", FAILED)],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
 fn sd624_a_requirement_that_moves_is_judged_as_the_same_requirement() {
     // The requirement moves from a draft document to a new document that is
     // active: it becomes eligible, so the failed case counts.
