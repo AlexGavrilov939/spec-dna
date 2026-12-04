@@ -2191,10 +2191,8 @@ fn a_change_of_the_report_or_test_files_that_it_reads_makes_each_finding_new() {
     assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
     assert_eq!(code, 1, "{out}");
     // The same for the test files: the base reads the tests of `spec/` only.
-    let base = format!(
-        "{}",
-        config("standard", REPORTS).replace("[evidence]\n", "[evidence]\ntests = [\"spec/**\"]\n")
-    );
+    let base =
+        config("standard", REPORTS).replace("[evidence]\n", "[evidence]\ntests = [\"spec/**\"]\n");
     let r = Repo::with_config(&base);
     r.write(".gitignore", "reports/\n");
     r.write("docs/requirements/valves.md", &text);
