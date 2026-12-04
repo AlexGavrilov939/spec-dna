@@ -827,7 +827,8 @@ fn a_wildcard_that_binds_a_case_of_another_test_of_the_file_is_a_weak_bind() {
 /// The wildcard binds the rows of another parameterised test of the file: the
 /// rows have the name of that test before a row tail, or a template of that test
 /// makes their title. The report has no row of the test under the tag, so the
-/// tag must not read as proven. The test under the tag keeps its own rows.
+/// bind is weak (SD621), as an exact name gives `no-case`. The test under the
+/// tag keeps its own rows.
 #[test]
 fn a_wildcard_that_binds_the_rows_of_another_parameterised_test_is_a_weak_bind() {
     let py = "# covers: requirements/valves#flush case:\"test_closes*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n\n\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes_slowly(n):\n    assert n\n";
