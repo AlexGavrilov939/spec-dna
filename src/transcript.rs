@@ -981,7 +981,8 @@ pub struct Ties {
     /// The changes of the repository. They include each slug of a call that
     /// names one.
     pub known: BTreeSet<String>,
-    /// The session of each acceptor entry of a record, and its change.
+    /// The session of each acceptor entry and of each follow-up entry of a
+    /// record, and its change.
     pub sessions: BTreeMap<String, String>,
     /// Each started change that has a plan, with the patterns of its `Files`,
     /// in the order of the folders.
@@ -991,58 +992,106 @@ pub struct Ties {
 }
 
 /// Returns the change of each episode of a session, by the first of these
-/// rules that gives one (design 0.8.1, item 21, step 5, and 0.8.2, item 8):
+/// rules that gives one (design 0.8.1, item 21, step 5, 0.8.2, item 8, and
+/// the change `transcript-cost`):
 ///
 /// 1. `--change`
 /// 2. the first slug of a change that the episode names or edits
-/// 3. the record that has the session as an acceptor
+/// 3. the record that has the session as an acceptor or as a follow-up
 /// 4. the branch: the last segment of a branch of the episode that is the name
 ///    of a change
 /// 5. the paths: the started change whose `Files` match most of the files that
 ///    the episode edits. An equal number gives no change.
 /// 6. the change of the episode before it in the same agent. For the first
-///    episode of a subagent: the change of the main agent at its start.
+///    episode of a subagent, or when the episode before it has no change: the
+///    change of the main agent at its start.
+///
+/// Episodes that start together have no order in time. Among them, an episode
+/// with a change of its own (rules 1, 2, 4 and 5) comes first, and then the
+/// order of the names of the changes decides. The order of the lines of the
+/// input has no effect.
+///
+/// The order of use is 1, 2, 4, 5, 6 and then 3. The record of an acceptor has
+/// the session of the parent, because the shell of a subagent has the session
+/// id of its parent. So rule 3 first would tie each episode of the session to
+/// one change. Rule 3 applies only to an episode that no other rule ties, and
+/// that does not start before the first episode that rule 2 or rule 4 ties.
+/// The start times decide, so an episode that starts with that episode is not
+/// before it, and the order of the lines of the input has no effect. An episode
+/// with no start time counts as the last one: if the first such episode has no
+/// start time, each episode with a start time is before it. If no episode has
+/// such a change, rule 3 applies to each episode.
 ///
 /// An episode that no rule ties has no change.
 fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
     if ties.forced.is_some() {
         return vec![ties.forced.clone(); s.episodes.len()];
     }
+    let named = |e: &Episode| e.mentions.iter().find(|m| ties.known.contains(*m)).cloned();
     let own = |e: &Episode| {
-        e.mentions
-            .iter()
-            .find(|m| ties.known.contains(*m))
-            .or_else(|| ties.sessions.get(id))
-            .cloned()
+        named(e)
             .or_else(|| branch_change(e, ties))
             .or_else(|| path_change(e, ties))
     };
-    let mut out: Vec<Option<String>> = vec![None; s.episodes.len()];
     // The files of a session can come in any order, so the order of the
-    // episodes is the order of their start times.
+    // episodes is the order of their start times. An episode with no start
+    // time is the last: its place in time is not known. Episodes that start
+    // together have no order in time, and the order of the lines must not
+    // decide their figures. So an episode that has a change of its own comes
+    // before one that has none, and episodes with a change of their own come
+    // in the order of the names of their changes. Then an episode that has no
+    // change takes the change of an episode that starts with it.
     let mut order: Vec<usize> = (0..s.episodes.len()).collect();
-    order.sort_by_key(|&i| s.episodes[i].start);
+    order.sort_by_cached_key(|&i| {
+        let e = &s.episodes[i];
+        let change = own(e);
+        (e.start.is_none(), e.start, change.is_none(), change)
+    });
+    // The start time of the first episode that rule 2 or rule 4 ties. An
+    // episode with no start time counts as the last one, so its time is the
+    // largest. The time decides, not the order of the lines of the input: an
+    // episode that starts with the first named episode is not before it.
+    let when = |e: &Episode| e.start.unwrap_or(i64::MAX);
+    let first = s
+        .episodes
+        .iter()
+        .filter(|e| named(e).is_some() || branch_change(e, ties).is_some())
+        .map(when)
+        .min();
+    let by_record = |i: usize| {
+        let before_first = first.is_some_and(|f| when(&s.episodes[i]) < f);
+        ties.sessions.get(id).filter(|_| !before_first).cloned()
+    };
+    let mut out: Vec<Option<String>> = vec![None; s.episodes.len()];
     let (main, subagents): (Vec<usize>, Vec<usize>) = order
         .into_iter()
         .partition(|&i| s.episodes[i].raw_agent == "main");
     let mut before = None;
     for &i in &main {
-        before = own(&s.episodes[i]).or(before);
+        let e = &s.episodes[i];
+        before = own(e).or(before).or_else(|| by_record(i));
         out[i] = before.clone();
     }
     let mut previous: HashMap<&str, Option<String>> = HashMap::new();
     for i in subagents {
         let e = &s.episodes[i];
-        let before = match previous.get(e.raw_agent.as_str()) {
-            Some(change) => change.clone(),
-            None => e.start.and_then(|start| {
-                let open = main
-                    .iter()
-                    .rfind(|&&m| s.episodes[m].start.is_some_and(|t| t <= start));
-                open.and_then(|&m| out[m].clone())
-            }),
-        };
-        let change = own(e).or(before);
+        // The change of the episode before it in the same agent. If that
+        // episode has none, or there is none, the change of the main agent
+        // at its start: a checker that a person resumes after the main agent
+        // names a change is in that change.
+        let before = previous
+            .get(e.raw_agent.as_str())
+            .cloned()
+            .flatten()
+            .or_else(|| {
+                e.start.and_then(|start| {
+                    let open = main
+                        .iter()
+                        .rfind(|&&m| s.episodes[m].start.is_some_and(|t| t <= start));
+                    open.and_then(|&m| out[m].clone())
+                })
+            });
+        let change = own(e).or(before).or_else(|| by_record(i));
         previous.insert(&e.raw_agent, change.clone());
         out[i] = change;
     }
@@ -1223,14 +1272,48 @@ fn role_of(s: &Session, q: &Request) -> String {
     }
 }
 
+/// The advisor blocks of a session that an entry on another request pays for,
+/// by request id. A call has a block, and it has an entry if the transcript
+/// records the tokens of the advisor. A block and its entry can be on 2
+/// requests, so the count of a session is the larger of its blocks and its
+/// entries. A block that has no entry on its own request pairs with an entry
+/// that has no block on its own request. A paired block adds no call and no
+/// lower limit: its entry is the call. The blocks with the largest context pair
+/// first, so the lower limit that is left is the smallest. Equal contexts pair
+/// in the order of the request ids, so the result does not depend on the order
+/// of a map.
+fn paid_blocks(s: &Session) -> HashMap<&str, u64> {
+    let mut blocks: Vec<(&str, u64, u64)> = Vec::new();
+    let mut entries = 0u64;
+    for (id, q) in &s.requests {
+        let own = q.billing.advice.len() as u64;
+        if q.calls > own {
+            blocks.push((id, q.calls - own, q.billing.context));
+        }
+        entries = entries.saturating_add(own.saturating_sub(q.calls));
+    }
+    blocks.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(b.0)));
+    let mut paid = HashMap::new();
+    for (id, blocks, _) in blocks {
+        let n = blocks.min(entries);
+        if n == 0 {
+            break;
+        }
+        entries -= n;
+        paid.insert(id, n);
+    }
+    paid
+}
+
 impl Analysis<'_> {
     fn count_costs(&self, ties: &Ties) -> BTreeMap<Option<String>, ChangeCost<'_>> {
         let mut changes: BTreeMap<Option<String>, ChangeCost> = BTreeMap::new();
         for (id, s) in &self.sessions {
             let tied = tie_episodes(id, s, ties);
+            let paid = paid_blocks(s);
             // The sums are of integers, so the order of the requests has no
             // effect on a price.
-            for q in s.requests.values() {
+            for (rid, q) in &s.requests {
                 let c = changes.entry(tied[q.episode].clone()).or_default();
                 c.sessions.insert(id);
                 let model = safe(Field::Model, &q.model);
@@ -1254,8 +1337,9 @@ impl Analysis<'_> {
                     c.advice.entry(model).or_default().add(&a.tokens, a.split);
                 }
                 let entries = q.billing.advice.len() as u64;
-                let rest = q.calls.saturating_sub(entries);
-                c.advisor_calls += q.calls.max(entries);
+                let calls = q.calls - paid.get(rid.as_str()).copied().unwrap_or(0);
+                let rest = calls.saturating_sub(entries);
+                c.advisor_calls += calls.max(entries);
                 c.limit_calls += rest;
                 c.limit_context = c
                     .limit_context
