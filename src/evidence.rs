@@ -6947,36 +6947,6 @@ impl<'a> Binder<'a> {
         }
     }
 
-    /// True if the report places a case that has no `file` in another test file
-    /// than `path`, by a sure sign: its `classname` is a path of a file with an
-    /// extension that names a file of the code tree other than `path`, or, for a
-    /// Python test file, a dotted name of which a part (a class follows the
-    /// module) is the whole dotted path of another file of the tree, and no part
-    /// belongs to `path`. A word, a title, a folder, a binary id and each other
-    /// `classname` says nothing, so the case stays in the set as a weak case. A
-    /// wildcard leaves such a case out, as it leaves out a case with the `file`
-    /// of another file (design 0.8.2, `bind-fixes`).
-    fn on_another_file(&self, path: &str, case: &Case) -> bool {
-        let Some(cn) = case.classname.as_deref().filter(|_| case.file.is_none()) else {
-            return false;
-        };
-        match locator(cn, &case.name) {
-            Locator::Path(p) => !same_file(&p, path) && self.names.files_named(&p) > 0,
-            Locator::Dotted(d) if path.ends_with(".py") => {
-                let own = dotted(path);
-                let parts: Vec<&str> =
-                    std::iter::successors(Some(d.as_str()), |s| s.rsplit_once('.').map(|x| x.0))
-                        .collect();
-                !parts.iter().any(|part| relates(part, &own))
-                    && parts.iter().any(|part| {
-                        part.contains('.')
-                            && self.names.counts(path, part).is_some_and(|c| c.whole > 0)
-                    })
-            }
-            _ => false,
-        }
-    }
-
     /// The cases that `case:` names: the cases with this whole name. A case
     /// with the `file` of another file is another test. Each other case is in
     /// the set, and it is own only when a full field ties it to the tag file.
@@ -7042,10 +7012,6 @@ impl<'a> Binder<'a> {
                     .as_deref()
                     .is_none_or(|f| same_file(&report_path(f), path))
             })
-            // A wildcard names a prefix, so it reaches the cases of other files
-            // more than a whole name: a case that the report places in another
-            // test file is no case of the tag.
-            .filter(|c| wildcard(value).is_none() || !self.on_another_file(path, c))
             .map(|c| {
                 let mut judged = Judged::new(c, &c.name, tie(c));
                 judged.setting = judged
@@ -16560,7 +16526,6 @@ mod reference {
                         .as_deref()
                         .is_none_or(|f| same_file(&report_path(f), path))
                 })
-                .filter(|c| wildcard(value).is_none() || !self.binder.on_another_file(path, c))
                 .map(|c| {
                     let mut judged = Judged::new(c, &c.name, tie(c));
                     judged.setting = judged

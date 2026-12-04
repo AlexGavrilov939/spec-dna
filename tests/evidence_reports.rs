@@ -910,11 +910,11 @@ fn a_wildcard_that_binds_the_rows_of_another_parameterised_test_is_a_weak_bind()
 }
 
 /// A wildcard names a prefix, so it can reach a case of another test file that
-/// starts with the same text. The report has no `file`, and the `classname` names
-/// another file of the tree: the case is no case of the tag, as a case with the
-/// `file` of another file is none.
+/// starts with the same text. Only the `file` of a case tells that it is of
+/// another file. A case with no `file` is in the set, as it is for an exact name:
+/// it is weak, and a failed weak case fails the tag.
 #[test]
-fn a_wildcard_leaves_out_a_case_that_the_report_places_in_another_file() {
+fn a_wildcard_leaves_out_a_case_with_the_file_of_another_file_and_keeps_the_others() {
     let own = "# covers: requirements/valves#flush case:\"test_closes*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n";
     let other = "def test_closes_fast():\n    assert True\n";
     let r = pr(
@@ -922,6 +922,21 @@ fn a_wildcard_leaves_out_a_case_that_the_report_places_in_another_file() {
         REPORTS,
         &[("tests/test_valves.py", own), ("tests/test_b.py", other)],
     );
+    let with_file = |file: &str| {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites><testsuite name=\"pytest\" tests=\"3\"><testcase classname=\"tests.test_valves\" file=\"tests/test_valves.py\" name=\"test_closes[1]\"/><testcase classname=\"tests.test_valves\" file=\"tests/test_valves.py\" name=\"test_closes[2]\"/><testcase classname=\"tests.test_b\" file=\"{file}\" name=\"test_closes_fast\"><failure/></testcase></testsuite></testsuites>"
+        )
+    };
+    // The report gives the `file` of the failed case: it is another test.
+    r.write("reports/r.xml", &with_file("tests/test_b.py"));
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(
+        !has(&out, "SD616") && !has(&out, "SD617") && !has(&out, "SD621"),
+        "{out}"
+    );
+    assert_eq!(code, 0, "{out}");
+    // The report gives no `file`: the case is in the set, weak, and it failed.
     r.write(
         "reports/r.xml",
         &junit(
@@ -935,71 +950,50 @@ fn a_wildcard_leaves_out_a_case_that_the_report_places_in_another_file() {
     );
     stamp(&r);
     let (code, out) = check(&r, &[]);
-    assert!(
-        !has(&out, "SD616") && !has(&out, "SD617") && !has(&out, "SD621"),
-        "{out}"
-    );
-    assert_eq!(code, 0, "{out}");
-    // The same with a class below the module of the other file.
-    r.write(
-        "reports/r.xml",
-        &junit(
-            "pytest",
-            &[
-                ("tests.test_valves", "test_closes[1]", ""),
-                ("tests.test_valves", "test_closes[2]", ""),
-                ("tests.test_b.TestFast", "test_closes_fast", FAILED),
-            ],
-        ),
-    );
-    stamp(&r);
-    let (code, out) = check(&r, &[]);
-    assert!(!has(&out, "SD616") && !has(&out, "SD617"), "{out}");
-    assert_eq!(code, 0, "{out}");
-    // A `classname` of the file of the tag, with a class, stays in the set.
-    r.write(
-        "reports/r.xml",
-        &junit(
-            "pytest",
-            &[
-                ("tests.test_valves", "test_closes[1]", ""),
-                ("tests.test_valves.TestValve", "test_closes[2]", FAILED),
-            ],
-        ),
-    );
-    stamp(&r);
-    let (code, out) = check(&r, &[]);
-    assert!(has(&out, "SD617") || has(&out, "SD616"), "{out}");
-    assert_eq!(code, 1, "{out}");
-    // A `classname` that names no file of the tree says nothing: the case stays
-    // in the set, as it does for an exact name.
-    r.write(
-        "reports/r.xml",
-        &junit(
-            "pytest",
-            &[
-                ("tests.test_valves", "test_closes[1]", ""),
-                ("Valves", "test_closes_x", FAILED),
-            ],
-        ),
-    );
-    stamp(&r);
-    let (code, out) = check(&r, &[]);
-    assert!(has(&out, "SD617") || has(&out, "SD616"), "{out}");
+    assert!(has(&out, "SD616") || has(&out, "SD617"), "{out}");
     assert_eq!(code, 1, "{out}");
 }
 
+/// A test in another file can run the test of the tag again (a subclass), and its
+/// failed row must fail the tag: no guess of another file leaves it out.
 #[test]
-fn a_wildcard_leaves_out_a_case_whose_classname_is_the_path_of_another_file() {
-    // Vitest writes the path of the file as the `classname`.
-    let own = "// covers: requirements/valves#flush case:\"Valves > closes*\"\nconst x = 1;\n";
-    let other = "const y = 1;\n";
+fn a_wildcard_keeps_a_failed_row_that_a_subclass_in_another_file_runs() {
+    let base = "class TestBaseCl:\n    # covers: requirements/valves#flush case:\"test_cl_closes*\"\n    @pytest.mark.parametrize(\"n\", [1, 2])\n    def test_cl_closes(self, n):\n        assert n\n";
+    let sub =
+        "from tests.test_basecl import TestBaseCl\n\n\nclass TestSubCl(TestBaseCl):\n    pass\n";
+    let r = pr(
+        "strict",
+        REPORTS,
+        &[("tests/test_basecl.py", base), ("tests/test_subcl.py", sub)],
+    );
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_basecl.TestBaseCl", "test_cl_closes[1]", ""),
+                ("tests.test_basecl.TestBaseCl", "test_cl_closes[2]", ""),
+                ("tests.test_subcl.TestSubCl", "test_cl_closes[1]", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(has(&out, "SD616") || has(&out, "SD617"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+/// A `classname` that is a script name by its shape but a title by its meaning
+/// (`describe('format.js')`) is no path of another file.
+#[test]
+fn a_wildcard_keeps_the_rows_of_a_describe_title_that_looks_like_a_file() {
+    let own = "// covers: requirements/valves#flush case:\"format.js pads*\"\ndescribe('format.js', () => {\n  it.each([1, 2])('pads %s', (n) => {\n    expect(n).toBe(n);\n  });\n});\n";
     let r = pr(
         "strict",
         REPORTS,
         &[
-            ("tests/valves.test.ts", own),
-            ("tests/pumps.test.ts", other),
+            ("tests/format.test.js", own),
+            ("src/format.js", "export {};\n"),
         ],
     );
     r.write(
@@ -1007,18 +1001,16 @@ fn a_wildcard_leaves_out_a_case_whose_classname_is_the_path_of_another_file() {
         &junit(
             "runner",
             &[
-                ("tests/valves.test.ts", "Valves > closes a", ""),
-                ("tests/pumps.test.ts", "Valves > closes fast", FAILED),
+                ("format.js", "format.js pads 1", ""),
+                ("format.js", "format.js pads 2", FAILED),
             ],
         ),
     );
     stamp(&r);
     let (code, out) = check(&r, &[]);
-    assert!(
-        !has(&out, "SD616") && !has(&out, "SD617") && !has(&out, "SD621"),
-        "{out}"
-    );
-    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("no case of the test file"), "{out}");
+    assert!(has(&out, "SD616") || has(&out, "SD617"), "{out}");
+    assert_eq!(code, 1, "{out}");
 }
 
 /// A file of the tree that only shares a word with the `classname` of an own
@@ -1115,7 +1107,7 @@ fn the_no_case_text_of_a_wildcard_names_the_test_file() {
     );
     r.write(
         "reports/r.xml",
-        &junit("pytest", &[("tests.test_other", "test_gone_x", "")]),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites><testsuite name=\"pytest\" tests=\"1\"><testcase classname=\"tests.test_other\" file=\"tests/test_other.py\" name=\"test_gone_x\"/></testsuite></testsuites>",
     );
     stamp(&r);
     let (code, out) = check(&r, &[]);
