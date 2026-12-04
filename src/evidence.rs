@@ -1668,6 +1668,48 @@ struct AllNames {
     /// The full titles of the templates with a placeholder (`closes slowly %s`,
     /// also with the titles of its groups), each with the line of its template.
     templates: Vec<(usize, String)>,
+    /// A case name to at most 2 lines of tests or templates that claim it, read
+    /// once for each name: a tag asks for each case of its prefix.
+    claimed: RefCell<HashMap<String, Vec<usize>>>,
+}
+
+impl AllNames {
+    /// At most 2 distinct lines of the tests or templates of the file that claim
+    /// the case `case`: its whole name is the name of the test, or it is a row of
+    /// the test. A row has the name of its test before a row tail
+    /// (`test_closes_slowly[1]`, `testClosesSlowly(int)`), or before a `/`
+    /// (`TestOpensSlowly/a`), or a template of the test makes its title
+    /// (`closes slowly 1`).
+    fn claimed_by(&self, case: &str) -> Vec<usize> {
+        if let Some(known) = self.claimed.borrow().get(case) {
+            return known.clone();
+        }
+        let name = without_project(case);
+        let subtest = name.split('/').next().unwrap_or(name);
+        let mut lines: Vec<usize> = Vec::new();
+        let add = |lines: &mut Vec<usize>, line: usize| {
+            if lines.len() < 2 && !lines.contains(&line) {
+                lines.push(line);
+            }
+        };
+        for key in [name, head_of(name), subtest, head_of(subtest)] {
+            for line in self.names.get(key).into_iter().flatten() {
+                add(&mut lines, *line);
+            }
+        }
+        for (line, t) in &self.templates {
+            if lines.len() >= 2 {
+                break;
+            }
+            if template_makes(t, name) {
+                add(&mut lines, *line);
+            }
+        }
+        self.claimed
+            .borrow_mut()
+            .insert(case.to_string(), lines.clone());
+        lines
+    }
 }
 
 fn all_names(lines: &[&str], tests: &[Found], templates: &[(usize, String)]) -> AllNames {
@@ -1691,6 +1733,7 @@ fn all_names(lines: &[&str], tests: &[Found], templates: &[(usize, String)]) -> 
     AllNames {
         names,
         templates: out,
+        claimed: RefCell::new(HashMap::new()),
     }
 }
 
@@ -1703,28 +1746,13 @@ struct Others<'a> {
 }
 
 impl Others<'_> {
-    /// True if a case of a wildcard belongs to another test of the file: its
-    /// whole name is the name of another test, or it is a row of one. A row has
-    /// the name of its test before a row tail (`test_closes_slowly[1]`,
-    /// `testClosesSlowly(int)`), or before a `/` (`TestOpensSlowly/a`), or a
-    /// template of another test makes its title (`closes slowly 1`).
+    /// True if a case of a wildcard belongs to another test of the file (see
+    /// `AllNames::claimed_by`).
     fn claims(&self, case: &str) -> bool {
-        let name = without_project(case);
-        let subtest = name.split('/').next().unwrap_or(name);
-        let gives = |key: &str| {
-            self.all
-                .names
-                .get(key)
-                .is_some_and(|lines| lines.iter().any(|l| Some(*l) != self.own))
-        };
-        [name, head_of(name), subtest, head_of(subtest)]
+        self.all
+            .claimed_by(case)
             .iter()
-            .any(|k| gives(k))
-            || self
-                .all
-                .templates
-                .iter()
-                .any(|(line, t)| Some(*line) != self.own && template_makes(t, name))
+            .any(|l| Some(*l) != self.own)
     }
 }
 
@@ -6920,38 +6948,32 @@ impl<'a> Binder<'a> {
     }
 
     /// True if the report places a case that has no `file` in another test file
-    /// than `path`: its `classname` is a path with a `/` that names a file of
-    /// the code tree other than `path`, or a dotted name of which a part (a class
-    /// follows the module) is the dotted path of such a file. A `classname` that
-    /// names no file of the tree says nothing, so the case stays in the set as a
-    /// weak case. A wildcard leaves such a case out, as it leaves out a case with
-    /// the `file` of another file (design 0.8.2, `bind-fixes`).
+    /// than `path`, by a sure sign: its `classname` is a path of a file with an
+    /// extension that names a file of the code tree other than `path`, or, for a
+    /// Python test file, a dotted name of which a part (a class follows the
+    /// module) is the whole dotted path of another file of the tree, and no part
+    /// belongs to `path`. A word, a title, a folder, a binary id and each other
+    /// `classname` says nothing, so the case stays in the set as a weak case. A
+    /// wildcard leaves such a case out, as it leaves out a case with the `file`
+    /// of another file (design 0.8.2, `bind-fixes`).
     fn on_another_file(&self, path: &str, case: &Case) -> bool {
-        let Some(cn) = case
-            .classname
-            .as_deref()
-            .filter(|cn| case.file.is_none() && *cn != case.name && !cn.contains("::"))
-        else {
+        let Some(cn) = case.classname.as_deref().filter(|_| case.file.is_none()) else {
             return false;
         };
-        if cn.contains('/') {
-            let cn = report_path(cn);
-            return !same_file(&cn, path) && self.names.files_named(&cn) > 0;
-        }
-        let cn = cn.replace(['$', '+', '\\'], ".");
-        let own = dotted(path);
-        let mut stem = cn.as_str();
-        loop {
-            if relates(stem, &own) {
-                return false;
+        match locator(cn, &case.name) {
+            Locator::Path(p) => !same_file(&p, path) && self.names.files_named(&p) > 0,
+            Locator::Dotted(d) if path.ends_with(".py") => {
+                let own = dotted(path);
+                let parts: Vec<&str> =
+                    std::iter::successors(Some(d.as_str()), |s| s.rsplit_once('.').map(|x| x.0))
+                        .collect();
+                !parts.iter().any(|part| relates(part, &own))
+                    && parts.iter().any(|part| {
+                        part.contains('.')
+                            && self.names.counts(path, part).is_some_and(|c| c.whole > 0)
+                    })
             }
-            if self.names.dotted_named(path, stem) > 0 {
-                return true;
-            }
-            match stem.rsplit_once('.') {
-                Some((head, _)) => stem = head,
-                None => return false,
-            }
+            _ => false,
         }
     }
 
@@ -8018,7 +8040,10 @@ impl<'a> Binder<'a> {
                 bind.decided = Decided::of(DecidedBy::WeakPass, other);
             }
         }
-        bind.shared = shared;
+        // The rows of one parameterised test that a wildcard names are no tests
+        // that share their cases: the text of a failed row names the case.
+        bind.shared =
+            shared && !(bind.decided.is_none() && case.is_some_and(|v| wildcard(v).is_some()));
         bind.case = match &proof {
             Proof::Passed(n, _) | Proof::Skipped(n) | Proof::Failed(n) => Some(n.clone()),
             Proof::Unbound => None,
@@ -8484,7 +8509,7 @@ fn unbound_text(at: &str, bind: &Bind) -> String {
             "the `case:` of the tag at {at} is not valid: write one `case:\"<name>\"` in the tag, with the whole name of a case between 2 double quotes and no `\"` inside the name"
         ),
         Some(Reason::NoCase) if bind.by == By::Case && wildcard(name).is_some() => format!(
-            "no case of a fresh report has a name that starts with the text before the `*` of `{name}`, the `case:` of the tag at {at}; a `*` at the end of `case:` binds the cases whose name starts with the text before it"
+            "no case of the test file of the tag at {at} has a name that starts with the text before the `*` of `{name}` in a fresh report; a `*` at the end of `case:` binds the cases of the test file whose name starts with the text before it"
         ),
         Some(Reason::NoCase) if bind.by == By::Case => {
             let near = if bind.near.is_empty() {
@@ -16787,7 +16812,10 @@ mod reference {
                     bind.decided = Decided::of(DecidedBy::WeakPass, c);
                 }
             }
-            bind.shared = shared;
+            // The rows of one parameterised test that a wildcard names are no
+            // tests that share their cases.
+            bind.shared =
+                shared && !(bind.decided.is_none() && case.is_some_and(|v| wildcard(v).is_some()));
             bind.case = match &proof {
                 Proof::Passed(n, _) | Proof::Skipped(n) | Proof::Failed(n) => Some(n.clone()),
                 Proof::Unbound => None,

@@ -1021,6 +1021,110 @@ fn a_wildcard_leaves_out_a_case_whose_classname_is_the_path_of_another_file() {
     assert_eq!(code, 0, "{out}");
 }
 
+/// A file of the tree that only shares a word with the `classname` of an own
+/// case is no sign of another file: the case stays in the set.
+#[test]
+fn a_wildcard_keeps_an_own_case_whose_classname_names_no_other_file_by_a_sure_sign() {
+    // A subclass in the tag file fails. A tracked file `TestPya.py` at the root
+    // has the name of that class, but no module `tests.test_pya.TestPya` is a
+    // path of it: the failed row is an own row, and the tag fails.
+    let own = "class TestBasePya:\n    # covers: requirements/valves#flush case:\"test_pya_closes*\"\n    @pytest.mark.parametrize(\"n\", [1, 2])\n    def test_pya_closes(self, n):\n        assert n\n\n\nclass TestPya(TestBasePya):\n    pass\n";
+    let r = pr(
+        "strict",
+        REPORTS,
+        &[("tests/test_pya.py", own), ("TestPya.py", "x = 1\n")],
+    );
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_pya.TestBasePya", "test_pya_closes[1]", ""),
+                ("tests.test_pya.TestBasePya", "test_pya_closes[2]", ""),
+                ("tests.test_pya.TestPya", "test_pya_closes[1]", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(has(&out, "SD616") || has(&out, "SD617"), "{out}");
+    assert_eq!(code, 1, "{out}");
+    // A word that names a source file is no sign: the case stays, weak.
+    let own = "// covers: requirements/valves#flush case:\"closes*\"\nconst x = 1;\n";
+    let r = pr(
+        "strict",
+        REPORTS,
+        &[
+            ("tests/valves.test.ts", own),
+            ("src/Valves.ts", "export {};\n"),
+        ],
+    );
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "runner",
+            &[("Valves", "closes a", ""), ("Valves", "closes b", "")],
+        ),
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &[]);
+    assert!(!has(&out, "SD617"), "{out}");
+    assert!(
+        !out.contains("no case of the test file"),
+        "the cases stay in the set: {out}"
+    );
+}
+
+/// The text of the failed row of one parameterised test names the case: the rows
+/// of a wildcard are no tests that share their cases.
+#[test]
+fn a_failed_row_of_a_wildcard_has_the_plain_text_of_a_failed_case() {
+    let own = "# covers: requirements/valves#flush case:\"test_shut*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_shut(n):\n    assert n\n";
+    let r = pr("strict", REPORTS, &[("tests/test_w2.py", own)]);
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_w2", "test_shut[1]", ""),
+                ("tests.test_w2", "test_shut[2]", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    let found = lines(&out, "SD617");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].contains("the bound case `test_shut[2]` failed"),
+        "{out}"
+    );
+    assert!(!out.contains("share their cases"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+/// The text of `no-case` for a wildcard names the test file: a case of another
+/// file that starts with the text is no case of the tag.
+#[test]
+fn the_no_case_text_of_a_wildcard_names_the_test_file() {
+    let own = "# covers: requirements/valves#flush case:\"test_gone*\"\ndef test_here():\n    assert True\n";
+    let r = pr(
+        "strict",
+        REPORTS,
+        &[("tests/test_a.py", own), ("tests/test_other.py", "x = 1\n")],
+    );
+    r.write(
+        "reports/r.xml",
+        &junit("pytest", &[("tests.test_other", "test_gone_x", "")]),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    let found = lines(&out, "SD617");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains("no case of the test file"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
 #[test]
 fn a_wildcard_tag_above_no_test_makes_no_test_of_the_file_another_test() {
     // The tag stands above no test, so no test is under it: each test of the
