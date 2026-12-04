@@ -39,7 +39,7 @@ The responsible agent of t1 is `test-engineer`, of t2 to t4 `diagnostics-enginee
 - [x] t4: Prove that an upgrade still gives no new finding. Files: `src/upgrade.rs`, `tests/upgrade_cli.rs`. Verify: `cargo test --test upgrade_cli` passes. Hours: 2.
 - [x] t5: Write the 2 dated amendments of the ADRs. Files: `docs/adr/0001-information-model.md`, `docs/adr/0034-the-identity-of-a-test-case.md`. Verify: `pre-commit run --all-files`. Hours: 2.
 - [x] t6: Write the docs and the CHANGELOG lines, with the upgrade note. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/config.md`, `docs/test-report.md`, `docs/commands.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files`. Hours: 3.
-- [ ] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish gate-holes --dry-run`. Hours: 2.
+- [x] t7: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish gate-holes --dry-run`. Hours: 2.
 
 ## Risks
 
