@@ -2322,6 +2322,46 @@ fn sd624_a_requirement_that_moves_is_judged_as_the_same_requirement() {
 }
 
 #[test]
+fn sd624_a_subclass_that_the_report_gives_no_file_is_touched_by_any_change() {
+    // The default pytest report has no `file`. `TestA` has the tag and passes.
+    // `TestSub(TestA)` in another file runs the test again and fails. The place of
+    // that case is not known, so a change that touches only its file, or only
+    // `src/other.py`, counts as touching the finding: it is never hidden. The own
+    // case of the tag file keeps the precise rule (the tests above).
+    const A: &str = "class TestA:\n    # covers: requirements/valves#flush\n    def test_closes(self):\n        pass\n";
+    const SUB: &str = "from tests.test_a import TestA\n\n\nclass TestSub(TestA):\n    pass\n";
+    const SUB2: &str = "from tests.test_a import TestA\n\n\nclass TestSub2(TestA):\n    pass\n";
+    for touch in ["tests/test_sub.py", "tests/test_sub2.py"] {
+        let r = Repo::with_config(&config("standard", REPORTS));
+        r.write(".gitignore", "reports/\n");
+        r.write("docs/requirements/valves.md", &format!("{VALVES}{FLUSH}"));
+        r.write("tests/test_a.py", A);
+        r.write("tests/test_sub.py", SUB);
+        r.write("tests/test_sub2.py", SUB2);
+        r.commit_base_of_0_7_1("base");
+        origin_head(&r.dir, "main");
+        r.git(&["checkout", "-q", "-b", "feature"]);
+        r.write(touch, &format!("{}\n# edit\n", r.read(touch)));
+        r.commit("feature");
+        r.write(
+            "reports/junit.xml",
+            &junit(
+                "pytest",
+                &[
+                    ("tests.test_a.TestA", "test_closes", ""),
+                    ("tests.test_sub.TestSub", "test_closes", FAILED),
+                    ("tests.test_sub2.TestSub2", "test_closes", FAILED),
+                ],
+            ),
+        );
+        stamp(&r);
+        let (code, out) = check(&r, &[]);
+        assert_eq!(lines(&out, "SD624").len(), 1, "{touch}: {out}");
+        assert_eq!(code, 1, "{touch}: {out}");
+    }
+}
+
+#[test]
 fn sd624_a_failed_test_of_the_same_name_that_the_tag_does_not_bind_does_not_touch_the_finding() {
     // `TestA.test_closes` has the tag, and `TestB.test_closes` has none. Both are
     // in one file, and both failed. The branch edits only `src/other.py`: it

@@ -2291,8 +2291,9 @@ pub fn failed_is_touched(
         return true;
     };
     ev.failed(di as u32, doc, ri)
-        .is_none_or(|(_, tags, cases)| {
-            tags.iter().any(|f| paths.contains(&f.as_str()))
+        .is_none_or(|(_, tags, cases, unplaced)| {
+            unplaced
+                || tags.iter().any(|f| paths.contains(&f.as_str()))
                 || cases.iter().any(|f| {
                     let f = crate::evidence::case_file(f, tree);
                     paths.iter().any(|t| crate::evidence::same_file(&f, t))
