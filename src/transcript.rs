@@ -1003,7 +1003,13 @@ pub struct Ties {
 /// 5. the paths: the started change whose `Files` match most of the files that
 ///    the episode edits. An equal number gives no change.
 /// 6. the change of the episode before it in the same agent. For the first
-///    episode of a subagent: the change of the main agent at its start.
+///    episode of a subagent, or when the episode before it has no change: the
+///    change of the main agent at its start.
+///
+/// Episodes that start together have no order in time. Among them, an episode
+/// with a change of its own (rules 1, 2, 4 and 5) comes first, and then the
+/// order of the names of the changes decides. The order of the lines of the
+/// input has no effect.
 ///
 /// The order of use is 1, 2, 4, 5, 6 and then 3. The record of an acceptor has
 /// the session of the parent, because the shell of a subagent has the session
@@ -1021,13 +1027,26 @@ fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
     if ties.forced.is_some() {
         return vec![ties.forced.clone(); s.episodes.len()];
     }
-    // The files of a session can come in any order, so the order of the
-    // episodes is the order of their start times. Episodes with the same
-    // start time keep the order of their first record. An episode with no
-    // start time is the last: its place in time is not known.
-    let mut order: Vec<usize> = (0..s.episodes.len()).collect();
-    order.sort_by_key(|&i| (s.episodes[i].start.is_none(), s.episodes[i].start));
     let named = |e: &Episode| e.mentions.iter().find(|m| ties.known.contains(*m)).cloned();
+    let own = |e: &Episode| {
+        named(e)
+            .or_else(|| branch_change(e, ties))
+            .or_else(|| path_change(e, ties))
+    };
+    // The files of a session can come in any order, so the order of the
+    // episodes is the order of their start times. An episode with no start
+    // time is the last: its place in time is not known. Episodes that start
+    // together have no order in time, and the order of the lines must not
+    // decide their figures. So an episode that has a change of its own comes
+    // before one that has none, and episodes with a change of their own come
+    // in the order of the names of their changes. Then an episode that has no
+    // change takes the change of an episode that starts with it.
+    let mut order: Vec<usize> = (0..s.episodes.len()).collect();
+    order.sort_by_cached_key(|&i| {
+        let e = &s.episodes[i];
+        let change = own(e);
+        (e.start.is_none(), e.start, change.is_none(), change)
+    });
     // The start time of the first episode that rule 2 or rule 4 ties. An
     // episode with no start time counts as the last one, so its time is the
     // largest. The time decides, not the order of the lines of the input: an
@@ -1043,11 +1062,6 @@ fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
         let before_first = first.is_some_and(|f| when(&s.episodes[i]) < f);
         ties.sessions.get(id).filter(|_| !before_first).cloned()
     };
-    let own = |e: &Episode| {
-        named(e)
-            .or_else(|| branch_change(e, ties))
-            .or_else(|| path_change(e, ties))
-    };
     let mut out: Vec<Option<String>> = vec![None; s.episodes.len()];
     let (main, subagents): (Vec<usize>, Vec<usize>) = order
         .into_iter()
@@ -1061,15 +1075,22 @@ fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
     let mut previous: HashMap<&str, Option<String>> = HashMap::new();
     for i in subagents {
         let e = &s.episodes[i];
-        let before = match previous.get(e.raw_agent.as_str()) {
-            Some(change) => change.clone(),
-            None => e.start.and_then(|start| {
-                let open = main
-                    .iter()
-                    .rfind(|&&m| s.episodes[m].start.is_some_and(|t| t <= start));
-                open.and_then(|&m| out[m].clone())
-            }),
-        };
+        // The change of the episode before it in the same agent. If that
+        // episode has none, or there is none, the change of the main agent
+        // at its start: a checker that a person resumes after the main agent
+        // names a change is in that change.
+        let before = previous
+            .get(e.raw_agent.as_str())
+            .cloned()
+            .flatten()
+            .or_else(|| {
+                e.start.and_then(|start| {
+                    let open = main
+                        .iter()
+                        .rfind(|&&m| s.episodes[m].start.is_some_and(|t| t <= start));
+                    open.and_then(|&m| out[m].clone())
+                })
+            });
         let change = own(e).or(before).or_else(|| by_record(i));
         previous.insert(&e.raw_agent, change.clone());
         out[i] = change;

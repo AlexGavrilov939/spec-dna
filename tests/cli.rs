@@ -2861,6 +2861,145 @@ fn transcript_cost_does_not_depend_on_the_order_of_the_lines_of_episodes_that_st
     }
 }
 
+/// The lines of a main episode: a prompt and one request, at the second `sec`.
+/// With `sec` `None` the lines have no time.
+fn main_episode(id: &str, sec: Option<u32>, input: u64, content: &str) -> String {
+    let lines = format!(
+        "{}{}",
+        prompt_line(None, &format!("p-{id}")),
+        plain_request(None, id, input, content)
+    );
+    match sec {
+        Some(s) => lines.replace("00:00:01.000Z", &format!("00:00:{s:02}.000Z")),
+        None => lines.replace("\"timestamp\":\"2026-01-03T00:00:01.000Z\",", ""),
+    }
+}
+
+#[test]
+fn transcript_cost_does_not_depend_on_the_order_of_main_episodes_that_start_together() {
+    let r = tie_repo(&["feature-a", "feature-b"]);
+    r.write(
+        "docs/intent/feature-b/acceptance.toml",
+        &tie_record("feature-b", COST_SESSION, None),
+    );
+    let name_a = bash_block("t1", "spec-dna next feature-a");
+    // Both orders of the same 2 episodes, with a time and with none. The
+    // episode that names a change comes first among episodes that start
+    // together, so the other one stays in that change and not in the change
+    // of the record.
+    for sec in [Some(10), None] {
+        let research = main_episode("m1", Some(2), 1, "");
+        let unnamed = main_episode("m2", sec, 2, "");
+        let named = main_episode("m3", sec, 4, &name_a);
+        let one = cost_of(&r, &format!("{research}{unnamed}{named}")).1;
+        let two = cost_of(&r, &format!("{research}{named}{unnamed}")).1;
+        assert_eq!(one, two, "sec {sec:?}");
+        for (change, input) in [("\"unassigned\"", 1), ("\"feature-a\"", 2 + 4)] {
+            assert_eq!(
+                input_of_change(&one, change),
+                input,
+                "{sec:?} {change}: {one}"
+            );
+        }
+    }
+}
+
+#[test]
+fn transcript_cost_does_not_depend_on_the_order_of_episodes_of_one_subagent_that_start_together() {
+    let r = tie_repo(&["feature-a", "feature-b"]);
+    r.write(
+        "docs/intent/feature-b/acceptance.toml",
+        &tie_record("feature-b", COST_SESSION, None),
+    );
+    let research = main_episode("m1", Some(2), 1, "");
+    let episode = |id: &str, input: u64, content: &str| {
+        [
+            at(prompt_line(Some("aaaa"), &format!("q-{id}")), 10),
+            at(
+                plain_request(Some(("aaaa", Some("builder"))), id, input, content),
+                10,
+            ),
+        ]
+        .concat()
+    };
+    let unnamed = episode("s1", 2, "");
+    let named = episode("s2", 4, &bash_block("t1", "spec-dna next feature-a"));
+    let one = cost_of(&r, &format!("{research}{unnamed}{named}")).1;
+    let two = cost_of(&r, &format!("{research}{named}{unnamed}")).1;
+    assert_eq!(one, two);
+    for (change, input) in [("\"unassigned\"", 1), ("\"feature-a\"", 2 + 4)] {
+        assert_eq!(input_of_change(&one, change), input, "{change}: {one}");
+    }
+}
+
+#[test]
+fn transcript_cost_gives_a_subagent_the_same_parent_for_any_order_of_the_lines() {
+    let r = tie_repo(&["feature-a", "feature-b"]);
+    let first = main_episode(
+        "m1",
+        Some(10),
+        1,
+        &bash_block("t1", "spec-dna next feature-a"),
+    );
+    let second = main_episode(
+        "m2",
+        Some(10),
+        2,
+        &bash_block("t2", "spec-dna next feature-b"),
+    );
+    let sub = [
+        at(prompt_line(Some("aaaa"), "q1"), 10),
+        at(
+            plain_request(Some(("aaaa", Some("checker"))), "s1", 4, ""),
+            10,
+        ),
+    ]
+    .concat();
+    let one = cost_of(&r, &format!("{first}{second}{sub}")).1;
+    let two = cost_of(&r, &format!("{second}{first}{sub}")).1;
+    assert_eq!(one, two);
+}
+
+#[test]
+fn transcript_cost_gives_a_resumed_subagent_the_change_that_its_parent_has_at_its_start() {
+    let r = tie_repo(&["feature-a", "feature-b"]);
+    r.write(
+        "docs/intent/feature-b/acceptance.toml",
+        &tie_record("feature-b", COST_SESSION, None),
+    );
+    let episode = |n: u32, sec: u32, input: u64| {
+        [
+            at(prompt_line(Some("aaaa"), &format!("q{n}")), sec),
+            at(
+                plain_request(Some(("aaaa", Some("checker"))), &format!("s{n}"), input, ""),
+                sec + 1,
+            ),
+        ]
+        .concat()
+    };
+    let lines = [
+        main_episode("m1", Some(1), 1, ""),
+        // The checker starts before the main agent names `feature-a`: its
+        // first episode is before the first name.
+        episode(1, 3, 4),
+        main_episode(
+            "m2",
+            Some(5),
+            2,
+            &bash_block("t1", "spec-dna next feature-a"),
+        ),
+        // The checker is resumed after the name. Its second episode has the
+        // change that the main agent has at its start, not the change of the
+        // record.
+        episode(2, 12, 8),
+    ]
+    .concat();
+    let json = cost_of(&r, &lines).1;
+    for (change, input) in [("\"unassigned\"", 1 + 4), ("\"feature-a\"", 2 + 8)] {
+        assert_eq!(input_of_change(&json, change), input, "{change}: {json}");
+    }
+}
+
 #[test]
 fn transcript_cost_exit_codes_and_help() {
     let r = tie_repo(&["sensor-timeout"]);
