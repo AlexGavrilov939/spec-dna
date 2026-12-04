@@ -8,7 +8,7 @@ status: approved
 - `src/init.rs` The text of the typos note.
 - `src/upgrade.rs` The call of the note.
 - `src/detect.rs` The guard text and the test of the unguarded config.
-- `src/record.rs` The brief and the skeleton of the acceptor: no skip of a hook.
+- `src/record.rs` The text of the brief stays as it is, because `BRIEF_FORMAT` pins it. The change edits no line of this file.
 - `src/harness.rs` The body of the acceptor.
 - `src/harness_text.rs` The wording of the finish step, where it needs a change.
 - `.claude/agents/acceptor.md` The generated agent file of this repository.
