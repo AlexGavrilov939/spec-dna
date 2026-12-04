@@ -2649,11 +2649,15 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             {
                 paths.push(t.trim_start_matches("./").to_string())
             }
-            None => {
-                return Err(Fatal::NotFound(format!(
-                    "`{t}` names no document, section or tracked file"
-                )));
-            }
+            // A file that does not exist yet: a code path, as with `--path`.
+            None => match context::new_code_path(&c, t) {
+                Some(path) => paths.push(path),
+                None => {
+                    return Err(Fatal::NotFound(format!(
+                        "`{t}` names no document, section or tracked file"
+                    )));
+                }
+            },
         }
     }
     let query = a.query.as_deref().map(|q| context::Query {
@@ -4937,7 +4941,7 @@ fn report_finish(
         );
     } else {
         println!(
-            "spec-dna finish `{slug}`: applied {lines}, wrote {} files and deleted the folder `{folder}` ({} files). `finish` staged the paths with `git add`. Read the diff, then commit it with the code",
+            "spec-dna finish `{slug}`: applied {lines}, wrote {} files and deleted the folder `{folder}` ({} files). `finish` staged the paths with `git add`. Read the diff, then commit it in the pull request of the code or in a pull request of its own",
             plan.writes.len(),
             plan.removes.len()
         );

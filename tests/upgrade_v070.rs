@@ -30,7 +30,8 @@ const RECORDED_PIN: &str = "0.7.0";
 /// The pin of the stand-in, while the binary is not later than 0.7.0.
 const STAND_IN_PIN: &str = "0.6.9";
 /// The line of `_typos.toml` that the note of `upgrade` names.
-const TYPOS_GUARD: &str = "[default]\nextend-ignore-re = ['(?:h:|@)[0-9a-f]{16}\\b']\n";
+const TYPOS_GUARD: &str =
+    "[default]\nextend-ignore-re = ['(?:h:|@|tree = \"|brief = \")[0-9a-f]{16}\\b']\n";
 
 fn parse_version(text: &str) -> (u64, u64, u64) {
     let mut parts = text.split('.').map(|p| p.parse::<u64>().unwrap());

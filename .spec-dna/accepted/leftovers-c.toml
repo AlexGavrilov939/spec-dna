@@ -1,0 +1,112 @@
+format = 2
+change = "leftovers-c"
+scope = [".claude/agents/acceptor.md", "CHANGELOG.md", "CONTRIBUTING.md", "_typos.toml", "docs/commands.md", "docs/diagnostics.md", "docs/evals.md", "docs/guides/change.md", "docs/guides/first-summary.md", "docs/harness.md", "docs/init.md", "docs/types.md", "src/context.rs", "src/detect.rs", "src/diag.rs", "src/git.rs", "src/harness.rs", "src/harness_text.rs", "src/init.rs", "src/main.rs", "src/record.rs", "src/rollup.rs", "src/stage.rs", "src/upgrade.rs", "tests/branch_approval.rs", "tests/cli.rs", "tests/context_change.rs", "tests/finish.rs", "tests/golden/harness/**", "tests/harness_roles.rs", "tests/harness_skills.rs", "tests/rollup_checks.rs", "tests/upgrade_cli.rs", "tests/upgrade_v070.rs"]
+paths = ["_typos.toml", "src/context.rs", "src/detect.rs", "src/diag.rs", "src/git.rs", "src/harness.rs", "src/init.rs", "src/main.rs", "src/rollup.rs", "src/stage.rs", "tests/branch_approval.rs", "tests/cli.rs", "tests/context_change.rs", "tests/finish.rs", "tests/harness_roles.rs", "tests/harness_skills.rs", "tests/rollup_checks.rs", "tests/upgrade_cli.rs", "tests/upgrade_v070.rs"]
+tree = "7796db20844a10e7"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "c26ad3367220c805"
+session = "6de8be71-5c21-4988-9354-b22185da2143"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof on HEAD b8fefe5a with the tree binary: pre-commit run --all-files, cargo fmt --check and cargo clippy --all-targets -- -D warnings exit 0, and the tree stays clean. The full cargo test log (checks-3.log, written after the last code commit 45208440) has no failure. Targeted runs pass: context_change 26, rollup_checks 65, harness_roles 36, upgrade_v070 10, the unit tests of the typos guard 2, and the new or changed tests of finish, branch_approval, upgrade_cli, cli and harness_skills. check --base 007a8946 gives 0 new errors and 0 new warnings, so no file is outside Files."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 1 with real typos 1.52.0 on a sample with tree = "<hex>", brief = "<hex>", h:<hex> and @<hex>: with no config 3 errors; with the 0.8.1 pattern the tree and brief lines still fail; with the documented pattern (?:h:|@|tree = "|brief = ")[0-9a-f]{16}\b typos exits 0. In a scratch project with a typos hook, init --dry-run prints the new note once for the 0.8.1 pattern, and no note for the new pattern or for \b[0-9a-f]{16}\b.'
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, acceptor text: a scratch project generated the 4 variants of acceptor.md (advisor true or false, hook or no hook). The hashes are 03b9e61d64dafb51, ce1053734e462660, 0f25a7af886eba66 and 4fa17778e71233c7, as the third exception of docs/evals.md says. Step 7 of .claude/agents/acceptor.md has the new sentence. check --all gives no SD501 or SD502. src/record.rs is unchanged, so the brief keeps its bytes, as the amended rule 1 says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, note on a project with the 0.8.1 line: I followed the note literally and added its line under [default] next to the old line. typos then stops with a TOML parse error, duplicate key extend-ignore-re, exit 78. See finding 1."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 1, guard detection with other spellings, checked with init --dry-run and real typos: (?:h:|@|tree =\s*"|brief =\s*")[0-9a-f]{16}\b and (?:h:|@|(?:tree|brief) = ")[0-9a-f]{16}\b cover each form (typos exit 0) but still get the note. (?:tree|brief) = "[0-9a-f]{16} gets no note, and typos still flags the h: marker (exit 2). See finding 2.'
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2: next leftovers-c at the step Deploy prints the new text. A grep of src, docs, CONTRIBUTING.md and .claude finds no other sentence that says to commit the result of finish with the code. Step 3 of the finish skill in src/harness_text.rs keeps its wording."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3 in this repository, positional target against --path with the same text: docs/new-file.md, src/new.rs, src/deep/new.rs, .editorconfig.bak and design/0.9.9.md give the same output, exit 0. These give exit 5: notes, Makefile, .hidden, v1.2, src/new.rs#x, adr/0028, adr/0028-roll-up-and-summaires, adr/0028-roll-up-and-summaries#nope, ADR-9999, ./src, src/, C:/x.rs and a URL. -x/y.rs is a usage error (exit 2). ADR-28 and design/0.8.2 still resolve to their documents."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3: adr/0028-roll-up-and-summaries.md (a document id with .md) is now a code path. It gives exit 0 and an empty context with the comment that no document cites the path. In 0.8.1 it was exit 5. docs/commands.md and CHANGELOG.md state this on purpose, so I record no defect."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3: a target with an empty segment or a dot segment. context src//new.rs and context ./src/./new.rs print the header path src/new.rs. --path with the same text prints src//new.rs and src/./new.rs. The sections are the same. See finding 3."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4 in a scratch project at the stage build, with Proof naming tests/test_existing.py (in HEAD, not changed), ./tests/test_other.py::test_b (in HEAD, not changed) and tests/test_new.py (absent). The note names only tests/test_new.py. After an uncommitted edit of tests/test_existing.py, the note names it, with (and 1 more). Run from the subfolder src, the output is the same. The git call of exists_in_head uses an argument vector with HEAD:<path> and no shell."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 5 in a scratch project with 2 empty area summaries and 2 active root sources (README.md and motor.md in docs/requirements). Each SD649 names docs/requirements/README.md, the mv into its own area and "1 more at the root", then both ways out. With [rules] SD649 = "off", check gives no SD649. The tests show that the named mv clears SD649 (SD642 follows), that a draft root source is not named, that a pin of system gives SD646, and that SD646 of a system document keeps its old advice.'
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Order and plan: the red tests (6e47d757) come before the code. The golden files and acceptor.md change in one commit (51888557), and rollup_checks.rs changes with the messages (ebe23bb5). The spec was amended after its approval (07ffa086). docs/guides/change.md permits a text edit of an approved spec, and the amendment agrees with the accepted intent. The plan still names src/record.rs for the brief. src/git.rs, docs/evals.md, tests/harness_skills.rs and tests/upgrade_v070.rs were edited before e628d8b7 added them to Files. See finding 4."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/init.rs"
+line = 2929
+text = "The note tells each project to add the new line under [default] in _typos.toml. A project that already has the 0.8.1 line, which is the case that this change makes noisy again, then has 2 extend-ignore-re keys in one table. typos 1.52.0 stops with a TOML parse error (duplicate key, exit 78), so the hook fails. The note and docs/init.md line 289 should tell such a project to replace the old line."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/detect.rs"
+line = 1569
+text = 'typos_guard_line matches the literal text "tree = " and "brief = ", with the trailing space. docs/init.md line 298 says that a guard line names the text `tree =` and `brief =`. Valid patterns that cover all forms, such as tree =\s*" or (?:tree|brief) = ", still get the note. A pattern that names only the record lines in another spelling, such as (?:tree|brief) = "[0-9a-f]{16}, counts as any 16-digit word and silences the note, but typos still flags the h: markers. The check is a text heuristic, and the second case also existed in 0.8.1.'
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+line = 449
+text = "Rule 3 says that the output equals the output of --path for the same text. new_code_path removes the dot segments and the empty segments, but --path does not. Thus context src//new.rs prints src/new.rs in its header, and context --path src//new.rs prints src//new.rs. docs/commands.md documents the normalization, and the tests compare with --path of the normalized text. The positional form is the better one, but the spec text and the code differ for these inputs."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/leftovers-c/plan.md"
+line = 11
+text = "The Files line of src/record.rs and task t2 still say that the brief changes. The amended rule 1 keeps the brief, and the file is unchanged. Also, 4 files (src/git.rs, docs/evals.md, tests/harness_skills.rs, tests/upgrade_v070.rs) got their lines in Files in e628d8b7, after the commits that edited them. The Risks section of the plan says that the line comes before the code. SD913 is clean at HEAD, and finish deletes the plan."
+
+[[follow-up]]
+brief = "5713e42cbab97e9f"
+session = "6de8be71-5c21-4988-9354-b22185da2143"
+agent = "unknown"
+tree = "1c1d22fb8ba9e247"
+closes = [1]
+result = "accepted"
+text = 'Proof on HEAD 712fc336 with the build of bin-g4: pre-commit run --all-files passes each hook. cargo fmt --check and cargo clippy --all-targets -- -D warnings exit 0. cargo test --test cli --test upgrade_cli --test harness_roles: 317 passed (190, 91, 36). cargo test --bin spec-dna: 1167 passed, 3 ignored. The typos tests (3 of cli, 2 of upgrade_cli, 2 unit tests of detect) pass. I did not run the full cargo test suite. Note 1: in a scratch project with a typos hook and the 0.8.1 line, init --dry-run prints the new note once. With typos 1.52.0 on a sample with h:, @, tree = "<hex>" and brief = "<hex>", the 0.8.1 line gives 2 errors (exit 2). I replaced the line as the note says: typos exits 0, and init gives no note. docs/init.md line 289 also says to replace the line (cd95bf8c, outside the paths of the diff). Notes 2 and 3: the diff does not change src/detect.rs or src/context.rs. Note 4: 712fc336 corrects the line of src/record.rs in the plan, outside the diff. Task t2 still names src/record.rs in its Files, and the late Files lines are history. The diff changes only the text of the note and the 2 test constants, so no other behavior changes. A remaining weakness: if the old line has other patterns, a literal replace removes them (in the scratch project, typos then flagged a word that a second pattern ignored), and CHANGELOG.md line 68 does not tell a project with the old line to replace it.'

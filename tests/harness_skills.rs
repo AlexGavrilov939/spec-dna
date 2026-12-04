@@ -1132,7 +1132,7 @@ fn the_agent_acceptor_comes_with_review_in_standard_and_strict_and_never_in_lite
             "{profile}: {out}"
         );
         // D81: `standard` gets the line of `advisor = false`, and `strict` gets
-        // the file of the freeze, with the hash `f541cad357de8926`.
+        // the file of the freeze, with the hash `03b9e61d64dafb51`.
         let want = if profile == "standard" {
             "acceptor-no-advisor.md"
         } else {

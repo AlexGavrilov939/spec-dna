@@ -599,3 +599,108 @@ fn a_positional_code_file_is_a_code_path() {
     let out = ok(&r, &["context", "src/x.rs"]);
     assert!(out.contains(NOTE), "{out}");
 }
+
+#[test]
+fn a_positional_new_file_is_a_code_path_as_with_path() {
+    // `src/new.rs` and `new.rs` exist nowhere: an agent asks for the context
+    // before it adds the file. The output equals the output of `--path`.
+    let r = project();
+    change(&r, "alpha-change", &Spec::files("- `src/new.rs`"));
+    ready(&r);
+    for target in ["src/new.rs", "./src/new.rs", "src/deep/new.rs"] {
+        let want = ok(&r, &["context", "--path", target]);
+        let out = ok(&r, &["context", target]);
+        assert_eq!(out, want, "{target}");
+    }
+    let out = ok(&r, &["context", "src/new.rs"]);
+    assert!(out.contains(NOTE), "{out}");
+    // `--json` and a file with an extension and no `/`.
+    let want = ok(&r, &["context", "--path", "src/new.rs", "--json"]);
+    assert_eq!(ok(&r, &["context", "src/new.rs", "--json"]), want);
+    let want = ok(&r, &["context", "--path", "new.rs"]);
+    assert_eq!(ok(&r, &["context", "new.rs"]), want);
+}
+
+#[test]
+fn a_mistyped_document_id_with_a_slash_still_gives_the_error() {
+    // The first segment of the target is the first segment of a document id
+    // (`requirements`), and the target has no extension: it is a mistake, not a
+    // new file. A target of another folder, or with an extension, is a path.
+    let r = project();
+    change(&r, "alpha-change", &Spec::files("- `src/x.rs`"));
+    ready(&r);
+    for target in [
+        "requirements/valvez",
+        "requirements/valves-nope",
+        "requirements/val",
+        "./requirements/nope",
+    ] {
+        let (code, out, err) = r.run(&["context", target]);
+        assert_eq!(code, 5, "{target}: {out}{err}");
+        assert!(
+            err.contains("names no document, section or tracked file"),
+            "{target}: {err}"
+        );
+    }
+    for target in [
+        "docs/new-file.md",
+        "requirements/new-file.md",
+        "src/brand/new",
+        "no/such-doc",
+    ] {
+        let want = ok(&r, &["context", "--path", target]);
+        assert_eq!(ok(&r, &["context", target]), want, "{target}");
+    }
+}
+
+#[test]
+fn a_mistyped_id_in_another_shape_and_a_path_outside_the_root_give_the_error() {
+    // The case of the folder does not count; a `.` segment and an empty segment
+    // do not hide the folder; a dot in a name with no letter after it is no
+    // extension; an absolute path and a `..` segment leave the repository, as
+    // they did in 0.8.1.
+    let r = project();
+    change(&r, "alpha-change", &Spec::files("- `src/x.rs`"));
+    ready(&r);
+    for target in [
+        "REQUIREMENTS/valvez",
+        "Requirements/nope",
+        ".//requirements/nope",
+        "requirements/valves-v1.2",
+        "/etc/hosts",
+        "/new.rs",
+        "../x.rs",
+        "src/../requirements/nope",
+    ] {
+        let (code, out, err) = r.run(&["context", target]);
+        assert_eq!(code, 5, "{target}: {out}{err}");
+        assert!(
+            err.contains("names no document, section or tracked file"),
+            "{target}: {err}"
+        );
+    }
+    // A `.` segment or an empty segment in a new path is the same path.
+    let want = ok(&r, &["context", "--path", "src/new.rs"]);
+    for target in [".//src/new.rs", "src//new.rs", "./src/./new.rs"] {
+        assert_eq!(ok(&r, &["context", target]), want, "{target}");
+    }
+}
+
+#[test]
+fn guard_a_target_that_is_no_path_still_gives_the_error() {
+    let r = project();
+    change(&r, "alpha-change", &Spec::files("- `src/x.rs`"));
+    ready(&r);
+    // A bare word has no `/` and no extension. A section of a document that
+    // exists is no code path, also with a `/` in its id.
+    for target in ["nothing", "Makefile", "requirements/valves#nosuch"] {
+        let (code, out, err) = r.run(&["context", target]);
+        assert_ne!(code, 0, "{target}: {out}{err}");
+        assert!(
+            err.contains(&format!(
+                "`{target}` names no document, section or tracked file"
+            )),
+            "{target}: {err}"
+        );
+    }
+}

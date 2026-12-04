@@ -109,7 +109,7 @@ Write the test first, and commit it alone before the code. The `tdd` skill gives
 
 The evals of `tdd` read the order of the commits, not their subjects. A test commit before the code commit passes them.
 
-The code can come in more than one pull request. Run `finish` in the last pull request. The pull request of `finish` deletes the folder, so the checks read the spec and the plan from the base tree. Correct `Files` or the delta in an earlier pull request.
+The code can come in more than one pull request. Run `finish` in the last pull request of the code, or in a pull request of its own. The pull request of `finish` deletes the folder, so the checks read the spec and the plan from the base tree. Correct `Files` or the delta in an earlier pull request.
 
 Before you open the pull request, run `spec-dna check`. Run `finish` after the last task, and after the review of the owner if the plan has a review task (see below).
 
