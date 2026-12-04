@@ -1978,6 +1978,22 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         check::raised_by_config(own_cfg, d)
             || (evidence_read_changed && diag::Code::REPORT_CODES.contains(&d.code))
     };
+    // The checks that stand outside `gate_read` (the adapters, the harness, the
+    // approvers, the evals and the skills) diagnose the base too. Their base
+    // findings take the on or off state and the severity from the configuration
+    // of the base where the base is read with its own (ADR 0001, the amendment of
+    // 2026-11-30). With the head configuration, a severity does not move. With
+    // its own configuration, a head error is new when the base holds the finding
+    // only below an error.
+    let base_cfg: &config::Config = own_cfg.unwrap_or(&cfg);
+    let base_has = |base: &[diag::Diag], d: &diag::Diag| {
+        base.iter().any(|b| {
+            b.fingerprint() == d.fingerprint()
+                && (own_cfg.is_none()
+                    || d.severity != diag::Severity::Error
+                    || b.severity == diag::Severity::Error)
+        })
+    };
     let mut outcome = check::gate_read(&cfg, base, life, head, &base_read);
     // SD914 and SD937 are errors only for a spec that the diff touches (design,
     // K3 and 0.8.0 D6). With no lifecycle base, no spec is touched.
@@ -2078,7 +2094,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     );
     let base_ad: Vec<_> = if use_base {
         check::apply_severity(
-            &cfg,
+            base_cfg,
             adapters::check_for(
                 &adapter_texts(repo, &base_snap)?,
                 &adapters::project_types(&cfg.layers, &cfg.types),
@@ -2089,7 +2105,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         Vec::new()
     };
     for d in head_ad {
-        let is_new = !base_ad.iter().any(|b| b.fingerprint() == d.fingerprint());
+        let is_new = !base_has(&base_ad, &d);
         outcome.head.push(d);
         outcome.new.push(is_new);
     }
@@ -2110,7 +2126,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             // no findings.
             match base_harness(repo, &base_snap)? {
                 Some(bh) if harness::is_installed(&base_files) => {
-                    check::apply_severity(&cfg, harness::check(&bh, &base_files))
+                    check::apply_severity(base_cfg, harness::check(&bh, &base_files))
                 }
                 _ => Vec::new(),
             }
@@ -2118,7 +2134,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             Vec::new()
         };
         for d in head_hd {
-            let is_new = !base_hd.iter().any(|b| b.fingerprint() == d.fingerprint());
+            let is_new = !base_has(&base_hd, &d);
             outcome.head.push(d);
             outcome.new.push(is_new);
         }
@@ -2129,11 +2145,11 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let head_aa = check::apply_severity(&cfg, check::approver_agents(&cfg));
     if !head_aa.is_empty() {
         let base_aa: Vec<_> = match base_config(repo, &base_snap)? {
-            Some(bc) if use_base => check::apply_severity(&cfg, check::approver_agents(&bc)),
+            Some(bc) if use_base => check::apply_severity(base_cfg, check::approver_agents(&bc)),
             _ => Vec::new(),
         };
         for d in head_aa {
-            let is_new = !base_aa.iter().any(|b| b.fingerprint() == d.fingerprint());
+            let is_new = !base_has(&base_aa, &d);
             outcome.head.push(d);
             outcome.new.push(is_new);
         }
@@ -2151,12 +2167,12 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         let base_ev: Vec<_> = match base_config(repo, &base_snap)?.and_then(|c| c.evals) {
             Some(bev) if use_base => {
                 let tree = eval_tree(repo, &base_snap, &bev.dir, false)?;
-                check::apply_severity(&cfg, check::evals_invalid(&bev, &tree))
+                check::apply_severity(base_cfg, check::evals_invalid(&bev, &tree))
             }
             _ => Vec::new(),
         };
         for d in head_ev {
-            let is_new = !base_ev.iter().any(|b| b.fingerprint() == d.fingerprint());
+            let is_new = !base_has(&base_ev, &d);
             outcome.head.push(d);
             outcome.new.push(is_new);
         }
@@ -2172,11 +2188,13 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         let line = skills_line(repo);
         let head_su = skill_unproven_of(repo, &cfg, h, &head_snap, untracked, line)?;
         let base_su: Vec<_> = match base_harness(repo, &base_snap)? {
-            Some(bh) if use_base => skill_unproven_of(repo, &cfg, &bh, &base_snap, false, line)?,
+            Some(bh) if use_base => {
+                skill_unproven_of(repo, base_cfg, &bh, &base_snap, false, line)?
+            }
             _ => Vec::new(),
         };
         for d in head_su {
-            let is_new = !base_su.iter().any(|b| b.fingerprint() == d.fingerprint());
+            let is_new = !base_has(&base_su, &d);
             outcome.head.push(d);
             outcome.new.push(is_new);
         }

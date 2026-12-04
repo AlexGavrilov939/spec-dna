@@ -2322,22 +2322,27 @@ fn sd624_a_requirement_that_moves_is_judged_as_the_same_requirement() {
 }
 
 #[test]
-fn sd624_a_subclass_that_the_report_gives_no_file_is_touched_by_any_change() {
+fn sd624_a_subclass_that_the_report_gives_no_file_is_placed_by_the_files_of_the_subclasses() {
     // The default pytest report has no `file`. `TestA` has the tag and passes.
-    // `TestSub(TestA)` in another file runs the test again and fails. The place of
-    // that case is not known, so a change that touches only its file, or only
-    // `src/other.py`, counts as touching the finding: it is never hidden. The own
-    // case of the tag file keeps the precise rule (the tests above).
+    // `TestSub(TestA)` and `TestSub2(TestA)` in other files run the test again
+    // and fail. The binder knows the files that hold a class of a second name, so
+    // a change to one of them touches the finding, and a change to an unrelated
+    // file does not.
     const A: &str = "class TestA:\n    # covers: requirements/valves#flush\n    def test_closes(self):\n        pass\n";
     const SUB: &str = "from tests.test_a import TestA\n\n\nclass TestSub(TestA):\n    pass\n";
     const SUB2: &str = "from tests.test_a import TestA\n\n\nclass TestSub2(TestA):\n    pass\n";
-    for touch in ["tests/test_sub.py", "tests/test_sub2.py"] {
+    for (touch, new) in [
+        ("tests/test_sub.py", true),
+        ("tests/test_sub2.py", true),
+        ("src/other.py", false),
+    ] {
         let r = Repo::with_config(&config("standard", REPORTS));
         r.write(".gitignore", "reports/\n");
         r.write("docs/requirements/valves.md", &format!("{VALVES}{FLUSH}"));
         r.write("tests/test_a.py", A);
         r.write("tests/test_sub.py", SUB);
         r.write("tests/test_sub2.py", SUB2);
+        r.write("src/other.py", "x = 1\n");
         r.commit_base_of_0_7_1("base");
         origin_head(&r.dir, "main");
         r.git(&["checkout", "-q", "-b", "feature"]);
@@ -2356,8 +2361,13 @@ fn sd624_a_subclass_that_the_report_gives_no_file_is_touched_by_any_change() {
         );
         stamp(&r);
         let (code, out) = check(&r, &[]);
-        assert_eq!(lines(&out, "SD624").len(), 1, "{touch}: {out}");
-        assert_eq!(code, 1, "{touch}: {out}");
+        if new {
+            assert_eq!(lines(&out, "SD624").len(), 1, "{touch}: {out}");
+            assert_eq!(code, 1, "{touch}: {out}");
+        } else {
+            assert!(!has(&out, "SD624"), "{touch}: {out}");
+            assert_eq!(code, 0, "{touch}: {out}");
+        }
     }
 }
 

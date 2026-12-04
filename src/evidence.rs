@@ -3426,6 +3426,10 @@ struct SecondNames<'a> {
     ends: HashMap<String, bool>,
     /// The file of a subclass of PHP, with its class chain.
     php: Vec<(&'a str, String)>,
+    /// The files that hold a class of a second name or an import of the module
+    /// of the test (SD624 places a failed case of a second name with no `file`
+    /// in one of them).
+    files: Vec<&'a str>,
     /// True when the table is full: a failed case of the name under another
     /// `classname` then counts too (R6.3).
     full: bool,
@@ -7207,6 +7211,7 @@ impl<'a> Binder<'a> {
                         continue;
                     }
                     seen.insert(at, flag);
+                    out.files.push(file);
                     match lang {
                         Lang::Python => {
                             wanted.push((format!("{}.{class_chain}", dotted(file)), flag));
@@ -7246,6 +7251,7 @@ impl<'a> Binder<'a> {
                     if file == id.path || !imports_the_file(module, file, id.path, &exists) {
                         continue;
                     }
+                    out.files.push(file);
                     // A later binding of the module level replaces a name of
                     // `*` (R2.2).
                     let rebound = |name: &str| {
@@ -8107,14 +8113,27 @@ impl<'a> Binder<'a> {
             let mut files: Vec<String> = failed.iter().filter_map(|c| c.file.clone()).collect();
             let mut unplaced = false;
             if let Some(d) = &bind.decided {
-                unplaced |= d.file.is_none();
-                files.extend(d.file.clone());
+                // The files that can hold a failed case of a second name with no
+                // `file`: the files of the subclasses and of the imports. With a
+                // full table, or none, the place is not known.
+                let second_files: Option<Vec<String>> = ident
+                    .as_ref()
+                    .and_then(|id| lang_of(id.path).map(|lang| self.second_names(id, lang, read)))
+                    .filter(|names| !names.full && !names.files.is_empty())
+                    .map(|names| names.files.iter().map(|f| f.to_string()).collect());
+                let mut place = |file: &Option<String>, second: bool| match file {
+                    Some(f) => files.push(f.clone()),
+                    None => match &second_files {
+                        Some(found) if second => files.extend(found.iter().cloned()),
+                        _ => unplaced = true,
+                    },
+                };
+                place(&d.file, matches!(d.by, DecidedBy::SecondName));
                 if matches!(d.by, DecidedBy::SecondName)
                     && let Some(id) = &ident
                 {
                     for c in self.second_failed_cases(id, read, true) {
-                        unplaced |= c.file.is_none();
-                        files.extend(c.file.clone());
+                        place(&c.file, true);
                     }
                 }
             }
