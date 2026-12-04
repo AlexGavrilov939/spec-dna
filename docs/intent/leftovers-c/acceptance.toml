@@ -101,3 +101,12 @@ severity = "note"
 path = "docs/intent/leftovers-c/plan.md"
 line = 11
 text = "The Files line of src/record.rs and task t2 still say that the brief changes. The amended rule 1 keeps the brief, and the file is unchanged. Also, 4 files (src/git.rs, docs/evals.md, tests/harness_skills.rs, tests/upgrade_v070.rs) got their lines in Files in e628d8b7, after the commits that edited them. The Risks section of the plan says that the line comes before the code. SD913 is clean at HEAD, and finish deletes the plan."
+
+[[follow-up]]
+brief = "5713e42cbab97e9f"
+session = "6de8be71-5c21-4988-9354-b22185da2143"
+agent = "unknown"
+tree = "1c1d22fb8ba9e247"
+closes = [1]
+result = "accepted"
+text = 'Proof on HEAD 712fc336 with the build of bin-g4: pre-commit run --all-files passes each hook. cargo fmt --check and cargo clippy --all-targets -- -D warnings exit 0. cargo test --test cli --test upgrade_cli --test harness_roles: 317 passed (190, 91, 36). cargo test --bin spec-dna: 1167 passed, 3 ignored. The typos tests (3 of cli, 2 of upgrade_cli, 2 unit tests of detect) pass. I did not run the full cargo test suite. Note 1: in a scratch project with a typos hook and the 0.8.1 line, init --dry-run prints the new note once. With typos 1.52.0 on a sample with h:, @, tree = "<hex>" and brief = "<hex>", the 0.8.1 line gives 2 errors (exit 2). I replaced the line as the note says: typos exits 0, and init gives no note. docs/init.md line 289 also says to replace the line (cd95bf8c, outside the paths of the diff). Notes 2 and 3: the diff does not change src/detect.rs or src/context.rs. Note 4: 712fc336 corrects the line of src/record.rs in the plan, outside the diff. Task t2 still names src/record.rs in its Files, and the late Files lines are history. The diff changes only the text of the note and the 2 test constants, so no other behavior changes. A remaining weakness: if the old line has other patterns, a literal replace removes them (in the scratch project, typos then flagged a word that a second pattern ignored), and CHANGELOG.md line 68 does not tell a project with the old line to replace it.'
