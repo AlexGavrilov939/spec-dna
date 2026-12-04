@@ -286,7 +286,7 @@ A spell checker can rewrite the hashes that spec-dna writes in text. The hash is
 - `tree = "<16 hex digits>"` and `brief = "<16 hex digits>"` in an acceptance record (`acceptance.toml`);
 - 64 hex digits in `[spec-dna-sha256]`.
 
-A test of `typos` 1.52.0 found the hashes of the markers and the hashes of the 2 lines of a record: `tree` and `brief`. Its pre-commit hook writes its fixes by default. The pattern below also covers the delta form. `codespell` and `cspell` found nothing in these forms. Add this line under `[default]` in `_typos.toml`, `typos.toml` or `.typos.toml`. If the file has a line `extend-ignore-re` already, replace it with this one: a second line with that key stops `typos`.
+A test of `typos` 1.52.0 found the hashes of the markers and the hashes of the 2 lines of a record: `tree` and `brief`. Its pre-commit hook writes its fixes by default. The pattern below also covers the delta form. `codespell` and `cspell` found nothing in these forms. Add this line under `[default]` in `_typos.toml`, `typos.toml` or `.typos.toml`. If the file has a line `extend-ignore-re` already, replace it with this one: a second line with that key stops `typos`. If that line holds other patterns, add this pattern to its list.
 
 ```toml
 [default]
