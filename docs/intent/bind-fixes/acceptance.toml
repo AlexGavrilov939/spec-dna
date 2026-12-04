@@ -115,3 +115,12 @@ severity = "note"
 path = "src/evidence.rs"
 line = 16557
 text = "For the rule of another test of the tag file, the reference binder calls the same `tests_of`, `all_names`, `other_names` and `AllNames::claimed_by` as the binder (line 7042). The parity tests thus cannot find a defect in that rule. Only the integration tests of tests/evidence_reports.rs check it."
+
+[[follow-up]]
+brief = "89449aa9fa480cc5"
+session = "6de8be71-5c21-4988-9354-b22185da2143"
+agent = "unknown"
+tree = "c40a35e3759bc733"
+closes = [2]
+result = "accepted"
+text = "Fix at HEAD d7402fba. The diff over `paths` changes only the doc comment of `a_wildcard_that_binds_the_rows_of_another_parameterised_test_is_a_weak_bind` (tests/evidence_reports.rs:827-831). The new comment says that the bind is weak (SD621), and the test asserts 1 SD621 with cause `not-unique` and no SD617, so the comment and the assertion agree (note 2). The words 'as an exact name gives `no-case`' follow the comment of the test above it (line 758). No code or assertion changes, so no other behavior changes. Notes 3, 5 and 6 name paths that the diff does not change. Note 4 is about the history of the spec. The same commit edits docs/test-report.md:261,264 and CHANGELOG.md for note 1, but a Markdown file is outside `paths`, so that fix is not in the diff and note 1 stays open (docs/commands.md, accept). Commands: `pre-commit run --all-files` passed (19 hooks passed, 1 skipped). `cargo fmt --check` passed. `cargo clippy --all-targets -- -D warnings` passed with no issues. `cargo test --test evidence_reports`: 171 passed, 0 failed. `cargo test --bin spec-dna -- evidence:: report::`: 96 passed, 1 ignored. The whole `cargo test` was not run: the fix changes only a comment, docs and the CHANGELOG."
