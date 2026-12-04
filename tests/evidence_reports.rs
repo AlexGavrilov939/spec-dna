@@ -1193,6 +1193,171 @@ fn sd624_a_diff_that_touches_the_file_of_any_failed_tag_of_the_requirement_fails
     }
 }
 
+/// A project whose base on `main` has `base_text` for `docs/requirements/valves.md`
+/// and `base_config`. The branch `feature` has `head_text` and the configuration
+/// that `head_config` makes from the text of the base configuration. The report
+/// has a failed case of the test of the tag.
+fn raised_project(
+    base_config: &str,
+    base_text: &str,
+    head_text: &str,
+    head_config: impl Fn(&str) -> String,
+) -> Repo {
+    let r = Repo::with_config(base_config);
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", base_text);
+    r.write("tests/test_valves.py", PY_TEST);
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write("docs/requirements/valves.md", head_text);
+    let text = r.read("spec-dna.toml");
+    r.write("spec-dna.toml", &head_config(&text));
+    r.commit("feature");
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[("tests.test_valves", "test_closes_on_timeout", FAILED)],
+        ),
+    );
+    stamp(&r);
+    r
+}
+
+#[test]
+fn sd624_a_change_of_the_configuration_that_raises_it_is_new() {
+    // The base sets SD624 down to a warning. The branch deletes that rule, and
+    // nothing else changes. `check --all` fails, so the check of the branch must
+    // fail too.
+    let text = format!("{VALVES}{FLUSH}");
+    let r = raised_project(
+        &config_with("standard", "SD624 = \"warning\"\n", REPORTS),
+        &text,
+        &text,
+        |t| t.replace("SD624 = \"warning\"\n", ""),
+    );
+    let (code, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert_eq!(code, 1, "{out}");
+    let (code, out) = check(&r, &[]);
+    assert!(out.contains(": error SD624 "), "{out}");
+    assert!(out.contains("1 new error"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn sd618_a_change_of_the_configuration_that_raises_a_state_code_is_new() {
+    // A state code is never new, except for an error that the change of the
+    // configuration raised: the base has the finding as a warning.
+    let marked = format!(
+        "{}{FLUSH}",
+        VALVES.replace(
+            "SHALL open the valve in 5 seconds.\n",
+            "SHALL open the valve in 5 seconds. <!-- proof-owed: manual -->\n"
+        )
+    );
+    let r = raised_project(&config("standard", REPORTS), &marked, &marked, |t| {
+        t.replace("SD608 = \"off\"\n", "SD608 = \"off\"\nSD618 = \"error\"\n")
+    });
+    let (code, out) = check(&r, &[]);
+    assert!(out.contains(": error SD618 "), "{out}");
+    assert!(out.contains("1 new error"), "{out}");
+    assert_eq!(code, 1, "{out}");
+    // Guard: the same state with no change of the configuration is no new error.
+    let r = raised_project(
+        &config_with("standard", "SD618 = \"error\"\n", REPORTS),
+        &marked,
+        &marked,
+        |t| format!("{t}\n# a comment\n"),
+    );
+    let (code, out) = check(&r, &[]);
+    assert!(out.contains("0 new errors"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn sd624_a_requirement_that_becomes_active_is_touched_by_that_change() {
+    // The base has the document as a draft: no SD624 can exist. The branch only
+    // makes it active, and the text of the requirement is the same.
+    let text = format!("{VALVES}{FLUSH}");
+    let draft = text.replace("status: active", "status: draft");
+    let r = raised_project(&config("standard", REPORTS), &draft, &text, |t| {
+        t.to_string()
+    });
+    let (code, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn sd624_a_requirement_that_loses_its_verified_by_is_touched_by_that_change() {
+    // The base guards the document with a `verified-by`: a person checked it.
+    // The branch removes it, and the failed test then counts.
+    let text = format!("{VALVES}{FLUSH}");
+    let guarded = text.replacen(
+        "status: active\n",
+        "status: active\nverified-by: tests/test_valves.py\n",
+        1,
+    );
+    let r = raised_project(&config("standard", REPORTS), &guarded, &text, |t| {
+        t.to_string()
+    });
+    let (code, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert_eq!(code, 1, "{out}");
+    // Guard: with the `verified-by` kept, no SD624 stands, and the check passes.
+    let r = raised_project(&config("standard", REPORTS), &guarded, &guarded, |t| {
+        t.to_string()
+    });
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn sd624_each_file_of_a_failed_case_of_the_same_name_touches_the_finding() {
+    // The tag stands in `tests/test_base.py`. 2 subclasses in 2 files run the
+    // test of the tag, and both cases failed. The diff touches only one of them,
+    // and either file touches the finding.
+    const BASE: &str = "class TestValve:\n    # covers: requirements/valves#flush\n    def test_closes(self):\n        pass\n";
+    for touch in ["tests/test_fast.py", "tests/test_slow.py"] {
+        let r = Repo::with_config(&config("standard", REPORTS));
+        r.write(".gitignore", "reports/\n");
+        r.write("docs/requirements/valves.md", &format!("{VALVES}{FLUSH}"));
+        r.write("tests/test_base.py", BASE);
+        for name in ["fast", "slow"] {
+            r.write(
+                &format!("tests/test_{name}.py"),
+                &format!("from tests.test_base import TestValve\n\n\nclass Test{name}(TestValve):\n    pass\n"),
+            );
+        }
+        r.write("src/other.py", "x = 1\n");
+        r.commit_base_of_0_7_1("base");
+        origin_head(&r.dir, "main");
+        r.git(&["checkout", "-q", "-b", "feature"]);
+        r.write(touch, &format!("{}\n# edit\n", r.read(touch)));
+        r.commit("feature");
+        let case = |name: &str| {
+            format!(
+                "<testcase classname=\"tests.test_{name}.Test{name}\" file=\"tests/test_{name}.py\" name=\"test_closes\"><failure/></testcase>"
+            )
+        };
+        r.write(
+            "reports/junit.xml",
+            &format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites><testsuite name=\"pytest\" tests=\"3\"><testcase classname=\"tests.test_base.TestValve\" name=\"test_closes\"/>{}{}</testsuite></testsuites>",
+                case("fast"),
+                case("slow")
+            ),
+        );
+        stamp(&r);
+        let (code, out) = check(&r, &[]);
+        assert_eq!(lines(&out, "SD624").len(), 1, "{touch}: {out}");
+        assert_eq!(code, 1, "{touch}: {out}");
+    }
+}
+
 // The profiles and the key
 
 #[test]

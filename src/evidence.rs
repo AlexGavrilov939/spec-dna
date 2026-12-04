@@ -162,6 +162,10 @@ pub struct Bind {
     /// and for a failed case that `decided` describes. It is for SD624 only
     /// (design 0.8.2, `gate-holes`), and no field of the JSON output.
     pub failed_in: Option<(Option<String>, Option<String>)>,
+    /// True if the failed cases of the name of a failed proof have more than one
+    /// place (a `classname` and a file). The place of the failed case is then
+    /// not known, and the diff mode of SD624 counts the finding as touched.
+    pub failed_unplaced: bool,
 }
 
 /// The case that decided a proof by a rule beside the set.
@@ -7990,26 +7994,30 @@ pub fn bind_covers(root: &std::path::Path, covers: &mut [Cover], reads: &Reads) 
         // The place of a failed case, for SD624. A case of the file of the tag
         // comes first. Else the place is known only when each failed case of the
         // name has one place, so the message never names a case of another test.
-        if let Proof::Failed(name) = &proof
-            && bind.decided.is_none()
-        {
+        // A case that a rule beside the set decided has its place in `decided`,
+        // but another failed case of the name can stand in another file: more
+        // than one place is never placed, so the diff mode counts the finding as
+        // touched.
+        if let Proof::Failed(name) = &proof {
             let failed: Vec<&Case> = reads
                 .cases
                 .iter()
                 .filter(|c| c.outcome == Outcome::Fail && c.name == *name)
                 .collect();
-            let own = failed
-                .iter()
-                .find(|c| c.file.as_deref() == Some(cv.path.as_str()));
             let place = |c: &Case| (c.classname.clone(), c.file.clone());
-            bind.failed_in = match own {
-                Some(c) => Some(place(c)),
-                None => {
-                    let mut places: Vec<_> = failed.iter().map(|c| place(c)).collect();
-                    places.dedup();
-                    (places.len() == 1).then(|| places.remove(0))
-                }
-            };
+            let mut places: Vec<_> = failed.iter().map(|c| place(c)).collect();
+            places.sort();
+            places.dedup();
+            bind.failed_unplaced = places.len() > 1;
+            if bind.decided.is_none() {
+                let own = failed
+                    .iter()
+                    .find(|c| c.file.as_deref() == Some(cv.path.as_str()));
+                bind.failed_in = match own {
+                    Some(c) => Some(place(c)),
+                    None => (places.len() == 1).then(|| places.remove(0)),
+                };
+            }
         }
         cv.proof = Some(proof);
         cv.bind = Some(bind);
@@ -8464,7 +8472,12 @@ impl Evidence {
     /// names no failed case: the reports are not read, the requirement has a
     /// `verified-by`, or no bound case failed. A requirement with a failed case
     /// and a passed case is failed too, as for SD616.
-    pub fn failed(&self, di: u32, d: &Doc, r: usize) -> Option<(String, Vec<String>, Vec<String>)> {
+    pub fn failed(
+        &self,
+        di: u32,
+        d: &Doc,
+        r: usize,
+    ) -> Option<(String, Vec<String>, Vec<String>, bool)> {
         let proofs = self.proofs.get(&(di, r))?;
         if !d.verified_by.is_empty() || !d.parsed.reqs[r].verified_by.is_empty() {
             return None;
@@ -8504,13 +8517,17 @@ impl Evidence {
         // The files of each failed tag, not of the first one only: a change to any
         // of them touches the finding.
         let (mut tags, mut cases): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        let mut unplaced = false;
         for (j, (at, proof)) in proofs.iter().enumerate() {
             if matches!(proof, Proof::Failed(_)) {
                 tags.push(at.rsplit_once(':').map_or(at.as_str(), |x| x.0).to_string());
                 cases.extend(place_of(j).1);
+                unplaced |= binds
+                    .and_then(|b| b.get(j))
+                    .is_some_and(|b| b.failed_unplaced);
             }
         }
-        Some((text, tags, cases))
+        Some((text, tags, cases, unplaced))
     }
 
     /// The reason of the debt of requirement `r`, if the marker `proof-owed` has

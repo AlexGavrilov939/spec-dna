@@ -2202,15 +2202,53 @@ pub fn by_name_texts(ev: &Evidence, di: u32, ri: usize) -> Vec<String> {
         .collect()
 }
 
+/// True if `d` is an error that a change of `spec-dna.toml` raised. `own` is the
+/// configuration of the base, where the gate reads the base with its own
+/// configuration: its severity for the code of `d` is below an error. The base
+/// then does not hold `d` as an error, so the change is the cause (ADR 0001, the
+/// amendment of 2026-11-30). With `None`, the head configuration read the base,
+/// and no severity moves.
+pub fn raised_by_config(own: Option<&Config>, c: &Corpus, d: &Diag) -> bool {
+    d.severity == Severity::Error
+        && own.is_some_and(|o| o.severity(d.code, Some(c_root(c, d))) != Some(Severity::Error))
+}
+
 /// The requirements that `head` adds or changes against `base`, as (path of the
 /// document, key). This is the meaning of "the requirement is touched" for SD624:
 /// the requirement itself changed, not its document (design 0.8.2, `gate-holes`).
+/// A requirement that the change makes eligible for SD624 counts too: its
+/// document was no active document in the base, or the base had a `verified-by`
+/// for it that the head does not have. Else the change that drops the guard of a
+/// failed requirement would pass.
 pub fn changed_requirements(base: &Corpus, head: &Corpus) -> HashSet<(String, String)> {
-    crate::lifecycle::requirement_changes(base, head, |_| true)
-        .into_iter()
-        .filter(|c| c.kind != crate::lifecycle::ReqChangeKind::Removed)
-        .map(|c| (c.path, c.key))
-        .collect()
+    let mut out: HashSet<(String, String)> =
+        crate::lifecycle::requirement_changes(base, head, |_| true)
+            .into_iter()
+            .filter(|c| c.kind != crate::lifecycle::ReqChangeKind::Removed)
+            .map(|c| (c.path, c.key))
+            .collect();
+    for h in head
+        .docs
+        .iter()
+        .filter(|h| crate::evidence::needs_evidence(h))
+    {
+        let Some(b) = head_to_base(base, h) else {
+            continue;
+        };
+        let guarded = |d: &Doc, r: usize| {
+            crate::evidence::needs_evidence(d)
+                && d.verified_by.is_empty()
+                && d.parsed.reqs[r].verified_by.is_empty()
+        };
+        for &hri in &h.reqs {
+            let key = &h.parsed.reqs[hri].key;
+            let eligible_before = b.req(key).is_some_and(|bri| guarded(b, bri));
+            if guarded(h, hri) && !eligible_before {
+                out.insert((h.path.clone(), key.clone()));
+            }
+        }
+    }
+    out
 }
 
 /// True if the diff touches what the finding `d` of SD624 depends on: the
@@ -2240,8 +2278,9 @@ pub fn failed_is_touched(
         return true;
     };
     ev.failed(di as u32, doc, ri)
-        .is_none_or(|(_, tags, cases)| {
-            tags.iter().any(|f| paths.contains(&f.as_str()))
+        .is_none_or(|(_, tags, cases, unplaced)| {
+            unplaced
+                || tags.iter().any(|f| paths.contains(&f.as_str()))
                 || cases.iter().any(|f| {
                     let f = crate::evidence::case_file(f, tree);
                     paths.iter().any(|t| crate::evidence::same_file(&f, t))

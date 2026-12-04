@@ -1695,9 +1695,12 @@ fn own_base(
     {
         return Ok(None);
     }
-    let Ok(bc) = config::Config::parse(&old) else {
+    let Ok(mut bc) = config::Config::parse(&old) else {
         return Ok(Some(OwnBase::Unreadable));
     };
+    // `--lint` runs the lint on the base as on the head, so a lint warning of
+    // the base is no new warning.
+    bc.force_lint = a.lint;
     let mut loaded = repo::load(repo, &bc, &[snap], !a.no_cache, false)?;
     let mut corpus = loaded.corpora.remove(0);
     if reports_wanted(&bc, a.reports) || evidence_codes_on(&bc) {
@@ -1947,6 +1950,11 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let base_note = matches!(own_base, Some(OwnBase::Unreadable)).then_some(
         "the configuration of the base does not parse, so the configuration of the head read the base",
     );
+    // The configuration of the base, where the base is read with its own.
+    let own_cfg: Option<&config::Config> = match &own_base {
+        Some(OwnBase::Read(bc, _)) => Some(bc.as_ref()),
+        _ => None,
+    };
     let mut outcome = check::gate_read(&cfg, base, life, head, &base_read);
     // SD914 and SD937 are errors only for a spec that the diff touches (design,
     // K3 and 0.8.0 D6). With no lifecycle base, no spec is touched.
@@ -2193,13 +2201,16 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         let (ev, _) = evidence::Evidence::build(head);
         for (d, new) in outcome.head.iter().zip(outcome.new.iter_mut()) {
             if d.code == diag::Code::RequirementFailed {
-                *new = check::failed_is_touched(head, &ev, d, &touched, tree, &changed);
+                *new = check::failed_is_touched(head, &ev, d, &touched, tree, &changed)
+                    || check::raised_by_config(own_cfg, head, d);
             }
         }
     }
-    // A state code is never new, whichever check made it.
+    // A state code is never new, whichever check made it. The exception is an
+    // error that a change of `spec-dna.toml` raised: the base has the code only
+    // below an error (ADR 0001, the amendment of 2026-11-30).
     for (d, new) in outcome.head.iter().zip(outcome.new.iter_mut()) {
-        if d.is_state() {
+        if d.is_state() && !check::raised_by_config(own_cfg, head, d) {
             *new = false;
         }
     }

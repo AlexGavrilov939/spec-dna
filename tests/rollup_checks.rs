@@ -2167,11 +2167,19 @@ fn quote_pin(text: &str) -> String {
 
 /// Like `rollup_base`. With `quoted`, the base writes its pin as a quoted key.
 fn rollup_base_in(tail: &str, quoted: bool) -> Repo {
+    rollup_base_with(tail, quoted, &[])
+}
+
+/// Like `rollup_base_in`. Both trees also hold the files `extra`.
+fn rollup_base_with(tail: &str, quoted: bool, extra: &[(&str, &str)]) -> Repo {
     let r = Repo::with_config(
         "profile = \"standard\"\n[layers.requirements]\ntypes = [\"requirements\"]\n\n[layers.decisions]\ntypes = [\"decision\"]\n\n[layers.summaries]\ntypes = [\"summary\"]\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n",
     );
     r.write("docs/requirements/valves/closing.md", CLOSING);
     r.write("docs/decisions/valves/use-sqlite.md", USE_SQLITE);
+    for (path, text) in extra {
+        r.write(path, text);
+    }
     let r = with_summary_of(r);
     let (code, out) = check_all(&r);
     assert_eq!(code, 0, "the base is clean: {out}");
@@ -2231,6 +2239,23 @@ fn a_change_of_rolls_up_alone_is_new_in_a_plain_check() {
     add_rolls_up(&r);
     let (code, out, err) = r.run(&["check"]);
     new_sd642(code, &format!("{out}{err}"), "plain");
+}
+
+#[test]
+fn the_lint_of_a_base_that_has_its_own_configuration_is_no_new_warning() {
+    // Both trees hold a requirement with a vague term, and `--lint` gives its
+    // warning in both. The base has a comment in `spec-dna.toml` that the branch
+    // removes: the base is read with its own configuration, and `--lint` must
+    // apply to that configuration too, or each lint warning of the base is new.
+    let vague = "---\nstatus: active\n---\n# Vague\n\n## Requirements\n\n- **bulk**: The valve SHALL close many times.\n";
+    let r = rollup_base_with(
+        "# a comment\n",
+        false,
+        &[("docs/requirements/valves/vague.md", vague)],
+    );
+    let (code, out, err) = r.run(&["check", "--base", "main", "--lint"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("0 new warnings"), "{out}{err}");
 }
 
 #[test]
