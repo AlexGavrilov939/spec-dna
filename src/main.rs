@@ -1956,6 +1956,15 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         Some(OwnBase::Read(bc, _)) => Some(bc.as_ref()),
         _ => None,
     };
+    // A change of `spec-dna.toml` that turns the reports on: the base config
+    // read no report, so a finding of a report code is the change's (ADR 0001,
+    // the amendment of 2026-11-30).
+    let reports_turned_on =
+        own_cfg.is_some_and(|o| !reports_wanted(o, true) && reports_wanted(&cfg, true));
+    let made_by_config = |d: &diag::Diag| {
+        check::raised_by_config(own_cfg, d)
+            || (reports_turned_on && diag::Code::REPORT_CODES.contains(&d.code))
+    };
     let mut outcome = check::gate_read(&cfg, base, life, head, &base_read);
     // SD914 and SD937 are errors only for a spec that the diff touches (design,
     // K3 and 0.8.0 D6). With no lifecycle base, no spec is touched.
@@ -2188,8 +2197,15 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     // finding new. In the diff mode it is new only where the diff touches the
     // requirement, its test or its tag. The diff is the diff of the base of the
     // gate: it needs no change policy. With no base, each finding is new.
+    // The base that the touch compares with is the base as the gate read it:
+    // with its own configuration, a document that no root of the base held is not
+    // in it, so its requirements are added.
+    let touch_base: Option<&model::Corpus> = match &own_base {
+        Some(OwnBase::Read(_, corpus)) => Some(corpus.as_ref()),
+        _ => base,
+    };
     if let Some(c) = &base_commit
-        && let Some(base) = base
+        && let Some(base) = touch_base
         && outcome
             .head
             .iter()
@@ -2203,7 +2219,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         for (d, new) in outcome.head.iter().zip(outcome.new.iter_mut()) {
             if d.code == diag::Code::RequirementFailed {
                 *new = check::failed_is_touched(head, &ev, d, &touched, tree, &changed)
-                    || check::raised_by_config(own_cfg, head, d);
+                    || made_by_config(d);
             }
         }
     }
@@ -2211,7 +2227,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     // error that a change of `spec-dna.toml` raised: the base has the code only
     // below an error (ADR 0001, the amendment of 2026-11-30).
     for (d, new) in outcome.head.iter().zip(outcome.new.iter_mut()) {
-        if d.is_state() && !check::raised_by_config(own_cfg, head, d) {
+        if d.is_state() && !made_by_config(d) {
             *new = false;
         }
     }

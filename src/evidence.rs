@@ -8766,7 +8766,19 @@ impl Evidence {
             return None;
         }
         let binds = self.binds.get(&(di, r));
-        let (i, n) = failed_of(proofs)?;
+        // A failed case of a shared set stays SD616 (the tests of one name share
+        // their cases). A case that a rule beside the set decided (a second name)
+        // is a failed case.
+        let (i, n) = proofs.iter().enumerate().find_map(|(i, p)| match &p.1 {
+            Proof::Failed(n)
+                if !binds
+                    .and_then(|b| b.get(i))
+                    .is_some_and(|b| b.shared && b.decided.is_none()) =>
+            {
+                Some((i, n))
+            }
+            _ => None,
+        })?;
         // The place of a case: its `classname` and its file, where the report has
         // them. A case of a second name or a weak pass has them in `decided`.
         let place_of = |i: usize| -> (Option<String>, Option<String>) {

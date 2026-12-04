@@ -2063,6 +2063,188 @@ fn sd624_each_file_of_a_failed_case_of_the_same_name_touches_the_finding() {
     }
 }
 
+const PUMPS: &str = "---\nstatus: active\n---\n# Pumps\n\n## Requirements\n\n- **flush**: The controller SHALL flush the pump.\n";
+const PUMP_TEST: &str = "# covers: requirements/pumps#flush\ndef test_pumps():\n    assert True\n";
+
+/// The configuration with the roots `docs` and `more`, in this order or in the
+/// other. The root `docs` sets SD624 down to a warning.
+fn two_roots(more_first: bool) -> String {
+    let docs = "[[roots]]\npath = \"docs\"\ntype = \"mixed\"\nrules = { SD624 = \"warning\" }\n\n";
+    let more = "[[roots]]\npath = \"more\"\ntype = \"mixed\"\n\n";
+    let roots = if more_first {
+        format!("{more}{docs}")
+    } else {
+        format!("{docs}{more}")
+    };
+    format!(
+        "profile = \"standard\"\n\n[change]\npolicy = \"three-class\"\ngate = \"block\"\n\n[rules]\nSD608 = \"off\"\n\n[evidence]\n{REPORTS}\n{roots}"
+    )
+}
+
+fn pumps_report(r: &Repo) {
+    r.write(
+        "reports/junit.xml",
+        &junit("pytest", &[("tests.test_pumps", "test_pumps", FAILED)]),
+    );
+    stamp(r);
+}
+
+#[test]
+fn a_root_that_the_head_adds_is_no_index_into_the_configuration_of_the_base() {
+    // The base has the root `docs` only. The tree already holds `more/`, outside
+    // each root. The head adds the root `more`, and nothing else. The root of a
+    // finding is a root of the head, so the base configuration must not read it
+    // by that index.
+    let r = Repo::with_config(&config("standard", REPORTS));
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", &format!("{VALVES}{FLUSH}"));
+    r.write("more/requirements/pumps.md", PUMPS);
+    r.write("tests/test_pumps.py", PUMP_TEST);
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    let text = r.read("spec-dna.toml");
+    r.write(
+        "spec-dna.toml",
+        &format!("{text}\n[[roots]]\npath = \"more\"\ntype = \"mixed\"\n"),
+    );
+    r.commit("feature");
+    pumps_report(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(out.contains("spec-dna check:"), "{out}");
+    assert!(!out.contains("panicked"), "{out}");
+    // The finding exists only because of the head configuration: it is new.
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn the_roots_of_the_base_are_read_by_path_when_the_head_reorders_them() {
+    // The finding of `more` is an error in both configurations. The head only
+    // swaps the 2 roots, so it is not new.
+    let r = Repo::with_config(&two_roots(false));
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", &format!("{VALVES}{FLUSH}"));
+    r.write("more/requirements/pumps.md", PUMPS);
+    r.write("tests/test_pumps.py", PUMP_TEST);
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    let pin = r.read("spec-dna.toml");
+    let pin = pin.lines().next().unwrap_or_default().to_string();
+    assert!(pin.starts_with("spec-dna"), "{pin}");
+    r.write("spec-dna.toml", &format!("{pin}\n{}", two_roots(true)));
+    r.commit("feature");
+    pumps_report(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(out.contains("spec-dna check:"), "{out}");
+    assert!(!has(&out, "SD624") || out.contains("0 new errors"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn a_change_that_turns_the_reports_on_makes_each_finding_of_them_new() {
+    // The base has no `reports` key, so it reads no report. The head adds the key
+    // and nothing else: the failed case is the change's.
+    let text = format!("{VALVES}{FLUSH}");
+    let r = raised_project(&config_with("standard", "", ""), &text, &text, |t| {
+        t.replace("[evidence]\n", &format!("[evidence]\n{REPORTS}"))
+    });
+    let (code, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert_eq!(code, 1, "{out}");
+    // Guard: the same configuration in both trees gives nothing new.
+    let r = raised_project(&config("standard", REPORTS), &text, &text, |t| {
+        t.to_string()
+    });
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn sd624_a_requirement_that_moves_is_judged_as_the_same_requirement() {
+    // The requirement moves from a draft document to a new document that is
+    // active: it becomes eligible, so the failed case counts.
+    let draft = format!("{VALVES}{FLUSH}").replace("status: active", "status: draft");
+    let r = Repo::with_config(&config("standard", REPORTS));
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", &draft);
+    r.write("tests/test_valves.py", PY_TEST);
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    let (code, out, err) = r.run(&["mv", "requirements/valves#flush", "requirements/lines"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let moved = r.read("docs/requirements/lines.md");
+    r.write(
+        "docs/requirements/lines.md",
+        &moved.replace("status: draft", "status: active"),
+    );
+    r.commit("feature");
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[("tests.test_valves", "test_closes_on_timeout", FAILED)],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert_eq!(code, 1, "{out}");
+    // An active requirement that moves into an active document, with no change
+    // of its text, was failing in the base too: it is no new finding.
+    let r = Repo::with_config(&config("standard", REPORTS));
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", &format!("{VALVES}{FLUSH}"));
+    r.write(
+        "docs/requirements/lines.md",
+        "---\nstatus: active\n---\n# Lines\n\n## Requirements\n\n- **drain**: The controller SHALL drain the line.\n",
+    );
+    r.write("tests/test_valves.py", PY_TEST);
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    let (code, out, err) = r.run(&["mv", "requirements/valves#flush", "requirements/lines"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("feature");
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[("tests.test_valves", "test_closes_on_timeout", FAILED)],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn sd624_a_failed_case_of_a_shared_set_stays_sd616() {
+    // `TestA` is defined twice, each with `test_x`, and the tag stands above the
+    // first. The cases of the 2 tests share a name: one failed, one passed. A
+    // shared set stays SD616, so the rule of SD624 does not apply to it.
+    let py = "class TestA:\n    # covers: requirements/valves#flush\n    def test_x(self):\n        pass\n\n\nclass TestA:\n    def test_x(self):\n        pass\n";
+    let r = pr("standard", REPORTS, &[("tests/test_valves.py", py)]);
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_valves.TestA", "test_x", ""),
+                ("tests.test_valves.TestA", "test_x", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert!(has(&out, "SD616"), "{out}");
+}
+
 // The profiles and the key
 
 #[test]

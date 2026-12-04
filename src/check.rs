@@ -2208,9 +2208,9 @@ pub fn by_name_texts(ev: &Evidence, di: u32, ri: usize) -> Vec<String> {
 /// then does not hold `d` as an error, so the change is the cause (ADR 0001, the
 /// amendment of 2026-11-30). With `None`, the head configuration read the base,
 /// and no severity moves.
-pub fn raised_by_config(own: Option<&Config>, c: &Corpus, d: &Diag) -> bool {
+pub fn raised_by_config(own: Option<&Config>, d: &Diag) -> bool {
     d.severity == Severity::Error
-        && own.is_some_and(|o| o.severity(d.code, Some(c_root(c, d))) != Some(Severity::Error))
+        && own.is_some_and(|o| o.severity(d.code, o.root_of(&d.path)) != Some(Severity::Error))
 }
 
 /// The requirements that `head` adds or changes against `base`, as (path of the
@@ -2227,24 +2227,37 @@ pub fn changed_requirements(base: &Corpus, head: &Corpus) -> HashSet<(String, St
             .filter(|c| c.kind != crate::lifecycle::ReqChangeKind::Removed)
             .map(|c| (c.path, c.key))
             .collect();
+    let guarded = |d: &Doc, r: usize| {
+        crate::evidence::needs_evidence(d)
+            && d.verified_by.is_empty()
+            && d.parsed.reqs[r].verified_by.is_empty()
+    };
     for h in head
         .docs
         .iter()
         .filter(|h| crate::evidence::needs_evidence(h))
     {
-        let Some(b) = head_to_base(base, h) else {
-            continue;
-        };
-        let guarded = |d: &Doc, r: usize| {
-            crate::evidence::needs_evidence(d)
-                && d.verified_by.is_empty()
-                && d.parsed.reqs[r].verified_by.is_empty()
-        };
         for &hri in &h.reqs {
-            let key = &h.parsed.reqs[hri].key;
-            let eligible_before = b.req(key).is_some_and(|bri| guarded(b, bri));
-            if guarded(h, hri) && !eligible_before {
-                out.insert((h.path.clone(), key.clone()));
+            let r = &h.parsed.reqs[hri];
+            if !guarded(h, hri) {
+                continue;
+            }
+            // The requirement in the base: by the id of the document, or an old id
+            // of it, and the key or an old name of it. A moved requirement is the
+            // same requirement.
+            let names = std::iter::once(&h.id).chain(&h.aliases);
+            let before = names
+                .map(|n| format!("{n}#{}", r.key))
+                .chain(r.aliases.iter().cloned())
+                .find_map(|n| match base.resolve(&n) {
+                    Res::Found(bd, Some(key), true) => {
+                        let bd = &base.docs[bd as usize];
+                        bd.req(&key).map(|bri| (bd, bri))
+                    }
+                    _ => None,
+                });
+            if !before.is_some_and(|(bd, bri)| guarded(bd, bri)) {
+                out.insert((h.path.clone(), r.key.clone()));
             }
         }
     }
