@@ -430,24 +430,51 @@ pub fn resolve_target(c: &Corpus, t: &str) -> Option<(u32, Option<String>)> {
     }
 }
 
-/// True if a positional target that `resolve_target` did not find, and that is
-/// no file, is a code path (0.8.2, rule 3). An agent asks for the context of a
-/// file that it will add. The target has a `/` or a file extension, it has no
+/// The path of the repository that a positional target names, if the target
+/// that `resolve_target` did not find, and that is no file, is a code path
+/// (0.8.2, rule 3). An agent asks for the context of a file that it will add.
+/// The path has the segments `.` and the empty segments taken out.
+///
+/// The target is a code path when it has a `/` or a file extension, it has no
 /// `#` (a section of a document that does not exist is a mistake, not a path),
-/// and no document id matches it. A bare word, such as `Makefile` or `notes`,
-/// is no code path. A name that starts with a dot and has no other dot, such as
-/// `.gitignore`, has no extension. A target with no extension whose first
-/// folder is the first folder of a document id, such as a misspelled
-/// `adr/0028-roll-up-and-summaires`, is a mistyped id: it stays an error.
-pub fn is_new_code_path(c: &Corpus, t: &str) -> bool {
-    let has_extension = Path::new(t).extension().is_some();
-    !t.contains('#')
-        && (t.contains('/') || has_extension)
-        && c.resolve(t) == Res::Missing
-        && (has_extension || {
-            let first = t.trim_start_matches("./").split('/').next().unwrap_or("");
-            !c.docs.iter().any(|d| d.id.split('/').next() == Some(first))
+/// and no document id matches it. An absolute path, and a path with a `..`
+/// segment, leave the repository: they are no code path, as in 0.8.1. A bare
+/// word, such as `Makefile` or `notes`, is no code path. A name that starts with
+/// a dot and has no other dot, such as `.gitignore`, has no extension. An
+/// extension has a letter, so `v1.2` has none. A target with no extension whose
+/// first folder is the first folder of a document id (the case of a letter does
+/// not count), such as a misspelled `adr/0028-roll-up-and-summaires`, is a
+/// mistyped id: it stays an error. A target with an extension is a path: a
+/// document id has none.
+pub fn new_code_path(c: &Corpus, t: &str) -> Option<String> {
+    if t.starts_with('/') || t.contains('#') {
+        return None;
+    }
+    let segments: Vec<&str> = t
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != ".")
+        .collect();
+    if segments.is_empty() || segments.contains(&"..") {
+        return None;
+    }
+    let path = segments.join("/");
+    let has_extension = Path::new(&path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.chars().any(|ch| ch.is_ascii_alphabetic()));
+    let mistyped_id = !has_extension && {
+        let first = segments[0];
+        c.docs.iter().any(|d| {
+            d.id.split('/')
+                .next()
+                .is_some_and(|f| f.eq_ignore_ascii_case(first))
         })
+    };
+    let is_path = (segments.len() > 1 || has_extension)
+        && !mistyped_id
+        && c.resolve(t) == Res::Missing
+        && c.resolve(&path) == Res::Missing;
+    is_path.then_some(path)
 }
 
 /// A pointer of `conventions`, resolved: a section of a document, or a

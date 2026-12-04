@@ -2650,14 +2650,14 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 paths.push(t.trim_start_matches("./").to_string())
             }
             // A file that does not exist yet: a code path, as with `--path`.
-            None if context::is_new_code_path(&c, t) => {
-                paths.push(t.trim_start_matches("./").to_string())
-            }
-            None => {
-                return Err(Fatal::NotFound(format!(
-                    "`{t}` names no document, section or tracked file"
-                )));
-            }
+            None => match context::new_code_path(&c, t) {
+                Some(path) => paths.push(path),
+                None => {
+                    return Err(Fatal::NotFound(format!(
+                        "`{t}` names no document, section or tracked file"
+                    )));
+                }
+            },
         }
     }
     let query = a.query.as_deref().map(|q| context::Query {

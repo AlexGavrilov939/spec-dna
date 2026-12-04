@@ -654,6 +654,39 @@ fn a_mistyped_document_id_with_a_slash_still_gives_the_error() {
 }
 
 #[test]
+fn a_mistyped_id_in_another_shape_and_a_path_outside_the_root_give_the_error() {
+    // The case of the folder does not count; a `.` segment and an empty segment
+    // do not hide the folder; a dot in a name with no letter after it is no
+    // extension; an absolute path and a `..` segment leave the repository, as
+    // they did in 0.8.1.
+    let r = project();
+    change(&r, "alpha-change", &Spec::files("- `src/x.rs`"));
+    ready(&r);
+    for target in [
+        "REQUIREMENTS/valvez",
+        "Requirements/nope",
+        ".//requirements/nope",
+        "requirements/valves-v1.2",
+        "/etc/hosts",
+        "/new.rs",
+        "../x.rs",
+        "src/../requirements/nope",
+    ] {
+        let (code, out, err) = r.run(&["context", target]);
+        assert_eq!(code, 5, "{target}: {out}{err}");
+        assert!(
+            err.contains("names no document, section or tracked file"),
+            "{target}: {err}"
+        );
+    }
+    // A `.` segment or an empty segment in a new path is the same path.
+    let want = ok(&r, &["context", "--path", "src/new.rs"]);
+    for target in [".//src/new.rs", "src//new.rs", "./src/./new.rs"] {
+        assert_eq!(ok(&r, &["context", target]), want, "{target}");
+    }
+}
+
+#[test]
 fn guard_a_target_that_is_no_path_still_gives_the_error() {
     let r = project();
     change(&r, "alpha-change", &Spec::files("- `src/x.rs`"));
