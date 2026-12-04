@@ -909,6 +909,138 @@ fn a_wildcard_that_binds_the_rows_of_another_parameterised_test_is_a_weak_bind()
     assert_eq!(code, 0, "{out}");
 }
 
+/// A wildcard names a prefix, so it can reach a case of another test file that
+/// starts with the same text. The report has no `file`, and the `classname` names
+/// another file of the tree: the case is no case of the tag, as a case with the
+/// `file` of another file is none.
+#[test]
+fn a_wildcard_leaves_out_a_case_that_the_report_places_in_another_file() {
+    let own = "# covers: requirements/valves#flush case:\"test_closes*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n";
+    let other = "def test_closes_fast():\n    assert True\n";
+    let r = pr(
+        "strict",
+        REPORTS,
+        &[("tests/test_valves.py", own), ("tests/test_b.py", other)],
+    );
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_valves", "test_closes[1]", ""),
+                ("tests.test_valves", "test_closes[2]", ""),
+                ("tests.test_b", "test_closes_fast", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(
+        !has(&out, "SD616") && !has(&out, "SD617") && !has(&out, "SD621"),
+        "{out}"
+    );
+    assert_eq!(code, 0, "{out}");
+    // The same with a class below the module of the other file.
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_valves", "test_closes[1]", ""),
+                ("tests.test_valves", "test_closes[2]", ""),
+                ("tests.test_b.TestFast", "test_closes_fast", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD616") && !has(&out, "SD617"), "{out}");
+    assert_eq!(code, 0, "{out}");
+    // A `classname` of the file of the tag, with a class, stays in the set.
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_valves", "test_closes[1]", ""),
+                ("tests.test_valves.TestValve", "test_closes[2]", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(has(&out, "SD617") || has(&out, "SD616"), "{out}");
+    assert_eq!(code, 1, "{out}");
+    // A `classname` that names no file of the tree says nothing: the case stays
+    // in the set, as it does for an exact name.
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_valves", "test_closes[1]", ""),
+                ("Valves", "test_closes_x", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(has(&out, "SD617") || has(&out, "SD616"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn a_wildcard_leaves_out_a_case_whose_classname_is_the_path_of_another_file() {
+    // Vitest writes the path of the file as the `classname`.
+    let own = "// covers: requirements/valves#flush case:\"Valves > closes*\"\nconst x = 1;\n";
+    let other = "const y = 1;\n";
+    let r = pr(
+        "strict",
+        REPORTS,
+        &[
+            ("tests/valves.test.ts", own),
+            ("tests/pumps.test.ts", other),
+        ],
+    );
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "runner",
+            &[
+                ("tests/valves.test.ts", "Valves > closes a", ""),
+                ("tests/pumps.test.ts", "Valves > closes fast", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(
+        !has(&out, "SD616") && !has(&out, "SD617") && !has(&out, "SD621"),
+        "{out}"
+    );
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn a_wildcard_tag_above_no_test_makes_no_test_of_the_file_another_test() {
+    // The tag stands above no test, so no test is under it: each test of the
+    // file is a test that the text names. Its rows are own cases.
+    let text = format!(
+        "{}\n\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n",
+        wild("\"test_closes*\"")
+    );
+    let (code, out) = bind_check(
+        "tests/test_valves.py",
+        &text,
+        &[
+            ("tests.test_valves", "test_closes[1]", ""),
+            ("tests.test_valves", "test_closes[2]", ""),
+        ],
+    );
+    assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
 #[test]
 fn a_wildcard_binds_the_cases_of_a_parameterised_test_with_a_file_of_its_runner() {
     // Jest with `addFileAttribute`: `it.each` makes 1 title for each row.

@@ -1658,18 +1658,51 @@ fn tests_of(lines: &[&str]) -> (Vec<Found>, Vec<(usize, String)>) {
     (out, templates)
 }
 
-/// What the other tests of a test file claim, for the bind of a wildcard: the
-/// test under the tag is no other test.
-struct Others {
-    /// The whole names of the other literal tests: the name of each definition
-    /// and, for a call, its full titles with the titles of its groups.
-    names: HashSet<String>,
-    /// The full titles of the templates with a placeholder of the other tests
-    /// (`closes slowly %s`, also with the titles of its groups).
-    templates: Vec<String>,
+/// The names that the tests of a test file give, for the bind of a wildcard. It
+/// is built once for each file.
+struct AllNames {
+    /// The whole names of the literal tests: the name of each definition and,
+    /// for a call, its full titles with the titles of its groups. Each name has
+    /// the lines of the definitions that give it.
+    names: HashMap<String, Vec<usize>>,
+    /// The full titles of the templates with a placeholder (`closes slowly %s`,
+    /// also with the titles of its groups), each with the line of its template.
+    templates: Vec<(usize, String)>,
 }
 
-impl Others {
+fn all_names(lines: &[&str], tests: &[Found], templates: &[(usize, String)]) -> AllNames {
+    let mut names: HashMap<String, Vec<usize>> = HashMap::new();
+    for f in tests {
+        names.entry(f.test.name.clone()).or_default().push(f.line);
+        if f.test.call
+            && let Some(chain) = ancestors(lines, f.line)
+        {
+            for title in full_titles(&chain, &f.test.name) {
+                names.entry(title).or_default().push(f.line);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (line, literal) in templates {
+        let chain = ancestors(lines, *line).unwrap_or_default();
+        out.extend(full_titles(&chain, literal).map(|t| (*line, t)));
+        out.push((*line, literal.clone()));
+    }
+    AllNames {
+        names,
+        templates: out,
+    }
+}
+
+/// What the other tests of a test file claim, for the bind of a wildcard: the
+/// test under the tag is no other test.
+struct Others<'a> {
+    all: &'a AllNames,
+    /// The line of the test, or of the template, under the tag.
+    own: Option<usize>,
+}
+
+impl Others<'_> {
     /// True if a case of a wildcard belongs to another test of the file: its
     /// whole name is the name of another test, or it is a row of one. A row has
     /// the name of its test before a row tail (`test_closes_slowly[1]`,
@@ -1678,43 +1711,35 @@ impl Others {
     fn claims(&self, case: &str) -> bool {
         let name = without_project(case);
         let subtest = name.split('/').next().unwrap_or(name);
+        let gives = |key: &str| {
+            self.all
+                .names
+                .get(key)
+                .is_some_and(|lines| lines.iter().any(|l| Some(*l) != self.own))
+        };
         [name, head_of(name), subtest, head_of(subtest)]
             .iter()
-            .any(|n| self.names.contains(*n))
-            || self.templates.iter().any(|t| template_makes(t, name))
+            .any(|k| gives(k))
+            || self
+                .all
+                .templates
+                .iter()
+                .any(|(line, t)| Some(*line) != self.own && template_makes(t, name))
     }
 }
 
-/// The other tests of a test file, for the bind of a wildcard: the definitions
-/// of `tests` and the `templates` that are not the test under the tag.
-fn other_names(
-    lines: &[&str],
-    tests: &[Found],
-    templates: &[(usize, String)],
-    tag: usize,
-) -> Others {
+/// The other tests of the file of a tag, for the bind of a wildcard, or `None`
+/// where no test or template stands under the tag. Then the tag names its cases
+/// by the text alone, and no test of the file is another test.
+fn other_names<'a>(lines: &[&str], all: &'a AllNames, tag: usize) -> Option<Others<'a>> {
     let own = (tag < lines.len())
         .then(|| under_tag_line(lines, tag))
         .filter(|scan| matches!(scan.under, Under::Test(_) | Under::Template(_)))
-        .map(|scan| scan.line);
-    let mut out = Others {
-        names: HashSet::new(),
-        templates: Vec::new(),
-    };
-    for f in tests.iter().filter(|f| Some(f.line) != own) {
-        out.names.insert(f.test.name.clone());
-        if f.test.call
-            && let Some(chain) = ancestors(lines, f.line)
-        {
-            out.names.extend(full_titles(&chain, &f.test.name));
-        }
-    }
-    for (line, literal) in templates.iter().filter(|(line, _)| Some(*line) != own) {
-        let chain = ancestors(lines, *line).unwrap_or_default();
-        out.templates.extend(full_titles(&chain, literal));
-        out.templates.push(literal.clone());
-    }
-    out
+        .map(|scan| scan.line)?;
+    Some(Others {
+        all,
+        own: Some(own),
+    })
 }
 
 /// True if the literal of a template can give `title`, when each placeholder
@@ -1789,6 +1814,9 @@ struct Facts {
     chains: Chains,
     /// The chain of the twin check of each line that a bind asked for.
     twin_chains: TwinChains,
+    /// The names of the tests, for the wildcards of the file: built by the first
+    /// wildcard.
+    names: OnceCell<AllNames>,
 }
 
 impl Facts {
@@ -1836,7 +1864,14 @@ impl Facts {
             displays,
             chains: RefCell::new(HashMap::new()),
             twin_chains: RefCell::new(HashMap::new()),
+            names: OnceCell::new(),
         }
+    }
+
+    /// The names of the tests of the file, built once.
+    fn all_names(&self, lines: &[&str]) -> &AllNames {
+        self.names
+            .get_or_init(|| all_names(lines, &self.tests, &self.templates))
     }
 
     /// `twin_ancestors` of a line, once for each line.
@@ -6884,6 +6919,42 @@ impl<'a> Binder<'a> {
         }
     }
 
+    /// True if the report places a case that has no `file` in another test file
+    /// than `path`: its `classname` is a path with a `/` that names a file of
+    /// the code tree other than `path`, or a dotted name of which a part (a class
+    /// follows the module) is the dotted path of such a file. A `classname` that
+    /// names no file of the tree says nothing, so the case stays in the set as a
+    /// weak case. A wildcard leaves such a case out, as it leaves out a case with
+    /// the `file` of another file (design 0.8.2, `bind-fixes`).
+    fn on_another_file(&self, path: &str, case: &Case) -> bool {
+        let Some(cn) = case
+            .classname
+            .as_deref()
+            .filter(|cn| case.file.is_none() && *cn != case.name && !cn.contains("::"))
+        else {
+            return false;
+        };
+        if cn.contains('/') {
+            let cn = report_path(cn);
+            return !same_file(&cn, path) && self.names.files_named(&cn) > 0;
+        }
+        let cn = cn.replace(['$', '+', '\\'], ".");
+        let own = dotted(path);
+        let mut stem = cn.as_str();
+        loop {
+            if relates(stem, &own) {
+                return false;
+            }
+            if self.names.dotted_named(path, stem) > 0 {
+                return true;
+            }
+            match stem.rsplit_once('.') {
+                Some((head, _)) => stem = head,
+                None => return false,
+            }
+        }
+    }
+
     /// The cases that `case:` names: the cases with this whole name. A case
     /// with the `file` of another file is another test. Each other case is in
     /// the set, and it is own only when a full field ties it to the tag file.
@@ -6949,6 +7020,10 @@ impl<'a> Binder<'a> {
                     .as_deref()
                     .is_none_or(|f| same_file(&report_path(f), path))
             })
+            // A wildcard names a prefix, so it reaches the cases of other files
+            // more than a whole name: a case that the report places in another
+            // test file is no case of the tag.
+            .filter(|c| wildcard(value).is_none() || !self.on_another_file(path, c))
             .map(|c| {
                 let mut judged = Judged::new(c, &c.name, tie(c));
                 judged.setting = judged
@@ -6976,9 +7051,9 @@ impl<'a> Binder<'a> {
         // with the whole name of another literal test is weak.
         if wildcard(value).is_some() && out.iter().any(|j| j.own.is_some()) {
             let facts = self.facts(path, lines);
-            let others = other_names(lines, &facts.tests, &facts.templates, tag);
+            let others = other_names(lines, facts.all_names(lines), tag);
             for j in out.iter_mut().filter(|j| j.own.is_some()) {
-                if others.claims(j.name) {
+                if others.as_ref().is_some_and(|o| o.claims(j.name)) {
                     j.own = None;
                     j.why = Some(Why::NotUnique);
                     j.setting = self.setting_of_case(path, j.case, Why::NotUnique, read);
@@ -16460,6 +16535,7 @@ mod reference {
                         .as_deref()
                         .is_none_or(|f| same_file(&report_path(f), path))
                 })
+                .filter(|c| wildcard(value).is_none() || !self.binder.on_another_file(path, c))
                 .map(|c| {
                     let mut judged = Judged::new(c, &c.name, tie(c));
                     judged.setting = judged
@@ -16489,9 +16565,10 @@ mod reference {
             // A wildcard can bind the case of another test of the tag file.
             if wildcard(value).is_some() {
                 let (tests, templates) = tests_of(lines);
-                let others = other_names(lines, &tests, &templates, tag);
+                let all = all_names(lines, &tests, &templates);
+                let others = other_names(lines, &all, tag);
                 for j in out.iter_mut().filter(|j| j.own.is_some()) {
-                    if others.claims(j.name) {
+                    if others.as_ref().is_some_and(|o| o.claims(j.name)) {
                         j.own = None;
                         j.why = Some(Why::NotUnique);
                         j.setting = self
