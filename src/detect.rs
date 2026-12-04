@@ -1560,15 +1560,19 @@ const TYPOS_RECORD_LINES: [&str; 2] = ["tree = ", "brief = "];
 ///
 /// - it names the 2 lines of a record (`tree = ` and `brief = `), as the
 ///   documented pattern does, or
-/// - it names no marker or delta form (`h:` or `@`), so the pattern is any
-///   16-digit word, such as `\b[0-9a-f]{16}\b`.
+/// - it names no form at all (`h:`, `@`, `tree = ` or `brief = `), so the
+///   pattern is any 16-digit word, such as `\b[0-9a-f]{16}\b`.
 ///
 /// The pattern of 0.8.1, `(?:h:|@)[0-9a-f]{16}\b`, names the forms of the
-/// markers and the delta lines only, so it guards nothing here.
+/// markers and the delta lines only, so it guards nothing here. A pattern that
+/// names only one of the 2 lines of a record misses the other one.
 fn typos_guard_line(line: &str) -> bool {
+    let names_a_form = ["h:", "@"]
+        .iter()
+        .chain(TYPOS_RECORD_LINES.iter())
+        .any(|form| line.contains(form));
     line.contains(TYPOS_GUARD)
-        && (TYPOS_RECORD_LINES.iter().all(|form| line.contains(form))
-            || !(line.contains("h:") || line.contains('@')))
+        && (TYPOS_RECORD_LINES.iter().all(|form| line.contains(form)) || !names_a_form)
 }
 
 /// True if a `.pre-commit-config.yaml` text runs the hook `typos`. A line scan
@@ -1979,6 +1983,20 @@ mod typos_tests {
             (".pre-commit-config.yaml", hook),
             ("_typos.toml", half)
         ])));
+        // A pattern that names only the line `tree` or only the line `brief`
+        // misses the other one, also when it names no marker form.
+        for one in [
+            "extend-ignore-re = ['tree = \"[0-9a-f]{16}\"']\n",
+            "extend-ignore-re = ['brief = \"[0-9a-f]{16}\"']\n",
+        ] {
+            assert!(
+                typos_unguarded(&files(&[
+                    (".pre-commit-config.yaml", hook),
+                    ("_typos.toml", one)
+                ])),
+                "{one}"
+            );
+        }
         // No hook, no note.
         assert!(!typos_unguarded(&files(&[("_typos.toml", "")])));
         assert!(!typos_unguarded(&files(&[(
