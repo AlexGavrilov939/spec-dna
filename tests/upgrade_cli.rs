@@ -262,7 +262,7 @@ fn project_0_6_1(skills: &str) -> Repo {
     repo
 }
 
-const TYPOS_NOTE: &str = "note: the pre-commit hook `typos` can rewrite the 16-digit hashes of the spec-dna markers (`h:<hash>`) and of the lines `tree` and `brief` of `acceptance.toml`. A changed hash makes `check` fail. Add this line under `[default]` in _typos.toml: extend-ignore-re = ['(?:h:|@|tree = \"|brief = \")[0-9a-f]{16}\\b'] (docs/init.md#spell-checkers)";
+const TYPOS_NOTE: &str = "note: the pre-commit hook `typos` can rewrite the 16-digit hashes of the spec-dna markers (`h:<hash>`) and of the lines `tree` and `brief` of `acceptance.toml`. A changed hash makes `check` fail. Under `[default]` in _typos.toml, add this line, or replace the line `extend-ignore-re` that you have (a second line with that key stops `typos`): extend-ignore-re = ['(?:h:|@|tree = \"|brief = \")[0-9a-f]{16}\\b'] (docs/init.md#spell-checkers)";
 
 const TYPOS_HOOK: &str =
     "repos:\n  - repo: https://example.org/typos\n    rev: v1\n    hooks:\n      - id: typos\n";
