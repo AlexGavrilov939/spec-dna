@@ -2220,6 +2220,48 @@ fn a_change_of_the_report_or_test_files_that_it_reads_makes_each_finding_new() {
 }
 
 #[test]
+fn a_reorder_of_the_report_globs_makes_no_finding_new() {
+    // The same globs in another order read the same files: the failed case that
+    // the diff does not touch is no new finding.
+    let text = format!("{VALVES}{FLUSH}");
+    let base = config(
+        "standard",
+        "reports = [\"reports/a.xml\", \"reports/b.xml\"]\n",
+    );
+    let r = Repo::with_config(&base);
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", &text);
+    r.write("tests/test_valves.py", PY_TEST);
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    let toml = r.read("spec-dna.toml");
+    r.write(
+        "spec-dna.toml",
+        &toml.replace(
+            "reports = [\"reports/a.xml\", \"reports/b.xml\"]",
+            "reports = [\"reports/b.xml\", \"reports/a.xml\"]",
+        ),
+    );
+    r.commit("feature");
+    r.write(
+        "reports/a.xml",
+        &junit(
+            "pytest",
+            &[("tests.test_valves", "test_closes_on_timeout", FAILED)],
+        ),
+    );
+    r.write(
+        "reports/b.xml",
+        &junit("pytest", &[("tests.test_other", "test_other", "")]),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
 fn sd624_a_requirement_that_moves_is_judged_as_the_same_requirement() {
     // The requirement moves from a draft document to a new document that is
     // active: it becomes eligible, so the failed case counts.
@@ -2277,6 +2319,40 @@ fn sd624_a_requirement_that_moves_is_judged_as_the_same_requirement() {
     let (code, out) = check(&r, &[]);
     assert!(!has(&out, "SD624"), "{out}");
     assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn sd624_a_failed_test_of_the_same_name_that_the_tag_does_not_bind_does_not_touch_the_finding() {
+    // `TestA.test_closes` has the tag, and `TestB.test_closes` has none. Both are
+    // in one file, and both failed. The branch edits only `src/other.py`: it
+    // touches none of the requirement, the test file of a failed case that the tag
+    // binds, and the tag. The message names the case of `TestA`.
+    let py = "class TestA:\n    # covers: requirements/valves#flush\n    def test_closes(self):\n        pass\n\n\nclass TestB:\n    def test_closes(self):\n        pass\n";
+    for b_first in [false, true] {
+        let r = Repo::with_config(&config("standard", REPORTS));
+        r.write(".gitignore", "reports/\n");
+        r.write("docs/requirements/valves.md", &format!("{VALVES}{FLUSH}"));
+        r.write("tests/test_valves.py", py);
+        r.write("src/other.py", "x = 1\n");
+        r.commit_base_of_0_7_1("base");
+        origin_head(&r.dir, "main");
+        r.git(&["checkout", "-q", "-b", "feature"]);
+        r.write("src/other.py", "x = 2\n");
+        r.commit("feature");
+        let a = ("tests.test_valves.TestA", "test_closes", FAILED);
+        let b = ("tests.test_valves.TestB", "test_closes", FAILED);
+        let cases = if b_first { [b, a] } else { [a, b] };
+        r.write("reports/junit.xml", &junit("pytest", &cases));
+        stamp(&r);
+        let (code, out) = check(&r, &[]);
+        assert!(!has(&out, "SD624"), "b_first {b_first}: {out}");
+        assert_eq!(code, 0, "b_first {b_first}: {out}");
+        let (_, out) = check(&r, &["--all"]);
+        let found = lines(&out, "SD624");
+        assert_eq!(found.len(), 1, "{out}");
+        assert!(found[0].contains("tests.test_valves.TestA"), "{}", found[0]);
+        assert!(!found[0].contains("TestB"), "{}", found[0]);
+    }
 }
 
 #[test]

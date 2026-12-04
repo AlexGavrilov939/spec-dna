@@ -157,16 +157,31 @@ pub struct Bind {
     /// the text of the definition line (`group_head`). It is for SD623 only
     /// (design 0.8.2, D106), and no field of the JSON output.
     pub group: Option<String>,
-    /// The `classname` and the `file` of the failed case that decides a failed
-    /// proof, where the report has them. `None` for a proof that is not failed,
-    /// and for a failed case that `decided` describes. It is for SD624 only
-    /// (design 0.8.2, `gate-holes`), and no field of the JSON output.
-    pub failed_in: Option<(Option<String>, Option<String>)>,
-    /// True if the failed cases of the name of a failed proof have more than one
-    /// place (a `classname` and a file). The place of the failed case is then
-    /// not known, and the diff mode of SD624 counts the finding as touched.
-    pub failed_unplaced: bool,
+    /// Where the failed cases of a failed proof stand, for SD624 only.
+    pub places: Places,
 }
+
+/// Where the failed cases of a failed proof stand, for SD624 only (design 0.8.2,
+/// `gate-holes`). It is no part of a bind: 2 binds are equal whatever their
+/// places, because the reference binder does not compute them.
+#[derive(Clone, Debug, Default)]
+pub struct Places {
+    /// The `classname` and the `file` of the failed case that the message names:
+    /// a case of the file of the tag first.
+    pub of_message: Option<(Option<String>, Option<String>)>,
+    /// The files that the report gives for the failed cases of the set, and for
+    /// the cases of a second name. A change to one of them touches the finding. A
+    /// failed case of the same name that the tag does not bind is not in it.
+    pub files: Vec<String>,
+}
+
+impl PartialEq for Places {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Places {}
 
 /// The case that decided a proof by a rule beside the set.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -7340,13 +7355,21 @@ impl<'a> Binder<'a> {
     /// case. Else it looks up each second name among the cases of the name of
     /// its test (R5).
     fn second_failed(&self, id: &Identity, read: Read) -> Option<&'a Case> {
-        let lang = lang_of(id.path)?;
+        self.second_failed_cases(id, read, false).into_iter().next()
+    }
+
+    /// The failed cases of a second name of the test of `id`: the first one, or
+    /// with `all` each one (SD624 needs the file of each).
+    fn second_failed_cases(&self, id: &Identity, read: Read, all: bool) -> Vec<&'a Case> {
+        let Some(lang) = lang_of(id.path) else {
+            return Vec::new();
+        };
         if matches!(id.form, Form::Call | Form::Fn | Form::Func) {
-            return None;
+            return Vec::new();
         }
         let names = self.second_names(id, lang, read);
         if names.is_empty() {
-            return None;
+            return Vec::new();
         }
         let cases: &'a [Case] = self.cases;
         let of_head = self.head_cases(&id.test.name, read);
@@ -7374,16 +7397,23 @@ impl<'a> Binder<'a> {
         }
         found.sort_unstable();
         found.dedup();
-        let mut found = found.into_iter().map(|i| &cases[i as usize]);
-        found.find(|case| {
-            case.outcome == Outcome::Fail
+        let mut out = Vec::new();
+        for case in found.into_iter().map(|i| &cases[i as usize]) {
+            if case.outcome == Outcome::Fail
                 && (self.of_these_names(id, &names, lang, case)
                     // A full table: each case of the name under another
                     // `classname` than that of the test counts (R6.3).
                     || names.full
                         && row_tail(lang, id.path, &id.test.name, case).is_some()
                         && id.row_and_file(case).1 != Field::Same)
-        })
+            {
+                out.push(case);
+                if !all {
+                    break;
+                }
+            }
+        }
+        out
     }
 
     /// The cases that did not pass, read once.
@@ -8047,6 +8077,39 @@ impl<'a> Binder<'a> {
         // that share their cases: the text of a failed row names the case.
         bind.shared =
             shared && !(bind.decided.is_none() && case.is_some_and(|v| wildcard(v).is_some()));
+        // The places of the failed cases, for SD624: the cases of the set that
+        // failed, and the cases of a second name that a rule beside the set
+        // decided. The set holds the cases that the tag binds, so a failed case of
+        // the same name that another test runs is not here. A case of the file of
+        // the tag comes first for the message.
+        if matches!(proof, Proof::Failed(_)) {
+            let failed: Vec<&Case> = set
+                .iter()
+                .map(|(_, j)| j.case)
+                .filter(|c| c.outcome == Outcome::Fail)
+                .collect();
+            let first = failed
+                .iter()
+                .find(|c| c.file.as_deref() == Some(path))
+                .or(failed.first());
+            if bind.decided.is_none() {
+                bind.places.of_message = first.map(|c| (c.classname.clone(), c.file.clone()));
+            }
+            let mut files: Vec<String> = failed.iter().filter_map(|c| c.file.clone()).collect();
+            if let Some(d) = &bind.decided {
+                files.extend(d.file.clone());
+                if matches!(d.by, DecidedBy::SecondName)
+                    && let Some(id) = &ident
+                {
+                    for c in self.second_failed_cases(id, read, true) {
+                        files.extend(c.file.clone());
+                    }
+                }
+            }
+            files.sort();
+            files.dedup();
+            bind.places.files = files;
+        }
         bind.case = match &proof {
             Proof::Passed(n, _) | Proof::Skipped(n) | Proof::Failed(n) => Some(n.clone()),
             Proof::Unbound => None,
@@ -8264,41 +8327,13 @@ pub fn bind_covers(root: &std::path::Path, covers: &mut [Cover], reads: &Reads) 
                 .ok()
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
         };
-        let (proof, mut bind) = binder.bind_with(
+        let (proof, bind) = binder.bind_with(
             &cv.path,
             &lines,
             (cv.line as usize).saturating_sub(1),
             cv.case.as_deref(),
             &read,
         );
-        // The place of a failed case, for SD624. A case of the file of the tag
-        // comes first. Else the place is known only when each failed case of the
-        // name has one place, so the message never names a case of another test.
-        // A case that a rule beside the set decided has its place in `decided`,
-        // but another failed case of the name can stand in another file: more
-        // than one place is never placed, so the diff mode counts the finding as
-        // touched.
-        if let Proof::Failed(name) = &proof {
-            let failed: Vec<&Case> = reads
-                .cases
-                .iter()
-                .filter(|c| c.outcome == Outcome::Fail && c.name == *name)
-                .collect();
-            let place = |c: &Case| (c.classname.clone(), c.file.clone());
-            let mut places: Vec<_> = failed.iter().map(|c| place(c)).collect();
-            places.sort();
-            places.dedup();
-            bind.failed_unplaced = places.len() > 1;
-            if bind.decided.is_none() {
-                let own = failed
-                    .iter()
-                    .find(|c| c.file.as_deref() == Some(cv.path.as_str()));
-                bind.failed_in = match own {
-                    Some(c) => Some(place(c)),
-                    None => (places.len() == 1).then(|| places.remove(0)),
-                };
-            }
-        }
         cv.proof = Some(proof);
         cv.bind = Some(bind);
     }
@@ -8755,12 +8790,7 @@ impl Evidence {
     /// names no failed case: the reports are not read, the requirement has a
     /// `verified-by`, or no bound case failed. A requirement with a failed case
     /// and a passed case is failed too, as for SD616.
-    pub fn failed(
-        &self,
-        di: u32,
-        d: &Doc,
-        r: usize,
-    ) -> Option<(String, Vec<String>, Vec<String>, bool)> {
+    pub fn failed(&self, di: u32, d: &Doc, r: usize) -> Option<(String, Vec<String>, Vec<String>)> {
         let proofs = self.proofs.get(&(di, r))?;
         if !d.verified_by.is_empty() || !d.parsed.reqs[r].verified_by.is_empty() {
             return None;
@@ -8787,7 +8817,11 @@ impl Evidence {
                     decided: Some(dec), ..
                 }) => (dec.classname.clone(), dec.file.clone()),
                 Some(Bind {
-                    failed_in: Some((c, f)),
+                    places:
+                        Places {
+                            of_message: Some((c, f)),
+                            ..
+                        },
                     ..
                 }) => (c.clone(), f.clone()),
                 _ => (None, None),
@@ -8812,17 +8846,18 @@ impl Evidence {
         // The files of each failed tag, not of the first one only: a change to any
         // of them touches the finding.
         let (mut tags, mut cases): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
-        let mut unplaced = false;
         for (j, (at, proof)) in proofs.iter().enumerate() {
             if matches!(proof, Proof::Failed(_)) {
                 tags.push(at.rsplit_once(':').map_or(at.as_str(), |x| x.0).to_string());
-                cases.extend(place_of(j).1);
-                unplaced |= binds
-                    .and_then(|b| b.get(j))
-                    .is_some_and(|b| b.failed_unplaced);
+                cases.extend(
+                    binds
+                        .and_then(|b| b.get(j))
+                        .into_iter()
+                        .flat_map(|b| b.places.files.clone()),
+                );
             }
         }
-        Some((text, tags, cases, unplaced))
+        Some((text, tags, cases))
     }
 
     /// The reason of the debt of requirement `r`, if the marker `proof-owed` has

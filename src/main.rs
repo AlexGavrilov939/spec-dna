@@ -1639,6 +1639,14 @@ fn bind_objects(head: &model::Corpus) -> Vec<String> {
     out
 }
 
+/// True if 2 lists of globs hold the same globs, in any order.
+fn same_globs(a: &[String], b: &[String]) -> bool {
+    let (mut a, mut b) = (a.to_vec(), b.to_vec());
+    a.sort();
+    b.sort();
+    a == b
+}
+
 /// True if `check` reads the test reports (design 0.8.0, D1): the option
 /// `--reports` (`reports`), a key `[evidence] reports` that is not empty, and a
 /// report code that is on.
@@ -1963,8 +1971,8 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let evidence_read_changed = own_cfg.is_some_and(|o| {
         reports_wanted(&cfg, true)
             && (!reports_wanted(o, true)
-                || o.evidence_reports != cfg.evidence_reports
-                || o.evidence_tests != cfg.evidence_tests)
+                || !same_globs(&o.evidence_reports, &cfg.evidence_reports)
+                || !same_globs(&o.evidence_tests, &cfg.evidence_tests))
     });
     let made_by_config = |d: &diag::Diag| {
         check::raised_by_config(own_cfg, d)

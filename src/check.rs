@@ -782,7 +782,7 @@ fn doc_diags(config: &Config, c: &Corpus, d: &Doc, facts: &Facts) -> Vec<Diag> {
             // A bound test case failed. SD624 replaces SD616 for the tag where
             // SD624 is on, and with SD624 off the tag keeps SD616. It is no
             // state code: the diff mode reports it where the diff touches the
-            // requirement, the test or the tag (`failed_files`).
+            // requirement, the test or the tag (`failed_is_touched`).
             out.push(diag(
                 d,
                 r.line,
@@ -2291,9 +2291,8 @@ pub fn failed_is_touched(
         return true;
     };
     ev.failed(di as u32, doc, ri)
-        .is_none_or(|(_, tags, cases, unplaced)| {
-            unplaced
-                || tags.iter().any(|f| paths.contains(&f.as_str()))
+        .is_none_or(|(_, tags, cases)| {
+            tags.iter().any(|f| paths.contains(&f.as_str()))
                 || cases.iter().any(|f| {
                     let f = crate::evidence::case_file(f, tree);
                     paths.iter().any(|t| crate::evidence::same_file(&f, t))
