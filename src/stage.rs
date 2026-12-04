@@ -1479,7 +1479,8 @@ pub fn next(
 /// file is not in the tree of `HEAD`, or the diff against the base has it. An
 /// existing test that the branch does not change gives no note, because SD913
 /// does not report it. With no base (`diff` is `None`) only the first test
-/// applies.
+/// applies. A glob in `Proof` is no file: it gives the note only when the diff
+/// holds a file that the glob matches.
 fn proof_note(
     repo: &Repo,
     cfg: &Config,
@@ -1501,7 +1502,16 @@ fn proof_note(
             && cfg.is_test_file(&path)
             && !change::in_scope(&files, &path)
             && !outside.contains(&path)
-            && (!repo.git.exists_in_head(&path) || diff.is_some_and(|d| d.kind(&path).is_some()))
+            && if path.contains(['*', '?', '[']) {
+                // A glob is no file. The work adds or edits a test that the
+                // glob matches, or there is no note.
+                diff.is_some_and(|d| {
+                    let glob = std::slice::from_ref(&path);
+                    d.files.iter().any(|(f, _)| change::in_scope(glob, f))
+                })
+            } else {
+                !repo.git.exists_in_head(&path) || diff.is_some_and(|d| d.kind(&path).is_some())
+            }
         {
             outside.push(path);
         }

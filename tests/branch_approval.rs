@@ -2910,6 +2910,41 @@ fn next_notes_a_proof_test_only_when_it_is_new_or_the_branch_edits_it() {
 }
 
 #[test]
+fn next_notes_a_proof_glob_only_when_the_branch_changes_a_file_that_it_matches() {
+    // A glob is no file: it exists in no tree. The note runs only when the
+    // branch adds or edits a file that the glob matches.
+    const EXISTING: &str = "tests/test_existing.py";
+    let r = Repo::with_config(&config(""));
+    r.write(REQ, VALVES);
+    r.write(CODE, CODE_OLD);
+    r.write(TEST, TEST_OLD);
+    r.write(EXISTING, TEST_OLD);
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write(INTENT, &intent("accepted", "routine"));
+    r.write(SPEC, &spec("approved"));
+    let covers = "The test covers `requirements/valves#sensor-timeout`.";
+    let proof = format!("Run `{TEST}` and `tests/test_*.py`.");
+    r.write(PLAN, &plan("approved", &FILES).replace(covers, &proof));
+    r.commit("the change");
+    let (code, out, err) = r.run(&["next", "valve-timeout"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        !out.contains("`Proof` names"),
+        "no matched file changed: {out}"
+    );
+    // The branch edits a file that the glob matches: the note comes.
+    r.write(EXISTING, &format!("{TEST_OLD}# edited\n"));
+    r.commit("edit a matched test");
+    let (_, out, _) = r.run(&["next", "valve-timeout"]);
+    assert!(
+        out.contains("note: `Proof` names `tests/test_*.py`, and no item of `Files` matches it;"),
+        "{out}"
+    );
+}
+
+#[test]
 fn next_gives_no_false_note_for_a_path_that_files_already_lists() {
     // The forms that name a path that `Files` lists, and the paths that are no
     // test file by name, give no note. A suffix is removed before the match.
