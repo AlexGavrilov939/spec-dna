@@ -206,6 +206,10 @@ impl Finding {
     }
 }
 
+/// The advice of SD646 for a summary (design 0.8.2, rule 5). A source at the
+/// root of its layer is in no area, so the layer can be in `rolls-up` already.
+const ROOT_SOURCE_WAY: &str = "add a source to its area: a source at the root of its layer is in no area, so move it into a folder of the area with `spec-dna mv`; or add the layer of its sources to `rolls-up`, if it is not there";
+
 /// The folders of a path, without the file: `a/b/c.md` gives `a`, `b`.
 fn folders(rel: &str) -> Vec<String> {
     let mut parts: Vec<&str> = rel.split('/').collect();
@@ -884,8 +888,14 @@ impl<'a> Rollup<'a> {
                             line: 1,
                             target: p.id.clone(),
                             message: format!(
-                                "`{}` rests on nothing: it has no pin and no item of a source layer is in its area, and `{}` pins it; add the layer of its sources to `rolls-up`, or add a source to its area; after a change that removed its last item, keep its text true",
-                                d.id, p.id
+                                "`{}` rests on nothing: it has no pin and no item of a source layer is in its area, and `{}` pins it; {}; after a change that removed its last item, keep its text true",
+                                d.id,
+                                p.id,
+                                if matches!(level, Level::Summary(_)) {
+                                    ROOT_SOURCE_WAY
+                                } else {
+                                    "add the layer of its sources to `rolls-up`, or add a source to its area"
+                                }
                             ),
                         },
                     ));
@@ -903,6 +913,49 @@ impl<'a> Rollup<'a> {
                 pin.key.is_none() && resolve(self.c, &pin) == Resolved::Item(Item::Doc(di))
             })
         })
+    }
+
+    /// The sources of the area `area` that lie at the root of their layer: each
+    /// is an item document (design 0.8.2, rule 5), and it is in the folder of its
+    /// layer with no folder below it. Such a document is in the root area, so no
+    /// summary has it in its frontier. Each entry is the path of the document and
+    /// the path that `spec-dna mv` moves it to, into a folder of `area`. The
+    /// entries are sorted by path.
+    fn root_sources(&self, area: &[String]) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = self
+            .c
+            .docs
+            .iter()
+            .filter(|d| {
+                d.ty != DocType::Summary
+                    && d.moved_to.is_none()
+                    && !d.type_failed
+                    && is_item_doc(self.config, d)
+                    && source_area(self.config, d).is_some_and(|a| a.is_empty())
+                    && self.at_layer_root(d)
+            })
+            .filter_map(|d| {
+                let (dir, file) = d.path.rsplit_once('/')?;
+                Some((d.path.clone(), format!("{dir}/{}/{file}", area.join("/"))))
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// True if the document is directly in the folder of its source layer.
+    fn at_layer_root(&self, d: &Doc) -> bool {
+        let Some(layer) = crate::check::doc_layer(self.config, d) else {
+            return false;
+        };
+        self.config.layers.layers()[layer]
+            .dir()
+            .and_then(|dir| {
+                rel_path(self.config, d)
+                    .strip_prefix(dir)?
+                    .strip_prefix('/')
+            })
+            .is_some_and(|rest| !rest.contains('/'))
     }
 
     /// The reason why the area of a summary has no item in its frontier (design
@@ -924,7 +977,17 @@ impl<'a> Rollup<'a> {
         statuses.sort_unstable();
         statuses.dedup();
         if under.is_empty() {
-            "no document of a source layer is in its area".to_string()
+            let roots = self.root_sources(area);
+            match roots.split_first() {
+                Some(((from, to), rest)) => format!(
+                    "no document of a source layer is in its area; `{from}` is at the root of its layer, so it is in no area: if it belongs to this area, run `spec-dna mv {from} {to}`{}",
+                    match rest.len() {
+                        0 => String::new(),
+                        n => format!("; {n} more at the root"),
+                    }
+                ),
+                None => "no document of a source layer is in its area".to_string(),
+            }
         } else if statuses == ["draft"] {
             if under.iter().all(|d| d.ty.has_requirements()) {
                 "each requirement under it is a draft".to_string()
@@ -982,7 +1045,7 @@ impl<'a> Rollup<'a> {
                         line: 1,
                         target: String::new(),
                         message: format!(
-                            "`{}` has no pin and an empty frontier ({}), and no roll-up document pins it, so `context` serves an empty summary; add an active requirement to its area, then run `spec-dna refresh {}`",
+                            "`{}` has no pin and an empty frontier ({}), and no roll-up document pins it, so `context` serves an empty summary; add an active requirement to its area, then run `spec-dna refresh {}`, or turn the code off for the project with `SD649 = \"off\"` under `[rules]`",
                             d.id,
                             self.empty_reason(area),
                             d.id

@@ -1,0 +1,83 @@
+format = 2
+change = "transcript-cost"
+scope = ["CHANGELOG.md", "docs/commands.md", "docs/transcript.md", "src/main.rs", "src/record.rs", "src/transcript.rs", "tests/cli.rs", "tests/fixtures/transcripts-cost/**"]
+paths = ["src/main.rs", "src/transcript.rs", "tests/cli.rs"]
+tree = "8893479ca3423ac3"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "72ad114328e24f72"
+session = "6de8be71-5c21-4988-9354-b22185da2143"
+agent = "unknown"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof commands at HEAD a215a6eb: pre-commit run --all-files passed, cargo fmt --check passed, cargo clippy --all-targets -- -D warnings gave no warning, cargo test --test cli -- transcript gave 51 passed and 0 failed. The log of the full cargo test at this HEAD (written after the last commit) has 88 test results with 0 failed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The 5 shapes of Proof, on the 0.8.1 binary (before) and on the build of the change (after), in a scratch repository. Research, new intent feature-a, acceptor record: before feature-a 15, after unassigned 1 and feature-a 14. Checker of A in a session with the record of B: before A 1 and B 14, after A 3 and B 12. 2 blocks and 2 entries on other ids: before 4 calls at least 0.079280 USD, after 2 calls at least 0.016680 USD (the USD of the 2 entries only). Guard of 1 block and 1 entry on one id: for 4 requests and 2 calls, the same before and after. Follow-up session: before unassigned, after in its change."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Delta point 1 with other first changes. A branch feat/feature-a is the first change, with a record of feature-b: the work before it is unassigned, and the episodes after it keep feature-a by inheritance. A path tie (rule 5) does not start rule 3: with no name and no branch, an earlier episode gets the record; with a later name, it is unassigned. The first name is in a subagent: main work before it is unassigned, a main episode after it with no name gets the record. A branch on a subagent episode as the first change gives the same split."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Delta point 2a, order of the lines: 240 random sessions (main and 2 subagents, start times with ties and with no time, names, a branch, a path tie, a record), each in 6 random orders of its episodes: 0 sessions gave 2 different JSON outputs. 2 files of one session given in both orders give the same figures. An unnamed main episode that starts with a named one, earlier in the file, is in the named change."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Bad timestamps on the first episode: a text that is no time, a number, null and year 9999 all count as the last episode and take the change of the episode before it. Year 0001 counts as the first and is unassigned. No crash and no error output."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Delta point 3, more shapes: blocks in one session and entries in another do not pair (4 calls, 2 lower limits). A block in a checker of change-a and its entry in a main request of change-b: change-a 0 calls, change-b 1 call, class routine 1 call. One block id on 2 streamed lines with an entry on another request: 1 call. 2 entries on one request and 1 block on another: 2 calls with the USD of the entries only. 2 blocks and 1 entry on one request plus 1 entry with no block: 2 calls, no lower limit. 3 blocks and no entry: 3 calls with 3 lower limits, as before. Entry before block in the file: 1 call. The subtraction in count_costs cannot underflow: a paid count is at most the blocks of a request less its entries."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Delta point 4: a follow-up session in a folder record ties; a follow-up with pending brief, result and text ties; a follow-up in an archive file ties; a session that is the follow-up of change-a and the acceptor of change-b gets change-a (first folder by name); a follow-up with session unknown does not tie a session with a real id; a record that does not parse ties nothing and gives no error; a session value with quotes is not printed in the text or the JSON."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "--change forces each episode, also in a session with a record: all input goes to the forced change."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Docs against code, resumed checker. Main episode at second 1 names nothing, subagent bbbb at second 2 names change-a (the first change), checker aaaa starts at second 3, the main agent names change-c at second 10, the checker is resumed at second 12, and the record of change-b has the session. The first checker episode gets change-b by rule 3 (the main agent has no change at its start). The resumed episode takes change-b from it by rule 6, not change-c. This follows delta point 2 as written, but the CHANGELOG says that a checker that is resumed after the main agent names a change is in that change."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Docs against code, session with no record. Main episode at second 1 names nothing, checker aaaa at second 2 names nothing, the main agent names change-a at second 5, the checker is resumed at second 6. 0.8.1 gives unassigned 11 and change-a 4. The build gives unassigned 3 and change-a 12: the resumed checker moves to change-a by the new fallback of rule 6. docs/transcript.md says that a session with no record keeps its figures except for the advisor calls, an episode with no timestamp and episodes that start at the same time."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Scope and shape: the diff from the base 9238fbf3 changes only CHANGELOG.md, docs/commands.md, docs/transcript.md, src/main.rs, src/transcript.rs, tests/cli.rs and the folder of the change. No writer of the JSON output changed, so no key is added, retired or renamed. The concern on the test of the record, the archive and the history is met: commit 6cdf8d1a changes it with the code and names the reason. docs/commands.md on the follow-up session matches record::add_follow_up and session_value. spec-dna next lists no stale summary."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "CHANGELOG.md"
+line = 72
+text = "The line says that a checker that is resumed after the main agent names a change is in that change. A subagent episode that rule 3 ties passes the change of the record to its later episodes by rule 6. So a checker whose first episode starts after a name of another subagent, while the main agent has no change yet, gets the record, and when it is resumed after the main agent names change C it stays in the change of the record, not in C (src/transcript.rs lines 1082 to 1094). The code follows delta point 2; the CHANGELOG text is wider than the rule."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/transcript.md"
+line = 141
+text = "The text says that a session that has no record keeps its figures, except for the advisor calls, an episode with no timestamp and episodes that start at the same time. The new fallback of rule 6 (a later subagent episode whose episode before has no change takes the change of the main agent at its start) also moves cost in a session with no record: a resumed checker goes from unassigned to the change that the main agent names (0.8.1: unassigned 11, change-a 4; build: unassigned 3, change-a 12)."

@@ -606,6 +606,16 @@ impl Git {
         (!s.is_empty()).then_some(s)
     }
 
+    /// True if the tree of `HEAD` has the file `path`. A repository with no
+    /// commit gives `false`.
+    pub fn exists_in_head(&self, path: &str) -> bool {
+        self.cmd(&["cat-file", "-e", &format!("HEAD:{path}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
     /// True if `path` is tracked, HEAD has it, and its text is the same in
     /// HEAD, in the index and in the working tree. A repository with no
     /// commit gives `false`.

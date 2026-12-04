@@ -17,7 +17,10 @@ describe('Gate', () => {
   });
 
   // covers: requirements/gates#entry-timeout
-  it('closes on timeout', () => {
-    expect(1).toBe(1);
-  });
+  it(
+    'closes on timeout',
+    () => {
+      expect(1).toBe(1);
+    },
+  );
 });

@@ -253,6 +253,10 @@ type Reports = Vec<(&'static str, String)>;
 /// The test file of a Vitest or Jest test with the tag above the test.
 const JS_TEST: &str = "describe('Valves', () => {\n  // covers: requirements/valves#flush\n  it('closes on timeout', () => {\n    expect(1).toBe(1);\n  });\n});\n";
 const JS_TWIN: &str = "describe('Valves', () => {\n  it('closes on timeout', () => {\n    expect(1).toBe(1);\n  });\n});\n";
+/// The same files with the title of the test on the line below `it(`, and the
+/// title of the group on the line below `describe(`.
+const JS_TEST_2_LINES: &str = "describe(\n  'Valves',\n  () => {\n    // covers: requirements/valves#flush\n    it(\n      'closes on timeout',\n      () => {\n        expect(1).toBe(1);\n      },\n    );\n  },\n);\n";
+const JS_TWIN_2_LINES: &str = "describe('Valves', () => {\n  it(\n    'closes on timeout',\n    () => {\n      expect(1).toBe(1);\n    },\n  );\n});\n";
 
 fn runners() -> Vec<Runner> {
     vec![
@@ -315,11 +319,59 @@ fn runners() -> Vec<Runner> {
             },
         },
         Runner {
+            name: "Jest with addFileAttribute, call head over 2 lines",
+            path: "tests/valves.test.js",
+            test: JS_TEST_2_LINES,
+            twin_path: "tests/pumps.test.js",
+            twin_test: JS_TWIN_2_LINES,
+            report: |c, t| {
+                let case = |file: &str, child: &str| {
+                    format!(
+                        "<testsuite name=\"Valves\" errors=\"0\" failures=\"0\" skipped=\"0\" time=\"0.3\" tests=\"1\"><testcase classname=\"Valves closes on timeout\" name=\"Valves closes on timeout\" time=\"0.002\" file=\"{file}\">{child}</testcase></testsuite>"
+                    )
+                };
+                let twin = t
+                    .map(|t| case("tests/pumps.test.js", t))
+                    .unwrap_or_default();
+                vec![(
+                    "r.xml",
+                    format!(
+                        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites name=\"jest tests\" tests=\"2\" failures=\"0\" errors=\"0\" time=\"0.5\">{}{twin}</testsuites>",
+                        case("tests/valves.test.js", c)
+                    ),
+                )]
+            },
+        },
+        Runner {
             name: "Vitest",
             path: "tests/valves.test.ts",
             test: JS_TEST,
             twin_path: "tests/pumps.test.ts",
             twin_test: JS_TWIN,
+            report: |c, t| {
+                let suite = |file: &str, child: &str| {
+                    format!(
+                        "<testsuite name=\"{file}\" timestamp=\"2026-01-01T00:00:00.000Z\" hostname=\"ci\" tests=\"1\" failures=\"0\" errors=\"0\" skipped=\"0\" time=\"0.001\"><testcase classname=\"{file}\" name=\"Valves &gt; closes on timeout\" time=\"0.001\">{child}</testcase></testsuite>"
+                    )
+                };
+                let twin = t
+                    .map(|t| suite("tests/pumps.test.ts", t))
+                    .unwrap_or_default();
+                vec![(
+                    "r.xml",
+                    format!(
+                        "<?xml version=\"1.0\" encoding=\"UTF-8\" ?><testsuites name=\"vitest tests\" tests=\"2\" failures=\"0\" errors=\"0\" time=\"0.01\">{}{twin}</testsuites>",
+                        suite("tests/valves.test.ts", c)
+                    ),
+                )]
+            },
+        },
+        Runner {
+            name: "Vitest, call head over 2 lines",
+            path: "tests/valves.test.ts",
+            test: JS_TEST_2_LINES,
+            twin_path: "tests/pumps.test.ts",
+            twin_test: JS_TWIN_2_LINES,
             report: |c, t| {
                 let suite = |file: &str, child: &str| {
                     format!(
@@ -500,6 +552,614 @@ fn a_tag_with_case_binds_to_the_case_that_it_names() {
     stamp(&r);
     let (_, out) = check(&r, &[]);
     assert!(has(&out, "SD617"), "{out}");
+}
+
+// A call head over 2 lines, and the wildcard of `case:` (the change `bind-fixes`)
+
+/// The test of Vitest with the tag above a test whose title is on the next line.
+const VITEST_2_LINES: &str = "describe('Valves', () => {\n  // covers: requirements/valves#flush\n  it(\n    'closes on timeout',\n    () => {\n      expect(1).toBe(1);\n    },\n  );\n});\n";
+
+#[test]
+fn a_tag_above_a_call_with_the_title_on_the_next_line_binds_its_case() {
+    let case = [("tests/valves.test.ts", "Valves > closes on timeout")];
+    let run = |child: &str| {
+        let cases: Vec<(&str, &str, &str)> = case.iter().map(|(f, n)| (*f, *n, child)).collect();
+        bind_check("tests/valves.test.ts", VITEST_2_LINES, &cases)
+    };
+    let (code, out) = run("");
+    assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{out}");
+    assert_eq!(code, 0, "{out}");
+    // The bind is real: a skipped case is named.
+    let (code, out) = run(SKIPPED);
+    let found = lines(&out, "SD617");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains("was skipped"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn a_tag_above_a_test_in_a_group_head_over_2_lines_binds_its_case() {
+    let layouts = [
+        // The title and the callback on the line below the head.
+        "describe(\n  'Valves', () => {\n    // covers: requirements/valves#flush\n    it('closes on timeout', () => {\n      expect(1).toBe(1);\n    });\n  },\n);\n",
+        // The title and the callback on 2 lines.
+        "describe(\n  'Valves',\n  () => {\n    // covers: requirements/valves#flush\n    it('closes on timeout', () => {\n      expect(1).toBe(1);\n    });\n  },\n);\n",
+        // Both heads over 2 lines.
+        "describe(\n  'Valves',\n  () => {\n    // covers: requirements/valves#flush\n    it(\n      'closes on timeout',\n      () => {\n        expect(1).toBe(1);\n      },\n    );\n  },\n);\n",
+    ];
+    for (i, text) in layouts.iter().enumerate() {
+        let (code, out) = bind_check(
+            "tests/valves.test.ts",
+            text,
+            &[("tests/valves.test.ts", "Valves > closes on timeout", "")],
+        );
+        assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{i}: {out}");
+        assert_eq!(code, 0, "{i}: {out}");
+    }
+}
+
+/// The test of a pytest file with a tag that names the cases of a test.
+fn wild(value: &str) -> String {
+    format!("# covers: requirements/valves#flush case:{value}\nVALUE = 1\n")
+}
+
+#[test]
+fn a_wildcard_binds_each_case_whose_name_starts_with_the_text_before_the_star() {
+    let both = [
+        ("tests.test_valves", "closes[1]", ""),
+        ("tests.test_valves", "closes[2]", ""),
+    ];
+    for value in ["\"closes*\"", "closes*"] {
+        let (code, out) = bind_check("tests/test_valves.py", &wild(value), &both);
+        assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{value}: {out}");
+        assert_eq!(code, 0, "{value}: {out}");
+    }
+    // A name that has no tail syntax binds as well: the test is not a key.
+    let (code, out) = bind_check(
+        "tests/test_valves.py",
+        &wild("\"close*\""),
+        &[
+            ("tests.test_valves", "closes slowly", ""),
+            ("tests.test_valves", "closes fast", ""),
+        ],
+    );
+    assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{out}");
+    assert_eq!(code, 0, "{out}");
+    // Each case counts: a failed case and a skipped case are named.
+    let (code, out) = bind_check(
+        "tests/test_valves.py",
+        &wild("\"closes*\""),
+        &[
+            ("tests.test_valves", "closes[1]", ""),
+            ("tests.test_valves", "closes[2]", FAILED),
+        ],
+    );
+    let found = lines(&out, "SD617");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains("`closes[2]` failed"), "{out}");
+    assert_eq!(code, 1, "{out}");
+    let (code, out) = bind_check(
+        "tests/test_valves.py",
+        &wild("\"closes*\""),
+        &[
+            ("tests.test_valves", "closes[1]", SKIPPED),
+            ("tests.test_valves", "closes[2]", ""),
+        ],
+    );
+    let found = lines(&out, "SD617");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains("`closes[1]` was skipped"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn a_value_with_no_star_stays_exact_and_a_wildcard_needs_a_text_before_it() {
+    let both = [
+        ("tests.test_valves", "closes[1]", ""),
+        ("tests.test_valves", "closes[2]", ""),
+    ];
+    // Guard: the exact name of 1 row binds that row only.
+    let (code, out) = bind_check("tests/test_valves.py", &wild("\"closes[1]\""), &both);
+    assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{out}");
+    assert_eq!(code, 0, "{out}");
+    // Guard: with no `*`, the head of the name binds no row.
+    let (code, out) = bind_check("tests/test_valves.py", &wild("closes"), &both);
+    assert!(has(&out, "SD617"), "{out}");
+    assert_eq!(code, 1, "{out}");
+    // A star with no text before it is no wildcard: `*` binds no case.
+    for value in ["*", "\"*\""] {
+        let (code, out) = bind_check("tests/test_valves.py", &wild(value), &both);
+        let found = lines(&out, "SD617");
+        assert_eq!(found.len(), 1, "{value}: {out}");
+        assert_eq!(code, 1, "{value}: {out}");
+    }
+    // The text before the star starts the name: it is no part inside it.
+    let (code, out) = bind_check("tests/test_valves.py", &wild("\"losess*\""), &both);
+    assert!(has(&out, "SD617"), "{out}");
+    assert_eq!(code, 1, "{out}");
+    let (code, out) = bind_check("tests/test_valves.py", &wild("\"loses*\""), &both);
+    assert!(has(&out, "SD617"), "{out}");
+    assert_eq!(code, 1, "{out}");
+    // A wildcard that binds no case gives the reason `no-case`.
+    let (code, out) = bind_check("tests/test_valves.py", &wild("\"opens*\""), &both);
+    let found = lines(&out, "SD617");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains("opens*"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn a_wildcard_that_binds_cases_of_a_module_name_of_2_files_is_a_weak_bind() {
+    // `test_valves` is the module of 2 files, so the 2 cases fit both of them.
+    let r = pr(
+        "strict",
+        REPORTS,
+        &[
+            ("tests/a/test_valves.py", &wild("\"closes*\"")),
+            ("tests/b/test_valves.py", "def test_closes():\n    pass\n"),
+        ],
+    );
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[
+                ("test_valves", "closes[1]", ""),
+                ("test_valves", "closes[2]", ""),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &[]);
+    let found = lines(&out, "SD621");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains("names the case `closes*`"), "{out}");
+    assert!(found[0].contains("cause `not-unique`"), "{out}");
+    assert!(!has(&out, "SD617"), "{out}");
+}
+
+#[test]
+fn a_weak_pass_of_a_wildcard_does_not_stand_beside_a_failed_case_of_another_file() {
+    // The line format has no full field, so the passed case is weak. The failed
+    // case is of `tests/test_b.py`, and its name starts with the same text. As
+    // for an exact name, it fails the tag.
+    for (value, passed, failed) in [
+        ("\"closes[1]\"", "closes[1]", "closes[1]"),
+        ("\"closes*\"", "closes[1]", "closes[2]"),
+    ] {
+        let r = pr(
+            "strict",
+            REPORTS,
+            &[
+                ("tests/test_a.py", &wild(value)),
+                ("tests/test_b.py", "def test_closes():\n    pass\n"),
+            ],
+        );
+        // The failed case has the `file` of the other test file: it is no case
+        // of the set, and only the rule of the weak pass sees it.
+        r.write(
+            "reports/lines.txt",
+            &lines_report(&[("pass", "-", passed), ("fail", "tests/test_b.py", failed)]),
+        );
+        stamp(&r);
+        let (code, out) = check(&r, &[]);
+        let found = lines(&out, "SD617");
+        assert_eq!(found.len(), 1, "{value}: {out}");
+        assert!(found[0].contains(&format!("`{failed}`")), "{value}: {out}");
+        assert!(found[0].contains("in tests/test_b.py"), "{value}: {out}");
+        assert!(found[0].contains("failed"), "{value}: {out}");
+        assert_eq!(code, 1, "{value}: {out}");
+    }
+}
+
+/// The cases of the parameterised test are absent from the report (a rename or
+/// a delete), and a test of the same file with a longer name has a case that
+/// starts with the same text. The wildcard binds that case of another test, so
+/// the bind is weak (SD621 `not-unique`), as the exact name gives `no-case`.
+#[test]
+fn a_wildcard_that_binds_a_case_of_another_test_of_the_file_is_a_weak_bind() {
+    let py = "# covers: requirements/valves#flush case:\"test_closes*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n\n\ndef test_closes_slowly():\n    assert True\n";
+    let js = "describe('Valves', () => {\n  // covers: requirements/valves#flush case:\"Valves closes*\"\n  it.each([1, 2])('closes %s', (n) => {\n    expect(n).toBe(n);\n  });\n\n  it('closes slowly', () => {\n    expect(1).toBe(1);\n  });\n});\n";
+    let jest = |name: &str| {
+        format!(
+            "<testcase classname=\"{name}\" name=\"{name}\" time=\"0.002\" file=\"tests/valves.test.js\"></testcase>"
+        )
+    };
+    let jest_report = |cases: &[&str]| {
+        let body: String = cases.iter().map(|c| jest(c)).collect();
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites name=\"jest tests\" tests=\"{n}\" failures=\"0\" errors=\"0\" time=\"0.5\"><testsuite name=\"Valves\" errors=\"0\" failures=\"0\" skipped=\"0\" time=\"0.3\" tests=\"{n}\">{body}</testsuite></testsuites>",
+            n = cases.len()
+        )
+    };
+    let pytest = |cases: &[&str]| {
+        let cases: Vec<(&str, &str, &str)> =
+            cases.iter().map(|n| ("tests.test_valve", *n, "")).collect();
+        junit("pytest", &cases)
+    };
+    // (path, test file, report) for the rows of the parameterised test absent,
+    // and for the rows present.
+    let rows: [(&str, &str, String); 4] = [
+        ("tests/test_valve.py", py, pytest(&["test_closes_slowly"])),
+        (
+            "tests/valves.test.js",
+            js,
+            jest_report(&["Valves closes slowly"]),
+        ),
+        (
+            "tests/test_valve.py",
+            py,
+            pytest(&["test_closes[1]", "test_closes[2]", "test_closes_slowly"]),
+        ),
+        (
+            "tests/valves.test.js",
+            js,
+            jest_report(&["Valves closes 1", "Valves closes 2", "Valves closes slowly"]),
+        ),
+    ];
+    for (i, (path, text, report)) in rows.iter().enumerate() {
+        let r = pr("strict", REPORTS, &[(path, text)]);
+        r.write("reports/r.xml", report);
+        stamp(&r);
+        let (_, out) = check(&r, &[]);
+        let found = lines(&out, "SD621");
+        assert_eq!(found.len(), 1, "{i}: {out}");
+        assert!(found[0].contains("cause `not-unique`"), "{i}: {out}");
+        assert!(!has(&out, "SD617"), "{i}: {out}");
+    }
+    // Guard: the exact name of the parameterised rows binds no case here.
+    let exact = py.replace("\"test_closes*\"", "\"test_closes[1]\"");
+    let r = pr("strict", REPORTS, &[("tests/test_valve.py", &exact)]);
+    r.write("reports/r.xml", &pytest(&["test_closes_slowly"]));
+    stamp(&r);
+    let (_, out) = check(&r, &[]);
+    assert!(has(&out, "SD617"), "{out}");
+    // Guard: the test under the tag is no other test. Its own case stays own.
+    let own = "# covers: requirements/valves#flush case:\"test_closes*\"\ndef test_closes():\n    assert True\n";
+    let r = pr("strict", REPORTS, &[("tests/test_valve.py", own)]);
+    r.write("reports/r.xml", &pytest(&["test_closes"]));
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+/// The wildcard binds the rows of another parameterised test of the file: the
+/// rows have the name of that test before a row tail, or a template of that test
+/// makes their title. The report has no row of the test under the tag, so the
+/// bind is weak (SD621), as an exact name gives `no-case`. The test under the
+/// tag keeps its own rows.
+#[test]
+fn a_wildcard_that_binds_the_rows_of_another_parameterised_test_is_a_weak_bind() {
+    let py = "# covers: requirements/valves#flush case:\"test_closes*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n\n\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes_slowly(n):\n    assert n\n";
+    let js = "describe('Valves', () => {\n  // covers: requirements/valves#flush case:\"Valves closes*\"\n  it.each([1, 2])('closes %s', (n) => {\n    expect(n).toBe(n);\n  });\n\n  it.each([1, 2])('closes slowly %s', (n) => {\n    expect(n).toBe(n);\n  });\n});\n";
+    let jest_report = |cases: &[&str]| {
+        let body: String = cases
+            .iter()
+            .map(|name| {
+                format!(
+                    "<testcase classname=\"{name}\" name=\"{name}\" time=\"0.002\" file=\"tests/valves.test.js\"></testcase>"
+                )
+            })
+            .collect();
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites name=\"jest tests\" tests=\"{n}\" failures=\"0\" errors=\"0\" time=\"0.5\"><testsuite name=\"Valves\" errors=\"0\" failures=\"0\" skipped=\"0\" time=\"0.3\" tests=\"{n}\">{body}</testsuite></testsuites>",
+            n = cases.len()
+        )
+    };
+    let pytest = |cases: &[&str]| {
+        let cases: Vec<(&str, &str, &str)> =
+            cases.iter().map(|n| ("tests.test_valve", *n, "")).collect();
+        junit("pytest", &cases)
+    };
+    // The rows of the other test only: the test under the tag never ran.
+    let weak: [(&str, &str, String); 2] = [
+        (
+            "tests/test_valve.py",
+            py,
+            pytest(&["test_closes_slowly[1]", "test_closes_slowly[2]"]),
+        ),
+        (
+            "tests/valves.test.js",
+            js,
+            jest_report(&["Valves closes slowly 1", "Valves closes slowly 2"]),
+        ),
+    ];
+    for (i, (path, text, report)) in weak.iter().enumerate() {
+        let r = pr("strict", REPORTS, &[(path, text)]);
+        r.write("reports/r.xml", report);
+        stamp(&r);
+        let (_, out) = check(&r, &[]);
+        let found = lines(&out, "SD621");
+        assert_eq!(found.len(), 1, "{i}: {out}");
+        assert!(found[0].contains("cause `not-unique`"), "{i}: {out}");
+        assert!(!has(&out, "SD617"), "{i}: {out}");
+    }
+    // Guard: the rows of the test under the tag, with the rows of the other
+    // test beside them, are not read as the other test's rows.
+    let strong: [(&str, &str, String); 2] = [
+        (
+            "tests/test_valve.py",
+            py,
+            pytest(&["test_closes[1]", "test_closes[2]"]),
+        ),
+        (
+            "tests/valves.test.js",
+            js,
+            jest_report(&["Valves closes 1", "Valves closes 2"]),
+        ),
+    ];
+    for (i, (path, text, report)) in strong.iter().enumerate() {
+        let r = pr("strict", REPORTS, &[(path, text)]);
+        r.write("reports/r.xml", report);
+        stamp(&r);
+        let (code, out) = check(&r, &[]);
+        assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{i}: {out}");
+        assert_eq!(code, 0, "{i}: {out}");
+    }
+    // Guard: another test with a shorter name is no owner of a longer row.
+    let short = "# covers: requirements/valves#flush case:\"test_closes*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n\n\ndef test_close():\n    assert True\n";
+    let r = pr("strict", REPORTS, &[("tests/test_valve.py", short)]);
+    r.write(
+        "reports/r.xml",
+        &pytest(&["test_closes[1]", "test_closes[2]"]),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+/// A wildcard names a prefix, so it can reach a case of another test file that
+/// starts with the same text. Only the `file` of a case tells that it is of
+/// another file. A case with no `file` is in the set, as it is for an exact name:
+/// it is weak, and a failed weak case fails the tag.
+#[test]
+fn a_wildcard_leaves_out_a_case_with_the_file_of_another_file_and_keeps_the_others() {
+    let own = "# covers: requirements/valves#flush case:\"test_closes*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n";
+    let other = "def test_closes_fast():\n    assert True\n";
+    let r = pr(
+        "strict",
+        REPORTS,
+        &[("tests/test_valves.py", own), ("tests/test_b.py", other)],
+    );
+    let with_file = |file: &str| {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites><testsuite name=\"pytest\" tests=\"3\"><testcase classname=\"tests.test_valves\" file=\"tests/test_valves.py\" name=\"test_closes[1]\"/><testcase classname=\"tests.test_valves\" file=\"tests/test_valves.py\" name=\"test_closes[2]\"/><testcase classname=\"tests.test_b\" file=\"{file}\" name=\"test_closes_fast\"><failure/></testcase></testsuite></testsuites>"
+        )
+    };
+    // The report gives the `file` of the failed case: it is another test.
+    r.write("reports/r.xml", &with_file("tests/test_b.py"));
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(
+        !has(&out, "SD616") && !has(&out, "SD617") && !has(&out, "SD621"),
+        "{out}"
+    );
+    assert_eq!(code, 0, "{out}");
+    // The report gives no `file`: the case is in the set, weak, and it failed.
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_valves", "test_closes[1]", ""),
+                ("tests.test_valves", "test_closes[2]", ""),
+                ("tests.test_b", "test_closes_fast", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(has(&out, "SD616") || has(&out, "SD617"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+/// A test in another file can run the test of the tag again (a subclass), and its
+/// failed row must fail the tag: no guess of another file leaves it out.
+#[test]
+fn a_wildcard_keeps_a_failed_row_that_a_subclass_in_another_file_runs() {
+    let base = "class TestBaseCl:\n    # covers: requirements/valves#flush case:\"test_cl_closes*\"\n    @pytest.mark.parametrize(\"n\", [1, 2])\n    def test_cl_closes(self, n):\n        assert n\n";
+    let sub =
+        "from tests.test_basecl import TestBaseCl\n\n\nclass TestSubCl(TestBaseCl):\n    pass\n";
+    let r = pr(
+        "strict",
+        REPORTS,
+        &[("tests/test_basecl.py", base), ("tests/test_subcl.py", sub)],
+    );
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_basecl.TestBaseCl", "test_cl_closes[1]", ""),
+                ("tests.test_basecl.TestBaseCl", "test_cl_closes[2]", ""),
+                ("tests.test_subcl.TestSubCl", "test_cl_closes[1]", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(has(&out, "SD616") || has(&out, "SD617"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+/// A `classname` that is a script name by its shape but a title by its meaning
+/// (`describe('format.js')`) is no path of another file.
+#[test]
+fn a_wildcard_keeps_the_rows_of_a_describe_title_that_looks_like_a_file() {
+    let own = "// covers: requirements/valves#flush case:\"format.js pads*\"\ndescribe('format.js', () => {\n  it.each([1, 2])('pads %s', (n) => {\n    expect(n).toBe(n);\n  });\n});\n";
+    let r = pr(
+        "strict",
+        REPORTS,
+        &[
+            ("tests/format.test.js", own),
+            ("src/format.js", "export {};\n"),
+        ],
+    );
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "runner",
+            &[
+                ("format.js", "format.js pads 1", ""),
+                ("format.js", "format.js pads 2", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(!out.contains("no case of the test file"), "{out}");
+    assert!(has(&out, "SD616") || has(&out, "SD617"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+/// A file of the tree that only shares a word with the `classname` of an own
+/// case is no sign of another file: the case stays in the set.
+#[test]
+fn a_wildcard_keeps_an_own_case_whose_classname_names_no_other_file_by_a_sure_sign() {
+    // A subclass in the tag file fails. A tracked file `TestPya.py` at the root
+    // has the name of that class, but no module `tests.test_pya.TestPya` is a
+    // path of it: the failed row is an own row, and the tag fails.
+    let own = "class TestBasePya:\n    # covers: requirements/valves#flush case:\"test_pya_closes*\"\n    @pytest.mark.parametrize(\"n\", [1, 2])\n    def test_pya_closes(self, n):\n        assert n\n\n\nclass TestPya(TestBasePya):\n    pass\n";
+    let r = pr(
+        "strict",
+        REPORTS,
+        &[("tests/test_pya.py", own), ("TestPya.py", "x = 1\n")],
+    );
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_pya.TestBasePya", "test_pya_closes[1]", ""),
+                ("tests.test_pya.TestBasePya", "test_pya_closes[2]", ""),
+                ("tests.test_pya.TestPya", "test_pya_closes[1]", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(has(&out, "SD616") || has(&out, "SD617"), "{out}");
+    assert_eq!(code, 1, "{out}");
+    // A word that names a source file is no sign: the case stays, weak.
+    let own = "// covers: requirements/valves#flush case:\"closes*\"\nconst x = 1;\n";
+    let r = pr(
+        "strict",
+        REPORTS,
+        &[
+            ("tests/valves.test.ts", own),
+            ("src/Valves.ts", "export {};\n"),
+        ],
+    );
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "runner",
+            &[("Valves", "closes a", ""), ("Valves", "closes b", "")],
+        ),
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &[]);
+    assert!(!has(&out, "SD617"), "{out}");
+    assert!(
+        !out.contains("no case of the test file"),
+        "the cases stay in the set: {out}"
+    );
+}
+
+/// The text of the failed row of one parameterised test names the case: the rows
+/// of a wildcard are no tests that share their cases.
+#[test]
+fn a_failed_row_of_a_wildcard_has_the_plain_text_of_a_failed_case() {
+    let own = "# covers: requirements/valves#flush case:\"test_shut*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_shut(n):\n    assert n\n";
+    let r = pr("strict", REPORTS, &[("tests/test_w2.py", own)]);
+    r.write(
+        "reports/r.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_w2", "test_shut[1]", ""),
+                ("tests.test_w2", "test_shut[2]", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    let found = lines(&out, "SD617");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].contains("the bound case `test_shut[2]` failed"),
+        "{out}"
+    );
+    assert!(!out.contains("share their cases"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+/// The text of `no-case` for a wildcard names the test file: a case of another
+/// file that starts with the text is no case of the tag.
+#[test]
+fn the_no_case_text_of_a_wildcard_names_the_test_file() {
+    let own = "# covers: requirements/valves#flush case:\"test_gone*\"\ndef test_here():\n    assert True\n";
+    let r = pr(
+        "strict",
+        REPORTS,
+        &[("tests/test_a.py", own), ("tests/test_other.py", "x = 1\n")],
+    );
+    r.write(
+        "reports/r.xml",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites><testsuite name=\"pytest\" tests=\"1\"><testcase classname=\"tests.test_other\" file=\"tests/test_other.py\" name=\"test_gone_x\"/></testsuite></testsuites>",
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    let found = lines(&out, "SD617");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains("no case of the test file"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn a_wildcard_tag_above_no_test_makes_no_test_of_the_file_another_test() {
+    // The tag stands above no test, so no test is under it: each test of the
+    // file is a test that the text names. Its rows are own cases.
+    let text = format!(
+        "{}\n\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n",
+        wild("\"test_closes*\"")
+    );
+    let (code, out) = bind_check(
+        "tests/test_valves.py",
+        &text,
+        &[
+            ("tests.test_valves", "test_closes[1]", ""),
+            ("tests.test_valves", "test_closes[2]", ""),
+        ],
+    );
+    assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn a_wildcard_binds_the_cases_of_a_parameterised_test_with_a_file_of_its_runner() {
+    // Jest with `addFileAttribute`: `it.each` makes 1 title for each row.
+    let text = "// covers: requirements/valves#flush case:\"Valves closes*\"\nconst x = 1;\n";
+    let r = pr("strict", REPORTS, &[("tests/valves.test.js", text)]);
+    let case = |name: &str| {
+        format!(
+            "<testcase classname=\"{name}\" name=\"{name}\" time=\"0.002\" file=\"tests/valves.test.js\"></testcase>"
+        )
+    };
+    r.write(
+        "reports/r.xml",
+        &format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites name=\"jest tests\" tests=\"2\" failures=\"0\" errors=\"0\" time=\"0.5\"><testsuite name=\"Valves\" errors=\"0\" failures=\"0\" skipped=\"0\" time=\"0.3\" tests=\"2\">{}{}</testsuite></testsuites>",
+            case("Valves closes a"),
+            case("Valves closes b")
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD617") && !has(&out, "SD621"), "{out}");
+    assert_eq!(code, 0, "{out}");
 }
 
 #[test]
@@ -763,6 +1423,51 @@ fn a_report_of_an_unknown_format_gives_sd615() {
     let (code, out, err) = r.run(&["evidence", "stamp"]);
     assert_eq!(code, 1, "{out}{err}");
     assert!(err.contains("unknown format"), "{err}");
+}
+
+#[test]
+fn a_report_of_0_bytes_gives_the_message_empty_and_names_the_file() {
+    for (what, text) in [("0 bytes", ""), ("white space", "  \n\t\n")] {
+        let r = pr("strict", REPORTS, &[("tests/test_valves.py", PY_TEST)]);
+        r.write("reports/empty.xml", text);
+        // A good report in the same batch gets no stamp: `stamp` still stops.
+        r.write(
+            "reports/junit.xml",
+            &junit(
+                "pytest",
+                &[("tests.test_valves", "test_closes_on_timeout", "")],
+            ),
+        );
+        let (code, out, err) = r.run(&["evidence", "stamp"]);
+        assert_eq!(code, 1, "{what}: {out}{err}");
+        assert!(err.contains("`reports/empty.xml`: "), "{what}: {err}");
+        assert!(err.contains("the report is empty"), "{what}: {err}");
+        assert!(!err.contains("unknown format"), "{what}: {err}");
+        assert!(!r.dir.join("reports/junit.xml.stamp").exists(), "{what}");
+        // SD615 gives the same words.
+        let (code, out) = check(&r, &[]);
+        let found = lines(&out, "SD615");
+        let empty: Vec<_> = found
+            .iter()
+            .filter(|l| l.contains("`reports/empty.xml` is unreadable"))
+            .collect();
+        assert_eq!(empty.len(), 1, "{what}: {out}");
+        assert!(empty[0].contains("the report is empty"), "{what}: {out}");
+        assert!(!empty[0].contains("unknown format"), "{what}: {out}");
+        assert_eq!(code, 1, "{what}: {out}");
+    }
+}
+
+#[test]
+fn a_run_that_writes_a_report_of_0_bytes_gives_the_message_empty() {
+    let r = pr("strict", REPORTS, &[("tests/test_valves.py", PY_TEST)]);
+    std::fs::create_dir_all(r.dir.join("reports")).unwrap();
+    let (code, out, err) = r.run(&["evidence", "run", "--", "sh", "-c", ": > reports/out.xml"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("`reports/out.xml`: "), "{err}");
+    assert!(err.contains("the report is empty"), "{err}");
+    assert!(!err.contains("unknown format"), "{err}");
+    assert!(!r.dir.join("reports/out.xml.stamp").exists());
 }
 
 // The line format

@@ -1226,7 +1226,7 @@ impl<'a> Ctx<'a> {
             false,
             Step::Finish,
             format!(
-                "run `spec-dna finish {slug} --dry-run`, read the diff, then run `spec-dna finish {slug}` and commit the result with the code"
+                "run `spec-dna finish {slug} --dry-run`, read the diff, then run `spec-dna finish {slug}` and commit the result in the pull request of the code or in a pull request of its own"
             ),
         ));
         report(Stage::Deploy, items, None)
@@ -1404,7 +1404,14 @@ pub fn next(
     // The note of an old plan comes before the note of the roll-up (D86).
     notes.extend(view.old_plan.get(slug).cloned());
     notes.extend(rollup_note(cfg, &view.head, ch, r.stage));
-    notes.extend(proof_note(repo, cfg, &view.head, ch, r.stage));
+    notes.extend(proof_note(
+        repo,
+        cfg,
+        &view.head,
+        view.diff.as_ref(),
+        ch,
+        r.stage,
+    ));
     if json {
         let items = r.items.iter().map(|i| {
             let o = Obj::new()
@@ -1467,10 +1474,18 @@ pub fn next(
 /// that [`proof_test_path`] reads as a path of a test file, and that matches
 /// `[evidence] tests`, counts. With `[evidence] tests = []` no span is a test
 /// file, so there is no note.
+///
+/// The note runs only for a test that the work adds or edits (0.8.2, rule 4): the
+/// file is not in the tree of `HEAD`, or the diff against the base has it. An
+/// existing test that the branch does not change gives no note, because SD913
+/// does not report it. With no base (`diff` is `None`) only the first test
+/// applies. A glob in `Proof` is no file: it gives the note only when the diff
+/// holds a file that the glob matches.
 fn proof_note(
     repo: &Repo,
     cfg: &Config,
     head: &Corpus,
+    diff: Option<&Diff>,
     ch: &Change,
     stage: Stage,
 ) -> Option<String> {
@@ -1487,6 +1502,16 @@ fn proof_note(
             && cfg.is_test_file(&path)
             && !change::in_scope(&files, &path)
             && !outside.contains(&path)
+            && if path.contains(['*', '?', '[']) {
+                // A glob is no file. The work adds or edits a test that the
+                // glob matches, or there is no note.
+                diff.is_some_and(|d| {
+                    let glob = std::slice::from_ref(&path);
+                    d.files.iter().any(|(f, _)| change::in_scope(glob, f))
+                })
+            } else {
+                !repo.git.exists_in_head(&path) || diff.is_some_and(|d| d.kind(&path).is_some())
+            }
         {
             outside.push(path);
         }
