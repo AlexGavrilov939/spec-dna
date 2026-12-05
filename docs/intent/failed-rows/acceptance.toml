@@ -1,0 +1,101 @@
+format = 2
+change = "failed-rows"
+scope = ["CHANGELOG.md", "docs/adr/0034-the-identity-of-a-test-case.md", "docs/diagnostics.md", "src/evidence.rs", "tests/evidence_reports.rs"]
+paths = ["src/evidence.rs", "tests/evidence_reports.rs"]
+tree = "a60274154a578cb5"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "3e2c9e47a6cdc6b4"
+session = "6de8be71-5c21-4988-9354-b22185da2143"
+agent = "claude-code"
+model = "claude-opus-5-5"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `pre-commit run --all-files`, `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` pass on HEAD 54cd2090. `cargo test --no-fail-fast` passes: 4051 passed, 4 ignored, 88 suites, exit 0 (target folder in the scratch folder). The tree stays clean. The binary of HEAD is bin-fr (0.8.2). A base binary was built from 777e106b in the scratch folder for each compare below."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Failed row: a tag above a pytest `parametrize` test, `test_close_ok[1]` passed and `test_close_ok[2]` failed. Base: the warning SD616, exit 0. HEAD: the error SD624 that names `test_close_ok[2]` and `tests.test_valves`, no SD616, exit 1. Strict: SD624 error. Lite: nothing. With `SD624 = \"off\"`: the SD616 text of 0.8.1 on base and HEAD."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Go subtests: `TestTimeout` failed, `TestTimeout/no_reply` failed, `TestTimeout/late` passed. Base: SD616. HEAD: SD624, exit 1."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Guards: 2 classes `TestA` with `test_x[1]` in one report, failed + passed, failed + skipped, and failed + failed + passed: SD616 on base and HEAD. Go `-count=2` with `TestTimeout` failed and passed: SD616 on both. jest-junit defaults, 2 files with `Valves flushes`, failed + passed: SD616 on both. A single failed pytest test: SD624 on both. A single skipped test: SD616 on both."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A name that each case failed: Go `-count=2` with both runs failed, jest-junit defaults with 2 files both failed, a line report with no path and `test_broken` failed 2 times, a top-level Playwright test failed in 2 projects. Base: SD616. HEAD: SD624, exit 1."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Playwright, the default JUnit reporter, a test in `test.describe`, one report, one `testsuite` for each project: failed + passed, failed + failed, failed + skipped, 3 projects failed + passed + passed, passed + failed + skipped, failed + failed + passed. SD624 on base and HEAD, exit 1. Passed + passed and skipped + passed: no finding. With `includeProjectInTestName` (`[chromium] Valves › flushes`), also with no describe, and 2 cases of `[chromium]` failed + passed (a retry shape): SD624 on both. One report for each project: SD624 on both. The blocker of the first record is fixed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A top-level Playwright test with no project prefix, failed in one project and passed or skipped in the other: SD616 on base and HEAD. Limit 14 of docs/test-report.md says that these 2 cases count as 2 cases, so Rule 1 gives SD616. Not a regression."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "2 tests `test_init` in tests/test_a.py (tag, passed) and tests/test_b.py (failed), in a line report with no path (`pass<TAB>-<TAB>test_init`, `fail<TAB>-<TAB>test_init`): base SD616, exit 0; HEAD the error SD624 `the bound case test_init failed in the report`, exit 1. The same 2 cases in a JUnit report with no `classname` and no `file`: the same. With one path for both lines, or in pytest with one `classname`, the same shape (2 cases of one name, failed + passed) gives SD616 on HEAD. With 2 paths the report tells the files apart, and SD624 (a weak pass beside a failed case) is correct. `show --reports --json` gives the bind `cases: 2`, `shared: true`, `result: failed`."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "One set with a clash of one name and a name that each case failed: Go `-count=2`, `TestTimeout` failed in both runs, `no_reply` and `late` each failed once and passed once. HEAD: the warning SD616 `the tests of the name TestTimeout ... share their cases, and the case TestTimeout failed`, exit 0. The same with 2 classes `TestA`: `test_x[1]` failed + passed and `test_x[2]` failed + failed gives SD616; without the clash of `[1]`, HEAD gives SD624."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Wildcard `case:\"Valves flushes row*\"`, jest-junit defaults: row 1 passed, row 2 failed gives SD624 on base and HEAD. Row 1 failed + passed (one name 2 times) and row 2 passed: base SD624, exit 1; HEAD SD616, exit 0. Rule 1 asks for SD616 here, and 0.8.1 gave SD616, so it is no regression for a user."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Notes of the first record: the clash is built in one pass (a HashMap, src/evidence.rs:8123). 20,000 and 40,000 failed rows: HEAD 1.74 s and 1.93 s, base 0.58 s and 0.36 s (with a test run beside them): no quadratic growth. The SD624 text of a failed row is plain and names the classname and the tag. The 4 new tests have no duplicate guard."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Repository and scope: `spec-dna check --base 777e106b` gives 0 new errors and 2 new warnings (SD703 on ADR 0034, 13,829 characters, under the hard budget of 14,000; SD605 on its amendment). The diff touches only the 5 paths of `Files` and the folder of the change. Security: no new input, secret or access. No name of a consumer project. `spec-dna next` lists no stale summary."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Diff mode with a failed row, `check --reports --base main`: a branch that edits the test file gives 1 new error SD624, exit 1. A branch that edits only src/valves.py gives no SD624, exit 0."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/evidence.rs"
+line = 8123
+text = "The flag `clash` reads the cases of `set` only. The cases of a summary (line 7982, `candidates` with `summed`: the line format, a case with no `classname` and no `file`) are bound cases too: lines 8012 to 8014 add them to the worst, and `cases` counts them. For such a set `clash` stays false, so 2 tests of one name in one report, one failed and one passed, give the error SD624 at the tag of the test that passed, where base gave SD616. This breaks Rule 1 of the spec (SD616 stays where a failed case of the set shares its name, in one report, with a case that did not fail) and the SD624 row of docs/diagnostics.md. The same shape with one path for both cases, or with one `classname` (the guard of 2 classes `TestA`), gives SD616, so the result depends on the shape of the report. Repro: tests/test_a.py with the tag above `def test_init()`, tests/test_b.py with `def test_init()`, report `reports/r.txt`: `spec-dna-report 1`, `pass<TAB>-<TAB>test_init`, `fail<TAB>-<TAB>test_init`; `spec-dna evidence stamp && spec-dna check --reports --all` exits 1 with SD624. No test covers a summary."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/evidence.rs"
+line = 8131
+text = "`clash` is true when any failed case of the set shares its name with a case that did not fail. Then the tag stays SD616, also when another failed name of the same set failed in each of its cases. Rule 1 says that a name that each case of the set failed is a failure, and the intent says that SD616 stays for a failed case only when a case of the same name did not fail. Such a failure gives the warning SD616, and `check` exits 0, so the failed test can reach `master`. Repro: a Go tag above `TestTimeout` with the subtests `no_reply` and `late`, a report of `go test -count=2` with `TestTimeout` failed in both runs, and `no_reply` and `late` each failed in one run and passed in the other: SD616 that names `TestTimeout`, exit 0. The test should give SD624 when a failed case of the set does not clash. No test covers a mixed set."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/evidence.rs"
+line = 8094
+text = "A wildcard set has `shared` false, so an SD616 for a clash in it uses the plain text `the bound case <case> failed in the report`, a warning that does not say why a failed case is no error (the report does not tell which test failed). The shared-set text, or a short reason, would tell the user. No test covers a clash in a wildcard set."
