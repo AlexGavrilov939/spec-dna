@@ -31,14 +31,14 @@ ADR 0006 has 2 characters of room under the hard budget, so this ADR holds the n
 
 ## Decision Outcome
 
-Option 1. The questions Q8, Q9, Q10, Q19 and Q26 of the design stay with the owner.
+Option 1. The owner answered Q8, Q9, Q10, Q19 and Q26 of the design on 2026-12-05: the recommended options.
 
 ### The table
 
 - The proposal is the highest floor of the rows that apply. With no row, it is `routine` for a change with an intent. For a diff with no change, it is `small-fix` with the policy `three-class`, and `routine` with `two-class`.
 - The rows `layer-delta`, `layer-diff` and `path` are the 3 facts of 0.8.2. They keep their facts, their effect on the class for the acceptance, and the message of SD917 when only they apply.
-- The row `watch` gives the floor `higher-risk` when a path matches a glob of `[change] watch-paths`. `init` can propose the test gates and the rule files of a new project for it (Q10). The row reads the path, not the content of an edit. With no key, the row does not apply.
-- The row `size` gives the floor `higher-risk` when the diff of the change has more files or more lines than `[change] large-change` (`{ files = <n>, lines = <n> }`). With no key, the row does not apply.
+- The row `watch` gives the floor `higher-risk` when a path matches a glob of `[change] watch-paths`. In a new configuration of `standard` or `strict`, `init` writes the test gates and the rule files of D122 that exist, and the configuration files of each test runner that it detects (Q10). The row reads the path, not the content of an edit. With no key, the row does not apply.
+- The row `size` gives the floor `higher-risk` when the diff of the change has more files or more lines than `[change] large-change` (`{ files = <n>, lines = <n> }`). With no key, the row does not apply. In a new configuration of `standard` or `strict`, `init` writes `{ files = 100, lines = 10000 }` (Q9).
 - The row `owner` gives the floor `routine` when a path matches a glob of `[owners]`. It shows only for a diff with no change, in the proposal only. Q19 asks whether SD917 reads it.
 - The new rows raise the proposal only, and SD917 reads only a row that a key turns on. For a diff with no change, SD917 reads only the rows `layer-diff` and `path`, as in 0.8.2, and `classify` shows the other rows (Q26). The new rows do not change the class for the acceptance. A current project with no new key thus gets no new finding.
 - The rows `watch` and `size` do not count a file that `init` writes whole. `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` and a hook file count only when their text outside the part of spec-dna changes. The row `path` reads each path as in 0.8.2, because it is also the rule of the acceptance.

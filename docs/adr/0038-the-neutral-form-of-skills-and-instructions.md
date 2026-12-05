@@ -25,7 +25,7 @@ ADR 0003 is over the hard budget of 14,000 characters, ADR 0004 has 17 character
 
 ## Decision Outcome
 
-Option 1.
+Option 1. The owner answered Q1, Q2, Q24 and Q25 of the design on 2026-12-05: the recommended options.
 
 ### The form
 
