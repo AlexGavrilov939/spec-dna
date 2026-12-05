@@ -14,7 +14,7 @@ Reads: read a file of more than about 1,000 lines by symbol or by line range: fi
 
 ## You own
 
-- `src/approval.rs`, `src/check.rs`, `src/diag.rs`, `src/drift.rs`, `src/cite.rs`, `src/evidence.rs` and `src/lint.rs`
+- `src/approval.rs`, `src/check.rs`, `src/diag.rs`, `src/drift.rs`, `src/cite.rs`, `src/evidence.rs`, `src/floor.rs` and `src/lint.rs`
 - The function `check` in `src/harness.rs` (SD501, SD502, SD504, SD505)
 - The `check` handler in `src/main.rs`
 - `docs/diagnostics.md` and `docs/profiles.md`

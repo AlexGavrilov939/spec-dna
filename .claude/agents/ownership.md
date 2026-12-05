@@ -162,6 +162,7 @@ src/templates.rs                     COR
 src/layer.rs                         COR: the layer graph, its levels, the file order and `layer add`/`layer list`
 src/change.rs                        COR: the change model, the delta lines, the tasks of a plan
 src/lifecycle.rs                     DIA: the checks of a change (SD905, SD910 to SD917, SD919 to SD925) and the lifecycle base
+src/floor.rs                         DIA: the class floor (ADR 0040): the table of rows, the proposal, the moment, the size of a change and the reason texts. COR is C for `classify`, `next` and `status`
 src/approval.rs                      DIA: the walk of the commits of a branch and the approval commits (ADR 0012)
 src/approve.rs                       COR: approve, the status commit of a person
 src/record.rs                        COR: the acceptance record (D3 of 0.8.0): the reader, the rules of a valid record, the tree hash over `paths`, the brief and the writer of the skeleton. DIA is C for the rules that SD928 reports
@@ -239,11 +240,13 @@ tests/accept_cmd.rs                  COR: `accept`, the skeleton and the brief o
 tests/accept_archive_owner.rs         COR: the archive file that belongs to a change by its field `change`
 tests/accept_followup.rs, tests/accept_stop.rs   COR: the follow-up of a note (D73) and the stop rule (D74). DIA is C for SD929 and SD941
 tests/acceptance_need.rs             DIA: the rule "a change that needs a record" and the key `[change] acceptance-for` (D70, ADR 0032)
+tests/class_floor.rs                 DIA: SD917 and the rows of the class floor, `implements:`, and the class for the acceptance (ADR 0040)
 tests/owners.rs                      COR: the table `[owners]`, the roles of the brief. DIA is C for SD933
 tests/rollup_checks.rs, tests/rollup_refresh.rs   HYG: the roll-up checks (SD641 to SD645) and `refresh`. DIA is C for the checks
 tests/acceptance_checks.rs           DIA: the record in `finish` (steps 5.2 and 5.5) and in `check`, the archive file and SD927 to SD931, SD933 and SD935. HYG is C for the cases of `finish`
 tests/tree_binary.rs                 COR
 tests/change_model.rs, tests/change_config.rs, tests/git_lifecycle.rs, tests/lifecycle_commands.rs, tests/lifecycle_log.rs, tests/review_fixes.rs, tests/config_step2.rs   COR
+tests/classify_cmd.rs                COR: `classify`, the note of `next`, the field `proposal` and the token of `status`. TST: the guard of `lite` and its golden files
 tests/common/mod.rs, tests/common_helpers.rs   TST: the shared git fixtures. Every agent uses them
 tests/init_change.rs, tests/init_language.rs, tests/init_profiles.rs   INI
 tests/init_graph.rs                  INI
@@ -269,6 +272,7 @@ tests/upgrade_first_pr.rs            DIA
 tests/upgrade_fixtures.rs, tests/upgrade_v061.rs   TST
 tests/golden/                        The agent of the command. INI: tests/golden/harness/ (also tests/golden/harness/old-skills/, the skill files that 0.6.1 wrote) and tests/golden/evals/. COR: tests/golden/upgrade/config/
 tests/fixtures/corpus/               TST
+tests/fixtures/classify/             TST: the data of the history test of the class floor (ADR 0040). DIA: its use in src/floor.rs
 tests/fixtures/brownfield/           INI
 tests/fixtures/layouts/              INI
 tests/fixtures/demo/                 INI
