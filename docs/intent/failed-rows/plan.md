@@ -15,10 +15,10 @@ status: approved
 
 The responsible agent of t1 is `test-engineer`, of t2 `diagnostics-engineer`, and of t3 `docs-editor`.
 
-- [ ] t1: Write the tests that fail before the fix: a failed row of a parameterised test, a failed Go subtest and a failed row beside a passed row, and the guard of 2 tests with one name. Files: `tests/evidence_reports.rs`. Verify: each new test fails on the base and the guard passes. Hours: 2.
-- [ ] t2: Add the flag `clash` and use it where SD624 takes the failed tag. Files: `src/evidence.rs`. Verify: `cargo test --test evidence_reports` and `cargo test --bin spec-dna` pass. Hours: 2.
-- [ ] t3: Write the docs, the sentence of ADR 0034 and the CHANGELOG lines. Files: `docs/diagnostics.md`, `docs/adr/0034-the-identity-of-a-test-case.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files`. Hours: 1.
-- [ ] t4: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish failed-rows --dry-run`. Hours: 2.
+- [x] t1: Write the tests that fail before the fix: a failed row of a parameterised test, a failed Go subtest and a failed row beside a passed row, and the guard of 2 tests with one name. Files: `tests/evidence_reports.rs`. Verify: each new test fails on the base and the guard passes. Hours: 2.
+- [x] t2: Add the flag `clash` and use it where SD624 takes the failed tag. Files: `src/evidence.rs`. Verify: `cargo test --test evidence_reports` and `cargo test --bin spec-dna` pass. Hours: 2.
+- [x] t3: Write the docs, the sentence of ADR 0034 and the CHANGELOG lines. Files: `docs/diagnostics.md`, `docs/adr/0034-the-identity-of-a-test-case.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files`. Hours: 1.
+- [x] t4: Run the independent check and the acceptance pass, and finish the change. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish failed-rows --dry-run`. Hours: 2.
 
 ## Risks
 
