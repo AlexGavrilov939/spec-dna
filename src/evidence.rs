@@ -182,7 +182,8 @@ pub struct Places {
     /// or skipped): the report does not tell which test failed, so the finding
     /// stays SD616. The rows of one parameterised test and the subtests of a Go
     /// test have different names, and a name that each case failed is a failure,
-    /// also beside a name that has such a twin. The cases of a summary count.
+    /// also beside a name that has such a twin. The cases of a summary count. A
+    /// wildcard tag has no twin.
     pub clash: bool,
 }
 
@@ -8157,8 +8158,13 @@ impl<'a> Binder<'a> {
                     })
             };
             let is_failed = |(c, _): &&(&Case, bool)| c.outcome == Outcome::Fail;
-            bind.places.clash =
-                cases.iter().any(|x| is_failed(&x)) && cases.iter().filter(is_failed).all(has_twin);
+            // A wildcard tag binds each case whose name starts with its text, so a
+            // case of the name that passed does not hide a case that failed.
+            let wildcard_tag =
+                bind.decided.is_none() && case.is_some_and(|v| wildcard(v).is_some());
+            bind.places.clash = !wildcard_tag
+                && cases.iter().any(|x| is_failed(&x))
+                && cases.iter().filter(is_failed).all(has_twin);
             if let Some(d) = &bind.decided {
                 // The files that can hold a failed case of a second name with no
                 // `file`: the files of the subclasses and of the imports. With a

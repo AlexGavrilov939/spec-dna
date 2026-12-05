@@ -2649,6 +2649,31 @@ fn sd624_2_playwright_tests_with_one_title_stay_sd616() {
     assert!(has(&out, "SD616"), "{out}");
 }
 
+#[test]
+fn sd624_a_failed_case_of_a_wildcard_tag_is_an_error_beside_a_case_of_its_name() {
+    // A wildcard tag binds each case whose name starts with the text: a case of a
+    // name that passed does not hide a case of the name that failed.
+    let py = "# covers: requirements/valves#flush case:\"test_closes*\"\ndef test_closes_a():\n    pass\n";
+    for cases in [
+        [
+            ("tests.test_valves", "test_closes_a", ""),
+            ("tests.test_valves", "test_closes_a", FAILED),
+        ],
+        [
+            ("tests.test_valves", "test_closes_a", FAILED),
+            ("tests.test_valves", "test_closes_a", SKIPPED),
+        ],
+    ] {
+        let r = pr("standard", REPORTS, &[("tests/test_valves.py", py)]);
+        r.write("reports/junit.xml", &junit("pytest", &cases));
+        stamp(&r);
+        let (code, out) = check(&r, &["--all"]);
+        assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+        assert!(!has(&out, "SD616"), "{out}");
+        assert_eq!(code, 1, "{out}");
+    }
+}
+
 // The profiles and the key
 
 #[test]
