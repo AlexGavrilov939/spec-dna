@@ -17,11 +17,11 @@ status: approved
 
 ## Order
 
-- [x] t1: Collect the facts: the standards and the plugin format from the current public docs, the history of the classes of this repository, and the defects for the pilot. Files: `docs/design/0.9.0.md`. Verify: the design page names each source with its date.
-- [x] t2: Write the design page and the ADRs with `architect`. Files: `docs/design/0.9.0.md`, `docs/adr/0038-the-neutral-form-of-skills-and-instructions.md`, `docs/adr/0039-a-claude-code-plugin-as-a-second-install-path.md`. Verify: each ADR has at most 14,000 characters, and the status `proposed`.
-- [x] t3: Add the overview, the open questions with a recommended answer, and the slice plan. Files: `docs/design/0.9.0.md`, `docs/adr/0040-the-class-floor-and-classify.md`, `docs/adr/0041-a-semantic-audit-through-the-agent.md`. Verify: the design page lists each slice with its tests, its estimate in sessions and its eval budget, and the split into parts.
-- [x] t4: Review the whole design with the advisor, then run `checker` on each mechanism on paper, apply the fixes, and run a third pass of `checker`. Files: `docs/design/0.9.0.md`, `docs/adr/0042-a-configuration-change-in-an-approved-plan.md`, `docs/adr/0043-the-command-audit.md`. Verify: the report of the third pass has no open blocker.
-- [x] t5: Check the language of the new text with `docs-editor`, and add the line of the design page to the docs map. Files: `docs/design/0.9.0.md`, `docs/README.md`. Verify: `pre-commit run --all-files` passes.
+- [x] t1: Collect the facts: the standards and the plugin format from the current public docs, the history of the classes of this repository, and the defects for the pilot. Files: none. Verify: the design page names each source with its date.
+- [x] t2: Write the design page and the ADRs with `architect`. Files: none. Verify: each ADR has at most 14,000 characters, and the status `proposed`.
+- [x] t3: Add the overview, the open questions with a recommended answer, and the slice plan. Files: none. Verify: the design page lists each slice with its tests, its estimate in sessions and its eval budget, and the split into parts.
+- [x] t4: Review the whole design with the advisor, then run `checker` on each mechanism on paper, apply the fixes, and run a third pass of `checker`. Files: none. Verify: the report of the third pass has no open blocker.
+- [x] t5: Check the language of the new text with `docs-editor`, and add the line of the design page to the docs map. Files: none. Verify: `pre-commit run --all-files` passes.
 - [x] t6: Write the report in Russian on the Desktop, and the archive. Files: none. Verify: `~/Desktop/spec-dna-0.9.0-design.md` has at most 2 pages, and `git archive` wrote the zip.
 - [x] t7: The owner reads the design and answers the questions. Files: none. Verify: the owner gave the answers.
 
