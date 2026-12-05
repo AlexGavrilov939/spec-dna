@@ -2487,26 +2487,33 @@ fn sd624_a_failed_subtest_of_a_go_test_is_an_error() {
 }
 
 #[test]
-fn sd624_2_tests_with_one_name_in_one_report_stay_sd616() {
-    // Guard: `TestA` is defined twice, each with `test_x`. The report holds 2 cases
-    // with one name, and it does not tell which test failed: the warning SD616.
-    // The `shared` case of `gate-holes` stays as it is.
-    let py = "class TestA:\n    # covers: requirements/valves#flush\n    def test_x(self):\n        pass\n\n\nclass TestA:\n    def test_x(self):\n        pass\n";
-    let r = pr("standard", REPORTS, &[("tests/test_valves.py", py)]);
-    r.write(
-        "reports/junit.xml",
-        &junit(
-            "pytest",
-            &[
-                ("tests.test_valves.TestA", "test_x", ""),
-                ("tests.test_valves.TestA", "test_x", FAILED),
-            ],
-        ),
-    );
-    stamp(&r);
-    let (_, out) = check(&r, &["--all"]);
-    assert!(!has(&out, "SD624"), "{out}");
-    assert!(has(&out, "SD616"), "{out}");
+fn sd624_a_playwright_test_that_failed_in_one_project_is_an_error() {
+    // The default reporter of Playwright writes one case for each project, with
+    // one name in one report: it is one test that ran again, not 2 tests with one
+    // name. It failed in one project, so the tag fails (SD624), also where another
+    // project passed or skipped it.
+    let ts = "import { test, expect } from '@playwright/test';\n\ntest.describe('Valves', () => {\n  // covers: requirements/valves#flush\n  test('flushes', async ({ page }) => {\n    expect(1).toBe(1);\n  });\n});\n";
+    let suite = |host: &str, body: &str| {
+        format!(
+            "<testsuite name=\"valves.spec.ts\" timestamp=\"2026-12-01T00:00:00.000Z\" hostname=\"{host}\" tests=\"1\" failures=\"0\" skipped=\"0\" time=\"0.5\" errors=\"0\"><testcase name=\"Valves › flushes\" classname=\"tests/valves.spec.ts\" time=\"0.5\">{body}</testcase></testsuite>"
+        )
+    };
+    for other in ["", "<skipped/>"] {
+        let r = pr("standard", REPORTS, &[("tests/valves.spec.ts", ts)]);
+        r.write(
+            "reports/junit.xml",
+            &format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites id=\"\" name=\"\" tests=\"2\" failures=\"1\" skipped=\"0\" errors=\"0\" time=\"1.0\">{}{}</testsuites>",
+                suite("chromium", FAILED),
+                suite("firefox", other)
+            ),
+        );
+        stamp(&r);
+        let (code, out) = check(&r, &["--all"]);
+        assert_eq!(lines(&out, "SD624").len(), 1, "{other}: {out}");
+        assert!(!has(&out, "SD616"), "{other}: {out}");
+        assert_eq!(code, 1, "{other}: {out}");
+    }
 }
 
 #[test]

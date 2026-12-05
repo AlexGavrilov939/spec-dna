@@ -8118,14 +8118,24 @@ impl<'a> Binder<'a> {
             // its place is not known.
             let mut files: Vec<String> = failed.iter().filter_map(|c| c.file.clone()).collect();
             let mut unplaced = false;
-            bind.places.clash = failed.iter().any(|f| {
-                set.iter().any(|(_, j)| {
-                    !std::ptr::eq(j.case, *f)
-                        && j.case.name == f.name
-                        && j.case.report == f.report
-                        && j.case.outcome != Outcome::Fail
-                })
-            });
+            // The runs of one test that the runner repeats (the projects of
+            // Playwright) are one test, not 2 tests with one name.
+            let mut not_failed: HashMap<(&str, &str), (bool, bool)> = HashMap::new();
+            for (_, j) in set.iter().filter(|(_, j)| j.case.outcome != Outcome::Fail) {
+                let e = not_failed
+                    .entry((j.case.name.as_str(), j.case.report.as_str()))
+                    .or_default();
+                e.0 = true;
+                e.1 |= !j.repeats;
+            }
+            bind.places.clash = set
+                .iter()
+                .filter(|(_, j)| j.case.outcome == Outcome::Fail)
+                .any(|(_, j)| {
+                    not_failed
+                        .get(&(j.case.name.as_str(), j.case.report.as_str()))
+                        .is_some_and(|&(any, other)| if j.repeats { other } else { any })
+                });
             if let Some(d) = &bind.decided {
                 // The files that can hold a failed case of a second name with no
                 // `file`: the files of the subclasses and of the imports. With a
@@ -8847,9 +8857,10 @@ impl Evidence {
             return None;
         }
         let binds = self.binds.get(&(di, r));
-        // A failed case of a shared set stays SD616 (the tests of one name share
-        // their cases). A case that a rule beside the set decided (a second name)
-        // is a failed case.
+        // A failed case that shares its name, in one report, with a case that did
+        // not fail stays SD616: the report does not tell which test failed. A
+        // case that a rule beside the set decided (a second name) is a failed
+        // case.
         let (i, n) = proofs.iter().enumerate().find_map(|(i, p)| match &p.1 {
             Proof::Failed(n)
                 if !binds
@@ -8887,7 +8898,17 @@ impl Evidence {
             (None, None) => String::new(),
         };
         let plain = format!("the bound case `{n}`{place} failed in the report");
-        let text = case_text(proofs, binds, i, n, plain, "failed");
+        // A failed case of the set is a failed case, also where the set holds more
+        // than one test: only a case that a rule beside the set decided has its
+        // own text.
+        let text = if binds
+            .and_then(|b| b.get(i))
+            .is_some_and(|b| b.decided.is_some())
+        {
+            case_text(proofs, binds, i, n, plain, "failed")
+        } else {
+            plain
+        };
         // Some texts name the tag already.
         let text = if text.contains(at.as_str()) {
             text
