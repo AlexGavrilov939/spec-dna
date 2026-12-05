@@ -40,7 +40,7 @@ Option 1. The owner answered Q1, Q2, Q24 and Q25 of the design on 2026-12-05: th
 - The copies of the workflow skills follow `skills`. At the level `lean` or `full`, each skill goes into both folders. At the level `none` with `agents-skills = true`, the skills go into `.agents/skills/` only.
 - The key decides, not the profile.
 - Question 10 of `init` gets the value `agents-skills`. It writes `.agents/skills/spec-dna/SKILL.md` and `agents-skills = true`. The value `skill` keeps its meaning. The prompt shows the new value only in `standard` and `strict` (Q25 of the design).
-- In a new configuration of `standard` or `strict`, the default of question 10 is `agents-md`, `claude-md` and `skill`. The default adds `agents-skills` only after a live test shows that Copilot and Cursor list one name of 2 folders once (Q24 of the design). In `lite`, the default of 0.8.2 stays.
+- In a new configuration of `standard` or `strict`, the default of question 10 is `agents-md`, `claude-md` and `skill`. The default adds `agents-skills` only after a live test shows that each agent that reads both folders lists one name of 2 folders once. An agent that the test cannot run keeps the key off by default (Q24 of the design). In `lite`, the default of 0.8.2 stays.
 - `init --reconfigure` asks question 10 with the default of 0.8.2, and with `agents-skills` only when the file has `agents-skills = true`. So it adds no key with no terminal, and it never turns `false` into `true`. An answer without the value, for a file with `true`, writes `false` and keeps the key. `upgrade` adds no key, and it prints a `note:` line for a project of `standard` or `strict` with no key.
 - The limit of 0.8.2 stays: `init` with a configuration and `upgrade` read no answer of question 10, and they write the adapters of Claude Code. Only `agents-skills` stays, as a key.
 
@@ -70,7 +70,7 @@ Option 1. The owner answered Q1, Q2, Q24 and Q25 of the design on 2026-12-05: th
 
 - Option 2, a symbolic link: on Windows, git writes a committed link as a text file unless `core.symlinks` is on, and ADR 0003 rejects links. `check` reads a link in different ways in the working tree and with `--staged`. A link removes no duplicate, because an agent that reads both folders finds 2 paths. A link in `.claude/skills/` also breaks the evals, because `eval run` copies no link.
 - Option 3, one folder: Claude Code reads only `.claude/skills/`, and Codex and Gemini CLI read only `.agents/skills/`.
-- Option 4, a neutral text: each skill with a new text changes its hash, so its verdict needs a paid rerun. The copy and the source then differ, and SD501 and SD502 need a second expected text. The prompt of the acceptor is a shell command line, so another agent can already run it. The owner can still ask for 2 neutral sentences in `review` (Q2 of the design).
+- Option 4, a neutral text: each skill with a new text changes its hash, so its verdict needs a paid rerun. The copy and the source then differ, and SD501 and SD502 need a second expected text. The prompt of the acceptor is a shell command line, so another agent can already run it. The owner kept the bytes of `review` (Q2 of the design).
 - The copies on by default at `upgrade`: each current project gets 12 files that it did not ask for, and SD503 needs one more exception.
 
 ### Consequences
