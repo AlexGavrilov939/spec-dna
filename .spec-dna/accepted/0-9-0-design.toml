@@ -1,0 +1,105 @@
+format = 2
+change = "0-9-0-design"
+scope = ["docs/README.md", "docs/adr/0038-the-neutral-form-of-skills-and-instructions.md", "docs/adr/0039-a-claude-code-plugin-as-a-second-install-path.md", "docs/adr/0040-the-class-floor-and-classify.md", "docs/adr/0041-a-semantic-audit-through-the-agent.md", "docs/adr/0042-a-configuration-change-in-an-approved-plan.md", "docs/adr/0043-the-command-audit.md", "docs/design/0.9.0.md", "docs/intent/0-9-0-design/"]
+paths = []
+tree = "e214e80197b9940e"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "7a894fc125aba79e"
+session = "4efa1e8e-9e52-4ad1-8951-fbea6407c848"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `spec-dna check` gives 0 errors (85 documents, 34 old warnings). `spec-dna check --base v0.8.2` gives 0 errors and 5 new SD701 soft-budget warnings (ADR 0038, 0039, 0040, 0041 and 0043). The binary uses the merge base 548e216d for the change checks, because #181 merged the design."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Scope: `git diff --stat v0.8.2 HEAD` changes 11 files, and `Files` holds each. No file of `src/`, `tests/`, `.claude/`, `Cargo.toml`, `Cargo.lock` or `spec-dna.toml` changes. After #181 the branch changes only 5 task lines of plan.md and 1 line of the design page. No accepted ADR of an earlier version changes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`pre-commit run --all-files` in a scratch clone at f3080dda: each hook passes (markdownlint-cli2, typos, editorconfig, end of files, trailing whitespace and the others)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The stop rule (SD941, docs/diagnostics.md:351): the record of 8bf2ae96 to 07cd5d94 is one life, and it counts as 1 rejected record. f3080dda deleted the file, so this record starts a new life. In a scratch clone with origin/HEAD at 548e216d, this record committed alone gives `check` 0 errors and no SD928 or SD941."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, the step after the review: in the same scratch clone, `spec-dna finish 0-9-0-design --dry-run` with this record passes step 5. SD920 does not stop it while ADR 0039, 0041, 0042 and 0043 are `proposed`, as line 1283 of the design page says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Cited lines that the earlier records did not check, read at HEAD: F10 (docs/diagnostics.md:102-105), F11 (is_output_path at src/harness.rs:1877, is_tool_file at src/init.rs:1901, src/tree.rs:63), F60 (src/tree.rs:49), D108 (adapters_of at src/init.rs:4796, the default of question 10 at :990), D109 (writes_doc at src/harness.rs:733, src/config.rs:2242, src/detect.rs:1250-1271, src/harness.rs:2973), D119 (reason at src/lifecycle.rs:2551, minimum_for at :2834), D123 (src/lifecycle.rs:2205, Branch::artifact at src/approval.rs:542), D131 (src/lifecycle.rs:1708-1710, docs/config.md:497, docs/profiles.md:74), D132 (src/accept.rs:272-283, src/acceptance.rs:527-541, src/git.rs:971-974), D133 (src/upgrade_config.rs:852), F2 (src/harness_text.rs:156, :189, :193, :483) and F40 (src/eval_ab.rs:236-242). Each says what the page says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "F16 and F62 against the budget count of `check`: body_chars (src/parse.rs:545) leaves out the front matter and the code blocks. `check --all --json` counts ADR 0003 at 15,525 (1,525 over the hard budget, not 2,015), ADR 0004 at 13,958, ADR 0006 at 13,973, ADR 0024 at 13,991 and ADR 0025 at 14,000. Thus ADR 0024 and ADR 0025 are not over the hard budget, and ADR 0006 has 27 characters of room, not 2."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "The answers of the owner against the proposed ADRs: the design page (lines 6, 9, 19, 22 and 37 to 38) moves the plugin and the command `audit` to a later release. ADR 0039 (lines 42 and 55), ADR 0041 (lines 13, 73 and 79) and ADR 0043 (lines 9 and 53) still name 0.9.0 as the release that builds them. ADR 0042 line 9 says that with Q15 (a) the owner rejects it, but the design page line 10 says that it stays `proposed`."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "The hook skip in D123 (line 711 of the design page) against the rules of the project: the step back of an approved intent skips only the hook that runs `check` and names the skip in the body. docs/diagnostics.md:90 (SD401) and src/approval.rs:117 give the same way already, so the design adds no new rule."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule zero and secrets: searched the added lines for local paths, mail addresses, tokens and keys. No match. The consumer project of finding G stays anonymized (about 120 files, about 10,000 lines), and section 5 says that the page does not name it."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The spec read as tests. Decisions: the new ADRs are 0038 to 0043, and lines 5 to 10 of the design page list each with its status. ADR 0038 and ADR 0040 are `accepted` by the owner, as the Proof says the owner does after the review. Concerns: the section Evidence names each source and the fetch date 2026-12-05, Q7 lists the facts for a live test, and D124 holds the limits and the verdict rule of the pilot. Open questions: each of Q1 to Q26 has a recommendation and the answer of the owner. docs/README.md:53 has the line of the page. The 6 ADRs have at most 13,339 characters with the front matter."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/design/0.9.0.md"
+line = 118
+text = "F62 says that ADR 0024 and ADR 0025 are over the hard budget of 14,000 characters and that ADR 0006 has 2 characters of room. F16 (line 72) says that ADR 0003 is 2,015 characters over it and gives the room of ADR 0004, 0008 and 0010. These figures count the whole file. The budget count of `check` (src/parse.rs:545) leaves out the front matter and the code blocks: ADR 0003 is 1,525 over, ADR 0024 and ADR 0025 are not over, and ADR 0006 has 27 characters of room. ADR 0038 line 15, ADR 0039 line 23 and ADR 0040 line 23 repeat these figures. The conclusion stays true: the accepted ADRs are locked, so the new ADRs hold the rules."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0043-the-command-audit.md"
+line = 9
+text = "Answer 2 of the owner moves the command `audit` to a later release (design page lines 9, 22 and 38). ADR 0043 still says that 0.9.0 builds the command after the verdict (line 9) and names 0.9.0 in the rejected key (line 53). ADR 0041 says that the pilot decides whether 0.9.0 builds the command (lines 13, 73 and 79). ADR 0039 names 0.9.0 for the skills of the plugin (line 42) and for the binary that knows the word `plugin` (line 55), but answer 1 moves the plugin to a later release. Acceptance locks the text, so these lines need an edit before the owner accepts each ADR."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0042-a-configuration-change-in-an-approved-plan.md"
+line = 9
+text = "The ADR says that with Q15 (a) the owner rejects it, and line 50 says the same. The owner took (a), and the design page (lines 10, 26 and 46) says that ADR 0042 stays `proposed`. The 2 texts do not agree on the status of the ADR."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0038-the-neutral-form-of-skills-and-instructions.md"
+line = 43
+text = "The rule for the default of `agents-skills` says that an agent that the test cannot run keeps the key off by default. The design page (line 43 and the answer of Q24) has the same words. The key belongs to a project, not to an agent. Line 195 of the design page needs a pass for both Copilot and Cursor, so one agent that the build cannot run probably keeps the default off for each new project, but the ADR does not say so. ADR 0038 is accepted and locked, so the slice `agents-skills` needs this reading from the owner."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/0-9-0-design/plan.md"
+line = 20
+text = "Tasks t1 to t5 (lines 20 to 24) say `Files: none` since dc2b3a89, but they wrote the design page, the 6 ADRs and the docs map. The edit avoids SD928 for a documents-only plan, but the plan no longer shows which task wrote which file. The edit changed the text of the approved plan with no new approval commit, and the tool accepts this because the status stays `approved`."
