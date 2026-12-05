@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # 0.9.0 design
 
