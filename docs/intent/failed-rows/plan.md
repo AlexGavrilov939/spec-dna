@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A failed row of a parameterised test is an error: SD624: plan
 
@@ -34,5 +34,8 @@ Each test fails before the fix, unless it says "guard".
 - A Go subtest that failed, with the case of the test itself failed: the error SD624. Before: the warning SD616.
 - 2 classes with the same name in one file, each with the test, one case failed and one passed: the warning SD616 and no SD624 (guard).
 - A single failed test still gives SD624 (guard).
+- A Playwright test that failed in one project and passed or was skipped in another, in one report: the error SD624. Before the second fix: the warning SD616.
+- 2 tests with one name in the line format with no path (a summary), one passed and one failed: the warning SD616 and no SD624. Before the third fix: the error SD624.
+- A Go test that failed in both runs of `-count=2`, with subtests that each failed once and passed once: the error SD624. Before the third fix: the warning SD616.
 
 `pre-commit run --all-files`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass, `checker` reports no open blocker, and the record of the acceptor has the result accepted.
