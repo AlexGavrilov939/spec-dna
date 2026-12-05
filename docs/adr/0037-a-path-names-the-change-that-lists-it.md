@@ -73,3 +73,16 @@ ADR 0005 is accepted, so this ADR does not edit it. For the request of "The requ
 - "Amends", the item of the amendments of 0.2.0 and of code citations, "`context` counts a document of an `on-request` layer ... and does not list it": it does not apply to the tier. Nor does the sentence of ADR 0001 that this item reads, "A citing change or note is only listed".
 
 ADR 0035 keeps its text. Its rules apply to the rest of the budget, without the documents of the tier.
+
+## Amendments
+
+### 2026-12-05: the figures of the example
+
+Status: accepted by the order of the owner of 2026-11-30 to correct the figures of this ADR to what the code gives.
+
+These figures apply in place of the paragraph that starts "In this repository, a change has 15 sections". The figures of that paragraph did not match what the code gives. The request is `context --path Cargo.toml`, a file that the plan of the change lists, with the 0.8.2 binary on the tree of the merge of this ADR (commit 22908727). The change `release-0-8-2` has 9 sections, of 27 to 1,340 characters in full.
+
+- At 8,000 with 1 change, the tier lists the 9 sections and serves 6 in full.
+- With 3 changes (the folder of that change, 2 more times), it lists 22 sections and serves 3 in full, and the third change has 4 stub lines.
+- At 4,000 with 1 change, it lists the 9 sections and serves 2 in full.
+- With 3 changes at 4,000, it lists 10 sections, and the third change has only the note.
