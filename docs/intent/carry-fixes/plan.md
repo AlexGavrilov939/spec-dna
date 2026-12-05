@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # The carry-over fixes of 0.8.2: plan
 
