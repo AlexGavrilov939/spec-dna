@@ -1,0 +1,9 @@
+exit 0
+--- stdout
+change dose (routine), stage build
+base <id>
+[x] the intent is accepted [skill: brainstorm]
+[x] the plan is approved [skill: write-plan]
+[ ] tasks of `Order`: 0 of 1 done [skill: execute]
+[ ] task t1: Edit the code [skill: execute]
+--- stderr

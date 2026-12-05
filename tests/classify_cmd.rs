@@ -142,3 +142,14 @@ fn the_fixture_of_lite_gives_sd917_in_standard() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains(": warning SD917 "), "{out}");
 }
+
+#[test]
+fn lite_next_matches_the_golden_files_of_the_base() {
+    let text = shot(&lite_project("lite"), &["next", "dose"]);
+    assert!(text.starts_with("exit 0\n"), "{text}");
+    golden("lite/next.txt", &text);
+    golden(
+        "lite/next.json",
+        &json_of(&lite_project("lite"), &["next", "dose", "--json"], 0),
+    );
+}
