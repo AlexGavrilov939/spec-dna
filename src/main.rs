@@ -1684,7 +1684,8 @@ enum OwnBase {
 /// (ADR 0009). A base with no `spec-dna.toml` has no own configuration. A base
 /// whose configuration does not parse gives `Unreadable`: the head configuration
 /// reads the documents, with a note. A commit that repairs the file passes the
-/// gate for the documents, and the checks beside them have no base.
+/// gate for the documents, and the checks that read the configuration of the
+/// base (the harness, the approvers, the evals and the skills) have no base.
 fn own_base(
     repo: &Repo,
     commit: &str,
