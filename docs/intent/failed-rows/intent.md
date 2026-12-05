@@ -6,7 +6,7 @@ class: higher-risk
 
 ## Intent
 
-- A failed case that a `covers:` tag binds gives the error SD624 also when the set of the tag has more than 1 case: the rows of a parameterised test (`test_close[2]`) and the subtests of a Go test. SD616 stays for a failed case only when 2 cases of one report have its name, because then the report does not tell which test failed.
+- A failed case that a `covers:` tag binds gives the error SD624 also when the set of the tag has more than 1 case: the rows of a parameterised test (`test_close[2]`) and the subtests of a Go test. SD616 stays for a failed case only when a case of one report with the same name did not fail, because then the report does not tell which test failed.
 
 ## Why now
 
