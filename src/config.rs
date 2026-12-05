@@ -927,6 +927,17 @@ pub fn scan_pin(text: &str) -> Option<String> {
     None
 }
 
+/// Reads the key `spec-dna` of a configuration text as TOML does, so the quoted
+/// key `"spec-dna" = "0.8.2"` is the same pin as `spec-dna = "0.8.2"`. A text
+/// that is not TOML gives the result of `scan_pin`.
+pub fn read_pin(text: &str) -> Option<String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    match text.parse::<toml::Table>() {
+        Ok(table) => table.get("spec-dna")?.as_str().map(str::to_string),
+        Err(_) => scan_pin(text),
+    }
+}
+
 /// True if `line` is the pin line `spec-dna = "..."`. It follows the rule of
 /// `scan_pin`, so the key `spec-dna-sha256` is not a pin line.
 fn is_pin_line(line: &str) -> bool {
@@ -1286,6 +1297,11 @@ impl Profile {
             // A `covers:` tag above a group (design 0.8.2, D106). A new rule is a
             // warning (ADR 0003).
             "SD623" => (None, Some(W), Some(W)),
+            // A failed bound case (design 0.8.2, `gate-holes`, ADR 0034, the
+            // amendment of 2026-11-30). A test that fails is a defect, so it is
+            // an error where SD616 is a warning. A rule for the group `reports`
+            // or for the code sets it down.
+            "SD624" => (None, Some(E), Some(E)),
             // The proof levels and the proof debt (design 0.8.0, D2). Off in
             // `lite`. SD618 and SD619 run on a marker, and SD620 on the key
             // `reliable-for`.
@@ -1350,7 +1366,7 @@ pub const GROUPS: [(&str, &[&str]); 13] = [
     (
         "reports",
         &[
-            "SD613", "SD614", "SD615", "SD616", "SD617", "SD621", "SD622", "SD623",
+            "SD613", "SD614", "SD615", "SD616", "SD617", "SD621", "SD622", "SD623", "SD624",
         ],
     ),
     ("proof", &["SD618", "SD619", "SD620"]),
@@ -3119,7 +3135,7 @@ rules = { lint = "error" }
         assert!(c.evidence_tree_exclude.is_empty());
         let e = Config::parse(&text("reports = \"out.xml\"")).unwrap_err();
         assert!(e.contains("evidence.reports"), "{e}");
-        // The group `reports` is a rule group: it sets SD613 to SD617, and the
+        // The group `reports` is a rule group: it sets SD613 to SD617, SD621 to SD624, and the
         // group `evidence` does not.
         let on = |rule: &str, p: &str| {
             Config::parse(&format!(
@@ -3258,6 +3274,26 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             let c = with_table("0.0.1", &format!("\"{own}\" = \"{SUM}\"\n\"other\" = 1")).unwrap();
             assert_eq!(c.sha256, Some(vec![(own, SUM.to_string())]));
         }
+    }
+
+    #[test]
+    fn read_pin_reads_a_quoted_key_as_toml_does() {
+        for text in [
+            "spec-dna = \"1.2.3\"\n",
+            "\"spec-dna\" = \"1.2.3\"\n[[roots]]\npath = \"docs\"\n",
+            "'spec-dna' = '1.2.3'\n",
+            "\u{feff}spec-dna = \"1.2.3\"\n",
+        ] {
+            assert_eq!(read_pin(text).as_deref(), Some("1.2.3"), "{text}");
+        }
+        // A key that is only a table or a part of a name is no pin.
+        assert_eq!(read_pin("[[roots]]\nspec-dna = \"1.2.3\"\n"), None);
+        assert_eq!(read_pin("spec-dna-sha256 = \"x\"\n"), None);
+        // A text that is no TOML gives the line scan.
+        assert_eq!(
+            read_pin("spec-dna = \"1.2.3\"\n[broken\n").as_deref(),
+            Some("1.2.3")
+        );
     }
 
     #[test]
@@ -4551,9 +4587,42 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
                 .collect();
             assert_eq!(groups, ["reports"], "{}", code.code());
         }
-        // SD613 to SD617, SD621 (its row has a test of its own), SD622 and SD623
-        // (its row has a test of its own).
-        assert_eq!(Code::REPORT_CODES.len(), 8);
+        // SD613 to SD617, SD621 (its row has a test of its own), SD622, SD623
+        // and SD624 (its row has a test of its own).
+        assert_eq!(Code::REPORT_CODES.len(), 9);
+    }
+
+    #[test]
+    fn the_profile_row_of_sd624_is_an_error_where_sd616_is_a_warning() {
+        use Severity::{Error as E, Warning as W};
+        // Design 0.8.2, `gate-holes`: off in `lite`, an error in `standard` and
+        // `strict`. The definition is a warning, as for each code from SD600.
+        let code = Code::from_code("SD624").expect("the code SD624 exists");
+        assert_eq!(code.name(), "requirement-failed");
+        assert_eq!(code.severity(), W);
+        assert!(!code.is_state());
+        assert!(Code::REPORT_CODES.contains(&code));
+        for (profile, want) in [("lite", None), ("standard", Some(E)), ("strict", Some(E))] {
+            let c = with(&format!("profile = \"{profile}\""), "").unwrap();
+            assert_eq!(c.severity(code, None), want, "{profile}");
+        }
+        let groups: Vec<&str> = GROUPS
+            .iter()
+            .filter(|g| g.1.contains(&"SD624"))
+            .map(|g| g.0)
+            .collect();
+        assert_eq!(groups, ["reports"]);
+        // A rule for the group or for the code sets it down. SD616 stays.
+        for rule in ["reports = \"warning\"", "SD624 = \"warning\""] {
+            let c = with("profile = \"standard\"", &format!("[rules]\n{rule}\n")).unwrap();
+            assert_eq!(c.severity(code, None), Some(W), "{rule}");
+            assert_eq!(c.severity(Code::RequirementUnproven, None), Some(W));
+        }
+        let c = with("profile = \"standard\"", "[rules]\nSD624 = \"off\"\n").unwrap();
+        assert_eq!(c.severity(code, None), None);
+        // A rule for the group `evidence` does not change it.
+        let c = with("profile = \"standard\"", "[rules]\nevidence = \"off\"\n").unwrap();
+        assert_eq!(c.severity(code, None), Some(E));
     }
 
     #[test]

@@ -838,7 +838,7 @@ fn sd911_is_off_in_lite_and_follows_a_rule() {
     );
     let (_, out, _) = r.run(&["check", "--all"]);
     assert!(!has(&out, "SD911"), "{out}");
-    // A rule makes it an error. It is never new, so only `--all` fails.
+    // A rule makes it an error.
     r.write(
         "spec-dna.toml",
         &cfg.replace("SD608 = \"off\"", "SD608 = \"off\"\nSD911 = \"error\""),
@@ -846,9 +846,19 @@ fn sd911_is_off_in_lite_and_follows_a_rule() {
     let (code, out, _) = r.run(&["check", "--all"]);
     assert!(lines(&out, "SD911")[0].contains(": error SD911 "), "{out}");
     assert_eq!(code, 1, "{out}");
+    // The change of the configuration is not committed yet: it raises SD911, so
+    // the finding is new (ADR 0001, the amendment of 2026-11-30).
+    let (code, out, _) = r.run(&["check"]);
+    assert!(has(&out, "SD911"), "{out}");
+    assert_eq!(code, 1, "{out}");
+    // With the rule in the base, SD911 is a state code again. It is never new,
+    // so only `--all` fails.
+    r.commit("chore: turn SD911 into an error");
     let (code, out, _) = r.run(&["check"]);
     assert!(!has(&out, "SD911"), "{out}");
     assert_eq!(code, 0, "{out}");
+    let (code, _, _) = r.run(&["check", "--all"]);
+    assert_eq!(code, 1);
 }
 
 #[test]

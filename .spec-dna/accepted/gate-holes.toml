@@ -1,0 +1,100 @@
+format = 2
+change = "gate-holes"
+scope = ["CHANGELOG.md", "docs/adr/0001-information-model.md", "docs/adr/0034-the-identity-of-a-test-case.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/profiles.md", "docs/test-report.md", "schema/spec-dna.schema.json", "src/check.rs", "src/config.rs", "src/diag.rs", "src/evidence.rs", "src/finish.rs", "src/lifecycle.rs", "src/main.rs", "src/upgrade.rs", "tests/branch_approval.rs", "tests/cli.rs", "tests/evals_checks.rs", "tests/evidence_reports.rs", "tests/golden/check-binds.json", "tests/lifecycle_finished.rs", "tests/rollup_checks.rs", "tests/upgrade_cli.rs"]
+paths = ["src/check.rs", "src/config.rs", "src/diag.rs", "src/evidence.rs", "src/finish.rs", "src/main.rs", "src/upgrade.rs", "tests/branch_approval.rs", "tests/cli.rs", "tests/evals_checks.rs", "tests/evidence_reports.rs", "tests/lifecycle_finished.rs", "tests/rollup_checks.rs", "tests/upgrade_cli.rs"]
+tree = "31d14990752b08af"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "13c6b284d8a886ef"
+session = "6de8be71-5c21-4988-9354-b22185da2143"
+agent = "claude-code"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `pre-commit run --all-files`, `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` pass, and the tree stays clean. `cargo test` of evidence_reports, rollup_checks, cli, upgrade_cli, lifecycle_finished, evals_checks and branch_approval passes (744), and `cargo test --bin spec-dna` passes (1172). The full `cargo test` was not run again: the log of this HEAD (checks-13.log, after 9cdda367) exits with 0. The binary on PATH has the same SHA-1 as the fresh build."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Scratch project, standard, `[evidence] reports`, 1 failed bound pytest case. `check --reports --all` gives the error SD624 with the requirement, the case, the classname and the tag, no SD616, exit code 1. Without `--reports`, no SD624."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Severity: `SD624 = off` gives the warning SD616 that names the failed case, exit code 0. `reports = warning` and `SD624 = warning` give a warning, exit code 0. `lite` gives nothing. `lite` with `reports = error` gives the error. `evidence = off` does not change SD624. A root rule `reports = off` turns it off. A `verified-by` on the requirement clears it. A tag that binds no case gives the warning SD616, exit code 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Diff mode, `check --reports --base main`: a branch that edits the test file gives 1 new error SD624, exit code 1. A branch that edits only `src/other.py` gives 0 new errors, exit code 0, and `--all` still gives SD624. No diff gives 0 new errors."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Diff mode, the touch of the requirement: a note below the list (same requirement text) gives 0 new errors. A change of the text of the requirement gives 1 new error. A document that turns from draft to active gives 1 new error. A requirement that loses its `verified-by` gives 1 new error. A `git mv` of the test file gives 1 new error."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Diff mode with a change of `spec-dna.toml` and the same pin: a head that turns the reports on, that removes `SD624 = warning` or `SD624 = off`, or that adds a glob to `[evidence] tests` gives 1 new error SD624. A comment only, or a new key `language = en`, gives 0 new errors."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Diff mode: the head changes `reports = [\"reports/*\"]` to `reports = [\"reports/junit.xml\"]`. The glob reads the same file, but the failed requirement gives 1 new error SD624 (finding 2)."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2, severity: the head only sets `profile = strict`, with a skipped bound case. `check --reports --base main` gives the error SD616 as new, exit code 1. Guard: a base that pins 0.8.1, and a head that moves the pin and sets `strict`, gives 0 new errors, and `--all` gives the error."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2, a new root: the base has `notes/n.md` with a dead link outside each root. The head stages only a `[[roots]]` entry for `notes`. `check --staged` gives 2 new errors (SD303, SD102), the same as `check --all`, exit code 1."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Repro of the last blocker: a project from `init --non-interactive`. The head only adds `[layers.research]`, or only sets `profile = lite`. `check --all` gives 1 or 14 errors SD50x. Plain `check`, `check --staged` and `check --base main` give the same count as new, exit code 1."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A base `spec-dna.toml` that does not parse, and a hand edit of the generated line of `AGENTS.md` in the base. The head only repairs `spec-dna.toml`. `check` prints the note and gives 0 new errors, and `check --all` gives SD501. The code meets Rule 2, but the docs say that the adapters have no base then (finding 1)."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Compliance: each changed path is in `Files` (and the folder of the change). `src/lifecycle.rs`, the schema and the golden file do not change: the schema accepts each code by the pattern `SD[0-9]{3}`. `spec-dna check --base 1b98435c` gives 0 new errors. `spec-dna next gate-holes` lists no stale summary. `context` for the files serves no rule that the change breaks."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Security read of the diff: no secret, no new process, network or file write. `case_file` and `read_pin` only parse text for a compare. `Places` is not in the JSON output, and its `PartialEq` is used only by tests of the binder."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/diagnostics.md"
+line = 24
+text = "The text says that when the base configuration does not parse, the checks beside the documents (the adapters, the harness, the approvers, the evals and the skills) have no base, so each of their findings is new. The adapters keep a base: `base_ad` reads the base adapter files with the head configuration, as in 0.8.1 (src/main.rs line 2096). Repro: a base SD501 stays old after a commit that repairs the file. The same claim is in docs/commands.md line 150, CHANGELOG.md line 67, docs/adr/0001-information-model.md line 336 and the comment at src/main.rs line 1687. The code meets Rule 2 of the spec. Remove the adapters from the list, or give them no base."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 1972
+text = "`evidence_read_changed` compares the globs of `[evidence] reports` and `tests`, not the files that they read. A glob that reads the same report (`reports/*` to `reports/junit.xml`) makes each SD624 new. Rule 2 and docs/diagnostics.md say a change of the report or test files. The result is stricter than the rule: it gives a false new error, not a hole."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/gate-holes/plan.md"
+text = "Commit 0a598d31 adds 2 paths to `Files` after the approval commit d60eecfc, and the status stays `approved`. The rules of the spec also changed after its approval, and the spec has no new approval commit. The owner should confirm the current text of the spec and of the plan."

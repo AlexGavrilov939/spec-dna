@@ -774,6 +774,23 @@ fn doc_diags(config: &Config, c: &Corpus, d: &Doc, facts: &Facts) -> Vec<Diag> {
                 message,
             ));
         } else if needs_evidence(d)
+            && config
+                .severity(Code::RequirementFailed, config.root_of(&d.path))
+                .is_some()
+            && let Some((why, ..)) = ev.failed(di, d, ri)
+        {
+            // A bound test case failed. SD624 replaces SD616 for the tag where
+            // SD624 is on, and with SD624 off the tag keeps SD616. It is no
+            // state code: the diff mode reports it where the diff touches the
+            // requirement, the test or the tag (`failed_is_touched`).
+            out.push(diag(
+                d,
+                r.line,
+                Code::RequirementFailed,
+                r.key.clone(),
+                format!("`{}#{}` is active, and {why}", d.id, r.key),
+            ));
+        } else if needs_evidence(d)
             && let Some(why) = ev.unproven(di, d, ri)
         {
             // A tag names the requirement, and the test reports do not prove
@@ -2185,12 +2202,146 @@ pub fn by_name_texts(ev: &Evidence, di: u32, ri: usize) -> Vec<String> {
         .collect()
 }
 
+/// True if `d` is an error that a change of `spec-dna.toml` raised. `own` is the
+/// configuration of the base, where the gate reads the base with its own
+/// configuration: its severity for the code of `d` is below an error. The base
+/// then does not hold `d` as an error, so the change is the cause (ADR 0001, the
+/// amendment of 2026-11-30). With `None`, the head configuration read the base,
+/// and no severity moves.
+pub fn raised_by_config(own: Option<&Config>, d: &Diag) -> bool {
+    d.severity == Severity::Error
+        && own.is_some_and(|o| o.severity(d.code, o.root_of(&d.path)) != Some(Severity::Error))
+}
+
+/// The requirements that `head` adds or changes against `base`, as (path of the
+/// document, key). This is the meaning of "the requirement is touched" for SD624:
+/// the requirement itself changed, not its document (design 0.8.2, `gate-holes`).
+/// A requirement that the change makes eligible for SD624 counts too: its
+/// document was no active document in the base, or the base had a `verified-by`
+/// for it that the head does not have. Else the change that drops the guard of a
+/// failed requirement would pass.
+pub fn changed_requirements(base: &Corpus, head: &Corpus) -> HashSet<(String, String)> {
+    let mut out: HashSet<(String, String)> =
+        crate::lifecycle::requirement_changes(base, head, |_| true)
+            .into_iter()
+            .filter(|c| c.kind != crate::lifecycle::ReqChangeKind::Removed)
+            .map(|c| (c.path, c.key))
+            .collect();
+    let guarded = |d: &Doc, r: usize| {
+        crate::evidence::needs_evidence(d)
+            && d.verified_by.is_empty()
+            && d.parsed.reqs[r].verified_by.is_empty()
+    };
+    for h in head
+        .docs
+        .iter()
+        .filter(|h| crate::evidence::needs_evidence(h))
+    {
+        for &hri in &h.reqs {
+            let r = &h.parsed.reqs[hri];
+            if !guarded(h, hri) {
+                continue;
+            }
+            // The requirement in the base: by the id of the document, or an old id
+            // of it, and the key or an old name of it. A moved requirement is the
+            // same requirement.
+            let names = std::iter::once(&h.id).chain(&h.aliases);
+            let before = names
+                .map(|n| format!("{n}#{}", r.key))
+                .chain(r.aliases.iter().cloned())
+                .find_map(|n| match base.resolve(&n) {
+                    Res::Found(bd, Some(key), true) => {
+                        let bd = &base.docs[bd as usize];
+                        bd.req(&key).map(|bri| (bd, bri))
+                    }
+                    _ => None,
+                });
+            if !before.is_some_and(|(bd, bri)| guarded(bd, bri)) {
+                out.insert((h.path.clone(), r.key.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// True if the diff touches what the finding `d` of SD624 depends on: the
+/// requirement itself (`changed`: added, or its text changed), the file of a
+/// failed tag, or the file of a failed case where the report has one (design
+/// 0.8.2, `gate-holes`). `paths` are the paths of the diff, from the repository
+/// root. A tag file matches by the whole path. A case file is read as the binder
+/// reads it (`evidence::case_file`, `same_file`): `tree` is the code tree. The base
+/// has no report, so the gate calls each SD624 new. This is the filter of the
+/// diff mode: an unrelated change does not stop on a failed test of another
+/// area. A finding that this function cannot place is touched, so it stays new.
+pub fn failed_is_touched(
+    c: &Corpus,
+    ev: &Evidence,
+    d: &Diag,
+    paths: &[&str],
+    tree: &[String],
+    changed: &HashSet<(String, String)>,
+) -> bool {
+    if changed.contains(&(d.path.clone(), d.target.clone())) {
+        return true;
+    }
+    let Some((di, doc)) = c.docs.iter().enumerate().find(|(_, x)| x.path == d.path) else {
+        return true;
+    };
+    let Some(ri) = doc.req(&d.target) else {
+        return true;
+    };
+    ev.failed(di as u32, doc, ri)
+        .is_none_or(|(_, tags, cases, unplaced)| {
+            unplaced
+                || tags.iter().any(|f| paths.contains(&f.as_str()))
+                || cases.iter().any(|f| {
+                    let f = crate::evidence::case_file(f, tree);
+                    paths.iter().any(|t| crate::evidence::same_file(&f, t))
+                })
+        })
+}
+
+/// The errors SD624 of `c` that the diff touches (`failed_is_touched`), against
+/// `base`. `finish` stops on them at step 5, as the check of the pull request of
+/// `finish` does.
+pub fn failed_in_diff(
+    config: &Config,
+    c: &Corpus,
+    base: &Corpus,
+    paths: &[&str],
+    tree: &[String],
+) -> Vec<Diag> {
+    let found: Vec<Diag> = diagnose(config, c)
+        .into_iter()
+        .filter(|d| d.code == Code::RequirementFailed && d.severity == Severity::Error)
+        .collect();
+    if found.is_empty() {
+        return found;
+    }
+    let (ev, _) = Evidence::build(c);
+    let changed = changed_requirements(base, c);
+    found
+        .into_iter()
+        .filter(|d| failed_is_touched(c, &ev, d, paths, tree, &changed))
+        .collect()
+}
+
 /// The result of the gate against the base.
 pub struct Outcome {
     pub head: Vec<Diag>,
     /// One flag for each index into `head`: true if the base does not have
     /// that diagnostic.
     pub new: Vec<bool>,
+}
+
+/// How the gate reads the base for the fingerprints of the base diagnostics.
+pub enum BaseRead<'a> {
+    /// With the configuration of the head. This is the default.
+    Head,
+    /// With the configuration of the base, and the corpus that its layers build.
+    /// `spec-dna.toml` changed and the pin did not (ADR 0001, the amendment of
+    /// 2026-11-30), so a finding that only the head configuration causes is new.
+    Own(&'a Config, &'a Corpus),
 }
 
 /// Gates the head tree against `base`. `lifecycle` is the lifecycle base tree,
@@ -2201,6 +2352,17 @@ pub fn gate(
     base: Option<&Corpus>,
     lifecycle: Option<&Corpus>,
     head: &Corpus,
+) -> Outcome {
+    gate_read(config, base, lifecycle, head, &BaseRead::Head)
+}
+
+/// Like `gate`. `read` tells how the base diagnostics read the base.
+pub fn gate_read(
+    config: &Config,
+    base: Option<&Corpus>,
+    lifecycle: Option<&Corpus>,
+    head: &Corpus,
+    read: &BaseRead,
 ) -> Outcome {
     let mut head_diags = diagnose_against(config, head, lifecycle.or(base));
     let mut budget: Vec<(Diag, bool)> = hard_budget(config, base, head)
@@ -2223,10 +2385,23 @@ pub fn gate(
             new,
         };
     };
-    let base_diags = diagnose(config, base);
+    let base_diags = match read {
+        BaseRead::Head => diagnose(config, base),
+        BaseRead::Own(own, corpus) => diagnose(own, corpus),
+    };
     let mut base_fp: HashMap<(Code, &str, &str), usize> = HashMap::new();
+    // With the configuration of the base, the base error count of each
+    // fingerprint. A head error whose fingerprint the base has only as a
+    // warning is new: the change of `spec-dna.toml` raised it (ADR 0001, the
+    // amendment of 2026-11-30). With the configuration of the head, a severity
+    // does not move, so the count is not used.
+    let raises = matches!(read, BaseRead::Own(..));
+    let mut base_err: HashMap<(Code, &str, &str), usize> = HashMap::new();
     for d in &base_diags {
         *base_fp.entry(d.fingerprint()).or_default() += 1;
+        if raises && d.severity == Severity::Error {
+            *base_err.entry(d.fingerprint()).or_default() += 1;
+        }
     }
     // A moved document keeps its old id as an alias. Compare it under the old
     // id. A document that a split made has the section aliases of its source.
@@ -2249,12 +2424,23 @@ pub fn gate(
                 .get(d.doc.as_str())
                 .copied()
                 .unwrap_or(d.doc.as_str());
-            (d.code, doc, d.target.as_str())
+            ((d.code, doc, d.target.as_str()), d.severity)
         })
-        .map(|fp| match base_fp.get_mut(&fp) {
+        .map(|(fp, severity)| match base_fp.get_mut(&fp) {
             Some(n) if *n > 0 => {
                 *n -= 1;
-                false
+                // A head error needs a base error with the same fingerprint.
+                if raises && severity == Severity::Error {
+                    match base_err.get_mut(&fp) {
+                        Some(e) if *e > 0 => {
+                            *e -= 1;
+                            false
+                        }
+                        _ => true,
+                    }
+                } else {
+                    false
+                }
             }
             _ => true,
         })

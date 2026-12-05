@@ -1425,6 +1425,27 @@ fn sd926_warns_on_an_agent_address_in_approvers() {
 }
 
 #[test]
+fn sd926_that_a_rule_raises_to_an_error_is_new_until_the_rule_is_in_the_base() {
+    // The base lists the address of an agent: SD926 is a warning there. The head
+    // only raises it to an error, and `check --all` fails, so the commit must
+    // fail too.
+    let r = start(&branch_keys(&[APPROVER, "noreply@anthropic.com"]));
+    let text = r.read("spec-dna.toml");
+    r.write(
+        "spec-dna.toml",
+        &text.replace("SD608 = \"off\"\n", "SD608 = \"off\"\nSD926 = \"error\"\n"),
+    );
+    let (code, out, err) = r.run(&["check"]);
+    assert!(out.contains("1 new error"), "{out}{err}");
+    assert_eq!(code, 1, "{out}{err}");
+    // With the rule in the base, the same finding is no new error.
+    r.commit("raise SD926");
+    let (code, out, err) = r.run(&["check"]);
+    assert!(out.contains("0 new errors"), "{out}{err}");
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
 fn sd926_warns_on_a_bot_address_in_approvers() {
     let bot_a = "41898282+github-actions[bot]@users.noreply.github.com";
     let bot_b = "dependabot[bot]@users.noreply.github.com";

@@ -5710,6 +5710,52 @@ fn a_configuration_change_must_be_its_own_change() {
 }
 
 #[test]
+fn the_adapters_of_the_base_are_read_with_the_layers_and_the_profile_of_the_base() {
+    // A project that `init` made. The head only adds a layer, or only sets the
+    // profile, and nothing else: the pin stays. `check --all` fails on SD502 for
+    // a generated file, so the check of the commit must fail too. The base
+    // findings of the adapters have the layers, the types and the profile of the
+    // base, not those of the head.
+    let make = || {
+        let r = Repo::empty();
+        r.write("docs/a.md", "# A\n\nText.\n");
+        r.commit("docs");
+        let (code, out, err) = r.run(&["init", "--non-interactive"]);
+        assert_eq!(code, 0, "{out}{err}");
+        r.commit("init");
+        r
+    };
+    for (what, from, to) in [
+        (
+            "layer",
+            "\n[[roots]]",
+            "\n[layers.research]\ntypes = [\"research\"]\n\n[[roots]]",
+        ),
+        ("profile", "profile = \"standard\"", "profile = \"lite\""),
+    ] {
+        let r = make();
+        let text = r.read("spec-dna.toml");
+        assert!(text.contains(from), "{what}: {text}");
+        r.write("spec-dna.toml", &text.replacen(from, to, 1));
+        let (all, out, err) = r.run(&["check", "--all"]);
+        let all_errors = out.matches(": error SD50").count();
+        assert_eq!(all, 1, "{what}: {out}{err}");
+        assert!(all_errors > 0, "{what}: {out}{err}");
+        let (code, out, err) = r.run(&["check"]);
+        let new = out.matches(": error SD50").count();
+        assert_eq!(new, all_errors, "{what}: every error is new: {out}{err}");
+        assert_eq!(code, 1, "{what}: {out}{err}");
+        // Guard: a comment alone gives nothing new.
+        let r = make();
+        let text = r.read("spec-dna.toml");
+        r.write("spec-dna.toml", &format!("{text}\n# a comment\n"));
+        let (code, out, err) = r.run(&["check"]);
+        assert!(out.contains("0 new errors"), "{what}: {out}{err}");
+        assert_eq!(code, 0, "{what}: {out}{err}");
+    }
+}
+
+#[test]
 fn ids_of_research_roots_have_the_root_as_namespace() {
     let r = hygiene_project();
     let (code, out, _) = r.run(&["check", "--all", "--json"]);
@@ -6415,6 +6461,76 @@ fn staged_reads_the_configuration_of_the_index() {
     let (code, _, err) = r.run(&["check", "--staged"]);
     assert_eq!(code, 3, "{err}");
     assert!(err.contains("no spec-dna.toml in the git index"), "{err}");
+}
+
+/// A project with 2 active requirements and no test, with the rule `evidence`
+/// set to `rule` in `spec-dna.toml`. The base is on `main`. The branch
+/// `feature` sets the rule to `error`, and changes no other file.
+fn evidence_rule_repo(rule: &str) -> Repo {
+    let config = |rule: &str| {
+        format!(
+            "profile = \"standard\"\n\n[rules]\nevidence = \"{rule}\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[layers.requirements]\ntypes = [\"requirements\"]\n"
+        )
+    };
+    let r = Repo::empty();
+    r.write(
+        "spec-dna.toml",
+        &format!("spec-dna = \"{VERSION}\"\n{}", config(rule)),
+    );
+    r.write(
+        "docs/requirements/valves.md",
+        "---\nstatus: active\n---\n# Valves\n\n## Requirements\n\n- **close**: The controller SHALL close the valve in 5 seconds.\n- **open**: The controller SHALL open the valve in 5 seconds.\n",
+    );
+    r.commit("base");
+    git(&r.dir, &["checkout", "-q", "-b", "feature"]);
+    r.write(
+        "spec-dna.toml",
+        &format!("spec-dna = \"{VERSION}\"\n{}", config("error")),
+    );
+    r
+}
+
+#[test]
+fn a_rule_that_sets_a_group_up_alone_makes_its_findings_new_in_each_entry() {
+    // The rule `evidence` goes from "off" to "error": the base read with its
+    // own rule has no SD608, so the 2 findings of the head are new.
+    let n = |out: &str| out.matches("error SD608 ").count();
+    let r = evidence_rule_repo("off");
+    let (code, out, err) = r.run(&["check"]);
+    assert_eq!((code, n(&out)), (1, 2), "plain: {out}{err}");
+    git(&r.dir, &["add", "spec-dna.toml"]);
+    let (code, out, err) = r.run(&["check", "--staged"]);
+    assert_eq!((code, n(&out)), (1, 2), "--staged: {out}{err}");
+    r.commit("chore: the rule");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    assert_eq!((code, n(&out)), (1, 2), "--base: {out}{err}");
+    // A rule that does not change the severity of a finding adds nothing new.
+    let r = evidence_rule_repo("error");
+    r.commit("chore: no change of the rule");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn a_rule_that_raises_a_warning_to_an_error_alone_makes_it_new_in_each_entry() {
+    // The base has SD608 as a warning, and the head only raises the rule to
+    // "error". The fingerprint is the same, but a head error that the base has
+    // only as a warning is new (ADR 0001, the amendment of 2026-11-30).
+    let n = |out: &str| out.matches("error SD608 ").count();
+    let r = evidence_rule_repo("warning");
+    let (code, out, err) = r.run(&["check"]);
+    assert_eq!((code, n(&out)), (1, 2), "plain: {out}{err}");
+    git(&r.dir, &["add", "spec-dna.toml"]);
+    let (code, out, err) = r.run(&["check", "--staged"]);
+    assert_eq!((code, n(&out)), (1, 2), "--staged: {out}{err}");
+    r.commit("chore: the rule");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    assert_eq!((code, n(&out)), (1, 2), "--base: {out}{err}");
+    // With no change of `spec-dna.toml`, a base error stays old.
+    let r = evidence_rule_repo("error");
+    r.commit("chore: no change of the rule");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    assert_eq!(code, 0, "{out}{err}");
 }
 
 #[test]

@@ -183,9 +183,10 @@ with a note. With --reports and [evidence] reports, it also reads the test
 reports from the disk: a missing report (SD613), a stale report (SD614), an
 unreadable report (SD615), a plain stamp that says that the report is older
 than the code tree (SD622), a requirement whose tag binds to no passed test
-case (SD616 with --all, SD617 for a change), and a tag that binds a case by
-its name only (SD621 with --all, and for a change), and a tag above a group
-(SD623). It does not combine with --staged. --json lists all diagnostics. With --reports, it also gives the
+case (SD616 with --all, SD617 for a change), a requirement whose bound test
+case failed (SD624, an error in standard and strict), and a tag that binds a
+case by its name only (SD621 with --all, and for a change), and a tag above a
+group (SD623). It does not combine with --staged. --json lists all diagnostics. With --reports, it also gives the
 field binds: the test and the result of each full tag. A report is JUnit XML
 or the line format `spec-dna-report 1`
 (docs/test-report.md#the-report-formats).",
@@ -1638,6 +1639,86 @@ fn bind_objects(head: &model::Corpus) -> Vec<String> {
     out
 }
 
+/// True if 2 lists of globs hold the same globs, in any order.
+fn same_globs(a: &[String], b: &[String]) -> bool {
+    let (mut a, mut b) = (a.to_vec(), b.to_vec());
+    a.sort();
+    b.sort();
+    a == b
+}
+
+/// True if `check` reads the test reports (design 0.8.0, D1): the option
+/// `--reports` (`reports`), a key `[evidence] reports` that is not empty, and a
+/// report code that is on.
+fn reports_wanted(cfg: &config::Config, reports: bool) -> bool {
+    reports
+        && !cfg.evidence_reports.is_empty()
+        && diag::Code::REPORT_CODES
+            .iter()
+            .chain([&diag::Code::ProofNotReliable])
+            .any(|c| !cfg.is_off(*c))
+}
+
+/// True if a code that reads the `covers:` tags is on.
+fn evidence_codes_on(cfg: &config::Config) -> bool {
+    !(cfg.is_off(diag::Code::CoversUnresolved)
+        && cfg.is_off(diag::Code::RequirementUnverified)
+        && cfg.is_off(diag::Code::DeltaEvidenceMissing)
+        && diag::Code::PROOF_CODES.iter().all(|c| cfg.is_off(*c)))
+}
+
+/// The base of the gate, read with its own configuration.
+enum OwnBase {
+    /// The configuration of the base, and the corpus that it builds.
+    Read(Box<config::Config>, Box<model::Corpus>),
+    /// The configuration of the base does not parse.
+    Unreadable,
+}
+
+/// The base of the gate with its own configuration, or `None` to read it with
+/// the configuration of the head. The base has its own configuration when
+/// `spec-dna.toml` differs from its text in `commit` and the pin is the same
+/// in both. Then a finding that only the head configuration causes has no
+/// fingerprint in the base, so it is new. When the pins differ, the head
+/// configuration reads the base: a finding that an upgrade makes is not new
+/// (ADR 0009). A base with no `spec-dna.toml` has no own configuration. A base
+/// whose configuration does not parse gives `Unreadable`: the head configuration
+/// reads the documents, with a note. A commit that repairs the file passes the
+/// gate for the documents, and the checks beside them have no base.
+fn own_base(
+    repo: &Repo,
+    commit: &str,
+    snap: &Snapshot,
+    a: &Args,
+) -> Result<Option<OwnBase>, Fatal> {
+    let Some((old, new)) = config_texts(repo, commit)? else {
+        return Ok(None);
+    };
+    // The pins are the values of the key `spec-dna` as TOML reads it. A pin that
+    // cannot be read from either text counts as the same pin: the base keeps its
+    // own configuration, the stricter reading.
+    if old == new {
+        return Ok(None);
+    }
+    if let (Some(a), Some(b)) = (config::read_pin(&old), config::read_pin(&new))
+        && a != b
+    {
+        return Ok(None);
+    }
+    let Ok(mut bc) = config::Config::parse(&old) else {
+        return Ok(Some(OwnBase::Unreadable));
+    };
+    // `--lint` runs the lint on the base as on the head, so a lint warning of
+    // the base is no new warning.
+    bc.force_lint = a.lint;
+    let mut loaded = repo::load(repo, &bc, &[snap], !a.no_cache, false)?;
+    let mut corpus = loaded.corpora.remove(0);
+    if reports_wanted(&bc, a.reports) || evidence_codes_on(&bc) {
+        corpus.covers = evidence::load(repo, &bc, Some(commit), false)?;
+    }
+    Ok(Some(OwnBase::Read(Box::new(bc), Box::new(corpus))))
+}
+
 fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     expect_args(a, 0, 0)?;
     if a.reports && a.staged {
@@ -1816,19 +1897,9 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let mut loaded = repo::load(repo, &cfg, &snaps, !a.no_cache, true)?;
     // The test reports (design 0.8.0, D1): only with `--reports`, a key that is
     // not empty, and a report code that is on.
-    let want_reports = a.reports
-        && !cfg.evidence_reports.is_empty()
-        && diag::Code::REPORT_CODES
-            .iter()
-            .chain([&diag::Code::ProofNotReliable])
-            .any(|c| !cfg.is_off(*c));
+    let want_reports = reports_wanted(&cfg, a.reports);
     // The `covers:` tags of the test files, for the evidence checks.
-    if want_reports
-        || !(cfg.is_off(diag::Code::CoversUnresolved)
-            && cfg.is_off(diag::Code::RequirementUnverified)
-            && cfg.is_off(diag::Code::DeltaEvidenceMissing)
-            && diag::Code::PROOF_CODES.iter().all(|c| cfg.is_off(*c)))
-    {
+    if want_reports || evidence_codes_on(&cfg) {
         // The working tree and the base, in parallel. The snapshots do not
         // tell whether a test file outside the document roots changed, so the
         // command reads both trees.
@@ -1873,7 +1944,58 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         Some(b) => Some(lifecycle::Diff::read(&repo.git, b, untracked).map_err(Fatal::Io)?),
         None => None,
     };
-    let mut outcome = check::gate(&cfg, base, life, head);
+    // A change of `spec-dna.toml` with the same pin: the base is read with the
+    // configuration of the base (ADR 0001, the amendment of 2026-11-30).
+    let own_base = match &base_commit {
+        Some(c) if !plan_base => own_base(repo, c, &base_snap, a)?,
+        _ => None,
+    };
+    let base_read = match &own_base {
+        Some(OwnBase::Read(bc, corpus)) => check::BaseRead::Own(bc.as_ref(), corpus.as_ref()),
+        // The configuration of the base does not parse, so the head
+        // configuration reads the base, as in 0.8.1, and a note says what was
+        // read. A commit that repairs the file passes the gate for the documents.
+        Some(OwnBase::Unreadable) | None => check::BaseRead::Head,
+    };
+    let base_note = matches!(own_base, Some(OwnBase::Unreadable)).then_some(
+        "the configuration of the base does not parse, so the configuration of the head read the base",
+    );
+    // The configuration of the base, where the base is read with its own.
+    let own_cfg: Option<&config::Config> = match &own_base {
+        Some(OwnBase::Read(bc, _)) => Some(bc.as_ref()),
+        _ => None,
+    };
+    // A change of `spec-dna.toml` that turns the reports on, or that changes
+    // the files of the reports or of the tests that it reads: the base config
+    // did not read the same files, so a finding of a report code is the change's
+    // (ADR 0001, the amendment of 2026-11-30).
+    let evidence_read_changed = own_cfg.is_some_and(|o| {
+        reports_wanted(&cfg, true)
+            && (!reports_wanted(o, true)
+                || !same_globs(&o.evidence_reports, &cfg.evidence_reports)
+                || !same_globs(&o.evidence_tests, &cfg.evidence_tests))
+    });
+    let made_by_config = |d: &diag::Diag| {
+        check::raised_by_config(own_cfg, d)
+            || (evidence_read_changed && diag::Code::REPORT_CODES.contains(&d.code))
+    };
+    // The checks that stand outside `gate_read` (the adapters, the harness, the
+    // approvers, the evals and the skills) diagnose the base too. Their base
+    // findings take the on or off state and the severity from the configuration
+    // of the base where the base is read with its own (ADR 0001, the amendment of
+    // 2026-11-30). With the head configuration, a severity does not move. With
+    // its own configuration, a head error is new when the base holds the finding
+    // only below an error.
+    let base_cfg: &config::Config = own_cfg.unwrap_or(&cfg);
+    let base_has = |base: &[diag::Diag], d: &diag::Diag| {
+        base.iter().any(|b| {
+            b.fingerprint() == d.fingerprint()
+                && (own_cfg.is_none()
+                    || d.severity != diag::Severity::Error
+                    || b.severity == diag::Severity::Error)
+        })
+    };
+    let mut outcome = check::gate_read(&cfg, base, life, head, &base_read);
     // SD914 and SD937 are errors only for a spec that the diff touches (design,
     // K3 and 0.8.0 D6). With no lifecycle base, no spec is touched.
     {
@@ -1973,18 +2095,18 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     );
     let base_ad: Vec<_> = if use_base {
         check::apply_severity(
-            &cfg,
+            base_cfg,
             adapters::check_for(
                 &adapter_texts(repo, &base_snap)?,
-                &adapters::project_types(&cfg.layers, &cfg.types),
-                cfg.profile,
+                &adapters::project_types(&base_cfg.layers, &base_cfg.types),
+                base_cfg.profile,
             ),
         )
     } else {
         Vec::new()
     };
     for d in head_ad {
-        let is_new = !base_ad.iter().any(|b| b.fingerprint() == d.fingerprint());
+        let is_new = !base_has(&base_ad, &d);
         outcome.head.push(d);
         outcome.new.push(is_new);
     }
@@ -2005,7 +2127,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             // no findings.
             match base_harness(repo, &base_snap)? {
                 Some(bh) if harness::is_installed(&base_files) => {
-                    check::apply_severity(&cfg, harness::check(&bh, &base_files))
+                    check::apply_severity(base_cfg, harness::check(&bh, &base_files))
                 }
                 _ => Vec::new(),
             }
@@ -2013,7 +2135,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             Vec::new()
         };
         for d in head_hd {
-            let is_new = !base_hd.iter().any(|b| b.fingerprint() == d.fingerprint());
+            let is_new = !base_has(&base_hd, &d);
             outcome.head.push(d);
             outcome.new.push(is_new);
         }
@@ -2024,11 +2146,11 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let head_aa = check::apply_severity(&cfg, check::approver_agents(&cfg));
     if !head_aa.is_empty() {
         let base_aa: Vec<_> = match base_config(repo, &base_snap)? {
-            Some(bc) if use_base => check::apply_severity(&cfg, check::approver_agents(&bc)),
+            Some(bc) if use_base => check::apply_severity(base_cfg, check::approver_agents(&bc)),
             _ => Vec::new(),
         };
         for d in head_aa {
-            let is_new = !base_aa.iter().any(|b| b.fingerprint() == d.fingerprint());
+            let is_new = !base_has(&base_aa, &d);
             outcome.head.push(d);
             outcome.new.push(is_new);
         }
@@ -2046,12 +2168,12 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         let base_ev: Vec<_> = match base_config(repo, &base_snap)?.and_then(|c| c.evals) {
             Some(bev) if use_base => {
                 let tree = eval_tree(repo, &base_snap, &bev.dir, false)?;
-                check::apply_severity(&cfg, check::evals_invalid(&bev, &tree))
+                check::apply_severity(base_cfg, check::evals_invalid(&bev, &tree))
             }
             _ => Vec::new(),
         };
         for d in head_ev {
-            let is_new = !base_ev.iter().any(|b| b.fingerprint() == d.fingerprint());
+            let is_new = !base_has(&base_ev, &d);
             outcome.head.push(d);
             outcome.new.push(is_new);
         }
@@ -2067,11 +2189,13 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         let line = skills_line(repo);
         let head_su = skill_unproven_of(repo, &cfg, h, &head_snap, untracked, line)?;
         let base_su: Vec<_> = match base_harness(repo, &base_snap)? {
-            Some(bh) if use_base => skill_unproven_of(repo, &cfg, &bh, &base_snap, false, line)?,
+            Some(bh) if use_base => {
+                skill_unproven_of(repo, base_cfg, &bh, &base_snap, false, line)?
+            }
             _ => Vec::new(),
         };
         for d in head_su {
-            let is_new = !base_su.iter().any(|b| b.fingerprint() == d.fingerprint());
+            let is_new = !base_has(&base_su, &d);
             outcome.head.push(d);
             outcome.new.push(is_new);
         }
@@ -2101,9 +2225,41 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             outcome.new.push(true);
         }
     }
-    // A state code is never new, whichever check made it.
+    // SD624 is no state code, and the base has no report, so the gate calls each
+    // finding new. In the diff mode it is new only where the diff touches the
+    // requirement, its test or its tag. The diff is the diff of the base of the
+    // gate: it needs no change policy. With no base, each finding is new.
+    // The base that the touch compares with is the base as the gate read it:
+    // with its own configuration, a document that no root of the base held is not
+    // in it, so its requirements are added.
+    let touch_base: Option<&model::Corpus> = match &own_base {
+        Some(OwnBase::Read(_, corpus)) => Some(corpus.as_ref()),
+        _ => base,
+    };
+    if let Some(c) = &base_commit
+        && let Some(base) = touch_base
+        && outcome
+            .head
+            .iter()
+            .any(|d| d.code == diag::Code::RequirementFailed)
+        && let Ok(paths) = repo.git.diff_paths(c, untracked)
+    {
+        let touched: Vec<&str> = paths.iter().map(|(t, _)| t.as_str()).collect();
+        let tree: &[String] = reads.as_ref().map_or(&[], |r| r.paths.as_slice());
+        let changed = check::changed_requirements(base, head);
+        let (ev, _) = evidence::Evidence::build(head);
+        for (d, new) in outcome.head.iter().zip(outcome.new.iter_mut()) {
+            if d.code == diag::Code::RequirementFailed {
+                *new = check::failed_is_touched(head, &ev, d, &touched, tree, &changed)
+                    || made_by_config(d);
+            }
+        }
+    }
+    // A state code is never new, whichever check made it. The exception is an
+    // error that a change of `spec-dna.toml` raised: the base has the code only
+    // below an error (ADR 0001, the amendment of 2026-11-30).
     for (d, new) in outcome.head.iter().zip(outcome.new.iter_mut()) {
-        if d.is_state() {
+        if d.is_state() && !made_by_config(d) {
             *new = false;
         }
     }
@@ -2281,6 +2437,9 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         eprintln!("note: {n}");
     }
     if let Some(n) = &raised_note {
+        eprintln!("note: {n}");
+    }
+    if let Some(n) = base_note {
         eprintln!("note: {n}");
     }
     for n in &early_notes {

@@ -157,7 +157,35 @@ pub struct Bind {
     /// the text of the definition line (`group_head`). It is for SD623 only
     /// (design 0.8.2, D106), and no field of the JSON output.
     pub group: Option<String>,
+    /// Where the failed cases of a failed proof stand, for SD624 only.
+    pub places: Places,
 }
+
+/// Where the failed cases of a failed proof stand, for SD624 only (design 0.8.2,
+/// `gate-holes`). It is no part of a bind: 2 binds are equal whatever their
+/// places, because the reference binder does not compute them.
+#[derive(Clone, Debug, Default)]
+pub struct Places {
+    /// The `classname` and the `file` of the failed case that the message names:
+    /// a case of the file of the tag first.
+    pub of_message: Option<(Option<String>, Option<String>)>,
+    /// The files that the report gives for the failed cases of the set, and for
+    /// the cases of a second name. A change to one of them touches the finding. A
+    /// failed case of the same name that the tag does not bind is not in it.
+    pub files: Vec<String>,
+    /// True if a failed case that is no case of the file of the tag has no `file`
+    /// in the report: its place is not known, so the diff mode counts the finding
+    /// as touched.
+    pub unplaced: bool,
+}
+
+impl PartialEq for Places {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Places {}
 
 /// The case that decided a proof by a rule beside the set.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -3398,6 +3426,10 @@ struct SecondNames<'a> {
     ends: HashMap<String, bool>,
     /// The file of a subclass of PHP, with its class chain.
     php: Vec<(&'a str, String)>,
+    /// The files that hold a class of a second name or an import of the module
+    /// of the test (SD624 places a failed case of a second name with no `file`
+    /// in one of them).
+    files: Vec<&'a str>,
     /// True when the table is full: a failed case of the name under another
     /// `classname` then counts too (R6.3).
     full: bool,
@@ -3514,7 +3546,7 @@ fn relates(a: &str, b: &str) -> bool {
 /// forward slashes and no leading `./`. A runner that starts in a subfolder
 /// writes a shorter path, so the tag path can also end with `/` and the path of
 /// the case.
-fn same_file(case_file: &str, path: &str) -> bool {
+pub(crate) fn same_file(case_file: &str, path: &str) -> bool {
     let ends = |long: &str, short: &str| {
         long.strip_suffix(short)
             .is_some_and(|rest| rest.ends_with('/'))
@@ -3523,8 +3555,36 @@ fn same_file(case_file: &str, path: &str) -> bool {
 }
 
 /// A path of a report with forward slashes and no leading `./`.
-fn report_path(path: &str) -> String {
+pub(crate) fn report_path(path: &str) -> String {
     path.replace('\\', "/").trim_start_matches("./").to_string()
+}
+
+/// The file of a failed case as a path of the code tree, for the filter of SD624.
+/// It reads the path as the binder does (`report_path`), takes out the `.` and
+/// `..` segments, and makes an absolute path the longest path of `tree` that it
+/// ends with. A path that names no file of the tree stays as it is.
+pub fn case_file(file: &str, tree: &[String]) -> String {
+    let path = report_path(file);
+    let absolute = path.starts_with('/') || path.as_bytes().get(1) == Some(&b':');
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in path.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|p| *p != "..") => {
+                parts.pop();
+            }
+            _ => parts.push(seg),
+        }
+    }
+    let clean = parts.join("/");
+    if !absolute {
+        return clean;
+    }
+    tree.iter()
+        .filter(|t| clean.ends_with(&format!("/{t}")) || clean == **t)
+        .max_by_key(|t| t.len())
+        .cloned()
+        .unwrap_or(path)
 }
 
 /// The separators of the segments of a case name. A space inside a name is no
@@ -7151,6 +7211,7 @@ impl<'a> Binder<'a> {
                         continue;
                     }
                     seen.insert(at, flag);
+                    out.files.push(file);
                     match lang {
                         Lang::Python => {
                             wanted.push((format!("{}.{class_chain}", dotted(file)), flag));
@@ -7190,6 +7251,7 @@ impl<'a> Binder<'a> {
                     if file == id.path || !imports_the_file(module, file, id.path, &exists) {
                         continue;
                     }
+                    out.files.push(file);
                     // A later binding of the module level replaces a name of
                     // `*` (R2.2).
                     let rebound = |name: &str| {
@@ -7303,13 +7365,21 @@ impl<'a> Binder<'a> {
     /// case. Else it looks up each second name among the cases of the name of
     /// its test (R5).
     fn second_failed(&self, id: &Identity, read: Read) -> Option<&'a Case> {
-        let lang = lang_of(id.path)?;
+        self.second_failed_cases(id, read, false).into_iter().next()
+    }
+
+    /// The failed cases of a second name of the test of `id`: the first one, or
+    /// with `all` each one (SD624 needs the file of each).
+    fn second_failed_cases(&self, id: &Identity, read: Read, all: bool) -> Vec<&'a Case> {
+        let Some(lang) = lang_of(id.path) else {
+            return Vec::new();
+        };
         if matches!(id.form, Form::Call | Form::Fn | Form::Func) {
-            return None;
+            return Vec::new();
         }
         let names = self.second_names(id, lang, read);
         if names.is_empty() {
-            return None;
+            return Vec::new();
         }
         let cases: &'a [Case] = self.cases;
         let of_head = self.head_cases(&id.test.name, read);
@@ -7337,16 +7407,23 @@ impl<'a> Binder<'a> {
         }
         found.sort_unstable();
         found.dedup();
-        let mut found = found.into_iter().map(|i| &cases[i as usize]);
-        found.find(|case| {
-            case.outcome == Outcome::Fail
+        let mut out = Vec::new();
+        for case in found.into_iter().map(|i| &cases[i as usize]) {
+            if case.outcome == Outcome::Fail
                 && (self.of_these_names(id, &names, lang, case)
                     // A full table: each case of the name under another
                     // `classname` than that of the test counts (R6.3).
                     || names.full
                         && row_tail(lang, id.path, &id.test.name, case).is_some()
                         && id.row_and_file(case).1 != Field::Same)
-        })
+            {
+                out.push(case);
+                if !all {
+                    break;
+                }
+            }
+        }
+        out
     }
 
     /// The cases that did not pass, read once.
@@ -8010,6 +8087,61 @@ impl<'a> Binder<'a> {
         // that share their cases: the text of a failed row names the case.
         bind.shared =
             shared && !(bind.decided.is_none() && case.is_some_and(|v| wildcard(v).is_some()));
+        // The places of the failed cases, for SD624: the cases of the set that
+        // failed, and the cases of a second name that a rule beside the set
+        // decided. The set holds the cases that the tag binds, so a failed case of
+        // the same name that another test runs is not here. A case of the file of
+        // the tag comes first for the message.
+        if matches!(proof, Proof::Failed(_)) {
+            let failed: Vec<&Case> = set
+                .iter()
+                .map(|(_, j)| j.case)
+                .filter(|c| c.outcome == Outcome::Fail)
+                .collect();
+            let first = failed
+                .iter()
+                .find(|c| c.file.as_deref() == Some(path))
+                .or(failed.first());
+            if bind.decided.is_none() {
+                bind.places.of_message = first.map(|c| (c.classname.clone(), c.file.clone()));
+            }
+            // A failed case of the set is a case of the test under the tag: the
+            // file of the tag places it, or its `file` where the report has one. A
+            // case that a rule beside the set decided, or a failed case of a second
+            // name, can stand in another file: its `file` places it, and with none
+            // its place is not known.
+            let mut files: Vec<String> = failed.iter().filter_map(|c| c.file.clone()).collect();
+            let mut unplaced = false;
+            if let Some(d) = &bind.decided {
+                // The files that can hold a failed case of a second name with no
+                // `file`: the files of the subclasses and of the imports. With a
+                // full table, or none, the place is not known.
+                let second_files: Option<Vec<String>> = ident
+                    .as_ref()
+                    .and_then(|id| lang_of(id.path).map(|lang| self.second_names(id, lang, read)))
+                    .filter(|names| !names.full && !names.files.is_empty())
+                    .map(|names| names.files.iter().map(|f| f.to_string()).collect());
+                let mut place = |file: &Option<String>, second: bool| match file {
+                    Some(f) => files.push(f.clone()),
+                    None => match &second_files {
+                        Some(found) if second => files.extend(found.iter().cloned()),
+                        _ => unplaced = true,
+                    },
+                };
+                place(&d.file, matches!(d.by, DecidedBy::SecondName));
+                if matches!(d.by, DecidedBy::SecondName)
+                    && let Some(id) = &ident
+                {
+                    for c in self.second_failed_cases(id, read, true) {
+                        place(&c.file, true);
+                    }
+                }
+            }
+            files.sort();
+            files.dedup();
+            bind.places.files = files;
+            bind.places.unplaced = unplaced;
+        }
         bind.case = match &proof {
             Proof::Passed(n, _) | Proof::Skipped(n) | Proof::Failed(n) => Some(n.clone()),
             Proof::Unbound => None,
@@ -8453,6 +8585,43 @@ pub fn group_tag_diags(c: &Corpus) -> Vec<Diag> {
         .collect()
 }
 
+/// The first failed bound case of the proofs of a requirement: its place in
+/// the list, and the name of the case.
+fn failed_of(proofs: &[(String, Proof)]) -> Option<(usize, &String)> {
+    proofs.iter().enumerate().find_map(|(i, p)| match &p.1 {
+        Proof::Failed(n) => Some((i, n)),
+        _ => None,
+    })
+}
+
+/// The text of a failed or skipped case. A shared set names its tests, and a
+/// case that a rule beside the set decided names its `classname` and its file.
+/// `plain` is the text of any other case, and `what` says what happened to it.
+fn case_text(
+    proofs: &[(String, Proof)],
+    binds: Option<&Vec<Bind>>,
+    i: usize,
+    n: &str,
+    plain: String,
+    what: &str,
+) -> String {
+    let bind = binds.and_then(|b| b.get(i));
+    if let Some((b, d)) = bind.and_then(|b| Some((b, b.decided.as_ref()?))) {
+        return decided_text(&proofs[i].0, b.test.as_deref().unwrap_or(n), n, d, what);
+    }
+    match bind.filter(|b| b.shared) {
+        Some(b) => {
+            let at = &proofs[i].0;
+            let path = at.rsplit_once(':').map_or(at.as_str(), |x| x.0);
+            let name = b.test.as_deref().unwrap_or(n);
+            format!(
+                "the tests of the name `{name}` in {path} share their cases, and the case `{n}` {what}"
+            )
+        }
+        None => plain,
+    }
+}
+
 fn unbound_text(at: &str, bind: &Bind) -> String {
     let name = bind.test.as_deref().unwrap_or("");
     match bind.reason {
@@ -8624,30 +8793,9 @@ impl Evidence {
             return None;
         }
         let binds = self.binds.get(&(di, r));
-        // The text of a failed or skipped case. A shared set names its tests.
-        let text = |i: usize, n: &str, plain: String, what: &str| -> String {
-            let bind = binds.and_then(|b| b.get(i));
-            if let Some((b, d)) = bind.and_then(|b| Some((b, b.decided.as_ref()?))) {
-                return decided_text(&proofs[i].0, b.test.as_deref().unwrap_or(n), n, d, what);
-            }
-            match bind.filter(|b| b.shared) {
-                Some(b) => {
-                    let at = &proofs[i].0;
-                    let path = at.rsplit_once(':').map_or(at.as_str(), |x| x.0);
-                    let name = b.test.as_deref().unwrap_or(n);
-                    format!(
-                        "the tests of the name `{name}` in {path} share their cases, and the case `{n}` {what}"
-                    )
-                }
-                None => plain,
-            }
-        };
-        if let Some((i, n)) = proofs.iter().enumerate().find_map(|(i, p)| match &p.1 {
-            Proof::Failed(n) => Some((i, n)),
-            _ => None,
-        }) {
+        if let Some((i, n)) = failed_of(proofs) {
             let plain = format!("the bound case `{n}` failed in the report");
-            return Some(text(i, n, plain, "failed"));
+            return Some(case_text(proofs, binds, i, n, plain, "failed"));
         }
         if proofs.iter().any(|p| matches!(p.1, Proof::Passed(..))) {
             return None;
@@ -8659,11 +8807,98 @@ impl Evidence {
             let plain = format!(
                 "the bound case `{n}` was skipped in the report, and a skipped case is no pass"
             );
-            return Some(text(i, n, plain, "was skipped"));
+            return Some(case_text(proofs, binds, i, n, plain, "was skipped"));
         }
         let at = &proofs[0].0;
         let bind = binds.and_then(|b| b.first()).cloned().unwrap_or_default();
         Some(unbound_text(at, &bind))
+    }
+
+    /// The failed case of a requirement, for SD624: the text of the first failed
+    /// tag, the files of the tags that failed, and the files of their failed
+    /// cases where the report has one (the form of a path of a report). `None`
+    /// in the cases
+    /// where `unproven`
+    /// names no failed case: the reports are not read, the requirement has a
+    /// `verified-by`, or no bound case failed. A requirement with a failed case
+    /// and a passed case is failed too, as for SD616.
+    pub fn failed(
+        &self,
+        di: u32,
+        d: &Doc,
+        r: usize,
+    ) -> Option<(String, Vec<String>, Vec<String>, bool)> {
+        let proofs = self.proofs.get(&(di, r))?;
+        if !d.verified_by.is_empty() || !d.parsed.reqs[r].verified_by.is_empty() {
+            return None;
+        }
+        let binds = self.binds.get(&(di, r));
+        // A failed case of a shared set stays SD616 (the tests of one name share
+        // their cases). A case that a rule beside the set decided (a second name)
+        // is a failed case.
+        let (i, n) = proofs.iter().enumerate().find_map(|(i, p)| match &p.1 {
+            Proof::Failed(n)
+                if !binds
+                    .and_then(|b| b.get(i))
+                    .is_some_and(|b| b.shared && b.decided.is_none()) =>
+            {
+                Some((i, n))
+            }
+            _ => None,
+        })?;
+        // The place of a case: its `classname` and its file, where the report has
+        // them. A case of a second name or a weak pass has them in `decided`.
+        let place_of = |i: usize| -> (Option<String>, Option<String>) {
+            match binds.and_then(|b| b.get(i)) {
+                Some(Bind {
+                    decided: Some(dec), ..
+                }) => (dec.classname.clone(), dec.file.clone()),
+                Some(Bind {
+                    places:
+                        Places {
+                            of_message: Some((c, f)),
+                            ..
+                        },
+                    ..
+                }) => (c.clone(), f.clone()),
+                _ => (None, None),
+            }
+        };
+        let at = &proofs[i].0;
+        let (class, file) = place_of(i);
+        let place = match (&class, &file) {
+            (Some(c), Some(f)) => format!(" (`{c}`, in {f})"),
+            (Some(c), None) => format!(" (`{c}`)"),
+            (None, Some(f)) => format!(" (in {f})"),
+            (None, None) => String::new(),
+        };
+        let plain = format!("the bound case `{n}`{place} failed in the report");
+        let text = case_text(proofs, binds, i, n, plain, "failed");
+        // Some texts name the tag already.
+        let text = if text.contains(at.as_str()) {
+            text
+        } else {
+            format!("{text}; the tag is at {at}")
+        };
+        // The files of each failed tag, not of the first one only: a change to any
+        // of them touches the finding.
+        let (mut tags, mut cases): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        let mut unplaced = false;
+        for (j, (at, proof)) in proofs.iter().enumerate() {
+            if matches!(proof, Proof::Failed(_)) {
+                unplaced |= binds
+                    .and_then(|b| b.get(j))
+                    .is_some_and(|b| b.places.unplaced);
+                tags.push(at.rsplit_once(':').map_or(at.as_str(), |x| x.0).to_string());
+                cases.extend(
+                    binds
+                        .and_then(|b| b.get(j))
+                        .into_iter()
+                        .flat_map(|b| b.places.files.clone()),
+                );
+            }
+        }
+        Some((text, tags, cases, unplaced))
     }
 
     /// The reason of the debt of requirement `r`, if the marker `proof-owed` has
@@ -17151,5 +17386,35 @@ mod loads {
             out.tags.push((path, text));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod case_file_tests {
+    use super::case_file;
+
+    #[test]
+    fn a_case_file_loses_its_dot_segments_and_an_absolute_root() {
+        let tree = vec!["tests/test_fast.py".to_string(), "test_fast.py".to_string()];
+        assert_eq!(
+            case_file("tests/../tests/test_fast.py", &tree),
+            "tests/test_fast.py"
+        );
+        assert_eq!(
+            case_file("./tests/./test_fast.py", &tree),
+            "tests/test_fast.py"
+        );
+        assert_eq!(
+            case_file("tests\\test_fast.py", &tree),
+            "tests/test_fast.py"
+        );
+        // The longest path of the tree that the absolute path ends with.
+        assert_eq!(
+            case_file("/ci/work/tests/test_fast.py", &tree),
+            "tests/test_fast.py"
+        );
+        // A path that names no file of the tree stays as it is.
+        assert_eq!(case_file("/ci/work/other.py", &tree), "/ci/work/other.py");
+        assert_eq!(case_file("../up.py", &tree), "../up.py");
     }
 }

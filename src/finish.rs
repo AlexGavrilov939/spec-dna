@@ -732,6 +732,26 @@ pub fn plan(cx: &Ctx) -> Result<Plan, Failure> {
             missing,
         );
     }
+    // SD624 (design 0.8.2, `gate-holes`): a failed bound case that the diff
+    // touches stops step 5, as `check --reports` stops the pull request of
+    // `finish`. The check of the result below counts only an error that the
+    // result adds, so it does not see such a case.
+    if cx.reports.is_some()
+        && let Some(diff) = cx.diff
+    {
+        let paths: Vec<&str> = diff.files.iter().map(|(p, _)| p.as_str()).collect();
+        // The same rule as `check`, on the result of `finish`: the requirement
+        // itself changed, or the diff touches its test or its tag.
+        let tree: &[String] = cx.reports.map_or(&[], |r| r.paths.as_slice());
+        let failed = crate::check::failed_in_diff(cx.config, &rebuilt, base, &paths, tree);
+        if !failed.is_empty() {
+            return stop(
+                5,
+                "a bound test case failed in the reports, and the diff touches its requirement, its test or its tag (SD624); fix the test or the code, run the tests again, then `finish` again (the lines are lines of the result of `finish`)",
+                failed,
+            );
+        }
+    }
     // The roll-up (design 0.8.0, D54): it re-pins the due summaries. It has no
     // step number, because it never stops, and it comes before the archive and
     // the check of the result.

@@ -2768,3 +2768,107 @@ fn upgrade_names_a_test_hook_that_does_not_stamp() {
     );
     assert_eq!(out.matches(&test_hook_note("tests")).count(), 1, "{out}");
 }
+
+/// The line of the note of 0.8.2 for a project with `[evidence] reports`.
+fn reports_note(out: &str) -> Option<&str> {
+    out.lines()
+        .find(|l| l.starts_with("note: ") && l.contains("SD624"))
+}
+
+#[test]
+fn upgrade_notes_that_a_failed_bound_case_is_an_error_when_reports_is_set() {
+    let with_reports = |evidence: &str| {
+        let repo = project_0_6_1("[]");
+        // The fixture has the table `[evidence]` already.
+        let text = repo.read("spec-dna.toml");
+        assert!(text.contains("[evidence]\n"), "{text}");
+        repo.write(
+            "spec-dna.toml",
+            &text.replacen("[evidence]\n", &format!("[evidence]\n{evidence}"), 1),
+        );
+        repo.commit("evidence");
+        repo
+    };
+    let repo = with_reports("reports = [\"reports/*\"]\n");
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let note = reports_note(&out).unwrap_or_else(|| panic!("no note: {out}"));
+    // The note says what changes, for which projects, and how to set it down.
+    for want in [
+        "SD616",
+        "SD624",
+        "error",
+        "failed",
+        "group `reports`",
+        "[rules]",
+    ] {
+        assert!(note.contains(want), "no `{want}`: {note}");
+    }
+    // The JSON of the real run gives the note too.
+    let (code, out, err) = upgrade(&repo, &["--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("SD624"), "{out}");
+    repo.commit("upgrade");
+    // A second run is silent, as for the other notes of the move.
+    let (code, out, err) = upgrade(&repo, &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(reports_note(&out).is_none(), "{out}");
+    // A project with no key `reports` has no such error: no note.
+    let repo = with_reports("");
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(reports_note(&out).is_none(), "{out}");
+}
+
+#[test]
+fn a_move_of_the_pin_with_other_lines_of_the_configuration_gives_no_new_finding() {
+    // ADR 0009: a finding that an upgrade makes is not new. The head reads the
+    // base, because the pins differ, so the rule `evidence` that the head sets
+    // up does not make its findings new.
+    let config = |pin: &str, rule: &str| {
+        format!(
+            "spec-dna = \"{pin}\"\nprofile = \"standard\"\n\n[rules]\nevidence = \"{rule}\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[layers.requirements]\ntypes = [\"requirements\"]\n"
+        )
+    };
+    let repo = Repo::new();
+    repo.write("spec-dna.toml", &config("0.8.1", "off"));
+    repo.write(
+        "docs/requirements/valves.md",
+        "---\nstatus: active\n---\n# Valves\n\n## Requirements\n\n- **close**: The controller SHALL close the valve in 5 seconds.\n",
+    );
+    repo.commit("base");
+    repo.git(&["checkout", "-q", "-b", "feature"]);
+    repo.write("spec-dna.toml", &config(VERSION, "error"));
+    repo.commit("upgrade");
+    let (code, out, err) = repo.run(&["check", "--base", "main"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("0 new errors"), "{out}");
+    // The finding is there: `--all` lists it.
+    let (code, out, err) = repo.run(&["check", "--all"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("error SD608 "), "{out}");
+}
+
+#[test]
+fn a_move_of_the_pin_with_a_raise_of_a_severity_gives_no_new_error() {
+    // The base has SD608 as a warning, and the head raises it to an error. The
+    // pins differ, so the head configuration reads the base: no new error.
+    let config = |pin: &str, rule: &str| {
+        format!(
+            "spec-dna = \"{pin}\"\nprofile = \"standard\"\n\n[rules]\nevidence = \"{rule}\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[layers.requirements]\ntypes = [\"requirements\"]\n"
+        )
+    };
+    let repo = Repo::new();
+    repo.write("spec-dna.toml", &config("0.8.1", "warning"));
+    repo.write(
+        "docs/requirements/valves.md",
+        "---\nstatus: active\n---\n# Valves\n\n## Requirements\n\n- **close**: The controller SHALL close the valve in 5 seconds.\n",
+    );
+    repo.commit("base");
+    repo.git(&["checkout", "-q", "-b", "feature"]);
+    repo.write("spec-dna.toml", &config(VERSION, "error"));
+    repo.commit("upgrade");
+    let (code, out, err) = repo.run(&["check", "--base", "main"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("0 new errors"), "{out}");
+}

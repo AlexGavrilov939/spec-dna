@@ -324,3 +324,15 @@ This amends "Evidence" of the amendment of 2026-11-08.
 - A partial tag that names no requirement is an error (SD105), as a full tag is.
 - `show`, `status`, `stats --sdlc` and the messages of SD608 and SD916 name the partial tags. spec-dna still does not claim that tests pass.
 - A binary before 0.7.0 reads no id after the word `partial`, so it reads no evidence from such a tag.
+
+### 2026-11-30: the configuration of the base (0.8.2)
+
+Status: accepted under the owner's word of 2026-11-30 for the 2 amendments of the change `gate-holes`.
+
+This amends "Growth controls". A change of `spec-dna.toml` alone hid new errors from the gate. The gate read the base with the configuration of the head, so a rule that turned a finding on gave the same fingerprint in both trees. These rules apply:
+
+- When `spec-dna.toml` differs from its text in the base, and the value of `spec-dna` (the pin) is the same in both, the gate diagnoses the base with the configuration of the base. It loads the base documents with the layers of the base. The fingerprint stays (code, document id, target). A finding that only the head configuration causes has no fingerprint in the base, so it is new.
+- When the pins differ, the head configuration reads the base, as before. A finding that an upgrade makes is not new ([ADR 0009](0009-upgrade-from-0-5.md)).
+- When the configuration of the base does not parse, the head configuration reads the base, as before, and `check` prints a note that says so. A commit that repairs such a file passes the gate for the documents. The checks of the harness, the approvers, the evals and the skills read the configuration of the base, so they have no base then and each of their findings is new.
+- The rules apply to `check --base`, to `check --staged` (the hook) and to `check` with no option. The budgets, the transitions and the checks of the change keep the configuration of the head.
+- The same rules apply to a severity. When `spec-dna.toml` differs from its text in the base and the pins are the same, a head error whose fingerprint the base has only as a warning is new. A change of `[rules]` or `profile` that raises a warning to an error is such a change. A state code is never new, except for such an error. The checks that stand beside the documents (the adapters, the harness, the approvers, the evals and the skills) read their base findings the same way. A change that turns the reports on, or changes the report or test files that it reads, makes each finding of a report code new. With no change of `spec-dna.toml`, or with a changed pin, a severity does not make a finding new. This extends the first rule from a finding to its severity.

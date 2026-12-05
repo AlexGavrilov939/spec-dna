@@ -106,3 +106,13 @@ This amends the sentence "`case:<name>` binds the cases whose name equals the va
 - A `case:` value that ends with `*`, with 1 or more characters before it, binds each case of the reports whose name starts with the text before the `*`. A value with no `*` at its end, and `*` alone, stay exact: no existing tag binds another case. A wildcard that binds no case gives `no-case`.
 - A case with the `file` of another file is no case of the tag. Each other case follows the identity rule of this ADR: a case that no full field ties to the test file is a weak link (SD621), and a weak case that failed fails the tag, as for an exact name.
 - A case of another test of the tag file is weak (`not-unique`): its name is the name of that test, or a row of it (the name before a row tail or a `/`, or a title that a template of that test makes). The test under the tag is no other test.
+
+### 2026-11-30: SD624 for a failed bound case (0.8.2)
+
+Status: accepted under the owner's word of 2026-11-30 for the 2 amendments of the change `gate-holes`.
+
+This amends "Neutral: no new code, reason, key or JSON field" of "Consequences", for the code SD624 only. A failed bound case gave the warning SD616, so a failed test could reach `master`.
+
+- SD624 (`requirement-failed`) replaces SD616 for a tag that has a failed case, also under a second name or in another file. It adds no reason, key or JSON field. A skipped case and each reason of a tag with no bound case stay SD616. A `verified-by` clears SD624.
+- SD624 is in the group `reports`: off in `lite`, an error in `standard` and `strict`. The owner ordered this error, a named exception to the default of [ADR 0003](0003-distribution.md) for a new rule. A rule for the group or the code sets it down.
+- SD624 is no state code. In the diff mode, and at step 5 of `finish`, it counts only where the requirement is added, changed or made eligible (its document turns active, or it loses its `verified-by`), or the diff touches the file of the tag or of a failed case, or a change of `spec-dna.toml` raises it or changes the files that it reads.

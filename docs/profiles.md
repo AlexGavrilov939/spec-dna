@@ -24,10 +24,11 @@ An error fails `check` when the error is new against the base. A warning never f
 | `evidence` | SD103 (a `verified-by` path is not in the git tree), SD105 (a `covers:` tag names no requirement) | warning | error | error |
 | `evidence` | SD608 (an active requirement has no evidence) | off | warning | error |
 | `reports` | SD613 (report missing), SD614 (report stale), SD615 (report unreadable), SD617 (change unproven) | off | error | error |
-| `reports` | SD616 (an active requirement is unproven by the reports) | off | warning | error |
+| `reports` | SD616 (an active requirement is unproven by the reports, and no bound case failed) | off | warning | error |
 | `reports` | SD621 (a tag has a weak bind) | off | warning | error or warning, by the bind |
 | `reports` | SD622 (a plain stamp says that the report is older than the code tree) | off | warning | warning |
 | `reports` | SD623 (a `covers:` tag stands above a group and binds no test case) | off | warning | warning |
+| `reports` | SD624 (a bound test case failed in the report) | off | error | error |
 | `proof` | SD618 (a proof debt and no evidence) | off | warning | warning |
 | `proof` | SD619 (a proof marker that is not valid or stale) | off | warning | error |
 | `proof` | SD620 (a requirement is below the level `reliable`) | off | error | error |
@@ -50,7 +51,7 @@ An error fails `check` when the error is new against the base. A warning never f
 
 The other codes keep the severity of [docs/diagnostics.md](diagnostics.md) in every profile. For example, SD405 (the locked text of an accepted decision changed) is always an error. SD506 (an eval file that is not valid, or an absent `check.sh`) is in no group, so it is an error in every profile. SD507 (a skill in `skills` that is off by default, see [ADR 0023](adr/0023-default-skills-from-the-release-table.md)) is in no group too. It is off in `lite` and `standard`, and a warning in `strict`. Only a rule for SD506 or SD507 in `[rules]` can change them. SD612 (a link into the folder of a change) is also in no group: it is a warning in each profile, and a rule for SD612 changes it.
 
-The group `reports` is new in 0.8.0, and SD622 and SD623 join it in 0.8.2. SD622 is a warning in `strict` too, because a touch of a code file with no change of its bytes gives it. SD623 is a warning in `strict` too, because a new rule is a warning ([ADR 0003](adr/0003-distribution.md)). Its codes run only with `[evidence] reports` ([config.md](config.md#test-reports)). They are off in `lite`. In `standard` and `strict` they run only when the project sets the key, so `upgrade` gives a project of 0.7.1 no new error. A rule for the group `evidence` does not change them. A rule for the group `reports`, or for one code, turns them on in `lite` too. 0.8.0 adds no key to a project that `upgrade` moves.
+The group `reports` is new in 0.8.0, and SD622, SD623 and SD624 join it in 0.8.2. SD622 is a warning in `strict` too, because a touch of a code file with no change of its bytes gives it. SD623 is a warning in `strict` too, because a new rule is a warning ([ADR 0003](adr/0003-distribution.md)). SD624 is the exception: it is an error in `standard` and `strict`, because a test that fails is a defect ([ADR 0034](adr/0034-the-identity-of-a-test-case.md), the amendment of 2026-11-30). A rule for the group `reports`, or for SD624, sets it down. Its codes run only with `[evidence] reports` ([config.md](config.md#test-reports)). They are off in `lite`. In `standard` and `strict` they run only when the project sets the key, so `upgrade` gives a project of 0.7.1 no new error. A project that sets the key and has a failed bound case gets the error SD624 in place of the warning SD616, and `upgrade` says so in a note. A rule for the group `evidence` does not change them. A rule for the group `reports`, or for one code, turns them on in `lite` too. 0.8.0 adds no key to a project that `upgrade` moves.
 
 In `strict`, with no rule for SD621 or for the group `reports` (in a root or in `[rules]`), SD621 is the one code with 2 levels. A line is an error where [a documented setting of the runner](test-report.md#the-settings-that-give-a-strong-bind) removes each weak link of the tag, and else a warning. A rule for SD621 or for the group gives its severity to each line.
 
@@ -80,7 +81,7 @@ SD923, SD924, SD925 and SD926 are new in 0.7.0. SD926 is a warning in each profi
 
 These codes compare with the lifecycle base: SD905 for a change with no delta, SD910, SD913, SD915, SD916, SD917 and SD918. SD920 for a decision that is not `accepted` and SD921 do the same. This base is the merge base of `--base`, of `origin/HEAD` or of the branch of `[change] base`, with `HEAD`. These codes do not run if git cannot name it.
 
-SD911 reads the base and the history. It is silent without a base. SD911 is a state code: it is never new, and `check` shows it only with `--all`.
+SD911 reads the base and the history. It is silent without a base. SD911 is a state code: it is never new, and `check` shows it only with `--all`. The exception is an error that a change of `spec-dna.toml` raised ([the gate](diagnostics.md#the-gate)).
 
 SD914 has one exception to the profile column. `check` lowers an error of SD914 to a warning when the diff does not touch the spec. It does the same when git cannot name the lifecycle base.
 

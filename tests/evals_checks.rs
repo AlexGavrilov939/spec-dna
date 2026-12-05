@@ -1018,3 +1018,43 @@ fn sd507_needs_no_evals_table_and_a_rule_changes_its_severity() {
     let (_, out) = check_all(&r);
     assert!(unproven(&out).is_empty(), "{out}");
 }
+
+#[test]
+fn sd506_that_the_base_turns_off_is_new_when_the_head_removes_the_rule() {
+    // The base has an invalid eval and `SD506 = "off"`. The head only removes the
+    // rule. `check --all` fails, so the check of the commit must fail too: the
+    // base read with its own configuration has no finding.
+    let r = Repo::with_config(&config("standard", "", "SD506 = \"off\"\n"));
+    r.write("docs/valves.md", "# Valves\n\nText.\n");
+    r.write("evals/check.sh", CHECK_SH);
+    r.write("evals/example.json", &eval("example", &[("task", None)]));
+    r.write("evals/fixtures/example/notes.txt", NOTES);
+    r.commit("base");
+    let (code, out) = check_all(&r);
+    assert!(!out.contains("SD506"), "{out}");
+    assert_eq!(code, 0, "{out}");
+    let text = r.read("spec-dna.toml");
+    r.write("spec-dna.toml", &text.replace("SD506 = \"off\"\n", ""));
+    let (all, _) = check_all(&r);
+    assert_eq!(all, 1);
+    let (code, out, err) = r.run(&["check"]);
+    assert_eq!(lines(&out, "SD506").len(), 1, "{out}{err}");
+    assert!(out.contains("1 new error"), "{out}{err}");
+    assert_eq!(code, 1, "{out}{err}");
+    r.git(&["add", "spec-dna.toml"]);
+    let (code, out, err) = r.run(&["check", "--staged"]);
+    assert!(out.contains("1 new error"), "{out}{err}");
+    assert_eq!(code, 1, "{out}{err}");
+    // Guard: with no change of the configuration, the finding is no new error.
+    let r = Repo::with_config(&config("standard", "", ""));
+    r.write("docs/valves.md", "# Valves\n\nText.\n");
+    r.write("evals/check.sh", CHECK_SH);
+    r.write("evals/example.json", &eval("example", &[("task", None)]));
+    r.write("evals/fixtures/example/notes.txt", NOTES);
+    r.commit("base");
+    let text = r.read("spec-dna.toml");
+    r.write("spec-dna.toml", &format!("{text}\n# a comment\n"));
+    let (code, out, err) = r.run(&["check"]);
+    assert!(out.contains("0 new errors"), "{out}{err}");
+    assert_eq!(code, 0, "{out}{err}");
+}
