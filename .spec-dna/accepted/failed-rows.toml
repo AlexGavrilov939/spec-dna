@@ -1,0 +1,88 @@
+format = 2
+change = "failed-rows"
+scope = ["CHANGELOG.md", "docs/adr/0034-the-identity-of-a-test-case.md", "docs/diagnostics.md", "src/evidence.rs", "tests/evidence_reports.rs"]
+paths = ["src/evidence.rs", "tests/evidence_reports.rs"]
+tree = "51f21a2c8c326d69"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "028612a25b216bb1"
+session = "6de8be71-5c21-4988-9354-b22185da2143"
+agent = "claude-code"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof commands on a copy of the HEAD tree (2a48a872) in the scratch folder: `pre-commit run --all-files` (in a git copy) passes each hook; `cargo fmt --check` passes; `cargo clippy --all-targets -- -D warnings` passes; `cargo test --no-fail-fast` gives 88 suites, 4056 passed, 0 failed, exit 0. The tests of `paths`: the unit tests of the binary 1172 passed, `tests/evidence_reports.rs` 210 passed (31 of them sd624)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof items 1 to 7: the 47 report shapes of the third acceptance run (cases.py) with a release build of HEAD give, line by line, the same SD616/SD624/SD621 lines and exit codes as the previous head 0f379d88 gave in that run. A failed row (also `<error>`, beside a skipped row), a failed Go subtest with and with no `go.mod`, `-count=2`, JUnit 5 and PHPUnit rows, a row in the line format: SD624 (base SD616). Guards: 2 classes of one name, 2 tests of one name in the line format, retries in one report, Gradle retry, jest and Vitest twins: SD616 as on the base. A single failed case, a second name, a wildcard tag: SD624 as on the base."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Equivalence of `twins_of` and the new `bind_with` with the code before the speed fix: a release build of 0f379d88 against HEAD on 750 rounds of random reports (line format with and with no path, JUnit with and with no `classname` and `file`, 1 or 2 reports, rows, exact and wildcard `case:` tags, 5 requirements): 0 rounds differ. 300 more rounds against the base: no requirement that has SD624 on the base has SD616 on HEAD; each SD616 to SD624 change that I read has a failed case with no twin in its report."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Summary shapes, base, previous head and HEAD (51 more report folders): previous head and HEAD agree in each. Line format with no path: a failed row with a twin beside a failed row with none gives SD624; each failed row twinned gives SD616; a skipped twin gives SD616; the twin in another report gives SD624; each case of the name failed gives SD624 (base SD616); a failed case with no path and its twin with the path of the tag file, and the reverse, give SD616. JUnit: a failed case of the tag classname beside a passed case of another classname gives SD624. RSpec with 2 classes in one report (no `classname`, a title `classname`): the twin in the other class gives SD616."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Speed, release builds, median user time of 3 rounds, base against HEAD, 2,000 tags: lines, 600,000 cases, 1 failed: 0.72 against 0.82 s; 100 failed 0.73/0.83; 300,000 failed 0.73/0.78; jest 1 failed 0.78/0.77, 300,000 failed 1.16/1.17; Vitest 0.91/0.92; each failed case with a twin in the summary, 10,000 0.75/0.84 and 600,000 1.36/1.48; each tag its own test name 0.81/0.82; 2,000 failed cases of the sets 0.75/0.85; RSpec with 2 summaries for each tag (1, 1,000 and 100,000 failed) +0.05; lone cases with a twin in another class (1,000) +0.11. The previous head on 100,000 cases with 1 failed: 17.16 s against 0.25 s (base) and 0.26 s (HEAD): the fix holds."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Speed, worst shape that I found: each tag has a passed own case `renders` with the path of its file, and the report has N failed `renders` with no path (each a lone case of the summary, with a twin in the set of each tag). 2,000 tags: N = 10,000 gives 0.55 against 1.04 s; N = 100,000 gives 0.54 against 3.89 s. The cost is tags times the lone failed cases that have a twin outside their summary. It needs some 10,000 failed cases of one name before it passes +0.5 s, so I write it as a note."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Do the tests prove the rules? I changed the code of a scratch copy and ran the sd624 tests of `tests/evidence_reports.rs`. Removing the Playwright repeat rule fails `sd624_a_playwright_test_that_failed_in_one_project_is_an_error`; removing the wildcard rule fails `sd624_a_failed_case_of_a_wildcard_tag_is_an_error_beside_a_case_of_its_name`; removing `any_failed` fails `sd624_2_tests_with_one_name_in_a_summary_report_stay_sd616`. But 3 changes of the code pass all tests of the binary (1172), of `tests/evidence_reports.rs` (210) and of `tests/upgrade_cli.rs` (94), the 3 test files that name SD616 or SD624: `same_place` that always returns true, the `lone` check removed, and the twins of a summary removed from `has_twin`. On my report folders each of them changes a result (for example `junit-own-fail-other-pass`, `sum-lone-beside-twin`, `set-fail-sum-twin`), so the code is right today but 3 rules have no test."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Docs: the SD616 and SD624 rows of docs/diagnostics.md, the SD624 line of CHANGELOG 0.8.2, and the spec name the twin rule with its exceptions (a `classname` or `file` that differs, the projects of one Playwright test, a wildcard tag); line 116 of ADR 0034 names the twin that the report does not tell apart, and the file has 13,906 characters (under 14,000). The intent states the rule. docs/test-report.md is not in `Files`; its section 'The proof' still says that a failed bound case gives SD624 with no twin exception, as at the base."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Known limits that the base has too: a top-level Playwright test with no `describe`, failed in one project and passed in another, stays SD616 on base and HEAD (limit 14). `case:\"test_x\"` with a failed `test_x` of another file gives SD624 (base SD616): docs/test-report.md says that a `case:` binds each case of the name in any file, so this follows the docs. No security surface: the change reads no new input, writes no file and adds no dependency."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "tests/evidence_reports.rs"
+line = 2594
+text = "`sd624_a_failed_row_of_a_wildcard_tag_beside_a_row_of_another_class_is_an_error` does not prove the rule that its comment names (a `classname` that differs is no twin): its tag is a wildcard, and a wildcard tag has no twin at all since 0f379d88, so the test passes also when `same_place` always returns true. No other test fails on that change of the code. The behaviour is correct today (an exact or test tag with a failed case of its classname beside a passed case of another classname gives SD624), but a regression of the rule would go unseen. A test with a tag above the test (no wildcard) would prove it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/evidence.rs"
+line = 8234
+text = "No test proves 2 rules of the summary: the `lone` check (a failed case of a summary with no twin, beside a failed case that has one, gives SD624) and the twin that `has_twin` finds in a summary (line 8214: a failed case of the set whose only twin is a case with no path, or a lone case whose twin is in another class). With either part removed, all tests pass. The results are correct today: the line-format rows `test_close[1]` passed and failed and `test_close[2]` failed give SD624, and a failed row with the path of the tag file beside a passed row with no path gives SD616. Tests in `tests/evidence_reports.rs` for these 2 shapes would keep them."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/evidence.rs"
+line = 8227
+text = "Speed limit that is left: each failed tag reads each lone case of its summaries until one has no twin, so the cost is tags times the lone failed cases that have a twin outside their summary. 2,000 tags, a passed own case `renders` with a path in each set, and N failed `renders` with no path: N = 10,000 adds 0.49 s, N = 100,000 adds 3.35 s of user time (0.54 against 3.89 s). Each realistic load that I measured (1 to 300,000 failed cases with no twin, twins inside the summary, 2 summaries for each tag, failed cases of the sets) stays within 0.12 s of the base. Not a blocker: it needs some 10,000 failed cases of one name; limit 17 of docs/test-report.md could name it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/test-report.md"
+line = 228
+text = "The section 'The proof' says that a bound case that failed gives SD624, with no word of the twin exception (2 tests with one name that the report does not tell apart stay SD616). docs/diagnostics.md, the CHANGELOG, ADR 0034 and the spec give the exception; this page is not in `Files` and had the same gap at the base, where a shared set stayed SD616. One sentence or a link to the SD624 row would close it."

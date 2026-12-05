@@ -2428,6 +2428,252 @@ fn sd624_a_failed_case_of_a_shared_set_stays_sd616() {
     assert!(has(&out, "SD616"), "{out}");
 }
 
+#[test]
+fn sd624_a_failed_row_of_a_parameterised_test_is_an_error() {
+    // The tag stands above a parameterised test. The report has a passed row and a
+    // failed row: the names differ, so they are no tests that share a name.
+    let py = "# covers: requirements/valves#flush\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_close_ok(n):\n    assert n\n";
+    for (profile, error) in [("standard", true), ("strict", true), ("lite", false)] {
+        let r = pr(profile, REPORTS, &[("tests/test_valves.py", py)]);
+        r.write(
+            "reports/junit.xml",
+            &junit(
+                "pytest",
+                &[
+                    ("tests.test_valves", "test_close_ok[1]", ""),
+                    ("tests.test_valves", "test_close_ok[2]", FAILED),
+                ],
+            ),
+        );
+        stamp(&r);
+        let (code, out) = check(&r, &["--all"]);
+        if error {
+            let found = lines(&out, "SD624");
+            assert_eq!(found.len(), 1, "{profile}: {out}");
+            assert!(found[0].contains(": error SD624 "), "{profile}: {out}");
+            assert!(found[0].contains("`test_close_ok[2]`"), "{profile}: {out}");
+            assert!(!has(&out, "SD616"), "{profile}: {out}");
+            assert_eq!(code, 1, "{profile}: {out}");
+        } else {
+            assert!(
+                !has(&out, "SD624") && !has(&out, "SD616"),
+                "{profile}: {out}"
+            );
+            assert_eq!(code, 0, "{profile}: {out}");
+        }
+    }
+}
+
+#[test]
+fn sd624_a_failed_subtest_of_a_go_test_is_an_error() {
+    // `TestTimeout` and its subtest failed: 2 cases with 2 names.
+    let go = "package valves\n\n// covers: requirements/valves#flush\nfunc TestTimeout(t *testing.T) {\n\tt.Run(\"no_reply\", func(t *testing.T) {})\n}\n";
+    let r = pr("standard", REPORTS, &[("valves/valves_test.go", go)]);
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "gotest",
+            &[
+                ("valves", "TestTimeout", FAILED),
+                ("valves", "TestTimeout/no_reply", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert!(!has(&out, "SD616"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn sd624_a_playwright_test_that_failed_in_one_project_is_an_error() {
+    // The default reporter of Playwright writes one case for each project, with
+    // one name in one report: it is one test that ran again, not 2 tests with one
+    // name. It failed in one project, so the tag fails (SD624), also where another
+    // project passed or skipped it.
+    let ts = "import { test, expect } from '@playwright/test';\n\ntest.describe('Valves', () => {\n  // covers: requirements/valves#flush\n  test('flushes', async ({ page }) => {\n    expect(1).toBe(1);\n  });\n});\n";
+    let suite = |host: &str, body: &str| {
+        format!(
+            "<testsuite name=\"valves.spec.ts\" timestamp=\"2026-12-01T00:00:00.000Z\" hostname=\"{host}\" tests=\"1\" failures=\"0\" skipped=\"0\" time=\"0.5\" errors=\"0\"><testcase name=\"Valves › flushes\" classname=\"tests/valves.spec.ts\" time=\"0.5\">{body}</testcase></testsuite>"
+        )
+    };
+    for other in ["", "<skipped/>"] {
+        let r = pr("standard", REPORTS, &[("tests/valves.spec.ts", ts)]);
+        r.write(
+            "reports/junit.xml",
+            &format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites id=\"\" name=\"\" tests=\"2\" failures=\"1\" skipped=\"0\" errors=\"0\" time=\"1.0\">{}{}</testsuites>",
+                suite("chromium", FAILED),
+                suite("firefox", other)
+            ),
+        );
+        stamp(&r);
+        let (code, out) = check(&r, &["--all"]);
+        assert_eq!(lines(&out, "SD624").len(), 1, "{other}: {out}");
+        assert!(!has(&out, "SD616"), "{other}: {out}");
+        assert_eq!(code, 1, "{other}: {out}");
+    }
+}
+
+#[test]
+fn sd624_a_name_that_each_case_failed_is_a_failure() {
+    // The report holds 2 cases with one name, and both failed (a runner that
+    // writes each retry as a case, or 2 tests that both failed). The report says
+    // that the test failed: the error SD624, not the warning SD616.
+    let py = "# covers: requirements/valves#flush\ndef test_broken():\n    assert False\n";
+    let r = pr("standard", REPORTS, &[("tests/test_valves.py", py)]);
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_valves", "test_broken", FAILED),
+                ("tests.test_valves", "test_broken", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert!(!has(&out, "SD616"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn sd624_2_tests_with_one_name_in_a_summary_report_stay_sd616() {
+    // The line format with no path gives no `classname` or `file`: its cases are
+    // the cases of a summary. The name `test_init` has 2 tests (one in each file),
+    // one passed and one failed: the report does not tell which test failed.
+    let a = "# covers: requirements/valves#flush\ndef test_init():\n    pass\n";
+    let b = "def test_init():\n    assert False\n";
+    let r = pr(
+        "standard",
+        REPORTS,
+        &[("tests/test_a.py", a), ("tests/test_b.py", b)],
+    );
+    r.write(
+        "reports/r.txt",
+        &lines_report(&[("pass", "-", "test_init"), ("fail", "-", "test_init")]),
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert!(has(&out, "SD616"), "{out}");
+}
+
+#[test]
+fn sd624_a_name_that_failed_with_no_twin_is_a_failure_beside_a_name_with_a_twin() {
+    // `TestTimeout` failed in both runs of `-count=2`, so it failed. Each of its
+    // subtests failed in one run and passed in the other: the report does not tell
+    // which run failed, but the test itself did, so the tag fails (SD624).
+    let go = "package valves\n\n// covers: requirements/valves#flush\nfunc TestTimeout(t *testing.T) {\n\tt.Run(\"no_reply\", func(t *testing.T) {})\n\tt.Run(\"late\", func(t *testing.T) {})\n}\n";
+    let r = pr("standard", REPORTS, &[("valves/valves_test.go", go)]);
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "gotest",
+            &[
+                ("valves", "TestTimeout", FAILED),
+                ("valves", "TestTimeout/no_reply", FAILED),
+                ("valves", "TestTimeout/late", FAILED),
+                ("valves", "TestTimeout", FAILED),
+                ("valves", "TestTimeout/no_reply", ""),
+                ("valves", "TestTimeout/late", ""),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert!(!has(&out, "SD616"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn sd624_a_failed_row_of_a_wildcard_tag_beside_a_row_of_another_class_is_an_error() {
+    // The same row of 2 classes: the `classname` tells them apart, so the passed
+    // row of `tests.test_other` is no twin of the failed row of `tests.test_valves`.
+    let tagged = "# covers: requirements/valves#flush case:\"test_closes*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n";
+    let other = "@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n";
+    let r = pr(
+        "standard",
+        REPORTS,
+        &[
+            ("tests/test_valves.py", tagged),
+            ("tests/test_other.py", other),
+        ],
+    );
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_valves", "test_closes[1]", ""),
+                ("tests.test_valves", "test_closes[2]", FAILED),
+                ("tests.test_other", "test_closes[1]", ""),
+                ("tests.test_other", "test_closes[2]", ""),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert!(!has(&out, "SD616"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn sd624_2_playwright_tests_with_one_title_stay_sd616() {
+    // 2 `describe` blocks of one title, each with the test `flushes`: the bind is
+    // not unique, so the 2 cases of the one project are no repeat of one test.
+    // The first passed and the second failed: the report does not tell which.
+    let ts = "import { test, expect } from '@playwright/test';\n\ntest.describe('Valves', () => {\n  // covers: requirements/valves#flush\n  test('flushes', async ({ page }) => {\n    expect(1).toBe(1);\n  });\n});\n\ntest.describe('Valves', () => {\n  test('flushes', async ({ page }) => {\n    expect(1).toBe(1);\n  });\n});\n";
+    let case = |body: &str| {
+        format!(
+            "<testcase name=\"Valves › flushes\" classname=\"tests/valves.spec.ts\" time=\"0.5\">{body}</testcase>"
+        )
+    };
+    let r = pr("standard", REPORTS, &[("tests/valves.spec.ts", ts)]);
+    r.write(
+        "reports/junit.xml",
+        &format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites id=\"\" name=\"\" tests=\"2\" failures=\"1\" skipped=\"0\" errors=\"0\" time=\"1.0\"><testsuite name=\"valves.spec.ts\" timestamp=\"2026-12-01T00:00:00.000Z\" hostname=\"chromium\" tests=\"2\" failures=\"1\" skipped=\"0\" time=\"1.0\" errors=\"0\">{}{}</testsuite></testsuites>",
+            case(""),
+            case(FAILED)
+        ),
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert!(has(&out, "SD616"), "{out}");
+}
+
+#[test]
+fn sd624_a_failed_case_of_a_wildcard_tag_is_an_error_beside_a_case_of_its_name() {
+    // A wildcard tag binds each case whose name starts with the text: a case of a
+    // name that passed does not hide a case of the name that failed.
+    let py = "# covers: requirements/valves#flush case:\"test_closes*\"\ndef test_closes_a():\n    pass\n";
+    for cases in [
+        [
+            ("tests.test_valves", "test_closes_a", ""),
+            ("tests.test_valves", "test_closes_a", FAILED),
+        ],
+        [
+            ("tests.test_valves", "test_closes_a", FAILED),
+            ("tests.test_valves", "test_closes_a", SKIPPED),
+        ],
+    ] {
+        let r = pr("standard", REPORTS, &[("tests/test_valves.py", py)]);
+        r.write("reports/junit.xml", &junit("pytest", &cases));
+        stamp(&r);
+        let (code, out) = check(&r, &["--all"]);
+        assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+        assert!(!has(&out, "SD616"), "{out}");
+        assert_eq!(code, 1, "{out}");
+    }
+}
+
 // The profiles and the key
 
 #[test]

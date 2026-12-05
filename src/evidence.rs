@@ -177,6 +177,14 @@ pub struct Places {
     /// in the report: its place is not known, so the diff mode counts the finding
     /// as touched.
     pub unplaced: bool,
+    /// True if each failed case of the set shares its name, in one report, with
+    /// a case that did not fail (2 tests with one name, one failed and one passed
+    /// or skipped): the report does not tell which test failed, so the finding
+    /// stays SD616. The rows of one parameterised test and the subtests of a Go
+    /// test have different names, and a name that each case failed is a failure,
+    /// also beside a name that has such a twin. The cases of a summary count. A
+    /// wildcard tag has no twin.
+    pub clash: bool,
 }
 
 impl PartialEq for Places {
@@ -4915,6 +4923,33 @@ struct Summary<'a> {
     /// project prefix, and a case that does not name the test by the signature
     /// alone. Each tag judges them.
     rest: Vec<u32>,
+    /// The failed cases and their twins, for a tag whose proof failed. It is
+    /// built once for all the tags of the signature, and only when one of them
+    /// fails: the tags must not read each case of the summary again.
+    twins: OnceCell<SummaryTwins<'a>>,
+}
+
+/// The failed cases of a summary, and the cases that did not fail, by name and
+/// report.
+struct SummaryTwins<'a> {
+    /// True if a case of the summary failed.
+    any_failed: bool,
+    /// The failed cases that have no twin in the summary itself.
+    lone: Vec<u32>,
+    /// The cases that did not fail, for the name and the report of a case.
+    by_key: HashMap<(&'a str, &'a str), Vec<u32>>,
+}
+
+/// The name and the report of a case: the key of its twins.
+fn key_of(c: &Case) -> (&str, &str) {
+    (c.name.as_str(), c.report.as_str())
+}
+
+/// True if the report does not tell the 2 cases apart: a `classname` or a
+/// `file` that differs, where both are known, tells them apart.
+fn same_place(a: &Case, b: &Case) -> bool {
+    let same = |a: &Option<String>, b: &Option<String>| a.is_none() || b.is_none() || a == b;
+    same(&a.classname, &b.classname) && same(&a.file, &b.file)
 }
 
 /// The form of a definition (design 0.8.1, D82 item 2). With the shape of a
@@ -7714,9 +7749,46 @@ impl<'a> Binder<'a> {
             covered,
             worst,
             rest,
+            twins: OnceCell::new(),
         });
         self.summaries.borrow_mut().insert(signature, out.clone());
         out
+    }
+
+    /// The failed cases of a summary and their twins, built on the first call.
+    fn twins_of<'s>(&self, summary: &'s Summary<'a>) -> &'s SummaryTwins<'a> {
+        summary.twins.get_or_init(|| {
+            let cases: &'a [Case] = self.cases;
+            let key = |i: u32| {
+                let c = &cases[i as usize];
+                (c.name.as_str(), c.report.as_str())
+            };
+            let mut out = SummaryTwins {
+                any_failed: false,
+                lone: Vec::new(),
+                by_key: HashMap::new(),
+            };
+            let mut failed = Vec::new();
+            for &i in &summary.covered {
+                if cases[i as usize].outcome == Outcome::Fail {
+                    failed.push(i);
+                } else {
+                    out.by_key.entry(key(i)).or_default().push(i);
+                }
+            }
+            out.any_failed = !failed.is_empty();
+            out.lone = failed
+                .into_iter()
+                .filter(|&i| {
+                    !out.by_key.get(&key(i)).is_some_and(|twins| {
+                        twins
+                            .iter()
+                            .any(|&t| same_place(&cases[i as usize], &cases[t as usize]))
+                    })
+                })
+                .collect();
+            out
+        })
     }
 
     /// True if a case of a summary has the identity of a judged case: then the
@@ -8112,6 +8184,55 @@ impl<'a> Binder<'a> {
             // its place is not known.
             let mut files: Vec<String> = failed.iter().filter_map(|c| c.file.clone()).collect();
             let mut unplaced = false;
+            // The twin of a failed case is a case of the same name, in the same
+            // report, that did not fail, and that the report does not tell from
+            // it: a `classname` or a `file` that differs tells it (the same row of
+            // 2 classes), and a case with none is no proof of a difference. The
+            // runs of one test that the runner repeats (the projects of
+            // Playwright) are one test, not 2 tests with one name. The cases of
+            // the summaries are cases of the set: the report gives them no
+            // `classname` or `file`. The finding stays SD616 only where each failed
+            // case has a twin: a name that failed with no twin is a failure, also
+            // beside a name that has a twin. A wildcard tag binds each case whose
+            // name starts with its text, so it has no twin.
+            let wildcard_tag =
+                bind.decided.is_none() && case.is_some_and(|v| wildcard(v).is_some());
+            bind.places.clash = !wildcard_tag && {
+                let mut not_failed: HashMap<(&str, &str), Vec<(&Case, bool)>> = HashMap::new();
+                for (_, j) in set.iter().filter(|(_, j)| j.case.outcome != Outcome::Fail) {
+                    not_failed
+                        .entry(key_of(j.case))
+                        .or_default()
+                        .push((j.case, j.repeats && j.own.is_some()));
+                }
+                let twins: Vec<&SummaryTwins> =
+                    summaries.iter().map(|(s, _)| self.twins_of(s)).collect();
+                let has_twin = |c: &Case, repeat: bool| {
+                    not_failed.get(&key_of(c)).is_some_and(|ts| {
+                        ts.iter()
+                            .any(|&(t, t_repeat)| same_place(c, t) && !(repeat && t_repeat))
+                    }) || twins.iter().any(|t| {
+                        t.by_key.get(&key_of(c)).is_some_and(|ts| {
+                            ts.iter().any(|&i| same_place(c, &self.cases[i as usize]))
+                        })
+                    })
+                };
+                let set_failed = || {
+                    set.iter()
+                        .filter(|(_, j)| j.case.outcome == Outcome::Fail)
+                        .map(|(_, j)| (j.case, j.repeats && j.own.is_some()))
+                };
+                // Each failed case of a summary that has no twin in it stands
+                // beside the cases of the set and of the other summaries.
+                let lone = || {
+                    twins
+                        .iter()
+                        .flat_map(|t| t.lone.iter().map(|&i| &self.cases[i as usize]))
+                };
+                (set_failed().next().is_some() || twins.iter().any(|t| t.any_failed))
+                    && set_failed().all(|(c, repeat)| has_twin(c, repeat))
+                    && lone().all(|c| has_twin(c, false))
+            };
             if let Some(d) = &bind.decided {
                 // The files that can hold a failed case of a second name with no
                 // `file`: the files of the subclasses and of the imports. With a
@@ -8833,14 +8954,15 @@ impl Evidence {
             return None;
         }
         let binds = self.binds.get(&(di, r));
-        // A failed case of a shared set stays SD616 (the tests of one name share
-        // their cases). A case that a rule beside the set decided (a second name)
-        // is a failed case.
+        // A tag whose failed cases each share their name, in one report, with a
+        // case that did not fail stays SD616: the report does not tell which test
+        // failed. A case that a rule beside the set decided (a second name) is a
+        // failed case.
         let (i, n) = proofs.iter().enumerate().find_map(|(i, p)| match &p.1 {
             Proof::Failed(n)
                 if !binds
                     .and_then(|b| b.get(i))
-                    .is_some_and(|b| b.shared && b.decided.is_none()) =>
+                    .is_some_and(|b| b.places.clash && b.decided.is_none()) =>
             {
                 Some((i, n))
             }
@@ -8873,7 +8995,17 @@ impl Evidence {
             (None, None) => String::new(),
         };
         let plain = format!("the bound case `{n}`{place} failed in the report");
-        let text = case_text(proofs, binds, i, n, plain, "failed");
+        // A failed case of the set is a failed case, also where the set holds more
+        // than one test: only a case that a rule beside the set decided has its
+        // own text.
+        let text = if binds
+            .and_then(|b| b.get(i))
+            .is_some_and(|b| b.decided.is_some())
+        {
+            case_text(proofs, binds, i, n, plain, "failed")
+        } else {
+            plain
+        };
         // Some texts name the tag already.
         let text = if text.contains(at.as_str()) {
             text
