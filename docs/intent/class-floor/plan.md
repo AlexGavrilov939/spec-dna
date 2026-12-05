@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The class floor and `spec-dna classify`: plan
 
