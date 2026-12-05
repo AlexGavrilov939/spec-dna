@@ -1,0 +1,49 @@
+$ spec-dna check --all
+exit: 0
+--- stdout
+spec-dna check: 5 documents; 0 errors and 0 warnings
+--- stderr
+
+$ spec-dna check --all --json
+exit: 0
+--- stdout
+{"version":"<VERSION>","mode":"all","base":"<COMMIT>","change_base":"<COMMIT>","ok":true,"summary":{"documents":5,"errors":0,"warnings":0,"new_errors":0,"new_warnings":0,"requirements":3,"parsed":0,"cached":0},"diagnostics":[],"locked_links":[],"approvals":[],"documents":[{"id":"intent/dose/intent","path":"docs/intent/dose/intent.md","type":"intent","status":"accepted","chars":35,"requirements":0},{"id":"intent/dose/plan","path":"docs/intent/dose/plan.md","type":"plan","status":"approved","chars":154,"requirements":0},{"id":"intent/dose/spec","path":"docs/intent/dose/spec.md","type":"spec","status":"approved","chars":24,"requirements":0},{"id":"requirements/sensors","path":"docs/requirements/sensors.md","type":"requirements","status":"draft","chars":89,"requirements":1},{"id":"requirements/valves","path":"docs/requirements/valves.md","type":"requirements","status":"draft","chars":153,"requirements":2}]}
+--- stderr
+
+$ spec-dna check --reports --all
+exit: 0
+--- stdout
+spec-dna check: 5 documents; 0 errors and 0 warnings
+--- stderr
+
+$ spec-dna status
+exit: 0
+--- stdout
+policy three-class, base <COMMIT>, 1 started
+dose routine build intent accepted spec approved plan approved tasks 0/1 next-task t1
+  next: change a file that `Files` of docs/intent/dose/plan.md lists: none differs from the base
+--- stderr
+
+$ spec-dna status --json
+exit: 0
+--- stdout
+{"version":"<VERSION>","policy":"three-class","base":"<COMMIT>","started":1,"max_started":null,"notes":[],"changes":[{"slug":"dose","path":"docs/intent/dose","title":"Dose","class":"routine","statuses":{"intent":"accepted","spec":"approved","plan":"approved"},"approved_in":{"intent":"base","spec":"base","plan":null},"stage":"build","next":"change a file that `Files` of docs/intent/dose/plan.md lists: none differs from the base","stale":false,"areas":[],"tasks":{"done":0,"skipped":0,"finish":0,"total":1,"next_task":{"id":"t1","text":"Edit the code","files":["src/valves.py"],"verify":"`pytest`"}},"partial":0}],"follow_ups":[]}
+--- stderr
+
+$ spec-dna next dose
+exit: 0
+--- stdout
+change dose (routine), stage build
+base <COMMIT>
+[x] the intent is accepted [skill: brainstorm]
+[x] the plan is approved [skill: write-plan]
+[ ] tasks of `Order`: 0 of 1 done [skill: execute]
+[ ] task t1: Edit the code. Files: `src/valves.py`. Verify: `pytest` [skill: execute]
+[ ] change a file that `Files` of docs/intent/dose/plan.md lists: none differs from the base [skill: execute]
+--- stderr
+
+$ spec-dna next dose --json
+exit: 0
+--- stdout
+{"slug":"dose","class":"routine","stage":"build","base":"<COMMIT>","items":[{"done":true,"text":"the intent is accepted","skill":"brainstorm"},{"done":true,"text":"the plan is approved","skill":"write-plan"},{"done":false,"text":"tasks of `Order`: 0 of 1 done","skill":"execute"},{"done":false,"text":"task t1: Edit the code. Files: `src/valves.py`. Verify: `pytest`","skill":"execute"},{"done":false,"text":"change a file that `Files` of docs/intent/dose/plan.md lists: none differs from the base","skill":"execute"}],"next_task":{"id":"t1","text":"Edit the code","files":["src/valves.py"],"verify":"`pytest`"},"next":"change a file that `Files` of docs/intent/dose/plan.md lists: none differs from the base","notes":[]}
+--- stderr
