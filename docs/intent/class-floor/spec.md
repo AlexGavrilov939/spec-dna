@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The class floor and `spec-dna classify`: spec
 
@@ -128,7 +128,7 @@ The data has no text of a file, so each path of the diff counts in the history t
 - [x] ADR 0040 contradicts itself in one case: a spec with delta lines and no plan. Its moment `none` ("no plan and no code path", "No fact exists") meets a delta line, and the ADR also keeps each fact of the 3 rows of 0.8.2, which read delta lines with no plan. Rule 7 keeps both, so an output can show the moment `none` with a reason of the row `layer-delta`. The owner decides if the ADR needs a new text. This change does not amend it.
 - [x] ADR 0040 says that `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` and a hook file count only when their text changes, and that a file that `init` writes whole does not count. Rule 6 follows it: an item of `Files` cannot show a text, so an item of these files does not count. `is_tool_file` is wider than the ADR (its prefix rule takes `schema/spec-dna.schema.json`), so rule 6 does not use it.
 - [x] The design gives 0 under-proposals and 19 over-proposals for the contract files as `high-risk-paths`, on the paths of the diff. The row `path` also reads `Files`, and `readme-and-examples` has `CONTRIBUTING.md` in `Files` only, so the row gives 20. Resolved by rule 25: both counts.
-- [x] The design gives 27 under-proposals and 5 over-proposals for the defaults with `Files`. Rule 6 does not count the items `AGENTS.md` of 3 `higher-risk` changes, so the count is 29 and 5. `init` detects only the 3 files of `typos` as lint files (`TYPOS_FILES`), so the list that `init` writes for this repository has no `.markdownlint-cli2.yaml`, and it gives 30 and 5. Resolved by rule 25, and the report of task t13 gives each count.
+- [x] The design gives 27 under-proposals and 5 over-proposals for the defaults with `Files`. Rule 6 does not count the items `AGENTS.md` of 3 `higher-risk` changes, so the count is 29 and 5. `init` detects only the 3 files of `typos` as lint files (`TYPOS_FILES`), so the list that `init` writes for this repository has no `.markdownlint-cli2.yaml`, and it gives 30 and 5. Resolved by rule 25, and the report of task t29 gives each count.
 - [x] At any depth, the names of D122 take fixtures, such as `tests/fixtures/runners/*/project/jest.config.js` here. Rule 21 reads them from the root, as D122 writes `.config/nextest.toml`. ADR 0040 says "that exist" only. The owner confirms this reading of Q10 at the approval of this spec.
 - [x] D120 gives the class of the intent as the proposal at the moment `none`, and ADR 0040 gives `routine`. Resolved by rule 1, which follows the ADR.
 - [x] Q8 does not name the tree in which the decision is `accepted`, and a branch can edit that status. Resolved by rule 12: the base tree.
