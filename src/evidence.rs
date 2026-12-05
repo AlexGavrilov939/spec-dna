@@ -177,11 +177,12 @@ pub struct Places {
     /// in the report: its place is not known, so the diff mode counts the finding
     /// as touched.
     pub unplaced: bool,
-    /// True if a failed case of the set shares its name, in one report, with a
-    /// case that did not fail (2 tests with one name, one failed and one passed
+    /// True if each failed case of the set shares its name, in one report, with
+    /// a case that did not fail (2 tests with one name, one failed and one passed
     /// or skipped): the report does not tell which test failed, so the finding
     /// stays SD616. The rows of one parameterised test and the subtests of a Go
-    /// test have different names, and a name that each case failed is a failure.
+    /// test have different names, and a name that each case failed is a failure,
+    /// also beside a name that has such a twin. The cases of a summary count.
     pub clash: bool,
 }
 
@@ -8120,22 +8121,33 @@ impl<'a> Binder<'a> {
             let mut unplaced = false;
             // The runs of one test that the runner repeats (the projects of
             // Playwright) are one test, not 2 tests with one name.
+            // The cases of the summaries are cases of the set: the report gives them
+            // no `classname` or `file`. The finding stays SD616 only where each
+            // failed case has such a twin: a name that failed with no twin is a
+            // failure, also beside a name that has a twin.
+            let cases: Vec<(&Case, bool)> =
+                set.iter()
+                    .map(|(_, j)| (j.case, j.repeats))
+                    .chain(summaries.iter().flat_map(|(s, _)| {
+                        s.covered.iter().map(|&i| (&self.cases[i as usize], false))
+                    }))
+                    .collect();
             let mut not_failed: HashMap<(&str, &str), (bool, bool)> = HashMap::new();
-            for (_, j) in set.iter().filter(|(_, j)| j.case.outcome != Outcome::Fail) {
+            for (c, repeats) in cases.iter().filter(|(c, _)| c.outcome != Outcome::Fail) {
                 let e = not_failed
-                    .entry((j.case.name.as_str(), j.case.report.as_str()))
+                    .entry((c.name.as_str(), c.report.as_str()))
                     .or_default();
                 e.0 = true;
-                e.1 |= !j.repeats;
+                e.1 |= !repeats;
             }
-            bind.places.clash = set
-                .iter()
-                .filter(|(_, j)| j.case.outcome == Outcome::Fail)
-                .any(|(_, j)| {
-                    not_failed
-                        .get(&(j.case.name.as_str(), j.case.report.as_str()))
-                        .is_some_and(|&(any, other)| if j.repeats { other } else { any })
-                });
+            let has_twin = |(c, repeats): &(&Case, bool)| {
+                not_failed
+                    .get(&(c.name.as_str(), c.report.as_str()))
+                    .is_some_and(|&(any, other)| if *repeats { other } else { any })
+            };
+            let is_failed = |(c, _): &&(&Case, bool)| c.outcome == Outcome::Fail;
+            bind.places.clash =
+                cases.iter().any(|x| is_failed(&x)) && cases.iter().filter(is_failed).all(has_twin);
             if let Some(d) = &bind.decided {
                 // The files that can hold a failed case of a second name with no
                 // `file`: the files of the subclasses and of the imports. With a
@@ -8857,10 +8869,10 @@ impl Evidence {
             return None;
         }
         let binds = self.binds.get(&(di, r));
-        // A failed case that shares its name, in one report, with a case that did
-        // not fail stays SD616: the report does not tell which test failed. A
-        // case that a rule beside the set decided (a second name) is a failed
-        // case.
+        // A tag whose failed cases each share their name, in one report, with a
+        // case that did not fail stays SD616: the report does not tell which test
+        // failed. A case that a rule beside the set decided (a second name) is a
+        // failed case.
         let (i, n) = proofs.iter().enumerate().find_map(|(i, p)| match &p.1 {
             Proof::Failed(n)
                 if !binds

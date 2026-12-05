@@ -2540,6 +2540,56 @@ fn sd624_a_name_that_each_case_failed_is_a_failure() {
     assert_eq!(code, 1, "{out}");
 }
 
+#[test]
+fn sd624_2_tests_with_one_name_in_a_summary_report_stay_sd616() {
+    // The line format with no path gives no `classname` or `file`: its cases are
+    // the cases of a summary. The name `test_init` has 2 tests (one in each file),
+    // one passed and one failed: the report does not tell which test failed.
+    let a = "# covers: requirements/valves#flush\ndef test_init():\n    pass\n";
+    let b = "def test_init():\n    assert False\n";
+    let r = pr(
+        "standard",
+        REPORTS,
+        &[("tests/test_a.py", a), ("tests/test_b.py", b)],
+    );
+    r.write(
+        "reports/r.txt",
+        &lines_report(&[("pass", "-", "test_init"), ("fail", "-", "test_init")]),
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert!(has(&out, "SD616"), "{out}");
+}
+
+#[test]
+fn sd624_a_name_that_failed_with_no_twin_is_a_failure_beside_a_name_with_a_twin() {
+    // `TestTimeout` failed in both runs of `-count=2`, so it failed. Each of its
+    // subtests failed in one run and passed in the other: the report does not tell
+    // which run failed, but the test itself did, so the tag fails (SD624).
+    let go = "package valves\n\n// covers: requirements/valves#flush\nfunc TestTimeout(t *testing.T) {\n\tt.Run(\"no_reply\", func(t *testing.T) {})\n\tt.Run(\"late\", func(t *testing.T) {})\n}\n";
+    let r = pr("standard", REPORTS, &[("valves/valves_test.go", go)]);
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "gotest",
+            &[
+                ("valves", "TestTimeout", FAILED),
+                ("valves", "TestTimeout/no_reply", FAILED),
+                ("valves", "TestTimeout/late", FAILED),
+                ("valves", "TestTimeout", FAILED),
+                ("valves", "TestTimeout/no_reply", ""),
+                ("valves", "TestTimeout/late", ""),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert!(!has(&out, "SD616"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
 // The profiles and the key
 
 #[test]
