@@ -22,7 +22,7 @@ status: approved
 - [x] t3: Add the overview, the open questions with a recommended answer, and the slice plan. Files: `docs/design/0.9.0.md`, `docs/adr/0040-the-class-floor-and-classify.md`, `docs/adr/0041-a-semantic-audit-through-the-agent.md`. Verify: the design page lists each slice with its tests, its estimate in sessions and its eval budget, and the split into parts.
 - [x] t4: Review the whole design with the advisor, then run `checker` on each mechanism on paper, apply the fixes, and run a third pass of `checker`. Files: `docs/design/0.9.0.md`, `docs/adr/0042-a-configuration-change-in-an-approved-plan.md`, `docs/adr/0043-the-command-audit.md`. Verify: the report of the third pass has no open blocker.
 - [x] t5: Check the language of the new text with `docs-editor`, and add the line of the design page to the docs map. Files: `docs/design/0.9.0.md`, `docs/README.md`. Verify: `pre-commit run --all-files` passes.
-- [ ] t6: Write the report in Russian on the Desktop, and the archive. Files: none. Verify: `~/Desktop/spec-dna-0.9.0-design.md` has at most 2 pages, and `git archive` wrote the zip.
+- [x] t6: Write the report in Russian on the Desktop, and the archive. Files: none. Verify: `~/Desktop/spec-dna-0.9.0-design.md` has at most 2 pages, and `git archive` wrote the zip.
 - [ ] t7: The owner reads the design and answers the questions. Files: none. Verify: the owner gave the answers.
 
 ## Risks
