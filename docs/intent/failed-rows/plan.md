@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A failed row of a parameterised test is an error: SD624: plan
 
@@ -37,5 +37,6 @@ Each test fails before the fix, unless it says "guard".
 - A Playwright test that failed in one project and passed or was skipped in another, in one report: the error SD624. Before the second fix: the warning SD616.
 - 2 tests with one name in the line format with no path (a summary), one passed and one failed: the warning SD616 and no SD624. Before the third fix: the error SD624.
 - A Go test that failed in both runs of `-count=2`, with subtests that each failed once and passed once: the error SD624. Before the third fix: the warning SD616.
+- A load of 2,000 tags and 600,000 cases of one test name, with 1 failed case: `check --reports --all` takes about as long as on the base (about 1 s, not 199 s). Before the fourth fix: 199 s (guard of limit 17).
 
 `pre-commit run --all-files`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass, `checker` reports no open blocker, and the record of the acceptor has the result accepted.
