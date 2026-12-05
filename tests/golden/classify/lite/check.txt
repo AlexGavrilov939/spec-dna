@@ -1,0 +1,4 @@
+exit 0
+--- stdout
+spec-dna check: 3 documents; 0 new errors and 0 new warnings against <id> (0 errors and 0 warnings in total)
+--- stderr
