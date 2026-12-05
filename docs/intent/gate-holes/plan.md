@@ -20,6 +20,8 @@ status: approved
 - `tests/golden/check-binds.json` The golden file of the codes, where it lists them.
 - `tests/upgrade_cli.rs` The test that an upgrade gives no new finding.
 - `tests/lifecycle_finished.rs` The test of SD911, a state code that a rule raises.
+- `tests/evals_checks.rs` The test of SD506, which the base turns off.
+- `tests/branch_approval.rs` The test of SD926, which a rule raises.
 - `docs/diagnostics.md` The row of SD624 and the text of the gate.
 - `docs/profiles.md` The row of SD624.
 - `docs/config.md` The group `reports` and the base configuration.

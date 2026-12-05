@@ -1683,7 +1683,8 @@ enum OwnBase {
 /// configuration reads the base: a finding that an upgrade makes is not new
 /// (ADR 0009). A base with no `spec-dna.toml` has no own configuration. A base
 /// whose configuration does not parse gives `Unreadable`: the head configuration
-/// reads it, with a note, so a commit that repairs the file can pass.
+/// reads the documents, with a note. A commit that repairs the file passes the
+/// gate for the documents, and the checks beside them have no base.
 fn own_base(
     repo: &Repo,
     commit: &str,
@@ -1952,8 +1953,8 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let base_read = match &own_base {
         Some(OwnBase::Read(bc, corpus)) => check::BaseRead::Own(bc.as_ref(), corpus.as_ref()),
         // The configuration of the base does not parse, so the head
-        // configuration reads the base, as in 0.8.1. A commit that repairs the
-        // file must pass the gate, and a note says what was read.
+        // configuration reads the base, as in 0.8.1, and a note says what was
+        // read. A commit that repairs the file passes the gate for the documents.
         Some(OwnBase::Unreadable) | None => check::BaseRead::Head,
     };
     let base_note = matches!(own_base, Some(OwnBase::Unreadable)).then_some(
@@ -2097,8 +2098,8 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             base_cfg,
             adapters::check_for(
                 &adapter_texts(repo, &base_snap)?,
-                &adapters::project_types(&cfg.layers, &cfg.types),
-                cfg.profile,
+                &adapters::project_types(&base_cfg.layers, &base_cfg.types),
+                base_cfg.profile,
             ),
         )
     } else {

@@ -5710,6 +5710,52 @@ fn a_configuration_change_must_be_its_own_change() {
 }
 
 #[test]
+fn the_adapters_of_the_base_are_read_with_the_layers_and_the_profile_of_the_base() {
+    // A project that `init` made. The head only adds a layer, or only sets the
+    // profile, and nothing else: the pin stays. `check --all` fails on SD502 for
+    // a generated file, so the check of the commit must fail too. The base
+    // findings of the adapters have the layers, the types and the profile of the
+    // base, not those of the head.
+    let make = || {
+        let r = Repo::empty();
+        r.write("docs/a.md", "# A\n\nText.\n");
+        r.commit("docs");
+        let (code, out, err) = r.run(&["init", "--non-interactive"]);
+        assert_eq!(code, 0, "{out}{err}");
+        r.commit("init");
+        r
+    };
+    for (what, from, to) in [
+        (
+            "layer",
+            "\n[[roots]]",
+            "\n[layers.research]\ntypes = [\"research\"]\n\n[[roots]]",
+        ),
+        ("profile", "profile = \"standard\"", "profile = \"lite\""),
+    ] {
+        let r = make();
+        let text = r.read("spec-dna.toml");
+        assert!(text.contains(from), "{what}: {text}");
+        r.write("spec-dna.toml", &text.replacen(from, to, 1));
+        let (all, out, err) = r.run(&["check", "--all"]);
+        let all_errors = out.matches(": error SD50").count();
+        assert_eq!(all, 1, "{what}: {out}{err}");
+        assert!(all_errors > 0, "{what}: {out}{err}");
+        let (code, out, err) = r.run(&["check"]);
+        let new = out.matches(": error SD50").count();
+        assert_eq!(new, all_errors, "{what}: every error is new: {out}{err}");
+        assert_eq!(code, 1, "{what}: {out}{err}");
+        // Guard: a comment alone gives nothing new.
+        let r = make();
+        let text = r.read("spec-dna.toml");
+        r.write("spec-dna.toml", &format!("{text}\n# a comment\n"));
+        let (code, out, err) = r.run(&["check"]);
+        assert!(out.contains("0 new errors"), "{what}: {out}{err}");
+        assert_eq!(code, 0, "{what}: {out}{err}");
+    }
+}
+
+#[test]
 fn ids_of_research_roots_have_the_root_as_namespace() {
     let r = hygiene_project();
     let (code, out, _) = r.run(&["check", "--all", "--json"]);
