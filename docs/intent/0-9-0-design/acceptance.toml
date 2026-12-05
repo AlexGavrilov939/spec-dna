@@ -14,6 +14,14 @@ agent = "unknown"
 model = "claude-opus-5-5"
 result = "rejected"
 
+[[acceptor]]
+roles = ["acceptor"]
+brief = "7a894fc125aba79e"
+session = "9fb073fc-4f11-421d-8b41-e48fbaa03dbb"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "accepted"
+
 [[attempt]]
 acceptor = 1
 text = "Proof: `spec-dna check` before the record gives 0 errors (85 documents, 34 old warnings). `spec-dna check --base v0.8.2` gives 0 errors and 5 new SD701 soft-budget warnings for ADR 0038, 0039, 0040, 0041 and 0043. The binary moves the base to the merge base 548e216d, because the design merged in #181."
@@ -110,3 +118,66 @@ severity = "note"
 path = "docs/adr/0038-the-neutral-form-of-skills-and-instructions.md"
 line = 43
 text = "The rule for the default of `agents-skills` says: an agent that the test cannot run keeps the key off by default. The design page (line 43 and the answer of Q24) uses the same words. The key belongs to a project, not to an agent. The text does not say whether one agent that the build cannot run, such as Cursor, keeps the default off for each new project. ADR 0038 is accepted and locked, so the slice `agents-skills` needs a clear rule from the owner, or an amendment."
+
+[[attempt]]
+acceptor = 2
+text = "Proof: `spec-dna check` gives 0 errors (85 documents, 34 old warnings). `spec-dna check --base v0.8.2` gives 0 errors and the 5 SD701 soft-budget warnings of ADR 0038, 0039, 0040, 0041 and 0043. The binary uses the merge base 548e216d for the change checks."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "The blocker of entry 1 (SD928: `paths` is empty, and a task has a path): t1 to t5 now say `Files: none`, so `plan_facts` (src/acceptance.rs:888) finds no task path. In a scratch clone at HEAD, with origin/HEAD at 548e216d: delete the record, commit, `accept` (the brief stays 7a894fc125aba79e), and write a complete accepted record. `check` gives 0 errors. `finish 0-9-0-design --dry-run` passes each step, removes the 4 files of the folder, writes `.spec-dna/accepted/0-9-0-design.toml` and prints `Acceptance runs: 2, 1 rejected`. SD920 does not stop it while 4 ADRs are `proposed`, as line 1283 of the design page says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "The record as the fix left it: in a scratch clone, this second entry and the top result set to `accepted` give 2 SD928 errors. One says that an acceptor did not accept and a finding is a `blocker`. The other says that the record said `rejected` at 8bf2ae9, and a later edit cannot accept it. So the top result of this record stays `rejected`, and `finish` stops at step 5."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 2
+text = "Scope: `git diff v0.8.2 HEAD` changes 12 files, and `Files` matches each. No file of `src/`, `tests/`, `.claude/`, `Cargo.toml`, `Cargo.lock`, `spec-dna.toml`, `AGENTS.md`, `CLAUDE.md` or `CONTRIBUTING.md` changes. The fix after 8bf2ae9 changes only plan.md (5 task lines) and line 46 of the design page."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "The fix of line 46 of the design page: it now says that this change adds the files of ADR 0041 and ADR 0043 and does not accept them. This closes that note of entry 1. The other notes of entry 1 (ADR 0041 line 13 with ADR 0043 line 9, ADR 0042 line 9, F16 and F62, ADR 0038 line 43) have no change and stay open."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "Ids and numbers: each heading D107 to D136 and each row Q1 to Q26 and F1 to F69 exists, and the page and the 6 ADRs cite no id outside these ranges. The slice total is 5.35 sessions, 50% gives 2.7 to 8, and 4 working sessions give 2 to 6."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "Facts that entry 1 did not check: F6 (src/main.rs:1020), F12 (src/adapters.rs:368), F39 (no build.rs), F53 (src/upgrade_config.rs:827), F60 (src/tree.rs:46) and F68 (`in_d2`, `on_by_default`) match the source. F67 in a scratch repository: `spec-dna hook subagent-card --config` prints the card, and an unknown hook name prints 0 bytes. Lines 452 to 454 and 472 of docs/diagnostics.md say what line 1279 of the page says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "Budgets and statuses: the 6 ADRs have 10,643, 13,339, 8,304, 11,644, 5,708 and 7,112 characters with the front matter, each under 14,000. ADR 0038 and ADR 0040 are `accepted`, and ADR 0039, 0041, 0042 and 0043 are `proposed`, as lines 5 to 10 of the page say."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "`pre-commit run --all-files` in a scratch clone at HEAD: each hook passes. The added lines have no mail address, local path, token or key."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "`spec-dna context` for the design page, docs/README.md, ADR 0038 and plan.md serves ADR 0001. The change edits no configuration and no locked ADR text. `next` lists no stale summary."
+outcome = "held"
+
+[[finding]]
+acceptor = 2
+severity = "note"
+path = "docs/intent/0-9-0-design/acceptance.toml"
+text = "The fix did not delete the rejected record before this run, but `spec-dna next` asks for it: fix each finding, delete the record, commit, and accept again. Thus `accept` added this entry to the life of the record that said `rejected` at 8bf2ae9, and the top result cannot be `accepted` (SD928). `finish` stops at step 5 with this record. The change itself passes this review. The next step: delete the record, commit, and run the acceptor again. This life counts as 1 rejected record, so SD941 does not stop the next one."
+
+[[finding]]
+acceptor = 2
+severity = "note"
+path = "docs/intent/0-9-0-design/plan.md"
+line = 20
+text = "Tasks t1 to t5 (lines 20 to 24) now say `Files: none`, but they wrote the design page, the 6 ADRs and the docs map. docs/diagnostics.md:549 says that `Files:` gives the exact paths of the task, and docs/types.md:315 does not limit them to code paths. The edit closes SD928, but the plan no longer shows which task wrote which file. The cause stays in the tool: `plan_facts` (src/acceptance.rs:888) counts any task path, but `paths` holds only code paths, so a documents-only `higher-risk` plan that names its files per task always gets SD928. The edit also changes the text of the approved plan with no approval commit after it. The tool accepts this, because the status stays `approved`."
