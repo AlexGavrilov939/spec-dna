@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A failed row of a parameterised test is an error: SD624: plan
 
