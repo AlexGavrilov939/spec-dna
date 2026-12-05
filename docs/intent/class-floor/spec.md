@@ -17,20 +17,20 @@ Rule 3: The row `watch` applies when a path of the diff that belongs to the chan
 
 Rule 4: The row `size` applies at the moment `code` when the diff of the change has more files or more lines than `[change] large-change`. Its floor is `higher-risk`. Its reason is ``the diff has <n> files and <m> lines, more than `large-change` (<files> files or <lines> lines)``, with plain digits. The files are the paths of the diff that belong to the change and that count by rule 6. The lines are the added and the deleted lines of these paths, from `git diff --numstat` with no rename detection. An untracked file of the diff adds its lines. A binary file adds 0 lines. With no key, the row never applies. It sets no class for the acceptance.
 
-Rule 5: The row `owner` applies to the paths of a diff that no change holds. A path that matches a glob of `[owners]` gives the floor `routine` and the reason ``"`<path>` has the role `<role>` of `[owners]`"``. Only `classify` shows the row. SD917 does not read it (Q19).
+Rule 5: The row `owner` applies only to a diff with no change. A path that matches a glob of `[owners]` gives the floor `routine` and the reason ``"`<path>` has the role `<role>` of `[owners]`"``. Only `classify` shows the row. SD917 does not read it (Q19).
 
 Rule 6: The rows `watch` and `size` read the files of the tool in this way:
 
-- These paths never count: the adapter skill `.claude/skills/spec-dna/SKILL.md`, the 6 agent files of the harness in `.claude/agents/` (`fallback-advisor.md`, `verifier.md`, `acceptor.md`, `Explore.md`, `implementer.md` and `code-simplifier.md`), `.claude/agents/model-team.md`, the 11 skill files `.claude/skills/spec-dna-<skill>/SKILL.md`, and `REVIEW.md` when the harness of the head writes it (a level other than `none`, and `review-md` on).
+- These paths never count, because `init` and `upgrade` write them whole: the adapter skill `.claude/skills/spec-dna/SKILL.md`, the 6 agent files of the harness in `.claude/agents/` (`fallback-advisor.md`, `verifier.md`, `acceptor.md`, `Explore.md`, `implementer.md` and `code-simplifier.md`), `.claude/agents/model-team.md`, the 11 skill files `.claude/skills/spec-dna-<skill>/SKILL.md`, and `REVIEW.md` when the harness of the head writes it (a level other than `none`, and `review-md` on).
 - A path `AGENTS.md` or `CLAUDE.md` of the diff counts only when its text without the generated lines (the adapter line and the model-team line, each with its marker) differs from the base text without them.
 - A path `.claude/settings.json` of the diff counts only when its JSON without the entries of spec-dna differs from the base JSON without them. The entries of spec-dna are each hook handler whose command starts with the words `spec-dna hook`, and each value and each item of `permissions.deny` that the harness of the head sets. A text that is not valid JSON counts.
 - A path `.pre-commit-config.yaml` or `.husky/pre-commit` of the diff counts only when its text without the hook of spec-dna differs from the base text without it. The hook of spec-dna is the local hook with `id: spec-dna`, and a line `spec-dna check --staged` or `spec-dna check`.
 - An item of `Files` counts as its text, as the row `path` reads it in 0.8.2, except an item that names a path of the first point.
-- Each other path counts, also `spec-dna.toml` and a path whose file name starts with `spec-dna`. The row `path` reads each path as in 0.8.2.
+- Each other path counts. `spec-dna.toml`, `.github/workflows/spec-dna.yml` and the starter files of the evals count too: `init` writes each one once, and then the project owns it. The row `path` reads each path as in 0.8.2.
 
 Rule 7: The moment of a change is `code` when a path of the diff outside the folder of the change and outside `.spec-dna/` belongs to the change. Else it is `plan` when the change has a plan or a delta line. Else it is `none`. Each output names the moment. A row reads each fact that exists, so SD917 keeps each finding of 0.8.2.
 
-Rule 8: A path of the diff belongs to a change when the change is the only change of the diff, or when the scope of the change holds the path, as SD917 of 0.8.2 reads it. In `classify`, the paths that no change holds go into the object `diff`, with the rows `layer-diff`, `path`, `watch`, `size` and `owner`.
+Rule 8: A path of the diff belongs to a change when the change is the only change of the diff, or when the scope of the change holds the path, as SD917 of 0.8.2 reads it. In `classify`, the paths that no change holds go into the object `diff`, with the rows `layer-diff`, `path`, `watch` and `size`, and `owner` for a diff with no change.
 
 ### SD917 and `implements:`
 
@@ -84,7 +84,7 @@ Rule 19: Where SD917 is on, the line of a change in `status` has the token `prop
 
 ### `init` and `upgrade`
 
-Rule 20: `init` writes 2 keys in the table `[change]` of a new configuration of `standard` and `strict`: `large-change = { files = 100, lines = 10000 }` and `watch-paths = [<paths>]`, each with a comment. The list can be empty. The preview shows both lines. No question asks for them. `--non-interactive` writes the detected list. `--reconfigure` keeps the keys of the file and adds none. `lite` gets neither key.
+Rule 20: `init` writes 2 keys in the table `[change]` of a new configuration of `standard` and `strict`: `large-change = { files = 100, lines = 10000 }` and `watch-paths = [<paths>]`, each with a comment. The list can be empty. The preview shows both lines. No question asks for them. `--non-interactive` writes the detected list. `--reconfigure` keeps the keys of the file and adds none. `lite` and `import` write neither key.
 
 Rule 21: The detected list holds each path from the root of the repository that git tracks and that is one of these:
 
@@ -99,7 +99,7 @@ Rule 23: `upgrade` adds no key. For a project of `standard` or `strict` with a p
 
 ### `lite` and the tests
 
-Rule 24: In `lite`, no output of an existing command changes: SD917 is off, `next` and `status` print no note, no token and no field `proposal`, `init` writes no key, and `upgrade` prints no new line. 2 outputs change in each profile, also in `lite`: the help text of `spec-dna --help` names `classify`, and the error of an unknown answers key lists the 2 new keys. `classify` exists in `lite`, and it prints only when a person runs it.
+Rule 24: In `lite`, no output of an existing command changes: SD917 is off, `next` and `status` print no note, no token and no field `proposal`, `init` writes no key, and `upgrade` prints no new line. 3 outputs change in each profile, also in `lite`: the help text of `spec-dna --help` names `classify`, the error of an unknown answers key lists the 2 new keys, and `check` reads the field `implements:` of an intent (rule 11). `classify` exists in `lite`, and it prints only when a person runs it.
 
 Rule 25: The history test reads `tests/fixtures/classify/history.json`: the 61 finished changes of this repository with a diff, from 2026-11-16 to 2026-12-05, 41 `higher-risk` and 20 `routine`. Each row holds the slug, the class, the paths of the diff, the items of `Files`, the count of files and the count of lines (`null` for 2 rows). The test runs the pure table with the facts of the file and holds these counts (under-proposal, over-proposal, match):
 
@@ -129,11 +129,9 @@ The data has no text of a file, so each path of the diff counts in the history t
 
 ## Concerns
 
-- [x] ADR 0040 says that the moment `none` has no plan and no fact, but a spec can have delta lines before its plan, and SD917 of 0.8.2 reads them. ADR 0040 also says that `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` and a hook file count only when their text changes, which an item of `Files` cannot show. Resolved by the plan: task t2 writes a dated amendment of ADR 0040 with rule 6 (an item of `Files` counts as its text) and rule 7 (a delta line gives the moment `plan`). The owner accepts the amendment.
-- [x] The design gives 0 under-proposals and 19 over-proposals for the contract files as `high-risk-paths`. That count reads the paths of the diff only. The row `path` of 0.8.2 also reads the items of `Files`, and `readme-and-examples` lists `CONTRIBUTING.md` in `Files` only, so the row gives 20. Resolved by rule 25: the test holds both counts.
-- [x] The design gives 27 under-proposals and 5 over-proposals with the defaults of Q9 and Q10 and the items of `Files`. That count needs `.markdownlint-cli2.yaml` in `watch-paths`. The code of 0.8.2 detects only the 3 files of `typos` as lint files (`TYPOS_FILES` in `src/detect.rs`), so the list of rule 21 for this repository has no `.markdownlint-cli2.yaml`, and it gives 28 and 5. Resolved by rule 25: the test names its list, and the report of task t13 gives both counts.
-- [x] D122 says that `init` writes "each tracked file of these names". At any depth, that also takes the fixtures of a project, such as `tests/fixtures/runners/*/project/jest.config.js` of this repository. `src/detect.rs` has no scan of the files of the test runners. Resolved by rule 21: the paths are from the root only. A person adds a file of a subfolder. The owner confirms this narrower reading of Q10 at the approval of this spec.
-- [x] The function `is_tool_file` is wider than the files that `init` writes whole: its rule for a name that starts with `spec-dna` also takes `schema/spec-dna.schema.json` and the golden skill files. Resolved by rule 6: the rows `watch` and `size` skip only the files that rule 6 names.
+- [x] 4 rules differ from the text of ADR 0040. Rule 6: an item of `Files` has no text change, so it counts as its text, as the row `path` reads it. Rule 6: "a file that `init` writes whole" is a file with a marker of spec-dna, and `is_tool_file` is wider (its rule for the prefix `spec-dna` takes `schema/spec-dna.schema.json`). Rule 7: a spec has delta lines before its plan, and SD917 of 0.8.2 reads them, so a delta line gives the moment `plan`. Rule 21: at any depth, the detected list would take fixtures, such as `tests/fixtures/runners/*/project/jest.config.js` here, so the paths are from the root. Resolved by the plan: task t2 writes a dated amendment of ADR 0040, and the owner accepts it.
+- [x] The design gives 0 under-proposals and 19 over-proposals for the contract files as `high-risk-paths`, on the paths of the diff. The row `path` also reads `Files`, and `readme-and-examples` has `CONTRIBUTING.md` in `Files` only, so the row gives 20. Resolved by rule 25: both counts.
+- [x] The design gives 27 under-proposals and 5 over-proposals for the defaults with `Files`. That count needs `.markdownlint-cli2.yaml`, but `init` detects only the 3 files of `typos` as lint files (`TYPOS_FILES`), so its list for this repository gives 28 and 5. Resolved by rule 25, and the report of task t13 gives both counts.
 - [x] D120 gives the class of the intent as the proposal at the moment `none`, and ADR 0040 gives `routine`. Resolved by rule 1, which follows the ADR.
 - [x] Q8 does not name the tree in which the decision is `accepted`, and a branch can edit that status. Resolved by rule 12: the base tree.
 - [x] D122 does not say what an answers key does in `lite`. Resolved by rule 22.
