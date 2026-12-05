@@ -1008,7 +1008,7 @@ pub struct Ties {
 ///
 /// Episodes that start together have no order in time. Among them, an episode
 /// with a change of its own (rules 1, 2, 4 and 5) comes first, and then the
-/// order of the names of the changes decides. The order of the lines of the
+/// order of the names of the changes decides. The order of the files of the
 /// input has no effect.
 ///
 /// The order of use is 1, 2, 4, 5, 6 and then 3. The record of an acceptor has
@@ -1017,7 +1017,7 @@ pub struct Ties {
 /// one change. Rule 3 applies only to an episode that no other rule ties, and
 /// that does not start before the first episode that rule 2 or rule 4 ties.
 /// The start times decide, so an episode that starts with that episode is not
-/// before it, and the order of the lines of the input has no effect. An episode
+/// before it, and the order of the files of the input has no effect. An episode
 /// with no start time counts as the last one: if the first such episode has no
 /// start time, each episode with a start time is before it. If no episode has
 /// such a change, rule 3 applies to each episode.
@@ -1036,7 +1036,7 @@ fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
     // The files of a session can come in any order, so the order of the
     // episodes is the order of their start times. An episode with no start
     // time is the last: its place in time is not known. Episodes that start
-    // together have no order in time, and the order of the lines must not
+    // together have no order in time, and the order of the files must not
     // decide their figures. So an episode that has a change of its own comes
     // before one that has none, and episodes with a change of their own come
     // in the order of the names of their changes. Then an episode that has no
@@ -1049,7 +1049,7 @@ fn tie_episodes(id: &str, s: &Session, ties: &Ties) -> Vec<Option<String>> {
     });
     // The start time of the first episode that rule 2 or rule 4 ties. An
     // episode with no start time counts as the last one, so its time is the
-    // largest. The time decides, not the order of the lines of the input: an
+    // largest. The time decides, not the order of the files of the input: an
     // episode that starts with the first named episode is not before it.
     let when = |e: &Episode| e.start.unwrap_or(i64::MAX);
     let first = s
