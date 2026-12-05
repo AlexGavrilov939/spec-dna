@@ -1,0 +1,94 @@
+format = 2
+change = "failed-rows"
+scope = ["CHANGELOG.md", "docs/adr/0034-the-identity-of-a-test-case.md", "docs/diagnostics.md", "src/evidence.rs", "tests/evidence_reports.rs"]
+paths = ["src/evidence.rs", "tests/evidence_reports.rs"]
+tree = "cd0b6a44c60c8b63"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "ed66118782323e28"
+session = "6de8be71-5c21-4988-9354-b22185da2143"
+agent = "claude-code"
+model = "claude-opus-5-5"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof on HEAD 0f379d88: `pre-commit run --all-files` passes in the worktree. On a copy of the tree in the scratch folder: `cargo fmt --check` passes, `cargo clippy --all-targets -- -D warnings` passes, `cargo test --no-fail-fast` gives 4056 passed, 4 ignored, 88 suites, exit 0. `spec-dna check --all` of the repository gives only the SD928 lines of the record skeleton; ADR 0034 is in its budget. The base 777e106b and HEAD were built in release mode in the scratch folder for each compare below; the functional runs used bin-fr (0.8.2)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof item 1, failed row: a tag above a pytest `parametrize` test, `test_close[1]` passed and `test_close[2]` failed, also as `<error>`, and beside a skipped row. Base: SD616, exit 0. HEAD: SD624 that names `test_close[2]` and `tests.test_valves`, exit 1. Rows all passed: nothing on both. Rows all skipped: SD616 on both."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof items 2 and 7, Go: `TestTimeout` and `/no_reply` failed, `/late` passed, with and with no `go.mod`: base SD616, HEAD SD624. `-count=2` with `TestTimeout` failed twice and each subtest failed once: HEAD SD624. A flaky `TestFlush` (failed, then passed, one report): SD616 on both. The same in 2 reports: SD624 on both."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof items 3 and 4, guards: 2 classes `TestValves` with `test_flush` in one file (xunit2, and xunit1 with `file`), failed + passed and failed + skipped: SD616 on both. Failed + failed: base SD616, HEAD SD624. A single failed test, also beside a passed run in a second report: SD624 on both."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof item 5, Playwright `Valves › flushes`, one suite for each project in one report: failed/passed, passed/failed, failed/failed, passed/failed/skipped (3 projects), and 2 reports: SD624 on base and HEAD. A top-level test (no ` › `) failed in one project and passed in the other: SD616 on both (limit 14 of docs/test-report.md, not touched)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof item 6, the line format: 2 tests `test_init` with the path `-`, passed + failed: SD616 on both. Rows `test_close[1]` passed and `test_close[2]` failed, with `-` and with a path: base SD616, HEAD SD624. A passed case with a path and a failed case with `-`, and the reverse: SD616 on both."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Other runners: JUnit 5 rows `closes(int)[1]`/`[2]` and PHPUnit `testCloses with data set #0`/`#1` (with `class`, `file`, `line`): base SD616, HEAD SD624. rspec 2 examples `Valves closes` in one file, jest-junit defaults with `Valves closes` in 2 files, Vitest 2 `it('closes')` in one `describe`, passed + failed: SD616 on both. A single rspec or jest case failed: SD624 on both. Retries written as cases (pytest and a Gradle test-retry shape, failed then passed): SD616 on both."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`case:`: exact `case:\"test_x\"`, the case of `tests.test_valves` failed and the case of `tests.test_other` passed: base SD616, HEAD SD624. The reverse (the case of the other file failed): HEAD SD624 that names `tests.test_other`, as the `case:` rule reads each case of the name. One `classname`, failed + passed: SD616 on both. A wildcard with a failed and a passed case of one name: SD624 on both."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "2 tags of one requirement: a tag with a twin and a tag with a single failed test give SD624 for the second tag on both. A tag with a twin and a passed tag: SD616 on both. A failed case of a subclass (second name): SD624 with the text of a second name on both."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Regression search, a failed test that HEAD lets pass: in 47 shapes, no shape gives SD624 on base and SD616 or exit 0 on HEAD. By the code: base keeps SD616 only for `shared` (more than one result, and not one identity with each run in its own report). Where `shared` is false, the runs of the one identity are in different reports or are Playwright repeats of an own case, so no failed case has a twin and `clash` is false."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Diff mode: a base `main` with the requirement and the test, and a branch. The branch touches the test file: HEAD SD624 new, exit 1; base SD616 not new, exit 0. The branch touches only an unrelated file: HEAD SD624 not new, exit 0. JSON: the SD624 entry has the keys of each other entry, and `binds` is equal on base and HEAD (`shared: true` stays, no new field)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Speed with 20,000 and 40,000 rows under one tag, pytest JUnit and the line format, each row failed, half failed, or each failed row with a passed twin: 0.11 to 0.33 s of user time on both, HEAD within 0.03 s of base. Linear."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Speed with the load L10 of bench/tool/bind.py (the line format with `-`, tags above `it('renders')`, cases `W<i> renders`) and one case set to `fail`. Release builds, user time, base then HEAD: 200 tags and 60,000 cases 0.14 s and 1.46 s; 500 and 150,000 0.27 s and 9.0 s; 2,000 and 600,000 0.98 s (3.3 s wall) and 199 s (287 s wall). The same 2,000-tag load with no failed case: 0.97 s on HEAD."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/evidence.rs"
+line = 8133
+text = "The flag `clash` (lines 8133 to 8146) reads each case of each summary of the tag (`s.covered`) and puts each case that did not fail in a new HashMap, for each tag with a failed proof. A summary is built once for all tags of one signature (`Rc<Summary>`, line 7671), so that no tag reads those cases again (docs/test-report.md, limit 17), and the owner set the target of design 0.8.1 part B, section 2 and 8.9: with 2,000 tags above tests with one title and 600,000 cases of that title, `check --reports --all` takes at most 1 s more than with no tag. With one failed case among them, each tag now reads each case: the cost is tags times cases, and the target breaks by about 198 s. Repro: run bench/tool/bind.py load L10 (`--load L10`) with the line of the case `W0 renders` written as `fail`; `check --reports --all` with a release build takes 199 s of user time (287 s wall) on HEAD, 0.98 s on base 777e106b. 500 tags and 150,000 cases: 9.0 s against 0.27 s. `finish` binds more than once, so it pays this more than once. Read the twins of a summary once with the summary, or only for the names of the failed cases."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/diagnostics.md"
+line = 175
+text = "The SD624 row (and the SD616 row at line 170, ADR 0034 line 116, CHANGELOG line 38) says that a tag whose failed cases each share their name in one report with a case that did not fail stays SD616. Rule 1 of the spec and the code (src/evidence.rs lines 8147 to 8158) give 2 exceptions that these texts do not: a case whose `classname` or `file` differs is no twin, and the runs of an own Playwright test in its projects are no twins. Thus by the docs a Playwright test that failed in `chromium` and passed in `firefox` of one report stays SD616, but it gives SD624. docs/test-report.md line 228 gives no twin exception at all."
