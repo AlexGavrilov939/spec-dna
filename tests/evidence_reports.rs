@@ -2428,6 +2428,87 @@ fn sd624_a_failed_case_of_a_shared_set_stays_sd616() {
     assert!(has(&out, "SD616"), "{out}");
 }
 
+#[test]
+fn sd624_a_failed_row_of_a_parameterised_test_is_an_error() {
+    // The tag stands above a parameterised test. The report has a passed row and a
+    // failed row: the names differ, so they are no tests that share a name.
+    let py = "# covers: requirements/valves#flush\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_close_ok(n):\n    assert n\n";
+    for (profile, error) in [("standard", true), ("strict", true), ("lite", false)] {
+        let r = pr(profile, REPORTS, &[("tests/test_valves.py", py)]);
+        r.write(
+            "reports/junit.xml",
+            &junit(
+                "pytest",
+                &[
+                    ("tests.test_valves", "test_close_ok[1]", ""),
+                    ("tests.test_valves", "test_close_ok[2]", FAILED),
+                ],
+            ),
+        );
+        stamp(&r);
+        let (code, out) = check(&r, &["--all"]);
+        if error {
+            let found = lines(&out, "SD624");
+            assert_eq!(found.len(), 1, "{profile}: {out}");
+            assert!(found[0].contains(": error SD624 "), "{profile}: {out}");
+            assert!(found[0].contains("`test_close_ok[2]`"), "{profile}: {out}");
+            assert!(!has(&out, "SD616"), "{profile}: {out}");
+            assert_eq!(code, 1, "{profile}: {out}");
+        } else {
+            assert!(
+                !has(&out, "SD624") && !has(&out, "SD616"),
+                "{profile}: {out}"
+            );
+            assert_eq!(code, 0, "{profile}: {out}");
+        }
+    }
+}
+
+#[test]
+fn sd624_a_failed_subtest_of_a_go_test_is_an_error() {
+    // `TestTimeout` and its subtest failed: 2 cases with 2 names.
+    let go = "package valves\n\n// covers: requirements/valves#flush\nfunc TestTimeout(t *testing.T) {\n\tt.Run(\"no_reply\", func(t *testing.T) {})\n}\n";
+    let r = pr("standard", REPORTS, &[("valves/valves_test.go", go)]);
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "gotest",
+            &[
+                ("valves", "TestTimeout", FAILED),
+                ("valves", "TestTimeout/no_reply", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert!(!has(&out, "SD616"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn sd624_2_tests_with_one_name_in_one_report_stay_sd616() {
+    // Guard: `TestA` is defined twice, each with `test_x`. The report holds 2 cases
+    // with one name, and it does not tell which test failed: the warning SD616.
+    // The `shared` case of `gate-holes` stays as it is.
+    let py = "class TestA:\n    # covers: requirements/valves#flush\n    def test_x(self):\n        pass\n\n\nclass TestA:\n    def test_x(self):\n        pass\n";
+    let r = pr("standard", REPORTS, &[("tests/test_valves.py", py)]);
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_valves.TestA", "test_x", ""),
+                ("tests.test_valves.TestA", "test_x", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert!(has(&out, "SD616"), "{out}");
+}
+
 // The profiles and the key
 
 #[test]

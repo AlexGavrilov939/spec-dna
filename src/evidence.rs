@@ -177,6 +177,11 @@ pub struct Places {
     /// in the report: its place is not known, so the diff mode counts the finding
     /// as touched.
     pub unplaced: bool,
+    /// True if 2 cases of the set have the name of a failed case in one report
+    /// (2 tests with one name): the report does not tell which test failed, so
+    /// the finding stays SD616. The rows of one parameterised test and the
+    /// subtests of a Go test have different names.
+    pub clash: bool,
 }
 
 impl PartialEq for Places {
@@ -8112,6 +8117,11 @@ impl<'a> Binder<'a> {
             // its place is not known.
             let mut files: Vec<String> = failed.iter().filter_map(|c| c.file.clone()).collect();
             let mut unplaced = false;
+            bind.places.clash = failed.iter().any(|f| {
+                set.iter().any(|(_, j)| {
+                    !std::ptr::eq(j.case, *f) && j.case.name == f.name && j.case.report == f.report
+                })
+            });
             if let Some(d) = &bind.decided {
                 // The files that can hold a failed case of a second name with no
                 // `file`: the files of the subclasses and of the imports. With a
@@ -8840,7 +8850,7 @@ impl Evidence {
             Proof::Failed(n)
                 if !binds
                     .and_then(|b| b.get(i))
-                    .is_some_and(|b| b.shared && b.decided.is_none()) =>
+                    .is_some_and(|b| b.places.clash && b.decided.is_none()) =>
             {
                 Some((i, n))
             }
