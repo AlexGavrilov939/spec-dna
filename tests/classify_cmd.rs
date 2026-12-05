@@ -14,7 +14,7 @@ mod common;
 
 use common::*;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const INTENT: &str = "docs/intent/dose/intent.md";
 const PLAN: &str = "docs/intent/dose/plan.md";
@@ -152,4 +152,43 @@ fn lite_next_matches_the_golden_files_of_the_base() {
         "lite/next.json",
         &json_of(&lite_project("lite"), &["next", "dose", "--json"], 0),
     );
+}
+
+#[test]
+fn lite_status_matches_the_golden_files_of_the_base() {
+    let text = shot(&lite_project("lite"), &["status"]);
+    assert!(text.starts_with("exit 0\n"), "{text}");
+    golden("lite/status.txt", &text);
+    golden(
+        "lite/status.json",
+        &json_of(&lite_project("lite"), &["status", "--json"], 0),
+    );
+}
+
+/// The `spec-dna.toml` that `init --answers` writes for the profile `lite`,
+/// in a repository that has the files that rule 21 reads: a workflow with a
+/// test command and a rule file. `lite` writes no key from them.
+#[test]
+fn lite_init_matches_the_golden_file_of_the_base() {
+    let r = Repo::new();
+    r.git(&["config", "user.email", "owner@example.test"]);
+    r.write("CONTRIBUTING.md", "# Contributing\n");
+    r.write(
+        ".github/workflows/test.yml",
+        "name: test\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest\n",
+    );
+    let file = PathBuf::from(format!("{}-answers.toml", r.dir.display()));
+    fs::write(&file, "profile = \"lite\"\nharness = \"lean\"\n").unwrap();
+    let (code, out, err) = r.run_env(
+        &["init", "--answers", file.to_str().unwrap()],
+        &[
+            ("HOME", r.dir.to_str().unwrap()),
+            ("GIT_CONFIG_GLOBAL", "/dev/null"),
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+        ],
+        &[],
+    );
+    let _ = fs::remove_file(&file);
+    assert_eq!(code, 0, "{out}{err}");
+    golden("lite/init-config.toml", &mask(&r, &r.read("spec-dna.toml")));
 }
