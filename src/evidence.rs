@@ -177,10 +177,11 @@ pub struct Places {
     /// in the report: its place is not known, so the diff mode counts the finding
     /// as touched.
     pub unplaced: bool,
-    /// True if 2 cases of the set have the name of a failed case in one report
-    /// (2 tests with one name): the report does not tell which test failed, so
-    /// the finding stays SD616. The rows of one parameterised test and the
-    /// subtests of a Go test have different names.
+    /// True if a failed case of the set shares its name, in one report, with a
+    /// case that did not fail (2 tests with one name, one failed and one passed
+    /// or skipped): the report does not tell which test failed, so the finding
+    /// stays SD616. The rows of one parameterised test and the subtests of a Go
+    /// test have different names, and a name that each case failed is a failure.
     pub clash: bool,
 }
 
@@ -8119,7 +8120,10 @@ impl<'a> Binder<'a> {
             let mut unplaced = false;
             bind.places.clash = failed.iter().any(|f| {
                 set.iter().any(|(_, j)| {
-                    !std::ptr::eq(j.case, *f) && j.case.name == f.name && j.case.report == f.report
+                    !std::ptr::eq(j.case, *f)
+                        && j.case.name == f.name
+                        && j.case.report == f.report
+                        && j.case.outcome != Outcome::Fail
                 })
             });
             if let Some(d) = &bind.decided {

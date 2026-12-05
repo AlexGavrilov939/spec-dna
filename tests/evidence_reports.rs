@@ -2509,6 +2509,30 @@ fn sd624_2_tests_with_one_name_in_one_report_stay_sd616() {
     assert!(has(&out, "SD616"), "{out}");
 }
 
+#[test]
+fn sd624_a_name_that_each_case_failed_is_a_failure() {
+    // The report holds 2 cases with one name, and both failed (a runner that
+    // writes each retry as a case, or 2 tests that both failed). The report says
+    // that the test failed: the error SD624, not the warning SD616.
+    let py = "# covers: requirements/valves#flush\ndef test_broken():\n    assert False\n";
+    let r = pr("standard", REPORTS, &[("tests/test_valves.py", py)]);
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_valves", "test_broken", FAILED),
+                ("tests.test_valves", "test_broken", FAILED),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert!(!has(&out, "SD616"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
 // The profiles and the key
 
 #[test]
