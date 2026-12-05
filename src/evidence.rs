@@ -8119,31 +8119,42 @@ impl<'a> Binder<'a> {
             // its place is not known.
             let mut files: Vec<String> = failed.iter().filter_map(|c| c.file.clone()).collect();
             let mut unplaced = false;
-            // The runs of one test that the runner repeats (the projects of
-            // Playwright) are one test, not 2 tests with one name.
-            // The cases of the summaries are cases of the set: the report gives them
-            // no `classname` or `file`. The finding stays SD616 only where each
-            // failed case has such a twin: a name that failed with no twin is a
-            // failure, also beside a name that has a twin.
+            // The twin of a failed case is a case of the same name, in the same
+            // report, that did not fail, and that the report does not tell from
+            // it: a `classname` or a `file` that differs tells it (the same row of
+            // 2 classes), and a case with none is no proof of a difference. The
+            // runs of one test that the runner repeats (the projects of
+            // Playwright) are one test, not 2 tests with one name. The cases of
+            // the summaries are cases of the set: the report gives them no
+            // `classname` or `file`. The finding stays SD616 only where each failed
+            // case has a twin: a name that failed with no twin is a failure, also
+            // beside a name that has a twin.
             let cases: Vec<(&Case, bool)> =
                 set.iter()
-                    .map(|(_, j)| (j.case, j.repeats))
+                    .map(|(_, j)| (j.case, j.repeats && j.own.is_some()))
                     .chain(summaries.iter().flat_map(|(s, _)| {
                         s.covered.iter().map(|&i| (&self.cases[i as usize], false))
                     }))
                     .collect();
-            let mut not_failed: HashMap<(&str, &str), (bool, bool)> = HashMap::new();
-            for (c, repeats) in cases.iter().filter(|(c, _)| c.outcome != Outcome::Fail) {
-                let e = not_failed
+            let mut not_failed: HashMap<(&str, &str), Vec<(&Case, bool)>> = HashMap::new();
+            for &(c, repeat) in cases.iter().filter(|(c, _)| c.outcome != Outcome::Fail) {
+                not_failed
                     .entry((c.name.as_str(), c.report.as_str()))
-                    .or_default();
-                e.0 = true;
-                e.1 |= !repeats;
+                    .or_default()
+                    .push((c, repeat));
             }
-            let has_twin = |(c, repeats): &(&Case, bool)| {
+            let same =
+                |a: &Option<String>, b: &Option<String>| a.is_none() || b.is_none() || a == b;
+            let has_twin = |&(c, repeat): &(&Case, bool)| {
                 not_failed
                     .get(&(c.name.as_str(), c.report.as_str()))
-                    .is_some_and(|&(any, other)| if *repeats { other } else { any })
+                    .is_some_and(|twins| {
+                        twins.iter().any(|&(t, t_repeat)| {
+                            same(&c.classname, &t.classname)
+                                && same(&c.file, &t.file)
+                                && !(repeat && t_repeat)
+                        })
+                    })
             };
             let is_failed = |(c, _): &&(&Case, bool)| c.outcome == Outcome::Fail;
             bind.places.clash =

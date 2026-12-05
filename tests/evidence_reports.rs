@@ -2590,6 +2590,65 @@ fn sd624_a_name_that_failed_with_no_twin_is_a_failure_beside_a_name_with_a_twin(
     assert_eq!(code, 1, "{out}");
 }
 
+#[test]
+fn sd624_a_failed_row_of_a_wildcard_tag_beside_a_row_of_another_class_is_an_error() {
+    // The same row of 2 classes: the `classname` tells them apart, so the passed
+    // row of `tests.test_other` is no twin of the failed row of `tests.test_valves`.
+    let tagged = "# covers: requirements/valves#flush case:\"test_closes*\"\n@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n";
+    let other = "@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_closes(n):\n    assert n\n";
+    let r = pr(
+        "standard",
+        REPORTS,
+        &[
+            ("tests/test_valves.py", tagged),
+            ("tests/test_other.py", other),
+        ],
+    );
+    r.write(
+        "reports/junit.xml",
+        &junit(
+            "pytest",
+            &[
+                ("tests.test_valves", "test_closes[1]", ""),
+                ("tests.test_valves", "test_closes[2]", FAILED),
+                ("tests.test_other", "test_closes[1]", ""),
+                ("tests.test_other", "test_closes[2]", ""),
+            ],
+        ),
+    );
+    stamp(&r);
+    let (code, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD624").len(), 1, "{out}");
+    assert!(!has(&out, "SD616"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn sd624_2_playwright_tests_with_one_title_stay_sd616() {
+    // 2 `describe` blocks of one title, each with the test `flushes`: the bind is
+    // not unique, so the 2 cases of the one project are no repeat of one test.
+    // The first passed and the second failed: the report does not tell which.
+    let ts = "import { test, expect } from '@playwright/test';\n\ntest.describe('Valves', () => {\n  // covers: requirements/valves#flush\n  test('flushes', async ({ page }) => {\n    expect(1).toBe(1);\n  });\n});\n\ntest.describe('Valves', () => {\n  test('flushes', async ({ page }) => {\n    expect(1).toBe(1);\n  });\n});\n";
+    let case = |body: &str| {
+        format!(
+            "<testcase name=\"Valves › flushes\" classname=\"tests/valves.spec.ts\" time=\"0.5\">{body}</testcase>"
+        )
+    };
+    let r = pr("standard", REPORTS, &[("tests/valves.spec.ts", ts)]);
+    r.write(
+        "reports/junit.xml",
+        &format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuites id=\"\" name=\"\" tests=\"2\" failures=\"1\" skipped=\"0\" errors=\"0\" time=\"1.0\"><testsuite name=\"valves.spec.ts\" timestamp=\"2026-12-01T00:00:00.000Z\" hostname=\"chromium\" tests=\"2\" failures=\"1\" skipped=\"0\" time=\"1.0\" errors=\"0\">{}{}</testsuite></testsuites>",
+            case(""),
+            case(FAILED)
+        ),
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD624"), "{out}");
+    assert!(has(&out, "SD616"), "{out}");
+}
+
 // The profiles and the key
 
 #[test]
