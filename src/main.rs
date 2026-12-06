@@ -1255,6 +1255,14 @@ fn dispatch_to_pin(a: &Args, cwd: &std::path::Path) -> Result<Option<u8>, Fatal>
     else {
         return Ok(None);
     };
+    // A tree binary runs no other binary, so the gap between the commit of the
+    // version and the commit of the pin still stops `check` (ADR 0013). It
+    // reads no file of the folder of the versions, so a file there that is no
+    // program gives exit code 3 for a gate (rule 9).
+    let head = if staged { repo.staged() } else { repo };
+    if head.is_tree_binary() {
+        return Ok(None);
+    }
     // The variable stops a loop: it holds the canonical path of the binary that
     // started this one. A binary that sees its own path runs no other binary.
     let Some(own) = std::env::current_exe().and_then(|p| p.canonicalize()).ok() else {
@@ -1285,12 +1293,6 @@ fn dispatch_to_pin(a: &Args, cwd: &std::path::Path) -> Result<Option<u8>, Fatal>
             "cannot run {}: the file is not a program (it is empty, or it has no script line or program header)",
             repo::shown(&target)
         )));
-    }
-    // A tree binary runs no other binary, so the gap between the commit of the
-    // version and the commit of the pin still stops `check` (ADR 0013).
-    let head = if staged { repo.staged() } else { repo };
-    if head.is_tree_binary() {
-        return Ok(None);
     }
     eprintln!(
         "spec-dna: spec-dna.toml pins {pin}, and this binary is {VERSION}; it runs {}",
