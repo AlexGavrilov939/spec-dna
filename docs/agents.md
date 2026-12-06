@@ -120,19 +120,19 @@ For another agent, spec-dna writes no agent file:
 
 ### The controls of the Claude Code adapter
 
-For another agent, each control below has the effect that the last column gives. "Text only" means that a sentence in a file of the agent is the whole control, and no program checks it.
+For another agent, each control below has the effect that the last column gives. "text only" means that a sentence in a file of the agent is the whole control, and no program checks it.
 
 | Control of the Claude Code adapter | What it does | For another agent |
 | --- | --- | --- |
 | Hook `protect-tests` | Asks before an edit of a tracked test file on a fix branch | No control. The review of the pull request is the only check |
-| Hook `protect-approvals`, the status rule | Denies an approval commit of an agent | Text only: the approval sentence of the line of `AGENTS.md`. `check` cannot tell an agent from the person, because the agent commits with the identity of the person. The code host stays the control ([ADR 0012](adr/0012-approval-in-the-branch.md), [ADR 0018](adr/0018-approval-by-a-person.md)) |
-| Hook `protect-approvals`, `acknowledged-by` and `.spec-dna/accepted/` | Denies an entry of an agent, and an edit of an archived record | Text only: the sentence "Never add an entry to `acknowledged-by`" of each skill of `standard` and `strict`. The skills of `lite` have the text of 0.7.1 and no such sentence. In CI, SD932 reports an entry that does not count (with `approval = "branch"`), and SD935 reports an edit of `.spec-dna/accepted/`. Neither can tell an agent from the person |
-| Hook `protect-approvals`, rule D | Limits the acceptor to the commit of its record | Text only: the text of the brief. In CI, SD932 checks each record commit with `approval = "branch"` |
+| Hook `protect-approvals`, the status rule | Denies an approval commit of an agent | text only: the approval sentence of the line of `AGENTS.md`. `check` cannot tell an agent from the person, because the agent commits with the identity of the person. The code host stays the control ([ADR 0012](adr/0012-approval-in-the-branch.md), [ADR 0018](adr/0018-approval-by-a-person.md)) |
+| Hook `protect-approvals`, `acknowledged-by` and `.spec-dna/accepted/` | Denies an entry of an agent, and an edit of an archived record | text only: the sentence "Never add an entry to `acknowledged-by`" of each skill of `standard` and `strict`. The skills of `lite` have the text of 0.7.1 and no such sentence. In CI, SD932 reports an entry that does not count (with `approval = "branch"`), and SD935 reports an edit of `.spec-dna/accepted/`. Neither can tell an agent from the person |
+| Hook `protect-approvals`, rule D | Limits the acceptor to the commit of its record | text only: the text of the brief. In CI, SD932 checks each record commit with `approval = "branch"` |
 | Hook `fanout-cap` | Asks before a large workflow | Does not apply: the hook reads the tool `Workflow` of Claude Code |
 | Hook `context-meter` | Tells the size of the context | No message, and no text rule |
-| Hook `subagent-card` | Gives each subagent the card | Text only: the main session pastes the card into the brief ([harness.md](harness.md#task-brief)) |
-| Hook `return-state` | Asks again for a state line | Text only: step 3 of `execute`. No second request |
-| Hook `fix-limit` | Gives a message after 3 failed fixes | Text only: the rule "Cause first" of the line and the skill `debug`. No count |
+| Hook `subagent-card` | Gives each subagent the card | text only: the main session pastes the card into the brief ([harness.md](harness.md#task-brief)) |
+| Hook `return-state` | Asks again for a state line | text only: step 3 of `execute`. No second request |
+| Hook `fix-limit` | Gives a message after 3 failed fixes | text only: the rule "Cause first" of the line and the skill `debug`. No count |
 | Agent files and settings | The model of each role, the tool lists of `verifier`, `acceptor` and `Explore`, `omitClaudeMd`, `permissions.deny` and the replacement of `Explore` | The settings of the other agent. spec-dna writes none |
 
 These gates need no hook, so they stay for each agent: `check`, `finish`, SD910, SD927 to SD942, SD503 and SD913. CI runs them.
