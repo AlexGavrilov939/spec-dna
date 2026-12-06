@@ -60,7 +60,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 | SD102 | unresolved-link | error | A Markdown link or image points to a path that is not in the git tree. An accepted decision gives no SD102 for a link in its locked text. |
 | SD103 | evidence-missing | error | A `verified-by` path (in the front matter, or in the inline `<!-- verified-by: ... -->` marker of a requirement) is not in the git tree. |
 | SD104 | ambiguous-reference | error | A reference names an alias that more than one document has. |
-| SD105 | covers-unresolved | error | A `covers:` tag in a test file names no requirement. The document, the key or the requirement does not exist, or the id names a section. A tag that names the requirement of an `ADD` line of an `accepted` change is not reported: `finish` writes the requirement later. A partial tag (`covers: partial <doc-id>#<key>`) follows the same rule. |
+| SD105 | covers-unresolved | error | A `covers:` tag in a test file names no requirement. The document, the key or the requirement does not exist, or the id names a section. A tag that names the requirement of an `ADD` line of an `accepted` change is not reported: `finish` writes the requirement later. A partial tag (`covers: partial <doc-id>#<key>`) follows the same rule. `check` prints one note for each such change, with the number of the skipped tags ([check](commands.md#check)). |
 | SD106 | convention-unresolved | error | A pointer of `conventions` in spec-dna.toml names a document or a Markdown file that is not in the git tree. Or it names a section that the document or file does not have. |
 
 ## Ids and keys (SD201 to SD204)

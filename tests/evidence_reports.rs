@@ -7330,3 +7330,84 @@ fn finish_stops_on_sd623_where_a_rule_makes_it_an_error() {
     assert!(format!("{out}{err}").contains("SD623"), "{out}{err}");
     assert!(r.dir.join(FOLDER).exists());
 }
+
+// Draft documents and the reports (design 0.9.0, D129): the reports do not
+// check a requirement of a draft document, so a note gives the count.
+
+const DRAFT_NOTE: &str =
+    "note: 2 covered requirement(s) are in draft documents; the reports do not check them";
+
+/// 2 documents with the status `status`, and tests with 3 full tags that name
+/// 2 requirements: `close` has 2 tags. With `partial`, the tests have one
+/// partial tag for `open` and no full tag.
+fn drafts(profile: &str, status: &str, partial: bool) -> Repo {
+    let r = Repo::with_config(&config(profile, REPORTS));
+    r.write(".gitignore", "reports/\n");
+    r.write(
+        "docs/requirements/valves.md",
+        &VALVES.replace("status: active", &format!("status: {status}")),
+    );
+    r.write(
+        "docs/requirements/pumps.md",
+        &format!("---\nstatus: {status}\n---\n# Pumps\n\n## Requirements\n\n- **start**: The controller SHALL start the pump.\n"),
+    );
+    let tags = if partial {
+        "# covers: partial requirements/valves#open\ndef test_opens():\n    assert True\n"
+    } else {
+        "# covers: requirements/valves#close\ndef test_closes():\n    assert True\n\n# covers: requirements/valves#close\ndef test_closes_again():\n    assert True\n\n# covers: requirements/pumps#start\ndef test_starts():\n    assert True\n"
+    };
+    r.write("tests/test_valves.py", tags);
+    r.commit_base_of_0_7_1("base");
+    r.write(
+        "reports/junit.xml",
+        &junit("pytest", &[("tests.test_valves", "test_closes", "")]),
+    );
+    stamp(&r);
+    r
+}
+
+#[test]
+fn check_with_reports_counts_the_covered_requirements_of_draft_documents() {
+    for profile in ["standard", "strict"] {
+        let r = drafts(profile, "draft", false);
+        let (_, out, err) = r.run(&["check", "--reports", "--all"]);
+        let notes: Vec<&str> = err
+            .lines()
+            .filter(|l| l.contains("draft documents"))
+            .collect();
+        assert_eq!(notes, [DRAFT_NOTE], "{profile}: {out}{err}");
+        let (_, out, err) = r.run(&["check", "--reports", "--all", "--json"]);
+        let at = |s: &str| out.find(s).unwrap_or_else(|| panic!("{s}: {out}{err}"));
+        let (binds, field, docs) = (
+            at("\"binds\":"),
+            at("\"draft_covered\":2"),
+            at("\"documents\":["),
+        );
+        assert!(binds < field && field < docs, "{out}");
+        assert!(err.contains(DRAFT_NOTE), "{err}");
+    }
+}
+
+#[test]
+fn check_with_reports_gives_no_draft_note_for_the_guards() {
+    // An active document, and a partial tag in a draft document.
+    for (status, partial) in [("active", false), ("draft", true)] {
+        let r = drafts("standard", status, partial);
+        let (_, out, err) = r.run(&["check", "--reports", "--all"]);
+        assert!(!err.contains("draft documents"), "{status}: {out}{err}");
+        let (_, out, err) = r.run(&["check", "--reports", "--all", "--json"]);
+        assert!(!out.contains("draft_covered"), "{status}: {out}{err}");
+    }
+    // `check` with no `--reports` reads no report.
+    let r = drafts("standard", "draft", false);
+    let (_, out, err) = r.run(&["check", "--all"]);
+    assert!(!err.contains("draft documents"), "{out}{err}");
+    let (_, out, err) = r.run(&["check", "--all", "--json"]);
+    assert!(!out.contains("draft_covered"), "{out}{err}");
+    // In `lite`, the codes of the reports are off, so the reports are not read.
+    let r = drafts("lite", "draft", false);
+    let (_, out, err) = r.run(&["check", "--reports", "--all"]);
+    assert!(!err.contains("draft documents"), "{out}{err}");
+    let (_, out, err) = r.run(&["check", "--reports", "--all", "--json"]);
+    assert!(!out.contains("draft_covered"), "{out}{err}");
+}

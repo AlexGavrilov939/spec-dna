@@ -243,3 +243,95 @@ fn the_change_policy_none_adds_no_skill_at_the_upgrade() {
         assert!(!list.iter().any(|l| l == n), "{n} in {list:?}");
     }
 }
+
+// ---- The return states and the card agents of `upgrade` (carry-fixes) ----
+
+/// Runs the binary with no git configuration of the machine.
+fn run_clean(r: &Repo, args: &[&str]) -> (i32, String, String) {
+    r.run_env(
+        args,
+        &[
+            ("HOME", r.dir.to_str().unwrap()),
+            ("GIT_CONFIG_GLOBAL", "/dev/null"),
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+        ],
+        &[],
+    )
+}
+
+/// An agent file of the project: a front matter `name`, and no marker.
+const OWN_AGENT: &str =
+    "---\nname: builder\ndescription: Builds the code of this project.\n---\nBuild the task.\n";
+
+/// A project that `init` set up in the profile `profile`, with the 2 keys of
+/// 0.8.2 removed, as a project of 0.8.1 has it, and committed.
+fn project_without_states(profile: &str, answers: &str) -> Repo {
+    let r = Repo::new();
+    r.git(&["config", "user.email", "owner@example.test"]);
+    let file = std::path::PathBuf::from(format!("{}-answers.toml", r.dir.display()));
+    fs::write(&file, format!("profile = \"{profile}\"\n{answers}")).unwrap();
+    let (code, out, err) = run_clean(&r, &["init", "--answers", file.to_str().unwrap()]);
+    let _ = fs::remove_file(&file);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("adopt spec-dna");
+    let text: String = r
+        .read("spec-dna.toml")
+        .lines()
+        .filter(|l| !l.starts_with("card-agents") && !l.starts_with("return-states"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    r.write("spec-dna.toml", &text);
+    r.commit("a project of 0.8.1");
+    r
+}
+
+#[test]
+fn the_note_of_the_states_says_that_nothing_changes_where_no_state_runs() {
+    let r = project_without_states("lite", "");
+    // The fact: no card, no `fix-limit`, no skill `execute`, and so no hook of
+    // the states.
+    let cfg = r.read("spec-dna.toml");
+    assert!(cfg.contains("subagent-card = false\n"), "{cfg}");
+    assert!(cfg.contains("fix-limit = 0\n"), "{cfg}");
+    assert!(!cfg.contains("execute"), "{cfg}");
+    assert!(!r.read(".claude/settings.json").contains("return-state"));
+    r.write(".claude/agents/builder.md", OWN_AGENT);
+    r.commit("an agent of the project");
+    let (code, out, err) = run_clean(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let note = "note: 1 agent files of the project: upgrade wrote [harness] return-states = []; no hook or skill of this project uses the states, so nothing changes now";
+    assert!(out.lines().any(|l| l == note), "{out}");
+    assert!(!out.contains("turned the return states"), "{out}");
+    // The line is the only change of the tree.
+    assert!(r.read("spec-dna.toml").contains("\nreturn-states = []\n"));
+    assert_eq!(r.git_out(&["status", "--porcelain"]), " M spec-dna.toml");
+}
+
+/// Rule 12: `init` writes `card-agents` before `return-states`. `upgrade` writes
+/// them in the same order, so a later `init --reconfigure` changes no line.
+#[test]
+fn a_reconfigure_after_upgrade_changes_no_line_of_the_configuration() {
+    let r = project_without_states("standard", "");
+    assert!(r.read("spec-dna.toml").contains("subagent-card = true\n"));
+    // The files of 0.8.1: the first `init --reconfigure` writes them, and a
+    // second one is the control. It changes nothing in a project with no agent
+    // file of its own.
+    let (code, out, err) = run_clean(&r, &["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("reconfigure");
+    let (code, out, err) = run_clean(&r, &["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(r.git_out(&["status", "--porcelain"]), "", "{out}");
+    r.write(".claude/agents/builder.md", OWN_AGENT);
+    r.commit("an agent of the project");
+    let (code, out, err) = run_clean(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let after_upgrade = r.read("spec-dna.toml");
+    assert!(after_upgrade.contains("card-agents"), "{after_upgrade}");
+    assert!(after_upgrade.contains("return-states"), "{after_upgrade}");
+    r.commit("upgrade");
+    let (code, out, err) = run_clean(&r, &["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(r.read("spec-dna.toml"), after_upgrade, "{out}");
+    assert_eq!(r.git_out(&["status", "--porcelain"]), "", "{out}");
+}

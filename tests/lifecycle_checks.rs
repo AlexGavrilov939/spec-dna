@@ -720,6 +720,118 @@ fn a_covers_tag_of_an_add_line_for_a_new_document_gives_no_sd105() {
     assert!(severities(&out, "SD105").is_empty(), "{out}");
 }
 
+// The note of the tags that SD105 skips (design 0.9.0, D130)
+
+/// `check --all`: the exit code, the text and the notes on stderr.
+fn check_err(r: &Repo, extra: &[&str]) -> (i32, String, String) {
+    let mut args = vec!["check", "--all"];
+    args.extend_from_slice(extra);
+    r.run(&args)
+}
+
+/// The notes of `err` that name a change that adds requirements.
+fn adds_notes(err: &str) -> Vec<&str> {
+    err.lines().filter(|l| l.contains("` adds;")).collect()
+}
+
+const FLUSH: &str = "- ADD requirements/valves#flush: The controller SHALL flush the line.";
+
+/// A fixture with 2 tags of the `ADD` line of the change `dose`: a full tag
+/// and a partial tag.
+fn two_tags(profile: &str, intent: &str) -> Repo {
+    let r = repo(profile);
+    change(&r, "dose", intent, "draft", &delta(&[FLUSH]));
+    r.write(
+        "tests/valves_test.py",
+        "# covers: requirements/valves#flush\n",
+    );
+    r.write(
+        "tests/valves_more_test.py",
+        "# covers: partial requirements/valves#flush\n",
+    );
+    r
+}
+
+#[test]
+fn the_tags_of_an_add_line_of_an_accepted_change_give_one_note() {
+    let text = "2 `covers:` tag(s) name requirements that the change `dose` adds; `spec-dna finish dose` creates them";
+    for profile in PROFILES {
+        let r = two_tags(profile, "accepted");
+        let (_, out, err) = check_err(&r, &[]);
+        assert!(severities(&out, "SD105").is_empty(), "{profile}: {out}");
+        assert_eq!(
+            adds_notes(&err),
+            [format!("note: {text}")],
+            "{profile}: {out}{err}"
+        );
+        let (_, out, err) = check_err(&r, &["--json"]);
+        let field = format!(
+            "\"notes\":[{{\"code\":\"SD105\",\"slug\":\"dose\",\"count\":2,\"text\":\"{text}\"}}],\"documents\":["
+        );
+        assert!(out.contains(&field), "{profile}: {out}{err}");
+        assert_eq!(adds_notes(&err).len(), 1, "{profile}: {err}");
+    }
+}
+
+#[test]
+fn the_notes_of_the_added_requirements_follow_the_order_of_the_slugs() {
+    let r = repo_with(&config("standard", "", "", ""));
+    change(&r, "dose", "accepted", "draft", &delta(&[FLUSH]));
+    change(
+        &r,
+        "arm",
+        "accepted",
+        "draft",
+        &delta(&["- ADD requirements/valves#drain: The controller SHALL drain the line."]),
+    );
+    r.write(
+        "tests/valves_test.py",
+        "# covers: requirements/valves#flush\n# covers: requirements/valves#drain\n# covers: requirements/valves#drain\n",
+    );
+    let (_, out, err) = check_err(&r, &[]);
+    let notes = adds_notes(&err);
+    assert_eq!(notes.len(), 2, "{out}{err}");
+    assert!(
+        notes[0]
+            .starts_with("note: 2 `covers:` tag(s) name requirements that the change `arm` adds"),
+        "{notes:?}"
+    );
+    assert!(
+        notes[1]
+            .starts_with("note: 1 `covers:` tag(s) name requirements that the change `dose` adds"),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn a_draft_intent_gives_sd105_and_no_note() {
+    for profile in PROFILES {
+        let r = two_tags(profile, "draft");
+        let (_, out, err) = check_err(&r, &[]);
+        assert_eq!(severities(&out, "SD105").len(), 2, "{profile}: {out}");
+        assert!(adds_notes(&err).is_empty(), "{profile}: {err}");
+        let (_, out, _) = check_err(&r, &["--json"]);
+        assert!(!out.contains("\"notes\""), "{profile}: {out}");
+    }
+}
+
+#[test]
+fn a_tree_with_no_such_tag_has_no_field_notes() {
+    for profile in PROFILES {
+        // An accepted change, and a tag of an existing requirement.
+        let r = repo(profile);
+        change(&r, "dose", "accepted", "draft", &delta(&[FLUSH]));
+        r.write(
+            "tests/valves_test.py",
+            "# covers: requirements/valves#close\n",
+        );
+        let (_, out, err) = check_err(&r, &[]);
+        assert!(adds_notes(&err).is_empty(), "{profile}: {err}");
+        let (_, out2, _) = check_err(&r, &["--json"]);
+        assert!(!out2.contains("\"notes\""), "{profile}: {out}{out2}");
+    }
+}
+
 // SD101 and SD102 in the locked text of a decision
 
 fn decision(sections: &str, status: &str) -> String {

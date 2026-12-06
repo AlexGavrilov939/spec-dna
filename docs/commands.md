@@ -217,6 +217,24 @@ In the JSON output, the `path` of SD705 to SD707 is a folder, not a file, for an
 
 With `--reports`, where `check` read the reports, the JSON output also has the top-level field `binds`, after `approvals`. It lists one object for each full tag that names a requirement, in the order of the tags. The field `requirement` (`<doc-id>#<key>`) comes first, then the fields of [the bind](#show). The field is not in the output without `--reports`, with no `[evidence] reports` key, or when each code of the reports is off, because then `check` reads no report. The text output has no line for each tag: the messages of SD616, SD617 and SD621 name the test and the case of each tag that needs work.
 
+The reports do not check a requirement of a document with the status `draft`. With `--reports`, `check` counts the requirements of draft documents that a full `covers:` tag names. A requirement with 2 or more full tags counts once. A partial tag does not count. If the count is above 0, `check` prints this note on stderr, after the summary line:
+
+```text
+note: 2 covered requirement(s) are in draft documents; the reports do not check them
+```
+
+`--json` then has the number field `draft_covered`, after `binds`. Else the note and the field are absent. Thus they are absent where `check` reads no report, for example in `lite`. The note changes no exit code. `status` shows the same count ([status](#status)).
+
+SD105 skips a tag that names a requirement of an `ADD` line of an `accepted` change. Where SD105 is on, `check` prints one note on stderr for each such change, in each profile. The note comes after the summary line, in the order of the slugs:
+
+```text
+note: 2 `covers:` tag(s) name requirements that the change `dose` adds; `spec-dna finish dose` creates them
+```
+
+The number counts the skipped tags of the change, full and partial. A note changes no exit code.
+
+`--json` then has the field `notes`, before `documents`. It is an array with one object for each note: `{"code":"SD105","slug":"dose","count":2,"text":"..."}`. `text` is the note with no prefix `note:`. With no such note, the field is absent. The field `notes` of `check --json` holds objects, and the field `notes` of `status --json` holds strings.
+
 ## evidence
 
 ```text
@@ -763,7 +781,7 @@ A change has no stage field. The stage is the first row of this table that match
 | `closed` | `intent.md` is `closed` | Run `spec-dna finish <slug>` |
 | `plan` | `intent.md` is absent, or its status is not `accepted`, or its `class` is not set | Set `status: accepted` in `intent.md`, or write the `class` |
 | `design` | The class is `higher-risk`, and `spec.md` is absent or not `approved` | Set `status: approved` in `spec.md` |
-| `build` | `plan.md` is absent or not `approved`, or no file of `Files` differs from the base, or a task of `Order` is open (not `[x]`, and with no reason in `Skip:`, and not a task that closes with `finish`). A plan that lists no files has no test of the diff, so only an open task keeps it in `build` | Set `status: approved` in `plan.md`, change a file of `Files`, or do the next open task |
+| `build` | `plan.md` is absent or not `approved`, or no file of `Files` differs from the base (and the work is not in the base already, see below), or a task of `Order` is open (not `[x]`, and with no reason in `Skip:`, and not a task that closes with `finish`). A plan that lists no files has no test of the diff, so only an open task keeps it in `build` | Set `status: approved` in `plan.md`, change a file of `Files`, or do the next open task |
 | `test` | A requirement that the change adds or changes has no full evidence | Add a `covers:` tag in a test file |
 | `deploy` | Each such requirement has evidence | Run `spec-dna finish <slug>` |
 
@@ -803,6 +821,16 @@ A change has no stage field. The stage is the first row of this table that match
 - A routine change with an approved plan that lists no files has no step for the diff. The plan states this with one `Files` item that starts with `none` ([Files and paths](types.md#files-and-paths)). The line `[x] the plan lists no files: the change edits no file` replaces the step of the files. The stage passes `build` when each task of `Order` is closed, or when `Order` has no task, with or without a base. A higher-risk change keeps the step of the files. A paragraph under `Files` states the same when its first word is `none`, followed by `:`, `.` or the end of the paragraph (`None.`, `None: research only.`).
 - If the `Files` section of the plan has a paragraph and no list item, and the paragraph is not in that `none` form, the plan lists no path. The line is "the section `Files` has a paragraph and no list item; write the paths as a list, or write `- none`" ([A paragraph under `Files`](types.md#a-paragraph-under-files)). With an `approved` plan, it is the last line. With a `draft` plan, it comes first among the lines of the plan, and the line of the approval stays the last. `status` shows it in the same way.
 - A file of `Files` differs from the base if the diff against the base has a path that a `Files` item matches. The diff is the diff of the working tree. A file of the folder of the change does not count. With no base, the diff is unknown. Then a change with an approved plan stays in `build`.
+- The work can be in the base already, because an earlier pull request merged it. Then the step of the files is done, and the stage `build` ends, when 5 facts are true:
+  - The plan is `approved`.
+  - Each task of `Order` is closed.
+  - The base is known.
+  - No file of `Files` differs from the base.
+  - A commit of the first-parent line of `HEAD` holds the work.
+  - The commit is in the base. It is the commit that adds `plan.md` of the change, or a later commit of that line. A commit that is not in the base does not count. Its diff against its first parent changes a file of `Files` outside the folder of the change, as the stage reads `Files`. The same diff changes a file of the folder of the change. A squash commit or a merge commit can be such a commit.
+  - The line of the step is ``[x] the files of `Files` are in the base already (since <12 characters>) [skill: execute]``. The commit is the newest commit that holds the work.
+  - The next stages are the stages above, so the stage `deploy` ends with the line of `finish`. `status` shows the same stage.
+  - With no such commit, the lines of 0.8.2 stay. A merge by rebase gives no such commit, because it puts the code and the folder in 2 commits. A shallow clone gives none. Then `next` does not name `finish` for a change whose code merged earlier.
 - A change that has a delta uses its `ADD` and `CHANGE` lines as the requirements to prove. A `REMOVE` line needs no evidence. A change with no delta line uses the requirements whose hash differs from the base. If the diff has a changed file of another change, only the documents that `Files` lists count. This is the rule of step 5 of `finish`.
 - A requirement has evidence in the cases of [evidence](config.md#evidence). A `covers:` tag can name a requirement of an `ADD` line before `finish` writes it.
 - A partial tag (`covers: partial <doc-id>#<key>`) is not evidence ([A partial tag](config.md#a-partial-tag)). Suppose a partial tag names a requirement that has no full evidence. Then the summary line of `next` says "no full evidence" in place of "no evidence", and it ends with "; N of them have a partial covers: tag only" (N is a number). The item of that requirement names its id, and it says "has a partial covers: tag only", the place of the tag, and "add a test that covers all of it". With no partial tag, the lines are the lines of 0.6.
@@ -1016,6 +1044,14 @@ spec-dna status [--group <name>] [--base <rev>]
 `status` lists each change of the working tree. For each change it gives the class, the stage, the statuses of the intent, spec and plan, the areas and the next gate. It also gives the progress of the tasks (`done/total`, `skipped <n>` if a task is skipped, `finish <n>` if a task closes with `finish`, and the id of the next open task, with `[person]` after it if it is a task of a person), and the token `partial <n>` when `<n>` requirements of the change have a partial `covers:` tag and no full evidence (`status --json`: the integer field `partial`, 0 if there is none). The line `next:` of `status` ends with `[person]` when the last item is an item of a person. A started change (an `accepted` intent) that has had no commit for `stale-days` days is `stale` (SD911). `status` also gives the number of started changes and the limit `max-started`.
 
 When a requirement of an active document has a proof debt and no evidence, and a code of the group `proof` is on (not in `lite`, unless a rule turns one on), `status` ends with the line `proof: 3 owed (manual 1, environment 2)`: the count, then the count of each reason that has a debt ([Proof levels and the proof debt](config.md#proof-levels-and-the-proof-debt)). `status --json` has the object `proof` at its end, only when a requirement has a `proof-owed` marker (a project with no marker gets the JSON of 0.7.1): `{"owed":3,"by_reason":{"manual":1,"environment":2,"external":0,"pending":0}}`. `status` reads no report, so it counts the debts only. With the policy `none`, `status` has no `proof`.
+
+`status` ends with the line `drafts: <n> covered requirement(s) in draft documents` when 3 facts are true:
+
+- `<n>` is above 0. It counts the requirements of documents with the status `draft` that a full `covers:` tag names. A requirement with 2 or more full tags counts once, and a partial tag does not count.
+- A code of the group `proof` or `reports` is on.
+- The change policy is not `none`.
+
+The line follows the line `proof:`. `status --json` then ends with the number field `draft_covered`. Else the line and the field are absent, so `lite` prints neither. `status` reads no report. [check](#check) gives the same count as a note.
 
 Then `status` lists each open follow-up of an incident. A follow-up is an item `- [ ]` in the `Follow-ups` section. The list gives the incident id, the path, the line and the text, and it ends with `[skill: post-mortem]`. This is the stage Maintain. The follow-ups are not part of a group, because an incident has no areas.
 
@@ -1844,7 +1880,30 @@ Each command that reads the pin of `spec-dna.toml` runs the installed binary of 
 
 The command prints one line on stderr: `spec-dna: spec-dna.toml pins <pin>, and this binary is <version>; it runs <path>`. Then it runs the file with the same arguments, folder, streams and environment. It adds the variable `SPEC_DNA_DISPATCHED`, with the canonical path of the file. A binary that finds its own canonical path in this variable runs no other binary. Thus a copy or a link of this binary in the folder cannot start a loop. A wrapper that starts the binary on `PATH` can, so install only the release of the pin. On Unix the command replaces its process. On Windows it waits for the file and exits with its exit code. The output, the `--json` text and the exit code are those of the binary of the pin. `check --staged` reads the pin of the git index.
 
-A newer pin, a pin of another minor line, a pin that is not 3 numbers and a tree binary run no other binary. They keep the exit code 3 or the warning of 0.8.1. If the file exists and cannot start, the command exits with code 4 and names the file. It does the same for a file that is empty, or that starts with no script line or program header.
+The command reads the key `spec-dna` as TOML reads it, so a key in quotes (`"spec-dna" = "<pin>"`) also selects the binary of the pin. A text that is not TOML gets a scan of its lines for the key with no quotes. Other reads of the pin line read a key with no quotes only. These are the message of a configuration that does not parse, SD503, `upgrade` and the acceptance record.
+
+A newer pin, a pin of another minor line, a pin that is not 3 numbers and a tree binary run no other binary. They keep the exit code 3 or the warning below. If the file exists and cannot start, the command exits with code 4 and names the file. It does the same for a file that is empty, or that starts with no script line or program header.
+
+A tree binary is the exception: it reads no file of the folder of the versions. A file there that is no program gives exit code 3 for a command of the first row of the table. It gives the warning below for a command of the second row. The message of exit code 3 then has no line "Or install it in", because the file exists.
+
+A command of the second row that runs no binary of the pin prints 2 lines on stderr, when the pin differs from this binary:
+
+```text
+spec-dna: warning: spec-dna.toml pins <pin>, this binary is <version>; this output follows the rules of <version>
+  <next step>
+```
+
+The second line starts with 2 spaces. It gives the next step, by the first case that matches:
+
+| Case | Next step |
+| --- | --- |
+| This binary is a tree binary | `this is a tree binary; it runs no binary of the pin` |
+| The pin is not 3 numbers | `the pin <pin> is not a version; run spec-dna upgrade` |
+| The pin is newer | `install spec-dna <pin> on PATH` |
+| The pin is an older pin of the minor line | `install <pin> for its rules: <versions>/<pin>/bin/spec-dna`, with the real folder where spec-dna knows it |
+| The pin is older, of another minor line | `run spec-dna upgrade to move the pin to <version>` |
+
+The stdout and the exit code do not change.
 
 A command that writes to a closed pipe, such as `spec-dna check --json | head -1`, ignores the write error. It ends with its own exit code, and it prints no error. This applies to every command.
 

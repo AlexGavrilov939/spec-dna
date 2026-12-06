@@ -286,6 +286,65 @@ fn status_prints_one_line_for_the_debts_and_status_json_counts_them() {
     assert!(out.contains("proof: 1 owed (environment 1)"), "{out}");
 }
 
+/// 2 documents with the status `status`, and 3 full tags that name 2
+/// requirements: `close` has 2 tags. With `partial`, there is one partial tag.
+fn drafts(profile: &str, status: &str, partial: bool) -> Repo {
+    let r = Repo::with_config(&config(profile, ""));
+    r.write(
+        "docs/requirements/valves.md",
+        &valves("", "").replace("status: active", &format!("status: {status}")),
+    );
+    r.write(
+        "docs/requirements/pumps.md",
+        &format!("---\nstatus: {status}\n---\n# Pumps\n\n## Requirements\n\n- **start**: The controller SHALL start the pump.\n"),
+    );
+    let tags = if partial {
+        "# covers: partial requirements/valves#open\ndef test_opens():\n    assert True\n"
+    } else {
+        "# covers: requirements/valves#close\ndef test_closes():\n    assert True\n\n# covers: requirements/valves#close\ndef test_closes_again():\n    assert True\n\n# covers: requirements/pumps#start\ndef test_starts():\n    assert True\n"
+    };
+    r.write("tests/test_valves.py", tags);
+    r.commit_base_of_0_7_1("base");
+    r
+}
+
+#[test]
+fn status_counts_the_covered_requirements_of_draft_documents() {
+    for profile in ["standard", "strict"] {
+        let r = drafts(profile, "draft", false);
+        let (code, out, err) = r.run(&["status"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let lines: Vec<&str> = out.lines().filter(|l| l.starts_with("drafts:")).collect();
+        assert_eq!(
+            lines,
+            ["drafts: 2 covered requirement(s) in draft documents"],
+            "{profile}: {out}"
+        );
+        assert_eq!(out.lines().last(), lines.last().copied(), "{out}");
+        let (_, out, _) = r.run(&["status", "--json"]);
+        assert!(out.trim_end().ends_with(",\"draft_covered\":2}"), "{out}");
+    }
+}
+
+#[test]
+fn status_gives_no_drafts_line_for_the_guards() {
+    // An active document, a partial tag, and `lite`.
+    for (profile, status, partial) in [
+        ("standard", "active", false),
+        ("standard", "draft", true),
+        ("lite", "draft", false),
+    ] {
+        let r = drafts(profile, status, partial);
+        let (_, out, err) = r.run(&["status"]);
+        assert!(!out.contains("drafts:"), "{profile} {status}: {out}{err}");
+        let (_, out, err) = r.run(&["status", "--json"]);
+        assert!(
+            !out.contains("draft_covered"),
+            "{profile} {status}: {out}{err}"
+        );
+    }
+}
+
 #[test]
 fn a_project_with_no_marker_gets_the_status_and_stats_of_0_7_1() {
     for profile in ["lite", "standard", "strict"] {

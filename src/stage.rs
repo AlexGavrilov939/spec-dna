@@ -14,6 +14,7 @@ use crate::change::{self, Change, PlanTask, Verb};
 use crate::config::{Approval, ChangePolicy, Config};
 use crate::diag::Code;
 use crate::evidence::{self, Evidence};
+use crate::git::Git;
 use crate::json::{self, Obj};
 use crate::lifecycle::{self, Diff, ReqChangeKind};
 use crate::model::{Class, Corpus, DocType, Res, canonical};
@@ -245,6 +246,9 @@ pub struct View {
     /// True if a task that names `spec-dna accept <slug>` closes with `finish`:
     /// the acceptance is on (SD927 is not off, design 0.8.0, D75 item 6).
     pub accept_tasks: bool,
+    /// The git of the repository, for the walk of the stage `build` (design
+    /// 0.9.0, D132).
+    git: Git,
 }
 
 /// The record item of a change that needs a record. `next` prints it as the one
@@ -308,6 +312,7 @@ pub fn load(repo: &Repo, cfg: &Config, base: Option<&str>, use_cache: bool) -> R
         accept,
         old_plan,
         accept_tasks,
+        git: repo.git.clone(),
     })
 }
 
@@ -772,12 +777,28 @@ impl<'a> Ctx<'a> {
     fn files_changed(&self, ch: &Change) -> Option<bool> {
         let diff = self.view.diff.as_ref()?;
         let files = ch.files(&self.view.head);
+        Some(diff.files.iter().any(|(p, _)| is_work_path(ch, &files, p)))
+    }
+
+    /// The newest commit of the first-parent line of `HEAD` that holds the work
+    /// of a change whose files the base has already (design 0.9.0, D132): the
+    /// commit that adds `plan.md`, or a later one, that is in the base. Its diff
+    /// against its first parent changes a file of `Files` and a file of the
+    /// folder of the change.
+    /// `None` if no such commit exists, in a shallow clone, and on a git error.
+    fn merged_in(&self, ch: &Change) -> Option<String> {
+        let files = ch.files(&self.view.head);
         let prefix = format!("{}/", ch.dir);
-        Some(
-            diff.files
-                .iter()
-                .any(|(p, _)| !p.starts_with(&prefix) && change::in_scope(&files, p)),
-        )
+        let plan = &self.view.head.docs[ch.plan.as_ref()?.doc as usize].path;
+        let base = self.view.base_rev.as_deref()?;
+        let commits = self.view.git.commits_from_added(plan, base).ok()?;
+        commits
+            .into_iter()
+            .find(|(_, paths)| {
+                paths.iter().any(|p| p.starts_with(&prefix))
+                    && paths.iter().any(|p| is_work_path(ch, &files, p))
+            })
+            .map(|(id, _)| id)
     }
 
     /// The same rule as the check of the evidence in `finish`: a delta gives the
@@ -1036,7 +1057,17 @@ impl<'a> Ctx<'a> {
             let t = tasks(ch, head, self.view.accept_tasks);
             t.done + t.skipped + t.finish == t.total
         };
-        let build_done = all_tasks_closed && (no_files || changed == Some(true));
+        // The work can be in the base already (rule 5 of `carry-fixes`): a
+        // commit of an earlier pull request holds a file of `Files` and a file
+        // of the folder. The walk of git runs for a change that needs it only.
+        let merged =
+            if plan == "approved" && all_tasks_closed && !no_files && changed == Some(false) {
+                self.merged_in(ch)
+            } else {
+                None
+            };
+        let build_done =
+            all_tasks_closed && (no_files || changed == Some(true) || merged.is_some());
         if plan != "approved" || !build_done {
             let mut items = done;
             let mut next_task = None;
@@ -1157,9 +1188,14 @@ impl<'a> Ctx<'a> {
             true,
             Step::Execute,
             if no_files {
-                NO_FILES_LINE
+                NO_FILES_LINE.to_string()
+            } else if let Some(id) = &merged {
+                format!(
+                    "the files of `Files` are in the base already (since {})",
+                    short(id)
+                )
             } else {
-                "a file of `Files` differs from the base"
+                "a file of `Files` differs from the base".to_string()
             },
         ));
         let proof = self.proof(ch);
@@ -1231,6 +1267,14 @@ impl<'a> Ctx<'a> {
         ));
         report(Stage::Deploy, items, None)
     }
+}
+
+/// True if the path is a file of `Files` of the change outside its folder.
+fn is_work_path(ch: &Change, files: &[String], path: &str) -> bool {
+    !path
+        .strip_prefix(ch.dir.as_str())
+        .is_some_and(|r| r.starts_with('/'))
+        && change::in_scope(files, path)
 }
 
 /// True if each open task of the plan is a task of a person. A task that
@@ -1768,11 +1812,15 @@ pub fn status(
     let follow = follow_ups(&view.head);
     // The proof debts of the working tree (design 0.8.0, D2). `status` reads no
     // report, so it counts the debts only.
-    let proof = evidence::ProofCounts::of(
-        &view.head,
-        &Evidence::build(&view.head).0,
-        cfg.evidence_reliable_runs as usize,
-    );
+    let tags = Evidence::build(&view.head).0;
+    let proof = evidence::ProofCounts::of(&view.head, &tags, cfg.evidence_reliable_runs as usize);
+    // The line `drafts:` and its field need a code of the group `proof` or
+    // `reports` (design 0.9.0, D129), so `lite` has neither.
+    let draft_covered = if evidence::draft_count_on(cfg) {
+        tags.draft_covered(&view.head)
+    } else {
+        0
+    };
     let walk = match (&view.base, &view.base_rev) {
         (Some(base), Some(rev)) if view.branch => {
             Some(Branch::read(cfg, &repo.git, rev, base, &view.head))
@@ -1873,6 +1921,9 @@ pub fn status(
         if proof.marked > 0 {
             out = out.raw("proof", &proof.owed_json());
         }
+        if draft_covered > 0 {
+            out = out.num("draft_covered", draft_covered);
+        }
         println!("{}", out.end());
         return Ok(0);
     }
@@ -1958,6 +2009,9 @@ pub fn status(
         && let Some(line) = proof.owed_line()
     {
         println!("{line}");
+    }
+    if draft_covered > 0 {
+        println!("drafts: {draft_covered} covered requirement(s) in draft documents");
     }
     Ok(0)
 }

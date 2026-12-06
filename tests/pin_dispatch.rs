@@ -396,3 +396,167 @@ fn a_file_that_is_no_program_stops_with_exit_4() {
         assert!(!err.contains("it runs"), "{name}: {err}");
     }
 }
+
+/// The configuration of a project in `lite` that pins `pin`.
+fn lite_config(pin: &str) -> String {
+    format!("spec-dna = \"{pin}\"\nprofile = \"lite\"\n\n[[roots]]\npath = \"docs\"\n")
+}
+
+/// A repository in `lite` with 1 commit that pins `pin`.
+fn pinned_lite(pin: &str) -> Repo {
+    let r = Repo::new();
+    r.write("spec-dna.toml", &lite_config(pin));
+    r.write("docs/a.md", "# A\n\nA text.\n");
+    r.commit("base");
+    r
+}
+
+#[test]
+fn a_pin_key_in_quotes_runs_the_binary_of_the_pin() {
+    // Rule 8: the key is read as TOML reads it, so the 2 spellings are 1 key.
+    let Some(pin) = older_pin() else { return };
+    for key in ["\"spec-dna\"", "'spec-dna'"] {
+        let lab = Lab::new();
+        lab.install(&pin);
+        let r = Repo::new();
+        r.write(
+            "spec-dna.toml",
+            &format!("{key} = \"{pin}\"\n[[roots]]\npath = \"docs\"\n"),
+        );
+        r.write("docs/a.md", "# A\n\nA text.\n");
+        r.commit("base");
+        let (code, out, err) = lab.run(&r, &["check"]);
+        assert_eq!(code, 7, "{key}: {out}{err}");
+        assert!(lab.ran(), "{key}: {out}{err}");
+    }
+}
+
+#[test]
+fn a_configuration_that_is_no_toml_keeps_the_line_scan_of_the_pin() {
+    // Guard: the text does not parse, and the key has no quotes. The binary of
+    // the pin still runs, as in 0.8.2.
+    let Some(pin) = older_pin() else { return };
+    let lab = Lab::new();
+    lab.install(&pin);
+    let r = Repo::new();
+    r.write("spec-dna.toml", &format!("spec-dna = \"{pin}\"\n[broken\n"));
+    r.write("docs/a.md", "# A\n\nA text.\n");
+    r.commit("base");
+    let (code, out, err) = lab.run(&r, &["check"]);
+    assert_eq!(code, 7, "{out}{err}");
+    assert!(lab.ran(), "{out}{err}");
+}
+
+/// An executable file of 0 bytes at the place of the binary of `pin`.
+fn install_empty(lab: &Lab, pin: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = lab.dir().join(pin).join("bin");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("spec-dna");
+    std::fs::write(&file, b"").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_tree_binary_reads_no_file_of_the_folder_of_the_versions() {
+    // Rule 9: the file is no program, but a tree binary does not read it. A
+    // gate stops with exit code 3, and a read warns and answers.
+    let Some(pin) = older_pin() else { return };
+    let lab = Lab::new();
+    install_empty(&lab, &pin);
+    let r = Repo::new();
+    r.write("spec-dna.toml", &lite_config(&pin));
+    r.write(
+        "Cargo.toml",
+        &format!("[package]\nname = \"spec-dna\"\nversion = \"{VERSION}\"\nedition = \"2024\"\n"),
+    );
+    r.write("docs/a.md", "# A\n\nA text.\n");
+    r.commit("base");
+    let (code, out, err) = lab.run(&r, &["check"]);
+    assert_eq!(code, 3, "{out}{err}");
+    // The file exists, so the message does not ask for an install.
+    assert!(!err.contains("Or install it in"), "{err}");
+    assert!(!err.contains("not a program"), "{err}");
+    let (code, out, err) = lab.run(&r, &["status"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let step = "this is a tree binary; it runs no binary of the pin";
+    assert!(err.contains(&warning(&pin, step)), "{err}");
+}
+
+#[test]
+fn another_binary_keeps_exit_4_for_a_file_that_is_no_program() {
+    // Guard of rule 9: the same file in a repository that is no tree of this
+    // binary.
+    let Some(pin) = older_pin() else { return };
+    let lab = Lab::new();
+    install_empty(&lab, &pin);
+    let r = pinned_lite(&pin);
+    let (code, out, err) = lab.run(&r, &["check"]);
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(err.contains("not a program"), "{err}");
+}
+
+/// The 2 lines of the warning of rule 7 (D134).
+fn warning(pin: &str, step: &str) -> String {
+    format!(
+        "spec-dna: warning: spec-dna.toml pins {pin}, this binary is {VERSION}; this output follows the rules of {VERSION}\n  {step}\n"
+    )
+}
+
+#[test]
+fn a_read_on_an_older_pin_with_no_binary_names_the_rules_and_the_next_step() {
+    // `status` runs the rules of this binary, so the warning says that.
+    let Some(pin) = older_pin() else { return };
+    let lab = Lab::new();
+    let r = pinned_lite(&pin);
+    let (code, out, err) = lab.run(&r, &["status"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let file = lab.dir().join(&pin).join("bin").join("spec-dna");
+    let step = format!("install {pin} for its rules: {}", file.display());
+    assert!(err.contains(&warning(&pin, &step)), "{err}");
+    assert!(!lab.ran(), "{out}{err}");
+}
+
+#[test]
+fn a_read_on_another_pin_names_the_next_step_of_its_class() {
+    // Each class of a pin that no binary of the pin can run.
+    let lab = Lab::new();
+    let mut cases = vec![
+        (
+            newer_pin(),
+            format!("install spec-dna {} on PATH", newer_pin()),
+        ),
+        (
+            "0.8".to_string(),
+            "the pin 0.8 is not a version; run spec-dna upgrade".to_string(),
+        ),
+    ];
+    if let Some(pin) = other_minor_pin() {
+        let step = format!("run spec-dna upgrade to move the pin to {VERSION}");
+        cases.push((pin, step));
+    }
+    for (pin, step) in cases {
+        let r = pinned_lite(&pin);
+        let (code, out, err) = lab.run(&r, &["status"]);
+        assert_eq!(code, 0, "{pin}: {out}{err}");
+        assert!(err.contains(&warning(&pin, &step)), "{pin}: {err}");
+    }
+}
+
+#[test]
+fn a_tree_binary_says_that_it_runs_no_binary_of_the_pin() {
+    let Some(pin) = older_pin() else { return };
+    let lab = Lab::new();
+    let r = Repo::new();
+    r.write("spec-dna.toml", &lite_config(&pin));
+    r.write(
+        "Cargo.toml",
+        &format!("[package]\nname = \"spec-dna\"\nversion = \"{VERSION}\"\nedition = \"2024\"\n"),
+    );
+    r.write("docs/a.md", "# A\n\nA text.\n");
+    r.commit("base");
+    let (code, out, err) = lab.run(&r, &["status"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let step = "this is a tree binary; it runs no binary of the pin";
+    assert!(err.contains(&warning(&pin, step)), "{err}");
+}

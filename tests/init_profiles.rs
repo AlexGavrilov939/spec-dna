@@ -2111,6 +2111,35 @@ fn upgrade_turns_the_return_states_off_for_an_agent_file_of_the_project() {
     assert!(!out.contains("agent files of the project"), "{out}");
 }
 
+/// Carry-over rule 13: the removal of the handlers of a hook that is off
+/// leaves no key of an event with an empty list.
+#[test]
+fn upgrade_leaves_no_empty_list_of_an_event_after_the_removal_of_return_state() {
+    let r = project_of_0_8_1("standard");
+    assert!(hook_command(&r, "return-state").is_some());
+    add_own_agent(&r);
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let settings = r.read(".claude/settings.json");
+    assert!(!settings.contains("return-state"), "{settings}");
+    assert!(!settings.contains("SubagentStop"), "{settings}");
+    // The object `hooks` and the other events stay.
+    assert!(settings.contains("\"hooks\""), "{settings}");
+    assert!(settings.contains("\"SubagentStart\""), "{settings}");
+    r.commit("upgrade");
+    // The file of 0.8.2 has the key with an empty list, and the next `upgrade`
+    // removes it.
+    let old = settings.replacen("\"hooks\": {", "\"hooks\": {\n    \"SubagentStop\": [],", 1);
+    assert_ne!(old, settings);
+    r.write(".claude/settings.json", &old);
+    r.commit("the file of 0.8.2");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let now = r.read(".claude/settings.json");
+    assert!(!now.contains("SubagentStop"), "{now}");
+    assert!(now.contains("\"hooks\""), "{now}");
+}
+
 #[test]
 fn upgrade_gives_the_card_to_the_agents_of_spec_dna_only() {
     let r = project_of_0_8_1("standard");

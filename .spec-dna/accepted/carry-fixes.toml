@@ -1,0 +1,126 @@
+format = 2
+change = "carry-fixes"
+scope = [".claude/settings.json", "CHANGELOG.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/harness.md", "docs/init.md", "docs/troubleshooting.md", "src/change.rs", "src/config.rs", "src/evidence.rs", "src/git.rs", "src/harness.rs", "src/main.rs", "src/model.rs", "src/stage.rs", "src/upgrade_config.rs", "tests/evidence_reports.rs", "tests/golden/lite-outputs.txt", "tests/init_profiles.rs", "tests/lifecycle_checks.rs", "tests/lifecycle_commands.rs", "tests/lite_outputs.rs", "tests/pin_dispatch.rs", "tests/proof_debt.rs", "tests/root_dot.rs", "tests/upgrade_config.rs"]
+paths = ["src/change.rs", "src/config.rs", "src/evidence.rs", "src/git.rs", "src/harness.rs", "src/main.rs", "src/model.rs", "src/stage.rs", "src/upgrade_config.rs", "tests/evidence_reports.rs", "tests/golden/lite-outputs.txt", "tests/init_profiles.rs", "tests/lifecycle_checks.rs", "tests/lifecycle_commands.rs", "tests/lite_outputs.rs", "tests/pin_dispatch.rs", "tests/proof_debt.rs", "tests/root_dot.rs", "tests/upgrade_config.rs"]
+tree = "4244ec372e26f0ed"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "2797858b1849479c"
+session = "76461a64-916a-46f9-ae15-943c34aa2218"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, whole tree at faf72a87: cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test (90 test binaries, 0 failed) and pre-commit run --all-files all pass. The tree stays clean after pre-commit."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Each named Proof command passes: evidence_reports + proof_debt, lifecycle_checks, lifecycle_commands, upgrade_config, --bin upgrade_config, --bin config::, pin_dispatch, root_dot, init_profiles, lite_outputs, cli, and the guards upgrade_cli, config_step4, templates_new, new_place, import_init. tests/golden/lite-outputs.txt has not changed since the commit of t1. check-all.json, check-binds.json and tests/golden/harness/ have no commit in the change."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 10 and 11, the lab of Proof: a repository with 6 top-level Markdown files, then init --non-interactive, git add -A and check --all. SD303 shows only for the 6 files of the project, and for no file that init wrote. A new repository with init --root . gives check --all with 0 documents and exit 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 10: in a root ., a typed document links to AGENTS.md, CLAUDE.md, REVIEW.md, .claude/agents/verifier.md, the adapter skill and model-team.md#x. No SD102. [[AGENTS]] gives SD101, as expected for a file that is no document."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 11 pointer forms, in a root . with default-type rule and an untyped AGENTS.md: rule = [AGENTS#rules] and rule = [./AGENTS.md#rules] keep the file, and show --conventions rule serves the section. With agents#rules (lower case) the file is out and SD106 shows; ids are case-sensitive, as before."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 11 with a byte order mark in a root .: AGENTS.md with a mark and type: research leaves the corpus with no message. other.md with the same mark and type gets SD303, so the user sees it. See the finding on src/model.rs."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 11, callers that see only a path: on a branch in a root ., I edited AGENTS.md, CLAUDE.md (both untyped) and .claude/agents/verifier.md, then ran check, check --all, context --path AGENTS.md, show AGENTS.md and status. No crash. None of these commands treats AGENTS.md as a document."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 7 with the binary of this tree (0.8.2) on a status read. Pin 0.8.1 with an empty SPEC_DNA_VERSIONS gives the install line with the real folder. Pin 0.8.1 with a relative HOME gives <versions>/0.8.1/bin/spec-dna. 0.8.9 gives install on PATH. 0.8 gives not a version. 0.7.1 gives run upgrade to 0.8.2. Each prints 2 lines on stderr, the stdout is unchanged, and the exit code is 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 8 with a script at <versions>/0.8.1/bin/spec-dna. These run the script: the key in double quotes, the key in single quotes, a byte order mark with the quoted key, and check --staged with the quoted key only in the index. A text that is not TOML with a bare key runs it too (line scan). A text that is not TOML with only a quoted key runs no binary and exits 3 with the parse error, as in 0.8.2."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 9: a repository whose HEAD has the Cargo.toml of this tree (a tree binary), pin 0.8.1, and an empty file at the place of the pin binary. check exits 3, and its message has no Or install it in line. status prints the warning with the line of the tree binary and exits 0. A repository that is not the tree, with the same empty file, exits 4."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5: one squash commit on main holds the folder and the code of a routine change with ticked tasks. A branch after it has later work. next gives the stage deploy, the line in the base already (since <12 chars of the squash>) and finish as the last line. The result is the same from the docs/ subfolder. status shows deploy, and finish --dry-run exits 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5 with signed commits (ssh key) and git config log.showSignature = true: the stage stays build with the line of 0.8.2. The same repository with log.showSignature = false gives deploy. See the finding on src/git.rs."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4 with an accepted change that has an ADD line, one full tag and one partial tag. With SD105 on: one note with count 2 and slug dose. With SD105 = off: no note and no notes field in --json. With SD105 = warning: the note shows."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 12 and 13 against the released 0.8.2: a project from init of 0.8.2, with an own agent and no card-agents. The new upgrade writes card-agents before return-states, and .claude/settings.json has no SubagentStop. The upgrade of 0.8.2 writes the reverse order and leaves SubagentStop: []. After the new upgrade, init --reconfigure changes only the root comment line. The control before the upgrade changes the same line."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6: a project with subagent-card = false, fix-limit = 0, no execute skill and an own agent file. upgrade prints the new note (nothing changes now) and changes only spec-dna.toml. In the code, a skills key that is absent gives an empty list (src/harness.rs:908), so states_run matches the rule."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 1 to 3, by code review. draft_covered counts the keys of the full tags only. status returns early for the policy none, so the line and the field are absent there, and the drafts line comes after the proof line. The JSON order of check is binds, draft_covered, notes, documents, and check --json has no other notes key."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5, by code review of the walk. The commits of the first-parent line that are not in the base are a prefix of that line, so skipping them by count is correct. git runs with -C root. The plan path is a literal pathspec. A merge commit is diffed against its first parent only."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Files: the diff 780d4118..HEAD touches only paths of Files and the folder of the change. .claude/settings.json is in the scope but has no edit."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/git.rs"
+line = 1028
+text = "commits_from_added takes the first word of the git log output as the commit id. With log.showSignature = true in the git config of a user, git prints signature lines on stdout first. The walk then uses a word of those lines as the id, and rule 5 keeps the change in build (repro: signed commits, next dose). The failure is safe, and added_at has the same gap. -c log.showSignature=false on these log calls fixes it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/model.rs"
+line = 487
+text = "keeps_top_file leaves a typed AGENTS.md, CLAUDE.md or REVIEW.md with a byte order mark out of the corpus, with no message. Another document with the same mark gets SD303. The CHANGELOG states this as a known limit (commit 029927fd), but that line is not one of the t24 lines of the plan."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 824
+text = "The item says that build ends when 5 facts are true, then lists 9 sub-items. Only the first 5 are facts. The rest give the definition of the commit, the line, the next stages and the case with no commit, so a reader cannot see where the facts end."

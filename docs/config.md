@@ -769,6 +769,17 @@ A link with a scheme (`https:`) or a `//` prefix is external, unless it starts w
 
 A document is a `.md` or `.markdown` file under a root and outside every exclude. It can be a tracked or an untracked file, but not an ignored file. `check --base <rev>` reads tracked files only, as CI does. An untracked document is not part of that gate until you run `git add`. Its id is its path under the root, without the extension.
 
+No root reads a file that `init` or `upgrade` writes whole, whatever the keys of the configuration. These are the adapter skill `.claude/skills/spec-dna/SKILL.md`, the files of the workflow skills, the generated agent files in `.claude/agents/` and the team page `model-team.md`. The paths of 0.5 and 0.6 for these files also count. A `REVIEW.md` that `[harness]` writes stays out of each root, as in 0.8.2. A link to such a file still resolves. In a root `.`, an agent file of the project at another path stays a document.
+
+`AGENTS.md`, `CLAUDE.md` and `REVIEW.md` in the top folder are documents in 2 cases only:
+
+- The front matter of the file has the key `type`.
+- A pointer of `[conventions]` names the file, for example `rule = ["AGENTS.md#rules"]` ([Conventions](#conventions)). Then the file is the one source of the conventions of its type.
+
+Else `check` leaves the file out of the corpus, with no finding. `init` writes `AGENTS.md` and `CLAUDE.md` with no front matter, so the commit of `init` passes its own `check` in a root `.`. A project that used an untyped file of these 3 as a document, through `default-type` or a root of one type, must add `type` to its front matter.
+
+`check`, `status`, `finish` and the proofs of `upgrade` and `import` build the corpus in the same way. A command that sees only a path keeps the view of 0.8.2 for these 3 files.
+
 A `README.md` or `index.md` file takes the id of its directory. If that file is directly in a root, it takes the name of the root directory.
 
 In a root of type `research`, an id starts with a namespace. The namespace is the shortest suffix of the root path (whole segments) that no other research root has, such as `history/rollout` for `docs/history/rollout.md`. Thus the ids of 2 research roots never collide. The id without the namespace (the id of 0.2) stays a fallback name. It resolves if no other id has it and if it names one document.
