@@ -22,6 +22,7 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 
 - A project that used an untyped `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` as a document, through `default-type` or a root of one type, adds `type` to its front matter.
 - The agent files of the project in `.claude/agents/` stay documents in a root `.`.
+- A byte order mark before the front matter hides the front matter, so a typed `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` with a mark counts as untyped. In a root `.`, `check` then leaves the file out with no message. Remove the mark.
 - After a merge by rebase, or in a shallow clone, `next` does not name `finish` for a change whose code merged earlier.
 - The message of a configuration that does not parse, SD503 and `upgrade` read only a pin key with no quotes.
 
