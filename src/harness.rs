@@ -3270,11 +3270,12 @@ fn settings_change(
 // ---- check ----
 
 /// Checks the harness files of one tree. `files` holds (path, text) of each
-/// existing file that `wanted` accepts. The configuration must have level
-/// other than `none`; otherwise the result is empty.
+/// existing file that `wanted` accepts. Level `none` gives no finding, except
+/// for the copies in `.agents/skills/` with the key `agents-skills` (rule 14 of
+/// the change `agents-skills`). With no key, the function reads no copy.
 pub fn check(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
     let mut out = Vec::new();
-    if h.level == Level::None {
+    if h.level == Level::None && h.agents_skills.is_none() {
         return out;
     }
     let find = |p: &str| files.iter().find(|f| f.0 == p).map(|f| f.1.as_str());
@@ -3288,6 +3289,17 @@ pub fn check(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
         severity: code.severity(),
     };
     let expected = generated_files(h);
+    // The adapter copy has its own marker, so `adapters::check_for` reads its
+    // text. Here it has only the finding for an absent file (rule 15).
+    if h.copies_on() && find(crate::adapters::SKILL_COPY).is_none() {
+        out.push(d(
+            Code::HarnessMissing,
+            crate::adapters::SKILL_COPY,
+            1,
+            "file",
+            "the generated file is absent (the copy of the adapter skill)".into(),
+        ));
+    }
     for g in &expected {
         let Some(text) = find(&g.path) else {
             out.push(d(
@@ -3340,18 +3352,33 @@ pub fn check(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
     }
     // A file with a marker that the configuration does not generate. The scan
     // covers the agent files, the skill files and `REVIEW.md`, but not the
-    // adapter skill (`is_generated_kind`). A file with no marker is the file of
-    // the project.
+    // adapter skill (`is_generated_kind`). With a key `agents-skills`, it covers
+    // the 12 copies too. A file with no marker is the file of the project.
     for (p, t) in files {
-        if !is_generated_kind(p) || expected.iter().any(|g| g.path == *p) {
+        let copy = h.agents_skills.is_some() && is_copy_path(p);
+        if !(is_generated_kind(p) || copy) || expected.iter().any(|g| g.path == *p) {
             continue;
         }
-        let Some(m) = file_marker(t) else { continue };
-        if m.edited() {
+        let (edited, line) = if *p == crate::adapters::SKILL_COPY {
+            // With `true`, `adapters::check_for` reads the adapter copy.
+            if h.copies_on() {
+                continue;
+            }
+            match crate::adapters::skill_block_edited(t) {
+                Some(e) => (e, 1),
+                None => continue,
+            }
+        } else {
+            match file_marker(t) {
+                Some(m) => (m.edited(), line_of(t, m.start)),
+                None => continue,
+            }
+        };
+        if edited {
             out.push(d(
                 Code::AdapterModified,
                 p,
-                line_of(t, m.start),
+                line,
                 "file",
                 "the configuration does not generate this file, and it has an edit; delete the file, or delete its marker line to keep it as a file of the project".into(),
             ));
@@ -3364,6 +3391,9 @@ pub fn check(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
                 "the configuration does not generate this file; run `spec-dna init --reconfigure` to remove it".into(),
             ));
         }
+    }
+    if h.level == Level::None {
+        return out;
     }
     let expected_line = claude_line(h).unwrap_or_default();
     let claude_text = find(CLAUDE).unwrap_or("");

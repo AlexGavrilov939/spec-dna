@@ -1487,6 +1487,7 @@ fn harness_texts(
                         format!(":(literal){}", harness::CLAUDE),
                         format!(":(literal){}", harness::REVIEW),
                         ":(literal).claude".to_string(),
+                        ":(literal).agents".to_string(),
                     ],
                     true,
                 )
@@ -1509,6 +1510,31 @@ fn harness_texts(
         }
     }
     Ok(out)
+}
+
+/// SD501 and SD502 of the adapter copy in `.agents/skills/`: with
+/// `agents-skills = true`, it has the checks of `.claude/skills/spec-dna/SKILL.md`
+/// (rule 15). An absent copy is SD504 of `harness::check`. With any other key,
+/// the stray copy is a finding of `harness::check`.
+fn copy_adapter_diags(
+    cfg: &config::Config,
+    h: &harness::Harness,
+    files: &[(String, String)],
+) -> Vec<diag::Diag> {
+    if !h.copies_on() {
+        return Vec::new();
+    }
+    let Some((_, text)) = files.iter().find(|(p, _)| p == adapters::SKILL_COPY) else {
+        return Vec::new();
+    };
+    check::apply_severity(
+        cfg,
+        adapters::check_for(
+            &[(adapters::SKILL_COPY, text.clone())],
+            &adapters::project_types(&cfg.layers, &cfg.types),
+            cfg.profile,
+        ),
+    )
 }
 
 /// Reads the configuration of the base snapshot. Returns `None` if the base
@@ -2141,13 +2167,16 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         outcome.head.push(d);
         outcome.new.push(is_new);
     }
+    // The key `agents-skills` also gives the check at the level `none`: the
+    // copies are the only files there (rules 14 and 15).
     if let Some(h) = cfg
         .harness
         .as_ref()
-        .filter(|h| h.level != harness::Level::None)
+        .filter(|h| h.level != harness::Level::None || h.agents_skills.is_some())
     {
         let head_files = harness_texts(repo, &head_snap, untracked)?;
-        let head_hd = check::apply_severity(&cfg, harness::check(h, &head_files));
+        let mut head_hd = check::apply_severity(&cfg, harness::check(h, &head_files));
+        head_hd.extend(copy_adapter_diags(&cfg, h, &head_files));
         // A base without any harness file has nothing to compare: the harness
         // is new in this change, so each finding of the head is new.
         let base_hd: Vec<_> = if use_base {
@@ -2155,10 +2184,17 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             // The base findings use the configuration of the base, so a
             // change of `[harness]` makes new drift. A base with no
             // `[harness]`, or with a configuration that does not parse, has
-            // no findings.
+            // no findings. A base with the key reads its copies, also when it
+            // has no other harness file.
             match base_harness(repo, &base_snap)? {
-                Some(bh) if harness::is_installed(&base_files) => {
-                    check::apply_severity(base_cfg, harness::check(&bh, &base_files))
+                Some(bh) if harness::is_installed(&base_files) || bh.agents_skills.is_some() => {
+                    let installed = harness::is_installed(&base_files);
+                    let mut found =
+                        check::apply_severity(base_cfg, harness::check(&bh, &base_files));
+                    found.extend(copy_adapter_diags(base_cfg, &bh, &base_files));
+                    // With no installed file, only the copies have a base.
+                    found.retain(|d| installed || harness::is_copy_path(&d.path));
+                    found
                 }
                 _ => Vec::new(),
             }
@@ -2728,10 +2764,21 @@ fn config_not_alone(
     if pin_upgrade_only_change(repo, base)? {
         return Ok(None);
     }
+    // The copies in `.agents/skills/` are files of the tool when the head or the
+    // base sets `agents-skills = true`: the commit that sets `false` and
+    // removes them is no work of its own (rule 19).
+    let base_copies = config_texts(repo, base)?
+        .and_then(|(old, _)| config::Config::parse(&old).ok())
+        .and_then(|c| c.harness)
+        .is_some_and(|h| h.copies_on());
     let others: Vec<&str> = changed
         .iter()
         .map(|(p, _)| p.as_str())
-        .filter(|p| *p != config::FILE_NAME && !init::is_tool_file(cfg, p))
+        .filter(|p| {
+            *p != config::FILE_NAME
+                && !init::is_tool_file(cfg, p)
+                && !(base_copies && harness::is_copy_path(p))
+        })
         .collect();
     let Some(first) = others.first() else {
         return Ok(None);

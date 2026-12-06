@@ -392,7 +392,9 @@ pub fn check_for(files: &[(&str, String)], types: &[DocType], profile: Profile) 
             message,
             severity: code.severity(),
         };
-        if *path == SKILL {
+        // The adapter copy has the bytes of the adapter skill (rule 15). The
+        // caller gives it only with `agents-skills = true`.
+        if *path == SKILL || *path == SKILL_COPY {
             let Some((start, _, version, hash, b)) = find_block(text, "skill") else {
                 continue;
             };
