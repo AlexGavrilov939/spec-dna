@@ -31,7 +31,6 @@ pub enum Proposal {
 }
 
 impl Proposal {
-    #[allow(dead_code)] // `classify` prints it (task t17 of `class-floor`).
     pub fn name(self) -> &'static str {
         match self {
             Proposal::SmallFix => "small-fix",
@@ -50,7 +49,6 @@ pub enum Moment {
 }
 
 impl Moment {
-    #[allow(dead_code)] // `classify` prints it (task t17 of `class-floor`).
     pub fn name(self) -> &'static str {
         match self {
             Moment::None => "none",
@@ -90,7 +88,6 @@ pub enum RowId {
 }
 
 impl RowId {
-    #[allow(dead_code)] // `classify` prints it (task t17 of `class-floor`).
     pub fn name(self) -> &'static str {
         match self {
             RowId::LayerDelta => "layer-delta",
@@ -125,7 +122,6 @@ impl RowId {
 
 /// The facts of a row, for the JSON of `classify` (rule 16).
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // `classify` reads the fields (task t17 of `class-floor`).
 pub enum Detail {
     LayerDelta {
         id: String,
@@ -160,7 +156,6 @@ pub struct Row {
     pub target: String,
     /// The reason text.
     pub text: String,
-    #[allow(dead_code)] // `classify` reads it (task t17 of `class-floor`).
     pub detail: Detail,
 }
 
@@ -240,7 +235,6 @@ pub fn size_row(files: usize, lines: u64, max: LargeChange) -> Row {
 
 /// The row `owner`: a path of a diff with no change has the role `role` of
 /// `[owners]`.
-#[allow(dead_code)] // `classify` reads the table `[owners]` (task t17 of `class-floor`).
 pub fn owner_row(path: &str, role: &str) -> Row {
     Row {
         id: RowId::Owner,
@@ -301,7 +295,6 @@ pub fn size_rows(max: Option<LargeChange>, moment: Moment, files: usize, lines: 
 /// The proposal: the highest floor of the rows. With no row, it is `routine`
 /// for a change with an intent. For the paths that no change holds, it is
 /// `small-fix` with the policy `three-class`, and `routine` with `two-class`.
-#[allow(dead_code)] // `classify` prints it (task t17 of `class-floor`).
 pub fn proposal(rows: &[Row], has_intent: bool, policy: ChangePolicy) -> Proposal {
     let none = if has_intent || policy != ChangePolicy::ThreeClass {
         Proposal::Routine

@@ -2705,23 +2705,7 @@ fn class_too_low(ctx: &Ctx, changes: &[DiffChange]) -> Result<Vec<Diag>, String>
         return Ok(out);
     }
     let sole = changes.len() == 1;
-    let tools = floor::Tools {
-        harness: config.harness.as_ref(),
-        evals_dir: config.evals.as_ref().map(|e| e.dir.as_str()),
-    };
-    // The rows `watch` and `size` read a key of the head configuration. With no
-    // key, no path is read and no line is counted.
-    let keyed = !config.watch_paths.is_empty() || config.large_change.is_some();
-    let counted = if keyed {
-        counted_paths(ctx, &tools)?
-    } else {
-        HashSet::new()
-    };
-    let lines = if config.large_change.is_some() {
-        diff_lines(ctx)?
-    } else {
-        HashMap::new()
-    };
+    let keyed = Keyed::read(ctx)?;
     for ch in changes {
         let Some(intent) = &ch.change.intent else {
             continue;
@@ -2729,18 +2713,7 @@ fn class_too_low(ctx: &Ctx, changes: &[DiffChange]) -> Result<Vec<Diag>, String>
         if ch.change.class != Class::Routine {
             continue;
         }
-        let mine = |path: &str| sole || change::in_scope(&ch.files, path);
-        let mut rows = facts.rows(
-            &risky,
-            &ch.files,
-            &ch.targets,
-            ch.delta_count,
-            matches!(ch.side, Side::Base),
-            &mine,
-        );
-        if keyed {
-            rows.extend(new_rows(ctx, ch, &tools, &counted, &lines, &mine));
-        }
+        let rows = change_rows(ctx, &facts, &risky, &keyed, ch, sole);
         let implements = if rows.iter().any(|r| r.id.is_new()) {
             implements_state(ctx, ch)
         } else {
@@ -2771,6 +2744,72 @@ fn class_too_low(ctx: &Ctx, changes: &[DiffChange]) -> Result<Vec<Diag>, String>
         ));
     }
     Ok(out)
+}
+
+/// What the rows `watch` and `size` read from the head configuration and the
+/// diff, read once for all changes. With no key, no path is read and no line is
+/// counted.
+struct Keyed<'a> {
+    tools: floor::Tools<'a>,
+    /// True if the configuration has `watch-paths` or `large-change`.
+    on: bool,
+    /// The paths of the diff that count by rule 6.
+    counted: HashSet<String>,
+    /// The added and the deleted lines of each path of the diff.
+    lines: HashMap<String, u64>,
+}
+
+impl<'a> Keyed<'a> {
+    fn read(ctx: &Ctx<'a>) -> Result<Keyed<'a>, String> {
+        let config = ctx.config;
+        let tools = floor::Tools {
+            harness: config.harness.as_ref(),
+            evals_dir: config.evals.as_ref().map(|e| e.dir.as_str()),
+        };
+        let on = !config.watch_paths.is_empty() || config.large_change.is_some();
+        let counted = if on {
+            counted_paths(ctx, &tools)?
+        } else {
+            HashSet::new()
+        };
+        let lines = if config.large_change.is_some() && !ctx.diff.files.is_empty() {
+            diff_lines(ctx)?
+        } else {
+            HashMap::new()
+        };
+        Ok(Keyed {
+            tools,
+            on,
+            counted,
+            lines,
+        })
+    }
+}
+
+/// The rows of one change, in the order of the table: the 3 rows of 0.8.2, then
+/// `watch` and `size` when a key is on. `sole` is true when no other change
+/// touches the diff, so each path of the diff is a path of this change.
+fn change_rows(
+    ctx: &Ctx,
+    facts: &MinimumFacts,
+    risky: &[ReqChange],
+    keyed: &Keyed,
+    ch: &DiffChange,
+    sole: bool,
+) -> Vec<floor::Row> {
+    let mine = |path: &str| sole || change::in_scope(&ch.files, path);
+    let mut rows = facts.rows(
+        risky,
+        &ch.files,
+        &ch.targets,
+        ch.delta_count,
+        matches!(ch.side, Side::Base),
+        &mine,
+    );
+    if keyed.on {
+        rows.extend(new_rows(ctx, ch, keyed, &mine));
+    }
+    rows
 }
 
 /// The paths of the diff that count for the rows `watch` and `size` (ADR 0040,
@@ -2826,12 +2865,9 @@ fn diff_lines(ctx: &Ctx) -> Result<HashMap<String, u64>, String> {
 fn new_rows(
     ctx: &Ctx,
     ch: &DiffChange,
-    tools: &floor::Tools,
-    counted: &HashSet<String>,
-    lines: &HashMap<String, u64>,
+    keyed: &Keyed,
     mine: &dyn Fn(&str) -> bool,
 ) -> Vec<floor::Row> {
-    let config = ctx.config;
     let own: Vec<&str> = ctx
         .diff
         .files
@@ -2839,26 +2875,39 @@ fn new_rows(
         .map(|(p, _)| p.as_str())
         .filter(|p| mine(p))
         .collect();
-    let counting: Vec<&str> = own
-        .iter()
-        .copied()
-        .filter(|p| counted.contains(*p))
-        .collect();
-    let items: Vec<&str> = ch
-        .files
-        .iter()
-        .map(String::as_str)
-        .filter(|i| tools.item_counts(i))
-        .collect();
-    let mut rows = floor::glob_rows(floor::RowId::Watch, &config.watch_paths, &counting, &items);
     let moment = floor::moment(
         &ch.change.dir,
         own.iter().copied(),
         ch.change.plan.is_some(),
     );
+    let items: Vec<&str> = ch
+        .files
+        .iter()
+        .map(String::as_str)
+        .filter(|i| keyed.tools.item_counts(i))
+        .collect();
+    keyed_rows(ctx, keyed, &own, &items, moment)
+}
+
+/// The rows `watch` and `size` for the paths `own` of the diff and the items of
+/// `Files`.
+fn keyed_rows(
+    ctx: &Ctx,
+    keyed: &Keyed,
+    own: &[&str],
+    items: &[&str],
+    moment: floor::Moment,
+) -> Vec<floor::Row> {
+    let config = ctx.config;
+    let counting: Vec<&str> = own
+        .iter()
+        .copied()
+        .filter(|p| keyed.counted.contains(*p))
+        .collect();
+    let mut rows = floor::glob_rows(floor::RowId::Watch, &config.watch_paths, &counting, items);
     let total: u64 = counting
         .iter()
-        .map(|p| lines.get(*p).copied().unwrap_or(0))
+        .map(|p| keyed.lines.get(*p).copied().unwrap_or(0))
         .sum();
     rows.extend(floor::size_rows(
         config.large_change,
@@ -2918,6 +2967,233 @@ fn implements_state(ctx: &Ctx, ch: &DiffChange) -> floor::Implements {
     } else {
         Implements::Fails(id, Cause::NoApproval)
     }
+}
+
+/// Which changes [`floors`] reads.
+#[derive(Clone, Copy, Debug)]
+pub enum Which<'a> {
+    /// The changes of the diff, and the paths that no change holds (`classify`
+    /// with no slug).
+    Diff,
+    /// One change of the head tree (`classify <slug>` and `next`).
+    Slug(&'a str),
+    /// Each change of the head tree (`status`).
+    #[allow(dead_code)] // `status` reads it (task t23 of `class-floor`).
+    All,
+}
+
+/// The proposal of one change (ADR 0040).
+#[derive(Debug)]
+pub struct ChangeFloor {
+    pub slug: String,
+    /// The class of the intent, or `None` when it has no valid class.
+    pub class: Option<&'static str>,
+    pub proposal: floor::Proposal,
+    pub moment: floor::Moment,
+    /// True when the class (`routine` when it is not set) is below the proposal.
+    pub below: bool,
+    /// Each row that applies, in the order of the table.
+    pub rows: Vec<floor::Row>,
+    /// The field `implements:` of the intent. `Counts` means that it counts and
+    /// that it lifts each row that applies: a value that counts on a row of 0.8.2
+    /// is `Fails` with the cause `OnlyNewRows`.
+    pub implements: floor::Implements,
+}
+
+impl ChangeFloor {
+    /// The id of a field `implements:` that counts and lifts each row that
+    /// applies. With no row, there is nothing to lift.
+    pub fn lifted(&self) -> Option<&str> {
+        match &self.implements {
+            floor::Implements::Counts(id) if !self.rows.is_empty() => Some(id),
+            _ => None,
+        }
+    }
+}
+
+/// The proposal of the paths of the diff that no change holds.
+#[derive(Debug)]
+pub struct DiffFloor {
+    pub proposal: floor::Proposal,
+    pub rows: Vec<floor::Row>,
+}
+
+/// The result of [`floors`].
+#[derive(Debug, Default)]
+pub struct Floors {
+    pub changes: Vec<ChangeFloor>,
+    /// `None` when each path of the diff belongs to a change.
+    pub diff: Option<DiffFloor>,
+}
+
+/// The proposal of the changes (ADR 0040): the one entry that `classify`, `next`
+/// and `status` share, and the table that SD917 reads. It runs in each profile.
+/// `base` is the lifecycle tree, its commit and the diff of the head against it;
+/// with no base, the rows read the head tree only, and `implements:` never
+/// counts. A change that the diff deletes has the facts of the base tree.
+///
+/// `sole` comes from the whole diff and never from `which`, so the rows of a
+/// change are the same for each value of `which`.
+pub fn floors(
+    config: &Config,
+    git: &Git,
+    head: &Corpus,
+    base: Option<(&Corpus, &str, &Diff)>,
+    which: Which,
+) -> Result<Floors, String> {
+    let empty = Corpus::build(config, Vec::new(), Vec::new());
+    let no_diff = Diff::default();
+    let (base_corpus, base_rev, diff) = base.unwrap_or((&empty, "", &no_diff));
+    let ctx = Ctx {
+        config,
+        git,
+        head,
+        base: base_corpus,
+        base_rev,
+        diff,
+        head_layers: crate::check::doc_layers(config, head),
+        base_layers: crate::check::doc_layers(config, base_corpus),
+        paths: OnceCell::new(),
+        branch: OnceCell::new(),
+    };
+    let facts = MinimumFacts {
+        config,
+        high_risk_layers: &config.high_risk_layers,
+        high_risk_paths: &config.high_risk_paths,
+        head,
+        base: base_corpus,
+        head_layers: &ctx.head_layers,
+        base_layers: &ctx.base_layers,
+        diff,
+    };
+    // With no base, the head tree has no requirement that "changed".
+    let risky = if base.is_some() {
+        facts.risky()
+    } else {
+        Vec::new()
+    };
+    let keyed = Keyed::read(&ctx)?;
+    let mut all = if base.is_some() {
+        diff_changes(&ctx)?
+    } else {
+        Vec::new()
+    };
+    let in_diff = all.len();
+    if !matches!(which, Which::Diff) {
+        let seen: HashSet<String> = all.iter().map(|c| c.change.dir.clone()).collect();
+        for ch in change::collect(head) {
+            let wanted = match which {
+                Which::Slug(s) => ch.slug == s,
+                _ => true,
+            };
+            if wanted && !seen.contains(&ch.dir) {
+                all.push(make(&ctx, ch, Origin::Touched, Side::Head));
+            }
+        }
+    }
+    let mut out = Floors::default();
+    for (i, ch) in all.iter().enumerate() {
+        let wanted = match which {
+            Which::Diff => ch.change.intent.is_some(),
+            Which::Slug(s) => ch.change.slug == s && matches!(ch.side, Side::Head),
+            Which::All => matches!(ch.side, Side::Head),
+        };
+        if !wanted {
+            continue;
+        }
+        let sole = in_diff == 1 && i == 0;
+        let rows = change_rows(&ctx, &facts, &risky, &keyed, ch, sole);
+        let mine = |p: &str| sole || change::in_scope(&ch.files, p);
+        let moment = floor::moment(
+            &ch.change.dir,
+            ctx.diff
+                .files
+                .iter()
+                .map(|(p, _)| p.as_str())
+                .filter(|p| mine(p)),
+            ch.change.plan.is_some(),
+        );
+        let implements = match ch.change.implements {
+            None => floor::Implements::None,
+            Some(_) => match implements_state(&ctx, ch) {
+                floor::Implements::Counts(id) if rows.iter().any(|r| !r.id.is_new()) => {
+                    floor::Implements::Fails(id, floor::Cause::OnlyNewRows)
+                }
+                other => other,
+            },
+        };
+        let proposal = floor::proposal(&rows, true, config.change_policy);
+        let have = match ch.change.class {
+            Class::Routine => floor::Proposal::Routine,
+            Class::HigherRisk => floor::Proposal::HigherRisk,
+        };
+        out.changes.push(ChangeFloor {
+            slug: ch.change.slug.clone(),
+            class: ch.change.class_shown(),
+            proposal,
+            moment,
+            below: have < proposal,
+            rows,
+            implements,
+        });
+    }
+    out.changes.sort_by(|a, b| a.slug.cmp(&b.slug));
+    if matches!(which, Which::Diff) {
+        out.diff = unheld_floor(&ctx, &facts, &risky, &keyed, &all[..in_diff]);
+    }
+    Ok(out)
+}
+
+/// The proposal of the paths of the diff that no change of `changes` holds. A
+/// change holds the paths of its folder and of its `Files`, or each path when it
+/// is the only change of the diff (rule 8). The row `owner` applies only when the
+/// diff has no change (rule 5).
+fn unheld_floor(
+    ctx: &Ctx,
+    facts: &MinimumFacts,
+    risky: &[ReqChange],
+    keyed: &Keyed,
+    changes: &[DiffChange],
+) -> Option<DiffFloor> {
+    if changes.len() == 1 {
+        return None;
+    }
+    let folders: Vec<String> = changes
+        .iter()
+        .map(|c| format!("{}/", c.change.dir))
+        .collect();
+    let held = |p: &str| {
+        changes
+            .iter()
+            .zip(&folders)
+            .any(|(c, f)| change::in_scope(&c.files, p) || p.starts_with(f.as_str()))
+    };
+    let free: Vec<&str> = ctx
+        .diff
+        .files
+        .iter()
+        .map(|(p, _)| p.as_str())
+        .filter(|p| !held(p))
+        .collect();
+    if free.is_empty() {
+        return None;
+    }
+    let mine = |p: &str| free.contains(&p);
+    let mut rows = facts.rows(risky, &[], &[], 0, false, &mine);
+    if keyed.on {
+        rows.extend(keyed_rows(ctx, keyed, &free, &[], floor::Moment::Code));
+    }
+    if changes.is_empty() {
+        for p in &free {
+            for role in ctx.config.owners.matched(&[(*p).to_string()]) {
+                rows.push(floor::owner_row(p, &role));
+            }
+        }
+    }
+    Some(DiffFloor {
+        proposal: floor::proposal(&rows, false, ctx.config.change_policy),
+        rows,
+    })
 }
 
 /// SD905, the part for a change with no delta: the diff of the change touches

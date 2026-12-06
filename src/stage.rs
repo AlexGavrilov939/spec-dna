@@ -14,6 +14,7 @@ use crate::change::{self, Change, PlanTask, Verb};
 use crate::config::{Approval, ChangePolicy, Config};
 use crate::diag::Code;
 use crate::evidence::{self, Evidence};
+use crate::floor;
 use crate::json::{self, Obj};
 use crate::lifecycle::{self, Diff, ReqChangeKind};
 use crate::model::{Class, Corpus, DocType, Res, canonical};
@@ -263,6 +264,18 @@ pub struct AcceptItem {
 /// is exit code 3, and a git error is exit code 4. A change process that is off
 /// (policy `none`) reads no second tree.
 pub fn load(repo: &Repo, cfg: &Config, base: Option<&str>, use_cache: bool) -> Result<View, Fatal> {
+    load_view(repo, cfg, base, use_cache, true)
+}
+
+/// [`load`]. With `records` false, it reads no acceptance record: `classify`
+/// needs the trees and the diff only.
+fn load_view(
+    repo: &Repo,
+    cfg: &Config,
+    base: Option<&str>,
+    use_cache: bool,
+    records: bool,
+) -> Result<View, Fatal> {
     let base_rev = lifecycle::change_base(cfg, &repo.git, base).map_err(Fatal::Config)?;
     let head_snap = Snapshot::worktree(repo, &repo::root_paths(cfg), true)?;
     let base_snap = base_rev
@@ -288,16 +301,20 @@ pub fn load(repo: &Repo, cfg: &Config, base: Option<&str>, use_cache: bool) -> R
     if base_rev.is_none() {
         notes.push(lifecycle::no_base_note(cfg, &repo.git, base));
     }
-    let (accept, old_plan) = accept_items(
-        repo,
-        cfg,
-        &head,
-        base_corpus.as_ref(),
-        base_rev.as_deref(),
-        diff.as_ref(),
-    )?;
-    let accept_tasks =
-        acceptance::need_on(cfg, &repo.git, base_rev.as_deref()).map_err(Fatal::Io)?;
+    let (accept, old_plan, accept_tasks) = if records {
+        let (accept, old_plan) = accept_items(
+            repo,
+            cfg,
+            &head,
+            base_corpus.as_ref(),
+            base_rev.as_deref(),
+            diff.as_ref(),
+        )?;
+        let on = acceptance::need_on(cfg, &repo.git, base_rev.as_deref()).map_err(Fatal::Io)?;
+        (accept, old_plan, on)
+    } else {
+        (HashMap::new(), HashMap::new(), false)
+    };
     Ok(View {
         head,
         base: base_corpus,
@@ -1359,6 +1376,198 @@ fn task_json(t: &PlanTask) -> String {
 
 fn opt_task_json(t: Option<&PlanTask>) -> String {
     t.map_or_else(|| "null".to_string(), task_json)
+}
+
+/// The proposal of the changes of `which` (ADR 0040): the one entry that
+/// `classify`, `next` and `status` share ([`lifecycle::floors`]).
+fn floors_of(
+    repo: &Repo,
+    cfg: &Config,
+    view: &View,
+    which: lifecycle::Which,
+) -> Result<lifecycle::Floors, Fatal> {
+    let base = match (&view.base, &view.base_rev, &view.diff) {
+        (Some(b), Some(r), Some(d)) => Some((b, r.as_str(), d)),
+        _ => None,
+    };
+    lifecycle::floors(cfg, &repo.git, &view.head, base, which).map_err(Fatal::Io)
+}
+
+/// The lines of a block of `classify` for the rows that apply: a row that
+/// applies more than `MAX_REASONS` times has that many lines, then the line
+/// `and <n> more` (rule 15).
+fn row_lines(rows: &[floor::Row]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < rows.len() {
+        let group = rows[i..].iter().take_while(|r| r.id == rows[i].id).count();
+        for r in &rows[i..i + group.min(floor::MAX_REASONS)] {
+            out.push(format!("  {}: {}", r.floor().name(), r.text));
+        }
+        if group > floor::MAX_REASONS {
+            out.push(format!("  and {} more", group - floor::MAX_REASONS));
+        }
+        i += group;
+    }
+    out
+}
+
+/// The text of the block of one change of `classify` (rule 15).
+fn change_block(f: &lifecycle::ChangeFloor) -> String {
+    let mut lines = vec![format!(
+        "change {}: class {}, proposal {} (moment {})",
+        f.slug,
+        f.class.unwrap_or("not set"),
+        f.proposal.name(),
+        f.moment.name()
+    )];
+    lines.extend(row_lines(&f.rows));
+    if let floor::Implements::Fails(id, cause) = &f.implements {
+        lines.push(format!(
+            "  implements: `{id}` does not count: {}",
+            cause.text()
+        ));
+    }
+    lines.push(match f.lifted() {
+        Some(id) => format!("  implements: `{id}` holds the contract of this change"),
+        None if f.below => format!("  question: {}", floor::QUESTION),
+        None => "  the class is at or above the proposal".to_string(),
+    });
+    lines.join("\n")
+}
+
+fn detail_json(o: Obj, d: &floor::Detail) -> Obj {
+    match d {
+        floor::Detail::LayerDelta { id, layer } => o.str("id", id).str("layer", layer),
+        floor::Detail::LayerDiff { id, layer, path } => {
+            o.str("id", id).str("layer", layer).str("path", path)
+        }
+        floor::Detail::Glob { path, glob } => o.str("path", path).str("glob", glob),
+        floor::Detail::Size {
+            files,
+            lines,
+            max_files,
+            max_lines,
+        } => o
+            .num("files", files)
+            .num("lines", lines)
+            .num("max_files", max_files)
+            .num("max_lines", max_lines),
+        floor::Detail::Owner { path, role } => o.str("path", path).str("role", role),
+    }
+}
+
+/// The array `rows` of `classify --json` (rule 16): each row that applies.
+fn rows_json(rows: &[floor::Row]) -> String {
+    json::array(rows.iter().map(|r| {
+        detail_json(
+            Obj::new()
+                .str("row", r.id.name())
+                .str("floor", r.floor().name())
+                .str("text", &r.text),
+            &r.detail,
+        )
+        .end()
+    }))
+}
+
+fn change_floor_json(f: &lifecycle::ChangeFloor) -> String {
+    Obj::new()
+        .str("slug", &f.slug)
+        .opt_str("class", f.class)
+        .str("proposal", f.proposal.name())
+        .str("moment", f.moment.name())
+        .bool("below", f.below)
+        .opt_str("implements", f.lifted())
+        .raw("rows", &rows_json(&f.rows))
+        .end()
+}
+
+/// `spec-dna classify [<slug>] [--base <rev>] [--json]`: the proposal of the
+/// class of each change of the diff, or of one change, with its moment and its
+/// reasons (ADR 0040, rules 14 to 16). It reads files and git, writes nothing,
+/// and never gives exit code 1.
+pub fn classify(
+    repo: &Repo,
+    cfg: &Config,
+    slug: Option<&str>,
+    base: Option<&str>,
+    json: bool,
+    use_cache: bool,
+) -> Result<u8, Fatal> {
+    if cfg.change_policy == ChangePolicy::None {
+        if json {
+            println!(
+                "{}",
+                Obj::new()
+                    .str("version", crate::adapters::VERSION)
+                    .raw("base", "null")
+                    .raw("changes", "[]")
+                    .raw("diff", "null")
+                    .strs("notes", &[OFF_NOTE.to_string()])
+                    .end()
+            );
+        } else {
+            println!("{OFF_NOTE}");
+        }
+        return Ok(0);
+    }
+    let view = load_view(repo, cfg, base, use_cache, false)?;
+    if let Some(slug) = slug
+        && !change::collect(&view.head).iter().any(|c| c.slug == slug)
+    {
+        let dir = lifecycle::intent_dirs(cfg)
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "<intent folder>".to_string());
+        return Err(Fatal::NotFound(format!(
+            "no folder `{dir}/{slug}` for the change `{slug}`; a finished change has no proposal"
+        )));
+    }
+    let which = slug.map_or(lifecycle::Which::Diff, lifecycle::Which::Slug);
+    let found = floors_of(repo, cfg, &view, which)?;
+    if json {
+        let diff = found.diff.as_ref().map_or_else(
+            || "null".to_string(),
+            |d| {
+                Obj::new()
+                    .str("proposal", d.proposal.name())
+                    .str("moment", floor::Moment::Code.name())
+                    .raw("rows", &rows_json(&d.rows))
+                    .end()
+            },
+        );
+        println!(
+            "{}",
+            Obj::new()
+                .str("version", crate::adapters::VERSION)
+                .opt_str("base", view.base_rev.as_deref())
+                .raw(
+                    "changes",
+                    &json::array(found.changes.iter().map(change_floor_json))
+                )
+                .raw("diff", &diff)
+                .strs("notes", &view.notes)
+                .end()
+        );
+        return Ok(0);
+    }
+    for n in &view.notes {
+        println!("note: {n}");
+    }
+    for f in &found.changes {
+        println!("{}", change_block(f));
+    }
+    if let Some(d) = &found.diff {
+        println!("diff: proposal {} (moment code)", d.proposal.name());
+        for line in row_lines(&d.rows) {
+            println!("{line}");
+        }
+    }
+    if found.changes.is_empty() && found.diff.is_none() {
+        println!("no change and no path in the diff");
+    }
+    Ok(0)
 }
 
 /// `spec-dna next <slug>`: the checklist to the next gate of a change.
