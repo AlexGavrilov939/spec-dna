@@ -1963,7 +1963,6 @@ fn ci_line_runs_tests(line: &str) -> bool {
 /// are not in the list. A workflow file of GitHub Actions and `.gitlab-ci.yml`
 /// are in the list only with a line that runs the tests. The list is sorted.
 /// `tracked` holds the tracked paths, and `read` gives the text of a file.
-#[allow(dead_code)] // `init` writes the list (task t24 of `class-floor`).
 pub fn watch_paths(tracked: &[String], read: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
     let runs = |path: &str| read(path).is_some_and(|text| text.lines().any(ci_line_runs_tests));
     let mut out: Vec<String> = tracked

@@ -266,6 +266,16 @@ pub struct Plan {
     /// The Markdown files of the repository that a roadmap or a list of
     /// questions suggests by their name (`Facts::shared`).
     pub detected_shared: Vec<String>,
+    /// `[change] large-change` (ADR 0040, rule 20): the value of the current
+    /// file or of the answers key. `None`: no source gave a value. A new
+    /// configuration of `standard` and `strict` then writes
+    /// `LARGE_CHANGE_DEFAULT`, and `--reconfigure` writes no key.
+    pub large_change: Option<config::LargeChange>,
+    /// `[change] watch-paths`: the same rules as `large_change`. A new
+    /// configuration writes `detected_watch` when it is `None`.
+    pub watch_paths: Option<Vec<String>>,
+    /// The detected list of `[change] watch-paths` (`detect::watch_paths`).
+    pub detected_watch: Vec<String>,
     /// `[change] max-fanout`.
     pub max_fanout: u32,
     /// `[change] max-task-files`. No question asks for it. `--reconfigure`
@@ -514,19 +524,56 @@ impl Plan {
         out
     }
 
+    /// The lines of the keys `large-change` and `watch-paths` (ADR 0040, rule
+    /// 20), or an empty string. A new configuration of `standard` and `strict`
+    /// with a policy other than `none` writes both: the answer, else the
+    /// default and the detected list. `--reconfigure` writes only the keys that
+    /// the file or an answer sets.
+    fn floor_keys(&self) -> String {
+        let (large, watch) = if self.kind == "reconfigure" {
+            (self.large_change, self.watch_paths.clone())
+        } else if self.profile == Profile::Lite || self.change_policy == ChangePolicy::None {
+            (None, None)
+        } else {
+            (
+                Some(self.large_change.unwrap_or(LARGE_CHANGE_DEFAULT)),
+                Some(
+                    self.watch_paths
+                        .clone()
+                        .unwrap_or_else(|| self.detected_watch.clone()),
+                ),
+            )
+        };
+        let mut out = String::new();
+        if let Some(v) = large {
+            out.push_str(&format!(
+                "large-change = {}  # a diff with more files or more lines gets a higher-risk proposal (ADR 0040)\n",
+                large_change_toml(v)
+            ));
+        }
+        if let Some(v) = watch {
+            out.push_str(&format!(
+                "watch-paths = {}  # test gates and rule files: a change that edits one gets a higher-risk proposal (ADR 0040)\n",
+                toml_list(&v)
+            ));
+        }
+        out
+    }
+
     /// The `[change]` table, or an empty string.
     fn change_section(&self) -> String {
         if !self.writes_change() {
             return String::new();
         }
         let mut out = format!(
-            "\n[change]  # the change process (docs/config.md)\npolicy = {}  # \"three-class\", \"two-class\" or \"none\"\ngate = {}  # \"block\", \"warn\" or \"off\"\nhigh-risk-layers = {}  # a delta in these layers makes a change higher-risk\nhigh-risk-paths = {}  # globs from the repository root\nshared-paths = {}  # documents that each change can edit (SD913)\nmax-fanout = {}  # documents that one change can touch before SD905\napproval = {}  # \"base\" or \"branch\": where an approval can be\n",
+            "\n[change]  # the change process (docs/config.md)\npolicy = {}  # \"three-class\", \"two-class\" or \"none\"\ngate = {}  # \"block\", \"warn\" or \"off\"\nhigh-risk-layers = {}  # a delta in these layers makes a change higher-risk\nhigh-risk-paths = {}  # globs from the repository root\nshared-paths = {}  # documents that each change can edit (SD913)\nmax-fanout = {}  # documents that one change can touch before SD905\n{}approval = {}  # \"base\" or \"branch\": where an approval can be\n",
             toml_str(self.change_policy.name()),
             toml_str(self.change_gate.name()),
             toml_list(&self.high_risk_layers_written()),
             toml_list(&self.high_risk_paths),
             toml_list(&self.shared_paths_written()),
             self.max_fanout,
+            self.floor_keys(),
             toml_str(self.approval.name())
         );
         if !self.approvers.is_empty() {
@@ -1013,6 +1060,9 @@ fn defaults(facts: &Facts, root: Option<&str>) -> Plan {
         high_risk_paths: Vec::new(),
         shared_paths: None,
         detected_shared: facts.shared.clone(),
+        large_change: None,
+        watch_paths: None,
+        detected_watch: Vec::new(),
         max_fanout: config::DEFAULT_MAX_FANOUT,
         max_task_files: None,
         acceptance_for: None,
@@ -1124,6 +1174,19 @@ fn current(cfg: &Config, text: &str, facts: &Facts) -> Plan {
     p.high_risk_paths = cfg.high_risk_paths.clone();
     p.shared_paths = Some(cfg.shared_paths.clone());
     p.max_fanout = cfg.max_fanout;
+    // The 2 keys of the class floor stay as the file has them, and
+    // `--reconfigure` adds none (ADR 0040, rule 20).
+    p.large_change = cfg.large_change;
+    p.watch_paths = text
+        .parse::<toml::Table>()
+        .ok()
+        .and_then(|t| {
+            t.get("change")
+                .and_then(toml::Value::as_table)
+                .map(|c| c.contains_key("watch-paths"))
+        })
+        .unwrap_or(false)
+        .then(|| cfg.watch_paths.clone());
     p.max_task_files = text
         .parse::<toml::Table>()
         .ok()
@@ -1896,14 +1959,12 @@ pub const HOOK_FILES: [&str; 2] = [".pre-commit-config.yaml", ".husky/pre-commit
 
 /// The value of `[change] large-change` that `init` writes in a new
 /// configuration of `standard` and `strict` (design 0.9.0, Q9).
-#[allow(dead_code)] // `init` writes the key (task t24 of `class-floor`).
 pub const LARGE_CHANGE_DEFAULT: config::LargeChange = config::LargeChange {
     files: 100,
     lines: 10_000,
 };
 
 /// The TOML text of a value of `[change] large-change`.
-#[allow(dead_code)] // `init` writes the key (task t24 of `class-floor`).
 pub fn large_change_toml(value: config::LargeChange) -> String {
     format!("{{ files = {}, lines = {} }}", value.files, value.lines)
 }
@@ -3822,11 +3883,13 @@ fn apply_answers(plan: &mut Plan, text: &str) -> Result<bool, String> {
             Some(_) => Err(format!("answers: `{k}` must be an array of strings")),
         }
     };
-    const KEYS: [&str; 27] = [
+    const KEYS: [&str; 29] = [
         "profile",
         "graph",
         "areas",
         "change-policy",
+        "change-large-change",
+        "change-watch-paths",
         "gate",
         "approvers",
         "evidence",
@@ -3882,6 +3945,24 @@ fn apply_answers(plan: &mut Plan, text: &str) -> Result<bool, String> {
     }
     if let Some(v) = s("gate")? {
         plan.change_gate = parse_gate(&v).map_err(|e| format!("answers: {e}"))?;
+    }
+    // The 2 keys of the class floor (ADR 0040, rule 22). The reader of the
+    // configuration checks the value, so the rules are the rules of the keys.
+    let floor = floor_answers(&t)?;
+    if plan.profile == Profile::Lite {
+        if t.contains_key("change-large-change") || t.contains_key("change-watch-paths") {
+            let note = LITE_ANSWERS_NOTE.to_string();
+            if !plan.notes.contains(&note) {
+                plan.notes.push(note);
+            }
+        }
+    } else {
+        if floor.0.is_some() {
+            plan.large_change = floor.0;
+        }
+        if floor.1.is_some() {
+            plan.watch_paths = floor.1;
+        }
     }
     // The flag `--approver` has priority over the key.
     if let Some(v) = l("approvers")? {
@@ -4011,6 +4092,45 @@ fn apply_answers(plan: &mut Plan, text: &str) -> Result<bool, String> {
     }
 }
 
+/// The note of an answers file that has a key of the class floor in `lite`.
+const LITE_ANSWERS_NOTE: &str = "the answers keys `change-large-change` and `change-watch-paths` have no effect in `lite`; SD917 is off";
+
+/// The values of the answers keys `change-large-change` and
+/// `change-watch-paths`. Each value goes through the reader of the
+/// configuration, so a bad value gives the message of the key, with the name of
+/// the answers key.
+fn floor_answers(
+    t: &toml::Table,
+) -> Result<(Option<config::LargeChange>, Option<Vec<String>>), String> {
+    let mut out = (None, None);
+    for (key, config_key) in [
+        ("change-large-change", "large-change"),
+        ("change-watch-paths", "watch-paths"),
+    ] {
+        let Some(v) = t.get(key) else {
+            continue;
+        };
+        let src = format!(
+            "spec-dna = {}\n[[roots]]\npath = \"docs\"\ntype = \"research\"\n[change]\npolicy = \"three-class\"\n{config_key} = {}\n",
+            toml_str(VERSION),
+            toml_value(v)
+        );
+        let cfg = Config::parse(&src).map_err(|e| {
+            format!(
+                "answers: {}",
+                e.to_string()
+                    .replace(&format!("`change.{config_key}`"), &format!("`{key}`"))
+            )
+        })?;
+        if key == "change-large-change" {
+            out.0 = cfg.large_change;
+        } else {
+            out.1 = Some(cfg.watch_paths);
+        }
+    }
+    Ok(out)
+}
+
 /// The `[[roots]]` tables of an answers file as TOML text.
 fn roots_text(v: &toml::Value) -> Option<String> {
     let mut out = String::new();
@@ -4058,7 +4178,19 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         let text = std::fs::read_to_string(&cfg_path).map_err(|e| Fatal::Io(e.to_string()))?;
         current(&repo.load_config()?, &text, &facts)
     } else {
-        defaults(&facts, Some(&root))
+        let mut plan = defaults(&facts, Some(&root));
+        // Only the files that git tracks count (ADR 0040, rule 21).
+        let tracked: Vec<String> = repo
+            .git
+            .ls_files()
+            .map_err(Fatal::Io)?
+            .into_iter()
+            .map(|e| e.0)
+            .collect();
+        plan.detected_watch = detect::watch_paths(&tracked, &|p| {
+            std::fs::read_to_string(repo.root.join(p)).ok()
+        });
+        plan
     };
     let existing = harness_existing(repo);
     // The agent files of the project, on the disk: also a file that git does not

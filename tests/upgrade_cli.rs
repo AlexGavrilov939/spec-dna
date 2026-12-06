@@ -2881,12 +2881,16 @@ fn gates_notes(out: &str) -> Vec<&str> {
     out.lines()
         .filter(|l| {
             l.starts_with("note: ")
-                && l.contains(" files of test gates and rules match no glob of ")
+                && (l.contains(" files of test gates and rules match no glob of ")
+                    || l.contains(" file of test gates and rules matches no glob of "))
         })
         .collect()
 }
 
 const GATES_TAIL: &str = "; list them in `watch-paths` to get a proposal for a change that edits them (docs/config.md#the-table-change)";
+
+/// The tail for one file: the words agree with "1 file" (STE).
+const GATES_TAIL_ONE: &str = "; list it in `watch-paths` to get a proposal for a change that edits it (docs/config.md#the-table-change)";
 
 /// The fixture of 0.7.1 of a profile, with one edit of `spec-dna.toml`
 /// (`from`, `to`) when `from` is not empty, committed.
@@ -2940,7 +2944,7 @@ fn the_note_leaves_out_a_file_that_a_glob_of_watch_paths_or_high_risk_paths_matc
     let (code, out, err) = upgrade(&repo, &["--dry-run"]);
     assert_eq!(code, 0, "{out}{err}");
     let want = format!(
-        "note: 1 files of test gates and rules match no glob of `[change] watch-paths` or `high-risk-paths`: .pre-commit-config.yaml{GATES_TAIL}"
+        "note: 1 file of test gates and rules matches no glob of `[change] watch-paths` or `high-risk-paths`: .pre-commit-config.yaml{GATES_TAIL_ONE}"
     );
     assert_eq!(gates_notes(&out), [want.as_str()], "{out}");
     // Each file has a glob: no note.
