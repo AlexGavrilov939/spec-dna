@@ -2272,11 +2272,25 @@ impl Config {
         self.harness.as_ref().is_some_and(|h| h.writes_doc(path))
     }
 
+    /// True for a Markdown file that `init` or `upgrade` writes whole, whatever
+    /// the keys are: the adapter skill, the workflow skills, the agent files and
+    /// the team page, with the paths of 0.5 and 0.6. It is `harness::is_output_path`
+    /// without `CLAUDE.md` and `REVIEW.md`. A project does not keep a document at
+    /// these paths. `AGENTS.md`, `CLAUDE.md` and `REVIEW.md` can be documents, so
+    /// `Corpus::build` decides on them (change `carry-fixes`, rules 10 and 11).
+    fn is_written_whole(path: &str) -> bool {
+        path.ends_with(".md")
+            && path != "CLAUDE.md"
+            && path != "REVIEW.md"
+            && (path == crate::adapters::SKILL || crate::harness::is_output_path(path))
+    }
+
     pub fn is_excluded(&self, root: usize, path: &str) -> bool {
         let rel = self.roots[root].rel(path);
         self.in_templates_dir(path)
             || self.in_evals_dir(path)
             || self.is_harness_doc(path)
+            || Self::is_written_whole(path)
             || self.exclude.iter().any(|g| crate::glob::matches(g, path))
             || self.roots[root]
                 .exclude
