@@ -9,9 +9,6 @@
 //! functions here for the rest. So the unit tests can run the table for each
 //! combination of the facts, and on the history of this repository.
 
-// Nothing outside the unit tests calls the table before task t16 of `class-floor`.
-#![allow(dead_code)]
-
 use crate::adapters;
 use crate::config::{ChangePolicy, LargeChange};
 use crate::harness::{self, Harness, Level};

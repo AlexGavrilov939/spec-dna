@@ -1928,7 +1928,6 @@ fn indent_of(line: &str) -> usize {
 /// `spec-dna` and each line under it, and then the item `- repo: local` that
 /// has no hook left. `check` compares the text of the head with the text of
 /// the base.
-#[allow(dead_code)] // The rows `watch` and `size` of `src/floor.rs` read it (tasks t15 and t16 of `class-floor`).
 pub fn hook_file_without_spec_dna(path: &str, text: &str) -> String {
     let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
     let mut kept: Vec<&str> = Vec::new();

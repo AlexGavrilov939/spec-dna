@@ -40,7 +40,6 @@ pub enum PathChange {
 
 /// The added and the deleted lines of one path of a diff (`Git::diff_lines`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // The row `size` of `src/floor.rs` reads the fields (tasks t15 to t17).
 pub struct PathLines {
     pub added: u64,
     pub deleted: u64,
@@ -328,7 +327,6 @@ impl Git {
     /// rename detection, so a move is a deletion and an addition. A binary file
     /// has 0 and 0. With `untracked`, each untracked file that git does not
     /// ignore adds its lines (ADR 0040, rule 4).
-    #[allow(dead_code)] // The row `size` of `src/floor.rs` reads it (tasks t15 to t17).
     pub fn diff_lines(
         &self,
         rev: &str,

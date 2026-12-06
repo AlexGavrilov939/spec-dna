@@ -113,12 +113,10 @@ pub struct Config {
     /// `[change] large-change`: the size of a diff above which the row `size` of
     /// the class floor applies (ADR 0040). `None`: the key is absent, so the row
     /// never applies.
-    #[allow(dead_code)] // The table of `src/floor.rs` reads it (task t15 of `class-floor`).
     pub large_change: Option<LargeChange>,
     /// `[change] watch-paths`: globs from the repository root. A path that one
     /// of them matches gives the row `watch` of the class floor (ADR 0040). The
     /// default is none, so the row never applies.
-    #[allow(dead_code)] // The table of `src/floor.rs` reads it (task t15 of `class-floor`).
     pub watch_paths: Vec<String>,
     /// `[change] shared-paths`: globs from the repository root. SD913 does not
     /// report a path that one of them matches. The default is none.
@@ -401,7 +399,6 @@ const LARGE_CHANGE_MAX: i64 = 1_000_000;
 /// `size` of the class floor (ADR 0040). Each value is from 1 to
 /// `LARGE_CHANGE_MAX`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // The table of `src/floor.rs` reads the fields (task t15 of `class-floor`).
 pub struct LargeChange {
     pub files: u32,
     pub lines: u32,

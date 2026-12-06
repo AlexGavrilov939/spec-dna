@@ -183,7 +183,6 @@ pub struct Approval {
     scope: Vec<String>,
     /// For an intent: the value of its `implements` at the approval commit
     /// (ADR 0040, rule 12). `None` if the field is absent or empty.
-    #[allow(dead_code)] // SD917 reads it (task t16 of `class-floor`).
     pub implements: Option<String>,
 }
 
@@ -579,6 +578,15 @@ impl Branch {
             }
         }
         Ok(used)
+    }
+
+    /// Where the approval of the intent at `path` is, for the field `implements`
+    /// (ADR 0040, rule 12): the newest approval commit that set `accepted` and
+    /// that the head still holds, or the base tree if the branch did not change
+    /// the status. The approval commit holds the value of the field at that
+    /// commit ([`Approval::implements`]).
+    pub fn intent_approval(&self, path: &str) -> Result<Source, Fail> {
+        self.need(path, "accepted", self.n)
     }
 
     /// The rule of the last approval (D11): the artifact has the status

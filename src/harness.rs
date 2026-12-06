@@ -2600,7 +2600,6 @@ fn normalize(v: &mut Value) {
 /// go, and the keys are sorted, so 2 texts with the same entries of a person
 /// give 2 equal values. `check` compares the value of the head with the value
 /// of the base.
-#[allow(dead_code)] // The rows `watch` and `size` of `src/floor.rs` read it (tasks t15 and t16 of `class-floor`).
 pub fn settings_without_spec_dna(text: &str, h: &Harness) -> Option<Value> {
     let mut doc = parse_settings(text).ok()?;
     for want in wants(h) {

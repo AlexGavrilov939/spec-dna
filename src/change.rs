@@ -47,7 +47,6 @@ pub struct Change {
     /// The `from` of the intent: the id of an incident.
     pub from: Option<String>,
     /// The `implements` of the intent: the id of an accepted decision (ADR 0040).
-    #[allow(dead_code)] // SD917 and `classify` read it (tasks t14 to t17 of `class-floor`).
     pub implements: Option<String>,
 }
 

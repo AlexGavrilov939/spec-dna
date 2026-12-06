@@ -17,17 +17,18 @@
 //! "branch"`, it also reads the approval commits of `base..HEAD`
 //! ([`crate::approval`], design 0.7.0, D11 to D17).
 
-use crate::approval::{Approval, Branch, Fail, Reason};
+use crate::approval::{Approval, Branch, Fail, Reason, Source};
 use crate::change::{self, Change, Delta, Verb};
 use crate::config::{self, ChangePolicy, Config};
 use crate::diag::{Code, Diag};
 use crate::evidence::Evidence;
+use crate::floor;
 use crate::git::{Git, Limited, PathChange};
 use crate::hash::{Hash, hex};
 use crate::model::{Class, Corpus, Doc, DocType, Res};
 use crate::parse::{ItemSection, ListItem, ParsedDoc, parse};
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 /// The note that a command prints when the lifecycle base is unknown.
@@ -1579,6 +1580,9 @@ struct Ctx<'a> {
     head_layers: Vec<Option<usize>>,
     base_layers: Vec<Option<usize>>,
     paths: OnceCell<DocPaths>,
+    /// The commits of `base..HEAD`, read on the first call and only with
+    /// `approval = "branch"` ([`Ctx::branch`]).
+    branch: OnceCell<Option<Branch>>,
 }
 
 impl<'a> Ctx<'a> {
@@ -1609,6 +1613,18 @@ impl<'a> Ctx<'a> {
             }
         }
         v
+    }
+
+    /// The walk of the commits of the branch, or `None` with `approval = "base"`.
+    /// SD910 and the field `implements` of SD917 share it, so git is read once.
+    fn branch(&self) -> Option<&Branch> {
+        self.branch
+            .get_or_init(|| {
+                (self.config.change_approval == config::Approval::Branch).then(|| {
+                    Branch::read(self.config, self.git, self.base_rev, self.base, self.head)
+                })
+            })
+            .as_ref()
     }
 
     fn paths(&self) -> &DocPaths {
@@ -1701,14 +1717,13 @@ pub fn base_checks(
         head_layers: crate::check::doc_layers(config, head),
         base_layers: crate::check::doc_layers(config, base),
         paths: OnceCell::new(),
+        branch: OnceCell::new(),
     };
     let changes = diff_changes(&ctx)?;
     let mut out = Vec::new();
     let mut approvals = Vec::new();
     if on(Code::GateApprovalMissing) {
-        let branch = (config.change_approval == config::Approval::Branch)
-            .then(|| Branch::read(config, git, base_rev, base, head));
-        let (diags, used) = approval_missing(&ctx, &changes, branch.as_ref());
+        let (diags, used) = approval_missing(&ctx, &changes, ctx.branch());
         out.extend(diags);
         approvals = used;
     }
@@ -1716,7 +1731,7 @@ pub fn base_checks(
         out.extend(outside_plan(&ctx, &changes));
     }
     if on(Code::ClassTooLow) {
-        out.extend(class_too_low(&ctx, &changes));
+        out.extend(class_too_low(&ctx, &changes)?);
     }
     if on(Code::FanOut) {
         out.extend(routine_fan_out(&ctx, &changes));
@@ -2464,11 +2479,7 @@ fn high_risk_path(config: &Config, path: &str) -> Option<String> {
 
 /// The first glob of `globs` that matches `path`.
 fn first_glob(globs: &[String], path: &str) -> Option<String> {
-    let path = path.trim_start_matches("./").trim_start_matches('/');
-    globs
-        .iter()
-        .find(|g| crate::glob::matches(g, path))
-        .cloned()
+    floor::first_glob(globs, path)
 }
 
 /// What the minimum class of a change reads (SD917, design 0.6.0): the globs of
@@ -2543,12 +2554,60 @@ impl MinimumFacts<'_> {
         requirement_changes(self.base, self.head, wanted)
     }
 
+    /// The rows of the 3 rows of 0.8.2 that apply to one change, in the order of
+    /// the table: a delta line that names a requirement of a layer of
+    /// `high-risk-layers`; with no delta, a changed requirement of such a layer
+    /// in a path of the change; a path of the diff or of `files` that matches
+    /// `high-risk-paths`. `mine` tells if a path of the diff is a path of this
+    /// change. `risky` is [`MinimumFacts::risky`].
+    fn rows(
+        &self,
+        risky: &[ReqChange],
+        files: &[String],
+        targets: &[String],
+        delta_count: usize,
+        base_side: bool,
+        mine: &dyn Fn(&str) -> bool,
+    ) -> Vec<floor::Row> {
+        let mut out = Vec::new();
+        for id in targets {
+            let layer = self.target_layer(base_side, id);
+            if self.is_high_risk_layer(layer) {
+                out.push(floor::layer_delta_row(
+                    id,
+                    self.layer_name(layer).unwrap_or(""),
+                ));
+            }
+        }
+        if delta_count == 0 {
+            for r in risky.iter().filter(|r| mine(&r.path)) {
+                out.push(floor::layer_diff_row(
+                    &r.doc,
+                    &r.key,
+                    &self.layer_of_path(&r.path),
+                    &r.path,
+                ));
+            }
+        }
+        let diff: Vec<&str> = self
+            .diff
+            .files
+            .iter()
+            .map(|(p, _)| p.as_str())
+            .filter(|p| mine(p))
+            .collect();
+        let items: Vec<&str> = files.iter().map(String::as_str).collect();
+        out.extend(floor::glob_rows(
+            floor::RowId::Path,
+            self.high_risk_paths,
+            &diff,
+            &items,
+        ));
+        out
+    }
+
     /// Why the minimum class of one change is `higher-risk`, or `None`: the target
-    /// of the reason and its text. The reasons, in order: a delta line that names a
-    /// requirement of a layer of `high-risk-layers`; with no delta, a changed
-    /// requirement of such a layer in a path of the change; a path of the diff or
-    /// of `files` that matches `high-risk-paths`. `mine` tells if a path of the
-    /// diff is a path of this change. `risky` is [`MinimumFacts::risky`].
+    /// of the first row of 0.8.2 and its text ([`MinimumFacts::rows`]).
     fn reason(
         &self,
         risky: &[ReqChange],
@@ -2558,47 +2617,10 @@ impl MinimumFacts<'_> {
         base_side: bool,
         mine: &dyn Fn(&str) -> bool,
     ) -> Option<(String, String)> {
-        for id in targets {
-            let layer = self.target_layer(base_side, id);
-            if self.is_high_risk_layer(layer) {
-                return Some((
-                    id.clone(),
-                    format!(
-                        "the delta targets `{id}` in the layer `{}` of `high-risk-layers`",
-                        self.layer_name(layer).unwrap_or("")
-                    ),
-                ));
-            }
-        }
-        if delta_count == 0
-            && let Some(r) = risky.iter().find(|r| mine(&r.path))
-        {
-            return Some((
-                r.doc.clone(),
-                format!(
-                    "the diff changes the requirement `{}#{}` in the layer `{}` of `high-risk-layers`",
-                    r.doc,
-                    r.key,
-                    self.layer_of_path(&r.path)
-                ),
-            ));
-        }
-        let from_diff = self
-            .diff
-            .files
-            .iter()
-            .map(|(p, _)| p.as_str())
-            .filter(|p| mine(p))
-            .find_map(|p| first_glob(self.high_risk_paths, p).map(|g| (p.to_string(), g)));
-        let from_plan = files
-            .iter()
-            .find_map(|f| first_glob(self.high_risk_paths, f).map(|g| (f.clone(), g)));
-        from_diff.or(from_plan).map(|(p, g)| {
-            (
-                g.clone(),
-                format!("`{p}` matches `{g}` of `high-risk-paths`"),
-            )
-        })
+        self.rows(risky, files, targets, delta_count, base_side, mine)
+            .into_iter()
+            .next()
+            .map(|r| (r.target, r.text))
     }
 }
 
@@ -2630,10 +2652,12 @@ pub fn minimum_is_higher_risk(
         .is_some()
 }
 
-/// SD917: the class of an intent is lower than the minimum that the diff gives.
-/// A diff with no change has no intent. It gives SD917 only for a path of
-/// `high-risk-paths` and a requirement of a layer of `high-risk-layers`.
-fn class_too_low(ctx: &Ctx, changes: &[DiffChange]) -> Vec<Diag> {
+/// SD917: the class of an intent is lower than the proposal of the table of rows
+/// ([`crate::floor`], ADR 0040). With no key `watch-paths` and `large-change`,
+/// only the 3 rows of 0.8.2 apply, with the message of 0.8.2. A diff with no
+/// change has no intent. It gives SD917 only for a path of `high-risk-paths` and
+/// a requirement of a layer of `high-risk-layers`.
+fn class_too_low(ctx: &Ctx, changes: &[DiffChange]) -> Result<Vec<Diag>, String> {
     let config = ctx.config;
     let facts = MinimumFacts {
         config,
@@ -2678,9 +2702,26 @@ fn class_too_low(ctx: &Ctx, changes: &[DiffChange]) -> Vec<Diag> {
                 ));
             }
         }
-        return out;
+        return Ok(out);
     }
     let sole = changes.len() == 1;
+    let tools = floor::Tools {
+        harness: config.harness.as_ref(),
+        evals_dir: config.evals.as_ref().map(|e| e.dir.as_str()),
+    };
+    // The rows `watch` and `size` read a key of the head configuration. With no
+    // key, no path is read and no line is counted.
+    let keyed = !config.watch_paths.is_empty() || config.large_change.is_some();
+    let counted = if keyed {
+        counted_paths(ctx, &tools)?
+    } else {
+        HashSet::new()
+    };
+    let lines = if config.large_change.is_some() {
+        diff_lines(ctx)?
+    } else {
+        HashMap::new()
+    };
     for ch in changes {
         let Some(intent) = &ch.change.intent else {
             continue;
@@ -2689,7 +2730,7 @@ fn class_too_low(ctx: &Ctx, changes: &[DiffChange]) -> Vec<Diag> {
             continue;
         }
         let mine = |path: &str| sole || change::in_scope(&ch.files, path);
-        let reason = facts.reason(
+        let mut rows = facts.rows(
             &risky,
             &ch.files,
             &ch.targets,
@@ -2697,20 +2738,186 @@ fn class_too_low(ctx: &Ctx, changes: &[DiffChange]) -> Vec<Diag> {
             matches!(ch.side, Side::Base),
             &mine,
         );
-        if let Some((target, why)) = reason {
-            out.push(crate::check::diag(
-                &ctx.corpus(ch).docs[intent.doc as usize],
-                1,
-                Code::ClassTooLow,
-                target,
+        if keyed {
+            rows.extend(new_rows(ctx, ch, &tools, &counted, &lines, &mine));
+        }
+        let implements = if rows.iter().any(|r| r.id.is_new()) {
+            implements_state(ctx, ch)
+        } else {
+            floor::Implements::None
+        };
+        let slug = &ch.change.slug;
+        let (target, message) = match floor::finding(&rows, &implements) {
+            floor::Finding::None => continue,
+            // The rows of 0.8.2 alone: the first row gives the message of 0.8.2.
+            floor::Finding::Legacy => (
+                rows[0].target.clone(),
                 format!(
-                    "the class of the change `{}` is `routine`, and {why}; set `class: higher-risk`",
-                    ch.change.slug
+                    "the class of the change `{slug}` is `routine`, and {}; set `class: higher-risk`",
+                    rows[0].text
                 ),
-            ));
+            ),
+            floor::Finding::Below(note) => (
+                rows[0].target.clone(),
+                floor::below_message(slug, &rows, note.as_ref()),
+            ),
+        };
+        out.push(crate::check::diag(
+            &ctx.corpus(ch).docs[intent.doc as usize],
+            1,
+            Code::ClassTooLow,
+            target,
+            message,
+        ));
+    }
+    Ok(out)
+}
+
+/// The paths of the diff that count for the rows `watch` and `size` (ADR 0040,
+/// rule 6). A file that `init` writes whole never counts. A file that holds
+/// generated text counts only when its own text differs from the base.
+fn counted_paths(ctx: &Ctx, tools: &floor::Tools) -> Result<HashSet<String>, String> {
+    let mut out = HashSet::new();
+    let mut text_paths: Vec<&str> = Vec::new();
+    for (p, _) in &ctx.diff.files {
+        match tools.rule(p) {
+            floor::PathRule::Never => {}
+            floor::PathRule::Counts => {
+                out.insert(p.clone());
+            }
+            floor::PathRule::Text => text_paths.push(p),
         }
     }
-    out
+    if text_paths.is_empty() {
+        return Ok(out);
+    }
+    let specs: Vec<(String, String)> = text_paths
+        .iter()
+        .map(|p| (ctx.base_rev.to_string(), p.to_string()))
+        .collect();
+    let base = ctx.git.read_at(&specs)?;
+    let text = |bytes: Option<Vec<u8>>| bytes.map(|b| String::from_utf8_lossy(&b).into_owned());
+    for (p, base) in text_paths.into_iter().zip(base) {
+        let head = ctx.git.head_file(p)?;
+        if floor::own_text_changes(
+            p,
+            text(base).as_deref(),
+            text(head).as_deref(),
+            tools.harness,
+        ) {
+            out.insert(p.to_string());
+        }
+    }
+    Ok(out)
+}
+
+/// The added and the deleted lines of each path of the diff (rule 4).
+fn diff_lines(ctx: &Ctx) -> Result<HashMap<String, u64>, String> {
+    Ok(ctx
+        .git
+        .diff_lines(ctx.base_rev, true)?
+        .into_iter()
+        .map(|(p, n)| (p, n.added + n.deleted))
+        .collect())
+}
+
+/// The rows `watch` and `size` of one change. A path counts when it belongs to
+/// the change and rule 6 counts it. An item of `Files` counts as its text.
+fn new_rows(
+    ctx: &Ctx,
+    ch: &DiffChange,
+    tools: &floor::Tools,
+    counted: &HashSet<String>,
+    lines: &HashMap<String, u64>,
+    mine: &dyn Fn(&str) -> bool,
+) -> Vec<floor::Row> {
+    let config = ctx.config;
+    let own: Vec<&str> = ctx
+        .diff
+        .files
+        .iter()
+        .map(|(p, _)| p.as_str())
+        .filter(|p| mine(p))
+        .collect();
+    let counting: Vec<&str> = own
+        .iter()
+        .copied()
+        .filter(|p| counted.contains(*p))
+        .collect();
+    let items: Vec<&str> = ch
+        .files
+        .iter()
+        .map(String::as_str)
+        .filter(|i| tools.item_counts(i))
+        .collect();
+    let mut rows = floor::glob_rows(floor::RowId::Watch, &config.watch_paths, &counting, &items);
+    let moment = floor::moment(
+        &ch.change.dir,
+        own.iter().copied(),
+        ch.change.plan.is_some(),
+    );
+    let total: u64 = counting
+        .iter()
+        .map(|p| lines.get(*p).copied().unwrap_or(0))
+        .sum();
+    rows.extend(floor::size_rows(
+        config.large_change,
+        moment,
+        counting.len(),
+        total,
+    ));
+    rows
+}
+
+/// The state of the field `implements:` of the intent of a change (rule 12).
+fn implements_state(ctx: &Ctx, ch: &DiffChange) -> floor::Implements {
+    use floor::{Cause, Implements};
+    let Some(id) = ch.change.implements.clone() else {
+        return Implements::None;
+    };
+    // The id names a decision with the status `accepted` in the base tree.
+    let accepted = match ctx.base.resolve(&id) {
+        Res::Found(i, fragment, exists) => {
+            let d = &ctx.base.docs[i as usize];
+            d.ty == DocType::Decision
+                && d.status_str() == "accepted"
+                && (fragment.is_none() || exists)
+        }
+        _ => false,
+    };
+    if !accepted {
+        return Implements::Fails(id, Cause::NoDecision);
+    }
+    let Some(artifact) = &ch.change.intent else {
+        return Implements::Fails(id, Cause::NoApproval);
+    };
+    if artifact.status != "accepted" {
+        return Implements::Fails(id, Cause::NoApproval);
+    }
+    // The newest approval of the intent holds the same value. With
+    // `approval = "branch"` it is an approval commit of the branch, or the base
+    // tree if the branch did not change the status. Else it is the base tree.
+    let path = &ctx.corpus(ch).docs[artifact.doc as usize].path;
+    let in_base = || {
+        ctx.base.by_path.get(path).is_some_and(|i| {
+            let d = &ctx.base.docs[*i as usize];
+            d.status_str() == "accepted" && d.implements.as_ref().map(|(v, _)| v) == Some(&id)
+        })
+    };
+    let holds = match ctx.branch() {
+        Some(branch) if branch.stopped().is_none() => match branch.intent_approval(path) {
+            Ok(Source::Base) => in_base(),
+            Ok(Source::Branch(a)) => a.implements.as_deref() == Some(id.as_str()),
+            Err(_) => false,
+        },
+        Some(_) => false,
+        None => in_base(),
+    };
+    if holds {
+        Implements::Counts(id)
+    } else {
+        Implements::Fails(id, Cause::NoApproval)
+    }
 }
 
 /// SD905, the part for a change with no delta: the diff of the change touches
