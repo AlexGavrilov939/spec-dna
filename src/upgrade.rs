@@ -159,6 +159,13 @@ fn model_of(text: &str) -> Option<String> {
         .map(|m| m.trim().trim_matches(['"', '\'']).to_string())
 }
 
+/// True if the harness of the final configuration has files to plan: a level
+/// above `none`, or the key `agents-skills`, which also acts at the level `none`
+/// (rules 2 and 5 of the change `agents-skills`).
+fn runs(h: &harness::Harness) -> bool {
+    h.level != Level::None || h.agents_skills.is_some()
+}
+
 /// Step 7: the adapters and the harness files of the final configuration, as
 /// `init` writes them (D148). `from_old` is true if the source is a 0.5 file:
 /// then the plan runs as `init --reconfigure` and it removes an unedited file
@@ -173,7 +180,7 @@ pub fn plan_files(tree: &Tree, fin: &Config, from_old: bool) -> Result<FilesPlan
         adapters: chosen,
         ..FilesPlan::default()
     };
-    if let Some(h) = fin.harness.as_ref().filter(|h| h.level != Level::None) {
+    if let Some(h) = fin.harness.as_ref().filter(|h| runs(h)) {
         let existing = harness_files(&texts);
         let mode = if from_old {
             Mode::Reconfigure
@@ -745,7 +752,19 @@ fn after(tree: &Tree, plan: &Plan) -> Result<After, Fatal> {
             fin.profile,
         ),
     ));
-    if let Some(h) = fin.harness.as_ref().filter(|h| h.level != Level::None) {
+    if let Some(h) = fin.harness.as_ref().filter(|h| runs(h)) {
+        if h.copies_on()
+            && let Some(t) = texts.get(adapters::SKILL_COPY)
+        {
+            diags.extend(check::apply_severity(
+                fin,
+                adapters::check_for(
+                    &[(adapters::SKILL_COPY, t.clone())],
+                    &adapters::project_types(&fin.layers, &fin.types),
+                    fin.profile,
+                ),
+            ));
+        }
         let mut hf: Vec<(String, String)> = texts
             .iter()
             .filter(|(p, _)| harness::wanted(p))
@@ -1227,6 +1246,16 @@ fn project_notes(repo: &Repo, tree: &Tree, plan: &Plan) -> Result<Vec<String>, F
         .chain(records_note(tree, plan, &own))
         .chain(failed_case_note(tree))
         .collect())
+}
+
+/// The note on the key `agents-skills` (rule 13 of the change `agents-skills`),
+/// or `None`. A project of `standard` or `strict` whose configuration has a table
+/// `[harness]` and no key gets it. `upgrade` adds no key.
+fn agents_skills_note(fin: &Config) -> Option<String> {
+    let h = fin.harness.as_ref()?;
+    (fin.profile != config::Profile::Lite && h.agents_skills.is_none()).then(|| {
+        "set [harness] agents-skills = true to write the skills also into .agents/skills/, which Codex and Gemini CLI read".to_string()
+    })
 }
 
 /// The most paths that the note on the test gates and rule files names.
@@ -1870,7 +1899,12 @@ fn check_paths(repo: &Repo, tree: &Tree, plan: &Plan) -> Result<(), Fatal> {
             return Err(Fatal::Refused(m));
         }
     }
-    if let Some(h) = plan.fin.harness.as_ref().filter(|h| h.level != Level::None) {
+    if let Some(h) = plan
+        .fin
+        .harness
+        .as_ref()
+        .filter(|h| h.level != Level::None || h.copies_on())
+    {
         init::refuse_ignored(repo, h).map_err(refused)?;
     }
     for p in &paths {
@@ -1949,6 +1983,10 @@ pub fn run(repo: &Repo, o: &RunOpts) -> Result<u8, Fatal> {
         report.notes.extend(gates_note(&text, &tracked, &|p| {
             std::fs::read_to_string(repo.root.join(p)).ok()
         }));
+        // No commit follows an empty plan, so a second run is silent.
+        if !plan.is_empty() {
+            report.notes.extend(agents_skills_note(&plan.fin));
+        }
         let files = if plan.is_empty() {
             Vec::new()
         } else {

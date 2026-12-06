@@ -423,6 +423,9 @@ pub struct Tools<'a> {
     pub harness: Option<&'a Harness>,
     /// The folder of `[evals]`, if the head has the table.
     pub evals_dir: Option<&'a str>,
+    /// True if the head or the base sets `agents-skills = true`: the 12 copies
+    /// in `.agents/skills/` are then files that `init` writes whole.
+    pub copies: bool,
 }
 
 /// How rule 6 reads a path.
@@ -469,6 +472,7 @@ impl Tools<'_> {
                 .iter()
                 .any(|r| r.agent().is_some_and(|d| d.path() == path))
             || harness::Skill::ALL.iter().any(|s| s.path() == path)
+            || (self.copies && harness::is_copy_path(path))
             || (path == harness::REVIEW && self.harness.is_some_and(|h| h.writes_doc(path)))
             || self
                 .evals_dir
@@ -595,6 +599,7 @@ mod tests {
         Tools {
             harness: None,
             evals_dir: None,
+            copies: false,
         }
     }
 
@@ -847,6 +852,7 @@ mod tests {
         let t = Tools {
             harness: Some(&h),
             evals_dir: Some("evals"),
+            copies: false,
         };
         assert_eq!(t.rule("REVIEW.md"), PathRule::Never);
         assert_eq!(t.rule("evals/example.json"), PathRule::Never);
@@ -855,6 +861,7 @@ mod tests {
         let t = Tools {
             harness: Some(&h),
             evals_dir: None,
+            copies: false,
         };
         assert_eq!(t.rule("REVIEW.md"), PathRule::Counts);
         assert_eq!(t.rule("evals/example.json"), PathRule::Counts);
@@ -862,8 +869,35 @@ mod tests {
         let t = Tools {
             harness: Some(&h),
             evals_dir: None,
+            copies: false,
         };
         assert_eq!(t.rule("REVIEW.md"), PathRule::Counts);
+    }
+
+    #[test]
+    fn the_12_copies_never_count_with_the_key_and_count_with_no_key() {
+        let paths = std::iter::once(adapters::SKILL_COPY.to_string())
+            .chain(harness::Skill::ALL.iter().map(|s| s.copy_path()))
+            .collect::<Vec<_>>();
+        assert_eq!(paths.len(), 12);
+        for copies in [true, false] {
+            let t = Tools {
+                harness: None,
+                evals_dir: None,
+                copies,
+            };
+            for p in &paths {
+                let want = if copies {
+                    PathRule::Never
+                } else {
+                    PathRule::Counts
+                };
+                assert_eq!(t.rule(p), want, "{p} {copies}");
+                assert_eq!(t.item_counts(p), !copies, "{p} {copies}");
+            }
+            // A skill of the project in the folder is no copy.
+            assert_eq!(t.rule(".agents/skills/mine/SKILL.md"), PathRule::Counts);
+        }
     }
 
     /// A generated line with another version in its marker.

@@ -63,12 +63,21 @@ pub enum Adapter {
     AgentsMd,
     ClaudeMd,
     Skill,
+    /// The value `agents-skills` of question 10 (ADR 0038). `standard` and
+    /// `strict` have it. It writes the key `[harness] agents-skills = true`, and
+    /// the copies in `.agents/skills/`.
+    AgentsSkills,
 }
 
-const ADAPTERS: [(Adapter, &str); 3] = [
+/// The default of question 10 in `standard` and `strict` (rule 9 of the change
+/// `agents-skills`): no profile has `agents-skills` in it.
+const STANDARD_ADAPTERS: [Adapter; 3] = [Adapter::AgentsMd, Adapter::ClaudeMd, Adapter::Skill];
+
+const ADAPTERS: [(Adapter, &str); 4] = [
     (Adapter::AgentsMd, "agents-md"),
     (Adapter::ClaudeMd, "claude-md"),
     (Adapter::Skill, "skill"),
+    (Adapter::AgentsSkills, "agents-skills"),
 ];
 
 /// The answer to question 2: the layer graph.
@@ -346,6 +355,10 @@ pub struct Plan {
     pub layout: bool,
     pub budgets: Budgets,
     pub adapters: Vec<Adapter>,
+    /// The default of question 10 in the base: `claude-md` and `skill`, and
+    /// `agents-md` when `AGENTS.md` exists or `CLAUDE.md` does not. `lite` and
+    /// `--reconfigure` offer it (rules 9 and 11 of the change `agents-skills`).
+    pub adapters_base: Vec<Adapter>,
     pub ci: String,
     pub hook: String,
     pub base: String,
@@ -417,6 +430,21 @@ impl Plan {
         self.apply_preset(profile);
     }
 
+    /// The default of question 10 for `--reconfigure`: the default of the base,
+    /// and the value `agents-skills` only in `standard` and `strict`, and only for
+    /// a file that has the key `true` (rule 11). `lite` hides the value, so a key
+    /// that a person set there stays in `plan.harness` and not in the answer.
+    fn reconfigure_adapters(&mut self, profile: Profile) {
+        self.adapters.retain(|a| *a != Adapter::AgentsSkills);
+        let on = self
+            .harness_old
+            .as_ref()
+            .is_some_and(|h| h.agents_skills == Some(true));
+        if on && profile != Profile::Lite {
+            self.adapters.push(Adapter::AgentsSkills);
+        }
+    }
+
     /// The defaults of a profile for a new project: the change policy, the
     /// gate, the answer to question 14, the role `advisor` and the profile of
     /// the parts. A later answer replaces each of them. `--reconfigure` keeps
@@ -443,9 +471,14 @@ impl Plan {
             advisor.model = default_advisor_model(profile);
         }
         if self.kind == "reconfigure" {
+            self.reconfigure_adapters(profile);
             return;
         }
         self.preset = profile;
+        self.adapters = match profile {
+            Profile::Lite => self.adapters_base.clone(),
+            Profile::Standard | Profile::Strict => STANDARD_ADAPTERS.to_vec(),
+        };
         self.change_policy = match profile {
             Profile::Lite => ChangePolicy::TwoClass,
             Profile::Standard | Profile::Strict => ChangePolicy::ThreeClass,
@@ -1034,13 +1067,13 @@ fn defaults(facts: &Facts, root: Option<&str>) -> Plan {
     // The size of the project gives the graph: the documents of the detected
     // roots. A new project has none, so it gets the small graph.
     let documents: usize = rows.iter().map(|r| r.docs).sum();
-    let mut adapters_default = vec![Adapter::Skill];
+    let mut adapters_base = vec![Adapter::Skill];
     let agents = facts.agent_files.iter().any(|f| f == "AGENTS.md");
     let claude = facts.agent_files.iter().any(|f| f == "CLAUDE.md");
     if agents || !claude {
-        adapters_default.insert(0, Adapter::AgentsMd);
+        adapters_base.insert(0, Adapter::AgentsMd);
     }
-    adapters_default.insert(adapters_default.len() - 1, Adapter::ClaudeMd);
+    adapters_base.insert(adapters_base.len() - 1, Adapter::ClaudeMd);
     let (language, language_note) = detected_language(facts);
     Plan {
         kind: if facts.brownfield {
@@ -1098,7 +1131,10 @@ fn defaults(facts: &Facts, root: Option<&str>) -> Plan {
         rows: if layout { layout_rows(docs_root) } else { rows },
         layout,
         budgets: Budgets::Default,
-        adapters: adapters_default,
+        // The profile of a new plan is `standard`, so the default is the one of
+        // `standard`. `apply_preset` sets the default of another profile.
+        adapters: STANDARD_ADAPTERS.to_vec(),
+        adapters_base,
         ci: if facts.ci.iter().any(|c| c == "GitHub Actions") {
             "github".into()
         } else if facts.ci.iter().any(|c| c == "GitLab CI") {
@@ -1257,6 +1293,10 @@ fn current(cfg: &Config, text: &str, facts: &Facts) -> Plan {
         p.harness = h.clone();
         p.harness_old = Some(h.clone());
     }
+    // Question 10 offers the default of the base, and the value `agents-skills`
+    // for a file that has the key `true` (rule 11).
+    p.adapters = p.adapters_base.clone();
+    p.reconfigure_adapters(cfg.profile);
     // A part that the file sets stays. A part that the file has no key for
     // follows its default: `Harness::parse` cannot tell an absent `skills`
     // from `skills = []`, so the raw table decides.
@@ -1787,17 +1827,61 @@ pub(crate) type ReadText<'a> = dyn Fn(&str) -> Option<String> + 'a;
 fn disk(repo: &Repo) -> impl Fn(&str) -> Option<String> + '_ {
     move |p| {
         let path = repo.root.join(p);
+        if harness::is_copy_path(p) {
+            // A copy that is not text has no marker. A lossy text gives it the
+            // error of a file that spec-dna did not generate, and not an overwrite.
+            return path.exists().then(|| read_lossy(&path).unwrap_or_default());
+        }
         path.exists()
             .then(|| std::fs::read_to_string(path).unwrap_or_default())
     }
 }
 
-/// The adapter files for a set of adapters.
+/// The text of a file, with the bytes that are not UTF-8 replaced, as `check`
+/// reads the base.
+fn read_lossy(path: &std::path::Path) -> Option<String> {
+    std::fs::read(path)
+        .ok()
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// Stops `init` if the key `agents-skills` is set and one of the 12 copy paths
+/// is reached through a symbolic link. `init` writes no copy and removes none
+/// through a link, as `upgrade` does not, because the link can lead to
+/// `.claude/skills/`. Nothing changes.
+pub(crate) fn refuse_links(repo: &Repo, h: &Harness) -> Result<(), Fatal> {
+    if h.agents_skills.is_none() {
+        return Ok(());
+    }
+    let mut links: Vec<String> = harness::copy_links(&repo.root)
+        .into_iter()
+        .map(|(_, l)| l)
+        .collect();
+    links.sort();
+    links.dedup();
+    if links.is_empty() {
+        return Ok(());
+    }
+    let named: Vec<String> = links.iter().map(|l| format!("`{l}`")).collect();
+    Err(Fatal::Refused(format!(
+        "{} {} a symbolic link, and each copy in .agents/skills/ must be a real file; init writes and removes no copy through a link. Replace the link, then run `spec-dna init` again. init changes nothing",
+        named.join(", "),
+        if links.len() == 1 { "is" } else { "are" }
+    )))
+}
+
+/// The adapter files for a set of adapters. `copy` is true when the key
+/// `[harness] agents-skills` is `true`: then the adapter copy in
+/// `.agents/skills/` follows the adapter skill, whatever the answer for `skill`.
+/// A copy with a hand edit stays, and the plan of the harness names it. With
+/// `false`, the plan of the harness removes the copy. With no key, `init` reads
+/// no file in `.agents/`.
 pub(crate) fn adapter_changes(
     src: &ReadText,
     chosen: &[Adapter],
     types: &[DocType],
     profile: Profile,
+    copy: bool,
 ) -> Result<Vec<Change>, Fatal> {
     let read = |p: &str| src(p).unwrap_or_default();
     let exists = |p: &str| src(p).is_some();
@@ -1857,6 +1941,25 @@ pub(crate) fn adapter_changes(
                 remove: false,
                 text: new,
                 note: "the skill".into(),
+            });
+        }
+    }
+    if copy {
+        let have = read(adapters::SKILL_COPY);
+        if !have.is_empty() && adapters::skill_block_edited(&have).is_none() {
+            return Err(Fatal::Usage(format!(
+                "{} exists, and spec-dna did not generate it; move it, or set `agents-skills = false` in [harness]",
+                adapters::SKILL_COPY
+            )));
+        }
+        let new = adapters::skill_file_for(types, profile);
+        if have != new && adapters::skill_block_edited(&have) != Some(true) {
+            out.push(Change {
+                path: adapters::SKILL_COPY.into(),
+                created: have.is_empty(),
+                remove: false,
+                text: new,
+                note: "the skill (neutral copy)".into(),
             });
         }
     }
@@ -2114,6 +2217,9 @@ pub fn hook_file_without_spec_dna(path: &str, text: &str) -> String {
 pub fn is_tool_file(config: &Config, path: &str) -> bool {
     adapters::PATHS.contains(&path)
         || harness::is_output_path(path)
+        // The 12 copies in `.agents/skills/` are files of the tool only with the
+        // key `agents-skills = true` (rule 19 of the change `agents-skills`).
+        || (harness::is_copy_path(path) && config.harness.as_ref().is_some_and(Harness::copies_on))
         || HOOK_FILES.contains(&path)
         || path
             .rsplit('/')
@@ -2532,7 +2638,16 @@ fn parse_budgets(w: &str) -> Result<Budgets, String> {
     })
 }
 
-fn parse_adapters(v: &[String]) -> Result<Vec<Adapter>, String> {
+/// The words of the adapters of question 10 for a profile. `lite` has no value
+/// `agents-skills` (rule 8 of the change `agents-skills`).
+fn adapter_words(profile: Profile) -> &'static str {
+    match profile {
+        Profile::Lite => "agents-md, claude-md, skill, none",
+        Profile::Standard | Profile::Strict => "agents-md, claude-md, skill, agents-skills, none",
+    }
+}
+
+fn parse_adapters(v: &[String], profile: Profile) -> Result<Vec<Adapter>, String> {
     let mut out = Vec::new();
     for w in v {
         if w == "none" {
@@ -2540,8 +2655,13 @@ fn parse_adapters(v: &[String]) -> Result<Vec<Adapter>, String> {
         }
         let a = ADAPTERS
             .iter()
-            .find(|x| x.1 == w)
-            .ok_or_else(|| format!("adapter `{w}`: use agents-md, claude-md, skill or none"))?;
+            .find(|x| x.1 == w && (profile != Profile::Lite || x.0 != Adapter::AgentsSkills))
+            .ok_or_else(|| {
+                // The message has `or` before the last word.
+                let words = adapter_words(profile);
+                let (head, last) = words.rsplit_once(", ").unwrap_or(("", words));
+                format!("adapter `{w}`: use {head} or {last}")
+            })?;
         out.push(a.0);
     }
     Ok(out)
@@ -2664,9 +2784,16 @@ fn validate_harness(h: &Harness) -> Result<(), String> {
 
 /// The harness files that exist: (path, text) of `CLAUDE.md`,
 /// `.claude/settings.json`, `REVIEW.md`, `.claude/agents/*.md` and
-/// `.claude/skills/*/SKILL.md`. The adapter skill is not one of them.
+/// `.claude/skills/*/SKILL.md`. The adapter skill is not one of them. The
+/// 12 copies in `.agents/skills/` are, when they exist.
 fn harness_existing(repo: &Repo) -> Vec<(String, String)> {
-    let read = |p: &str| std::fs::read_to_string(repo.root.join(p)).ok();
+    let read = |p: &str| {
+        if harness::is_copy_path(p) {
+            read_lossy(&repo.root.join(p))
+        } else {
+            std::fs::read_to_string(repo.root.join(p)).ok()
+        }
+    };
     let mut out = Vec::new();
     for p in [harness::CLAUDE, harness::SETTINGS, harness::REVIEW] {
         if let Some(t) = read(p) {
@@ -2691,12 +2818,15 @@ fn harness_existing(repo: &Repo) -> Vec<(String, String)> {
             out.push((p, t));
         }
     }
-    for n in names(harness::SKILLS_DIR) {
-        let p = format!("{}{n}/SKILL.md", harness::SKILLS_DIR);
-        if harness::wanted(&p)
-            && let Some(t) = read(&p)
-        {
-            out.push((p, t));
+    // The copies in `.agents/skills/`. `harness::plan` reads them with the key only.
+    for dir in [harness::SKILLS_DIR, harness::NEUTRAL_DIR] {
+        for n in names(dir) {
+            let p = format!("{dir}{n}/SKILL.md");
+            if harness::wanted(&p)
+                && let Some(t) = read(&p)
+            {
+                out.push((p, t));
+            }
         }
     }
     out
@@ -2800,8 +2930,11 @@ pub(crate) fn refuse_ignored(repo: &Repo, h: &Harness) -> Result<(), Fatal> {
         .into_iter()
         .map(|g| g.path)
         .collect();
-    paths.push(harness::CLAUDE.to_string());
-    paths.push(harness::SETTINGS.to_string());
+    // At the level `none`, `init` writes the copies only.
+    if h.level != Level::None {
+        paths.push(harness::CLAUDE.to_string());
+        paths.push(harness::SETTINGS.to_string());
+    }
     for p in paths {
         if repo.git.is_ignored(&p) {
             return Err(Fatal::Usage(format!(
@@ -2837,10 +2970,15 @@ fn plan_harness(
 ) -> Result<Option<HarnessRun>, Fatal> {
     let existing = harness_existing(repo);
     let installed = harness::is_installed(&existing);
-    if new.level == Level::None && !(mode == harness::Mode::Reconfigure && installed) {
+    // The key `agents-skills` keeps the copies at the level `none`: with `true`
+    // `init` writes them, and with `false` it removes them.
+    if new.level == Level::None
+        && new.agents_skills.is_none()
+        && !(mode == harness::Mode::Reconfigure && installed)
+    {
         return Ok(None);
     }
-    if new.level != Level::None {
+    if new.level != Level::None || new.copies_on() {
         refuse_ignored(repo, new)?;
     }
     harness_run(existing, new, old, notes, mode, changes).map(Some)
@@ -2951,6 +3089,35 @@ fn settle_parts(plan: &mut Plan) {
             } else {
                 Protect::FixBranches
             };
+    }
+}
+
+/// Sets the key `[harness] agents-skills` from the answer to question 10 (rules 7,
+/// 10 and 11 of the change `agents-skills`). The value gives `true`. Without the
+/// value, a file that has the key gets `false`, and a file with no key gets none.
+/// `lite` has no value, so a key that a person set there stays. At the level
+/// `none`, the question about the parts does not run, so the skills of the copies
+/// are the skills that are on by default in the release. The call is idempotent.
+fn settle_agents_skills(plan: &mut Plan) {
+    if plan.profile == Profile::Lite {
+        return;
+    }
+    let asked = plan.adapters.contains(&Adapter::AgentsSkills);
+    let key = plan.harness.agents_skills;
+    plan.harness.agents_skills = match (asked, key) {
+        (true, _) => Some(true),
+        (false, Some(_)) => Some(false),
+        (false, None) => None,
+    };
+    if asked && plan.harness.level == Level::None && plan.parts.derive_skills {
+        plan.harness.skills = if plan.change_policy == ChangePolicy::None {
+            Vec::new()
+        } else {
+            profile_skills(plan.preset, Level::Lean, &|s| s.default_on())
+                .into_iter()
+                .filter(|s| !plan.parts.unmarked_skills.contains(s))
+                .collect()
+        };
     }
 }
 
@@ -3834,10 +4001,10 @@ fn ask(plan: &mut Plan, facts: &Facts, io: &mut Ask) -> Result<(), String> {
         }
     ));
     let a = io.line(
-        &Question::Adapters.prompt("Agent adapters (agents-md, claude-md, skill, none)"),
+        &Question::Adapters.prompt(&format!("Agent adapters ({})", adapter_words(plan.profile))),
         &list(&adapter_names(&plan.adapters)),
     );
-    plan.adapters = parse_adapters(&words(&a))?;
+    plan.adapters = parse_adapters(&words(&a), plan.profile)?;
 
     io.say(&format!(
         "    CI: {}. Hooks: {}.",
@@ -4081,7 +4248,7 @@ fn apply_answers(plan: &mut Plan, text: &str) -> Result<bool, String> {
         plan.budgets = parse_budgets(&b)?;
     }
     if let Some(v) = l("adapters")? {
-        plan.adapters = parse_adapters(&v)?;
+        plan.adapters = parse_adapters(&v, plan.profile)?;
     }
     if let Some(c) = s("ci")? {
         plan.ci = check_choice("CI step", &c, &["github", "gitlab", "none"])?;
@@ -4275,6 +4442,16 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         plan.parts = Parts::derived();
         if was_none {
             plan.harness.level = Level::None;
+            // The level `none` holds the key of the copies and their skills.
+            if let Some(old) = plan
+                .harness_old
+                .as_ref()
+                .filter(|h| h.agents_skills.is_some())
+            {
+                plan.harness.agents_skills = old.agents_skills;
+                plan.harness.skills = old.skills.clone();
+                plan.parts.derive_skills = false;
+            }
         }
     } else {
         // A new level can add a role whose agent name the project uses.
@@ -4319,6 +4496,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     settle_change(&mut plan);
     settle_approval(&mut plan);
     settle_parts(&mut plan);
+    settle_agents_skills(&mut plan);
     settle_evals(&mut plan);
     settle_approvals_hook(&mut plan);
     settle_advisor(&mut plan);
@@ -4330,6 +4508,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     settle_change(&mut offered);
     settle_approval(&mut offered);
     settle_parts(&mut offered);
+    settle_agents_skills(&mut offered);
     settle_evals(&mut offered);
     settle_approvals_hook(&mut offered);
     settle_advisor(&mut offered);
@@ -4363,12 +4542,14 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
             },
         });
     }
+    refuse_links(repo, &new_harness)?;
     let types = adapters::project_types(&plan.layers(), &plan.kept_types);
     changes.extend(adapter_changes(
         &disk(repo),
         &plan.adapters,
         &types,
         parsed.profile,
+        new_harness.copies_on(),
     )?);
     let (ci, manual) = ci_changes(repo, &plan);
     changes.extend(ci);
@@ -4637,7 +4818,7 @@ fn resolved_answers(
     let adapter_files: Vec<&str> = changes
         .iter()
         .map(|c| c.path.as_str())
-        .filter(|p| adapters::PATHS.contains(p))
+        .filter(|p| adapters::PATHS.contains(p) || *p == adapters::SKILL_COPY)
         // The harness writes `CLAUDE.md` too, and question 12 lists it.
         .filter(|p| *p != harness::CLAUDE || plan.adapters.contains(&Adapter::ClaudeMd))
         .collect();
@@ -4645,7 +4826,9 @@ fn resolved_answers(
     let ci_files: Vec<&str> = changes
         .iter()
         .map(|c| c.path.as_str())
-        .filter(|p| *p != config::FILE_NAME && !adapters::PATHS.contains(p))
+        .filter(|p| {
+            *p != config::FILE_NAME && !adapters::PATHS.contains(p) && *p != adapters::SKILL_COPY
+        })
         // The starter files of the evals belong to question 14.
         .filter(|p| !evals_paths.iter().any(|e| e == p))
         .filter(|p| !hrun.is_some_and(|h| h.plan.changes.iter().any(|x| x.path == *p)))
@@ -5087,7 +5270,8 @@ pub(crate) fn adapters_of(
         chosen.insert(0, Adapter::AgentsMd);
     }
     let types = adapters::project_types(&cfg.layers, &cfg.types);
-    let mut changes = adapter_changes(src, &chosen, &types, cfg.profile)?;
+    let copy = cfg.harness.as_ref().is_some_and(Harness::copies_on);
+    let mut changes = adapter_changes(src, &chosen, &types, cfg.profile, copy)?;
     for path in HOOK_FILES {
         changes.extend(hook_upgrade(src, path));
     }
@@ -5098,6 +5282,9 @@ pub(crate) fn adapters_of(
 /// files if the configuration has a `[harness]` table. It writes and never
 /// removes.
 fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
+    if let Some(h) = &cfg.harness {
+        refuse_links(repo, h)?;
+    }
     let (chosen, mut changes) = adapters_of(&disk(repo), cfg)?;
     let hrun = match &cfg.harness {
         Some(h) => {
@@ -5872,5 +6059,284 @@ mod tests {
         for bad in ["", "German", "e", "de_DE", "x-private"] {
             assert!(check_language(bad).is_err(), "{bad}");
         }
+    }
+
+    // ---- The copies in `.agents/skills/` (change `agents-skills`) ----
+
+    const COPIES: [&str; 3] = [
+        ".agents/skills/spec-dna/SKILL.md",
+        ".agents/skills/spec-dna-review/SKILL.md",
+        ".agents/skills/spec-dna-post-mortem/SKILL.md",
+    ];
+
+    fn config_with(harness: &str) -> Config {
+        Config::parse(&format!(
+            "spec-dna = \"{VERSION}\"\n[[roots]]\npath = \"docs\"\n{harness}"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_12_copies_are_files_of_the_tool_only_with_the_key_true() {
+        let with = |key: &str| config_with(&format!("[harness]\nlevel = \"lean\"\n{key}"));
+        for p in COPIES {
+            assert!(is_tool_file(&with("agents-skills = true\n"), p), "{p}");
+            assert!(!is_tool_file(&with("agents-skills = false\n"), p), "{p}");
+            assert!(!is_tool_file(&with(""), p), "{p}");
+            assert!(!is_tool_file(&config_with(""), p), "{p}");
+        }
+        // The key opens no other path of the folder.
+        let on = with("agents-skills = true\n");
+        assert!(!is_tool_file(&on, ".agents/skills/mine/SKILL.md"));
+        assert!(!is_tool_file(&on, ".agents/notes.md"));
+    }
+
+    fn reader(files: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let files: Vec<(String, String)> = files
+            .iter()
+            .map(|(p, t)| (p.to_string(), t.to_string()))
+            .collect();
+        move |p| files.iter().find(|f| f.0 == p).map(|f| f.1.clone())
+    }
+
+    #[test]
+    fn the_adapter_copy_follows_the_key_and_not_the_value_skill() {
+        let types = DocType::ALL.to_vec();
+        let skill = adapters::skill_file_for(&types, Profile::Standard);
+        let none: [Adapter; 0] = [];
+        let copy = |src: &ReadText, chosen: &[Adapter], on: bool| {
+            adapter_changes(src, chosen, &types, Profile::Standard, on)
+                .unwrap()
+                .into_iter()
+                .filter(|c| c.path == adapters::SKILL_COPY)
+                .collect::<Vec<_>>()
+        };
+        // With the key, the copy has the bytes of the adapter skill, with no `skill`.
+        let c = copy(&reader(&[]), &none, true);
+        assert_eq!(c.len(), 1);
+        assert_eq!(
+            (c[0].text.as_str(), c[0].created, c[0].remove),
+            (skill.as_str(), true, false)
+        );
+        assert!(copy(&reader(&[]), &none, false).is_empty());
+        // The copy that is current gives no change, an old one is written again.
+        assert!(copy(&reader(&[(adapters::SKILL_COPY, &skill)]), &none, true).is_empty());
+        let old = skill.replacen(&format!("v{VERSION} "), "v0.0.1 ", 1);
+        assert_eq!(
+            copy(&reader(&[(adapters::SKILL_COPY, &old)]), &none, true).len(),
+            1
+        );
+        // A copy with a hand edit stays.
+        let edited = skill.replacen("# spec-dna\n", "# spec-dna!\n", 1);
+        assert!(copy(&reader(&[(adapters::SKILL_COPY, &edited)]), &none, true).is_empty());
+        // A file with no block gives an error with the key, and none without it.
+        let own = reader(&[(adapters::SKILL_COPY, "My own skill.\n")]);
+        let Err(e) = adapter_changes(&own, &none, &types, Profile::Standard, true) else {
+            panic!("a file with no block must give an error");
+        };
+        assert!(
+            matches!(&e, Fatal::Usage(m) if m.starts_with(&format!("{} exists, and spec-dna did not generate it;", adapters::SKILL_COPY))),
+            "{e:?}"
+        );
+        assert!(copy(&own, &none, false).is_empty());
+    }
+
+    #[test]
+    fn init_with_a_configuration_writes_the_adapter_copy_with_the_key_only() {
+        let want = |text: &str| {
+            let cfg = config_with(text);
+            let types = adapters::project_types(&cfg.layers, &cfg.types);
+            let (_, changes) = adapters_of(&reader(&[]), &cfg).unwrap();
+            changes.iter().any(|c| {
+                c.path == adapters::SKILL_COPY
+                    && c.text == adapters::skill_file_for(&types, cfg.profile)
+            })
+        };
+        assert!(want("[harness]\nlevel = \"lean\"\nagents-skills = true\n"));
+        assert!(!want(
+            "[harness]\nlevel = \"lean\"\nagents-skills = false\n"
+        ));
+        assert!(!want("[harness]\nlevel = \"lean\"\n"));
+        assert!(!want(""));
+    }
+
+    fn facts_with_agent_files(files: &[&str]) -> Facts {
+        Facts {
+            agent_files: files.iter().map(|f| f.to_string()).collect(),
+            ..Facts::default()
+        }
+    }
+
+    fn names_of(v: &[Adapter]) -> Vec<String> {
+        adapter_names(v)
+    }
+
+    #[test]
+    fn the_default_of_question_10_follows_the_profile() {
+        let facts = facts_with_agent_files(&["CLAUDE.md"]);
+        for profile in [Profile::Standard, Profile::Strict] {
+            let mut plan = defaults(&facts, None);
+            plan.set_profile(profile);
+            assert_eq!(
+                names_of(&plan.adapters),
+                ["agents-md", "claude-md", "skill"],
+                "{profile:?}"
+            );
+        }
+        // `lite` keeps the default of the base: no `AGENTS.md` next to a `CLAUDE.md`.
+        let mut plan = defaults(&facts, None);
+        plan.set_profile(Profile::Lite);
+        assert_eq!(names_of(&plan.adapters), ["claude-md", "skill"]);
+        plan.set_profile(Profile::Standard);
+        assert_eq!(
+            names_of(&plan.adapters),
+            ["agents-md", "claude-md", "skill"]
+        );
+        // `lite` with an `AGENTS.md`, or with no agent file, has `agents-md`.
+        for files in [&["AGENTS.md", "CLAUDE.md"][..], &[]] {
+            let mut plan = defaults(&facts_with_agent_files(files), None);
+            plan.set_profile(Profile::Lite);
+            assert_eq!(
+                names_of(&plan.adapters),
+                ["agents-md", "claude-md", "skill"],
+                "{files:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_value_agents_skills_is_in_no_default_and_in_no_profile_of_lite() {
+        for profile in [Profile::Lite, Profile::Standard, Profile::Strict] {
+            let mut plan = defaults(&facts_with_agent_files(&[]), None);
+            plan.set_profile(profile);
+            assert!(
+                !plan.adapters.contains(&Adapter::AgentsSkills),
+                "{profile:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_error_and_the_values_of_question_10_follow_the_profile() {
+        let w = |s: &str| vec![s.to_string()];
+        assert_eq!(
+            parse_adapters(&w("agents-skills"), Profile::Lite).unwrap_err(),
+            "adapter `agents-skills`: use agents-md, claude-md, skill or none"
+        );
+        for profile in [Profile::Standard, Profile::Strict] {
+            assert_eq!(
+                parse_adapters(&w("agents-skills"), profile).unwrap(),
+                [Adapter::AgentsSkills]
+            );
+            assert_eq!(
+                parse_adapters(&w("agents-skill"), profile).unwrap_err(),
+                "adapter `agents-skill`: use agents-md, claude-md, skill, agents-skills or none"
+            );
+        }
+        assert_eq!(
+            parse_adapters(&w("skil"), Profile::Lite).unwrap_err(),
+            "adapter `skil`: use agents-md, claude-md, skill or none"
+        );
+        assert!(
+            parse_adapters(&w("none"), Profile::Lite)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    /// The text of the prompts when the person gives the profile and then accepts
+    /// each default.
+    fn prompts_for(profile: &str) -> String {
+        let mut plan = plan_of_empty_repo();
+        let facts = Facts::default();
+        let mut input = std::io::Cursor::new(format!("{profile}\n").into_bytes());
+        let mut out = Vec::new();
+        {
+            let mut io = Ask {
+                input: &mut input,
+                out: &mut out,
+            };
+            ask(&mut plan, &facts, &mut io).unwrap();
+        }
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn the_prompt_of_question_10_has_the_value_in_standard_and_strict_only() {
+        for profile in ["standard", "strict"] {
+            let out = prompts_for(profile);
+            assert!(
+                out.contains("Agent adapters (agents-md, claude-md, skill, agents-skills, none) [agents-md, claude-md, skill]: "),
+                "{profile}\n{out}"
+            );
+        }
+        let out = prompts_for("lite");
+        assert!(
+            out.contains("Agent adapters (agents-md, claude-md, skill, none) ["),
+            "{out}"
+        );
+        assert!(!out.contains("agents-skills"), "{out}");
+    }
+
+    #[test]
+    fn the_answer_to_question_10_sets_the_key_in_standard_and_strict_only() {
+        let mut plan = plan_of_empty_repo();
+        plan.profile = Profile::Standard;
+        // No value and no key: no key.
+        settle_agents_skills(&mut plan);
+        assert_eq!(plan.harness.agents_skills, None);
+        // The value gives `true`.
+        plan.adapters.push(Adapter::AgentsSkills);
+        settle_agents_skills(&mut plan);
+        assert_eq!(plan.harness.agents_skills, Some(true));
+        // No value with a key gives `false`, and the key stays.
+        plan.adapters.retain(|a| *a != Adapter::AgentsSkills);
+        settle_agents_skills(&mut plan);
+        assert_eq!(plan.harness.agents_skills, Some(false));
+        settle_agents_skills(&mut plan);
+        assert_eq!(plan.harness.agents_skills, Some(false));
+        // `lite` has no value, so a key that a person set there stays.
+        for key in [Some(true), Some(false), None] {
+            let mut plan = plan_of_empty_repo();
+            plan.profile = Profile::Lite;
+            plan.harness.agents_skills = key;
+            settle_agents_skills(&mut plan);
+            assert_eq!(plan.harness.agents_skills, key);
+        }
+    }
+
+    #[test]
+    fn the_level_none_with_the_value_gets_the_skills_that_are_on_by_default() {
+        let mut plan = plan_of_empty_repo();
+        plan.profile = Profile::Standard;
+        plan.harness.level = Level::None;
+        plan.adapters.push(Adapter::AgentsSkills);
+        settle_agents_skills(&mut plan);
+        let want = profile_skills(Profile::Standard, Level::Lean, &|s| s.default_on());
+        assert!(!want.is_empty());
+        assert_eq!(plan.harness.skills, want);
+        // With the policy `none`, the list is empty, as it is at the other levels.
+        plan.harness.skills.clear();
+        plan.change_policy = ChangePolicy::None;
+        settle_agents_skills(&mut plan);
+        assert!(plan.harness.skills.is_empty());
+    }
+
+    #[test]
+    fn reconfigure_offers_the_value_only_for_a_file_with_the_key_true_in_standard() {
+        let with = |key: Option<bool>, profile: Profile| {
+            let mut plan = plan_of_empty_repo();
+            plan.kind = "reconfigure";
+            let mut h = Harness::new(Level::Lean);
+            h.agents_skills = key;
+            plan.harness_old = Some(h);
+            plan.reconfigure_adapters(profile);
+            plan.adapters.contains(&Adapter::AgentsSkills)
+        };
+        assert!(with(Some(true), Profile::Standard));
+        assert!(with(Some(true), Profile::Strict));
+        assert!(!with(Some(true), Profile::Lite));
+        assert!(!with(Some(false), Profile::Standard));
+        assert!(!with(None, Profile::Standard));
     }
 }

@@ -79,7 +79,7 @@ Run these commands in the root of your git repository:
 ```sh
 spec-dna init                # asks the questions with the detected defaults, shows a preview, then asks for a confirmation
 spec-dna check
-git add spec-dna.toml CLAUDE.md REVIEW.md .claude evals   # `init` prints the full `git add` command
+git add spec-dna.toml AGENTS.md CLAUDE.md REVIEW.md .claude evals   # `init` prints the full `git add` command
 git commit -m "build: adopt spec-dna"
 ```
 
@@ -90,7 +90,7 @@ git commit -m "build: adopt spec-dna"
 `init` writes these files:
 
 - `spec-dna.toml`, with the pinned version, the profile, the layer graph, the change policy and the document roots. A new project gets one mixed root (`docs`, or the directory of `--root <dir>`) and no `default-type`. The folder of a layer gives the type of a document, so `docs/requirements/loans.md` is a `requirements` document. [docs/config.md](config.md) gives all keys.
-- One line in `CLAUDE.md`, and in `AGENTS.md` when `AGENTS.md` exists or `CLAUDE.md` does not exist. Codex, Cursor and many other agents read `AGENTS.md`. Claude Code reads `CLAUDE.md`. The line tells an agent to run `spec-dna context` once for a task that edits code or documents. It also tells the agent to run `spec-dna check` before the work is complete. It names the 5 rules of the disciplines (test first, cause first, proof before done, review is data and isolated work), the command `spec-dna skill show <name>` that prints the text of a skill, and the approval rule: an agent writes an approval commit only when the owner says so explicitly in the chat. The line has 400 bytes or fewer. On an existing project, `init` adds only this line, and the line never imports another file.
+- One line in `CLAUDE.md`, and one line in `AGENTS.md`. In a new configuration of the profiles `standard` and `strict`, `init` writes `AGENTS.md` also when only `CLAUDE.md` exists. In the profile `lite`, it writes `AGENTS.md` only when `AGENTS.md` exists or `CLAUDE.md` does not exist. Codex, Cursor and many other agents read `AGENTS.md`. Claude Code reads `CLAUDE.md`. The line tells an agent to run `spec-dna context` once for a task that edits code or documents. It also tells the agent to run `spec-dna check` before the work is complete. It names the 5 rules of the disciplines (test first, cause first, proof before done, review is data and isolated work), the command `spec-dna skill show <name>` that prints the text of a skill, and the approval rule: an agent writes an approval commit only when the owner says so explicitly in the chat. The line has 400 bytes or fewer. On an existing project, `init` adds only this line, and the line never imports another file.
 - The skill `.claude/skills/spec-dna/SKILL.md` for Claude Code, with the full procedure for agents.
 - If you choose them: the CI job `.github/workflows/spec-dna.yml`, and a hook in `.pre-commit-config.yaml` or `.husky/pre-commit`.
 - The Claude Code harness (level `lean` by default). It has agent files in `.claude/agents/`, the skills of the workflow pack that are on by default in `.claude/skills/spec-dna-*` (`spec-dna skill list` shows them; the level `full` writes all 11), `REVIEW.md`, entries in `.claude/settings.json` and a model-team line in `CLAUDE.md`. The agent file `acceptor.md` comes with the skill `review`, and the profile `lite` has none. The file `.claude/agents/Explore.md` replaces the built-in `Explore` subagent. [docs/harness.md](harness.md) describes the roles, the models, the hooks and how to remove that file. Each teammate needs spec-dna on `PATH` for the hooks.
@@ -341,11 +341,18 @@ A hook that runs `spec-dna check --staged` also gets the rules of the older vers
 
 If the project has the agent harness, first run `spec-dna init --reconfigure` and choose `none`. `init` removes the generated agent files, the skills, `REVIEW.md`, the model-team line of `CLAUDE.md` and the hook handlers. It keeps the table `[evals]` and the files of the evals.
 
+If `[harness]` has `agents-skills = true`, first set it to `false` in `spec-dna.toml`. With `true`, `init --reconfigure` keeps the key and writes the copies in `.agents/skills/` again, also at the level `none`. With `false`, `init` removes each copy that has no hand edit. It keeps a copy that you edited, and it names that copy.
+
 ```sh
 rm spec-dna.toml
 rm -r .claude/skills/spec-dna "$(git rev-parse --git-dir)/spec-dna"
 rmdir .claude/skills/spec-dna-* 2>/dev/null || true
 rmdir -p .claude/skills 2>/dev/null || true
+if [ ! -L .agents/skills ]; then
+  rm -rf .agents/skills/spec-dna
+  rmdir .agents/skills/spec-dna-* 2>/dev/null || true
+  rmdir -p .agents/skills 2>/dev/null || true
+fi
 for f in AGENTS.md CLAUDE.md; do
   [ -f "$f" ] || continue
   awk '/<!-- spec-dna v/ { held = 0; next } $0 == "" { held++; next }
@@ -356,4 +363,4 @@ done
 cargo uninstall spec-dna
 ```
 
-The loop removes the generated line and the blank line before it. It deletes a file that has no other text. If `init` wrote the CI job or a hook, also remove `.github/workflows/spec-dna.yml` and the `spec-dna` hook in `.pre-commit-config.yaml` or `.husky/pre-commit`. If `init` wrote the evals, also remove the folder `evals` (the value of `[evals] dir`) and `.github/workflows/agent-evals.yml`. `init --reconfigure` keeps these files, because it never deletes a file that you can edit. Your documents are Markdown files, and they do not change.
+The loop removes the generated line and the blank line before it. It deletes a file that has no other text. The `rmdir` lines remove only the folders that are empty, so a skill file that you edited stays in `.claude/skills/` or in `.agents/skills/`. The block leaves `.agents/skills` alone when it is a symbolic link. If `init` wrote the CI job or a hook, also remove `.github/workflows/spec-dna.yml` and the `spec-dna` hook in `.pre-commit-config.yaml` or `.husky/pre-commit`. If `init` wrote the evals, also remove the folder `evals` (the value of `[evals] dir`) and `.github/workflows/agent-evals.yml`. `init --reconfigure` keeps these files, because it never deletes a file that you can edit. Your documents are Markdown files, and they do not change.

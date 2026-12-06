@@ -1,0 +1,51 @@
+$ spec-dna upgrade
+exit: 0
+--- stdout
+wrote .claude/agents/Explore.md
+wrote .claude/agents/fallback-advisor.md
+wrote .claude/agents/model-team.md
+wrote .claude/agents/verifier.md
+wrote .claude/skills/spec-dna-brainstorm/SKILL.md
+wrote .claude/skills/spec-dna-clarify/SKILL.md
+wrote .claude/skills/spec-dna-finish/SKILL.md
+wrote .claude/skills/spec-dna-review/SKILL.md
+wrote .claude/skills/spec-dna-specify/SKILL.md
+wrote .claude/skills/spec-dna-write-plan/SKILL.md
+wrote .claude/skills/spec-dna/SKILL.md
+wrote AGENTS.md
+wrote CLAUDE.md
+wrote REVIEW.md
+wrote spec-dna.toml
+removed .claude/skills/spec-dna-intent/SKILL.md
+removed .claude/skills/spec-dna-plan/SKILL.md
+removed .claude/skills/spec-dna-spec/SKILL.md
+proof: ok (32 ids, 2 requirements, 25 sections, 5 types)
+report:
+  edits of spec-dna.toml beyond the pin (2):
+    `skills` of `[harness]` got the names of 0.7.0: `intent` is now `brainstorm`, `spec` is now `specify` and `clarify`, `plan` is now `write-plan`
+    `skills` of `[harness]`: added `finish`, new in 0.7.0 and on by default for the profile `lite`; remove a name to turn its skill off
+  errors of `check --all` on the new tree: none
+to commit: git add -A -- :/.claude/agents/Explore.md :/.claude/agents/fallback-advisor.md :/.claude/agents/model-team.md :/.claude/agents/verifier.md :/.claude/skills/spec-dna-brainstorm/SKILL.md :/.claude/skills/spec-dna-clarify/SKILL.md :/.claude/skills/spec-dna-finish/SKILL.md :/.claude/skills/spec-dna-intent/SKILL.md :/.claude/skills/spec-dna-plan/SKILL.md :/.claude/skills/spec-dna-review/SKILL.md :/.claude/skills/spec-dna-spec/SKILL.md :/.claude/skills/spec-dna-specify/SKILL.md :/.claude/skills/spec-dna-write-plan/SKILL.md :/.claude/skills/spec-dna/SKILL.md :/AGENTS.md :/CLAUDE.md :/REVIEW.md :/spec-dna.toml
+next: commit the paths above in one commit, in a pull request of its own: spec-dna.toml has edits beyond the pin (SD503).
+note: the advisor rule changed in `CLAUDE.md`: the text that spec-dna writes there now asks for a consult of the advisor only in a change of class `higher-risk`. Before, it asked for one in each change. The rule is text: no gate checks it. The role `advisor` and the key `advisorModel` stay
+spec-dna upgrade: 18 paths changed; nothing is committed; read the 2 items of `report:` above
+--- stderr
+--- status
+_M .claude/agents/Explore.md
+_M .claude/agents/fallback-advisor.md
+_M .claude/agents/model-team.md
+_M .claude/agents/verifier.md
+_D .claude/skills/spec-dna-intent/SKILL.md
+_D .claude/skills/spec-dna-plan/SKILL.md
+_M .claude/skills/spec-dna-review/SKILL.md
+_D .claude/skills/spec-dna-spec/SKILL.md
+_M .claude/skills/spec-dna/SKILL.md
+_M AGENTS.md
+_M CLAUDE.md
+_M REVIEW.md
+_M spec-dna.toml
+?? .claude/skills/spec-dna-brainstorm/
+?? .claude/skills/spec-dna-clarify/
+?? .claude/skills/spec-dna-finish/
+?? .claude/skills/spec-dna-specify/
+?? .claude/skills/spec-dna-write-plan/

@@ -408,6 +408,12 @@ impl Skill {
         format!(".claude/skills/{}/SKILL.md", self.name())
     }
 
+    /// The path of the copy in the neutral folder (ADR 0038):
+    /// `.agents/skills/spec-dna-write-plan/SKILL.md`.
+    pub fn copy_path(self) -> String {
+        format!("{NEUTRAL_DIR}{}/SKILL.md", self.name())
+    }
+
     pub fn kind(self) -> SkillKind {
         match self {
             Skill::Debug | Skill::PostMortem => SkillKind::Event,
@@ -509,6 +515,10 @@ pub struct Harness {
     /// that a file sets, and it writes `true` for `strict` in a file that has
     /// no key.
     pub protect_approvals: Option<bool>,
+    /// `[harness] agents-skills` (ADR 0038): `true` writes a copy of each
+    /// generated skill into `.agents/skills/`, `false` removes the copies, and
+    /// `None` (no key) reads and writes nothing there.
+    pub agents_skills: Option<bool>,
     /// `[harness] subagent-card`: the hooks `subagent-card` and `return-state`.
     /// `None`: the file has no such key, and the hooks are off. `init` writes
     /// the key in a new configuration only.
@@ -718,6 +728,7 @@ impl Harness {
             review_md: false,
             protect_tests: Protect::Off,
             protect_approvals: None,
+            agents_skills: None,
             subagent_card: None,
             fix_limit: None,
             return_states: None,
@@ -733,6 +744,11 @@ impl Harness {
     pub fn writes_doc(&self, path: &str) -> bool {
         self.level != Level::None
             && ((self.review_md && path == REVIEW) || self.skills.iter().any(|s| s.path() == path))
+    }
+
+    /// True if the configuration writes the copies in `.agents/skills/`.
+    pub fn copies_on(&self) -> bool {
+        self.agents_skills == Some(true)
     }
 
     pub fn cfg(&self, role: Role) -> &RoleCfg {
@@ -947,6 +963,11 @@ impl Harness {
             Some(Toml::Boolean(b)) => h.protect_approvals = Some(*b),
             Some(_) => return Err("`harness.protect-approvals` must be true or false".into()),
         }
+        match f.take("agents-skills") {
+            None => {}
+            Some(Toml::Boolean(b)) => h.agents_skills = Some(*b),
+            Some(_) => return Err("`harness.agents-skills` must be true or false".into()),
+        }
         match f.take("subagent-card") {
             None => {}
             Some(Toml::Boolean(b)) => h.subagent_card = Some(*b),
@@ -1060,6 +1081,13 @@ impl Harness {
     pub fn toml_section(&self) -> String {
         let mut s = format!("[harness]\nlevel = {}\n", quote(self.level.name()));
         if self.level == Level::None {
+            // The level `none` holds the key of the copies and their skills only
+            // (rule 10 of the change `agents-skills`).
+            if let Some(b) = self.agents_skills {
+                s += &format!("agents-skills = {b}\n");
+                let skills: Vec<String> = self.skills.iter().map(|k| quote(k.key())).collect();
+                s += &format!("skills = [{}]\n", skills.join(", "));
+            }
             return s;
         }
         let nums = |v: &[u32]| v.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
@@ -1071,6 +1099,9 @@ impl Harness {
         let skills: Vec<String> = self.skills.iter().map(|k| quote(k.key())).collect();
         s += &format!("skills = [{}]\n", skills.join(", "));
         s += &format!("review-md = {}\n", self.review_md);
+        if let Some(b) = self.agents_skills {
+            s += &format!("agents-skills = {b}\n");
+        }
         s += &format!("protect-tests = {}\n", quote(self.protect_tests.name()));
         if let Some(b) = self.protect_approvals {
             s += &format!("protect-approvals = {b}\n");
@@ -1750,11 +1781,13 @@ pub struct Generated {
 }
 
 /// The files that a configuration generates as a whole: the agent files in the
-/// order of the roles, the stage skills in the order of `Skill`, `REVIEW.md`
-/// and the team page. Level `none` gives no file.
+/// order of the roles, the stage skills in the order of `Skill`, their copies in
+/// `.agents/skills/` (with `agents-skills = true`), `REVIEW.md` and the team
+/// page. Level `none` gives no file, except the copies with the key.
 pub fn generated_files(h: &Harness) -> Vec<Generated> {
     let mut out = Vec::new();
     if h.level == Level::None {
+        out.extend(copy_files(h));
         return out;
     }
     for def in &AGENT_DEFS {
@@ -1799,6 +1832,7 @@ pub fn generated_files(h: &Harness) -> Vec<Generated> {
             note: format!("skill {}", skill.name()),
         });
     }
+    out.extend(copy_files(h));
     if h.review_md {
         out.push(Generated {
             path: REVIEW.to_string(),
@@ -1816,6 +1850,123 @@ pub fn generated_files(h: &Harness) -> Vec<Generated> {
         note: "team page".to_string(),
     });
     out
+}
+
+/// The workflow copies in `.agents/skills/`: one for each skill of `skills`,
+/// with the bytes of its file in `.claude/skills/` (rule 2 of the change
+/// `agents-skills`). Only the key `true` gives them. The skill of each copy is
+/// set, so a message names the path of a skill.
+fn copy_files(h: &Harness) -> Vec<Generated> {
+    if !h.copies_on() {
+        return Vec::new();
+    }
+    h.skills
+        .iter()
+        .map(|skill| Generated {
+            path: skill.copy_path(),
+            text: render_skill_with(*skill, h.profile, &h.states()),
+            agent: None,
+            skill: Some(*skill),
+            note: format!("skill {}", skill.name()),
+        })
+        .collect()
+}
+
+/// The folder of the neutral form of the skills (ADR 0038).
+pub const NEUTRAL_DIR: &str = ".agents/skills/";
+
+/// Returns true for the copy of a workflow skill:
+/// `.agents/skills/spec-dna-<skill>/SKILL.md` for one of the 11 names of
+/// `Skill::ALL`. A skill of the project in this folder is none of them.
+pub fn is_workflow_copy(path: &str) -> bool {
+    Skill::ALL.iter().any(|s| s.copy_path() == path)
+}
+
+/// Returns true for one of the 12 paths of the copies: the adapter copy and the
+/// 11 workflow copies.
+pub fn is_copy_path(path: &str) -> bool {
+    path == crate::adapters::SKILL_COPY || is_workflow_copy(path)
+}
+
+/// The 12 paths of the copies: the adapter copy, then the 11 workflow copies.
+pub fn copy_paths() -> Vec<String> {
+    std::iter::once(crate::adapters::SKILL_COPY.to_string())
+        .chain(Skill::ALL.iter().map(|s| s.copy_path()))
+        .collect()
+}
+
+/// The first part of `path`, from `root`, that is a symbolic link: a folder
+/// above the file, or the file itself. Each copy is a real file (rule 2 of the
+/// change `agents-skills`), and a link can lead out of `.agents/skills/`, for
+/// example to `.claude/skills/`. A part that does not exist ends the search.
+pub fn link_of(root: &std::path::Path, path: &str) -> Option<String> {
+    let mut cur = root.to_path_buf();
+    let mut shown = String::new();
+    for part in path.split('/') {
+        cur.push(part);
+        if !shown.is_empty() {
+            shown.push('/');
+        }
+        shown.push_str(part);
+        let meta = std::fs::symlink_metadata(&cur).ok()?;
+        if meta.file_type().is_symlink() {
+            return Some(shown);
+        }
+    }
+    None
+}
+
+/// Each of the 12 copy paths that is reached through a symbolic link, as
+/// `(path of the copy, path of the link)`.
+pub fn copy_links(root: &std::path::Path) -> Vec<(String, String)> {
+    copy_paths()
+        .into_iter()
+        .filter_map(|p| link_of(root, &p).map(|l| (p, l)))
+        .collect()
+}
+
+/// The findings for the symbolic links in the 12 copy paths, with the key
+/// `agents-skills` (rule 2: each copy is a real file): one finding for each
+/// link, at the path of the link. With `true` the real file is absent (SD504).
+/// With `false` the configuration does not generate the file (SD502). `check`
+/// drops each other finding of the paths that a link covers, because it would
+/// read the file through the link.
+pub fn link_diags(root: &std::path::Path, h: &Harness) -> Vec<Diag> {
+    let Some(on) = h.agents_skills else {
+        return Vec::new();
+    };
+    let mut links: Vec<String> = copy_links(root).into_iter().map(|(_, l)| l).collect();
+    links.sort();
+    links.dedup();
+    links
+        .into_iter()
+        .map(|link| {
+            let (code, message) = if on {
+                (
+                    Code::HarnessMissing,
+                    format!(
+                        "`{link}` is a symbolic link, and each copy in .agents/skills/ must be a real file; replace the link with the files, then run `spec-dna init`"
+                    ),
+                )
+            } else {
+                (
+                    Code::AdapterOutdated,
+                    format!(
+                        "the configuration does not generate the copies in .agents/skills/, and `{link}` is a symbolic link; delete the link"
+                    ),
+                )
+            };
+            Diag {
+                doc: link.clone(),
+                path: link,
+                line: 1,
+                code,
+                target: "file".to_string(),
+                message,
+                severity: code.severity(),
+            }
+        })
+        .collect()
 }
 
 /// The folder of the skills of Claude Code.
@@ -1842,13 +1993,16 @@ pub fn is_generated_kind(path: &str) -> bool {
 }
 
 /// Returns true for a path that the harness can write: an agent file in
-/// `.claude/agents`, a skill file, `REVIEW.md`, `.claude/settings.json` and
-/// `CLAUDE.md`. `init` and `check` read these paths.
+/// `.claude/agents`, a skill file, `REVIEW.md`, `.claude/settings.json`,
+/// `CLAUDE.md` and one of the 12 copies in `.agents/skills/`. `init` and
+/// `check` read these paths. A reader that has no key `agents-skills` ignores
+/// the copies.
 pub fn wanted(path: &str) -> bool {
     path == CLAUDE
         || path == SETTINGS
         || path == REVIEW
         || is_skill_path(path)
+        || is_copy_path(path)
         || path
             .strip_prefix(AGENTS_DIR)
             .is_some_and(|r| r.ends_with(".md") && !r.contains('/'))
@@ -1856,12 +2010,19 @@ pub fn wanted(path: &str) -> bool {
 
 /// After the removal of a skill file, removes its folder
 /// (`.claude/skills/spec-dna-intent/`) if the folder is empty. A folder with
-/// another file stays, and so does any error.
+/// another file stays, and so does any error. For a copy in `.agents/skills/`,
+/// it also removes the folders above that are empty then.
 pub(crate) fn remove_empty_skill_dir(root: &std::path::Path, path: &str) {
-    if is_skill_path(path)
+    let copy = is_copy_path(path);
+    if (is_skill_path(path) || copy)
         && let Some(dir) = std::path::Path::new(path).parent()
     {
         let _ = std::fs::remove_dir(root.join(dir));
+        if copy {
+            for up in [".agents/skills", ".agents"] {
+                let _ = std::fs::remove_dir(root.join(up));
+            }
+        }
     }
 }
 
@@ -2975,11 +3136,19 @@ pub fn plan(
             }
         }
     }
-    claude_change(&mut plan, get(CLAUDE), new, mode);
-    settings_change(&mut plan, get(SETTINGS), old, new, mode)?;
+    copy_changes(&mut plan, existing, &expected, new, mode);
+    // At the level `none`, the copies are the only files. The line of
+    // `CLAUDE.md` and the settings stay as they are, unless an earlier harness
+    // is installed: then `init --reconfigure` removes them.
+    if new.level != Level::None || is_installed(existing) {
+        claude_change(&mut plan, get(CLAUDE), new, mode);
+        settings_change(&mut plan, get(SETTINGS), old, new, mode)?;
+    }
     plan.warnings = new.warnings();
     let line = |name: &str, description: &str| format!("- {name}: {description}\n").len();
-    for g in generated_files(new) {
+    // Claude Code lists the skills of `.claude/skills/` only (rule 6).
+    let listed = |g: &Generated| g.path.starts_with(SKILLS_DIR);
+    for g in generated_files(new).iter().filter(|g| listed(g)) {
         if let Some(skill) = g.skill {
             plan.skill_bytes += line(&skill.name(), harness_text::description(skill));
         }
@@ -2994,6 +3163,61 @@ pub fn plan(
             })
             .sum::<usize>();
     Ok(plan)
+}
+
+/// The removals and the `kept` lines of the copies in `.agents/skills/` (rules
+/// 4 and 5 of the change `agents-skills`). With no key, the function reads no
+/// copy. With `false`, it removes each of the 12 paths that has no hand edit, in
+/// each mode, and it keeps the others. With `true`, it removes the copy of a
+/// skill that `skills` no longer lists, in `Mode::Reconfigure` only, and it names
+/// an adapter copy with a hand edit. The workflow copies that `expected` has are
+/// the work of the loop of `plan`.
+fn copy_changes(
+    plan: &mut Plan,
+    existing: &[(String, String)],
+    expected: &[Generated],
+    new: &Harness,
+    mode: Mode,
+) {
+    let Some(on) = new.agents_skills else { return };
+    for (p, t) in existing.iter().filter(|(p, _)| is_copy_path(p)) {
+        if expected.iter().any(|g| g.path == *p) {
+            continue;
+        }
+        let edited = if p == crate::adapters::SKILL_COPY {
+            let Some(edited) = crate::adapters::skill_block_edited(t) else {
+                continue;
+            };
+            // The adapter copy is written by the adapter step, not by `plan`.
+            if on {
+                if edited {
+                    plan.kept.push(format!(
+                        "kept {p}: edited by hand (SD501); delete it and run `spec-dna init` to generate it again"
+                    ));
+                }
+                continue;
+            }
+            edited
+        } else {
+            let Some(m) = file_marker(t) else { continue };
+            m.edited()
+        };
+        // With `true`, a copy that `skills` no longer lists goes with
+        // `init --reconfigure` only, as a file of `.claude/skills/` does.
+        if on && mode != Mode::Reconfigure {
+            continue;
+        }
+        if edited {
+            plan.kept.push(format!("kept {p}: edited by hand (SD501)"));
+        } else {
+            plan.changes.push(FileChange {
+                path: p.clone(),
+                action: Action::Remove,
+                note: "the configuration does not generate it".into(),
+                text: String::new(),
+            });
+        }
+    }
 }
 
 fn claude_change(plan: &mut Plan, current: Option<&str>, new: &Harness, mode: Mode) {
@@ -3127,11 +3351,12 @@ fn settings_change(
 // ---- check ----
 
 /// Checks the harness files of one tree. `files` holds (path, text) of each
-/// existing file that `wanted` accepts. The configuration must have level
-/// other than `none`; otherwise the result is empty.
+/// existing file that `wanted` accepts. Level `none` gives no finding, except
+/// for the copies in `.agents/skills/` with the key `agents-skills` (rule 14 of
+/// the change `agents-skills`). With no key, the function reads no copy.
 pub fn check(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
     let mut out = Vec::new();
-    if h.level == Level::None {
+    if h.level == Level::None && h.agents_skills.is_none() {
         return out;
     }
     let find = |p: &str| files.iter().find(|f| f.0 == p).map(|f| f.1.as_str());
@@ -3145,6 +3370,17 @@ pub fn check(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
         severity: code.severity(),
     };
     let expected = generated_files(h);
+    // The adapter copy has its own marker, so `adapters::check_for` reads its
+    // text. Here it has only the finding for an absent file (rule 15).
+    if h.copies_on() && find(crate::adapters::SKILL_COPY).is_none() {
+        out.push(d(
+            Code::HarnessMissing,
+            crate::adapters::SKILL_COPY,
+            1,
+            "file",
+            "the generated file is absent (the copy of the adapter skill)".into(),
+        ));
+    }
     for g in &expected {
         let Some(text) = find(&g.path) else {
             out.push(d(
@@ -3197,18 +3433,36 @@ pub fn check(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
     }
     // A file with a marker that the configuration does not generate. The scan
     // covers the agent files, the skill files and `REVIEW.md`, but not the
-    // adapter skill (`is_generated_kind`). A file with no marker is the file of
-    // the project.
+    // adapter skill (`is_generated_kind`). With a key `agents-skills`, it covers
+    // the 12 copies too. A file with no marker is the file of the project.
     for (p, t) in files {
-        if !is_generated_kind(p) || expected.iter().any(|g| g.path == *p) {
+        let copy = h.agents_skills.is_some() && is_copy_path(p);
+        // Level `none` scans the copies only: a marked file in `.claude/` is no
+        // finding there, as in 0.8.2.
+        let kind = is_generated_kind(p) && h.level != Level::None;
+        if !(kind || copy) || expected.iter().any(|g| g.path == *p) {
             continue;
         }
-        let Some(m) = file_marker(t) else { continue };
-        if m.edited() {
+        let (edited, line) = if *p == crate::adapters::SKILL_COPY {
+            // With `true`, `adapters::check_for` reads the adapter copy.
+            if h.copies_on() {
+                continue;
+            }
+            match crate::adapters::skill_block_edited(t) {
+                Some(e) => (e, 1),
+                None => continue,
+            }
+        } else {
+            match file_marker(t) {
+                Some(m) => (m.edited(), line_of(t, m.start)),
+                None => continue,
+            }
+        };
+        if edited {
             out.push(d(
                 Code::AdapterModified,
                 p,
-                line_of(t, m.start),
+                line,
                 "file",
                 "the configuration does not generate this file, and it has an edit; delete the file, or delete its marker line to keep it as a file of the project".into(),
             ));
@@ -3221,6 +3475,9 @@ pub fn check(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
                 "the configuration does not generate this file; run `spec-dna init --reconfigure` to remove it".into(),
             ));
         }
+    }
+    if h.level == Level::None {
+        return out;
     }
     let expected_line = claude_line(h).unwrap_or_default();
     let claude_text = find(CLAUDE).unwrap_or("");
@@ -5915,5 +6172,252 @@ opus = "xhigh"
         // `Mode::Upgrade` removes nothing.
         let p = plan(&files, Some(&on), &off, Mode::Upgrade).unwrap();
         assert!(!p.changes.iter().any(|c| c.action == Action::Remove));
+    }
+
+    // ---- The copies in `.agents/skills/` (change `agents-skills`) ----
+
+    /// A harness with 2 skills and the key `key`.
+    fn keyed(level: Level, key: Option<bool>) -> Harness {
+        let mut h = Harness::new(level);
+        h.skills = vec![Skill::Brainstorm, Skill::Review];
+        h.agents_skills = key;
+        h
+    }
+
+    #[test]
+    fn the_key_agents_skills_has_3_states_and_follows_review_md_in_the_file() {
+        assert_eq!(parse("level = \"lean\"\n").unwrap().agents_skills, None);
+        for v in [true, false] {
+            let h = parse(&format!("level = \"lean\"\nagents-skills = {v}\n")).unwrap();
+            assert_eq!(h.agents_skills, Some(v));
+            let text = h.toml_section();
+            let lines: Vec<&str> = text.lines().collect();
+            let at = lines
+                .iter()
+                .position(|l| l.starts_with("review-md"))
+                .unwrap();
+            assert_eq!(lines[at + 1], format!("agents-skills = {v}"));
+            let back: toml::Table = text.parse().unwrap();
+            assert_eq!(Harness::parse(&back["harness"]).unwrap(), h);
+        }
+        for bad in ["\"yes\"", "1", "[true]"] {
+            let e = parse(&format!("level = \"lean\"\nagents-skills = {bad}\n")).unwrap_err();
+            assert_eq!(e, "`harness.agents-skills` must be true or false");
+        }
+        // Guard: no key, no line.
+        assert!(!lean().toml_section().contains("agents-skills"));
+    }
+
+    #[test]
+    fn the_level_none_writes_the_key_and_the_skills_only_with_the_key() {
+        let h = keyed(Level::None, Some(true));
+        assert_eq!(
+            h.toml_section(),
+            "[harness]\nlevel = \"none\"\nagents-skills = true\nskills = [\"brainstorm\", \"review\"]\n"
+        );
+        let t: toml::Table = h.toml_section().parse().unwrap();
+        assert_eq!(Harness::parse(&t["harness"]).unwrap(), h);
+        // Guard: with no key the section is the one of the base.
+        assert_eq!(
+            keyed(Level::None, None).toml_section(),
+            "[harness]\nlevel = \"none\"\n"
+        );
+    }
+
+    #[test]
+    fn the_copies_have_the_bytes_of_their_skill_files_and_none_without_the_key() {
+        for level in [Level::Lean, Level::Full] {
+            let on = keyed(level, Some(true));
+            let g = generated_files(&on);
+            for skill in &on.skills {
+                let own = g.iter().find(|x| x.path == skill.path()).unwrap();
+                let copy = g.iter().find(|x| x.path == skill.copy_path()).unwrap();
+                assert_eq!(own.text, copy.text);
+                assert_eq!(copy.skill, Some(*skill));
+                assert!(copy.path.starts_with(".agents/skills/spec-dna-"));
+            }
+            for key in [None, Some(false)] {
+                let paths: Vec<String> = generated_files(&keyed(level, key))
+                    .into_iter()
+                    .map(|g| g.path)
+                    .collect();
+                assert!(!paths.iter().any(|p| p.starts_with(".agents/")), "{key:?}");
+            }
+        }
+        // The level `none` gives the copies only, and only with `true`.
+        let none: Vec<String> = generated_files(&keyed(Level::None, Some(true)))
+            .into_iter()
+            .map(|g| g.path)
+            .collect();
+        assert_eq!(
+            none,
+            [
+                ".agents/skills/spec-dna-brainstorm/SKILL.md",
+                ".agents/skills/spec-dna-review/SKILL.md"
+            ]
+        );
+        for key in [None, Some(false)] {
+            assert!(generated_files(&keyed(Level::None, key)).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_level_none_with_the_key_scans_the_copies_and_no_other_file() {
+        let marked = render_skill_with(Skill::Review, Profile::Standard, &lean().states());
+        let file = |p: &str| (p.to_string(), marked.clone());
+        let files = [
+            file(".claude/agents/builder.md"),
+            file(".claude/skills/spec-dna-review/SKILL.md"),
+            file(REVIEW),
+            file(&Skill::Review.copy_path()),
+        ];
+        for key in [Some(true), Some(false)] {
+            let diags = check(&keyed(Level::None, key), &files);
+            let paths: Vec<&str> = diags.iter().map(|d| d.path.as_str()).collect();
+            assert!(paths.iter().all(|p| is_copy_path(p)), "{key:?}: {paths:?}");
+        }
+        // With no key, level `none` reads nothing.
+        assert!(check(&keyed(Level::None, None), &files).is_empty());
+    }
+
+    #[test]
+    fn the_copy_paths_are_the_12_paths_and_no_other_file_of_the_folder() {
+        assert!(is_copy_path(".agents/skills/spec-dna/SKILL.md"));
+        for s in Skill::ALL {
+            assert!(is_copy_path(&s.copy_path()), "{}", s.key());
+            assert!(wanted(&s.copy_path()));
+        }
+        assert!(!is_copy_path(".agents/skills/mine/SKILL.md"));
+        assert!(!is_copy_path(".agents/skills/spec-dna-mine/SKILL.md"));
+        // The copies are no file of the harness kind or output of the base.
+        for p in [
+            ".agents/skills/spec-dna/SKILL.md",
+            &Skill::Review.copy_path(),
+        ] {
+            assert!(!is_generated_kind(p));
+            assert!(!is_output_path(p));
+        }
+    }
+
+    #[test]
+    fn the_copies_add_no_byte_to_the_listing_of_claude_code() {
+        let with = plan(
+            &[],
+            None,
+            &keyed(Level::Lean, Some(true)),
+            Mode::Reconfigure,
+        )
+        .unwrap();
+        let without = plan(&[], None, &keyed(Level::Lean, None), Mode::Reconfigure).unwrap();
+        assert_eq!(with.skill_bytes, without.skill_bytes);
+        assert_eq!(with.request_bytes, without.request_bytes);
+        assert!(
+            with.changes
+                .iter()
+                .any(|c| c.path == Skill::Review.copy_path())
+        );
+    }
+
+    #[test]
+    fn with_true_the_plan_writes_the_copies_and_removes_a_stale_one_in_reconfigure_only() {
+        let on = keyed(Level::Lean, Some(true));
+        let mut existing = installed(&on);
+        let stale = Skill::Verify.copy_path();
+        existing.push((
+            stale.clone(),
+            render_skill(Skill::Verify, Profile::Standard),
+        ));
+        let up = plan(&existing, Some(&on), &on, Mode::Upgrade).unwrap();
+        assert!(up.changes.is_empty() && up.kept.is_empty(), "{up:?}");
+        let re = plan(&existing, Some(&on), &on, Mode::Reconfigure).unwrap();
+        assert_eq!(re.changes.len(), 1, "{re:?}");
+        assert_eq!(
+            (re.changes[0].path.as_str(), re.changes[0].action),
+            (stale.as_str(), Action::Remove)
+        );
+        // A copy with a hand edit stays, and the plan names it.
+        let own = Skill::Review.copy_path();
+        for f in existing.iter_mut().filter(|f| f.0 == own) {
+            f.1.push_str("Own line.\n");
+        }
+        let re = plan(&existing, Some(&on), &on, Mode::Upgrade).unwrap();
+        assert!(
+            re.kept
+                .iter()
+                .any(|k| k.starts_with(&format!("kept {own}: edited by hand (SD501)")))
+        );
+        // A file with no marker at the path of a copy is an error.
+        for f in existing.iter_mut().filter(|f| f.0 == own) {
+            f.1 = "My own skill.\n".into();
+        }
+        let e = plan(&existing, Some(&on), &on, Mode::Upgrade).unwrap_err();
+        assert!(
+            e.starts_with(&format!("{own} exists, and spec-dna did not generate it;")),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn with_false_the_plan_removes_each_copy_in_each_mode_and_keeps_an_edited_one() {
+        let on = keyed(Level::Lean, Some(true));
+        let off = keyed(Level::Lean, Some(false));
+        let mut existing = installed(&on);
+        let edited = Skill::Review.copy_path();
+        for f in existing.iter_mut().filter(|f| f.0 == edited) {
+            f.1.push_str("Own line.\n");
+        }
+        for mode in [Mode::Upgrade, Mode::Reconfigure] {
+            let p = plan(&existing, Some(&on), &off, mode).unwrap();
+            let removed: Vec<&str> = p
+                .changes
+                .iter()
+                .filter(|c| c.action == Action::Remove)
+                .map(|c| c.path.as_str())
+                .collect();
+            assert_eq!(
+                removed,
+                [Skill::Brainstorm.copy_path().as_str()],
+                "{mode:?}"
+            );
+            let named: Vec<&String> = p.kept.iter().filter(|k| k.contains(&edited)).collect();
+            assert_eq!(named.len(), 1, "{mode:?}: {:?}", p.kept);
+        }
+    }
+
+    #[test]
+    fn with_no_key_the_plan_reads_no_copy() {
+        let on = keyed(Level::Lean, Some(true));
+        let off = keyed(Level::Lean, None);
+        let existing = installed(&on);
+        for mode in [Mode::Upgrade, Mode::Reconfigure] {
+            let p = plan(&existing, Some(&on), &off, mode).unwrap();
+            assert!(
+                !p.changes.iter().any(|c| c.path.starts_with(".agents/")),
+                "{mode:?}"
+            );
+            assert!(!p.kept.iter().any(|k| k.contains(".agents/")), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn at_the_level_none_with_the_key_the_plan_touches_no_line_and_no_setting() {
+        let h = keyed(Level::None, Some(true));
+        let own = vec![
+            ("CLAUDE.md".to_string(), "# Rules\n".to_string()),
+            (SETTINGS.to_string(), "{\"theme\": \"dark\"}".to_string()),
+        ];
+        for mode in [Mode::Upgrade, Mode::Reconfigure] {
+            let p = plan(&own, Some(&h), &h, mode).unwrap();
+            let paths: Vec<&str> = p.changes.iter().map(|c| c.path.as_str()).collect();
+            assert_eq!(
+                paths,
+                [
+                    ".agents/skills/spec-dna-brainstorm/SKILL.md",
+                    ".agents/skills/spec-dna-review/SKILL.md"
+                ],
+                "{mode:?}"
+            );
+            assert_eq!(p.request_bytes, 0);
+        }
     }
 }

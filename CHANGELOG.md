@@ -11,12 +11,19 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 - The field `implements:` of an intent names an accepted decision. It lifts SD917 for the rows `watch` and `size` only.
 - `next` prints a note for a change below its proposal. `next --json` and `status --json` have the field `proposal`, and `status` has the token `proposal <class>`. Where SD917 is off, as in `lite`, none of them shows.
 - The change guide gives the recipe of 2 pull requests to turn on `[evidence] reports`: the tags and the test run first, with the reports off, then the key alone, because SD503 counts `spec-dna.toml` with each other file. `evidence run` and `evidence stamp` stop with exit code 3 while the key is absent, so the recipe has a guard for the CI step.
+- `[harness] agents-skills = true` writes a copy of each generated skill into `.agents/skills/`, with the bytes of `.claude/skills/`: the adapter skill and each skill of `skills`. Codex and Gemini CLI read this folder. At the level `none`, the skills go into `.agents/skills/` only. With `false` or with no key, `init` writes no file in `.agents/`.
+- With `agents-skills = false`, `init` and `upgrade` remove each copy that has no hand edit, and they keep an edited copy with a `kept` line.
+- Question 10 of `init` has the value `agents-skills` in `standard` and `strict`. It writes the key and the copies.
+- With the key set, SD501, SD502 and SD504 also check the copies, at each level. With `agents-skills = true`, SD503, SD913, the code tree and the rows `watch` and `size` do not count the copies.
+- `docs/agents.md` says what each agent gets. For an agent with no hooks, each control of the Claude Code harness is text only.
+- `upgrade` adds no key. For `standard` and `strict` with a `[harness]` table and no key, it prints a note on `agents-skills` when its plan is not empty.
 
 ### Changed
 
 - SD917 reads one table of rows. With a new key, a `routine` change below the proposal of the row `watch` or `size` gets SD917 with a new message. With no new key, SD917 gives the findings and the messages of 0.8.2. The class for the acceptance reads the 3 rows of 0.8.2 only.
 - `upgrade` adds no key. For `standard` and `strict`, it prints one note that names the test gates and the rule files that no glob of `watch-paths` or `high-risk-paths` matches. The note shows at each run, also when nothing else changes.
 - In each profile, also in `lite`, the help text names `classify`, the error for an unknown answers key lists the 2 new keys, and `check` reads the field `implements:` of an intent (SD101, SD302 and SD901).
+- A new configuration of `standard` and `strict` writes the line of `AGENTS.md` by default, also next to a `CLAUDE.md`. So `init` in a new `standard` project with a lone `CLAUDE.md` writes a new file `AGENTS.md`. This change is visible: add the file to your commit. Claude Code reads `AGENTS.md` only when no `CLAUDE.md` exists, so its requests do not grow. `lite` keeps the default of 0.8.2.
 
 ### Fixed
 
@@ -27,6 +34,7 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 - The warning of a read command on a tree with another pin names the rules that answered and the next step.
 - A pin key in quotes (`"spec-dna" = "..."`) starts the binary of the pin.
 - A root reads no file that `init` or `upgrade` writes whole. An `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` with no `type` in its front matter is no document, unless a pointer of `[conventions]` names it. So the commit of `init` passes its own `check` in a root `.`.
+- A root reads no copy in `.agents/skills/`, whatever the key.
 - `upgrade` writes `card-agents` before `return-states`, as `init` does, so a later `init --reconfigure` changes no line.
 - `init` and `upgrade` remove the key of a hook event whose list is empty. This happens after they remove a handler, such as the `"SubagentStop": []` of 0.8.2.
 - In a tree binary, a file of the versions folder that is no program gives exit code 3, not 4.
@@ -42,6 +50,15 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 - If a change deletes the line `spec-dna check --staged` of a hook file, or the whole hook `spec-dna`, no row of the class floor and no other code reports it.
 - If a harness change is followed by `init`, then `CLAUDE.md`, `AGENTS.md` and `.claude/settings.json` count for the rows `watch` and `size`.
 - If `init` rewrites the adapter line of an older release than 0.7.0, the file counts once for these rows.
+- `init` writes no `agents-skills` by default. Copilot, Amp, opencode and Cursor read both `.claude/skills/` and `.agents/skills/`, and the build could not test whether they list one skill once. Codex 0.162.1 and Gemini CLI 0.68.0 each read `.agents/skills/` only and list a shared name once. In the worst case, each request has 1,059 to 1,431 bytes more. A team of these agents sets the key by hand, or sets no key. A team of these agents and Claude Code keeps the key off.
+- For an agent with no hooks, the controls of the hooks are text only. No eval measures a skill in an agent other than Claude Code.
+- A project that deletes the key, in place of setting `false`, keeps its copies, and no check reads them.
+- `init` with a configuration and `upgrade` read no answer of question 10. Only the key `agents-skills` lasts.
+- `check` does not read a skill file that a person wrote at one of the 12 paths of `.agents/skills/`, with no marker, if `skills` does not list it. With `agents-skills = true`, the rows `watch` and `size` do not count it. This is the rule of `.claude/skills/`.
+- `init` writes the detected list `watch-paths` from the files that git tracks. A new `AGENTS.md` is not in the list when git did not track it at the time of `init`.
+- `init` and `check` do not follow a symbolic link at a copy path. A link stops `init` with exit code 1, and `check` reports it.
+- With `agents-skills = true`, `layer add` updates `.claude/skills/spec-dna/SKILL.md` and not its copy in `.agents/skills/`, so `check` gives SD502 for the copy until `init` runs.
+- A symbolic link at a copy path is an error in the working tree only. If the link and the key are in the base already, `check` reports it as new in each later change.
 
 ## 0.8.2 - 2026-12-05
 

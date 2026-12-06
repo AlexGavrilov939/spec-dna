@@ -94,7 +94,12 @@ done
 grep -q '^\[evals\]' spec-dna.toml || fail "init wrote no [evals] table"
 [ -z "$(gitc status --porcelain)" ] || fail "the Start block left a file of init out of its commit"
 grep -q '@' CLAUDE.md && fail "init wrote an import into CLAUDE.md"
-[ -e AGENTS.md ] && fail "init created AGENTS.md next to an existing CLAUDE.md"
+# Rule 9 of the change `agents-skills`: in `standard`, `init` also writes
+# `AGENTS.md` next to the `CLAUDE.md` of the seed, with the one generated line.
+[ -f AGENTS.md ] || fail "init wrote no AGENTS.md next to an existing CLAUDE.md"
+agents_lines=$(grep -c . AGENTS.md || true)
+[ "$agents_lines" = 1 ] || fail "init wrote $agents_lines non-empty lines to AGENTS.md, not 1"
+grep -q '<!-- spec-dna v[^ ]* h:' AGENTS.md || fail "the line of AGENTS.md has no spec-dna marker"
 bytes=$(spec-dna init | sed -n 's/^per-request prefix: \([0-9]*\) bytes.*/\1/p')
 [ "$bytes" -le 512 ] || fail "the adapters add $bytes bytes to the prompt prefix"
 echo "prompt prefix: $bytes bytes"
@@ -186,10 +191,10 @@ rm -r evals
 gitc add -A
 [ "$(gitc ls-files -s docs)" = "$docs_before" ] || fail "the uninstall changed a document"
 gitc diff --cached --name-status | tee "$work/uninstall.txt"
-# The uninstall removes the harness agent files, the skills, REVIEW.md
-# and the files of the evals. `.claude/settings.json` stays, because it can
-# hold keys of the project.
-if grep -v -E '^D[[:space:]]+(spec-dna\.toml|REVIEW\.md|evals/.*|\.claude/skills/spec-dna(-[a-z]+)*/SKILL\.md|\.claude/agents/[A-Za-z-]+\.md)$|^M[[:space:]]+(CLAUDE\.md|\.claude/settings\.json)$' "$work/uninstall.txt"; then
+# The uninstall removes the harness agent files, the skills, REVIEW.md, the
+# AGENTS.md that `init` wrote and the files of the evals. `.claude/settings.json`
+# stays, because it can hold keys of the project.
+if grep -v -E '^D[[:space:]]+(spec-dna\.toml|AGENTS\.md|REVIEW\.md|evals/.*|\.claude/skills/spec-dna(-[a-z]+)*/SKILL\.md|\.claude/agents/[A-Za-z-]+\.md)$|^M[[:space:]]+(CLAUDE\.md|\.claude/settings\.json)$' "$work/uninstall.txt"; then
     fail "the uninstall changed other files"
 fi
 grep -rl 'spec-dna' docs && fail "a document refers to spec-dna"

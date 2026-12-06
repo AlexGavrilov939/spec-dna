@@ -327,4 +327,56 @@ mod tests {
         assert!(code("README.md"));
         assert!(!code("notes.txt"));
     }
+
+    /// 4 of the 12 paths of `.agents/skills/` (the change `agents-skills`): the adapter
+    /// copy and 3 workflow copies.
+    const NEUTRAL: [&str; 4] = [
+        ".agents/skills/spec-dna/SKILL.md",
+        ".agents/skills/spec-dna-review/SKILL.md",
+        ".agents/skills/spec-dna-tdd/SKILL.md",
+        ".agents/skills/spec-dna-post-mortem/SKILL.md",
+    ];
+
+    /// The default of `tree-exclude` leaves out each Markdown file, so a test of the 12
+    /// paths needs a list that has no Markdown glob.
+    const NO_MD_EXCLUDE: &str = "[evidence]\ntree-exclude = [\"**/*.txt\"]\n";
+
+    #[test]
+    fn the_code_tree_leaves_out_the_12_neutral_paths_with_the_key() {
+        let c = config(&format!(
+            "{NO_MD_EXCLUDE}[harness]\nlevel = \"lean\"\nagents-skills = true\n"
+        ));
+        let code = |p: &str| is_code_path(&c, p, &[]);
+        for p in NEUTRAL {
+            assert!(!code(p), "{p}");
+        }
+        // Only the 12 paths are files of the tool: the other files of the folder
+        // are code, as are the files of the Claude Code form that no rule names.
+        assert!(code(".agents/skills/mine/SKILL.md"));
+        assert!(code(".agents/skills/spec-dna-review/notes.md"));
+        assert!(code(".agents/notes.md"));
+        assert!(code("src/main.rs"));
+    }
+
+    #[test]
+    fn the_code_tree_holds_the_12_neutral_paths_with_the_key_false() {
+        let c = config(&format!(
+            "{NO_MD_EXCLUDE}[harness]\nlevel = \"lean\"\nagents-skills = false\n"
+        ));
+        for p in NEUTRAL {
+            assert!(is_code_path(&c, p, &[]), "{p}");
+        }
+    }
+
+    #[test]
+    fn guard_the_code_tree_holds_the_12_neutral_paths_with_no_key() {
+        let c = config(&format!("{NO_MD_EXCLUDE}[harness]\nlevel = \"lean\"\n"));
+        for p in NEUTRAL {
+            assert!(is_code_path(&c, p, &[]), "{p}");
+        }
+        let c = config(NO_MD_EXCLUDE);
+        for p in NEUTRAL {
+            assert!(is_code_path(&c, p, &[]), "{p}");
+        }
+    }
 }

@@ -1,0 +1,34 @@
+$ spec-dna init --answers <ANSWERS>
+exit: 0
+--- stdout
+spec-dna init: greenfield repository; profile lite; 1 root (see spec-dna.toml)
+wrote spec-dna.toml
+wrote CLAUDE.md
+wrote .claude/skills/spec-dna/SKILL.md
+wrote .claude/agents/verifier.md
+wrote .claude/agents/Explore.md
+wrote .claude/skills/spec-dna-brainstorm/SKILL.md
+wrote .claude/skills/spec-dna-write-plan/SKILL.md
+wrote .claude/skills/spec-dna-finish/SKILL.md
+wrote .claude/agents/model-team.md
+wrote .claude/settings.json
+per-request prefix: 509 bytes for Claude Code (line 398, skill description 111), 0 bytes for AGENTS.md
+note: CODEOWNERS: add the line `docs/intent/*/spec.md @OWNER` to your CODEOWNERS file, and replace `@OWNER` with the owner. `init` does not write that file. Only a higher-risk change has a spec, so the line protects its approval. A higher-risk plan has the same path as a routine plan, so a path rule cannot select it. The process of your repository (for example branch protection) must require the owner for it
+Agent harness: lean (for Claude Code)
+  note: `.claude/agents/Explore.md` replaces the built-in `Explore` subagent of Claude Code, with its model, tools and text. The built-in subagent uses the model of the main session. To remove the file, set `researcher = { claude-code = "none" }` in `[harness.roles]` and run `spec-dna init --reconfigure`.
+  The harness adds about 1248 bytes to each request of the main session (the CLAUDE.md line, the agent descriptions and the skill descriptions).
+  Each teammate needs spec-dna 0.5.0 or later on PATH for the hooks.
+Restart Claude Code. Then check: the header shows the main model, and @ lists the agents.
+to commit: git add spec-dna.toml CLAUDE.md .claude/skills/spec-dna/SKILL.md .claude/agents/verifier.md .claude/agents/Explore.md .claude/skills/spec-dna-brainstorm/SKILL.md .claude/skills/spec-dna-write-plan/SKILL.md .claude/skills/spec-dna-finish/SKILL.md .claude/agents/model-team.md .claude/settings.json
+--- stderr
+--- files
+.claude/agents/Explore.md
+.claude/agents/model-team.md
+.claude/agents/verifier.md
+.claude/settings.json
+.claude/skills/spec-dna-brainstorm/SKILL.md
+.claude/skills/spec-dna-finish/SKILL.md
+.claude/skills/spec-dna-write-plan/SKILL.md
+.claude/skills/spec-dna/SKILL.md
+CLAUDE.md
+spec-dna.toml

@@ -15,6 +15,10 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const AGENTS: &str = "AGENTS.md";
 pub const CLAUDE: &str = "CLAUDE.md";
 pub const SKILL: &str = ".claude/skills/spec-dna/SKILL.md";
+/// The copy of the adapter skill in the neutral folder (ADR 0038). It is a file
+/// of the tool only with `[harness] agents-skills = true`, so it is not in
+/// `PATHS`.
+pub const SKILL_COPY: &str = ".agents/skills/spec-dna/SKILL.md";
 pub const PATHS: [&str; 3] = [AGENTS, CLAUDE, SKILL];
 
 /// The sentence of the approval rule (Q5). The line of `AGENTS.md` and the
@@ -169,6 +173,14 @@ pub fn skill_file_for(types: &[DocType], profile: Profile) -> String {
 /// skills as `- <name>: <description>` lines.
 pub fn skill_prefix_bytes() -> usize {
     format!("- spec-dna: {SKILL_DESCRIPTION}\n").len()
+}
+
+/// `Some(true)` if the text has the `skill` block and a person edited it,
+/// `Some(false)` if the block is whole, and `None` if the text has no such block
+/// (a file of the project). The hash of the block covers its body.
+pub fn skill_block_edited(text: &str) -> Option<bool> {
+    let (_, _, _, hash, body) = find_block(text, "skill")?;
+    Some(hex(&hash_normalized(body)) != hash)
 }
 
 /// Finds a generated block (the skill, or the multi-line block of an older
@@ -380,7 +392,9 @@ pub fn check_for(files: &[(&str, String)], types: &[DocType], profile: Profile) 
             message,
             severity: code.severity(),
         };
-        if *path == SKILL {
+        // The adapter copy has the bytes of the adapter skill (rule 15). The
+        // caller gives it only with `agents-skills = true`.
+        if *path == SKILL || *path == SKILL_COPY {
             let Some((start, _, version, hash, b)) = find_block(text, "skill") else {
                 continue;
             };
@@ -764,5 +778,15 @@ mod tests {
         assert_eq!(without_skill(&agents, "specify"), agents);
         assert_eq!(without_skill(&skill, "specify"), skill);
         assert_eq!(without_skill("plain text\n", "tdd"), "plain text\n");
+    }
+
+    #[test]
+    fn the_block_of_the_adapter_copy_tells_an_edit_from_a_file_of_the_project() {
+        let text = skill_file(&[DocType::Decision]);
+        assert_eq!(skill_block_edited(&text), Some(false));
+        let edited = text.replacen("# spec-dna\n", "# spec-dna!\n", 1);
+        assert_eq!(skill_block_edited(&edited), Some(true));
+        assert_eq!(skill_block_edited("My own skill.\n"), None);
+        assert_eq!(skill_block_edited(""), None);
     }
 }

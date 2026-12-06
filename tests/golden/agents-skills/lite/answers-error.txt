@@ -1,0 +1,8 @@
+$ spec-dna init --answers <ANSWERS>
+exit: 2
+--- stdout
+--- stderr
+spec-dna: adapter `agents-skills`: use agents-md, claude-md, skill or none
+Run `spec-dna --help` for usage.
+--- files
+CLAUDE.md

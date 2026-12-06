@@ -3265,13 +3265,39 @@ fn prefix_bytes(out: &str) -> usize {
         .unwrap()
 }
 
+/// Runs `init` with the profile `profile` and no harness, so that the test sees the
+/// adapter lines only.
+fn init_profile_without_harness(r: &Repo, profile: &str) -> (i32, String, String) {
+    let answers = PathBuf::from(format!("{}-answers-profile.toml", r.dir.display()));
+    fs::write(
+        &answers,
+        format!("profile = \"{profile}\"\nharness = \"none\"\n"),
+    )
+    .unwrap();
+    let out = r.run(&["init", "--answers", answers.to_str().unwrap()]);
+    let _ = fs::remove_file(&answers);
+    out
+}
+
+/// The number of bytes that the line `per-request prefix:` gives for `AGENTS.md`.
+fn agents_md_bytes(out: &str) -> usize {
+    let line = out
+        .lines()
+        .find(|l| l.starts_with("per-request prefix: "))
+        .unwrap();
+    line.strip_suffix(" bytes for AGENTS.md")
+        .and_then(|l| l.rsplit(", ").next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("{line}"))
+}
+
 #[test]
 fn init_on_an_existing_project_adds_one_line() {
     let r = Repo::empty();
     let own = "# Project rules\n\n- Run the tests before a commit.\n";
     r.write("CLAUDE.md", own);
     r.commit("existing project");
-    let (code, out, err) = r.init_without_harness();
+    let (code, out, err) = init_profile_without_harness(&r, "standard");
     assert_eq!(code, 0, "{err}");
     let claude = r.read("CLAUDE.md");
     let added = claude.strip_prefix(own).expect("the own text stays first");
@@ -3279,18 +3305,36 @@ fn init_on_an_existing_project_adds_one_line() {
     assert!(!claude.contains('@'), "no import: {claude}");
     // The line has 400 bytes or fewer with its marker (D6).
     assert!(added.trim().len() <= 400, "{} bytes", added.trim().len());
+    // Rule 9 of `agents-skills`: `standard` writes the line of `AGENTS.md` also
+    // when `CLAUDE.md` exists. Claude Code reads `AGENTS.md` only when no
+    // `CLAUDE.md` exists, so its bytes stay.
     assert!(
-        !r.dir.join("AGENTS.md").exists(),
-        "no new AGENTS.md when CLAUDE.md exists"
+        r.dir.join("AGENTS.md").exists(),
+        "`standard` writes AGENTS.md next to CLAUDE.md: {out}"
     );
+    let agents = r.read("AGENTS.md");
+    assert_eq!(agents.trim_end().lines().count(), 1, "{agents}");
+    assert!(agents.contains("<!-- spec-dna v"), "{agents}");
+    assert!(!agents.contains('@'), "no import: {agents}");
+    assert!(agents.trim().len() <= 400, "{} bytes", agents.trim().len());
+    assert!(out.contains("wrote AGENTS.md\n"), "{out}");
     // The line of 400 bytes or fewer, a line feed and the skill description.
     let bytes = prefix_bytes(&out);
     assert!(bytes <= 401 + 111, "{out}");
-    assert!(out.contains(", 0 bytes for AGENTS.md"), "{out}");
+    // The output names the bytes of the new `AGENTS.md`.
+    let agents_bytes = agents_md_bytes(&out);
+    assert!(
+        agents_bytes > 0 && agents_bytes <= 401,
+        "the bytes of AGENTS.md: {out}"
+    );
     let (code, out, _) = r.run(&["init", "--json"]);
     assert_eq!(code, 0);
     assert!(
         out.contains(&format!("\"prefix_bytes\":{{\"claude_code\":{bytes},")),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("\"agents_md\":{agents_bytes}")),
         "{out}"
     );
     let (code, out, _) = r.run(&["check"]);
@@ -3304,6 +3348,25 @@ fn init_on_an_existing_project_adds_one_line() {
     assert_eq!(r.read("AGENTS.md").lines().count(), 3);
     assert_eq!(r.read("CLAUDE.md").lines().count(), 1);
     assert!(!r.read("CLAUDE.md").contains("@AGENTS.md"));
+}
+
+#[test]
+fn guard_init_in_lite_on_an_existing_project_writes_no_agents_md() {
+    // `lite` keeps the default of 0.8.2: with a `CLAUDE.md` and no `AGENTS.md`,
+    // `init` writes no `AGENTS.md` (rule 9 of `agents-skills`).
+    let r = Repo::empty();
+    let own = "# Project rules\n\n- Run the tests before a commit.\n";
+    r.write("CLAUDE.md", own);
+    r.commit("existing project");
+    let (code, out, err) = init_profile_without_harness(&r, "lite");
+    assert_eq!(code, 0, "{err}");
+    let claude = r.read("CLAUDE.md");
+    let added = claude.strip_prefix(own).expect("the own text stays first");
+    assert_eq!(added.trim_start().lines().count(), 1, "{claude}");
+    assert!(!r.dir.join("AGENTS.md").exists(), "no new AGENTS.md: {out}");
+    assert!(out.contains(", 0 bytes for AGENTS.md"), "{out}");
+    let (code, out, _) = r.run(&["check"]);
+    assert_eq!(code, 0, "{out}");
 }
 
 #[test]
