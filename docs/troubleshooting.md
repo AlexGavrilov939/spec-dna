@@ -71,8 +71,25 @@ Install the pinned version in that folder ([Keep 2 versions](quickstart.md#keep-
 - The pin has 3 numbers, and its first 2 numbers are the first 2 numbers of the binary. A newer pin and a pin of another minor line keep the exit code 3.
 - The file is `<versions>/<pin>/bin/spec-dna`, and it has the execute mode. If it exists and cannot start, the exit code is 4, and the message names the file. The exit code is also 4 for a file that is empty, or that starts with no script line (`#!`) or program header. When the file exists, the message has no line to install it.
 - `SPEC_DNA_VERSIONS` is an absolute path, or it is not set. A relative path gives no folder. `XDG_DATA_HOME`, `HOME` and `LOCALAPPDATA` must be absolute paths too.
-- The binary of the checkout of spec-dna itself (a tree binary) runs no other binary.
+- The binary of the checkout of spec-dna itself (a tree binary) runs no other binary. It also reads no file of the folder of the versions. A file there that is no program gives the exit code 3 for `check`, not 4, and the warning below for a read command.
 - The binary that you started is not the file in the folder. A binary that finds its own canonical path in `SPEC_DNA_DISPATCHED` runs no other binary, and it stops with the message above.
+
+A read command (`status`, `next`, `context` and the others of [the second row](commands.md#the-binary-of-the-pin)) does not stop on a different pin. It prints a warning of 2 lines on stderr and runs the rules of this binary:
+
+```text
+spec-dna: warning: spec-dna.toml pins 0.9.1, this binary is 0.9.3; this output follows the rules of 0.9.3
+  install 0.9.1 for its rules: <versions>/0.9.1/bin/spec-dna
+```
+
+The first line names the rules that answered. The second line gives the next step:
+
+- A tree binary: `this is a tree binary; it runs no binary of the pin`. Use an installed binary of the pin, or move the pin.
+- A pin that is not 3 numbers: run `spec-dna upgrade`.
+- A newer pin: install that version on `PATH`.
+- An older pin of the minor line: install the pin in the folder of the line. Then the command runs the binary of the pin.
+- An older pin of another minor line: run `spec-dna upgrade`.
+
+The stdout and the exit code are those of this binary. A pin key in quotes (`"spec-dna" = "0.9.1"`) selects the binary of the pin as a key with no quotes does.
 
 ## check
 
