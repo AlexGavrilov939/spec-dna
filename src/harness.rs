@@ -3356,7 +3356,10 @@ pub fn check(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
     // the 12 copies too. A file with no marker is the file of the project.
     for (p, t) in files {
         let copy = h.agents_skills.is_some() && is_copy_path(p);
-        if !(is_generated_kind(p) || copy) || expected.iter().any(|g| g.path == *p) {
+        // Level `none` scans the copies only: a marked file in `.claude/` is no
+        // finding there, as in 0.8.2.
+        let kind = is_generated_kind(p) && h.level != Level::None;
+        if !(kind || copy) || expected.iter().any(|g| g.path == *p) {
             continue;
         }
         let (edited, line) = if *p == crate::adapters::SKILL_COPY {
@@ -6175,6 +6178,25 @@ opus = "xhigh"
         for key in [None, Some(false)] {
             assert!(generated_files(&keyed(Level::None, key)).is_empty());
         }
+    }
+
+    #[test]
+    fn the_level_none_with_the_key_scans_the_copies_and_no_other_file() {
+        let marked = render_skill_with(Skill::Review, Profile::Standard, &lean().states());
+        let file = |p: &str| (p.to_string(), marked.clone());
+        let files = [
+            file(".claude/agents/builder.md"),
+            file(".claude/skills/spec-dna-review/SKILL.md"),
+            file(REVIEW),
+            file(&Skill::Review.copy_path()),
+        ];
+        for key in [Some(true), Some(false)] {
+            let diags = check(&keyed(Level::None, key), &files);
+            let paths: Vec<&str> = diags.iter().map(|d| d.path.as_str()).collect();
+            assert!(paths.iter().all(|p| is_copy_path(p)), "{key:?}: {paths:?}");
+        }
+        // With no key, level `none` reads nothing.
+        assert!(check(&keyed(Level::None, None), &files).is_empty());
     }
 
     #[test]
