@@ -15,6 +15,10 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const AGENTS: &str = "AGENTS.md";
 pub const CLAUDE: &str = "CLAUDE.md";
 pub const SKILL: &str = ".claude/skills/spec-dna/SKILL.md";
+/// The copy of the adapter skill in the neutral folder (ADR 0038). It is a file
+/// of the tool only with `[harness] agents-skills = true`, so it is not in
+/// `PATHS`.
+pub const SKILL_COPY: &str = ".agents/skills/spec-dna/SKILL.md";
 pub const PATHS: [&str; 3] = [AGENTS, CLAUDE, SKILL];
 
 /// The sentence of the approval rule (Q5). The line of `AGENTS.md` and the
@@ -169,6 +173,14 @@ pub fn skill_file_for(types: &[DocType], profile: Profile) -> String {
 /// skills as `- <name>: <description>` lines.
 pub fn skill_prefix_bytes() -> usize {
     format!("- spec-dna: {SKILL_DESCRIPTION}\n").len()
+}
+
+/// `Some(true)` if the text has the `skill` block and a person edited it,
+/// `Some(false)` if the block is whole, and `None` if the text has no such block
+/// (a file of the project). The hash of the block covers its body.
+pub fn skill_block_edited(text: &str) -> Option<bool> {
+    let (_, _, _, hash, body) = find_block(text, "skill")?;
+    Some(hex(&hash_normalized(body)) != hash)
 }
 
 /// Finds a generated block (the skill, or the multi-line block of an older
