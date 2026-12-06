@@ -1096,18 +1096,10 @@ impl Change {
 }
 
 /// The targets `<id>#<key>` of the valid `ADD` lines of the changes with an
-/// `accepted` intent, if the tree has no such requirement yet. A `covers:` tag
-/// can name such a requirement before `finish` writes it (SD105). The id is as
-/// the line writes it.
-pub fn pending_adds(corpus: &Corpus) -> HashSet<String> {
-    pending_adds_by_change(corpus)
-        .into_iter()
-        .flat_map(|(_, targets)| targets)
-        .collect()
-}
-
-/// Like `pending_adds`, with the slug of the change of each target. The changes
-/// have the order of their folders. A change with no such target is absent.
+/// `accepted` intent, if the tree has no such requirement yet, for each change
+/// with its slug. A `covers:` tag can name such a requirement before `finish`
+/// writes it (SD105). The id is as the line writes it. The changes have the
+/// order of their folders. A change with no such target is absent.
 pub fn pending_adds_by_change(corpus: &Corpus) -> Vec<(String, HashSet<String>)> {
     let mut out = Vec::new();
     for c in collect(corpus) {
@@ -2314,8 +2306,10 @@ mod tests {
             ("docs/intent/c/intent.md", &intent("closed")),
             ("docs/intent/c/spec.md", spec),
         ]);
-        let got = pending_adds(&c);
-        let mut got: Vec<&str> = got.iter().map(String::as_str).collect();
+        let by_change = pending_adds_by_change(&c);
+        assert_eq!(by_change.len(), 1);
+        assert_eq!(by_change[0].0, "a");
+        let mut got: Vec<&str> = by_change[0].1.iter().map(String::as_str).collect();
         got.sort();
         // `valve#close` is in the tree already.
         assert_eq!(got, ["requirements/new#first", "requirements/valve#flush"]);
