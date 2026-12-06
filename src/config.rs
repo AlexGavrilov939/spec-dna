@@ -2329,14 +2329,19 @@ impl Config {
     /// True for a Markdown file that `init` or `upgrade` writes whole, whatever
     /// the keys are: the adapter skill, the workflow skills, the agent files and
     /// the team page, with the paths of 0.5 and 0.6. It is `harness::is_output_path`
-    /// without `CLAUDE.md` and `REVIEW.md`. A project does not keep a document at
-    /// these paths. `AGENTS.md`, `CLAUDE.md` and `REVIEW.md` can be documents, so
-    /// `Corpus::build` decides on them (change `carry-fixes`, rules 10 and 11).
+    /// without `CLAUDE.md` and `REVIEW.md`, and with the 12 copies in
+    /// `.agents/skills/`. A project does not keep a document at these paths. The
+    /// copies count with no regard to the key `agents-skills`, so a root `.` reads
+    /// none of them (change `agents-skills`, rule 18). `AGENTS.md`, `CLAUDE.md`
+    /// and `REVIEW.md` can be documents, so `Corpus::build` decides on them
+    /// (change `carry-fixes`, rules 10 and 11).
     fn is_written_whole(path: &str) -> bool {
         path.ends_with(".md")
             && path != "CLAUDE.md"
             && path != "REVIEW.md"
-            && (path == crate::adapters::SKILL || crate::harness::is_output_path(path))
+            && (path == crate::adapters::SKILL
+                || crate::harness::is_copy_path(path)
+                || crate::harness::is_output_path(path))
     }
 
     pub fn is_excluded(&self, root: usize, path: &str) -> bool {
@@ -5874,6 +5879,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         assert_eq!(
             hkeys,
             [
+                "agents-skills",
                 "card-agents",
                 "context-meter",
                 "deny",
@@ -5974,5 +5980,17 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             layer.get("additionalProperties"),
             &crate::json::Value::Bool(false)
         );
+    }
+
+    #[test]
+    fn the_12_copies_are_written_whole_and_no_other_file_of_the_folder_is() {
+        assert!(Config::is_written_whole(".agents/skills/spec-dna/SKILL.md"));
+        for skill in crate::harness::Skill::ALL {
+            assert!(Config::is_written_whole(&skill.copy_path()));
+        }
+        assert!(!Config::is_written_whole(".agents/skills/mine/SKILL.md"));
+        assert!(!Config::is_written_whole(
+            ".agents/skills/spec-dna/notes.md"
+        ));
     }
 }

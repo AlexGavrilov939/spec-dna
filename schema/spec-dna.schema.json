@@ -543,6 +543,10 @@
           "description": "If true, `init` writes `REVIEW.md`, the review policy. Default false.",
           "type": "boolean"
         },
+        "agents-skills": {
+          "description": "If true, `init` and `upgrade` write a copy of the adapter skill and of each skill of `skills` into `.agents/skills/`, with the bytes of the files in `.claude/skills/`. Codex and Gemini CLI read this folder. At the level `none`, the skills go into `.agents/skills/` only. If false, `init` and `upgrade` remove each copy that has no hand edit. A file with no key reads and writes nothing in `.agents/`. `init` writes the key in a new configuration only when the answer to question 10 has the value `agents-skills`.",
+          "type": "boolean"
+        },
         "protect-tests": {
           "description": "When the hook `protect-tests` asks the person before an edit of a test file that git tracks: `fix-branches` (on a branch whose name starts with `fix/`), `always` or `off`. Default `off`.",
           "enum": [
