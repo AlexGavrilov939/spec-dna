@@ -77,7 +77,7 @@ The rules are the rules of [the spec](spec.md). The first task of each fix write
     - The agent files of the project in `.claude/agents/` stay documents in a root `.`.
     - After a merge by rebase, or in a shallow clone, `next` does not name `finish` for a change whose code merged earlier.
     - The message of a configuration that does not parse, SD503 and `upgrade` read only a pin key with no quotes.
-- [ ] t25: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open blocker. Hours: 2.
+- [x] t25: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open blocker. Hours: 2.
 - [ ] t26: Run the acceptance pass: `spec-dna next carry-fixes` prints the prompt of the agent `acceptor`, which runs `spec-dna accept carry-fixes --brief` and commits the record. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`. Hours: 2.
 - [ ] t27: Run `spec-dna finish carry-fixes --dry-run`, read the diff, then run `spec-dna finish carry-fixes` in a pull request after the merge of the code. R: the main session. Files: none: `finish` deletes the folder of the change. Verify: `spec-dna finish carry-fixes --dry-run` passes. Hours: 1.
 
