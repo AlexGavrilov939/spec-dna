@@ -1247,9 +1247,10 @@ fn dispatch_to_pin(a: &Args, cwd: &std::path::Path) -> Result<Option<u8>, Fatal>
     let staged = a.staged && a.command == "check";
     // Only the key `spec-dna` is read: the text can have keys of another
     // version, and a command must not print the warnings of the parser twice.
+    // A text that is not TOML gets the line scan (rule 8).
     let Some(pin) = repo
         .config_text(staged)
-        .and_then(|t| config::scan_pin(&t))
+        .and_then(|t| config::read_pin(&t))
         .filter(|p| config::dispatch_pin(p, VERSION))
     else {
         return Ok(None);
