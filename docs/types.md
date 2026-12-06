@@ -215,6 +215,15 @@ An intent has these front matter fields, in addition to `status`. spec-dna reads
 | `class` | `routine` or `higher-risk` | The class of the change ([Change classes](design/0.6.0.md#change-classes)). No `class`, or an empty value, is `routine`. Another value, such as `small-fix`, gives SD302 and counts as `routine`. A small fix has no intent |
 | `areas` | a list of area names | The areas that the change touches. The groups of `[groups]` use them |
 | `from` | one id | The id of the incident that the change answers. It is a reference: SD101 reports an id that names no document, and SD901 checks its direction |
+| `implements` | one id | The id of an accepted decision, or of a section of one, that holds the contract of the change. It is a reference as `from` is: SD101 reports an id that names no document or no section, and SD901 checks its direction. A value that is not a string gives SD302. An empty value is no field |
+
+`implements` lifts SD917 for the rows `watch` and `size` of the class floor ([classify](commands.md#classify)). The field counts only when each of these is true:
+
+- The id names a decision whose status is `accepted` in the base tree. A section of the decision counts when it exists.
+- The intent of the head has the status `accepted`.
+- The newest approval of the intent holds the same value. With `[change] approval = "branch"`, it is the newest approval commit of the branch that set the intent to `accepted`, or the intent of the base tree if the branch did not set the status. With `approval = "base"`, it is the intent of the base tree with the status `accepted`.
+
+With no base, the field does not count. A field that counts lifts SD917 only when each row that applies is `watch` or `size`. It never lifts a row of 0.8.2 (`layer-delta`, `layer-diff` or `path`), it never changes the class for the acceptance, and it never lowers a class. When the field does not count, SD917 and `classify` name the cause ([SD917](diagnostics.md#checks-of-the-change-lifecycle)). To make a field count, write it in the intent, and approve the intent again ([The approval commit](guides/change.md#the-approval-commit)). No other check reads the field as a reference, because a decision is never in the folder of a change.
 
 The templates `intent`, `prd` and `rfc` have `class: routine`, so `spec-dna new intent <slug>` writes it. A project template of an intent keeps its own front matter.
 
