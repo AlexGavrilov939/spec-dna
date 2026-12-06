@@ -256,6 +256,9 @@ tests/hook_approvals.rs              INI
 tests/accept_next.rs                 INI: the item `accept` of `next`. COR is C
 tests/skill_cmd.rs                   INI: the cases of `skill list` and `skill show`. COR: the arguments and the help
 tests/harness_check_step4.rs, tests/evals_checks.rs   DIA
+tests/agents_skills.rs               INI: the key `[harness] agents-skills` in `init` and `upgrade`: the copies in `.agents/skills/`, their removal, question 10 and the note of `upgrade`
+tests/agents_skills_check.rs         DIA: SD501, SD502 and SD504 for the copies in `.agents/skills/`, and the key `[harness] agents-skills` in SD503 and SD913
+tests/agents_skills_lite.rs          TST: the guard of `lite` for the key `agents-skills`. It records its golden files with the binary of the base
 tests/config_step4.rs, tests/eval_run.rs, tests/eval_ab.rs, tests/eval_records.rs, tests/stats_evals.rs   COR
 tests/fixtures/eval-records/         COR
 tests/eval_pack.rs, tests/eval_pack_rest.rs   INI
@@ -271,6 +274,7 @@ tests/upgrade_config.rs, tests/upgrade_pin.rs   COR
 tests/upgrade_first_pr.rs            DIA
 tests/upgrade_fixtures.rs, tests/upgrade_v061.rs   TST
 tests/golden/                        The agent of the command. INI: tests/golden/harness/ (also tests/golden/harness/old-skills/, the skill files that 0.6.1 wrote) and tests/golden/evals/. COR: tests/golden/upgrade/config/
+tests/golden/agents-skills/          TST: the golden files of the guard of `lite` in tests/agents_skills_lite.rs
 tests/fixtures/corpus/               TST
 tests/fixtures/classify/             TST: the data of the history test of the class floor (ADR 0040). DIA: its use in src/floor.rs
 tests/fixtures/brownfield/           INI
