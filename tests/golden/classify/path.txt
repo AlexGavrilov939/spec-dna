@@ -1,0 +1,3 @@
+change dose: class routine, proposal higher-risk (moment code)
+  higher-risk: `src/payments/pay.py` matches `src/payments/**` of `high-risk-paths`
+  question: does an approved higher-risk design hold the contract of this change?

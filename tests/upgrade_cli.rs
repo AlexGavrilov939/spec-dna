@@ -2872,3 +2872,148 @@ fn a_move_of_the_pin_with_a_raise_of_a_severity_gives_no_new_error() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("0 new errors"), "{out}");
 }
+
+// --- the note on the test gates and the rule files (ADR 0040, rule 23) ---
+
+/// The lines of the text of `upgrade` that start with the words of the note of
+/// rule 23.
+fn gates_notes(out: &str) -> Vec<&str> {
+    out.lines()
+        .filter(|l| {
+            l.starts_with("note: ")
+                && (l.contains(" files of test gates and rules match no glob of ")
+                    || l.contains(" file of test gates and rules matches no glob of "))
+        })
+        .collect()
+}
+
+const GATES_TAIL: &str = "; list them in `watch-paths` to get a proposal for a change that edits them (docs/config.md#the-table-change)";
+
+/// The tail for one file: the words agree with "1 file" (STE).
+const GATES_TAIL_ONE: &str = "; list it in `watch-paths` to get a proposal for a change that edits it (docs/config.md#the-table-change)";
+
+/// The fixture of 0.7.1 of a profile, with one edit of `spec-dna.toml`
+/// (`from`, `to`) when `from` is not empty, committed.
+fn v071_with(name: &str, from: &str, to: &str) -> Repo {
+    let repo = Repo::from_fixture(name, &[]);
+    if !from.is_empty() {
+        let text = repo.read("spec-dna.toml");
+        assert!(text.contains(from), "{text}");
+        repo.write("spec-dna.toml", &text.replacen(from, to, 1));
+        repo.commit("edit the configuration");
+    }
+    repo
+}
+
+#[test]
+fn upgrade_names_the_test_gates_and_rule_files_that_no_glob_matches() {
+    for (profile, name) in [("standard", "v071"), ("strict", "v071-strict")] {
+        let repo = v071_with(name, "", "");
+        // The fixture has the 3 files `.pre-commit-config.yaml`, `AGENTS.md`
+        // and `CLAUDE.md`, and no key `watch-paths`.
+        let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        let want = format!(
+            "note: 3 files of test gates and rules match no glob of `[change] watch-paths` or `high-risk-paths`: .pre-commit-config.yaml, AGENTS.md, CLAUDE.md{GATES_TAIL}"
+        );
+        assert_eq!(gates_notes(&out), [want.as_str()], "{profile}: {out}");
+        // The real run prints it too, and adds no key.
+        let (code, out, err) = upgrade(&repo, &[]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        assert_eq!(gates_notes(&out), [want.as_str()], "{profile}: {out}");
+        let config = repo.read("spec-dna.toml");
+        for key in ["watch-paths", "large-change"] {
+            assert!(!config.contains(key), "{profile}: {key}: {config}");
+        }
+        // The note also shows when there is nothing to change.
+        repo.commit("upgrade");
+        let (code, out, err) = upgrade(&repo, &[]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        assert!(out.contains("nothing to change"), "{profile}: {out}");
+        assert_eq!(gates_notes(&out), [want.as_str()], "{profile}: {out}");
+    }
+}
+
+#[test]
+fn the_note_leaves_out_a_file_that_a_glob_of_watch_paths_or_high_risk_paths_matches() {
+    let repo = v071_with(
+        "v071",
+        "high-risk-paths = []",
+        "high-risk-paths = [\"CLAUDE.md\"]\nwatch-paths = [\"AGENTS.md\"]",
+    );
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let want = format!(
+        "note: 1 file of test gates and rules matches no glob of `[change] watch-paths` or `high-risk-paths`: .pre-commit-config.yaml{GATES_TAIL_ONE}"
+    );
+    assert_eq!(gates_notes(&out), [want.as_str()], "{out}");
+    // Each file has a glob: no note.
+    let repo = v071_with(
+        "v071",
+        "high-risk-paths = []",
+        "high-risk-paths = [\"CLAUDE.md\"]\nwatch-paths = [\"AGENTS.md\", \".pre-commit-config.yaml\"]",
+    );
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(gates_notes(&out).is_empty(), "{out}");
+}
+
+#[test]
+fn the_note_names_at_most_8_paths_then_and_n_more() {
+    let repo = Repo::from_fixture("v071", &[]);
+    for name in [
+        "pytest.ini",
+        "tox.ini",
+        "jest.config.js",
+        "vitest.config.ts",
+        "lefthook.yml",
+        "CONTRIBUTING.md",
+        "CODEOWNERS",
+    ] {
+        repo.write(name, "x\n");
+    }
+    repo.commit("gates");
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let want = format!(
+        "note: 10 files of test gates and rules match no glob of `[change] watch-paths` or `high-risk-paths`: .pre-commit-config.yaml, AGENTS.md, CLAUDE.md, CODEOWNERS, CONTRIBUTING.md, jest.config.js, lefthook.yml, pytest.ini, and 2 more{GATES_TAIL}"
+    );
+    assert_eq!(gates_notes(&out), [want.as_str()], "{out}");
+}
+
+#[test]
+fn a_file_below_the_root_and_a_manifest_are_no_gate_for_the_note() {
+    let repo = Repo::from_fixture("v071", &[]);
+    repo.write("sub/jest.config.js", "x\n");
+    repo.write("sub/AGENTS.md", "x\n");
+    repo.write("package.json", "{}\n");
+    repo.write("pyproject.toml", "[project]\n");
+    repo.commit("files that the rule does not list");
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // The note names the 3 files of the fixture and none of the new files.
+    let notes = gates_notes(&out);
+    assert_eq!(notes.len(), 1, "{out}");
+    assert!(
+        notes[0].starts_with("note: 3 files of test gates and rules match"),
+        "{out}"
+    );
+}
+
+#[test]
+fn lite_and_the_policy_none_get_no_note_on_the_test_gates() {
+    // `lite` has the files of the note, and no note (guard of the other cases).
+    let repo = v071_with("v071-lite", "", "");
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(gates_notes(&out).is_empty(), "{out}");
+    // The same project in `standard` gets the note: the files are the same.
+    let repo = v071_with("v071", "", "");
+    let (_, out, _) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(gates_notes(&out).len(), 1, "{out}");
+    // The policy `none` gets no note.
+    let repo = v071_with("v071", "policy = \"three-class\"", "policy = \"none\"");
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(gates_notes(&out).is_empty(), "{out}");
+}

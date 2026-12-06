@@ -6,7 +6,17 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 
 ### Added
 
+- `spec-dna classify [<slug>] [--base <rev>] [--json]` prints a proposal of the class of a change, its moment and its reasons. It writes nothing, and it never exits with 1 (ADR 0040).
+- `[change] large-change = { files = <n>, lines = <n> }` and `[change] watch-paths` turn on the rows `size` and `watch` of the class floor. `init` writes `{ files = 100, lines = 10000 }` and the detected test gates and rule files in a new configuration of `standard` and `strict`. The answers keys are `change-large-change` and `change-watch-paths`.
+- The field `implements:` of an intent names an accepted decision. It lifts SD917 for the rows `watch` and `size` only.
+- `next` prints a note for a change below its proposal. `next --json` and `status --json` have the field `proposal`, and `status` has the token `proposal <class>`. Where SD917 is off, as in `lite`, none of them shows.
 - The change guide gives the recipe of 2 pull requests to turn on `[evidence] reports`: the tags and the test run first, with the reports off, then the key alone, because SD503 counts `spec-dna.toml` with each other file. `evidence run` and `evidence stamp` stop with exit code 3 while the key is absent, so the recipe has a guard for the CI step.
+
+### Changed
+
+- SD917 reads one table of rows. With a new key, a `routine` change below the proposal of the row `watch` or `size` gets SD917 with a new message. With no new key, SD917 gives the findings and the messages of 0.8.2. The class for the acceptance reads the 3 rows of 0.8.2 only.
+- `upgrade` adds no key. For `standard` and `strict`, it prints one note that names the test gates and the rule files that no glob of `watch-paths` or `high-risk-paths` matches. The note shows at each run, also when nothing else changes.
+- In each profile, also in `lite`, the help text names `classify`, the error for an unknown answers key lists the 2 new keys, and `check` reads the field `implements:` of an intent (SD101, SD302 and SD901).
 
 ### Fixed
 
@@ -29,6 +39,9 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 - A byte order mark before the front matter hides the front matter, so a typed `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` with a mark counts as untyped. In a root `.`, `check` then leaves the file out with no message. Remove the mark.
 - After a merge by rebase, or in a shallow clone, `next` does not name `finish` for a change whose code merged earlier.
 - The message of a configuration that does not parse, SD503 and `upgrade` read only a pin key with no quotes.
+- If a change deletes the line `spec-dna check --staged` of a hook file, or the whole hook `spec-dna`, no row of the class floor and no other code reports it.
+- If a harness change is followed by `init`, then `CLAUDE.md`, `AGENTS.md` and `.claude/settings.json` count for the rows `watch` and `size`.
+- If `init` rewrites the adapter line of an older release than 0.7.0, the file counts once for these rows.
 
 ## 0.8.2 - 2026-12-05
 

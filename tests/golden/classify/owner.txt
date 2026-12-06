@@ -1,0 +1,2 @@
+diff: proposal routine (moment code)
+  routine: `src/other.py` has the role `valve-reviewer` of `[owners]`

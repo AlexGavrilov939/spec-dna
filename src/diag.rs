@@ -230,6 +230,10 @@ const ROLLUP_INVALID_FIX: &str = "Fix the pin. Write `<doc-id>#<key>@<16 hex>` f
 
 const ROLLUP_NO_AREA_FIX: &str = "A summary is the file `<summaries folder>/<area>.md` of an area, and `<area>` must be a folder of a source layer: the layer `requirements`, or a layer that `rolls-up` names. Move the summary to the path of an existing area, or delete it. `spec-dna new summary <area>` writes a summary at the right path.";
 
+/// The fix of SD917 for the message of rule 10 (ADR 0040): the class floor has a
+/// row `watch` or `size`.
+const CLASS_FLOOR_FIX: &str = "Raise the class of the intent to `higher-risk`. If only the rows `watch` and `size` apply and an accepted decision holds the contract of the change, name it in `implements:` of the intent and approve the intent again.";
+
 pub const STALE_AFTER_FINISH_FIX: &str = "Run `git revert --no-commit` on the commit of `finish`, delete `<folder>/acceptance.toml`, and commit. The revert commit then holds no record, so it gives no SD932. Merge the base, run `spec-dna accept <slug>` again from a new brief, and run `spec-dna finish <slug>` again.";
 
 impl Diag {
@@ -270,6 +274,7 @@ impl Diag {
             Code::TypeInvalid if said(NO_SUMMARY_LAYER_MARK) => NO_SUMMARY_LAYER_FIX,
             Code::StatusTransition if said(REWORK_MARK) => REWORK_FIX,
             Code::SummaryIncomplete if said(ROLLUP_KEY_MARK) => ROLLUP_INCOMPLETE_FIX,
+            Code::ClassTooLow if crate::floor::is_below_message(&self.message) => CLASS_FLOOR_FIX,
             Code::PinInvalid if said(ROLLUP_KEY_MARK) => ROLLUP_INVALID_FIX,
             Code::SummaryNoArea if said(ROLLUP_KEY_MARK) => ROLLUP_NO_AREA_FIX,
             // The message names the place: the fix follows it.

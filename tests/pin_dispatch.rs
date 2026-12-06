@@ -133,6 +133,31 @@ fn a_command_on_an_older_pin_runs_the_binary_of_the_pin() {
 }
 
 #[test]
+fn classify_runs_the_binary_of_the_pin() {
+    // `classify` is a read command (rule 14 of the spec `class-floor`). The test
+    // has no effect at a version `x.y.0`, which has no older pin.
+    let Some(pin) = older_pin() else { return };
+    let lab = Lab::new();
+    let script = lab.install(&pin);
+    let r = pinned(&pin);
+    let (code, out, err) = lab.run(&r, &["classify", "--json"]);
+    assert_eq!(code, 7, "{out}{err}");
+    assert!(lab.ran(), "{out}{err}");
+    assert!(out.contains("args: classify --json\n"), "{out}");
+    assert!(
+        out.contains(&format!("dispatched: {}\n", canonical(&script))),
+        "{out}"
+    );
+    // A newer pin: the refusal of 0.8.1 stays, and no script runs.
+    let lab = Lab::new();
+    lab.install(&newer_pin());
+    let r = pinned(&newer_pin());
+    let (code, out, err) = lab.run(&r, &["classify"]);
+    assert_eq!(code, 3, "{out}{err}");
+    assert!(!lab.ran(), "{out}{err}");
+}
+
+#[test]
 fn a_command_that_only_warns_runs_the_binary_of_the_pin() {
     // `status` read the pin and warned in 0.8.1.
     let Some(pin) = older_pin() else { return };

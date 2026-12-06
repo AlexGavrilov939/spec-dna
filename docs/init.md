@@ -117,11 +117,29 @@ The numbers are the numbers of the question in the `--json` output.
 
 Question 2 writes the tables `[layers.<name>]` of the graph. The layers give the types of the project, so `init` writes no `types` key. Question 3 writes `areas = [...]`, if the answer has a name. `init` never proposes a group: add a `[groups]` table manually.
 
-Questions 4 and 5 write the table `[change]` with 6 keys (and the 2 keys of the approval, below): `policy`, `gate`, `high-risk-layers`, `high-risk-paths` (`[]`), `shared-paths` and `max-fanout` (`8`). The default of `high-risk-layers` is `["interfaces", "rules"]`, without the layers that the chosen graph does not have. The `small` graph has no `interfaces` layer, so it gives `["rules"]`. A new project gets the table.
+Questions 4 and 5 write the table `[change]` with 6 keys (and the 2 keys of the approval, below): `policy`, `gate`, `high-risk-layers`, `high-risk-paths` (`[]`), `shared-paths` and `max-fanout` (`8`). The default of `high-risk-layers` is `["interfaces", "rules"]`, without the layers that the chosen graph does not have. The `small` graph has no `interfaces` layer, so it gives `["rules"]`. A new project gets the table. A new configuration of `standard` and `strict` has 2 more keys, `large-change` and `watch-paths` ([The keys of the class floor](#the-keys-of-the-class-floor)).
 
 `shared-paths` lists the documents that each change can edit, so SD913 does not report them. No question asks for it. For a new project, `init` writes the top file of each layer that has the type `roadmap` or `questions`, as `spec-dna new` writes it, and each Markdown file whose name is `roadmap`, `questions` or `open-questions`, in lowercase and without `.md`. The list is sorted and has no repeated path. The graphs `small` and `default` give `["docs/questions.md", "docs/roadmap.md"]`.
 
 The table also has the keys `approval` and `approvers` (see [Approval in the branch](config.md#approval-in-the-branch)). The second prompt of question 5 asks for them, as [The approvers](#the-approvers) says.
+
+### The keys of the class floor
+
+In a new configuration of `standard` and `strict` with a policy other than `none`, `init` writes 2 more keys in the table `[change]`. Each key has a comment:
+
+```toml
+large-change = { files = 100, lines = 10000 }  # a diff with more files or more lines gets a higher-risk proposal (ADR 0040)
+watch-paths = ["AGENTS.md", "CONTRIBUTING.md"]  # test gates and rule files: a change that edits one gets a higher-risk proposal (ADR 0040)
+```
+
+The keys turn on the rows `size` and `watch` of the class floor ([config.md](config.md#the-class-floor)). No question asks for them, and the preview shows both lines. The list `watch-paths` can be empty. `--non-interactive` writes the detected list. `lite` writes neither key. With `--reconfigure`, `init` keeps the keys that the file has, and it adds none. An answers key sets a key also with `--reconfigure` ([Answers file](#answers-file)).
+
+The detected list holds each path from the root of the repository that git tracks and that is one of these:
+
+- A test gate: `pytest.ini`, `tox.ini`, `jest.config.*`, `vitest.config.*`, `playwright.config.*`, `.config/nextest.toml`, `phpunit.xml*`, `karma.conf.*`, `.mocharc.*`, `.pre-commit-config.yaml`, `.husky/pre-commit` and `lefthook.yml`. Each file directly in `.github/workflows/`, and `.gitlab-ci.yml`, is a test gate when it has a line that runs the tests. The rules of [A hook that runs the tests](#a-hook-that-runs-the-tests) select the command. The line can start with a list mark `-` and with the key `run:` or `script:`. A line of another key, such as `name: Run pytest`, does not count.
+- A rule file: `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `CODEOWNERS`, `.github/CODEOWNERS`, `_typos.toml`, `typos.toml` and `.typos.toml`.
+
+The list is sorted. A file in a subfolder, such as `tests/fixtures/x/jest.config.js`, is not in it. `pyproject.toml` and `package.json` are not in it either. `upgrade` adds no key. For a project of `standard` or `strict`, it prints a note that names the files of this list that no glob matches ([upgrade](commands.md#upgrade)).
 
 ### The preset of a profile
 
@@ -314,6 +332,8 @@ profile = "standard"
 graph = "default"               # "small", "default" or "custom"
 areas = ["valves", "sensors"]   # folders of requirements/; [] or "none": one folder
 change-policy = "three-class"   # "three-class", "two-class" or "none"
+change-large-change = { files = 100, lines = 10000 }  # replaces the default of large-change
+change-watch-paths = ["CONTRIBUTING.md"]  # globs; [] for none; replaces the detected list
 gate = "block"                  # "block", "warn" or "off"; not used with the policy "none"
 approvers = ["you@example.test"]  # persons only; [] for none; an agent address gives exit code 2
 evidence = "warning"            # "profile", "off", "warning" or "error"
@@ -345,6 +365,8 @@ default-type = "requirements"
 
 The `[[roots]]` tables use the keys of `spec-dna.toml` ([config.md](config.md)).
 
+The answers keys `change-large-change` and `change-watch-paths` replace the detected values of the keys of [the class floor](#the-keys-of-the-class-floor). `change-large-change` is an inline table `{ files, lines }`, with the rules of the key `large-change` ([config.md](config.md#the-class-floor)). `change-watch-paths` is a list of globs. A bad value gives exit code 2 and a message that names the answers key. In `lite`, `init` writes neither key, also with an answers key. It prints the line ``note: the answers keys `change-large-change` and `change-watch-paths` have no effect in `lite`; SD917 is off`` for each run whose answers file has one of them.
+
 The answers key `types` of 0.5 does not exist in 0.6. An answers file with this key gives an error that names `graph`. The key `types` of `spec-dna.toml` stays: it narrows the types of the layers. `graph = "custom"` is only for `--reconfigure`, because a new project has no layers to keep.
 
 `harness-models` has one `role=model[:effort]` word for each role that you change. A role that is not in the list keeps its default. A role that the level does not include is an error. The model `none` disables a role, and `inherit` writes no model.
@@ -363,7 +385,7 @@ With `custom`, `init` writes the current `[layers.<name>]` tables again, in the 
 
 - `install-source`, `self-urls`, `types`, `[repos]`, `[lint]`, `[context]`, `[groups]`, `[templates]` and `[owners]`
 - the table `[evals]`, as question 14 says: `skeleton` keeps it as it is
-- the keys of `[change]` that no question asks for: `high-risk-layers`, `high-risk-paths`, `shared-paths`, `max-fanout`, `max-task-files`, `acceptance-for`, `higher-risk-acceptors`, `invariants`, `approval`, `approvers` and `base`. `max-task-files` and `acceptance-for` stay only if the file sets them. `higher-risk-acceptors` and `invariants` stay as the file sets them, and `strict` writes them for a file that has no such key. A value that equals the default of the profile stays. `base` is the local branch of the change checks. `init` never asks for it, and it stays as you set it. `high-risk-layers` stays only if it is not the default of the current graph. If it is that default, `init` writes the default of the new graph, so a file that changes from the small graph to the default graph gets `["interfaces", "rules"]`. In each case, `init` writes only the layers that the new graph has. A list that you set, such as `[]`, stays. The answers of questions 4 and 5 replace `policy` and `gate`
+- the keys of `[change]` that no question asks for: `high-risk-layers`, `high-risk-paths`, `large-change`, `watch-paths`, `shared-paths`, `max-fanout`, `max-task-files`, `acceptance-for`, `higher-risk-acceptors`, `invariants`, `approval`, `approvers` and `base`. `max-task-files`, `acceptance-for`, `large-change` and `watch-paths` stay only if the file sets them. An answers key can set `large-change` and `watch-paths`. `higher-risk-acceptors` and `invariants` stay as the file sets them, and `strict` writes them for a file that has no such key. A value that equals the default of the profile stays. `base` is the local branch of the change checks. `init` never asks for it, and it stays as you set it. `high-risk-layers` stays only if it is not the default of the current graph. If it is that default, `init` writes the default of the new graph, so a file that changes from the small graph to the default graph gets `["interfaces", "rules"]`. In each case, `init` writes only the layers that the new graph has. A list that you set, such as `[]`, stays. The answers of questions 4 and 5 replace `policy` and `gate`
 - the key `advisor` of the entry `acceptor`. It stays, with one exception: a new answer to question 1 moves a value that equals the default of the old profile ([config.md](config.md#the-key-advisor-of-the-entry-acceptor))
 - `language`: it is the default of question 7. The answer `en` removes the key
 - every rule of `[rules]`. An answer replaces only the rule of its group: `evidence` and `budgets`.

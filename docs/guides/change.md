@@ -14,6 +14,22 @@ The example change adds a requirement: when a moisture sensor times out, the con
 
 If the class of an intent is too low for its diff, `check` reports SD917. The high-risk layers are `interfaces` and `rules` by default (`[change] high-risk-layers`).
 
+To see the class that the facts of a change give, run `spec-dna classify <slug>`. It prints the proposal, the moment and the reasons, and it writes nothing. The proposal is the highest floor of these rows ([commands.md](../commands.md#classify)):
+
+- The 3 rows of 0.8.2: a delta line or a requirement of the diff is in a layer of `high-risk-layers`, or a path matches `[change] high-risk-paths`.
+- The row `watch`: a path of the diff, or an item of `Files`, matches `[change] watch-paths`. `init` fills this list with the test gates and the rule files of the project.
+- The row `size`: the diff has more files or more lines than `[change] large-change`.
+
+A `routine` change below its proposal gets SD917, and `next` and `status` show it. In `lite`, SD917 is off, so `next` and `status` show nothing, but `classify` runs there. With no key `watch-paths` and no key `large-change`, the rows `watch` and `size` never apply.
+
+If only the rows `watch` and `size` apply, and an accepted decision already holds the contract of the change, name it in the front matter of the intent. Then approve the intent again ([The approval commit](#the-approval-commit)):
+
+```yaml
+implements: adr/0007-pump-choice
+```
+
+The field lifts SD917 for these 2 rows only. It never lifts a row of 0.8.2, and it changes no class and no need of an acceptance record ([types.md](../types.md#fields-of-an-intent)).
+
 ## A higher-risk change
 
 Each document needs the approval of the document before it. With `[change] approval = "base"`, the base tree must show the approval, so a higher-risk change has 4 pull requests or more: the intent, the spec, the plan, and the code with `finish`. To approve a document, run `spec-dna approve <slug> <artifact>` in that pull request ([commands.md](../commands.md#approve)). The merge records the approval. With `[change] gate = "warn"`, one pull request can hold all the steps, and `check` reports a warning.
@@ -335,7 +351,7 @@ Some of these codes are warnings in some profiles. [profiles.md](../profiles.md)
 | SD942 | A plan that a pin before 0.8.0 added repeats the id of an item of `Deviations`. It is a warning, and `next` and `accept` stop before the acceptor on it | Give each item its own id, for example `t1-2`, and commit. The acceptor does not edit the plan. If a record of the change is not committed, delete it |
 | SD935 | The diff changes or deletes a file of `.spec-dna/accepted/` | Revert the edit. The file is the record of a finished change |
 | SD613 to SD615, SD617 | With `[evidence] reports`: a test report is missing, stale or unreadable, or a tag has no passed test case | Run the tests, then `spec-dna evidence stamp`. Put the tag above the test, or add `case:<name>` ([test reports in CI](#test-reports-in-ci)) |
-| SD917 | The class of the intent is too low for the diff | Set a higher class. Add the documents of that class |
+| SD917 | The class of the intent is too low for the diff, or below the proposal of the class floor | Set a higher class. Add the documents of that class. If only the rows `watch` and `size` apply, name an accepted decision in `implements:` and approve the intent again |
 | SD919 | An approved spec has an open concern | Resolve the concern. Write its resolution |
 | SD922 | An approved spec has an open question | Answer the question (`- [x]`). Write the answer after it |
 | SD921 | A requirement changed, and no intent folder changed | Write an intent, or keep the requirement as it is |

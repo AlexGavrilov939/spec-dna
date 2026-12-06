@@ -1,0 +1,130 @@
+format = 2
+change = "class-floor"
+scope = [".claude/agents/diagnostics-engineer.md", ".claude/agents/ownership.md", ".claude/settings.json", "/private/var/www/spec-dna-lab/session-44/classify-history.md", "CHANGELOG.md", "acceptance.toml", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/glossary.md", "docs/guides/change.md", "docs/init.md", "docs/profiles.md", "docs/types.md", "schema/spec-dna.schema.json", "spec-dna.toml", "src/approval.rs", "src/change.rs", "src/check.rs", "src/config.rs", "src/detect.rs", "src/diag.rs", "src/floor.rs", "src/git.rs", "src/harness.rs", "src/init.rs", "src/lifecycle.rs", "src/main.rs", "src/model.rs", "src/stage.rs", "src/upgrade.rs", "tests/change_config.rs", "tests/class_floor.rs", "tests/classify_cmd.rs", "tests/fixtures/classify/", "tests/fixtures/classify/history.json", "tests/golden/classify/layer-delta.json", "tests/golden/classify/layer-delta.txt", "tests/golden/classify/layer-diff.json", "tests/golden/classify/layer-diff.txt", "tests/golden/classify/lite/check.json", "tests/golden/classify/lite/check.txt", "tests/golden/classify/lite/init-config.toml", "tests/golden/classify/lite/next.json", "tests/golden/classify/lite/next.txt", "tests/golden/classify/lite/status.json", "tests/golden/classify/lite/status.txt", "tests/golden/classify/none.json", "tests/golden/classify/none.txt", "tests/golden/classify/owner.json", "tests/golden/classify/owner.txt", "tests/golden/classify/path.json", "tests/golden/classify/path.txt", "tests/golden/classify/size.json", "tests/golden/classify/size.txt", "tests/golden/classify/watch.json", "tests/golden/classify/watch.txt", "tests/init_change.rs", "tests/init_profiles.rs", "tests/pin_dispatch.rs", "tests/upgrade_cli.rs", "tests/upgrade_config.rs"]
+paths = ["src/approval.rs", "src/change.rs", "src/check.rs", "src/config.rs", "src/detect.rs", "src/diag.rs", "src/floor.rs", "src/git.rs", "src/harness.rs", "src/init.rs", "src/lifecycle.rs", "src/main.rs", "src/model.rs", "src/stage.rs", "src/upgrade.rs", "tests/change_config.rs", "tests/class_floor.rs", "tests/classify_cmd.rs", "tests/fixtures/classify/history.json", "tests/golden/classify/layer-delta.json", "tests/golden/classify/layer-delta.txt", "tests/golden/classify/layer-diff.json", "tests/golden/classify/layer-diff.txt", "tests/golden/classify/lite/check.json", "tests/golden/classify/lite/check.txt", "tests/golden/classify/lite/init-config.toml", "tests/golden/classify/lite/next.json", "tests/golden/classify/lite/next.txt", "tests/golden/classify/lite/status.json", "tests/golden/classify/lite/status.txt", "tests/golden/classify/none.json", "tests/golden/classify/none.txt", "tests/golden/classify/owner.json", "tests/golden/classify/owner.txt", "tests/golden/classify/path.json", "tests/golden/classify/path.txt", "tests/golden/classify/size.json", "tests/golden/classify/size.txt", "tests/golden/classify/watch.json", "tests/golden/classify/watch.txt", "tests/init_change.rs", "tests/init_profiles.rs", "tests/pin_dispatch.rs", "tests/upgrade_cli.rs", "tests/upgrade_config.rs"]
+tree = "13300d3733f387cb"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "45ac20d9dc7f43a0"
+session = "13851cd0-1f40-4373-b9af-78b7609cafa7"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, whole tree at b5272fed: pre-commit run --all-files, cargo fmt --check, cargo clippy --all-targets -- -D warnings and cargo test (92 test binaries, 4262 passed, 0 failed, 4 ignored) pass. The floor:: unit tests hold each count of rule 25. Each file of the diff is in Files. The report of t29 is in the lab folder, with the counts of the binary next to the design and the table, and a cause for each difference."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 3, 9 and 10: a routine change that edits CONTRIBUTING.md, with watch-paths = [CONTRIBUTING.md], gives SD917 with the message of rule 10 and the new fix: a warning in standard (exit 0) and an error in strict (exit 1). With no key: no SD917, and classify proposes routine."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4: 2 edited files and 1 untracked binary file, with large-change = { files = 2, lines = 1000 }: SD917 names 3 files and 6 lines, and the binary adds 0. The limit of lines alone (files = 100, lines = 3) also applies. A value equal to the limit is not more (unit test)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 13: files = 0, files = -1, a missing key, an extra key, a string, a float and large-change = 100 give exit 3 with the message of rule 13. watch-paths with /abs, ../x, an empty glob or a string gives exit 3 with the messages of high-risk-paths. An integer above i64 and a key twice give a TOML parse error, exit 3. watch-paths = [] is the same as no key."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 11 and 12, approval = base: an intent that the base holds accepted, with implements: of an accepted ADR, lifts the row watch: no SD917, the line implements of classify, the id in classify --json and next --json, no note and no token. The field added on the branch gives the cause no approval. A proposed ADR gives the cause no decision. A path of high-risk-paths gives the cause of the rows watch and size. An unknown id, a missing section, a path, 42 or true gives SD101. A list gives SD302. An empty value is no field."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 12, approval = branch: an approval commit of the approver that holds the line lifts the row. An agent commit that later changes the value gives the cause no approval. A branch that does not touch an intent that the base holds accepted with the value counts. A decision that only the branch adds gives the cause no decision. The status set back to draft gives the cause no approval."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6 with watch-paths = [AGENTS.md]: a version bump of the generated line, the line moved to the top or written twice, and CRLF line ends give no row. An edit of the own text gives SD917. With AGENTS.md in high-risk-paths, the same bump gives SD917 with the message of 0.8.2. A diff with no change gives no SD917. In .claude/settings.json of init (lean), an own key counts. A changed model value and a removed deny item give no row, but SD502 reports both."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 14 to 16: an unknown option, a/b, .., 2 slugs and --group exit 2. --base nothing exits 3. A slug with no folder exits 5 with the message of rule 14. The policy none prints the note in text and JSON and exits 0. A different pin runs the binary of the pin. classify writes no file of the project. With no base, it prints the note of the base first."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 5 and 8: with 2 changes in one diff, the paths that no change holds go into diff with the rows watch and size and no row owner. A diff with no change shows the rows owner. A change that the diff deletes gets the facts of the base, and classify with its slug exits 5."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 17 to 19: a first reason with a path of 120 letters of 2 bytes gives the third line of next with exactly 300 bytes, cut on a character with ..., in valid UTF-8. next --json has proposal before notes, and status --json has it as the last field of a change. status has the token after the class."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 24: lite with watch-paths gives no SD917, no note, no token and no field proposal, and classify prints. A rule SD917 = off in standard gives the same. The golden files of lite come from commits cd27766c to 85abe6d5, before the code, and did not change after them."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 20 to 23: init --non-interactive writes both keys with the list .github/workflows/test.yml (pytest), AGENTS.md and CONTRIBUTING.md, and no jest.config.js of a subfolder and no workflow that runs make. Answers keys: lite gives the note and no key, a bad large-change exits 2, strict writes the values, an unknown key lists the 2 new keys. upgrade of standard prints the note of 3 files and adds no key. lite and a list that covers the files give no note."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Unsafe input: an untracked symlink to a FIFO with large-change set makes check and status hang (killed after 10 s). With no key, both finish. A tracked .husky/pre-commit that is a symlink to a FIFO makes check hang only with watch-paths set. A tracked AGENTS.md link hangs check with no key too, so that case is not new."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "classify with no slug, where the only change of the diff is a folder with a plan and no intent, and the plan names the edited src/other.py: the text is no change and no path in the diff. classify pump shows that change with the proposal higher-risk at the moment code."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "An intent whose implements: counts, on a change where no row applies: classify --json gives implements null, and the last line is the class is at or above the proposal."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "An edit of the own text of AGENTS.md that adds only blank lines and trailing spaces, with watch-paths = [AGENTS.md]: no row."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/git.rs"
+line = 369
+text = "diff_lines reads each untracked file whole with std::fs::read, and it follows links. With large-change set (init writes it in standard and strict), check, status and next hang on an untracked link to a FIFO, and they read all of a link to /dev/zero or of a large file that git does not ignore. Other reads of the head use head_file_checked with a limit, and do not follow links. git counts a link as its target text."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/lifecycle.rs"
+line = 2840
+text = "counted_paths reads the head text of AGENTS.md, CLAUDE.md, .claude/settings.json, .pre-commit-config.yaml and .husky/pre-commit with head_file, with no limit, and it follows links. With watch-paths or large-change set, a tracked .husky/pre-commit or .pre-commit-config.yaml that links to a FIFO makes check hang, and a link to /dev/zero has no limit. With no key, check does not read these files. head_file_checked with READ_LIMIT avoids this."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/lifecycle.rs"
+line = 3096
+text = "With no slug, floors reads only a change of the diff that has an intent. Rule 14 says each change of the diff, and docs/commands.md says each change that has an intent. When the only change of the diff has no intent, its paths are held, so no block shows, and src/stage.rs line 1612 prints no change and no path in the diff, which is false. classify <slug> shows the same change."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/lifecycle.rs"
+line = 3007
+text = "ChangeFloor::lifted gives None when no row applies, so classify --json gives implements null and the text gives the class is at or above the proposal for a field that counts. Rule 16 and docs/commands.md say that implements is the id of a field that counts. Rule 18 has the narrower text (counts and lifts each row), and next and status follow it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/floor.rs"
+line = 547
+text = "without_generated cuts the trailing spaces of each line and joins runs of blank lines, so an edit of AGENTS.md or CLAUDE.md that changes only blank lines or trailing spaces does not count. Rule 6 says the file counts when its text without the generated lines differs. The join of blank lines is necessary for a line that init adds or removes; docs/config.md does not state the rule."

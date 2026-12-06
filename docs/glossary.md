@@ -26,7 +26,8 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | change | The work that one intent folder describes, from the intent to `finish` | | [change guide](guides/change.md) |
 | change class | The weight of a change: `small-fix`, `routine` or `higher-risk` | | [change guide](guides/change.md#choose-the-class) |
 | change policy | The change classes that a project uses: `three-class`, `two-class` or `none` (`[change] policy`) | | [config](config.md) |
-| class for the acceptance | The class of a change that decides whether it needs an acceptance record. It is `higher-risk` when the intent of the working tree, of the base tree or of a commit of the branch says so, when `class` is not set, when a shallow clone cuts the branch, or when the minimum class of SD917 says so. Else it is `routine`. A branch cannot lower it | | [config](config.md#the-acceptance-record) |
+| class floor | The table of rows that gives the proposal of the class of a change. The rows are `layer-delta`, `layer-diff`, `path`, `watch`, `size` and `owner`. The proposal is the highest floor of the rows that apply. SD917 reads the rows, and `classify` prints them | | [commands](commands.md#classify) |
+| class for the acceptance | The class of a change that decides whether it needs an acceptance record. It is `higher-risk` when the intent of the working tree, of the base tree or of a commit of the branch says so, when `class` is not set, when a shallow clone cuts the branch, or when a row `layer-delta`, `layer-diff` or `path` of the class floor says so. The rows `watch` and `size` do not count. Else it is `routine`. A branch cannot lower it | | [config](config.md#the-acceptance-record) |
 | code citation | A file path or a symbol in a code span of a document. `check` reports a citation that does not resolve | | [diagnostics](diagnostics.md#code-citations) |
 | concern | An item of the task list in the `Concerns` section of a spec. An approved spec has no open concern (SD919) | | [change guide](guides/change.md) |
 | cost per correct outcome | The cost of the runs of one arm, divided by its passes. The verdict of a skill uses the ratio of this value with the skill and without it | | [evals](evals.md#the-verdict) |
@@ -54,6 +55,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | hash | The first 16 hexadecimal digits of SHA-256 over the normalized text of a requirement or a section | | [concepts](concepts.md#ids-and-requirements) |
 | `higher-risk` | A change class with an intent, a spec and a plan. The owner approves the plan | | [change guide](guides/change.md#choose-the-class) |
 | hook | A command that the agent runs on an event, for example before a tool call | | [harness](harness.md#hooks) |
+| `implements` | A field of an intent. It names an accepted decision, or a section of one, that holds the contract of the change. A field that counts lifts SD917 for the rows `watch` and `size` only | | [types](types.md#fields-of-an-intent) |
 | import | The command `spec-dna import speckit\|openspec`. It moves a project of Spec Kit or OpenSpec into the layout of spec-dna with `git mv`, proves that each requirement sentence and each id stayed, and never deletes a source file | | [commands](commands.md#import) |
 | incident | A post-mortem record of one event, in `incidents/` | | [types](types.md) |
 | indicator | A measure of one stage of the playbook that `stats --sdlc` prints. It is leading or lagging | | [concepts](concepts.md#the-change-lifecycle) |
@@ -69,6 +71,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | live section | A section of an accepted decision that can change without an amendment. The default is `Status` | | [config](config.md) |
 | locked | The state of the text of an accepted decision outside its amendment, history and live sections. SD405 checks it | frozen | [diagnostics](diagnostics.md) |
 | mixed root | A root with documents of more than one type. The place or the front matter gives the type of each document | | [types](types.md#place-gives-the-type) |
+| moment | The point of a change that decides which rows of the class floor can apply. It is `code` when the diff has a path of the change outside its folder. Else it is `plan` when the change has a plan, and else `none`. The row `size` applies only at the moment `code` | | [commands](commands.md#the-moment) |
 | `moves-to` | An edge of the layer graph: the text of the source layer matures into the target layer | | [concepts](concepts.md#layers-and-the-graph) |
 | follow-up | An entry `[[follow-up]]` of an acceptance record: a short check of the fix of a note by an agent that did not write the fix. It binds the new tree of `paths`. It needs no full run | | [commands](commands.md#accept) |
 | note | A finding of an acceptance record that is no blocker: the fix can wait. A note never gives the result `rejected` | | [commands](commands.md#accept) |
@@ -83,6 +86,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | plan | `plan.md`: the approved plan of one change, with its files, order, risks and proof | | [change guide](guides/change.md) |
 | procedure | A guide or a runbook, in `procedures/` | types `guide`, `runbook` | [types](types.md) |
 | profile | A set of default severities of the diagnostic codes: `lite`, `standard` or `strict` | | [profiles](profiles.md) |
+| proposal | The class that the class floor gives to a change: `small-fix`, `routine` or `higher-risk`. `classify` prints it. `next` and `status` show it for a change whose class is below it. It changes no file: a person changes the `class` of the intent | | [commands](commands.md#classify) |
 | record | One line of JSON for each run of each arm of an eval run, with the 9 keys `skill`, `eval`, `run`, `arm`, `pass`, `cost`, `tokens`, `models` and `claude_code`. `eval records` writes it. It has no path and no text | | [evals](evals.md#the-records-of-a-release) |
 | requirement | A list item with a bold key and a BCP 14 keyword, such as SHALL | | [concepts](concepts.md#ids-and-requirements) |
 | requirement id | `<document id>#<key>`: the global form of a requirement | | [concepts](concepts.md#ids-and-requirements) |

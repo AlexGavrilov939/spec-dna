@@ -148,7 +148,7 @@ fn list(t: &toml::Table, key: &str) -> Vec<String> {
 const CODEOWNERS_LINE: &str = "docs/intent/*/spec.md @OWNER";
 
 #[test]
-fn a_new_project_gets_three_class_block_and_the_eight_keys() {
+fn a_new_project_gets_three_class_block_and_the_ten_keys() {
     let r = Repo::empty();
     let (code, out, err) = r.run(&["init", "--non-interactive"]);
     assert_eq!(code, 0, "{out}{err}");
@@ -162,6 +162,21 @@ fn a_new_project_gets_three_class_block_and_the_eight_keys() {
         t.get("max-fanout").and_then(toml::Value::as_integer),
         Some(8)
     );
+    // The 2 keys of the class floor (ADR 0040, rule 20): an empty repository has
+    // no test gate and no rule file, so the list is empty.
+    let large = t
+        .get("large-change")
+        .and_then(toml::Value::as_table)
+        .expect("large-change is a table");
+    assert_eq!(
+        large.get("files").and_then(toml::Value::as_integer),
+        Some(100)
+    );
+    assert_eq!(
+        large.get("lines").and_then(toml::Value::as_integer),
+        Some(10000)
+    );
+    assert!(list(&t, "watch-paths").is_empty());
     let mut keys: Vec<&str> = t.keys().map(String::as_str).collect();
     keys.sort_unstable();
     assert_eq!(
@@ -172,9 +187,11 @@ fn a_new_project_gets_three_class_block_and_the_eight_keys() {
             "gate",
             "high-risk-layers",
             "high-risk-paths",
+            "large-change",
             "max-fanout",
             "policy",
-            "shared-paths"
+            "shared-paths",
+            "watch-paths"
         ]
     );
     // The preview says how the answers 4 and 5 were applied.

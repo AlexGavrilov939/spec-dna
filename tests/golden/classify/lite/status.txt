@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+policy three-class, base <id>, 1 started (max 3)
+dose routine build intent accepted spec - plan approved tasks 0/1 next-task t1
+  next: task t1: Edit the code
+--- stderr

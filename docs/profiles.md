@@ -104,6 +104,8 @@ In `standard`, a mature corpus that links no tests yet gets one SD608 for each a
 | `[change] policy` | `two-class` | `three-class` | `three-class` |
 | `[change] gate` | `warn` | `block` | `block` |
 | `[change] approval` | `branch`, with the e-mail of git as the approver | `branch`, as `lite` | `base` |
+| `[change] large-change` | not written | `{ files = 100, lines = 10000 }` | as `standard` |
+| `[change] watch-paths` | not written | the detected test gates and rule files, or `[]` | as `standard` |
 | `[harness] skills` at the level `lean` | `brainstorm`, `write-plan` and `finish`, each only if it is on by default | each skill that is on by default | each skill that is on by default |
 | `[harness] skills` at the level `full` | the 11 skills | the 11 skills | the 11 skills |
 | `[harness] review-md` | `false` | `true` | `true` |
@@ -123,6 +125,7 @@ In `standard`, a mature corpus that links no tests yet gets one SD608 for each a
 | `[harness.roles]` `advisor` (question 13) | `none` | `none` | `fable` |
 | `[budgets.area]` | not written | `soft = 60000`, `hard = 120000` | `soft = 40000`, `hard = 80000` |
 
+- `init` writes `large-change` and `watch-paths` in a new configuration of `standard` and `strict` with a policy other than `none`. Each key has a comment. No question asks for them, but 2 answers keys set them ([init.md](init.md#answers-file)). `--reconfigure` keeps the keys that the file has, and adds none. `upgrade` adds none, and it prints a note on the files that no glob matches ([commands.md](commands.md#upgrade)). The keys turn on the rows `watch` and `size` of the class floor, which raise the proposal of `classify` and give SD917 ([config.md](config.md#the-table-change)). `lite` writes neither key, because SD917 is off there. `classify` still runs in `lite`.
 - `init` writes `subagent-card` and `fix-limit` in a new configuration only. `--reconfigure` and `upgrade` add none, and keep the keys of the file. A key that is on writes its [hooks](harness.md#spec-dna-hook-subagent-card) in each profile, also in `lite`. In a new `lite` project, only `spec-dna.toml` has the 2 more lines. `card-agents` and `return-states` follow the same rule, and a project with agent files of its own also gets `subagent-card = false` ([init.md](init.md#a-project-with-agent-files-of-its-own)).
 - `[budgets.area]` scales with the budget level of question 9. The level `relaxed` doubles the 2 values, the level `tight` halves them, and the level `off` writes no table. This applies to a new project only. `--reconfigure` keeps the table of the file at each budget level, and writes none for a file that has none ([config.md](config.md#area-budget)).
 - The profile also sets the default of `[change] acceptance-for` at run time: `all` in `strict`, and `higher-risk` in `standard` and `lite` ([config.md](config.md#the-acceptance-record)). `init` writes nothing, so a change of `profile` moves the default. In `standard`, only a `higher-risk` change needs an acceptance record. In `strict`, each change that has a plan needs one. In `lite` the codes are off, so the key has an effect only with a rule for the group `acceptance`. A key in the file replaces the default.

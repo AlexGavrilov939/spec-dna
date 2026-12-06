@@ -1,0 +1,3 @@
+change dose: class routine, proposal higher-risk (moment code)
+  higher-risk: the diff has 3 files and 6 lines, more than `large-change` (2 files or 1000 lines)
+  question: does an approved higher-risk design hold the contract of this change?

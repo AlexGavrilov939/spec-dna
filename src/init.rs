@@ -266,6 +266,16 @@ pub struct Plan {
     /// The Markdown files of the repository that a roadmap or a list of
     /// questions suggests by their name (`Facts::shared`).
     pub detected_shared: Vec<String>,
+    /// `[change] large-change` (ADR 0040, rule 20): the value of the current
+    /// file or of the answers key. `None`: no source gave a value. A new
+    /// configuration of `standard` and `strict` then writes
+    /// `LARGE_CHANGE_DEFAULT`, and `--reconfigure` writes no key.
+    pub large_change: Option<config::LargeChange>,
+    /// `[change] watch-paths`: the same rules as `large_change`. A new
+    /// configuration writes `detected_watch` when it is `None`.
+    pub watch_paths: Option<Vec<String>>,
+    /// The detected list of `[change] watch-paths` (`detect::watch_paths`).
+    pub detected_watch: Vec<String>,
     /// `[change] max-fanout`.
     pub max_fanout: u32,
     /// `[change] max-task-files`. No question asks for it. `--reconfigure`
@@ -514,19 +524,56 @@ impl Plan {
         out
     }
 
+    /// The lines of the keys `large-change` and `watch-paths` (ADR 0040, rule
+    /// 20), or an empty string. A new configuration of `standard` and `strict`
+    /// with a policy other than `none` writes both: the answer, else the
+    /// default and the detected list. `--reconfigure` writes only the keys that
+    /// the file or an answer sets.
+    fn floor_keys(&self) -> String {
+        let (large, watch) = if self.kind == "reconfigure" {
+            (self.large_change, self.watch_paths.clone())
+        } else if self.profile == Profile::Lite || self.change_policy == ChangePolicy::None {
+            (None, None)
+        } else {
+            (
+                Some(self.large_change.unwrap_or(LARGE_CHANGE_DEFAULT)),
+                Some(
+                    self.watch_paths
+                        .clone()
+                        .unwrap_or_else(|| self.detected_watch.clone()),
+                ),
+            )
+        };
+        let mut out = String::new();
+        if let Some(v) = large {
+            out.push_str(&format!(
+                "large-change = {}  # a diff with more files or more lines gets a higher-risk proposal (ADR 0040)\n",
+                large_change_toml(v)
+            ));
+        }
+        if let Some(v) = watch {
+            out.push_str(&format!(
+                "watch-paths = {}  # test gates and rule files: a change that edits one gets a higher-risk proposal (ADR 0040)\n",
+                toml_list(&v)
+            ));
+        }
+        out
+    }
+
     /// The `[change]` table, or an empty string.
     fn change_section(&self) -> String {
         if !self.writes_change() {
             return String::new();
         }
         let mut out = format!(
-            "\n[change]  # the change process (docs/config.md)\npolicy = {}  # \"three-class\", \"two-class\" or \"none\"\ngate = {}  # \"block\", \"warn\" or \"off\"\nhigh-risk-layers = {}  # a delta in these layers makes a change higher-risk\nhigh-risk-paths = {}  # globs from the repository root\nshared-paths = {}  # documents that each change can edit (SD913)\nmax-fanout = {}  # documents that one change can touch before SD905\napproval = {}  # \"base\" or \"branch\": where an approval can be\n",
+            "\n[change]  # the change process (docs/config.md)\npolicy = {}  # \"three-class\", \"two-class\" or \"none\"\ngate = {}  # \"block\", \"warn\" or \"off\"\nhigh-risk-layers = {}  # a delta in these layers makes a change higher-risk\nhigh-risk-paths = {}  # globs from the repository root\nshared-paths = {}  # documents that each change can edit (SD913)\nmax-fanout = {}  # documents that one change can touch before SD905\n{}approval = {}  # \"base\" or \"branch\": where an approval can be\n",
             toml_str(self.change_policy.name()),
             toml_str(self.change_gate.name()),
             toml_list(&self.high_risk_layers_written()),
             toml_list(&self.high_risk_paths),
             toml_list(&self.shared_paths_written()),
             self.max_fanout,
+            self.floor_keys(),
             toml_str(self.approval.name())
         );
         if !self.approvers.is_empty() {
@@ -1013,6 +1060,9 @@ fn defaults(facts: &Facts, root: Option<&str>) -> Plan {
         high_risk_paths: Vec::new(),
         shared_paths: None,
         detected_shared: facts.shared.clone(),
+        large_change: None,
+        watch_paths: None,
+        detected_watch: Vec::new(),
         max_fanout: config::DEFAULT_MAX_FANOUT,
         max_task_files: None,
         acceptance_for: None,
@@ -1124,6 +1174,19 @@ fn current(cfg: &Config, text: &str, facts: &Facts) -> Plan {
     p.high_risk_paths = cfg.high_risk_paths.clone();
     p.shared_paths = Some(cfg.shared_paths.clone());
     p.max_fanout = cfg.max_fanout;
+    // The 2 keys of the class floor stay as the file has them, and
+    // `--reconfigure` adds none (ADR 0040, rule 20).
+    p.large_change = cfg.large_change;
+    p.watch_paths = text
+        .parse::<toml::Table>()
+        .ok()
+        .and_then(|t| {
+            t.get("change")
+                .and_then(toml::Value::as_table)
+                .map(|c| c.contains_key("watch-paths"))
+        })
+        .unwrap_or(false)
+        .then(|| cfg.watch_paths.clone());
     p.max_task_files = text
         .parse::<toml::Table>()
         .ok()
@@ -1893,6 +1956,156 @@ fn pre_commit_hook() -> String {
 /// with one of them is still a change of its own (SD503). `init` writes no
 /// file for lefthook.
 pub const HOOK_FILES: [&str; 2] = [".pre-commit-config.yaml", ".husky/pre-commit"];
+
+/// The value of `[change] large-change` that `init` writes in a new
+/// configuration of `standard` and `strict` (design 0.9.0, Q9).
+pub const LARGE_CHANGE_DEFAULT: config::LargeChange = config::LargeChange {
+    files: 100,
+    lines: 10_000,
+};
+
+/// The TOML text of a value of `[change] large-change`.
+pub fn large_change_toml(value: config::LargeChange) -> String {
+    format!("{{ files = {}, lines = {} }}", value.files, value.lines)
+}
+
+/// True if the line starts a hook item with the id `spec-dna`: `- id: spec-dna`,
+/// with optional quotes and an optional comment.
+fn is_spec_dna_hook_item(line: &str) -> bool {
+    let text = line.split(" #").next().unwrap_or(line).trim();
+    text.strip_prefix("- id:")
+        .is_some_and(|v| v.trim().trim_matches(['"', '\'']) == "spec-dna")
+}
+
+/// The number of spaces before the first character of a line.
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// The `entry` values of the local hook that `init` writes: the current value
+/// and the value of 0.4.1, which `upgrade` replaces.
+const HOOK_ENTRIES: [&str; 2] = ["spec-dna check --staged", "spec-dna check"];
+
+/// True if the lines under `- id: spec-dna` are the body that `init` writes: the
+/// keys `name`, `entry`, `language: system`, `pass_filenames: false` and
+/// `always_run: true`, with one of `HOOK_ENTRIES` as the entry. A hook with
+/// another entry (`true`, `bash -c "spec-dna check; npm run deploy"`) or another
+/// key (`args`, `stages`) is a hook of the project, whatever its id.
+fn is_init_hook_body(body: &[&str]) -> bool {
+    let mut entry = false;
+    for line in body {
+        let text = line.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let Some((key, value)) = text.split_once(':') else {
+            return false;
+        };
+        // The raw text of the value must be the text that `init` writes. A `#`,
+        // a quote or a comment makes another text, so the hook counts.
+        let value = value.trim();
+        match key.trim() {
+            "name" => {}
+            "entry" => {
+                if !HOOK_ENTRIES.contains(&value) {
+                    return false;
+                }
+                entry = true;
+            }
+            "language" => {
+                if value != "system" {
+                    return false;
+                }
+            }
+            "pass_filenames" => {
+                if value != "false" {
+                    return false;
+                }
+            }
+            "always_run" => {
+                if value != "true" {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    entry
+}
+
+/// The text of a hook file without the hook of spec-dna (ADR 0040, rule 6): each
+/// other line, with no blank line and with no space at the end of a line. For
+/// `.husky/pre-commit`, the hook is each line `spec-dna check --staged` and
+/// `spec-dna check`. For `.pre-commit-config.yaml`, it is the item with the id
+/// `spec-dna` and each line under it, when its body is what `init` writes
+/// (`is_init_hook_body`), and then the item `- repo: local` that has no hook
+/// left. Another item with this id stays in the text. `check` compares the text
+/// of the head with the text of the base.
+pub fn hook_file_without_spec_dna(path: &str, text: &str) -> String {
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    let mut kept: Vec<&str> = Vec::new();
+    if path == ".husky/pre-commit" {
+        kept.extend(
+            lines
+                .iter()
+                .filter(|l| !matches!(l.trim(), "spec-dna check --staged" | "spec-dna check")),
+        );
+    } else {
+        let mut i = 0;
+        while i < lines.len() {
+            if is_spec_dna_hook_item(lines[i]) {
+                let col = indent_of(lines[i]);
+                let mut end = i + 1;
+                while end < lines.len()
+                    && (lines[end].trim().is_empty() || indent_of(lines[end]) > col)
+                {
+                    end += 1;
+                }
+                if is_init_hook_body(&lines[i + 1..end]) {
+                    i = end;
+                } else {
+                    // The hook runs something that `init` does not write: its
+                    // lines stay in the text, so a change of them counts.
+                    kept.push(lines[i]);
+                    i += 1;
+                }
+            } else {
+                kept.push(lines[i]);
+                i += 1;
+            }
+        }
+        // An item `- repo: local` with no hook left goes: its body has no line,
+        // or only the key `hooks:`.
+        let mut out: Vec<&str> = Vec::new();
+        let mut i = 0;
+        while i < kept.len() {
+            let local = kept[i].trim().split(" #").next().unwrap_or("").trim() == "- repo: local";
+            if local {
+                let col = indent_of(kept[i]);
+                let mut end = i + 1;
+                while end < kept.len()
+                    && (kept[end].trim().is_empty() || indent_of(kept[end]) > col)
+                {
+                    end += 1;
+                }
+                let body: Vec<&str> = kept[i + 1..end]
+                    .iter()
+                    .map(|l| l.split(" #").next().unwrap_or("").trim())
+                    .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                    .collect();
+                if body.is_empty() || body == ["hooks:"] {
+                    i = end;
+                    continue;
+                }
+            }
+            out.push(kept[i]);
+            i += 1;
+        }
+        kept = out;
+    }
+    kept.retain(|l| !l.trim().is_empty());
+    kept.iter().map(|l| format!("{l}\n")).collect()
+}
 
 /// True if `path` is a file that `init` or `upgrade` writes with
 /// `spec-dna.toml`: an adapter, a harness file, a hook file, a starter file of
@@ -3732,11 +3945,13 @@ fn apply_answers(plan: &mut Plan, text: &str) -> Result<bool, String> {
             Some(_) => Err(format!("answers: `{k}` must be an array of strings")),
         }
     };
-    const KEYS: [&str; 27] = [
+    const KEYS: [&str; 29] = [
         "profile",
         "graph",
         "areas",
         "change-policy",
+        "change-large-change",
+        "change-watch-paths",
         "gate",
         "approvers",
         "evidence",
@@ -3792,6 +4007,24 @@ fn apply_answers(plan: &mut Plan, text: &str) -> Result<bool, String> {
     }
     if let Some(v) = s("gate")? {
         plan.change_gate = parse_gate(&v).map_err(|e| format!("answers: {e}"))?;
+    }
+    // The 2 keys of the class floor (ADR 0040, rule 22). The reader of the
+    // configuration checks the value, so the rules are the rules of the keys.
+    let floor = floor_answers(&t)?;
+    if plan.profile == Profile::Lite {
+        if t.contains_key("change-large-change") || t.contains_key("change-watch-paths") {
+            let note = LITE_ANSWERS_NOTE.to_string();
+            if !plan.notes.contains(&note) {
+                plan.notes.push(note);
+            }
+        }
+    } else {
+        if floor.0.is_some() {
+            plan.large_change = floor.0;
+        }
+        if floor.1.is_some() {
+            plan.watch_paths = floor.1;
+        }
     }
     // The flag `--approver` has priority over the key.
     if let Some(v) = l("approvers")? {
@@ -3921,6 +4154,45 @@ fn apply_answers(plan: &mut Plan, text: &str) -> Result<bool, String> {
     }
 }
 
+/// The note of an answers file that has a key of the class floor in `lite`.
+const LITE_ANSWERS_NOTE: &str = "the answers keys `change-large-change` and `change-watch-paths` have no effect in `lite`; SD917 is off";
+
+/// The values of the answers keys `change-large-change` and
+/// `change-watch-paths`. Each value goes through the reader of the
+/// configuration, so a bad value gives the message of the key, with the name of
+/// the answers key.
+fn floor_answers(
+    t: &toml::Table,
+) -> Result<(Option<config::LargeChange>, Option<Vec<String>>), String> {
+    let mut out = (None, None);
+    for (key, config_key) in [
+        ("change-large-change", "large-change"),
+        ("change-watch-paths", "watch-paths"),
+    ] {
+        let Some(v) = t.get(key) else {
+            continue;
+        };
+        let src = format!(
+            "spec-dna = {}\n[[roots]]\npath = \"docs\"\ntype = \"research\"\n[change]\npolicy = \"three-class\"\n{config_key} = {}\n",
+            toml_str(VERSION),
+            toml_value(v)
+        );
+        let cfg = Config::parse(&src).map_err(|e| {
+            format!(
+                "answers: {}",
+                e.to_string()
+                    .replace(&format!("`change.{config_key}`"), &format!("`{key}`"))
+            )
+        })?;
+        if key == "change-large-change" {
+            out.0 = cfg.large_change;
+        } else {
+            out.1 = Some(cfg.watch_paths);
+        }
+    }
+    Ok(out)
+}
+
 /// The `[[roots]]` tables of an answers file as TOML text.
 fn roots_text(v: &toml::Value) -> Option<String> {
     let mut out = String::new();
@@ -3968,7 +4240,19 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         let text = std::fs::read_to_string(&cfg_path).map_err(|e| Fatal::Io(e.to_string()))?;
         current(&repo.load_config()?, &text, &facts)
     } else {
-        defaults(&facts, Some(&root))
+        let mut plan = defaults(&facts, Some(&root));
+        // Only the files that git tracks count (ADR 0040, rule 21).
+        let tracked: Vec<String> = repo
+            .git
+            .ls_files()
+            .map_err(Fatal::Io)?
+            .into_iter()
+            .map(|e| e.0)
+            .collect();
+        plan.detected_watch = detect::watch_paths(&tracked, &|p| {
+            std::fs::read_to_string(repo.root.join(p)).ok()
+        });
+        plan
     };
     let existing = harness_existing(repo);
     // The agent files of the project, on the disk: also a file that git does not
@@ -5189,6 +5473,119 @@ mod tests {
         assert!(out.ends_with("  - repo: local\n    hooks:\n      - id: spec-dna\n        name: spec-dna check\n        entry: spec-dna check --staged\n        language: system\n        pass_filenames: false\n        always_run: true\n"), "{out}");
         assert!(pre_commit_append("repos:\n  - repo: a\nci:\n  skip: []\n").is_none());
         assert!(pre_commit_append("default_stages: [commit]\n").is_none());
+    }
+
+    #[test]
+    fn a_hook_file_without_the_hook_of_spec_dna_is_the_text_before_the_hook() {
+        let bases = [
+            "repos:\n  - repo: https://example.org/hooks\n    rev: v1\n    hooks:\n      - id: x\n",
+            "# my hooks\nrepos:\n\n  - repo: https://example.org/hooks\n    rev: v1  # pinned\n    hooks:\n      - id: x\n        args: [--a]\n\n  - repo: local\n    hooks:\n      - id: tests\n        entry: pytest\n",
+            "repos:\n  - repo: https://example.org/hooks\n    rev: v1\n    hooks:\n      - id: x",
+        ];
+        for base in bases {
+            let head = pre_commit_append(base).unwrap();
+            assert_ne!(head, base);
+            let path = ".pre-commit-config.yaml";
+            assert_eq!(
+                hook_file_without_spec_dna(path, &head),
+                hook_file_without_spec_dna(path, base),
+                "{head}"
+            );
+        }
+        // The hook of a person stays, and a hook of spec-dna inside the local
+        // repository of a person goes alone.
+        let own = "repos:\n  - repo: local\n    hooks:\n      - id: tests\n        entry: pytest\n      - id: spec-dna # ours\n        name: spec-dna check\n        entry: spec-dna check --staged\n        language: system\n      - id: lint\n        entry: ruff\n";
+        let out = hook_file_without_spec_dna(".pre-commit-config.yaml", own);
+        assert_eq!(
+            out,
+            "repos:\n  - repo: local\n    hooks:\n      - id: tests\n        entry: pytest\n      - id: lint\n        entry: ruff\n"
+        );
+        // An edit of a person counts: the text differs.
+        let edit = pre_commit_append(&bases[0].replace("rev: v1", "rev: v2")).unwrap();
+        assert_ne!(
+            hook_file_without_spec_dna(".pre-commit-config.yaml", &edit),
+            hook_file_without_spec_dna(
+                ".pre-commit-config.yaml",
+                &pre_commit_append(bases[0]).unwrap()
+            )
+        );
+        // A file with no hook of spec-dna keeps its lines.
+        assert_eq!(
+            hook_file_without_spec_dna(".pre-commit-config.yaml", bases[0]),
+            bases[0]
+        );
+    }
+
+    #[test]
+    fn a_local_hook_with_the_id_of_spec_dna_and_another_body_stays_in_the_text() {
+        let path = ".pre-commit-config.yaml";
+        let hook = |entry: &str, extra: &str| {
+            format!(
+                "repos:\n  - repo: local\n    hooks:\n      - id: spec-dna\n        name: spec-dna\n        entry: {entry}\n        language: system\n{extra}"
+            )
+        };
+        // The entries that `init` writes go, with the keys that `init` writes.
+        for entry in ["spec-dna check --staged", "spec-dna check"] {
+            let text = hook(
+                entry,
+                "        pass_filenames: false\n        always_run: true\n",
+            );
+            assert_eq!(
+                hook_file_without_spec_dna(path, &text),
+                "repos:\n",
+                "{text}"
+            );
+        }
+        // Another entry, another key or another language stays.
+        for text in [
+            hook("true", ""),
+            hook("\"spec-dna check --staged # --help\"", ""),
+            hook("spec-dna check --staged # --help", ""),
+            hook("\"spec-dna check --staged\"", ""),
+            hook("spec-dna check --staged", "        always_run: \"true #\"\n"),
+            hook("bash -c \"spec-dna check --staged; npm run deploy\"", ""),
+            hook("spec-dna check --staged && npm run deploy", ""),
+            hook("spec-dna check --staged", "        args: [\"; npm run deploy\"]\n"),
+            hook("spec-dna check --staged", "        stages: [push]\n"),
+            hook("spec-dna check --staged", "        always_run: false\n"),
+            hook("spec-dna check --staged", "        entry: true\n"),
+            hook("spec-dna check --staged", "        pass_filenames: true\n"),
+            hook("spec-dna check --staged", "        files: x\n").replace("system", "script"),
+            "repos:\n  - repo: local\n    hooks:\n      - id: spec-dna\n        name: spec-dna\n        language: system\n".to_string(),
+        ] {
+            let out = hook_file_without_spec_dna(path, &text);
+            assert!(out.contains("id: spec-dna"), "{text}\n--\n{out}");
+        }
+    }
+
+    #[test]
+    fn a_husky_file_without_the_line_of_spec_dna_is_the_text_before_the_line() {
+        let base = "#!/bin/sh\nnpm test\n";
+        let path = ".husky/pre-commit";
+        for line in [
+            "spec-dna check --staged",
+            "spec-dna check",
+            "  spec-dna check --staged  ",
+        ] {
+            let head = format!("{base}{line}\n");
+            assert_eq!(hook_file_without_spec_dna(path, &head), base, "{head}");
+        }
+        // The line before the end of a text with no final newline.
+        assert_eq!(
+            hook_file_without_spec_dna(path, "#!/bin/sh\nnpm test\nspec-dna check --staged"),
+            base
+        );
+        // Another line with the words stays.
+        let other = "spec-dna check --staged --all\necho spec-dna check\n";
+        assert_eq!(hook_file_without_spec_dna(path, other), other);
+    }
+
+    #[test]
+    fn the_default_of_large_change_is_100_files_or_10000_lines() {
+        assert_eq!(
+            large_change_toml(LARGE_CHANGE_DEFAULT),
+            "{ files = 100, lines = 10000 }"
+        );
     }
 
     #[test]

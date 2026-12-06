@@ -41,6 +41,8 @@ policy = "three-class"          # required in the table: "three-class", "two-cla
 gate = "block"                  # "block", "warn" or "off"
 high-risk-layers = ["interfaces", "rules"]  # a delta in these layers makes a change higher-risk (default)
 high-risk-paths = []            # globs from the repository root (default: none)
+large-change = { files = 100, lines = 10000 }  # a diff with more files or more lines gets a higher-risk proposal (default: none)
+watch-paths = ["CONTRIBUTING.md"]  # a change that edits a match gets a higher-risk proposal (default: none)
 shared-paths = []               # documents that each change can edit (SD913) (default: none)
 max-fanout = 8                  # documents that one change can touch before SD905 (default)
 acceptance-for = "higher-risk"  # "none", "higher-risk" or "all": the changes that need a record (default: by profile)
@@ -150,6 +152,8 @@ sonnet = "high"
 | `change.high-risk-layers` | array of strings | `["interfaces", "rules"]`, without the names that the graph does not have | The layers whose documents make a change higher-risk. Each name must be a layer of the graph, or the exit code is 3. |
 | `change.high-risk-paths` | array of strings | `[]` | Globs from the repository root. A path that matches one of them makes a change higher-risk. A glob is not empty, is not absolute, and has no `.` or `..` segment. |
 | `change.shared-paths` | array of strings | `[]` | Globs from the repository root, in the form of `high-risk-paths`: the documents that each change can edit, such as a roadmap or a list of open questions. SD913 does not report a path that matches one of them. `spec-dna accept` also adds each glob to `scope` of the acceptance record, so a code file that a glob matches is in `paths` ([accept](commands.md#accept)). Use the key for a root file that has no `/`, no `.` and no `*` in its name, such as `Makefile`: the plan cannot put such a name in `scope`. No other check reads the key. An empty glob is an error (exit code 3). |
+| `change.large-change` | table | none | The size of a diff above which a change gets the proposal `higher-risk` (the row `size`). The form is `{ files = <n>, lines = <n> }`. Both keys are necessary, and each value is an integer from 1 to 1000000, or the exit code is 3. With no key, the row never applies. `init` writes `{ files = 100, lines = 10000 }` in a new configuration of `standard` and `strict`. See [The class floor](#the-class-floor). |
+| `change.watch-paths` | array of strings | `[]` | Globs from the repository root, in the form of `high-risk-paths`. A path of the diff of a change, or an item of `Files`, that matches one of them gives the proposal `higher-risk` (the row `watch`). With no key, the row never applies. `init` writes the detected test gates and rule files in a new configuration of `standard` and `strict`. See [The class floor](#the-class-floor). |
 | `change.max-fanout` | integer | `8` | The most requirement documents that one change can touch before SD905. |
 | `change.max-task-files` | integer | `3` | The most paths that one task of an approved plan lists in its label `Files:` before SD924. An integer from 1 to 20, or the exit code is 3. |
 | `change.acceptance-for` | string | `"all"` in `strict`; `"higher-risk"` in `standard` and `lite` | The changes that need an acceptance record: `"none"`, `"higher-risk"` or `"all"`. Another value is exit code 3. The profile gives the default at run time, and `init` writes nothing. A key in the file replaces the default. See [the acceptance record](#the-acceptance-record). |
@@ -407,6 +411,8 @@ policy = "three-class"                      # "three-class", "two-class" or "non
 gate = "block"                              # "block", "warn" or "off"
 high-risk-layers = ["interfaces", "rules"]  # layers whose documents make a change higher-risk
 high-risk-paths = []                        # globs from the repository root
+large-change = { files = 100, lines = 10000 }  # a diff with more files or more lines gets a higher-risk proposal
+watch-paths = ["CONTRIBUTING.md"]            # a change that edits a match gets a higher-risk proposal
 shared-paths = ["docs/roadmap.md"]          # documents that each change can edit (SD913)
 max-fanout = 8                              # documents that one change can touch before SD905
 max-task-files = 3                          # paths that one task of an approved plan lists before SD924 (1 to 20)
@@ -420,7 +426,7 @@ base = "main"                               # a local branch, for a repository w
 
 The table `[change]` sets the change process: the change classes that the project uses, and the strictness of the gate. [The change guide](guides/change.md) gives the process. The key `policy` is required in the table. A project with no `[change]` table has the policy `none`, so an upgrade adds no new gate.
 
-`spec-dna init` writes the table with the 6 keys `policy`, `gate`, `high-risk-layers`, `high-risk-paths`, `shared-paths` and `max-fanout` for a new project (policy `three-class`, gate `block`), and `init --reconfigure` keeps their values ([init.md](init.md)). It also writes `approval` and `approvers`: see [Approval in the branch](#approval-in-the-branch). In the profile `strict` it also writes `higher-risk-acceptors = 2`. `init` never proposes the key `base`, but `init --reconfigure` keeps it. An unknown key is an error (exit code 3).
+`spec-dna init` writes the table with the 6 keys `policy`, `gate`, `high-risk-layers`, `high-risk-paths`, `shared-paths` and `max-fanout` for a new project (policy `three-class`, gate `block`), and `init --reconfigure` keeps their values ([init.md](init.md)). It also writes `approval` and `approvers`: see [Approval in the branch](#approval-in-the-branch). In a new configuration of `standard` and `strict`, it also writes `large-change` and `watch-paths` ([init.md](init.md#questions)). In the profile `strict` it also writes `higher-risk-acceptors = 2`. `init` never proposes the key `base`, but `init --reconfigure` keeps it. An unknown key is an error (exit code 3).
 
 `policy` has these values:
 
@@ -441,7 +447,37 @@ The key `gate` sets the severity of SD910. The order of the sources for SD910 is
 
 With `gate = "block"`, a change to the artifact of a stage needs the approval of the earlier artifact. With `approval = "base"`, the base tree must show it. With `approval = "branch"`, an approval commit of an approver in the branch also counts.
 
-`high-risk-layers` and `high-risk-paths` set the minimum class of a change. SD917 reads them. `shared-paths` lists the documents that SD913 does not report: a path that no change owns, such as a roadmap, is not outside the plan of a change. `max-fanout` is the limit of SD905. `max-task-files` is the limit of SD924, and it is the size of a task that a person can review. `init` does not write it, and `init --reconfigure` keeps the value that the file has. An absent key means 3.
+`high-risk-layers` and `high-risk-paths` set the minimum class of a change. SD917 reads them. `large-change` and `watch-paths` set the proposal of the class, and SD917 reads them too ([The class floor](#the-class-floor)). `shared-paths` lists the documents that SD913 does not report: a path that no change owns, such as a roadmap, is not outside the plan of a change. `max-fanout` is the limit of SD905. `max-task-files` is the limit of SD924, and it is the size of a task that a person can review. `init` does not write it, and `init --reconfigure` keeps the value that the file has. An absent key means 3.
+
+### The class floor
+
+[`classify`](commands.md#classify) prints the proposal of the class of a change. SD917 reads the same proposal. 2 keys of `[change]` turn on the rows `watch` and `size`. With no key, the row never applies. The checks read both keys from the configuration of the head, and not from the base.
+
+`watch-paths` is a list of globs, with the rules and the messages of `high-risk-paths`. A path of the diff that belongs to the change, or an item of `Files`, that matches a glob gives the row `watch`. An empty list is the same as no key.
+
+`large-change` is an inline table `{ files = <n>, lines = <n> }`. Both keys are necessary, and each value is an integer from 1 to 1000000. Another form is an error of the configuration (exit code 3), and the message names `change.large-change`. The row `size` applies at the moment `code`, when the diff of the change has more files or more lines than the table. Equal to the limit is not more.
+
+- The files are the paths of the diff that belong to the change and that count (see below).
+- The lines are the added and the deleted lines of these paths. They come from `git diff --numstat` with no detection of renames. An untracked file adds its lines. A binary file adds 0 lines.
+
+The rows `watch` and `size` skip the files that the tool writes, because a person does not edit them:
+
+- A path that `init` writes whole never counts. These paths are `spec-dna.toml`, the skill `.claude/skills/spec-dna/SKILL.md`, the 6 agent files of the harness in `.claude/agents/` (`fallback-advisor.md`, `verifier.md`, `acceptor.md`, `Explore.md`, `implementer.md` and `code-simplifier.md`), `.claude/agents/model-team.md`, the 11 files `.claude/skills/spec-dna-<skill>/SKILL.md`, `.github/workflows/spec-dna.yml`, and the starter files of the evals when the head has `[evals]`. `REVIEW.md` is in this list when the harness of the head writes it: a level other than `none`, and `review-md` on.
+- `AGENTS.md` and `CLAUDE.md` count only when their text without the generated lines (the adapter line and the model-team line, each line as `init` writes it for the head, with its marker; the version in the marker can be older) differs from the text of the base without them.
+- `.claude/settings.json` counts only when its JSON without the entries of spec-dna differs from the JSON of the base without them. The entries of spec-dna are each hook handler that is exactly `{"type": "command", "command": <c>}` with a command `c` that the harness of the head writes (another command, type or field counts), each hook group that holds only such handlers and has the matcher of the harness (another matcher or field counts), and each value of `permissions.deny` that the harness of the head sets. A text that is not valid JSON counts, and so does a text with a key twice in an object.
+- `.pre-commit-config.yaml` and `.husky/pre-commit` count only when their text without the hook of spec-dna differs from the text of the base without it. The hook of spec-dna is the local hook with `id: spec-dna` and the `entry` that `init` writes (a hook with another entry or another key counts), and a line `spec-dna check --staged` or `spec-dna check`.
+- An item of `Files` counts as its text. An item that names a file of the first point does not count. An item that names `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json`, `.pre-commit-config.yaml` or `.husky/pre-commit` does not count either: for these files, only their text in the diff counts.
+- Each other path counts, also a path whose name starts with `spec-dna` and that `init` does not write, such as `schema/spec-dna.schema.json`.
+
+Thus an `upgrade` commit that changes only the generated lines gives no row `watch` or `size`. In the marker of a generated line, the version has digits and dots only, and the hash has hex digits only.
+
+These limits stay in 0.9.0:
+
+- If a change deletes the line `spec-dna check --staged` of a hook file, or the whole hook `spec-dna`, no row and no other code reports it.
+- If a harness change is followed by `init`, then `CLAUDE.md`, `AGENTS.md` and `.claude/settings.json` count, because the lines and the entries are no longer the ones of the base.
+- If `init` rewrites the adapter line of an older release than 0.7.0, the file counts once.
+
+Only the rows `layer-delta`, `layer-diff` and `path` set the class for the acceptance ([the acceptance record](#the-acceptance-record)). A field `implements:` of the intent lifts SD917 for the rows `watch` and `size` ([Fields of an intent](types.md#fields-of-an-intent)).
 
 ### The acceptance record
 
@@ -455,7 +491,7 @@ The class of a change for the acceptance is `higher-risk` when one of these is t
 - The intent in the tree of the base has `class: higher-risk`.
 - A commit of the branch has an intent with `class: higher-risk`.
 - A shallow clone cuts the branch. `check` and `finish` then give the stricter result and name `fetch-depth: 0`.
-- The minimum class of SD917 is `higher-risk`: a path of the diff or of `Files` matches `[change] high-risk-paths`, or the delta names a requirement of a layer of `high-risk-layers`.
+- The minimum class of SD917 is `higher-risk`. This is the case of the rows `layer-delta`, `layer-diff` and `path` of [the class floor](#the-class-floor): a path of the diff or of `Files` matches `[change] high-risk-paths`, or the delta or the diff names a requirement of a layer of `high-risk-layers`. The rows `watch` and `size` do not count here.
 
 Where the diff deletes the folder of the change, the head has no intent. Then the newest intent of the change (at the last commit of the branch that has the folder, else in the base tree) takes the place of the intent of the head in the first point, so an absent or invalid class there is `higher-risk` too, and `check` after `finish` reads the class that `finish` read. The history of the branch counts only an explicit `higher-risk`.
 

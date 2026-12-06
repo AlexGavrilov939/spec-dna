@@ -39,6 +39,7 @@ mod eval_run;
 mod evals;
 mod evidence;
 mod finish;
+mod floor;
 mod frontmatter;
 mod git;
 mod glob;
@@ -460,6 +461,25 @@ merge base of --base (default: origin/HEAD, then [change] base) and HEAD,
 and a note says when there is none. With the policy none, it says that the change process is off
 and lists nothing. Exit codes: 2 usage or unknown group, 3 base or configuration,
 4 git.",
+    ),
+    (
+        "classify",
+        "classify [<slug>] [--base <rev>] [--json]",
+        "Prints the proposal of the class of each change of the diff, with its moment
+and its reasons. The proposal is the highest floor of the rows of the class
+floor that apply: layer-delta, layer-diff and path (floor higher-risk, as SD917
+reads them), watch and size (floor higher-risk, with the keys [change]
+watch-paths and large-change), and owner (floor routine, only for a diff with no
+change). The moment is code, plan or none. With <slug>, it reads that change, also
+when the diff does not touch it. The paths that no change holds have a block
+`diff`. A field `implements:` that counts lifts the rows watch and size only.
+It reads files and git, writes nothing, and uses no model and no network. The
+base is the merge base of --base (default: origin/HEAD, then [change] base) and
+HEAD. It runs in each profile. With the policy none, it says that the change
+process is off. Exit codes: 0 printed, also for a class below its proposal (the
+command never exits with 1; `check` is the gate), 2 usage, 3 base or
+configuration, 4 git, 5 no folder for the slug in the working tree: a finished
+change has no proposal.",
     ),
     (
         "log",
@@ -1171,6 +1191,7 @@ fn run(a: Args) -> Result<u8, Fatal> {
         "accept" => accept(&Repo::discover(&cwd)?, &a),
         "next" => next(&Repo::discover(&cwd)?, &a),
         "status" => status(&Repo::discover(&cwd)?, &a),
+        "classify" => classify(&Repo::discover(&cwd)?, &a),
         "log" => log(&Repo::discover(&cwd)?, &a),
         "stats" => stats(&Repo::discover(&cwd)?, &a),
         "eval" => eval(&cwd, &a),
@@ -1225,7 +1246,7 @@ fn command_reads_pin(a: &Args) -> bool {
     match a.command.as_str() {
         "init" | "import" | "check" | "evidence" | "context" | "show" | "new" | "layer" | "mv"
         | "refresh" | "history" | "index" | "finish" | "approve" | "accept" | "next" | "status"
-        | "log" | "stats" | "transcript" => true,
+        | "classify" | "log" | "stats" | "transcript" => true,
         "skill" => sub == Some("list"),
         "eval" => matches!(sub, Some("run" | "pack" | "verdict")) && !a.release,
         _ => false,
@@ -4301,6 +4322,30 @@ fn status(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         .map(|g| group_areas(&cfg, g))
         .transpose()?;
     stage::status(repo, &cfg, areas, a.base.as_deref(), a.json, !a.no_cache)
+}
+
+/// `classify [<slug>]`: the proposal of the class of each change of the diff
+/// (`stage.rs`, ADR 0040).
+fn classify(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
+    expect_args(a, 0, 1)?;
+    let slug = a.positional.first().map(String::as_str);
+    if let Some(slug) = slug
+        && !finish::valid_slug(slug)
+    {
+        return Err(Fatal::Usage(format!(
+            "`{slug}` is not the name of a change; give the folder name of the change, with no `/`"
+        )));
+    }
+    if a.group.is_some() {
+        return Err(Fatal::Usage("`classify` has no --group option".into()));
+    }
+    let cfg = repo.load_config()?;
+    // A read command that refuses a pin that is not this version, as `check`
+    // does (D104): the proposal of another version can differ.
+    if cfg.pin != VERSION {
+        return Err(pin_mismatch(&cfg));
+    }
+    stage::classify(repo, &cfg, slug, a.base.as_deref(), a.json, !a.no_cache)
 }
 
 /// `log [--since <rev>]`: the finished and the closed changes (`sdlc.rs`).

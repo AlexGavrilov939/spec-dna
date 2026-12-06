@@ -1229,6 +1229,54 @@ fn project_notes(repo: &Repo, tree: &Tree, plan: &Plan) -> Result<Vec<String>, F
         .collect())
 }
 
+/// The most paths that the note on the test gates and rule files names.
+const MAX_GATE_PATHS: usize = 8;
+
+/// The note on the test gates and the rule files that no glob of
+/// `[change] watch-paths` or `high-risk-paths` matches (ADR 0040, rule 23), or
+/// `None`. The files are the detected list of `init` (`detect::watch_paths`), and
+/// `tracked` holds the paths that git tracks. A project of `lite`, a project with
+/// the policy `none` and a configuration that does not parse get no note.
+/// `upgrade` adds no key: the note only names the files.
+fn gates_note(
+    text: &str,
+    tracked: &[String],
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let cfg = Config::parse(text).ok()?;
+    if cfg.profile == config::Profile::Lite || cfg.change_policy == config::ChangePolicy::None {
+        return None;
+    }
+    let open: Vec<String> = crate::detect::watch_paths(tracked, read)
+        .into_iter()
+        .filter(|p| {
+            crate::floor::first_glob(&cfg.watch_paths, p).is_none()
+                && crate::floor::first_glob(&cfg.high_risk_paths, p).is_none()
+        })
+        .collect();
+    if open.is_empty() {
+        return None;
+    }
+    let mut names = open
+        .iter()
+        .take(MAX_GATE_PATHS)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if open.len() > MAX_GATE_PATHS {
+        names.push_str(&format!(", and {} more", open.len() - MAX_GATE_PATHS));
+    }
+    // One file: "1 file", "matches" and "it". Else "<n> files", "match" and "them".
+    let (count, verb, pronoun) = if open.len() == 1 {
+        ("1 file".to_string(), "matches", "it")
+    } else {
+        (format!("{} files", open.len()), "match", "them")
+    };
+    Some(format!(
+        "{count} of test gates and rules {verb} no glob of `[change] watch-paths` or `high-risk-paths`: {names}; list {pronoun} in `watch-paths` to get a proposal for a change that edits {pronoun} (docs/config.md#the-table-change)"
+    ))
+}
+
 /// The first release that gives SD624, the error for a failed bound test case.
 const SD624_SINCE: config::Version = config::Version(0, 8, 2);
 
@@ -1890,6 +1938,17 @@ pub fn run(repo: &Repo, o: &RunOpts) -> Result<u8, Fatal> {
         };
         let mut report = report(tree, &plan, &proof)?;
         report.notes.extend(project_notes(repo, tree, &plan)?);
+        // The tree is clean (checked above), so the index and the disk agree.
+        let tracked: Vec<String> = repo
+            .git
+            .ls_files()
+            .map_err(Fatal::Io)?
+            .into_iter()
+            .map(|e| e.0)
+            .collect();
+        report.notes.extend(gates_note(&text, &tracked, &|p| {
+            std::fs::read_to_string(repo.root.join(p)).ok()
+        }));
         let files = if plan.is_empty() {
             Vec::new()
         } else {

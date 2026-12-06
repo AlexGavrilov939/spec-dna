@@ -1,0 +1,3 @@
+change dose: class routine, proposal higher-risk (moment code)
+  higher-risk: `ci/test.yml` matches `ci/**` of `watch-paths`
+  question: does an approved higher-risk design hold the contract of this change?

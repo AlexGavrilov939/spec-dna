@@ -1,0 +1,1 @@
+{"version":"<version>","base":"<id>","changes":[{"slug":"dose","class":"routine","proposal":"higher-risk","moment":"plan","below":true,"implements":null,"rows":[{"row":"layer-delta","floor":"higher-risk","text":"the delta targets `requirements/valves` in the layer `requirements` of `high-risk-layers`","id":"requirements/valves","layer":"requirements"}]}],"diff":null,"notes":[]}
