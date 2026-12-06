@@ -1570,6 +1570,68 @@ pub fn classify(
     Ok(0)
 }
 
+/// True where SD917 is on: `lite` and a rule `SD917 = "off"` give no note, no
+/// token and no field `proposal` (rules 17 to 19).
+fn proposal_on(cfg: &Config) -> bool {
+    !cfg.is_off(Code::ClassTooLow)
+}
+
+/// The most bytes of the line of the note of `next` (rule 17).
+const NOTE_MAX: usize = 300;
+
+/// The note of `next` for a change below its proposal (rule 17), or `None`.
+fn proposal_note(f: &lifecycle::ChangeFloor) -> Option<String> {
+    if !f.below || f.lifted().is_some() {
+        return None;
+    }
+    let head = format!(
+        "class `{}` is below the proposal `{}` (moment {}): ",
+        f.class.unwrap_or("routine"),
+        f.proposal.name(),
+        f.moment.name()
+    );
+    let tail = if f.rows.iter().all(|r| r.id.is_new()) {
+        "; raise the class, or name an accepted decision in `implements:`"
+    } else {
+        "; raise the class"
+    };
+    let reason = &f.rows.first()?.text;
+    // The line is `note: ` and the note. A longer reason ends with `...` at the
+    // cut.
+    let room = NOTE_MAX.saturating_sub("note: ".len() + head.len() + tail.len());
+    let reason = if reason.len() <= room {
+        reason.clone()
+    } else {
+        let mut end = room.saturating_sub(3);
+        while !reason.is_char_boundary(end) {
+            end -= 1;
+        }
+        format!("{}...", &reason[..end])
+    };
+    Some(format!("{head}{reason}{tail}"))
+}
+
+/// The field `proposal` of `next --json` and `status --json` (rule 18): `null`
+/// when the class is at or above the proposal.
+fn proposal_json(f: &lifecycle::ChangeFloor) -> String {
+    if !f.below {
+        return "null".to_string();
+    }
+    let reasons: Vec<String> = f
+        .rows
+        .iter()
+        .take(floor::MAX_REASONS)
+        .map(|r| r.text.clone())
+        .collect();
+    Obj::new()
+        .opt_str("class", f.class)
+        .str("proposal", f.proposal.name())
+        .str("moment", f.moment.name())
+        .strs("reasons", &reasons)
+        .opt_str("implements", f.lifted())
+        .end()
+}
+
 /// `spec-dna next <slug>`: the checklist to the next gate of a change.
 pub fn next(
     repo: &Repo,
@@ -1607,6 +1669,14 @@ pub fn next(
         ))
     })?;
     let r = cx.derive(ch);
+    let floor = if proposal_on(cfg) {
+        floors_of(repo, cfg, &view, lifecycle::Which::Slug(slug))?
+            .changes
+            .into_iter()
+            .next()
+    } else {
+        None
+    };
     // The note of the roll-up (design 0.8.0, D54). It comes after the notes of
     // the base, which the text prints as the reason of the missing base.
     let mut notes = view.notes.clone();
@@ -1630,19 +1700,28 @@ pub fn next(
             // The field is additive: only an item of a person has it.
             if i.person { o.bool("person", true) } else { o }.end()
         });
-        println!(
-            "{}",
-            Obj::new()
-                .str("slug", &ch.slug)
-                .opt_str("class", ch.class_shown())
-                .str("stage", r.stage.name())
-                .opt_str("base", view.base_rev.as_deref())
-                .raw("items", &json::array(items))
-                .raw("next_task", &opt_task_json(r.next_task.as_ref()))
-                .str("next", r.next())
-                .strs("notes", &notes)
-                .end()
-        );
+        let out = Obj::new()
+            .str("slug", &ch.slug)
+            .opt_str("class", ch.class_shown())
+            .str("stage", r.stage.name())
+            .opt_str("base", view.base_rev.as_deref())
+            .raw("items", &json::array(items))
+            .raw("next_task", &opt_task_json(r.next_task.as_ref()))
+            .str("next", r.next());
+        // The field is there where SD917 is on, so `lite` keeps its output. It
+        // comes before `notes`, which stays the last field.
+        let out = if proposal_on(cfg) {
+            out.raw(
+                "proposal",
+                &floor
+                    .as_ref()
+                    .map_or_else(|| "null".to_string(), proposal_json),
+            )
+        } else {
+            out
+        }
+        .strs("notes", &notes);
+        println!("{}", out.end());
         return Ok(0);
     }
     println!(
@@ -1659,6 +1738,11 @@ pub fn next(
                 .first()
                 .map_or(lifecycle::NO_BASE_NOTE, String::as_str)
         ),
+    }
+    // The note comes after the first 2 lines. It is no item: it never changes
+    // the next task and never blocks a stage.
+    if let Some(note) = floor.as_ref().and_then(proposal_note) {
+        println!("note: {note}");
     }
     for i in &r.items {
         println!(
@@ -1988,8 +2072,18 @@ pub fn status(
         }
         _ => None,
     };
+    let mut floors: HashMap<String, lifecycle::ChangeFloor> = if proposal_on(cfg) {
+        floors_of(repo, cfg, &view, lifecycle::Which::All)?
+            .changes
+            .into_iter()
+            .map(|f| (f.slug.clone(), f))
+            .collect()
+    } else {
+        HashMap::new()
+    };
     struct Row<'a> {
         ch: &'a Change,
+        floor: Option<lifecycle::ChangeFloor>,
         report: Report,
         tasks: Tasks,
         partial: usize,
@@ -2009,6 +2103,7 @@ pub fn status(
             }
             Some(Row {
                 ch,
+                floor: floors.remove(&ch.slug),
                 report: cx.derive(ch),
                 tasks: tasks(ch, &view.head, view.accept_tasks),
                 partial: cx.partial(ch),
@@ -2041,7 +2136,7 @@ pub fn status(
                 .num("total", r.tasks.total)
                 .raw("next_task", &opt_task_json(r.tasks.next.as_ref()))
                 .end();
-            Obj::new()
+            let o = Obj::new()
                 .str("slug", &r.ch.slug)
                 .str("path", &r.ch.dir)
                 .str("title", title)
@@ -2053,8 +2148,19 @@ pub fn status(
                 .bool("stale", r.stale)
                 .strs("areas", &r.areas)
                 .raw("tasks", &tasks)
-                .num("partial", r.partial)
+                .num("partial", r.partial);
+            // The field is there where SD917 is on (rule 19).
+            if proposal_on(cfg) {
+                o.raw(
+                    "proposal",
+                    &r.floor
+                        .as_ref()
+                        .map_or_else(|| "null".to_string(), proposal_json),
+                )
                 .end()
+            } else {
+                o.end()
+            }
         });
         let follow_ups = follow.iter().map(|f| {
             Obj::new()
@@ -2116,8 +2222,17 @@ pub fn status(
                 }
             })
         };
+        // The token shows for a class below its proposal, with no decision that
+        // counts (rule 19).
+        let token = r
+            .floor
+            .as_ref()
+            .filter(|f| f.below && f.lifted().is_none())
+            .map_or(String::new(), |f| {
+                format!(" proposal {}", f.proposal.name())
+            });
         let mut line = format!(
-            "{} {} {} intent {} spec {} plan {}",
+            "{} {}{token} {} intent {} spec {} plan {}",
             r.ch.slug,
             r.ch.class_shown().unwrap_or("none"),
             r.report.stage.name(),

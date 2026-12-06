@@ -2978,7 +2978,6 @@ pub enum Which<'a> {
     /// One change of the head tree (`classify <slug>` and `next`).
     Slug(&'a str),
     /// Each change of the head tree (`status`).
-    #[allow(dead_code)] // `status` reads it (task t23 of `class-floor`).
     All,
 }
 
