@@ -4356,10 +4356,12 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         assert!(!c.is_excluded(0, "q/evalsx/a.md"));
         assert!(c.is_excluded(0, "REVIEW.md"));
         assert!(c.is_excluded(0, ".claude/skills/spec-dna-specify/SKILL.md"));
-        // A skill that the configuration does not write stays a file of the root.
-        assert!(!c.is_excluded(0, ".claude/skills/spec-dna-write-plan/SKILL.md"));
+        // A root never reads the file of a workflow skill, whatever the keys write
+        // (rule 10 of the change `carry-fixes`).
+        assert!(c.is_excluded(0, ".claude/skills/spec-dna-write-plan/SKILL.md"));
         assert!(!c.is_excluded(0, "docs/a.md"));
-        // With `review-md = false`, and at level `none`, `REVIEW.md` is a document.
+        // With `review-md = false`, and at level `none`, `REVIEW.md` is a document,
+        // and a skill file is no document.
         for h in [
             "[harness]\nlevel = \"lean\"\n",
             "[harness]\nlevel = \"none\"\nreview-md = true\nskills = [\"specify\"]\n",
@@ -4370,13 +4372,56 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             .unwrap();
             assert!(!c.is_excluded(0, "REVIEW.md"), "{h}");
             assert!(
-                !c.is_excluded(0, ".claude/skills/spec-dna-specify/SKILL.md"),
+                c.is_excluded(0, ".claude/skills/spec-dna-specify/SKILL.md"),
                 "{h}"
             );
         }
         // No `[evals]` table: no folder.
         let c = Config::parse(BASE).unwrap();
         assert!(!c.in_evals_dir("evals/a.md"));
+    }
+
+    #[test]
+    fn a_root_never_reads_a_file_that_init_writes_whole() {
+        // No `[harness]` table, and a root `.`: the path rule needs no key.
+        let c = Config::parse("spec-dna = \"0.1.0\"\n[[roots]]\npath = \".\"\n").unwrap();
+        for p in [
+            ".claude/skills/spec-dna/SKILL.md",
+            ".claude/skills/spec-dna-specify/SKILL.md",
+            ".claude/skills/spec-dna-post-mortem/SKILL.md",
+            // The 3 skill paths of 0.6.
+            ".claude/skills/spec-dna-intent/SKILL.md",
+            ".claude/skills/spec-dna-spec/SKILL.md",
+            ".claude/skills/spec-dna-plan/SKILL.md",
+            ".claude/agents/verifier.md",
+            ".claude/agents/acceptor.md",
+            ".claude/agents/Explore.md",
+            ".claude/agents/model-team.md",
+            // The 2 agent paths of 0.5.
+            ".claude/agents/checker.md",
+            ".claude/agents/spec-writer.md",
+        ] {
+            assert!(c.is_excluded(0, p), "{p}");
+        }
+        for skill in crate::harness::Skill::ALL {
+            assert!(c.is_excluded(0, &skill.path()), "{}", skill.path());
+        }
+        // A file that init does not write whole stays a file of the root. The
+        // build of the corpus decides on `AGENTS.md`, `CLAUDE.md` and `REVIEW.md`
+        // (rule 11), so the path rule leaves them alone.
+        for p in [
+            "AGENTS.md",
+            "CLAUDE.md",
+            "REVIEW.md",
+            "docs/AGENTS.md",
+            ".claude/agents/builder.md",
+            ".claude/skills/spec-dna-specify/notes.md",
+            ".claude/skills/own-skill/SKILL.md",
+            "a/.claude/skills/spec-dna/SKILL.md",
+            "docs/a.md",
+        ] {
+            assert!(!c.is_excluded(0, p), "{p}");
+        }
     }
 
     #[test]
