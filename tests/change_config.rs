@@ -439,3 +439,75 @@ fn reliable_runs_is_an_integer_from_2_to_20_and_reliable_for_takes_3_values() {
         );
     }
 }
+
+// The keys of the class floor (rule 13 of the spec `class-floor`). The base
+// binary also exits with 3 for these keys (an unknown key), so each test has
+// `accepts` of a good value, which the base cannot pass, and the message of
+// rule 13 as its needle.
+
+const LARGE_CHANGE_MESSAGE: &str =
+    "`change.large-change` must be `{ files = <n>, lines = <n> }`, with integers from 1 to 1000000";
+
+#[test]
+fn large_change_takes_2_integers_from_1_to_1000000() {
+    for good in [
+        "{ files = 100, lines = 10000 }",
+        "{ files = 1, lines = 1 }",
+        "{ files = 1000000, lines = 1000000 }",
+        "{ lines = 5, files = 2 }",
+    ] {
+        accepts(&table(&format!("large-change = {good}")));
+    }
+    for bad in [
+        "{ files = 0, lines = 10 }",
+        "{ files = 10, lines = 0 }",
+        "{ files = 1000001, lines = 10 }",
+        "{ files = 10, lines = 1000001 }",
+        "{ files = -1, lines = 10 }",
+        "{ files = \"10\", lines = 10 }",
+        "{ files = 1.5, lines = 10 }",
+        "{ files = true, lines = 10 }",
+        "{ files = 10 }",
+        "{ lines = 10 }",
+        "{}",
+        "{ files = 10, lines = 10, extra = 1 }",
+        "100",
+        "\"100\"",
+        "[100, 200]",
+        "true",
+    ] {
+        rejects(
+            &table(&format!("large-change = {bad}")),
+            &[LARGE_CHANGE_MESSAGE],
+        );
+    }
+}
+
+#[test]
+fn watch_paths_take_globs_with_the_rules_of_high_risk_paths() {
+    accepts(&table("watch-paths = []"));
+    accepts(&table(
+        "watch-paths = [\"CONTRIBUTING.md\", \".github/workflows/*.yml\", \"./ci/**\"]",
+    ));
+    for (bad, want) in [
+        ("[\"\"]", "is empty"),
+        ("[\"/abs\"]", "relative path"),
+        ("[\"a\\\\b\"]", "relative path"),
+        ("[\"../up/**\"]", "`.` or `..` segment"),
+        ("[\"a.md\", \"./a.md\"]", "more than once"),
+        ("[3]", "must hold strings"),
+        ("\"CONTRIBUTING.md\"", "must be an array of strings"),
+    ] {
+        rejects(
+            &table(&format!("watch-paths = {bad}")),
+            &["`change.watch-paths`", want],
+        );
+    }
+}
+
+#[test]
+fn the_keys_of_the_class_floor_are_valid_with_the_other_keys() {
+    accepts(&table(
+        "gate = \"warn\"\nlarge-change = { files = 100, lines = 10000 }\nwatch-paths = [\"AGENTS.md\"]\nhigh-risk-paths = [\"src/api/**\"]",
+    ));
+}
