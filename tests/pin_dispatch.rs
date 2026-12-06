@@ -411,6 +411,42 @@ fn pinned_lite(pin: &str) -> Repo {
     r
 }
 
+#[test]
+fn a_pin_key_in_quotes_runs_the_binary_of_the_pin() {
+    // Rule 8: the key is read as TOML reads it, so the 2 spellings are 1 key.
+    let Some(pin) = older_pin() else { return };
+    for key in ["\"spec-dna\"", "'spec-dna'"] {
+        let lab = Lab::new();
+        lab.install(&pin);
+        let r = Repo::new();
+        r.write(
+            "spec-dna.toml",
+            &format!("{key} = \"{pin}\"\n[[roots]]\npath = \"docs\"\n"),
+        );
+        r.write("docs/a.md", "# A\n\nA text.\n");
+        r.commit("base");
+        let (code, out, err) = lab.run(&r, &["check"]);
+        assert_eq!(code, 7, "{key}: {out}{err}");
+        assert!(lab.ran(), "{key}: {out}{err}");
+    }
+}
+
+#[test]
+fn a_configuration_that_is_no_toml_keeps_the_line_scan_of_the_pin() {
+    // Guard: the text does not parse, and the key has no quotes. The binary of
+    // the pin still runs, as in 0.8.2.
+    let Some(pin) = older_pin() else { return };
+    let lab = Lab::new();
+    lab.install(&pin);
+    let r = Repo::new();
+    r.write("spec-dna.toml", &format!("spec-dna = \"{pin}\"\n[broken\n"));
+    r.write("docs/a.md", "# A\n\nA text.\n");
+    r.commit("base");
+    let (code, out, err) = lab.run(&r, &["check"]);
+    assert_eq!(code, 7, "{out}{err}");
+    assert!(lab.ran(), "{out}{err}");
+}
+
 /// The 2 lines of the warning of rule 7 (D134).
 fn warning(pin: &str, step: &str) -> String {
     format!(
