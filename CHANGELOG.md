@@ -2,7 +2,23 @@
 
 This file lists the changes of each version. The project uses [Semantic Versioning](https://semver.org). Diagnostic codes are in [docs/diagnostics.md](docs/diagnostics.md).
 
-## 0.9.0 - unreleased
+## 0.9.0 - 2026-12-06
+
+0.9.0 adds a proposal of the class of a change, a neutral form of the skills for agents other than Claude Code, and the fixes that 0.8.2 left open. `classify` and the new rows `watch` and `size` of SD917 give the proposal, and `[harness] agents-skills` writes the skills also into `.agents/skills/`. It adds 1 subcommand, 3 configuration keys and 1 field of an intent, and no diagnostic code, and a project of 0.8.2 moves with `spec-dna upgrade`.
+
+### Upgrade from 0.8.2
+
+Run the upgrade:
+
+- Install the 0.9.0 binary. Then run `spec-dna upgrade --pin-file <spec-dna-pin.toml>` on a clean tree, and commit the paths that it prints in one commit. [The upgrade guide](docs/guides/upgrade-0.6.md#run-the-upgrade) gives the report and the steps. A project with the table `[spec-dna-sha256]` needs `--pin-file`: with no file, `upgrade` exits with code 3 and writes nothing. A project with no table can run `spec-dna upgrade` with no file. A file that git does not track and does not ignore makes the tree not clean.
+- The pin stays exact, so each teammate needs 0.9.0 for a branch that pins 0.9.0. The binary of 0.9.0 does not run the binary of a pin of another minor line. A branch that still pins 0.8.2 needs the binary of 0.8.2: with the binary of 0.9.0, 10 commands exit with code 3, such as `check`, `classify`, `finish` and `init`, and each other command that reads the pin, such as `new`, `status` and `next`, prints a warning. `upgrade` moves the pin. [The binary of the pin](docs/commands.md#the-binary-of-the-pin) lists each command, and [Keep 2 versions](docs/quickstart.md#keep-2-versions) gives the install steps. A hook that runs `spec-dna check` refuses each commit while the pin is older than the binary, so make the upgrade the first commit of the branch.
+- `upgrade` changes the pin line of `spec-dna.toml`, and each generated file changes the version in its marker. SD502 reports each such file after the pin moves, until `upgrade` or `init` writes it again. `check --all` stops on it. `check --base <rev>` counts these errors in the total only and exits with code 0, also in a branch that moves the pin line alone.
+- `upgrade` adds no key. For `standard` and `strict`, it can print 2 `note:` lines, and it edits no file for them:
+  - a note for a project that has a `[harness]` table and no key `agents-skills`, when its plan is not empty. To get the copies in `.agents/skills/`, which Codex and Gemini CLI read, set `agents-skills = true` and run `init`. Commit `spec-dna.toml` and the copies in a change of their own, because SD503 counts other files.
+  - a note that names the test gates and the rule files that no glob of `[change] watch-paths` or `high-risk-paths` matches. Without these globs, a change that edits them gets no proposal from the row `watch`. The note shows at each run, until a glob matches each file. To turn on the rows `watch` and `size`, set `watch-paths` and `large-change` by hand ([the table `change`](docs/config.md#the-table-change)). With no new key, SD917 gives the findings and the messages of 0.8.2.
+- A project that used an untyped `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` as a document, through `default-type` or a root of one type, must add `type` to its front matter. A root no longer reads such a file as a document, unless a pointer of `[conventions]` names it.
+- A new project of `standard` or `strict` gets `AGENTS.md` by default, also next to a `CLAUDE.md`, and a configuration with `large-change` and `watch-paths`. `lite` keeps the default of 0.8.2.
+- `lite` shows the fixes of "Fixed". It also shows 3 small changes of the help text and of the checks: the help text names `classify`, the error for an unknown answers key lists the 2 new keys, and `check` reads the field `implements:`. It shows no proposal, because SD917 is off there.
 
 ### Added
 
