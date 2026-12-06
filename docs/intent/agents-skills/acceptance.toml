@@ -1,0 +1,121 @@
+format = 2
+change = "agents-skills"
+scope = [".", ".agents/skills/", ".agents/skills/spec-dna/SKILL.md", ".claude/agents/ownership.md", ".claude/skills/", "/private/var/www/spec-dna-lab/session-44/dup/result.md", "AGENTS.md", "CHANGELOG.md", "CLAUDE.md", "acceptance.toml", "agents.md", "docs/README.md", "docs/agents.md", "docs/commands.md", "docs/config.md", "docs/demo.md", "docs/diagnostics.md", "docs/glossary.md", "docs/harness.md", "docs/init.md", "docs/profiles.md", "docs/quickstart.md", "schema/spec-dna.schema.json", "scripts/demo-replay.sh", "spec-dna.toml", "src/adapters.rs", "src/config.rs", "src/floor.rs", "src/harness.rs", "src/init.rs", "src/lifecycle.rs", "src/main.rs", "src/tree.rs", "src/upgrade.rs", "tests/agents_skills.rs", "tests/agents_skills_check.rs", "tests/agents_skills_lite.rs", "tests/class_floor.rs", "tests/cli.rs", "tests/golden/agents-skills/", "tests/golden/agents-skills/lite/answers-error.txt", "tests/golden/agents-skills/lite/check.json", "tests/golden/agents-skills/lite/check.txt", "tests/golden/agents-skills/lite/init-config.toml", "tests/golden/agents-skills/lite/init.txt", "tests/golden/agents-skills/lite/upgrade.txt", "tests/root_dot.rs"]
+paths = ["scripts/demo-replay.sh", "src/adapters.rs", "src/config.rs", "src/floor.rs", "src/harness.rs", "src/init.rs", "src/lifecycle.rs", "src/main.rs", "src/tree.rs", "src/upgrade.rs", "tests/agents_skills.rs", "tests/agents_skills_check.rs", "tests/agents_skills_lite.rs", "tests/class_floor.rs", "tests/cli.rs", "tests/golden/agents-skills/lite/answers-error.txt", "tests/golden/agents-skills/lite/check.json", "tests/golden/agents-skills/lite/check.txt", "tests/golden/agents-skills/lite/init-config.toml", "tests/golden/agents-skills/lite/init.txt", "tests/golden/agents-skills/lite/upgrade.txt", "tests/root_dot.rs"]
+tree = "6c40ed8912d0ccdf"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "a35998756b8fb0fa"
+session = "79c75e68-92bd-465c-b2c6-9f723a4bdb50"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, the common line: cargo fmt --check, cargo clippy --all-targets -- -D warnings and pre-commit run --all-files pass. cargo test passes: 96 test binaries, 4382 tests, 0 failed. The test binaries of the paths pass when run alone: agents_skills 39, agents_skills_check 28, agents_skills_lite 4, class_floor 66, root_dot 12, cli 194, and the binaries that the tasks t11 to t17 name. scripts/demo-replay.sh passes with the tree binary (work folder in the scratch folder)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 1, 2 and 7: init --answers with profile standard, harness lean and the 4 adapters writes agents-skills = true on the line after review-md, the adapter copy and 8 workflow copies. Each copy is cmp-equal to its file in .claude/skills/, and equal to its file of tests/golden/harness/skills/ except the {VERSION} placeholder of the marker (same h: hash). The base binary exits 2 with the error of the base."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2 and rule 10, the level none: harness none with adapters = [agents-skills] writes [harness] with level none, agents-skills = true and the 8 default skills, and only spec-dna.toml and the 9 files of .agents/skills/; init --json lists them in files. After a commit, deleting one workflow copy and the adapter copy gives SD504 for each, the adapter copy with the message of rule 15."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 3 and 6 (guard): init --non-interactive with no key and upgrade from an old pin write nothing in .agents/. git diff of the base for src/harness_text.rs, tests/golden/harness/, src/diag.rs and tests/golden/lite-outputs.txt is empty, and tests/golden/agents-skills/lite/ has no change after its t5 commit 9ce43f00. The printed bytes (509 and 2013) are the same with the key, with no key and with the base binary."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4: with true, init keeps an edited workflow copy and prints its kept line. A file with no marker at a workflow copy path, and at the adapter copy path, stops init with exit code 2 and the message that starts with the path and 'exists, and spec-dna did not generate it;'."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5 and rule 19: after the key changes to false, init removes the adapter copy and 7 unedited workflow copies with their empty folders, and keeps the edited tdd copy with the kept line. The commit of the key and the removals gives no SD503 and no new finding with check --base HEAD~1."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 9, 11, 12 and 23: init --non-interactive in standard next to a lone CLAUDE.md writes AGENTS.md and no key. init --reconfigure --non-interactive keeps false, adds no key to a file with none, and keeps true at the level none. A reconfigure from lean with true to none removes the Claude Code files, keeps the 9 copies and writes level, key and skills; check is clean after it. init with a configuration at the level none with true writes the copies again, plus claude-md and skill (the limit of the base)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 8: a lite answers file with adapters = [agents-skills] gives exit code 2 and the error of the base, with the head binary and the base binary, and writes no file."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 13: upgrade of a standard project with [harness], no key and an old pin prints the note line of the spec byte for byte. A second upgrade with an empty plan prints no note."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 18: in a root . with 2 copy paths and a project skill .agents/skills/mine/SKILL.md and no key, the base gives SD303 for the 3 files, the head only for the project skill."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 20: with large-change = { files = 2, lines = 1000 }, a branch with 1 code file and 9 copies gets the row size from classify with no key, and the proposal small-fix with agents-skills = true in the head."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 22 and 23: the lab result.md names Codex 0.162.1 and Gemini CLI 0.68.0, each command, the folder that each reads (.agents/skills/ only), 1 entry of spec-dna-tdd for each, and a cost of 0 USD. import does not call defaults(), so the new default of question 10 does not reach it."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Data loss and access through a link: with .agents/skills a link to ../.claude/skills and the key false, init refuses with exit 1 and upgrade removes nothing, so the 9 files of .claude/skills stay. With .agents a link to a folder outside the repository and the key true, upgrade and init refuse and write nothing outside."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Link findings of check: with .agents/skills a link and the key true, check gives SD504 for each of the 12 paths, also for the copies of debug, execute and verify, which skills does not list and init never writes. With false it gives SD502 'the configuration does not generate this file' for paths that do not exist."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 21: a lite project with no key and a CLAUDE.md with the generated lines and 2 bytes that are not UTF-8. check --all and check --base HEAD~1 with the base binary give SD504 'the model-team line is absent' (exit 1 for the new error); with the head binary they give no finding. The output of check in lite with no key changes."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 24 Proof: grep -n '^## What each agent gets' docs/agents.md finds line 85. grep -c 'text only' docs/agents.md prints 0 and exits 1, because the rows say 'Text only'. grep -ci counts 7."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Scope and context: each path of git diff 98a0e560..HEAD is an item of Files or the folder of the change. spec-dna next lists no stale summary. The rules that spec-dna context serves for the files (docs/agents.md sections) match the code."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "docs/agents.md"
+line = 128
+text = "The Proof of rule 24 fails as written: grep -c 'text only' docs/agents.md prints 0 and exits 1. The 6 rows of the controls that rest on text (lines 128 to 130 and 133 to 135) start with 'Text only:' with a capital T, and the grep of the Proof is case sensitive (grep -ci counts 7). Write the words in lower case in each row, or the owner amends the Proof line."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/main.rs"
+line = 1503
+text = "Rule 21 is broken. harness_texts (lines 1501 to 1503) and adapter_texts (lines 1449 to 1451) now read each harness and adapter file of the working tree as lossy text, not only the 12 copies. In lite with no key, a CLAUDE.md with the generated lines and a byte that is not UTF-8 gives SD504 'the model-team line is absent' with the base binary (check --all, and check --base with exit 1) and no finding with the head binary. Rule 21 allows 2 output changes in lite, and this is a third. The plan names no such change for src/main.rs, and it acts in standard and strict too. init::disk and harness_existing limit the lossy read to the copy paths; these 2 functions do not."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/harness.rs"
+line = 1933
+text = "link_diags gives one finding for each of the 12 copy paths under a link, also for a path that the configuration does not generate and that does not exist. With true, SD504 asks for real files of the copies of debug, execute and verify, which skills does not list, so init writes none of them after the link goes. With false, SD502 says 'the configuration does not generate this file' for a file that does not exist. Rule 14 gives SD504 only for a skill of skills."
