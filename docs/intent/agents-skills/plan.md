@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # The neutral form of the skills: `.agents/skills/` and the key `agents-skills`: plan
 
