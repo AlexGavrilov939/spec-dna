@@ -632,7 +632,7 @@ fn sd913_does_not_report_a_copy_with_the_key_only_in_the_lifecycle_base() {
 
 // --- A symbolic link at a copy path, rule 2: each copy is a real file
 
-/// The link of a case, as `(path of the link, target, paths that it covers)`.
+/// The link of a case, as `(path of the link, paths that it covers)`.
 #[cfg(unix)]
 fn linked(r: &Repo, kind: &str) -> (String, Vec<String>) {
     let (at, to, covered): (&str, &str, Vec<String>) = match kind {
@@ -660,9 +660,11 @@ fn linked(r: &Repo, kind: &str) -> (String, Vec<String>) {
 
 #[cfg(unix)]
 #[test]
-fn a_link_at_a_copy_path_gives_one_finding_for_each_path_that_it_covers() {
-    // With `true` the finding is SD504 (the file is not a real file); with
-    // `false` it is SD502 (the configuration does not generate the file).
+fn a_link_at_a_copy_path_gives_one_finding_for_the_link() {
+    // With `true` the finding is SD504 (the real files are absent); with `false`
+    // it is SD502 (the configuration does not generate the files). The paths that
+    // the link covers have no finding of their own, also a copy that `skills` does
+    // not list and a path that does not exist.
     for (value, code_name) in [(true, "SD504"), (false, "SD502")] {
         for kind in ["file", "folder", "top"] {
             let r = keyed(value);
@@ -670,10 +672,11 @@ fn a_link_at_a_copy_path_gives_one_finding_for_each_path_that_it_covers() {
             let (code, out) = check(&r, &["--all"]);
             let label = format!("{value} {kind}");
             assert_eq!(code, 1, "{label}: {out}");
-            for p in &covered {
-                let l = one(&out, p, code_name);
-                assert!(l.contains("symbolic link"), "{label}: {l}");
-                assert!(l.contains(&format!("`{at}`")), "{label}: {l}");
+            let l = one(&out, &at, code_name);
+            assert!(l.contains("symbolic link"), "{label}: {l}");
+            assert!(l.contains(&format!("`{at}`")), "{label}: {l}");
+            for p in covered.iter().filter(|p| **p != at) {
+                assert!(lines_of(&out, p).is_empty(), "{label}: {p}\n{out}");
             }
             // A path that the link does not cover has no finding of the link. With
             // `false`, it is a stray copy (SD502), as with no link.
@@ -687,6 +690,12 @@ fn a_link_at_a_copy_path_gives_one_finding_for_each_path_that_it_covers() {
                     "{label}: {p}\n{out}"
                 );
             }
+            // No path of a copy that the project does not have is named.
+            let all = out
+                .lines()
+                .filter(|l| l.starts_with(".agents/skills/spec-dna-tdd"))
+                .count();
+            assert_eq!(all, 0, "{label}: {out}");
         }
     }
 }
@@ -742,4 +751,33 @@ fn a_finding_for_a_copy_that_is_not_text_is_not_new_when_the_base_has_the_same_b
     let (code, out) = check(&r, &["--all"]);
     assert_eq!(code, 1, "{out}");
     assert!(!lines_of(&out, &copy_of("review")).is_empty(), "{out}");
+}
+
+// --- Rule 21: a file that is not text, other than a copy, keeps the read of 0.8.2
+
+#[test]
+fn guard_lite_with_no_key_a_claude_md_that_is_not_text_gives_the_result_of_0_8_2() {
+    // The working tree reads `CLAUDE.md` as text, so a file that is not UTF-8 gives no
+    // line, also when the generated line is in it. The base commit reads the bytes as
+    // lossy text. The result of 0.8.2 is the new finding `the model-team line is absent`.
+    let r = Repo::with_config(&format!(
+        "profile = \"lite\"\n\n[[roots]]\npath = \"docs\"\n\n{}",
+        harness("lean")
+    ));
+    r.write("docs/a.md", "---\ntype: research\n---\n# A\n\nText.\n");
+    r.commit("start");
+    let (code, out, err) = r.run(&["init"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("init");
+    // The generated line stays, and a byte that is not UTF-8 follows it.
+    let mut bytes = fs::read(r.dir.join("CLAUDE.md")).unwrap();
+    bytes.extend_from_slice(&[0xe9, b'\n']);
+    fs::write(r.dir.join("CLAUDE.md"), bytes).unwrap();
+    r.commit("not text");
+    let (code, out) = check(&r, &["--base", "HEAD~1"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        one(&out, "CLAUDE.md", "SD504").contains("the model-team line is absent"),
+        "{out}"
+    );
 }

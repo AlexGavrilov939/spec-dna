@@ -1443,12 +1443,10 @@ fn adapter_texts(repo: &Repo, snap: &Snapshot) -> Result<Vec<(&'static str, Stri
     let mut out = Vec::new();
     if snap.worktree {
         for p in adapters::PATHS {
-            // The base is read as lossy text (`String::from_utf8_lossy`), so the
-            // working tree is too: a file that is not UTF-8 is no absent file.
             if snap.blob_of(p).is_some()
-                && let Ok(b) = std::fs::read(repo.root.join(p))
+                && let Ok(t) = std::fs::read_to_string(repo.root.join(p))
             {
-                out.push((p, String::from_utf8_lossy(&b).into_owned()));
+                out.push((p, t));
             }
         }
     } else {
@@ -1499,8 +1497,18 @@ fn harness_texts(
             paths.dedup();
         }
         for p in paths {
-            if let Ok(b) = std::fs::read(repo.root.join(&p)) {
-                out.push((p, String::from_utf8_lossy(&b).into_owned()));
+            // The base is read as lossy text. A copy in `.agents/skills/` is read so
+            // too, so a copy that is not UTF-8 is no absent file and no new finding.
+            // Each other file keeps the read of 0.8.2 (rule 21).
+            let text = if harness::is_copy_path(&p) {
+                std::fs::read(repo.root.join(&p))
+                    .ok()
+                    .map(|b| String::from_utf8_lossy(&b).into_owned())
+            } else {
+                std::fs::read_to_string(repo.root.join(&p)).ok()
+            };
+            if let Some(t) = text {
+                out.push((p, t));
             }
         }
         return Ok(out);
@@ -2183,7 +2191,11 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         // finding for the link replaces each other finding of the path.
         if head_snap.worktree {
             let links = check::apply_severity(&cfg, harness::link_diags(&repo.root, h));
-            head_hd.retain(|d| !links.iter().any(|l| l.path == d.path));
+            let covered: Vec<String> = harness::copy_links(&repo.root)
+                .into_iter()
+                .map(|(p, _)| p)
+                .collect();
+            head_hd.retain(|d| !covered.contains(&d.path));
             head_hd.extend(links);
         }
         // A base without any harness file has nothing to compare: the harness

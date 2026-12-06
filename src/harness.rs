@@ -1925,36 +1925,40 @@ pub fn copy_links(root: &std::path::Path) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The findings for the copies that are reached through a symbolic link, with
-/// the key `agents-skills` (rule 2: each copy is a real file). With `true` the
-/// real file is absent (SD504). With `false` the configuration does not
-/// generate the file (SD502). `check` drops each other finding of these paths,
-/// because it would read the file through the link.
+/// The findings for the symbolic links in the 12 copy paths, with the key
+/// `agents-skills` (rule 2: each copy is a real file): one finding for each
+/// link, at the path of the link. With `true` the real file is absent (SD504).
+/// With `false` the configuration does not generate the file (SD502). `check`
+/// drops each other finding of the paths that a link covers, because it would
+/// read the file through the link.
 pub fn link_diags(root: &std::path::Path, h: &Harness) -> Vec<Diag> {
     let Some(on) = h.agents_skills else {
         return Vec::new();
     };
-    copy_links(root)
+    let mut links: Vec<String> = copy_links(root).into_iter().map(|(_, l)| l).collect();
+    links.sort();
+    links.dedup();
+    links
         .into_iter()
-        .map(|(path, link)| {
+        .map(|link| {
             let (code, message) = if on {
                 (
                     Code::HarnessMissing,
                     format!(
-                        "`{link}` is a symbolic link, and each copy must be a real file; replace the link with the file, then run `spec-dna init`"
+                        "`{link}` is a symbolic link, and each copy in .agents/skills/ must be a real file; replace the link with the files, then run `spec-dna init`"
                     ),
                 )
             } else {
                 (
                     Code::AdapterOutdated,
                     format!(
-                        "the configuration does not generate this file, and `{link}` is a symbolic link; delete the link"
+                        "the configuration does not generate the copies in .agents/skills/, and `{link}` is a symbolic link; delete the link"
                     ),
                 )
             };
             Diag {
-                doc: path.clone(),
-                path,
+                doc: link.clone(),
+                path: link,
                 line: 1,
                 code,
                 target: "file".to_string(),
