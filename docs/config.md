@@ -464,12 +464,18 @@ The rows `watch` and `size` skip the files that the tool writes, because a perso
 
 - A path that `init` writes whole never counts. These paths are `spec-dna.toml`, the skill `.claude/skills/spec-dna/SKILL.md`, the 6 agent files of the harness in `.claude/agents/` (`fallback-advisor.md`, `verifier.md`, `acceptor.md`, `Explore.md`, `implementer.md` and `code-simplifier.md`), `.claude/agents/model-team.md`, the 11 files `.claude/skills/spec-dna-<skill>/SKILL.md`, `.github/workflows/spec-dna.yml`, and the starter files of the evals when the head has `[evals]`. `REVIEW.md` is in this list when the harness of the head writes it: a level other than `none`, and `review-md` on.
 - `AGENTS.md` and `CLAUDE.md` count only when their text without the generated lines (the adapter line and the model-team line, each line as `init` writes it for the head, with its marker; the version in the marker can be older) differs from the text of the base without them.
-- `.claude/settings.json` counts only when its JSON without the entries of spec-dna differs from the JSON of the base without them. The entries of spec-dna are each hook handler whose command is exactly a command that the harness of the head writes (another command counts), and each value of `permissions.deny` that the harness of the head sets. A text that is not valid JSON counts.
+- `.claude/settings.json` counts only when its JSON without the entries of spec-dna differs from the JSON of the base without them. The entries of spec-dna are each hook handler that is exactly `{"type": "command", "command": <c>}` with a command `c` that the harness of the head writes (another command, type or field counts), each hook group that holds only such handlers and has the matcher of the harness (another matcher or field counts), and each value of `permissions.deny` that the harness of the head sets. A text that is not valid JSON counts, and so does a text with a key twice in an object.
 - `.pre-commit-config.yaml` and `.husky/pre-commit` count only when their text without the hook of spec-dna differs from the text of the base without it. The hook of spec-dna is the local hook with `id: spec-dna` and the `entry` that `init` writes (a hook with another entry or another key counts), and a line `spec-dna check --staged` or `spec-dna check`.
 - An item of `Files` counts as its text. An item that names a file of the first point does not count. An item that names `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json`, `.pre-commit-config.yaml` or `.husky/pre-commit` does not count either: for these files, only their text in the diff counts.
 - Each other path counts, also a path whose name starts with `spec-dna` and that `init` does not write, such as `schema/spec-dna.schema.json`.
 
-Thus an `upgrade` commit that changes only the generated lines gives no row `watch` or `size`.
+Thus an `upgrade` commit that changes only the generated lines gives no row `watch` or `size`. In the marker of a generated line, the version has digits and dots only, and the hash has hex digits only.
+
+These limits stay in 0.9.0:
+
+- If a change deletes the line `spec-dna check --staged` of a hook file, or the whole hook `spec-dna`, no row and no other code reports it.
+- If a harness change is followed by `init`, then `CLAUDE.md`, `AGENTS.md` and `.claude/settings.json` count, because the lines and the entries are no longer the ones of the base.
+- If `init` rewrites the adapter line of an older release than 0.7.0, the file counts once.
 
 Only the rows `layer-delta`, `layer-diff` and `path` set the class for the acceptance ([the acceptance record](#the-acceptance-record)). A field `implements:` of the intent lifts SD917 for the rows `watch` and `size` ([Fields of an intent](types.md#fields-of-an-intent)).
 

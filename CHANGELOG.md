@@ -39,6 +39,9 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 - A byte order mark before the front matter hides the front matter, so a typed `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` with a mark counts as untyped. In a root `.`, `check` then leaves the file out with no message. Remove the mark.
 - After a merge by rebase, or in a shallow clone, `next` does not name `finish` for a change whose code merged earlier.
 - The message of a configuration that does not parse, SD503 and `upgrade` read only a pin key with no quotes.
+- If a change deletes the line `spec-dna check --staged` of a hook file, or the whole hook `spec-dna`, no row of the class floor and no other code reports it.
+- If a harness change is followed by `init`, then `CLAUDE.md`, `AGENTS.md` and `.claude/settings.json` count for the rows `watch` and `size`.
+- If `init` rewrites the adapter line of an older release than 0.7.0, the file counts once for these rows.
 
 ## 0.8.2 - 2026-12-05
 
