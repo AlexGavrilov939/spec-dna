@@ -3327,4 +3327,13 @@ fn reconfigure_keeps_the_two_keys_of_the_file_and_adds_none() {
     assert_eq!(code, 0, "{out}{err}");
     assert_eq!(large_change(&r), None);
     assert_eq!(watch_paths(&r), None);
+    // An answers file that names a key writes it (rule 20), and no other key.
+    let (code, out, err) = init_with(
+        &r,
+        "change-watch-paths = [\"Makefile\"]\n",
+        &["--reconfigure"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(watch_paths(&r), Some(vec!["Makefile".to_string()]));
+    assert_eq!(large_change(&r), None);
 }
