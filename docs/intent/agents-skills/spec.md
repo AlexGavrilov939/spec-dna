@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The neutral form of the skills: `.agents/skills/` and the key `agents-skills`: spec
 
@@ -46,7 +46,7 @@ Rule 12: `init` with a configuration and `upgrade` keep the limit of the base: t
 
 ### `upgrade`
 
-Rule 13: `upgrade` adds no key (Q1). For a project of `standard` or `strict` whose `spec-dna.toml` has a table `[harness]` and no key `agents-skills`, it prints one line: `note: set [harness] agents-skills = true to write the skills also into .agents/skills/, which Codex and Gemini CLI read`. A project of `lite`, a project with the key, and a file with no table `[harness]` get no line. With `agents-skills = true`, `upgrade` writes each copy at the text of the new version, and keeps and names a copy with a hand edit.
+Rule 13: `upgrade` adds no key (Q1). For a project of `standard` or `strict` whose `spec-dna.toml` has a table `[harness]` and no key `agents-skills`, and when the plan of `upgrade` is not empty, it prints one line: `note: set [harness] agents-skills = true to write the skills also into .agents/skills/, which Codex and Gemini CLI read`. A project of `lite`, a project with the key, and a file with no table `[harness]` get no line. With `agents-skills = true`, `upgrade` writes each copy at the text of the new version, and keeps and names a copy with a hand edit.
 
 ### The check
 
