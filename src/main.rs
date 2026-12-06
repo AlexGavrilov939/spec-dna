@@ -1443,10 +1443,12 @@ fn adapter_texts(repo: &Repo, snap: &Snapshot) -> Result<Vec<(&'static str, Stri
     let mut out = Vec::new();
     if snap.worktree {
         for p in adapters::PATHS {
+            // The base is read as lossy text (`String::from_utf8_lossy`), so the
+            // working tree is too: a file that is not UTF-8 is no absent file.
             if snap.blob_of(p).is_some()
-                && let Ok(t) = std::fs::read_to_string(repo.root.join(p))
+                && let Ok(b) = std::fs::read(repo.root.join(p))
             {
-                out.push((p, t));
+                out.push((p, String::from_utf8_lossy(&b).into_owned()));
             }
         }
     } else {
@@ -1497,8 +1499,8 @@ fn harness_texts(
             paths.dedup();
         }
         for p in paths {
-            if let Ok(t) = std::fs::read_to_string(repo.root.join(&p)) {
-                out.push((p, t));
+            if let Ok(b) = std::fs::read(repo.root.join(&p)) {
+                out.push((p, String::from_utf8_lossy(&b).into_owned()));
             }
         }
         return Ok(out);
@@ -2177,6 +2179,13 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         let head_files = harness_texts(repo, &head_snap, untracked)?;
         let mut head_hd = check::apply_severity(&cfg, harness::check(h, &head_files));
         head_hd.extend(copy_adapter_diags(&cfg, h, &head_files));
+        // A copy reached through a symbolic link is no real file (rule 2): the
+        // finding for the link replaces each other finding of the path.
+        if head_snap.worktree {
+            let links = check::apply_severity(&cfg, harness::link_diags(&repo.root, h));
+            head_hd.retain(|d| !links.iter().any(|l| l.path == d.path));
+            head_hd.extend(links);
+        }
         // A base without any harness file has nothing to compare: the harness
         // is new in this change, so each finding of the head is new.
         let base_hd: Vec<_> = if use_base {

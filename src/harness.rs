@@ -1888,6 +1888,83 @@ pub fn is_copy_path(path: &str) -> bool {
     path == crate::adapters::SKILL_COPY || is_workflow_copy(path)
 }
 
+/// The 12 paths of the copies: the adapter copy, then the 11 workflow copies.
+pub fn copy_paths() -> Vec<String> {
+    std::iter::once(crate::adapters::SKILL_COPY.to_string())
+        .chain(Skill::ALL.iter().map(|s| s.copy_path()))
+        .collect()
+}
+
+/// The first part of `path`, from `root`, that is a symbolic link: a folder
+/// above the file, or the file itself. Each copy is a real file (rule 2 of the
+/// change `agents-skills`), and a link can lead out of `.agents/skills/`, for
+/// example to `.claude/skills/`. A part that does not exist ends the search.
+pub fn link_of(root: &std::path::Path, path: &str) -> Option<String> {
+    let mut cur = root.to_path_buf();
+    let mut shown = String::new();
+    for part in path.split('/') {
+        cur.push(part);
+        if !shown.is_empty() {
+            shown.push('/');
+        }
+        shown.push_str(part);
+        let meta = std::fs::symlink_metadata(&cur).ok()?;
+        if meta.file_type().is_symlink() {
+            return Some(shown);
+        }
+    }
+    None
+}
+
+/// Each of the 12 copy paths that is reached through a symbolic link, as
+/// `(path of the copy, path of the link)`.
+pub fn copy_links(root: &std::path::Path) -> Vec<(String, String)> {
+    copy_paths()
+        .into_iter()
+        .filter_map(|p| link_of(root, &p).map(|l| (p, l)))
+        .collect()
+}
+
+/// The findings for the copies that are reached through a symbolic link, with
+/// the key `agents-skills` (rule 2: each copy is a real file). With `true` the
+/// real file is absent (SD504). With `false` the configuration does not
+/// generate the file (SD502). `check` drops each other finding of these paths,
+/// because it would read the file through the link.
+pub fn link_diags(root: &std::path::Path, h: &Harness) -> Vec<Diag> {
+    let Some(on) = h.agents_skills else {
+        return Vec::new();
+    };
+    copy_links(root)
+        .into_iter()
+        .map(|(path, link)| {
+            let (code, message) = if on {
+                (
+                    Code::HarnessMissing,
+                    format!(
+                        "`{link}` is a symbolic link, and each copy must be a real file; replace the link with the file, then run `spec-dna init`"
+                    ),
+                )
+            } else {
+                (
+                    Code::AdapterOutdated,
+                    format!(
+                        "the configuration does not generate this file, and `{link}` is a symbolic link; delete the link"
+                    ),
+                )
+            };
+            Diag {
+                doc: path.clone(),
+                path,
+                line: 1,
+                code,
+                target: "file".to_string(),
+                message,
+                severity: code.severity(),
+            }
+        })
+        .collect()
+}
+
 /// The folder of the skills of Claude Code.
 pub const SKILLS_DIR: &str = ".claude/skills/";
 

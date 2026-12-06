@@ -981,3 +981,100 @@ fn guard_each_hash_of_the_generated_skills_is_the_hash_of_the_golden_files() {
         );
     }
 }
+
+// --- A symbolic link at a copy path, rules 2, 4 and 5
+
+/// Where the link is: the file, the folder of one skill, or `.agents/skills`.
+#[cfg(unix)]
+const LINKS: [(&str, &str, &str); 3] = [
+    (
+        ".agents/skills/spec-dna-review/SKILL.md",
+        "../../../.claude/skills/spec-dna-review/SKILL.md",
+        "file",
+    ),
+    (
+        ".agents/skills/spec-dna-review",
+        "../../.claude/skills/spec-dna-review",
+        "folder",
+    ),
+    (".agents/skills", "../.claude/skills", "top"),
+];
+
+/// Replaces `at` (a file or a folder with its content) with a symbolic link to `to`.
+#[cfg(unix)]
+fn link(r: &Repo, at: &str, to: &str) {
+    let p = r.dir.join(at);
+    if p.is_dir() {
+        fs::remove_dir_all(&p).unwrap();
+    } else {
+        fs::remove_file(&p).unwrap();
+    }
+    std::os::unix::fs::symlink(to, &p).unwrap();
+    r.commit("link");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_at_a_copy_path_stops_init_and_changes_no_file() {
+    for value in [false, true] {
+        for (at, to, what) in LINKS {
+            for mode in ["init", "reconfigure"] {
+                let r = keyed(&THREE, value);
+                link(&r, at, to);
+                let before = common::tree_bytes(&r.dir);
+                let (code, out, err) = match mode {
+                    "init" => r.run(&["init"]),
+                    _ => r.run(&["init", "--reconfigure", "--non-interactive"]),
+                };
+                let label = format!("{value} {what} {mode}");
+                assert_eq!(code, 1, "{label}: {out}{err}");
+                assert!(err.contains("symbolic link"), "{label}: {err}");
+                assert!(err.contains(&format!("`{at}`")), "{label}: {err}");
+                // Nothing is written and nothing is removed, in both folders.
+                assert_eq!(common::tree_bytes(&r.dir), before, "{label}: {out}{err}");
+                assert!(
+                    fs::symlink_metadata(r.dir.join(at))
+                        .unwrap()
+                        .file_type()
+                        .is_symlink(),
+                    "{label}"
+                );
+                for n in THREE {
+                    assert!(exists(&r, &claude_of(n)), "{label}: {n}");
+                }
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn guard_with_no_key_a_link_in_the_neutral_folder_is_no_business_of_init() {
+    // With no key, `init` does not read `.agents/skills/`: a link there stays.
+    let r = plain(&THREE);
+    std::fs::create_dir_all(r.dir.join(".agents")).unwrap();
+    std::os::unix::fs::symlink("../.claude/skills", r.dir.join(".agents/skills")).unwrap();
+    r.commit("link");
+    let before = common::tree_bytes(&r.dir);
+    let (code, out, err) = r.run(&["init"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(common::tree_bytes(&r.dir), before, "{out}");
+}
+
+// --- A file that is not text at a copy path, rule 4
+
+#[test]
+fn with_true_a_file_that_is_not_text_at_the_path_of_a_copy_gives_exit_code_2() {
+    for path in [copy_of("review"), ADAPTER_COPY.to_string()] {
+        let r = keyed(&THREE, true);
+        let bytes = [0xff_u8, 0xfe, 0x00, 0x41];
+        fs::write(r.dir.join(&path), bytes).unwrap();
+        let (code, out, err) = r.run(&["init"]);
+        assert_eq!(code, 2, "{path}: {out}{err}");
+        assert!(
+            err.contains(&format!("{path} exists, and spec-dna did not generate it;")),
+            "{path}: {err}"
+        );
+        assert_eq!(fs::read(r.dir.join(&path)).unwrap(), bytes, "{path}");
+    }
+}

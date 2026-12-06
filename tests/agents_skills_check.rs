@@ -629,3 +629,117 @@ fn sd913_does_not_report_a_copy_with_the_key_only_in_the_lifecycle_base() {
     let out = run_change(&change(Some(true), None));
     assert!(sd913(&out).is_empty(), "{out}");
 }
+
+// --- A symbolic link at a copy path, rule 2: each copy is a real file
+
+/// The link of a case, as `(path of the link, target, paths that it covers)`.
+#[cfg(unix)]
+fn linked(r: &Repo, kind: &str) -> (String, Vec<String>) {
+    let (at, to, covered): (&str, &str, Vec<String>) = match kind {
+        "file" => (
+            ".agents/skills/spec-dna-review/SKILL.md",
+            "../../../.claude/skills/spec-dna-review/SKILL.md",
+            vec![copy_of("review")],
+        ),
+        "folder" => (
+            ".agents/skills/spec-dna-review",
+            "../../.claude/skills/spec-dna-review",
+            vec![copy_of("review")],
+        ),
+        _ => (".agents/skills", "../.claude/skills", copies()),
+    };
+    let p = r.dir.join(at);
+    if p.is_dir() {
+        fs::remove_dir_all(&p).unwrap();
+    } else {
+        fs::remove_file(&p).unwrap();
+    }
+    std::os::unix::fs::symlink(to, &p).unwrap();
+    (at.to_string(), covered)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_at_a_copy_path_gives_one_finding_for_each_path_that_it_covers() {
+    // With `true` the finding is SD504 (the file is not a real file); with
+    // `false` it is SD502 (the configuration does not generate the file).
+    for (value, code_name) in [(true, "SD504"), (false, "SD502")] {
+        for kind in ["file", "folder", "top"] {
+            let r = keyed(value);
+            let (at, covered) = linked(&r, kind);
+            let (code, out) = check(&r, &["--all"]);
+            let label = format!("{value} {kind}");
+            assert_eq!(code, 1, "{label}: {out}");
+            for p in &covered {
+                let l = one(&out, p, code_name);
+                assert!(l.contains("symbolic link"), "{label}: {l}");
+                assert!(l.contains(&format!("`{at}`")), "{label}: {l}");
+            }
+            // A path that the link does not cover has no finding of the link. With
+            // `false`, it is a stray copy (SD502), as with no link.
+            for p in copies().iter().filter(|p| !covered.contains(p)) {
+                for l in lines_of(&out, p) {
+                    assert!(!l.contains("symbolic link"), "{label}: {l}");
+                }
+                assert_eq!(
+                    lines_of(&out, p).len(),
+                    usize::from(!value),
+                    "{label}: {p}\n{out}"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn guard_with_no_key_a_link_in_the_neutral_folder_gives_no_finding() {
+    let r = built("lean");
+    std::fs::create_dir_all(r.dir.join(".agents")).unwrap();
+    std::os::unix::fs::symlink("../.claude/skills", r.dir.join(".agents/skills")).unwrap();
+    let (code, out) = check(&r, &["--all"]);
+    assert_eq!(code, 0, "{out}");
+}
+
+// --- A file that is not text at a copy path
+
+const NOT_TEXT: [u8; 4] = [0xff, 0xfe, 0x00, 0x41];
+
+#[test]
+fn a_copy_that_is_not_text_is_reported_as_such_and_not_as_absent() {
+    let r = keyed(true);
+    let path = copy_of("review");
+    fs::write(r.dir.join(&path), NOT_TEXT).unwrap();
+    let (code, out) = check(&r, &["--all"]);
+    assert_eq!(code, 1, "{out}");
+    let l = one(&out, &path, "SD504");
+    assert!(l.contains("the file has no harness marker"), "{l}");
+    assert!(!l.contains("absent"), "{l}");
+    // The adapter copy: no message of an absent file either. As for
+    // `.claude/skills/spec-dna/SKILL.md`, a file with no block gives no other finding.
+    let r = keyed(true);
+    fs::write(r.dir.join(ADAPTER_COPY), NOT_TEXT).unwrap();
+    let (_, out) = check(&r, &["--all"]);
+    assert!(
+        !lines_of(&out, ADAPTER_COPY)
+            .iter()
+            .any(|l| l.contains("absent")),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_finding_for_a_copy_that_is_not_text_is_not_new_when_the_base_has_the_same_bytes() {
+    let r = keyed(true);
+    fs::write(r.dir.join(copy_of("review")), NOT_TEXT).unwrap();
+    fs::write(r.dir.join(ADAPTER_COPY), NOT_TEXT).unwrap();
+    r.commit("not text");
+    // The working tree reads the same bytes as the base: no new finding.
+    let (code, out) = check(&r, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains(" SD50"), "{out}");
+    // The teeth: `--all` reports them.
+    let (code, out) = check(&r, &["--all"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(!lines_of(&out, &copy_of("review")).is_empty(), "{out}");
+}

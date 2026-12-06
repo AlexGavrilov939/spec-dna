@@ -1827,9 +1827,47 @@ pub(crate) type ReadText<'a> = dyn Fn(&str) -> Option<String> + 'a;
 fn disk(repo: &Repo) -> impl Fn(&str) -> Option<String> + '_ {
     move |p| {
         let path = repo.root.join(p);
+        if harness::is_copy_path(p) {
+            // A copy that is not text has no marker. A lossy text gives it the
+            // error of a file that spec-dna did not generate, and not an overwrite.
+            return path.exists().then(|| read_lossy(&path).unwrap_or_default());
+        }
         path.exists()
             .then(|| std::fs::read_to_string(path).unwrap_or_default())
     }
+}
+
+/// The text of a file, with the bytes that are not UTF-8 replaced, as `check`
+/// reads the base.
+fn read_lossy(path: &std::path::Path) -> Option<String> {
+    std::fs::read(path)
+        .ok()
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// Stops `init` if the key `agents-skills` is set and one of the 12 copy paths
+/// is reached through a symbolic link. `init` writes no copy and removes none
+/// through a link, as `upgrade` does not, because the link can lead to
+/// `.claude/skills/`. Nothing changes.
+pub(crate) fn refuse_links(repo: &Repo, h: &Harness) -> Result<(), Fatal> {
+    if h.agents_skills.is_none() {
+        return Ok(());
+    }
+    let mut links: Vec<String> = harness::copy_links(&repo.root)
+        .into_iter()
+        .map(|(_, l)| l)
+        .collect();
+    links.sort();
+    links.dedup();
+    if links.is_empty() {
+        return Ok(());
+    }
+    let named: Vec<String> = links.iter().map(|l| format!("`{l}`")).collect();
+    Err(Fatal::Refused(format!(
+        "{} {} a symbolic link, and each copy in .agents/skills/ must be a real file; init writes and removes no copy through a link. Replace the link, then run `spec-dna init` again. init changes nothing",
+        named.join(", "),
+        if links.len() == 1 { "is" } else { "are" }
+    )))
 }
 
 /// The adapter files for a set of adapters. `copy` is true when the key
@@ -2749,7 +2787,13 @@ fn validate_harness(h: &Harness) -> Result<(), String> {
 /// `.claude/skills/*/SKILL.md`. The adapter skill is not one of them. The
 /// 12 copies in `.agents/skills/` are, when they exist.
 fn harness_existing(repo: &Repo) -> Vec<(String, String)> {
-    let read = |p: &str| std::fs::read_to_string(repo.root.join(p)).ok();
+    let read = |p: &str| {
+        if harness::is_copy_path(p) {
+            read_lossy(&repo.root.join(p))
+        } else {
+            std::fs::read_to_string(repo.root.join(p)).ok()
+        }
+    };
     let mut out = Vec::new();
     for p in [harness::CLAUDE, harness::SETTINGS, harness::REVIEW] {
         if let Some(t) = read(p) {
@@ -4498,6 +4542,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
             },
         });
     }
+    refuse_links(repo, &new_harness)?;
     let types = adapters::project_types(&plan.layers(), &plan.kept_types);
     changes.extend(adapter_changes(
         &disk(repo),
@@ -5237,6 +5282,9 @@ pub(crate) fn adapters_of(
 /// files if the configuration has a `[harness]` table. It writes and never
 /// removes.
 fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
+    if let Some(h) = &cfg.harness {
+        refuse_links(repo, h)?;
+    }
     let (chosen, mut changes) = adapters_of(&disk(repo), cfg)?;
     let hrun = match &cfg.harness {
         Some(h) => {
