@@ -39,6 +39,7 @@ mod eval_run;
 mod evals;
 mod evidence;
 mod finish;
+mod floor;
 mod frontmatter;
 mod git;
 mod glob;
