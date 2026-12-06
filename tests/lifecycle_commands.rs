@@ -2377,3 +2377,22 @@ fn a_shallow_clone_does_not_close_the_stage_build() {
     assert_stage(&dst, "build");
     assert_eq!(items(&text).last().copied(), Some(BUILD_LINE), "{text}");
 }
+
+/// A commit that is not in the base does not count (rule 5). The branch holds
+/// the folder and the code in one commit, and a later commit of the branch sets
+/// the code back, so no file of `Files` differs from the base.
+#[test]
+fn a_commit_of_the_branch_that_is_not_in_the_base_does_not_close_the_stage_build() {
+    let r = start();
+    let mut all = completed_change(&["src/dose.py"]);
+    all.push(("src/dose.py", "x = 2\n".to_string()));
+    commit_files(&r, &all, "the folder and the code");
+    commit_files(
+        &r,
+        &[("src/dose.py", "x = 1\n".to_string())],
+        "undo the code",
+    );
+    let text = next_text(&r);
+    assert_stage(&r, "build");
+    assert_eq!(items(&text).last().copied(), Some(BUILD_LINE), "{text}");
+}
