@@ -2326,6 +2326,13 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     } else {
         Vec::new()
     };
+    // The requirements of draft documents that a full tag names: the reports
+    // do not check them (design 0.9.0, D129). It needs the reports.
+    let draft_covered = if reads.is_some() {
+        evidence::Evidence::build(head).0.draft_covered(head)
+    } else {
+        0
+    };
     let mut order: Vec<usize> = (0..outcome.head.len()).collect();
     order.sort_by(|&x, &y| outcome.head[x].cmp(&outcome.head[y]));
     if a.json {
@@ -2393,6 +2400,9 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         if let Some(binds) = binds_json {
             obj = obj.raw("binds", &json::array(binds));
         }
+        if draft_covered > 0 {
+            obj = obj.num("draft_covered", draft_covered);
+        }
         println!("{}", obj.raw("documents", &json::array(docs)).end());
     } else {
         let shown: Vec<&diag::Diag> = order
@@ -2444,6 +2454,11 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     }
     for n in &early_notes {
         eprintln!("note: {n}");
+    }
+    if draft_covered > 0 {
+        eprintln!(
+            "note: {draft_covered} covered requirement(s) are in draft documents; the reports do not check them"
+        );
     }
     Ok(if failed { 1 } else { 0 })
 }

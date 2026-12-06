@@ -1768,11 +1768,15 @@ pub fn status(
     let follow = follow_ups(&view.head);
     // The proof debts of the working tree (design 0.8.0, D2). `status` reads no
     // report, so it counts the debts only.
-    let proof = evidence::ProofCounts::of(
-        &view.head,
-        &Evidence::build(&view.head).0,
-        cfg.evidence_reliable_runs as usize,
-    );
+    let tags = Evidence::build(&view.head).0;
+    let proof = evidence::ProofCounts::of(&view.head, &tags, cfg.evidence_reliable_runs as usize);
+    // The line `drafts:` and its field need a code of the group `proof` or
+    // `reports` (design 0.9.0, D129), so `lite` has neither.
+    let draft_covered = if evidence::draft_count_on(cfg) {
+        tags.draft_covered(&view.head)
+    } else {
+        0
+    };
     let walk = match (&view.base, &view.base_rev) {
         (Some(base), Some(rev)) if view.branch => {
             Some(Branch::read(cfg, &repo.git, rev, base, &view.head))
@@ -1873,6 +1877,9 @@ pub fn status(
         if proof.marked > 0 {
             out = out.raw("proof", &proof.owed_json());
         }
+        if draft_covered > 0 {
+            out = out.num("draft_covered", draft_covered);
+        }
         println!("{}", out.end());
         return Ok(0);
     }
@@ -1958,6 +1965,9 @@ pub fn status(
         && let Some(line) = proof.owed_line()
     {
         println!("{line}");
+    }
+    if draft_covered > 0 {
+        println!("drafts: {draft_covered} covered requirement(s) in draft documents");
     }
     Ok(0)
 }

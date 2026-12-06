@@ -381,6 +381,13 @@ pub fn proof_codes_on(config: &Config) -> bool {
     Code::PROOF_CODES.iter().any(|c| !config.is_off(*c))
 }
 
+/// True if a code of the group `proof` or of the group `reports` is on. The
+/// count of covered requirements in draft documents shows only then (design
+/// 0.9.0, D129), so `lite` shows none.
+pub fn draft_count_on(config: &Config) -> bool {
+    proof_codes_on(config) || Code::REPORT_CODES.iter().any(|c| !config.is_off(*c))
+}
+
 /// True if `reason` is one of `OWED_REASONS`, with this spelling.
 pub fn is_owed_reason(reason: &str) -> bool {
     OWED_REASONS.contains(&reason)
@@ -9100,6 +9107,20 @@ impl Evidence {
             }
             _ => None,
         }
+    }
+
+    /// The count of the requirements of `draft` documents that a full
+    /// `covers:` tag names (design 0.9.0, D129). A requirement with 2 tags
+    /// counts once, and a partial tag does not count. It reads the tags, not
+    /// the reports.
+    pub fn draft_covered(&self, c: &Corpus) -> usize {
+        self.covers
+            .keys()
+            .filter(|(di, _)| {
+                let d = &c.docs[*di as usize];
+                d.ty.has_requirements() && d.status_str() == "draft"
+            })
+            .count()
     }
 
     /// The partial `covers:` tags of one requirement, as `<path>:<line>`, in
