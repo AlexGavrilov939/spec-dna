@@ -1,0 +1,6 @@
+$ spec-dna check --all
+exit: 0
+--- stdout
+spec-dna check: 0 documents; 0 errors and 0 warnings
+--- stderr
+note: no base for the change checks; pass --base <rev>, or run git remote set-head origin <branch>, or set [change] base

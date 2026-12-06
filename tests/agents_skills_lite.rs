@@ -63,7 +63,13 @@ fn mask(r: &Repo, text: &str) -> String {
     for path in [canonical, dir] {
         out = out.replace(&path, "<DIR>");
     }
-    out.replace(VERSION, "<VERSION>")
+    out = out.replace(VERSION, "<VERSION>");
+    // Each commit id, full or shortened to 7 characters or more.
+    let id = r.git_out(&["rev-parse", "HEAD"]);
+    for len in (7..=id.len()).rev() {
+        out = out.replace(&id[..len], "<COMMIT>");
+    }
+    out
 }
 
 /// The text of one run: the command, the exit code, stdout and stderr.
@@ -91,6 +97,22 @@ fn files_of(r: &Repo) -> String {
         text.push('\n');
     }
     text
+}
+
+/// Sets the cache counters of the JSON to 0, as `tests/cli.rs` does: their
+/// values depend on the state of the cache, not on the rules.
+fn zero_counters(text: &str) -> String {
+    let mut out = text.to_string();
+    for key in ["\"parsed\":", "\"cached\":"] {
+        let mut from = 0;
+        while let Some(i) = out[from..].find(key) {
+            let at = from + i + key.len();
+            let end = at + out[at..].find([',', '}']).unwrap();
+            out.replace_range(at..end, "0");
+            from = at;
+        }
+    }
+    out
 }
 
 /// Compares `actual` with the golden file `name`, or writes it with
@@ -136,6 +158,29 @@ fn lite_answers_with_the_value_agents_skills_match_the_golden_file_of_the_base()
     let mut text = section(&r, &["init", "--answers", "<ANSWERS>"], &result);
     text.push_str(&files_of(&r));
     golden("answers-error.txt", &text);
+}
+
+#[test]
+fn lite_check_matches_the_golden_files_of_the_base() {
+    let r = fixture();
+    let result = init_with(&r, ANSWERS);
+    assert_eq!(result.0, 0, "{}{}", result.1, result.2);
+    r.commit_at("init", FIXTURE_DATE);
+    for (name, args) in [
+        ("check.txt", &["check", "--all"][..]),
+        ("check.json", &["check", "--all", "--json"][..]),
+    ] {
+        let result = run(&r, args);
+        let text = if name.ends_with(".json") {
+            // A JSON file holds only the JSON. The text file records the exit code.
+            assert_eq!(result.0, 0, "{}{}", result.1, result.2);
+            assert!(result.2.is_empty(), "{}", result.2);
+            zero_counters(&mask(&r, result.1.trim_end()))
+        } else {
+            section(&r, args, &result)
+        };
+        golden(name, &format!("{}\n", text.trim_end()));
+    }
 }
 
 /// A `lite` project of 0.6.1 with a `[harness]` table, so that `upgrade` has
