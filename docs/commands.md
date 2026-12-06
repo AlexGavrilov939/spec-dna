@@ -124,9 +124,10 @@ With a change policy other than `none`, the preview has a note with the `CODEOWN
 
 `init` writes these adapters:
 
-- one line of 400 bytes or fewer in `AGENTS.md`, if the file exists or if neither file exists. It names the 5 rules of the disciplines, `spec-dna skill show <name>` and the approval rule;
+- one line of 400 bytes or fewer in `AGENTS.md`. In `standard` and `strict`, `init` writes it by default, also next to a `CLAUDE.md`. In `lite`, it writes it if the file exists or if neither file exists. The line names the 5 rules of the disciplines, `spec-dna skill show <name>` and the approval rule;
 - one line in `CLAUDE.md`, unless `CLAUDE.md` imports such an `AGENTS.md`;
-- the skill `.claude/skills/spec-dna/SKILL.md` of the Claude Code adapter.
+- the skill `.claude/skills/spec-dna/SKILL.md` of the Claude Code adapter;
+- with the answer `agents-skills` (`standard` and `strict` only): the key `[harness] agents-skills = true`, the copy `.agents/skills/spec-dna/SKILL.md` and a copy of each skill of the harness in `.agents/skills/`, which Codex and Gemini CLI read. `init` does not choose this answer by default ([agents.md](agents.md#the-limit-of-the-duplicate-test)).
 
 The line never imports another file. Each adapter has the version of its generator and a hash. `check` reports a manual edit or an old version. A second run of `init` updates the adapters. It also replaces the multi-line blocks that earlier versions wrote.
 
@@ -1829,6 +1830,7 @@ The report lists these items:
 - the table `[spec-dna-sha256]`, if `--pin-file` added it, each warning of the harness configuration and each hand edit of `spec-dna.toml` that the plan cannot make;
 - a note for a project that pins a release before 0.8.2 and sets `[evidence] reports`: a failed bound test case now gives the error SD624 in place of the warning SD616 in `standard` and `strict`. The note names the rule that sets it down: `reports = "warning"` (the group) or `SD624 = "warning"` in `[rules]`. A project with no key `reports` gets no note;
 - a note for a project of `standard` or `strict` with test gates or rule files that no glob of `watch-paths` or `high-risk-paths` matches. It adds no key;
+- a note for a project of `standard` or `strict` that has a `[harness]` table and no key `agents-skills`, when the plan of `upgrade` is not empty. It adds no key ([init.md](init.md#upgrade));
 - the changes of behavior in the list below, for a project of 0.5 or earlier only;
 - the count of each error code of `check --all` on the new tree, without SD506. The check uses the new tree as its own base, as `check --all` does after the commit of the upgrade. Thus an old excess of a budget (SD702) is not an error. The check of a pull request compares with the merge base, so it can report other new findings.
 
