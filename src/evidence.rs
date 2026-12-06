@@ -8820,6 +8820,10 @@ pub struct Evidence {
     pub proofs: HashMap<(u32, usize), Vec<(String, Proof)>>,
     /// The detail of each bind of `proofs`, in the same order.
     pub binds: HashMap<(u32, usize), Vec<Bind>>,
+    /// For each slug of an `accepted` change, the count of the tags, full and
+    /// partial, that SD105 skips because a delta line of the change adds the
+    /// requirement (design 0.9.0, D130).
+    pub skipped: std::collections::BTreeMap<String, usize>,
 }
 
 impl Evidence {
@@ -8831,7 +8835,7 @@ impl Evidence {
         let mut ev = Evidence::default();
         let mut diags = Vec::new();
         // Read the changes only for the first tag that names no requirement.
-        let mut pending: Option<HashSet<String>> = None;
+        let mut pending: Option<Vec<(String, HashSet<String>)>> = None;
         for cv in &c.covers {
             let problem = match c.resolve(&cv.target) {
                 Res::Found(d, Some(key), true) => match c.docs[d as usize].req(&key) {
@@ -8871,12 +8875,16 @@ impl Evidence {
                 }
             };
             let pending = pending.get_or_insert_with(|| {
-                crate::change::pending_adds(c)
-                    .iter()
-                    .map(|t| same_target(c, t))
+                crate::change::pending_adds_by_change(c)
+                    .into_iter()
+                    .map(|(slug, targets)| {
+                        (slug, targets.iter().map(|t| same_target(c, t)).collect())
+                    })
                     .collect()
             });
-            if pending.contains(&same_target(c, &cv.target)) {
+            let target = same_target(c, &cv.target);
+            if let Some((slug, _)) = pending.iter().find(|(_, t)| t.contains(&target)) {
+                *ev.skipped.entry(slug.clone()).or_default() += 1;
                 continue;
             }
             diags.push(Diag {
@@ -9121,6 +9129,20 @@ impl Evidence {
                 d.ty.has_requirements() && d.status_str() == "draft"
             })
             .count()
+    }
+
+    /// The notes of the tags that SD105 skips (design 0.9.0, D130): the slug,
+    /// the count and the text with no prefix `note:`, in the order of the slugs.
+    pub fn skipped_notes(&self) -> Vec<(String, usize, String)> {
+        self.skipped
+            .iter()
+            .map(|(slug, n)| {
+                let text = format!(
+                    "{n} `covers:` tag(s) name requirements that the change `{slug}` adds; `spec-dna finish {slug}` creates them"
+                );
+                (slug.clone(), *n, text)
+            })
+            .collect()
     }
 
     /// The partial `covers:` tags of one requirement, as `<path>:<line>`, in

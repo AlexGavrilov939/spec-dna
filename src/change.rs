@@ -1100,18 +1100,31 @@ impl Change {
 /// can name such a requirement before `finish` writes it (SD105). The id is as
 /// the line writes it.
 pub fn pending_adds(corpus: &Corpus) -> HashSet<String> {
-    let mut out = HashSet::new();
+    pending_adds_by_change(corpus)
+        .into_iter()
+        .flat_map(|(_, targets)| targets)
+        .collect()
+}
+
+/// Like `pending_adds`, with the slug of the change of each target. The changes
+/// have the order of their folders. A change with no such target is absent.
+pub fn pending_adds_by_change(corpus: &Corpus) -> Vec<(String, HashSet<String>)> {
+    let mut out = Vec::new();
     for c in collect(corpus) {
         if c.intent_status() != "accepted" {
             continue;
         }
+        let mut targets = HashSet::new();
         for line in c.delta(corpus) {
             if let Ok(d) = line.parsed
                 && d.verb == Verb::Add
                 && target_req(corpus, &d.id, &d.key).is_none()
             {
-                out.insert(d.target());
+                targets.insert(d.target());
             }
+        }
+        if !targets.is_empty() {
+            out.push((c.slug, targets));
         }
     }
     out

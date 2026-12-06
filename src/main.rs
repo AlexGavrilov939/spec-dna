@@ -2328,10 +2328,18 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     };
     // The requirements of draft documents that a full tag names: the reports
     // do not check them (design 0.9.0, D129). It needs the reports.
+    let tags = evidence::Evidence::build(head).0;
     let draft_covered = if reads.is_some() {
-        evidence::Evidence::build(head).0.draft_covered(head)
+        tags.draft_covered(head)
     } else {
         0
+    };
+    // The tags that SD105 skips for an `ADD` line of an accepted change, where
+    // SD105 is on (design 0.9.0, D130).
+    let add_notes = if cfg.is_off(diag::Code::CoversUnresolved) {
+        Vec::new()
+    } else {
+        tags.skipped_notes()
     };
     let mut order: Vec<usize> = (0..outcome.head.len()).collect();
     order.sort_by(|&x, &y| outcome.head[x].cmp(&outcome.head[y]));
@@ -2403,6 +2411,17 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         if draft_covered > 0 {
             obj = obj.num("draft_covered", draft_covered);
         }
+        if !add_notes.is_empty() {
+            let notes = add_notes.iter().map(|(slug, count, text)| {
+                Obj::new()
+                    .str("code", "SD105")
+                    .str("slug", slug)
+                    .num("count", *count)
+                    .str("text", text)
+                    .end()
+            });
+            obj = obj.raw("notes", &json::array(notes));
+        }
         println!("{}", obj.raw("documents", &json::array(docs)).end());
     } else {
         let shown: Vec<&diag::Diag> = order
@@ -2459,6 +2478,9 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         eprintln!(
             "note: {draft_covered} covered requirement(s) are in draft documents; the reports do not check them"
         );
+    }
+    for (_, _, text) in &add_notes {
+        eprintln!("note: {text}");
     }
     Ok(if failed { 1 } else { 0 })
 }
