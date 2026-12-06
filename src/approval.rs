@@ -181,6 +181,10 @@ pub struct Approval {
     pub order: usize,
     /// For a plan: its `Files` at the approval commit (D11).
     scope: Vec<String>,
+    /// For an intent: the value of its `implements` at the approval commit
+    /// (ADR 0040, rule 12). `None` if the field is absent or empty.
+    #[allow(dead_code)] // SD917 reads it (task t16 of `class-floor`).
+    pub implements: Option<String>,
 }
 
 /// Where an approval is.
@@ -374,6 +378,9 @@ impl Branch {
                         author: c.author_email.clone(),
                         order: i,
                         scope,
+                        implements: (kind == Kind::Intent)
+                            .then(|| implements_of(&new))
+                            .flatten(),
                     })
                 };
                 b.entries.entry(p.clone()).or_default().push(Entry {
@@ -894,6 +901,17 @@ fn status_of(text: &str) -> Option<String> {
     }
 }
 
+/// The value of the field `implements` of an intent text, or `None` if the
+/// field is absent, empty or not a string.
+pub fn implements_of(text: &str) -> Option<String> {
+    let (fm, _) = frontmatter::split(text)?;
+    let parsed = frontmatter::parse(fm, 2).ok()?;
+    match parsed.get("implements") {
+        Some((frontmatter::Value::Str(s), _)) if !s.is_empty() => Some(s.clone()),
+        _ => None,
+    }
+}
+
 /// True if the 2 texts differ in one line only, and that line is the `status`
 /// line of the front matter (condition 3 of D11).
 fn only_status_differs(old: &str, new: &str) -> bool {
@@ -959,6 +977,28 @@ mod tests {
         assert_eq!(kind_of(&dirs, "docs/intent/x/notes.md"), None);
         assert_eq!(kind_of(&dirs, "docs/other/x/plan.md"), None);
         assert_eq!(kind_of(&dirs, "docs/intent/plan.md"), None);
+    }
+
+    #[test]
+    fn the_implements_of_a_text() {
+        assert_eq!(
+            implements_of("---\nstatus: accepted\nimplements: adr/0001-store\n---\n# T\n")
+                .as_deref(),
+            Some("adr/0001-store")
+        );
+        assert_eq!(
+            implements_of("---\nimplements: \"adr/0001-store#outcome\"\n---\n").as_deref(),
+            Some("adr/0001-store#outcome")
+        );
+        for text in [
+            "---\nstatus: accepted\n---\n# T\n",
+            "---\nimplements:\n---\n",
+            "---\nimplements: \"\"\n---\n",
+            "---\nimplements: [a, b]\n---\n",
+            "# T\n",
+        ] {
+            assert_eq!(implements_of(text), None, "{text:?}");
+        }
     }
 
     #[test]

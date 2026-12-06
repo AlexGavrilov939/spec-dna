@@ -664,6 +664,14 @@ fn doc_diags(config: &Config, c: &Corpus, d: &Doc, facts: &Facts) -> Vec<Diag> {
     {
         hits.push((i, *line));
     }
+    // The field `implements` of an intent names an accepted decision (ADR 0040,
+    // rule 11). It is a reference as `from` is.
+    if let Some((t, line)) = &d.implements
+        && let Some(i) = id_ref(c, d, t, *line, false, &mut out)
+        && track
+    {
+        hits.push((i, *line));
+    }
     let exists = |path: &str| {
         let p = crate::cite::strip_location(path).trim_matches('/');
         c.files.contains(p) || c.dirs.contains(p)
