@@ -1982,13 +1982,63 @@ fn indent_of(line: &str) -> usize {
     line.len() - line.trim_start().len()
 }
 
+/// The `entry` values of the local hook that `init` writes: the current value
+/// and the value of 0.4.1, which `upgrade` replaces.
+const HOOK_ENTRIES: [&str; 2] = ["spec-dna check --staged", "spec-dna check"];
+
+/// True if the lines under `- id: spec-dna` are the body that `init` writes: the
+/// keys `name`, `entry`, `language: system`, `pass_filenames: false` and
+/// `always_run: true`, with one of `HOOK_ENTRIES` as the entry. A hook with
+/// another entry (`true`, `bash -c "spec-dna check; npm run deploy"`) or another
+/// key (`args`, `stages`) is a hook of the project, whatever its id.
+fn is_init_hook_body(body: &[&str]) -> bool {
+    let mut entry = false;
+    for line in body {
+        let text = line.split(" #").next().unwrap_or("").trim();
+        if text.is_empty() {
+            continue;
+        }
+        let Some((key, value)) = text.split_once(':') else {
+            return false;
+        };
+        let value = value.trim().trim_matches(['"', '\'']);
+        match key.trim() {
+            "name" => {}
+            "entry" => {
+                if !HOOK_ENTRIES.contains(&value) {
+                    return false;
+                }
+                entry = true;
+            }
+            "language" => {
+                if value != "system" {
+                    return false;
+                }
+            }
+            "pass_filenames" => {
+                if value != "false" {
+                    return false;
+                }
+            }
+            "always_run" => {
+                if value != "true" {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    entry
+}
+
 /// The text of a hook file without the hook of spec-dna (ADR 0040, rule 6): each
 /// other line, with no blank line and with no space at the end of a line. For
 /// `.husky/pre-commit`, the hook is each line `spec-dna check --staged` and
 /// `spec-dna check`. For `.pre-commit-config.yaml`, it is the item with the id
-/// `spec-dna` and each line under it, and then the item `- repo: local` that
-/// has no hook left. `check` compares the text of the head with the text of
-/// the base.
+/// `spec-dna` and each line under it, when its body is what `init` writes
+/// (`is_init_hook_body`), and then the item `- repo: local` that has no hook
+/// left. Another item with this id stays in the text. `check` compares the text
+/// of the head with the text of the base.
 pub fn hook_file_without_spec_dna(path: &str, text: &str) -> String {
     let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
     let mut kept: Vec<&str> = Vec::new();
@@ -2003,8 +2053,18 @@ pub fn hook_file_without_spec_dna(path: &str, text: &str) -> String {
         while i < lines.len() {
             if is_spec_dna_hook_item(lines[i]) {
                 let col = indent_of(lines[i]);
-                i += 1;
-                while i < lines.len() && (lines[i].trim().is_empty() || indent_of(lines[i]) > col) {
+                let mut end = i + 1;
+                while end < lines.len()
+                    && (lines[end].trim().is_empty() || indent_of(lines[end]) > col)
+                {
+                    end += 1;
+                }
+                if is_init_hook_body(&lines[i + 1..end]) {
+                    i = end;
+                } else {
+                    // The hook runs something that `init` does not write: its
+                    // lines stay in the text, so a change of them counts.
+                    kept.push(lines[i]);
                     i += 1;
                 }
             } else {
@@ -5452,6 +5512,44 @@ mod tests {
             hook_file_without_spec_dna(".pre-commit-config.yaml", bases[0]),
             bases[0]
         );
+    }
+
+    #[test]
+    fn a_local_hook_with_the_id_of_spec_dna_and_another_body_stays_in_the_text() {
+        let path = ".pre-commit-config.yaml";
+        let hook = |entry: &str, extra: &str| {
+            format!(
+                "repos:\n  - repo: local\n    hooks:\n      - id: spec-dna\n        name: spec-dna\n        entry: {entry}\n        language: system\n{extra}"
+            )
+        };
+        // The entries that `init` writes go, with the keys that `init` writes.
+        for entry in ["spec-dna check --staged", "spec-dna check"] {
+            let text = hook(
+                entry,
+                "        pass_filenames: false\n        always_run: true\n",
+            );
+            assert_eq!(
+                hook_file_without_spec_dna(path, &text),
+                "repos:\n",
+                "{text}"
+            );
+        }
+        // Another entry, another key or another language stays.
+        for text in [
+            hook("true", ""),
+            hook("bash -c \"spec-dna check --staged; npm run deploy\"", ""),
+            hook("spec-dna check --staged && npm run deploy", ""),
+            hook("spec-dna check --staged", "        args: [\"; npm run deploy\"]\n"),
+            hook("spec-dna check --staged", "        stages: [push]\n"),
+            hook("spec-dna check --staged", "        always_run: false\n"),
+            hook("spec-dna check --staged", "        entry: true\n"),
+            hook("spec-dna check --staged", "        pass_filenames: true\n"),
+            hook("spec-dna check --staged", "        files: x\n").replace("system", "script"),
+            "repos:\n  - repo: local\n    hooks:\n      - id: spec-dna\n        name: spec-dna\n        language: system\n".to_string(),
+        ] {
+            let out = hook_file_without_spec_dna(path, &text);
+            assert!(out.contains("id: spec-dna"), "{text}\n--\n{out}");
+        }
     }
 
     #[test]

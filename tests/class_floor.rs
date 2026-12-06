@@ -804,6 +804,31 @@ fn a_hook_command_that_the_harness_does_not_write_counts_in_the_settings() {
     }
 }
 
+/// Rule 6: the hook with `id: spec-dna` is a hook of spec-dna only with the
+/// entry that `init` writes. Any other entry, or another key, counts.
+#[test]
+fn a_local_hook_with_the_id_of_spec_dna_and_another_entry_counts() {
+    let hook = |entry: &str, extra: &str| {
+        format!(
+            "repos:\n  - repo: local\n    hooks:\n      - id: spec-dna\n        name: spec-dna\n        entry: {entry}\n        language: system\n        pass_filenames: false\n{extra}"
+        )
+    };
+    let edits = [
+        hook("true", ""),
+        hook("bash -c \"spec-dna check --staged; npm run deploy\"", ""),
+        hook("spec-dna check --staged && npm run deploy", ""),
+        hook(
+            "spec-dna check --staged",
+            "        args: [\"; npm run deploy\"]\n",
+        ),
+    ];
+    for edit in edits {
+        let mut case = pre_commit_case();
+        case.own = edit;
+        case.watch();
+    }
+}
+
 #[test]
 fn review_md_that_the_harness_writes_never_counts() {
     let change = "watch-paths = [\"REVIEW.md\"]\n";
