@@ -2928,6 +2928,85 @@ mod tests {
         );
     }
 
+    /// The paths that `is_written_whole` accepts, built with `format!` from the
+    /// skill names and the agent names. It is the reference for the guard on
+    /// the prefix: the guard must not change an answer.
+    fn written_whole_reference() -> std::collections::BTreeSet<String> {
+        let mut set: std::collections::BTreeSet<String> = [
+            ".claude/skills/spec-dna/SKILL.md",
+            ".agents/skills/spec-dna/SKILL.md",
+            ".claude/agents/model-team.md",
+            ".claude/agents/checker.md",
+            ".claude/agents/spec-writer.md",
+            ".claude/skills/spec-dna-intent/SKILL.md",
+            ".claude/skills/spec-dna-spec/SKILL.md",
+            ".claude/skills/spec-dna-plan/SKILL.md",
+        ]
+        .iter()
+        .map(|p| p.to_string())
+        .collect();
+        for s in Skill::ALL {
+            set.insert(format!(".claude/skills/spec-dna-{}/SKILL.md", s.key()));
+            set.insert(format!(".agents/skills/spec-dna-{}/SKILL.md", s.key()));
+        }
+        for a in [
+            "fallback-advisor",
+            "verifier",
+            "acceptor",
+            "Explore",
+            "implementer",
+            "code-simplifier",
+        ] {
+            set.insert(format!(".claude/agents/{a}.md"));
+        }
+        set
+    }
+
+    #[test]
+    fn guard_is_written_whole_gives_the_answer_of_the_reference_for_each_path() {
+        let reference = written_whole_reference();
+        // Each path of the reference, and its near misses.
+        let mut paths: Vec<String> = reference.iter().cloned().collect();
+        for p in &reference {
+            paths.push(p.replace(".md", ".txt"));
+            paths.push(format!("docs/{p}"));
+        }
+        for p in [
+            "CLAUDE.md",
+            "REVIEW.md",
+            "AGENTS.md",
+            "README.md",
+            "docs/a.md",
+            ".claude/settings.json",
+            ".claude/notes.md",
+            ".claude/agents/other.md",
+            ".claude/agents/checker.md.md",
+            ".claude/skills/mine/SKILL.md",
+            ".claude/skills/spec-dna-review/notes.md",
+            ".claude/skills/spec-dna-review/x/SKILL.md",
+            ".claude/skills/spec-dna-unknown/SKILL.md",
+            ".agents/skills/mine/SKILL.md",
+            ".agents/skills/spec-dna-review/notes.md",
+            ".agents/skills/spec-dna-unknown/SKILL.md",
+            ".agents/skills/SKILL.md",
+            ".agents/notes.md",
+            ".agent/skills/spec-dna/SKILL.md",
+            "",
+            ".md",
+            ".claude/",
+        ] {
+            paths.push(p.to_string());
+        }
+        assert!(paths.len() >= 40, "{}", paths.len());
+        for p in &paths {
+            assert_eq!(
+                Config::is_written_whole(p),
+                reference.contains(p) && p.ends_with(".md"),
+                "{p}"
+            );
+        }
+    }
+
     const FULL: &str = r#"
 spec-dna = "0.1.0"
 exclude = ["**/vendor/**"]

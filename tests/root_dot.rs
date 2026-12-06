@@ -326,3 +326,44 @@ fn guard_a_root_dot_reads_a_file_of_the_neutral_folder_that_is_not_one_of_the_12
         "{out}{err}"
     );
 }
+
+// Guard of the path rule of `Config::is_written_whole`: a check on the prefix of
+// the path must not change the set of files that a root `.` reads. This test
+// passes on the base.
+
+#[test]
+fn guard_a_root_dot_with_no_harness_reads_the_files_that_init_does_not_write_whole() {
+    let r = repo_with(
+        "profile = \"standard\"\n\n[[roots]]\npath = \".\"\ntype = \"mixed\"\nexclude = [\"README.md\"]\n",
+    );
+    for p in [
+        "docs/a.md",
+        ".agents/skills/spec-dna/SKILL.md",
+        ".agents/skills/spec-dna-review/SKILL.md",
+        ".agents/skills/mine/SKILL.md",
+        ".agents/skills/spec-dna-review/notes.md",
+        ".claude/skills/spec-dna-review/SKILL.md",
+        ".claude/agents/checker.md",
+        ".claude/notes.md",
+    ] {
+        // No `type`: a root that reads the file gives SD303.
+        r.write(p, "# Page\n\nText.\n");
+    }
+    r.commit("base");
+    let (_, out, err) = run(&r, &["check", "--all"]);
+    let mut read: Vec<&str> = lines_of(&out, "SD303")
+        .into_iter()
+        .filter_map(|l| l.split(':').next())
+        .collect();
+    read.sort_unstable();
+    assert_eq!(
+        read,
+        [
+            ".agents/skills/mine/SKILL.md",
+            ".agents/skills/spec-dna-review/notes.md",
+            ".claude/notes.md",
+            "docs/a.md",
+        ],
+        "{out}{err}"
+    );
+}

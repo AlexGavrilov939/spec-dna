@@ -1879,7 +1879,16 @@ pub const NEUTRAL_DIR: &str = ".agents/skills/";
 /// `.agents/skills/spec-dna-<skill>/SKILL.md` for one of the 11 names of
 /// `Skill::ALL`. A skill of the project in this folder is none of them.
 pub fn is_workflow_copy(path: &str) -> bool {
-    Skill::ALL.iter().any(|s| s.copy_path() == path)
+    skill_of_path(path, NEUTRAL_DIR)
+}
+
+/// Returns true for `<dir>spec-dna-<key>/SKILL.md` with the key of a skill. It
+/// allocates nothing: `Config::is_excluded` runs it once for each document.
+fn skill_of_path(path: &str, dir: &str) -> bool {
+    path.strip_prefix(dir)
+        .and_then(|r| r.strip_suffix("/SKILL.md"))
+        .and_then(|n| n.strip_prefix("spec-dna-"))
+        .is_some_and(|k| Skill::from_key(k).is_some())
 }
 
 /// Returns true for one of the 12 paths of the copies: the adapter copy and the
@@ -2042,8 +2051,11 @@ pub fn is_output_path(path: &str) -> bool {
         || path == REVIEW
         || OLD_AGENT_PATHS.contains(&path)
         || OLD_SKILL_PATHS.contains(&path)
-        || AGENT_DEFS.iter().any(|d| d.path() == path)
-        || Skill::ALL.iter().any(|s| s.path() == path)
+        || path
+            .strip_prefix(AGENTS_DIR)
+            .and_then(|r| r.strip_suffix(".md"))
+            .is_some_and(|n| AGENT_DEFS.iter().any(|d| d.name == n))
+        || skill_of_path(path, SKILLS_DIR)
 }
 
 // ---- The line of CLAUDE.md ----
