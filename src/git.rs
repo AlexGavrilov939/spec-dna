@@ -38,6 +38,25 @@ pub enum PathChange {
     Deleted,
 }
 
+/// The added and the deleted lines of one path of a diff (`Git::diff_lines`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(dead_code)] // The row `size` of `src/floor.rs` reads the fields (tasks t15 to t17).
+pub struct PathLines {
+    pub added: u64,
+    pub deleted: u64,
+}
+
+/// The lines of a file that git has not seen: 0 for a binary file (a NUL byte
+/// in the first 8000 bytes, as git reads it), else the number of line feeds,
+/// plus 1 if the last line has none.
+fn text_lines(bytes: &[u8]) -> u64 {
+    if bytes[..bytes.len().min(8000)].contains(&0) {
+        return 0;
+    }
+    let feeds = bytes.iter().filter(|b| **b == b'\n').count() as u64;
+    feeds + u64::from(bytes.last().is_some_and(|b| *b != b'\n'))
+}
+
 /// A commit that deleted an `intent.md` (`Git::deleted_intents`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeletedIntent {
@@ -298,6 +317,59 @@ impl Git {
             let out = self.run(&["ls-files", "--others", "--exclude-standard", "-z"])?;
             for rec in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
                 v.push((String::from_utf8_lossy(rec).into_owned(), PathChange::Added));
+            }
+        }
+        Ok(v)
+    }
+
+    /// The added and the deleted lines of each path of the diff between a commit
+    /// and the working tree (or the git index, for a `staged` `Git`), from
+    /// `git diff --numstat`. The paths are the paths of [`Git::diff_paths`]: no
+    /// rename detection, so a move is a deletion and an addition. A binary file
+    /// has 0 and 0. With `untracked`, each untracked file that git does not
+    /// ignore adds its lines (ADR 0040, rule 4).
+    #[allow(dead_code)] // The row `size` of `src/floor.rs` reads it (tasks t15 to t17).
+    pub fn diff_lines(
+        &self,
+        rev: &str,
+        untracked: bool,
+    ) -> Result<Vec<(String, PathLines)>, String> {
+        let untracked = untracked && !self.staged;
+        let mut args = vec!["diff"];
+        if self.staged {
+            args.push("--cached");
+        }
+        args.extend([
+            "--numstat",
+            "-z",
+            "--no-renames",
+            "--ignore-submodules=all",
+            rev,
+            "--",
+        ]);
+        let out = self.run(&args)?;
+        let mut v = Vec::new();
+        for rec in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+            // `<added> TAB <deleted> TAB <path>`. A binary file has `-` twice.
+            let rec = String::from_utf8_lossy(rec);
+            let mut parts = rec.splitn(3, '\t');
+            let (Some(added), Some(deleted), Some(path)) =
+                (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            let lines = PathLines {
+                added: added.parse().unwrap_or(0),
+                deleted: deleted.parse().unwrap_or(0),
+            };
+            v.push((path.to_string(), lines));
+        }
+        if untracked {
+            let out = self.run(&["ls-files", "--others", "--exclude-standard", "-z"])?;
+            for rec in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+                let path = String::from_utf8_lossy(rec).into_owned();
+                let added = std::fs::read(self.root.join(&path)).map_or(0, |b| text_lines(&b));
+                v.push((path, PathLines { added, deleted: 0 }));
             }
         }
         Ok(v)
@@ -2403,6 +2475,95 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
+    }
+
+    fn lines_of(v: &[(String, PathLines)], path: &str) -> Option<(u64, u64)> {
+        v.iter()
+            .find(|(p, _)| p == path)
+            .map(|(_, l)| (l.added, l.deleted))
+    }
+
+    #[test]
+    fn the_lines_of_a_diff_come_from_numstat() {
+        let t = Tmp::new();
+        t.write("a.txt", "1\n2\n3\n");
+        t.write("gone.txt", "x\ny\n");
+        t.write("moved.txt", "same\ntext\nhere\n");
+        t.write("bin.dat", "\0\u{1}\u{2}");
+        t.write("odd name\twith tab.txt", "q\n");
+        t.write("same.txt", "unchanged\n");
+        let base = t.commit("base@example.test", "base");
+        // A change of one line, a deletion, a move with the same text, a binary
+        // file with new bytes, a name with a tab, and a new tracked file.
+        t.write("a.txt", "1\ntwo\n3\n4\n");
+        fs::remove_file(t.dir.join("gone.txt")).unwrap();
+        fs::rename(t.dir.join("moved.txt"), t.dir.join("moved-here.txt")).unwrap();
+        t.write("bin.dat", "\0\u{9}\u{9}\u{9}");
+        t.write("odd name\twith tab.txt", "q\nr\n");
+        t.write("new.txt", "n1\nn2");
+        t.git(&["add", "new.txt"]);
+        // An untracked file with 3 lines (no final line feed), an empty one, and
+        // a binary one.
+        t.write("fresh.txt", "a\nb\nc");
+        t.write("empty.txt", "");
+        t.write("fresh.bin", "\0\0\0");
+        let git = Git::new(&t.dir);
+        let v = git.diff_lines(&base, true).unwrap();
+        assert_eq!(lines_of(&v, "a.txt"), Some((2, 1)));
+        assert_eq!(lines_of(&v, "gone.txt"), Some((0, 2)));
+        // No rename detection: a deletion, and an untracked file.
+        assert_eq!(lines_of(&v, "moved.txt"), Some((0, 3)));
+        assert_eq!(lines_of(&v, "moved-here.txt"), Some((3, 0)));
+        assert_eq!(lines_of(&v, "bin.dat"), Some((0, 0)));
+        assert_eq!(lines_of(&v, "odd name\twith tab.txt"), Some((1, 0)));
+        assert_eq!(lines_of(&v, "new.txt"), Some((2, 0)));
+        assert_eq!(lines_of(&v, "fresh.txt"), Some((3, 0)));
+        assert_eq!(lines_of(&v, "empty.txt"), Some((0, 0)));
+        assert_eq!(lines_of(&v, "fresh.bin"), Some((0, 0)));
+        assert_eq!(lines_of(&v, "same.txt"), None);
+        // The paths are the paths of `diff_paths`.
+        let mut want: Vec<String> = git
+            .diff_paths(&base, true)
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        let mut got: Vec<String> = v.iter().map(|(p, _)| p.clone()).collect();
+        want.sort();
+        got.sort();
+        assert_eq!(got, want);
+        // Without `untracked`, the untracked files are not in the result.
+        let v = git.diff_lines(&base, false).unwrap();
+        assert_eq!(lines_of(&v, "fresh.txt"), None);
+        assert_eq!(lines_of(&v, "new.txt"), Some((2, 0)));
+    }
+
+    #[test]
+    fn the_lines_of_the_index_ignore_the_working_tree() {
+        let t = Tmp::new();
+        t.write("a.txt", "1\n2\n");
+        let base = t.commit("base@example.test", "base");
+        t.write("a.txt", "1\n2\n3\n");
+        t.git(&["add", "a.txt"]);
+        // A later edit of the working tree and an untracked file are not in the index.
+        t.write("a.txt", "1\n2\n3\n4\n5\n");
+        t.write("fresh.txt", "a\nb\n");
+        let git = Git::new(&t.dir);
+        let v = git.diff_lines(&base, true).unwrap();
+        assert_eq!(lines_of(&v, "a.txt"), Some((3, 0)));
+        let v = git.staged().diff_lines(&base, true).unwrap();
+        assert_eq!(lines_of(&v, "a.txt"), Some((1, 0)));
+        assert_eq!(lines_of(&v, "fresh.txt"), None);
+    }
+
+    #[test]
+    fn the_lines_of_a_text_count_the_last_line_with_no_line_feed() {
+        assert_eq!(text_lines(b""), 0);
+        assert_eq!(text_lines(b"a"), 1);
+        assert_eq!(text_lines(b"a\n"), 1);
+        assert_eq!(text_lines(b"a\nb"), 2);
+        assert_eq!(text_lines(b"\n\n"), 2);
+        assert_eq!(text_lines(b"a\0b\n"), 0);
     }
 
     #[test]
