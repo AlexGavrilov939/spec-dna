@@ -989,6 +989,56 @@ impl Git {
         Ok((!id.is_empty()).then_some(id))
     }
 
+    /// The commits of the first-parent line of `HEAD` from the commit that adds
+    /// the literal path `plan_path` to `HEAD`, newest first. Each has the paths
+    /// that it changes against its first parent (`first_parent_paths`). A merge
+    /// commit shows the whole diff of its branch, so a squash commit and a merge
+    /// commit of one pull request each hold the folder and the code. The list is
+    /// empty if no commit of the line adds the path, and in a shallow clone, where
+    /// no commit is the true add (design 0.9.0, D132). It runs 3 git commands.
+    pub fn commits_from_added(
+        &self,
+        plan_path: &str,
+    ) -> Result<Vec<(String, Vec<String>)>, String> {
+        if self.is_shallow() {
+            return Ok(Vec::new());
+        }
+        let spec = format!(":(literal){plan_path}");
+        let out = self.run(&[
+            "-c",
+            "log.showRoot=true",
+            "log",
+            "-1",
+            "-m",
+            "--first-parent",
+            "--no-renames",
+            "--diff-filter=A",
+            "--format=%H",
+            "HEAD",
+            "--",
+            &spec,
+        ])?;
+        let added = String::from_utf8_lossy(&out).trim().to_string();
+        if added.is_empty() {
+            return Ok(Vec::new());
+        }
+        let range = format!("{added}..HEAD");
+        let out = self.run(&["rev-list", "--first-parent", &range])?;
+        let mut commits: Vec<String> = String::from_utf8_lossy(&out)
+            .lines()
+            .map(str::to_string)
+            .collect();
+        commits.push(added);
+        let mut paths = self.first_parent_paths(&commits)?;
+        Ok(commits
+            .into_iter()
+            .map(|c| {
+                let p = paths.remove(&c).unwrap_or_default();
+                (c, p)
+            })
+            .collect())
+    }
+
     /// The tip of the branch that the lifecycle base `base` starts (design 0.8.0,
     /// D3 item 8). It is `HEAD`, with one case: on the test merge that a code host
     /// makes for a pull request, `HEAD` is a merge commit with 2 parents. Its
