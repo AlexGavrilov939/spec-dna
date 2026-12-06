@@ -1,5 +1,5 @@
 ---
-status: draft
+status: accepted
 class: higher-risk
 ---
 # The neutral form of the skills: `.agents/skills/` and the key `agents-skills`
