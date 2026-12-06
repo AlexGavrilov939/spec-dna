@@ -827,7 +827,7 @@ A change has no stage field. The stage is the first row of this table that match
   - The base is known.
   - No file of `Files` differs from the base.
   - A commit of the first-parent line of `HEAD` holds the work.
-  - The commit is the commit that adds `plan.md` of the change, or a later commit of that line. Its diff against its first parent changes a file of `Files` outside the folder of the change, as the stage reads `Files`. The same diff changes a file of the folder of the change. A squash commit or a merge commit can be such a commit.
+  - The commit is in the base. It is the commit that adds `plan.md` of the change, or a later commit of that line. A commit that is not in the base does not count. Its diff against its first parent changes a file of `Files` outside the folder of the change, as the stage reads `Files`. The same diff changes a file of the folder of the change. A squash commit or a merge commit can be such a commit.
   - The line of the step is ``[x] the files of `Files` are in the base already (since <12 characters>) [skill: execute]``. The commit is the newest commit that holds the work.
   - The next stages are the stages above, so the stage `deploy` ends with the line of `finish`. `status` shows the same stage.
   - With no such commit, the lines of 0.8.2 stay. A merge by rebase gives no such commit, because it puts the code and the folder in 2 commits. A shallow clone gives none. Then `next` does not name `finish` for a change whose code merged earlier.

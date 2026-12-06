@@ -782,14 +782,16 @@ impl<'a> Ctx<'a> {
 
     /// The newest commit of the first-parent line of `HEAD` that holds the work
     /// of a change whose files the base has already (design 0.9.0, D132): the
-    /// commit that adds `plan.md`, or a later one, whose diff against its first
-    /// parent changes a file of `Files` and a file of the folder of the change.
+    /// commit that adds `plan.md`, or a later one, that is in the base. Its diff
+    /// against its first parent changes a file of `Files` and a file of the
+    /// folder of the change.
     /// `None` if no such commit exists, in a shallow clone, and on a git error.
     fn merged_in(&self, ch: &Change) -> Option<String> {
         let files = ch.files(&self.view.head);
         let prefix = format!("{}/", ch.dir);
         let plan = &self.view.head.docs[ch.plan.as_ref()?.doc as usize].path;
-        let commits = self.view.git.commits_from_added(plan).ok()?;
+        let base = self.view.base_rev.as_deref()?;
+        let commits = self.view.git.commits_from_added(plan, base).ok()?;
         commits
             .into_iter()
             .find(|(_, paths)| {
