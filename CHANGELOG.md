@@ -2,6 +2,21 @@
 
 This file lists the changes of each version. The project uses [Semantic Versioning](https://semver.org). Diagnostic codes are in [docs/diagnostics.md](docs/diagnostics.md).
 
+## 0.9.0 - unreleased
+
+### Added
+
+- `spec-dna classify [<slug>] [--base <rev>] [--json]` prints a proposal of the class of a change, its moment and its reasons. It writes nothing, and it never exits with 1 (ADR 0040).
+- `[change] large-change = { files = <n>, lines = <n> }` and `[change] watch-paths` turn on the rows `size` and `watch` of the class floor. `init` writes `{ files = 100, lines = 10000 }` and the detected test gates and rule files in a new configuration of `standard` and `strict`. The answers keys are `change-large-change` and `change-watch-paths`.
+- The field `implements:` of an intent names an accepted decision. It lifts SD917 for the rows `watch` and `size` only.
+- `next` prints a note for a change below its proposal. `next --json` and `status --json` have the field `proposal`, and `status` has the token `proposal <class>`. Where SD917 is off, as in `lite`, none of them shows.
+
+### Changed
+
+- SD917 reads one table of rows. With a new key, a `routine` change below the proposal of the row `watch` or `size` gets SD917 with a new message. With no new key, SD917 gives the findings and the messages of 0.8.2. The class for the acceptance reads the 3 rows of 0.8.2 only.
+- `upgrade` adds no key. For `standard` and `strict`, it prints one note that names the test gates and the rule files that no glob of `watch-paths` or `high-risk-paths` matches. The note shows at each run, also when nothing else changes.
+- In each profile, also in `lite`, the help text names `classify`, the error for an unknown answers key lists the 2 new keys, and `check` reads the field `implements:` of an intent (SD101, SD302 and SD901).
+
 ## 0.8.2 - 2026-12-05
 
 0.8.2 guards the test stamp, lets one binary serve a branch on an older pin, and lets a project with its own agent team turn the card and the return states off. `evidence run` runs the tests and stamps the reports of that run. A command on a tree that pins an older 0.8 version runs the installed binary of that pin. The keys `return-states` and `card-agents` set the state lines and the agents of the card. The release also warns on a summary with no pin and on a tag above a group, serves the started change in `context --path`, adds a guide for the first summary, ties a session to a change in `transcript --cost` by branch and by paths, reads shell and YAML in `outline`, and adds 3 notes to `upgrade`. It closes 2 holes of the gate: a failed bound test case is now an error (SD624), and a change of `spec-dna.toml` now makes its findings new. It adds 4 diagnostic codes (SD622, SD623, SD624 and SD649), 1 subcommand, 2 configuration keys and 3 flags of hooks. A project of 0.8.1 moves with `spec-dna upgrade`. In `lite`, each new code is off.
