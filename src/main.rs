@@ -1194,9 +1194,9 @@ fn expect_args(a: &Args, min: usize, max: usize) -> Result<(), Fatal> {
 
 fn warn_pin(cfg: &config::Config) {
     if cfg.pin != VERSION {
-        eprintln!(
-            "spec-dna: warning: spec-dna.toml pins {}, this binary is {VERSION}",
-            cfg.pin
+        eprint!(
+            "{}",
+            config::pin_warning(&cfg.pin, VERSION, false, config::versions_dir().as_deref())
         );
     }
 }

@@ -893,6 +893,19 @@ pub fn install_hint(pin: &str, binary: &str, dir: Option<&std::path::Path>) -> O
     ))
 }
 
+/// The warning of a read command on a tree whose pin differs from the binary
+/// (D134). `binary` is the version of the binary. `tree_binary` is true when
+/// this binary is a tree binary. `versions` is the folder of the installed
+/// versions, if it is known.
+pub fn pin_warning(
+    pin: &str,
+    binary: &str,
+    _tree_binary: bool,
+    _versions: Option<&std::path::Path>,
+) -> String {
+    format!("spec-dna: warning: spec-dna.toml pins {pin}, this binary is {binary}\n")
+}
+
 /// The file name of the binary in `<versions>/<pin>/bin/`.
 pub fn program_name() -> &'static str {
     if cfg!(windows) {
@@ -3611,6 +3624,89 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             last("0.5", true, "0.6.3"),
             format!(
                 "  To move the project to 0.6.3, replace `spec-dna` and `[spec-dna-sha256]` in spec-dna.toml with {DEFAULT_INSTALL_SOURCE}/releases/download/v0.6.3/spec-dna-pin.toml and run `spec-dna init`."
+            )
+        );
+    }
+
+    #[test]
+    fn the_warning_of_a_different_pin_names_the_rules_and_the_next_step() {
+        let head = |pin: &str, binary: &str| {
+            format!(
+                "spec-dna: warning: spec-dna.toml pins {pin}, this binary is {binary}; this output follows the rules of {binary}\n"
+            )
+        };
+        let w = |pin: &str, binary: &str, tree: bool, dir: Option<&str>| {
+            pin_warning(pin, binary, tree, dir.map(std::path::Path::new))
+        };
+        for binary in ["0.9.0", "0.9.3"] {
+            // A tree binary comes first, whatever the pin.
+            for pin in ["0.9.1", "0.8.2", "9.9.9", "0.9"] {
+                assert_eq!(
+                    w(pin, binary, true, Some("/v")),
+                    format!(
+                        "{}  this is a tree binary; it runs no binary of the pin\n",
+                        head(pin, binary)
+                    ),
+                    "{binary} {pin}"
+                );
+            }
+            // A pin that is not 3 numbers.
+            assert_eq!(
+                w("0.9", binary, false, None),
+                format!(
+                    "{}  the pin 0.9 is not a version; run spec-dna upgrade\n",
+                    head("0.9", binary)
+                )
+            );
+            // A newer pin.
+            assert_eq!(
+                w("0.9.4", binary, false, None),
+                format!(
+                    "{}  install spec-dna 0.9.4 on PATH\n",
+                    head("0.9.4", binary)
+                )
+            );
+            // An older pin of another minor line.
+            assert_eq!(
+                w("0.8.2", binary, false, Some("/v")),
+                format!(
+                    "{}  run spec-dna upgrade to move the pin to {binary}\n",
+                    head("0.8.2", binary)
+                )
+            );
+        }
+        // An older pin of the minor line needs a third number above 0.
+        let file = |dir: &str| {
+            std::path::Path::new(dir)
+                .join("0.9.1")
+                .join("bin")
+                .join(program_name())
+                .display()
+                .to_string()
+        };
+        assert_eq!(
+            w("0.9.1", "0.9.3", false, Some("/v")),
+            format!(
+                "{}  install 0.9.1 for its rules: {}\n",
+                head("0.9.1", "0.9.3"),
+                file("/v")
+            )
+        );
+        // The folder is unknown.
+        assert_eq!(
+            w("0.9.1", "0.9.3", false, None),
+            format!(
+                "{}  install 0.9.1 for its rules: <versions>/0.9.1/bin/{}\n",
+                head("0.9.1", "0.9.3"),
+                program_name()
+            )
+        );
+        // At a version `0.9.0` no pin is an older pin of the minor line.
+        assert_eq!(
+            w("0.9.1", "0.9.0", false, Some("/v")),
+            format!(
+                "{}  install spec-dna 0.9.1 on PATH\n",
+                head("0.9.1", "0.9.0")
             )
         );
     }
