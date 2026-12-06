@@ -1,0 +1,1 @@
+{"version":"<version>","base":"<id>","changes":[{"slug":"dose","class":"routine","proposal":"higher-risk","moment":"code","below":true,"implements":null,"rows":[{"row":"path","floor":"higher-risk","text":"`src/payments/pay.py` matches `src/payments/**` of `high-risk-paths`","path":"src/payments/pay.py","glob":"src/payments/**"}]}],"diff":null,"notes":[]}
