@@ -306,3 +306,32 @@ fn the_note_of_the_states_says_that_nothing_changes_where_no_state_runs() {
     assert!(r.read("spec-dna.toml").contains("\nreturn-states = []\n"));
     assert_eq!(r.git_out(&["status", "--porcelain"]), " M spec-dna.toml");
 }
+
+/// Rule 12: `init` writes `card-agents` before `return-states`. `upgrade` writes
+/// them in the same order, so a later `init --reconfigure` changes no line.
+#[test]
+fn a_reconfigure_after_upgrade_changes_no_line_of_the_configuration() {
+    let r = project_without_states("standard", "");
+    assert!(r.read("spec-dna.toml").contains("subagent-card = true\n"));
+    // The files of 0.8.1: the first `init --reconfigure` writes them, and a
+    // second one is the control. It changes nothing in a project with no agent
+    // file of its own.
+    let (code, out, err) = run_clean(&r, &["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("reconfigure");
+    let (code, out, err) = run_clean(&r, &["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(r.git_out(&["status", "--porcelain"]), "", "{out}");
+    r.write(".claude/agents/builder.md", OWN_AGENT);
+    r.commit("an agent of the project");
+    let (code, out, err) = run_clean(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let after_upgrade = r.read("spec-dna.toml");
+    assert!(after_upgrade.contains("card-agents"), "{after_upgrade}");
+    assert!(after_upgrade.contains("return-states"), "{after_upgrade}");
+    r.commit("upgrade");
+    let (code, out, err) = run_clean(&r, &["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(r.read("spec-dna.toml"), after_upgrade, "{out}");
+    assert_eq!(r.git_out(&["status", "--porcelain"]), "", "{out}");
+}

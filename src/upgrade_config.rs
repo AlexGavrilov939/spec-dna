@@ -2909,9 +2909,11 @@ mod tests {
             r.text,
             HARNESS_08.replace(
                 "fix-limit = 3\n",
-                "fix-limit = 3\nreturn-states = []\ncard-agents = [\"spec-dna\"]\n"
+                "fix-limit = 3\ncard-agents = [\"spec-dna\"]\nreturn-states = []\n"
             )
         );
+        // The text has the order of `init`. The edits and the notes keep the
+        // order of 0.8.2.
         assert_eq!(r.edits.len(), 2, "{:?}", r.edits);
         assert!(r.edits[0].starts_with(STATES_ADDED), "{:?}", r.edits);
         assert!(r.edits[1].starts_with(CARD_AGENTS_ADDED), "{:?}", r.edits);
