@@ -63,12 +63,17 @@ pub enum Adapter {
     AgentsMd,
     ClaudeMd,
     Skill,
+    /// The value `agents-skills` of question 10 (ADR 0038). `standard` and
+    /// `strict` have it. It writes the key `[harness] agents-skills = true`, and
+    /// the copies in `.agents/skills/`.
+    AgentsSkills,
 }
 
-const ADAPTERS: [(Adapter, &str); 3] = [
+const ADAPTERS: [(Adapter, &str); 4] = [
     (Adapter::AgentsMd, "agents-md"),
     (Adapter::ClaudeMd, "claude-md"),
     (Adapter::Skill, "skill"),
+    (Adapter::AgentsSkills, "agents-skills"),
 ];
 
 /// The answer to question 2: the layer graph.
@@ -1792,12 +1797,18 @@ fn disk(repo: &Repo) -> impl Fn(&str) -> Option<String> + '_ {
     }
 }
 
-/// The adapter files for a set of adapters.
+/// The adapter files for a set of adapters. `copy` is true when the key
+/// `[harness] agents-skills` is `true`: then the adapter copy in
+/// `.agents/skills/` follows the adapter skill, whatever the answer for `skill`.
+/// A copy with a hand edit stays, and the plan of the harness names it. With
+/// `false`, the plan of the harness removes the copy. With no key, `init` reads
+/// no file in `.agents/`.
 pub(crate) fn adapter_changes(
     src: &ReadText,
     chosen: &[Adapter],
     types: &[DocType],
     profile: Profile,
+    copy: bool,
 ) -> Result<Vec<Change>, Fatal> {
     let read = |p: &str| src(p).unwrap_or_default();
     let exists = |p: &str| src(p).is_some();
@@ -1857,6 +1868,25 @@ pub(crate) fn adapter_changes(
                 remove: false,
                 text: new,
                 note: "the skill".into(),
+            });
+        }
+    }
+    if copy {
+        let have = read(adapters::SKILL_COPY);
+        if !have.is_empty() && adapters::skill_block_edited(&have).is_none() {
+            return Err(Fatal::Usage(format!(
+                "{} exists, and spec-dna did not generate it; move it, or set `agents-skills = false` in [harness]",
+                adapters::SKILL_COPY
+            )));
+        }
+        let new = adapters::skill_file_for(types, profile);
+        if have != new && adapters::skill_block_edited(&have) != Some(true) {
+            out.push(Change {
+                path: adapters::SKILL_COPY.into(),
+                created: have.is_empty(),
+                remove: false,
+                text: new,
+                note: "the skill (neutral copy)".into(),
             });
         }
     }
@@ -2114,6 +2144,9 @@ pub fn hook_file_without_spec_dna(path: &str, text: &str) -> String {
 pub fn is_tool_file(config: &Config, path: &str) -> bool {
     adapters::PATHS.contains(&path)
         || harness::is_output_path(path)
+        // The 12 copies in `.agents/skills/` are files of the tool only with the
+        // key `agents-skills = true` (rule 19 of the change `agents-skills`).
+        || (harness::is_copy_path(path) && config.harness.as_ref().is_some_and(Harness::copies_on))
         || HOOK_FILES.contains(&path)
         || path
             .rsplit('/')
@@ -2664,7 +2697,8 @@ fn validate_harness(h: &Harness) -> Result<(), String> {
 
 /// The harness files that exist: (path, text) of `CLAUDE.md`,
 /// `.claude/settings.json`, `REVIEW.md`, `.claude/agents/*.md` and
-/// `.claude/skills/*/SKILL.md`. The adapter skill is not one of them.
+/// `.claude/skills/*/SKILL.md`. The adapter skill is not one of them. The
+/// 12 copies in `.agents/skills/` are, when they exist.
 fn harness_existing(repo: &Repo) -> Vec<(String, String)> {
     let read = |p: &str| std::fs::read_to_string(repo.root.join(p)).ok();
     let mut out = Vec::new();
@@ -2691,12 +2725,15 @@ fn harness_existing(repo: &Repo) -> Vec<(String, String)> {
             out.push((p, t));
         }
     }
-    for n in names(harness::SKILLS_DIR) {
-        let p = format!("{}{n}/SKILL.md", harness::SKILLS_DIR);
-        if harness::wanted(&p)
-            && let Some(t) = read(&p)
-        {
-            out.push((p, t));
+    // The copies in `.agents/skills/`. `harness::plan` reads them with the key only.
+    for dir in [harness::SKILLS_DIR, harness::NEUTRAL_DIR] {
+        for n in names(dir) {
+            let p = format!("{dir}{n}/SKILL.md");
+            if harness::wanted(&p)
+                && let Some(t) = read(&p)
+            {
+                out.push((p, t));
+            }
         }
     }
     out
@@ -4369,6 +4406,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         &plan.adapters,
         &types,
         parsed.profile,
+        new_harness.copies_on(),
     )?);
     let (ci, manual) = ci_changes(repo, &plan);
     changes.extend(ci);
@@ -5087,7 +5125,8 @@ pub(crate) fn adapters_of(
         chosen.insert(0, Adapter::AgentsMd);
     }
     let types = adapters::project_types(&cfg.layers, &cfg.types);
-    let mut changes = adapter_changes(src, &chosen, &types, cfg.profile)?;
+    let copy = cfg.harness.as_ref().is_some_and(Harness::copies_on);
+    let mut changes = adapter_changes(src, &chosen, &types, cfg.profile, copy)?;
     for path in HOOK_FILES {
         changes.extend(hook_upgrade(src, path));
     }
@@ -5872,5 +5911,104 @@ mod tests {
         for bad in ["", "German", "e", "de_DE", "x-private"] {
             assert!(check_language(bad).is_err(), "{bad}");
         }
+    }
+
+    // ---- The copies in `.agents/skills/` (change `agents-skills`) ----
+
+    const COPIES: [&str; 3] = [
+        ".agents/skills/spec-dna/SKILL.md",
+        ".agents/skills/spec-dna-review/SKILL.md",
+        ".agents/skills/spec-dna-post-mortem/SKILL.md",
+    ];
+
+    fn config_with(harness: &str) -> Config {
+        Config::parse(&format!(
+            "spec-dna = \"{VERSION}\"\n[[roots]]\npath = \"docs\"\n{harness}"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_12_copies_are_files_of_the_tool_only_with_the_key_true() {
+        let with = |key: &str| config_with(&format!("[harness]\nlevel = \"lean\"\n{key}"));
+        for p in COPIES {
+            assert!(is_tool_file(&with("agents-skills = true\n"), p), "{p}");
+            assert!(!is_tool_file(&with("agents-skills = false\n"), p), "{p}");
+            assert!(!is_tool_file(&with(""), p), "{p}");
+            assert!(!is_tool_file(&config_with(""), p), "{p}");
+        }
+        // The key opens no other path of the folder.
+        let on = with("agents-skills = true\n");
+        assert!(!is_tool_file(&on, ".agents/skills/mine/SKILL.md"));
+        assert!(!is_tool_file(&on, ".agents/notes.md"));
+    }
+
+    fn reader(files: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let files: Vec<(String, String)> = files
+            .iter()
+            .map(|(p, t)| (p.to_string(), t.to_string()))
+            .collect();
+        move |p| files.iter().find(|f| f.0 == p).map(|f| f.1.clone())
+    }
+
+    #[test]
+    fn the_adapter_copy_follows_the_key_and_not_the_value_skill() {
+        let types = DocType::ALL.to_vec();
+        let skill = adapters::skill_file_for(&types, Profile::Standard);
+        let none: [Adapter; 0] = [];
+        let copy = |src: &ReadText, chosen: &[Adapter], on: bool| {
+            adapter_changes(src, chosen, &types, Profile::Standard, on)
+                .unwrap()
+                .into_iter()
+                .filter(|c| c.path == adapters::SKILL_COPY)
+                .collect::<Vec<_>>()
+        };
+        // With the key, the copy has the bytes of the adapter skill, with no `skill`.
+        let c = copy(&reader(&[]), &none, true);
+        assert_eq!(c.len(), 1);
+        assert_eq!(
+            (c[0].text.as_str(), c[0].created, c[0].remove),
+            (skill.as_str(), true, false)
+        );
+        assert!(copy(&reader(&[]), &none, false).is_empty());
+        // The copy that is current gives no change, an old one is written again.
+        assert!(copy(&reader(&[(adapters::SKILL_COPY, &skill)]), &none, true).is_empty());
+        let old = skill.replacen(&format!("v{VERSION} "), "v0.0.1 ", 1);
+        assert_eq!(
+            copy(&reader(&[(adapters::SKILL_COPY, &old)]), &none, true).len(),
+            1
+        );
+        // A copy with a hand edit stays.
+        let edited = skill.replacen("# spec-dna\n", "# spec-dna!\n", 1);
+        assert!(copy(&reader(&[(adapters::SKILL_COPY, &edited)]), &none, true).is_empty());
+        // A file with no block gives an error with the key, and none without it.
+        let own = reader(&[(adapters::SKILL_COPY, "My own skill.\n")]);
+        let Err(e) = adapter_changes(&own, &none, &types, Profile::Standard, true) else {
+            panic!("a file with no block must give an error");
+        };
+        assert!(
+            matches!(&e, Fatal::Usage(m) if m.starts_with(&format!("{} exists, and spec-dna did not generate it;", adapters::SKILL_COPY))),
+            "{e:?}"
+        );
+        assert!(copy(&own, &none, false).is_empty());
+    }
+
+    #[test]
+    fn init_with_a_configuration_writes_the_adapter_copy_with_the_key_only() {
+        let want = |text: &str| {
+            let cfg = config_with(text);
+            let types = adapters::project_types(&cfg.layers, &cfg.types);
+            let (_, changes) = adapters_of(&reader(&[]), &cfg).unwrap();
+            changes.iter().any(|c| {
+                c.path == adapters::SKILL_COPY
+                    && c.text == adapters::skill_file_for(&types, cfg.profile)
+            })
+        };
+        assert!(want("[harness]\nlevel = \"lean\"\nagents-skills = true\n"));
+        assert!(!want(
+            "[harness]\nlevel = \"lean\"\nagents-skills = false\n"
+        ));
+        assert!(!want("[harness]\nlevel = \"lean\"\n"));
+        assert!(!want(""));
     }
 }

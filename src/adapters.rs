@@ -777,4 +777,14 @@ mod tests {
         assert_eq!(without_skill(&skill, "specify"), skill);
         assert_eq!(without_skill("plain text\n", "tdd"), "plain text\n");
     }
+
+    #[test]
+    fn the_block_of_the_adapter_copy_tells_an_edit_from_a_file_of_the_project() {
+        let text = skill_file(&[DocType::Decision]);
+        assert_eq!(skill_block_edited(&text), Some(false));
+        let edited = text.replacen("# spec-dna\n", "# spec-dna!\n", 1);
+        assert_eq!(skill_block_edited(&edited), Some(true));
+        assert_eq!(skill_block_edited("My own skill.\n"), None);
+        assert_eq!(skill_block_edited(""), None);
+    }
 }
