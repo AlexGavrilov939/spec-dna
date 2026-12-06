@@ -447,6 +447,55 @@ fn a_configuration_that_is_no_toml_keeps_the_line_scan_of_the_pin() {
     assert!(lab.ran(), "{out}{err}");
 }
 
+/// An executable file of 0 bytes at the place of the binary of `pin`.
+fn install_empty(lab: &Lab, pin: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = lab.dir().join(pin).join("bin");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("spec-dna");
+    std::fs::write(&file, b"").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_tree_binary_reads_no_file_of_the_folder_of_the_versions() {
+    // Rule 9: the file is no program, but a tree binary does not read it. A
+    // gate stops with exit code 3, and a read warns and answers.
+    let Some(pin) = older_pin() else { return };
+    let lab = Lab::new();
+    install_empty(&lab, &pin);
+    let r = Repo::new();
+    r.write("spec-dna.toml", &lite_config(&pin));
+    r.write(
+        "Cargo.toml",
+        &format!("[package]\nname = \"spec-dna\"\nversion = \"{VERSION}\"\nedition = \"2024\"\n"),
+    );
+    r.write("docs/a.md", "# A\n\nA text.\n");
+    r.commit("base");
+    let (code, out, err) = lab.run(&r, &["check"]);
+    assert_eq!(code, 3, "{out}{err}");
+    // The file exists, so the message does not ask for an install.
+    assert!(!err.contains("Or install it in"), "{err}");
+    assert!(!err.contains("not a program"), "{err}");
+    let (code, out, err) = lab.run(&r, &["status"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let step = "this is a tree binary; it runs no binary of the pin";
+    assert!(err.contains(&warning(&pin, step)), "{err}");
+}
+
+#[test]
+fn another_binary_keeps_exit_4_for_a_file_that_is_no_program() {
+    // Guard of rule 9: the same file in a repository that is no tree of this
+    // binary.
+    let Some(pin) = older_pin() else { return };
+    let lab = Lab::new();
+    install_empty(&lab, &pin);
+    let r = pinned_lite(&pin);
+    let (code, out, err) = lab.run(&r, &["check"]);
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(err.contains("not a program"), "{err}");
+}
+
 /// The 2 lines of the warning of rule 7 (D134).
 fn warning(pin: &str, step: &str) -> String {
     format!(
