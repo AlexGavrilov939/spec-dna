@@ -3013,3 +3013,316 @@ fn upgrade_prints_no_note_on_records_for_a_project_with_none() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(!out.contains("acceptance record"), "{out}");
 }
+
+// --- the keys `large-change` and `watch-paths` of [change] (ADR 0040, rules 20 to 22) ---
+
+/// The line of the key `key` in the table `[change]`.
+fn change_line(r: &Repo, key: &str) -> String {
+    let text = r.read("spec-dna.toml");
+    let mut in_change = false;
+    for line in text.lines() {
+        if line.starts_with('[') {
+            in_change = line.starts_with("[change]");
+        } else if in_change && line.starts_with(&format!("{key} = ")) {
+            return line.to_string();
+        }
+    }
+    panic!("no key `{key}` in [change]: {text}");
+}
+
+/// `large-change` as `(files, lines)`, or `None` when the key is absent.
+fn large_change(r: &Repo) -> Option<(i64, i64)> {
+    let t = table(r);
+    let v = t.get("change")?.get("large-change")?;
+    Some((
+        v.get("files").and_then(toml::Value::as_integer)?,
+        v.get("lines").and_then(toml::Value::as_integer)?,
+    ))
+}
+
+/// `watch-paths`, or `None` when the key is absent.
+fn watch_paths(r: &Repo) -> Option<Vec<String>> {
+    let t = table(r);
+    let list = t.get("change")?.get("watch-paths")?.as_array()?;
+    Some(
+        list.iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect(),
+    )
+}
+
+/// A repository with the files of the proof of rule 21, all committed: a
+/// workflow that runs `pytest`, a workflow that runs no test, a rule file, a
+/// runner file in a folder (never listed), and `pyproject.toml` (never listed).
+fn repo_with_gates() -> Repo {
+    let r = repo();
+    r.write(
+        ".github/workflows/test.yml",
+        "name: test\non: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: pytest -q\n",
+    );
+    r.write(
+        ".github/workflows/lint.yml",
+        "name: lint\non: push\njobs:\n  l:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo clippy\n",
+    );
+    r.write("CONTRIBUTING.md", "# Contributing\n\nRun the tests.\n");
+    r.write("tests/fixtures/x/jest.config.js", "module.exports = {};\n");
+    r.write("pyproject.toml", "[project]\nname = \"x\"\n");
+    r.commit("the project");
+    r
+}
+
+#[test]
+fn standard_and_strict_write_the_two_change_keys_with_a_comment() {
+    for profile in ["standard", "strict"] {
+        let r = repo();
+        let (code, out, err) = init_with(
+            &r,
+            &format!("profile = \"{profile}\"\nharness = \"none\"\n"),
+            &[],
+        );
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        assert_eq!(large_change(&r), Some((100, 10000)), "{profile}");
+        assert_eq!(watch_paths(&r), Some(Vec::new()), "{profile}");
+        for key in ["large-change", "watch-paths"] {
+            let line = change_line(&r, key);
+            assert!(line.contains("  # "), "{profile}: no comment: {line}");
+        }
+        assert!(
+            change_line(&r, "large-change")
+                .starts_with("large-change = { files = 100, lines = 10000 }"),
+            "{profile}"
+        );
+        // `check` accepts the file.
+        r.commit("adopt spec-dna");
+        let (code, out, err) = run(&r, &["check"]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+    }
+}
+
+#[test]
+fn the_preview_shows_both_change_keys_and_writes_nothing() {
+    let r = repo_with_gates();
+    let (code, out, err) = init_with(
+        &r,
+        "profile = \"standard\"\nharness = \"none\"\n",
+        &["--dry-run"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("\nlarge-change = { files = 100, lines = 10000 }"),
+        "{out}"
+    );
+    assert!(
+        out.contains("\nwatch-paths = [\".github/workflows/test.yml\", \"CONTRIBUTING.md\"]"),
+        "{out}"
+    );
+    assert!(!r.dir.join("spec-dna.toml").exists());
+}
+
+#[test]
+fn non_interactive_writes_the_detected_list_of_the_root_files_that_git_tracks() {
+    let r = repo_with_gates();
+    // An untracked file of a listed name is not in the list: git does not track it.
+    r.write("tox.ini", "[tox]\n");
+    let (code, out, err) = run(&r, &["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(large_change(&r), Some((100, 10000)));
+    // The workflow that runs `pytest` and `CONTRIBUTING.md`: sorted. Not in the
+    // list: the workflow with no test, `tests/fixtures/x/jest.config.js` (not at
+    // the root), `pyproject.toml`, and the untracked `tox.ini`.
+    assert_eq!(
+        watch_paths(&r),
+        Some(vec![
+            ".github/workflows/test.yml".to_string(),
+            "CONTRIBUTING.md".to_string()
+        ])
+    );
+}
+
+#[test]
+fn the_detected_list_names_each_root_test_gate_and_rule_file() {
+    let r = repo();
+    let names = [
+        "pytest.ini",
+        "tox.ini",
+        "jest.config.ts",
+        "vitest.config.mjs",
+        "playwright.config.ts",
+        ".config/nextest.toml",
+        "phpunit.xml.dist",
+        "karma.conf.js",
+        ".mocharc.json",
+        ".pre-commit-config.yaml",
+        ".husky/pre-commit",
+        "lefthook.yml",
+        ".gitlab-ci.yml",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "CONTRIBUTING.md",
+        "CODEOWNERS",
+        ".github/CODEOWNERS",
+        "_typos.toml",
+        "typos.toml",
+        ".typos.toml",
+    ];
+    for name in names {
+        let text = if name == ".gitlab-ci.yml" {
+            "test:\n  script:\n    - pytest\n"
+        } else {
+            "x\n"
+        };
+        r.write(name, text);
+    }
+    r.commit("the project");
+    let (code, out, err) = init_with(&r, "profile = \"standard\"\nharness = \"none\"\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    let mut want: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+    want.sort();
+    assert_eq!(watch_paths(&r), Some(want));
+}
+
+#[test]
+fn an_answers_key_replaces_the_detected_values() {
+    let r = repo_with_gates();
+    let (code, out, err) = init_with(
+        &r,
+        "profile = \"strict\"\nharness = \"none\"\nchange-large-change = { files = 40, lines = 900 }\nchange-watch-paths = [\"Makefile\", \"ci/**\"]\n",
+        &[],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(large_change(&r), Some((40, 900)));
+    assert_eq!(
+        watch_paths(&r),
+        Some(vec!["Makefile".to_string(), "ci/**".to_string()])
+    );
+    // An empty list replaces the detected list too.
+    let r = repo_with_gates();
+    let (code, out, err) = init_with(
+        &r,
+        "profile = \"standard\"\nharness = \"none\"\nchange-watch-paths = []\n",
+        &[],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(watch_paths(&r), Some(Vec::new()));
+    assert_eq!(large_change(&r), Some((100, 10000)));
+}
+
+#[test]
+fn a_bad_answers_value_gives_exit_code_2_and_names_the_key() {
+    let cases = [
+        ("change-large-change = 100", "change-large-change"),
+        (
+            "change-large-change = { files = 0, lines = 10 }",
+            "change-large-change",
+        ),
+        (
+            "change-large-change = { files = 10 }",
+            "change-large-change",
+        ),
+        (
+            "change-large-change = { files = 10, lines = 1000001 }",
+            "change-large-change",
+        ),
+        (
+            "change-watch-paths = \"CONTRIBUTING.md\"",
+            "change-watch-paths",
+        ),
+        ("change-watch-paths = [\"/abs\"]", "change-watch-paths"),
+        ("change-watch-paths = [1]", "change-watch-paths"),
+    ];
+    for (line, key) in cases {
+        let r = repo();
+        let (code, out, err) = init_with(
+            &r,
+            &format!("profile = \"standard\"\nharness = \"none\"\n{line}\n"),
+            &[],
+        );
+        assert_eq!(code, 2, "{line}: {out}{err}");
+        // The key is known: the error is about its value, not an unknown key.
+        assert!(
+            !err.contains("unknown key") && err.contains(&format!("`{key}`")),
+            "{line}: {err}"
+        );
+        assert!(!r.dir.join("spec-dna.toml").exists(), "{line}");
+    }
+}
+
+#[test]
+fn the_error_of_an_unknown_answers_key_lists_the_two_new_keys() {
+    let r = repo();
+    let (code, out, err) = init_with(&r, "profile = \"standard\"\ninvented = 1\n", &[]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(err.contains("unknown key `invented`"), "{err}");
+    assert!(
+        err.contains("change-large-change") && err.contains("change-watch-paths"),
+        "{err}"
+    );
+}
+
+#[test]
+fn lite_writes_neither_change_key_and_the_answers_keys_give_a_note() {
+    let note = "note: the answers keys `change-large-change` and `change-watch-paths` have no effect in `lite`; SD917 is off";
+    let r = repo_with_gates();
+    let (code, out, err) = init_with(
+        &r,
+        "profile = \"lite\"\nharness = \"none\"\nchange-watch-paths = [\"Makefile\"]\n",
+        &[],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(out.matches(note).count(), 1, "{out}");
+    assert_eq!(large_change(&r), None);
+    assert_eq!(watch_paths(&r), None);
+    // Both answers keys give the note once.
+    let r = repo_with_gates();
+    let (code, out, err) = init_with(
+        &r,
+        "profile = \"lite\"\nharness = \"none\"\nchange-large-change = { files = 5, lines = 50 }\nchange-watch-paths = []\n",
+        &["--dry-run", "--json"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(out.matches(note).count(), 1, "{out}");
+    // Guard: with no answers key, `lite` prints no note and writes no key.
+    let r = repo_with_gates();
+    let (code, out, err) = init_with(&r, "profile = \"lite\"\nharness = \"none\"\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("have no effect in `lite`"), "{out}");
+    assert_eq!(large_change(&r), None);
+    assert_eq!(watch_paths(&r), None);
+}
+
+#[test]
+fn reconfigure_keeps_the_two_keys_of_the_file_and_adds_none() {
+    let r = repo_with_gates();
+    let (code, out, err) = init_with(&r, "profile = \"standard\"\nharness = \"none\"\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(large_change(&r), Some((100, 10000)));
+    // The project edits both keys by hand.
+    let text = r
+        .read("spec-dna.toml")
+        .replace("files = 100, lines = 10000", "files = 7, lines = 70")
+        .replace(
+            "watch-paths = [\".github/workflows/test.yml\", \"CONTRIBUTING.md\"]",
+            "watch-paths = [\"Makefile\"]",
+        );
+    r.write("spec-dna.toml", &text);
+    r.commit("adopt and edit");
+    let (code, out, err) = run(&r, &["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(large_change(&r), Some((7, 70)));
+    assert_eq!(watch_paths(&r), Some(vec!["Makefile".to_string()]));
+    // A file with no key gets none from `--reconfigure`, also with files that
+    // the detection lists (a guard after the proof above).
+    let text = r
+        .read("spec-dna.toml")
+        .lines()
+        .filter(|l| !l.starts_with("large-change = ") && !l.starts_with("watch-paths = "))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    r.write("spec-dna.toml", &text);
+    r.commit("remove the keys");
+    let (code, out, err) = run(&r, &["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(large_change(&r), None);
+    assert_eq!(watch_paths(&r), None);
+}
