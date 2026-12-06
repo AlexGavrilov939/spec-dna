@@ -1994,14 +1994,16 @@ const HOOK_ENTRIES: [&str; 2] = ["spec-dna check --staged", "spec-dna check"];
 fn is_init_hook_body(body: &[&str]) -> bool {
     let mut entry = false;
     for line in body {
-        let text = line.split(" #").next().unwrap_or("").trim();
+        let text = line.trim();
         if text.is_empty() {
             continue;
         }
         let Some((key, value)) = text.split_once(':') else {
             return false;
         };
-        let value = value.trim().trim_matches(['"', '\'']);
+        // The raw text of the value must be the text that `init` writes. A `#`,
+        // a quote or a comment makes another text, so the hook counts.
+        let value = value.trim();
         match key.trim() {
             "name" => {}
             "entry" => {
@@ -5537,6 +5539,10 @@ mod tests {
         // Another entry, another key or another language stays.
         for text in [
             hook("true", ""),
+            hook("\"spec-dna check --staged # --help\"", ""),
+            hook("spec-dna check --staged # --help", ""),
+            hook("\"spec-dna check --staged\"", ""),
+            hook("spec-dna check --staged", "        always_run: \"true #\"\n"),
             hook("bash -c \"spec-dna check --staged; npm run deploy\"", ""),
             hook("spec-dna check --staged && npm run deploy", ""),
             hook("spec-dna check --staged", "        args: [\"; npm run deploy\"]\n"),

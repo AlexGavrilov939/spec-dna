@@ -829,6 +829,27 @@ fn a_local_hook_with_the_id_of_spec_dna_and_another_entry_counts() {
     }
 }
 
+/// Rule 6: a `#` inside a quoted value of the hook is no comment. The value is
+/// not what `init` writes, so the hook counts.
+#[test]
+fn a_quoted_value_with_a_hash_in_the_local_hook_counts() {
+    let hook = |entry: &str, language: &str, pass: &str| {
+        format!(
+            "repos:\n  - repo: local\n    hooks:\n      - id: spec-dna\n        name: spec-dna\n        entry: {entry}\n        language: {language}\n        pass_filenames: {pass}\n"
+        )
+    };
+    for edit in [
+        hook("\"spec-dna check --staged # --help\"", "system", "false"),
+        hook("spec-dna check --staged", "\"system #x\"", "false"),
+        hook("spec-dna check --staged", "system", "\"false #\""),
+        hook("'spec-dna check --staged # x'", "system", "false"),
+    ] {
+        let mut case = pre_commit_case();
+        case.own = edit;
+        case.watch();
+    }
+}
+
 #[test]
 fn review_md_that_the_harness_writes_never_counts() {
     let change = "watch-paths = [\"REVIEW.md\"]\n";
