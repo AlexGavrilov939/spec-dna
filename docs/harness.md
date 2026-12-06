@@ -91,6 +91,7 @@ level = "lean"
 deny = ["NotebookEdit"]
 skills = ["brainstorm", "specify", "clarify", "write-plan", "tdd", "review", "finish", "post-mortem"]
 review-md = true
+agents-skills = true
 protect-tests = "fix-branches"
 protect-approvals = true
 subagent-card = true
@@ -133,6 +134,7 @@ Each of the 2 additions of `upgrade` has a `note:` line that names the number of
 | `deny` | Tools that no agent of the project gets. A list that removes each tool of a generated agent is an error. `init` proposes `NotebookEdit` if git tracks no notebook. A deny rule removes the tool from each request, so it makes each request smaller |
 | `skills` | The skills of the workflow pack that `init` writes. Each value is one of the 11 names, and each name is listed once. The name `accept` is no skill, and it gives exit code 3. `[]` writes none. `init` writes them in the order of the table in [The workflow pack](#the-workflow-pack-and-reviewmd), also if the list has another order. The names `intent`, `spec` and `plan` of 0.6 give exit code 3 ([Upgrade from 0.6](#upgrade-from-06)) |
 | `review-md` | `true` writes `REVIEW.md`. `false` writes no file |
+| `agents-skills` | `true` writes a copy of each generated skill into `.agents/skills/`, which Codex and Gemini CLI read ([The copies in `.agents/skills/`](#the-copies-in-agentsskills)). `false` removes each copy that has no hand edit. A file with no key writes no file in `.agents/`. The value `agents-skills` of question 10 of `init` writes `true`. `init` writes no key by default. The key decides, not the profile, so it works in `lite` too |
 | `protect-tests` | `fix-branches`, `always` or `off`. It selects the hook that asks before an edit of a test file. See [`spec-dna hook protect-tests`](#spec-dna-hook-protect-tests) |
 | `protect-approvals` | `true` or `false`. `true` adds the hook that denies an approval by an agent. See [`spec-dna hook protect-approvals`](#spec-dna-hook-protect-approvals). `init` writes `true` for the profile `strict`. A file with no key has the same effect as `false` |
 | `subagent-card` | `true` or `false`. `true` adds the hooks [`spec-dna hook subagent-card`](#spec-dna-hook-subagent-card) and [`spec-dna hook return-state`](#spec-dna-hook-return-state), and the section "Subagent card" of the team page. A file with no key has the same effect as `false`. `card-agents` limits the agents, and `return-states` sets the state lines |
@@ -167,6 +169,8 @@ A model is an alias (`fable`, `opus`, `sonnet`, `haiku`) or a full model id. The
 | --- | --- |
 | `.claude/agents/<name>.md` | The whole file. The last line is a marker with the version and a hash: `<!-- spec-dna harness v<version> h:<hash> -->` |
 | `.claude/skills/spec-dna-<skill>/SKILL.md` | The whole file, with the same marker, for each skill of `skills`. The adapter skill `.claude/skills/spec-dna/SKILL.md` has its own marker and is not part of the harness |
+| `.agents/skills/spec-dna-<skill>/SKILL.md` | The whole file, with the bytes of the file in `.claude/skills/` and the same marker, for each skill of `skills`. Only with `agents-skills = true` |
+| `.agents/skills/spec-dna/SKILL.md` | The whole file, with the bytes of the adapter skill and its own marker. Only with `agents-skills = true`, and whatever the answer of question 10 for `skill` |
 | `REVIEW.md` | The whole file, with the same marker as its last line, if `review-md` is `true` |
 | `.claude/agents/model-team.md` | The whole file, with the same marker. It has no front matter, so Claude Code does not load it as an agent. It tells people what the team is and how to check it |
 | `CLAUDE.md` | One line: the model-team rule, with the same marker. It is the second spec-dna line in this file |
@@ -216,6 +220,20 @@ The scratchpad folder is shared with the parent session, so a subagent must not 
 A file of your own in `.claude/agents` stays. If its agent name is the name of a role file, `init` disables that role by default. `init` never replaces your file.
 
 `init` stops with exit code 2 for a file with no marker at the path of a skill or of `REVIEW.md`. This applies when the configuration generates that path. Move the file, remove the skill from `skills`, or set `review-md = false`. For a new configuration, `init` leaves such a skill or `REVIEW.md` out of the defaults, and it names the file.
+
+### The copies in `.agents/skills/`
+
+The key `agents-skills` makes the harness write the skills for an agent that reads `.agents/skills/` ([agents.md](agents.md#the-copies-in-agentsskills) says which agents). A copy is a real file, and spec-dna writes no symbolic link. The copies are generated files, so the rules of the skill files hold for them:
+
+- With `agents-skills = true`, `init` and `upgrade` write each copy at each level, also `none`. At the level `none`, `init` writes the copies of `skills` and no other harness file.
+- The copies follow `skills`. With `true`, only `init --reconfigure` removes a copy of a skill that `skills` no longer lists, as it does for `.claude/skills/`. A folder that is empty after a removal goes too.
+- `init` keeps a copy with a hand edit, and it prints `kept <path>: edited by hand (SD501)`. `check` reports SD501.
+- `init` stops with exit code 2 for a file with no marker at the path of a copy, as it does for a skill path. The message gives the fixes.
+- With `agents-skills = false`, `init` (also with `--reconfigure`) and `upgrade` remove each copy that has no hand edit. They keep an edited copy with the same `kept` line. This is an exception to the rule that plain `init` removes no file ([init.md](init.md#upgrade)).
+- With no key, `init` and `upgrade` do not read `.agents/skills/`. A project that deletes the key keeps its copies, and no check reads them. Set `false` to remove them.
+- The listing bytes that `init` prints count `.claude/skills/` only, so the copies change no printed number.
+
+The copies change no skill text, no description and no marker form. Thus each `h:` hash stays, and each verdict of [the evals](evals.md) stays valid.
 
 ## The workflow pack and `REVIEW.md`
 
@@ -587,16 +605,29 @@ The lessons cannot prove these things:
 
 ## Check
 
-`spec-dna check` reads the generated files when `[harness] level` is not `none`. It reports these findings:
+`spec-dna check` reads the generated files when `[harness] level` is not `none`. With the key `agents-skills` set, it also reads the copies in `.agents/skills/`, at each level. It reports these findings:
 
 | Code | Finding |
 | --- | --- |
-| SD504 | A generated file or the `CLAUDE.md` line is absent. A generated file is an agent file, a skill, `REVIEW.md` or the team page. A file with no marker at the path of a generated file also gives SD504, because spec-dna does not replace it. The message gives the ways to fix it: move the file, set the role of an agent file to `none`, remove the skill from `skills`, or set `review-md = false` |
-| SD501 | A generated file or line was edited by hand, or has text after its marker. Delete the file or the line and run `spec-dna init`. The same code covers a file with a marker that the configuration does not generate (an old `checker.md`, or a skill or `REVIEW.md` that you turned off) and that has an edit. Delete the file, or delete its marker line to keep it as a file of the project |
-| SD502 | `CLAUDE.md` has a second model-team line. Delete it. A generated file, the line or a settings entry differs from what this version generates for the configuration. This includes a second `spec-dna hook <name>` handler with another command. A file with a marker that the configuration does not generate, and that has no edit, also gives SD502. Run `spec-dna init --reconfigure` to remove it. The scan covers `.claude/agents/`, `.claude/skills/` and `REVIEW.md`, but not the adapter skill |
+| SD504 | A generated file or the `CLAUDE.md` line is absent. A generated file is an agent file, a skill, `REVIEW.md` or the team page. With `agents-skills = true`, an absent copy in `.agents/skills/` also gives SD504, also at the level `none`. A file with no marker at the path of a generated file also gives SD504, because spec-dna does not replace it. The message gives the ways to fix it: move the file, set the role of an agent file to `none`, remove the skill from `skills`, or set `review-md = false` |
+| SD501 | A generated file or line was edited by hand, or has text after its marker. Delete the file or the line and run `spec-dna init`. A copy in `.agents/skills/` that has an edit also gives SD501. The same code covers a file with a marker that the configuration does not generate (an old `checker.md`, or a skill, a copy or `REVIEW.md` that you turned off) and that has an edit. Delete the file, or delete its marker line to keep it as a file of the project |
+| SD502 | `CLAUDE.md` has a second model-team line. Delete it. A generated file, the line or a settings entry differs from what this version generates for the configuration. This includes a second `spec-dna hook <name>` handler with another command. A file with a marker that the configuration does not generate, and that has no edit, also gives SD502. Run `spec-dna init --reconfigure` to remove it. The scan covers `.claude/agents/`, `.claude/skills/` and `REVIEW.md`, and with the key `agents-skills` also `.agents/skills/`. It does not cover the adapter skill of `.claude/skills/` |
 | SD505 | `.claude/settings.json` is not valid JSON, or a key that spec-dna writes into has a value of the wrong type |
 
 The entries of the hooks `subagent-card`, `return-state` and `fix-limit` follow the same rules. An absent entry, a changed command, or a second handler of the name with another command gives SD502. The message names the event and the hook. `check` reports nothing for the entry of a key that is off. A change of `return-states` or `card-agents` changes the commands, so `check` gives SD502 for the entries of the hooks until `spec-dna init --reconfigure` runs.
+
+### The scan of the copies
+
+With the key set, `true` or `false`, the scan of `.agents/skills/` has these rules. With no key, `check` reads no path in that folder.
+
+- `check` compares each workflow copy with the text that the configuration generates for `.claude/skills/`. A difference between the 2 folders is SD501 or SD502 of one copy, and no other code exists.
+- With `true`, an absent workflow copy of a skill of `skills` gives SD504. A file with no marker at that path also gives SD504. For another skill, such a file is a file of the project.
+- With `false`, each workflow copy that has the marker gives SD502, or SD501 with an edit. Run `spec-dna init` to remove the copies that have no edit.
+- The adapter copy `.agents/skills/spec-dna/SKILL.md` has the check of the adapter skill. With `true`, a copy gives SD501 for an edited block and SD502 for a block that differs. An absent copy gives SD504 with the message `the generated file is absent (the copy of the adapter skill)`. With `false`, a copy that has the block marker gives SD502, or SD501 with an edit.
+- At the level `none`, the scan reads the copies only. A file with a marker in `.claude/` gives no finding there.
+- The check of the base reads the copies with the configuration of the base. A finding that the base holds is not new. An untracked copy counts in the working tree.
+
+The copies are files of the tool when the head or the base sets `agents-skills = true`. [diagnostics.md](diagnostics.md#files-that-sd503-counts) says which checks leave them out.
 
 As for the other adapters, only findings that are new against the base fail the gate. The check of the base uses the `[harness]` table of the base. Thus a change of the table, without a change of the files, gives new findings. To change the team, change `[harness]` and run `spec-dna init --reconfigure`. Do not edit the generated files.
 
@@ -632,8 +663,8 @@ These options make each request smaller. `init` does not write them, because the
 
 - Change: edit `[harness]`, or run `spec-dna init --reconfigure`. The preview shows each file before `init` writes it. `init --reconfigure` also offers the parts that a project does not have yet.
 - Upgrade: install the new version, and run `spec-dna upgrade`. It moves the pin. It writes the generated files that you did not edit and the settings entries that changed. It keeps a file that you edited, and `check` reports it.
-- Removal: run `spec-dna init --reconfigure` and choose `none`. `init` removes the generated agent files, skill files and `REVIEW.md` that you did not edit, the `CLAUDE.md` line and the hook handlers. It keeps the other settings keys and tells you which ones it no longer sets.
-- Fewer skills: `spec-dna init --reconfigure` also removes an unedited skill file or `REVIEW.md` that the configuration no longer generates. It keeps an edited file and names it. Plain `init` removes no file, except an unedited skill file of 0.6 for a name that ended (see [Upgrade from 0.6](#upgrade-from-06)).
+- Removal: run `spec-dna init --reconfigure` and choose `none`. `init` removes the generated agent files, skill files and `REVIEW.md` that you did not edit, the `CLAUDE.md` line and the hook handlers. It keeps the other settings keys and tells you which ones it no longer sets. With `agents-skills = true`, the level `none` keeps the copies in `.agents/skills/`.
+- Fewer skills: `spec-dna init --reconfigure` also removes an unedited skill file or `REVIEW.md` that the configuration no longer generates. It keeps an edited file and names it. Plain `init` removes no file, with 2 exceptions: an unedited skill file of 0.6 for a name that ended (see [Upgrade from 0.6](#upgrade-from-06)), and each unedited copy in `.agents/skills/` when `agents-skills` is `false`.
 
 ### Upgrade from 0.5
 
