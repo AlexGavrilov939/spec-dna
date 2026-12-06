@@ -18,13 +18,28 @@ use std::path::{Path, PathBuf};
 const LIVE: &str = "docs/intent/live/intent.md";
 const LIVE_PLAN: &str = "docs/intent/live/plan.md";
 
-fn config() -> String {
-    "[change]\npolicy = \"three-class\"\nwatch-paths = [\"ci/**\", \"src/**\"]\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[layers.intent]\ntypes = [\"intent\", \"spec\", \"plan\"]\nkeep = \"until-finished\"\n".to_string()
+const WATCH: &str = "watch-paths = [\"ci/**\", \"src/**\"]\n";
+
+/// A config with the table `[change]` and the keys `keys` in it. It has no
+/// layer `interfaces` and no layer `rules`, so no high-risk layer is set.
+fn config_with(keys: &str) -> String {
+    format!(
+        "[change]\npolicy = \"three-class\"\n{keys}\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[layers.intent]\ntypes = [\"intent\", \"spec\", \"plan\"]\nkeep = \"until-finished\"\n"
+    )
 }
 
-fn intent(title: &str) -> String {
+fn config() -> String {
+    config_with(WATCH)
+}
+
+/// The same config with the rule SD917 off: the 2 commands then read no floor.
+fn off(config: &str) -> String {
+    format!("{config}\n[rules]\nSD917 = \"off\"\n")
+}
+
+fn intent(title: &str, class: &str) -> String {
     format!(
-        "---\nstatus: draft\nclass: routine\n---\n# {title}\n\n## Intent\n\nThe dose is too high.\n"
+        "---\nstatus: draft\nclass: {class}\n---\n# {title}\n\n## Intent\n\nThe dose is too high.\n"
     )
 }
 
@@ -36,13 +51,18 @@ fn plan() -> String {
 /// The project: a base commit, the live change `live` (with a plan when
 /// `with_plan`), then `born` pairs of commits that add and delete a change.
 fn project(born: usize, with_plan: bool) -> Repo {
-    let r = Repo::with_config(&config());
+    project_with(&config(), "routine", born, with_plan)
+}
+
+/// `project` with the config `config` and the class `class` of the live change.
+fn project_with(config: &str, class: &str, born: usize, with_plan: bool) -> Repo {
+    let r = Repo::with_config(config);
     r.write("docs/readme.md", "# Readme\n");
     r.write("src/dose.py", "x = 1\n");
     r.commit("base");
     origin_head(&r.dir, "main");
     r.git(&["checkout", "-q", "-b", "feature"]);
-    r.write(LIVE, &intent("Live"));
+    r.write(LIVE, &intent("Live", class));
     if with_plan {
         r.write(LIVE_PLAN, &plan());
     }
@@ -51,7 +71,7 @@ fn project(born: usize, with_plan: bool) -> Repo {
     r.commit("live");
     for k in 0..born {
         let path = format!("docs/intent/c{k}/intent.md");
-        r.write(&path, &intent(&format!("Born {k}")));
+        r.write(&path, &intent(&format!("Born {k}"), "routine"));
         r.commit(&format!("add c{k}"));
         r.git(&["rm", "-q", &path]);
         r.commit(&format!("remove c{k}"));
@@ -160,4 +180,48 @@ fn a_born_change_still_stops_the_live_change_from_holding_each_path() {
             "{cmd:?} with 2 born changes:\n{shared}"
         );
     }
+}
+
+/// The count of git calls of `args` on the project with `config`, and on the
+/// same project with SD917 off. The 2 counts differ by the git calls that
+/// only the floor needs.
+fn calls_with_and_without_floor(config: &str, class: &str, args: &[&str]) -> (usize, usize) {
+    let (_, on) = counted(&project_with(config, class, 0, false), args);
+    let (_, off) = counted(&project_with(&off(config), class, 0, false), args);
+    (on, off)
+}
+
+/// A floor that cannot show costs no git call: with no key that makes a row,
+/// the proposal is `routine` for any change.
+#[test]
+fn a_project_with_no_floor_key_reads_no_floor() {
+    for args in [vec!["status"], vec!["next", "live"]] {
+        let (on, off) = calls_with_and_without_floor(&config_with(""), "routine", &args);
+        assert_eq!(on, off, "git calls of {args:?}: SD917 on {on}, off {off}");
+    }
+}
+
+/// The token shows only for a `routine` change, so a `higher-risk` change
+/// needs no floor even when a key is set.
+#[test]
+fn a_higher_risk_change_reads_no_floor() {
+    for args in [vec!["status"], vec!["next", "live"]] {
+        let (on, off) = calls_with_and_without_floor(&config(), "higher-risk", &args);
+        assert_eq!(on, off, "git calls of {args:?}: SD917 on {on}, off {off}");
+    }
+}
+
+/// The control: a `routine` change on a watched path still shows the token
+/// and the note.
+#[test]
+fn a_routine_change_on_a_watched_path_still_shows_the_proposal() {
+    let (out, on) = counted(&project(0, false), &["status"]);
+    assert!(out.contains(" proposal higher-risk"), "{out}");
+    let (out, _) = counted(&project(0, false), &["next", "live"]);
+    assert!(out.contains("is below the proposal"), "{out}");
+    let (_, off) = counted(
+        &project_with(&off(&config()), "routine", 0, false),
+        &["status"],
+    );
+    assert!(on > off, "git calls of `status`: SD917 on {on}, off {off}");
 }
