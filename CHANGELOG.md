@@ -54,6 +54,9 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 - For an agent with no hooks, the controls of the hooks are text only. No eval measures a skill in an agent other than Claude Code.
 - A project that deletes the key, in place of setting `false`, keeps its copies, and no check reads them.
 - `init` with a configuration and `upgrade` read no answer of question 10. Only the key `agents-skills` lasts.
+- `check` does not read a skill file that a person wrote at one of the 12 paths of `.agents/skills/`, with no marker, if `skills` does not list it. With `agents-skills = true`, the rows `watch` and `size` do not count it. This is the rule of `.claude/skills/`.
+- `init` writes the detected list `watch-paths` from the files that git tracks. A new `AGENTS.md` is not in the list when git did not track it at the time of `init`.
+- `init` and `check` do not follow a symbolic link at a copy path. A link stops `init` with exit code 1, and `check` reports it.
 
 ## 0.8.2 - 2026-12-05
 

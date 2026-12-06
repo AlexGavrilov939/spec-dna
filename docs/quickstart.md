@@ -341,11 +341,18 @@ A hook that runs `spec-dna check --staged` also gets the rules of the older vers
 
 If the project has the agent harness, first run `spec-dna init --reconfigure` and choose `none`. `init` removes the generated agent files, the skills, `REVIEW.md`, the model-team line of `CLAUDE.md` and the hook handlers. It keeps the table `[evals]` and the files of the evals.
 
+If `[harness]` has `agents-skills = true`, first set it to `false` in `spec-dna.toml`. With `true`, `init --reconfigure` keeps the key and writes the copies in `.agents/skills/` again, also at the level `none`. With `false`, `init` removes each copy that has no hand edit. It keeps a copy that you edited, and it names that copy.
+
 ```sh
 rm spec-dna.toml
 rm -r .claude/skills/spec-dna "$(git rev-parse --git-dir)/spec-dna"
 rmdir .claude/skills/spec-dna-* 2>/dev/null || true
 rmdir -p .claude/skills 2>/dev/null || true
+if [ ! -L .agents/skills ]; then
+  rm -rf .agents/skills/spec-dna
+  rmdir .agents/skills/spec-dna-* 2>/dev/null || true
+  rmdir -p .agents/skills 2>/dev/null || true
+fi
 for f in AGENTS.md CLAUDE.md; do
   [ -f "$f" ] || continue
   awk '/<!-- spec-dna v/ { held = 0; next } $0 == "" { held++; next }
@@ -356,4 +363,4 @@ done
 cargo uninstall spec-dna
 ```
 
-The loop removes the generated line and the blank line before it. It deletes a file that has no other text. If `init` wrote the CI job or a hook, also remove `.github/workflows/spec-dna.yml` and the `spec-dna` hook in `.pre-commit-config.yaml` or `.husky/pre-commit`. If `init` wrote the evals, also remove the folder `evals` (the value of `[evals] dir`) and `.github/workflows/agent-evals.yml`. `init --reconfigure` keeps these files, because it never deletes a file that you can edit. Your documents are Markdown files, and they do not change.
+The loop removes the generated line and the blank line before it. It deletes a file that has no other text. The `rmdir` lines remove only the folders that are empty, so a skill file that you edited stays in `.claude/skills/` or in `.agents/skills/`. The block leaves `.agents/skills` alone when it is a symbolic link. If `init` wrote the CI job or a hook, also remove `.github/workflows/spec-dna.yml` and the `spec-dna` hook in `.pre-commit-config.yaml` or `.husky/pre-commit`. If `init` wrote the evals, also remove the folder `evals` (the value of `[evals] dir`) and `.github/workflows/agent-evals.yml`. `init --reconfigure` keeps these files, because it never deletes a file that you can edit. Your documents are Markdown files, and they do not change.

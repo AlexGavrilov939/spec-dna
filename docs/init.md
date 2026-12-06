@@ -248,6 +248,9 @@ The value `agents-skills` of question 10 makes `init` write the skills for an ag
 - `lite` has no such value. Its prompt is `Agent adapters (agents-md, claude-md, skill, none)`, and the answers key `adapters = ["agents-skills"]` gives exit code 2 with the message ``adapter `agents-skills`: use agents-md, claude-md, skill or none``. `init` writes no key in `lite`. A key that you set by hand in a `lite` file stays, and `init` writes the copies that it asks for.
 - An answer without the value writes no key for a file that has no key. For a file with `agents-skills = true`, it writes `agents-skills = false` ([Reconfigure](#reconfigure)).
 - With `--json`, `files` lists the copies.
+- Each copy is a real file. With the key `true` or `false`, a symbolic link at one of the 12 paths, or at a folder above it, stops `init` and `init --reconfigure` with exit code 1. The message names the link. `init` writes and removes no file then, because a link can lead to `.claude/skills/`. `upgrade` has the same rule. `check` reports such a copy as SD504 with `true`, and as SD502 with `false`. With no key, `init` and `check` do not read `.agents/skills/`.
+- A file at the path of a copy that is not text has no marker, so `init` stops with exit code 2 as for a text file with no marker. `check` reads such a file as it reads the base, so the finding is the same in both and is not new.
+- To remove the copies, set `agents-skills = false` and run `init`. With `true` and the level `none`, `init --reconfigure` keeps the key and the copies.
 
 ### Evals
 
