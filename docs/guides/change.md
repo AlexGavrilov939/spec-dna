@@ -188,7 +188,7 @@ A spike is a short task that tries or measures one option before you decide. Som
 
 A tag is a claim of the author. With `[evidence] reports`, a tag proves a requirement only when a test case that binds to it passed ([Test reports](../test-report.md)). `init` writes `reports = []` and no `--reports`, because its CI job runs no tests and does not know your test command. To use the reports, make 3 steps:
 
-1. Set the globs of the report files of your runner in `spec-dna.toml`, for example `reports = ["target/nextest/ci/junit.xml"]`. Add the folder of the reports to `.gitignore`. A report that git tracks gives SD615.
+1. Set the globs of the report files of your runner in `spec-dna.toml`, in a pull request of its own ([Turn the reports on in 2 pull requests](#turn-the-reports-on-in-2-pull-requests)), for example `reports = ["target/nextest/ci/junit.xml"]`. Add the folder of the reports to `.gitignore`. A report that git tracks gives SD615.
 2. In the CI job, run the tests with `spec-dna evidence run -- <test command>`. It runs the tests, and it stamps each report that the run wrote. The stamp binds the report to the code tree and to the run. As an alternative, run the tests so that they write the report, then, in the same job, run `spec-dna evidence stamp`. That stamp binds the report to the code tree only, and `check --reports` warns (SD622) where the report looks older than the code tree.
 3. Run `spec-dna check --reports --base origin/HEAD` after the stamp. A skipped test, a failed test and a tag that binds to no test case now give SD617 when the pull request finishes the change.
 
@@ -200,6 +200,34 @@ spec-dna check --reports --base origin/HEAD
 Run the same 2 commands on your machine before `finish`: the tests with `spec-dna evidence run`, then the check. Stage new files with `git add` first, because an untracked file is not in the code tree. `finish` reads the reports when the key is set. It stops at step 5 if a report is missing, stale or unreadable (SD613 to SD615) or if a tag has no passed test case (SD617). A change of code after the stamp makes the report stale (SD614). A change of Markdown does not. The hook `check --staged` needs no report.
 
 A runner with no JUnit output can write the line format: `spec-dna-report 1`, then one line `pass`, `fail` or `skip`, a tab, a path or `-`, a tab and the name of the case. Put the tag in a comment on the line above the test, or above its decorators: a tag binds to the test directly below it ([How a tag binds to a test case](../test-report.md#how-a-tag-binds-to-a-test-case)). If a layout does not allow this, add the whole name of the case to the tag: `// covers: requirements/valves/closing#sensor-timeout case:closes_on_timeout`. A pre-commit hook that runs the tests needs `spec-dna evidence run` or `spec-dna evidence stamp` in its entry ([A hook that runs the tests](../test-report.md#a-hook-that-runs-the-tests)).
+
+### Turn the reports on in 2 pull requests
+
+SD503 counts `spec-dna.toml` with each other file ([Files that SD503 counts](../diagnostics.md#files-that-sd503-counts)). Thus the key `[evidence] reports` needs a pull request of its own. If one pull request holds the key and the tags or the CI job, `check` reports the error SD503, with `--reports` and without it. Use 2 pull requests, and merge the first before the second.
+
+Pull request 1 holds the tags and the seam, with the reports off:
+
+1. Add the `covers:` tags ([How a tag binds to a test case](../test-report.md#how-a-tag-binds-to-a-test-case)). Without the key, a tag alone is evidence.
+2. Add the folder of the reports to `.gitignore`.
+3. Use the CI step below. It runs the test command, and the command writes the report.
+
+```sh
+if grep -q '^reports *= *\[ *"' spec-dna.toml; then   # the key is set (pull request 2)
+  spec-dna evidence run -- <test command that writes the report>
+else
+  <test command that writes the report>
+fi
+```
+
+`evidence run` and `evidence stamp` stop with exit code 3 where `[evidence] reports` is absent or empty, so the step cannot call them before pull request 2. The `grep` reads a list on one line, with double quotes. Another form runs the plain command, and the check of pull request 2 then reports SD613 to SD615.
+
+Pull request 1 proves 2 facts. `check` passes with the tags, and the CI job writes the report. It does not prove the bind of the tags: `check --reports` changes nothing while the key is absent. To test the bind before pull request 2, add the key to `spec-dna.toml` on your machine, run the step, and run `spec-dna check --reports`. Do not commit the key.
+
+Pull request 2 holds the key and nothing else. Set `reports` to the globs of the report files, for example `reports = ["reports/*.xml"]`. The CI job of pull request 2 runs the step of pull request 1 with the key on, then `spec-dna check --reports --base origin/HEAD`. `check` reads the base with the configuration of the base, so each finding of the reports is new ([commands](../commands.md#check)). The pull request fails for a missing report (SD613), a tag with no passed case (SD616 or SD617) and a failed case (SD624). It proves that the tags, the seam and the key work together. If it fails, revert the one line of the key.
+
+SD503 does not count some paths, for example `.pre-commit-config.yaml` ([Files that SD503 counts](../diagnostics.md#files-that-sd503-counts)). Pull request 2 can hold such a file. A hook that runs `evidence run` can then come with the key, and not in pull request 1.
+
+SD503 checks the diff, not the author. spec-dna does not check the identity of the approver ([ADR 0006](../adr/0006-change-lifecycle.md#who-approves)), and the code host enforces who can merge. Make the code host require the owner for a pull request that edits `spec-dna.toml`.
 
 ## The approval commit
 
