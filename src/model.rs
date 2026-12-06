@@ -261,6 +261,11 @@ pub struct Doc {
     /// The `from` of an `intent`: the id of the incident that the change
     /// answers, with the line of the field. Any other document has none.
     pub from: Option<(String, u32)>,
+    /// The `implements` of an `intent`: the id of the accepted decision, or a
+    /// section of it, that holds the contract of the change, with the line of
+    /// the field (ADR 0040). An empty value is no field. Any other document has
+    /// none.
+    pub implements: Option<(String, u32)>,
     pub issues: Vec<Issue>,
     /// Indices into `parsed.reqs` of the valid requirements.
     pub reqs: Vec<usize>,
@@ -814,6 +819,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
             class_set: false,
             areas: Vec::new(),
             from: None,
+            implements: None,
             issues,
             reqs: Vec::new(),
             outcome: Vec::new(),
@@ -953,6 +959,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
     let mut class_set = false;
     let mut areas: Vec<String> = Vec::new();
     let mut from = None;
+    let mut implements = None;
     if ty == DocType::Intent && !type_failed {
         if let Some((v, line)) = scalar("class", &mut issues).filter(|(v, _)| !v.is_empty()) {
             match Class::from_name(&v) {
@@ -982,6 +989,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
             .map(|(s, _)| s)
             .collect();
         from = scalar("from", &mut issues).filter(|(v, _)| !v.is_empty());
+        implements = scalar("implements", &mut issues).filter(|(v, _)| !v.is_empty());
     }
     let status = match fm_status {
         Some((s, line)) => {
@@ -1238,6 +1246,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
         class_set,
         areas,
         from,
+        implements,
         issues,
         reqs,
         outcome,
@@ -1932,6 +1941,39 @@ mod tests {
     }
 
     #[test]
+    fn the_field_implements_of_an_intent_is_one_string() {
+        let intent = |fm: &str| {
+            let text = format!("---\nstatus: draft\n{fm}---\n# I\n\n## Intent\n\nText.\n");
+            let c = corpus_with(
+                "spec-dna = \"0.1.0\"\n[[roots]]\npath = \"docs\"\n",
+                &[("docs/intent/x/intent.md", &text)],
+            );
+            let d = &c.docs[0];
+            (d.implements.clone(), d.issues.clone())
+        };
+        // No field, and an empty value, are no field.
+        for fm in ["", "implements:\n", "implements: \"\"\n"] {
+            let (implements, issues) = intent(fm);
+            assert_eq!(implements, None, "{fm:?}");
+            assert!(issues.is_empty(), "{fm:?}");
+        }
+        // A document id, and a section of one, with the line of the field.
+        let (implements, issues) = intent("class: routine\nimplements: adr/0001-store\n");
+        assert_eq!(implements, Some(("adr/0001-store".to_string(), 4)));
+        assert!(issues.is_empty());
+        let (implements, _) = intent("implements: adr/0001-store#outcome\n");
+        assert_eq!(implements, Some(("adr/0001-store#outcome".to_string(), 3)));
+        // A value that is not a string gives SD302 and no value.
+        for fm in ["implements: [a, b]\n", "implements:\n  - a\n"] {
+            let (implements, issues) = intent(fm);
+            assert_eq!(implements, None, "{fm:?}");
+            assert_eq!(issues.len(), 1, "{fm:?}");
+            assert_eq!(issues[0].code, Code::FrontMatterField, "{fm:?}");
+            assert_eq!(issues[0].target, "implements", "{fm:?}");
+        }
+    }
+
+    #[test]
     fn the_fields_of_a_change_mean_nothing_in_other_documents() {
         let doc = |path: &str, fm: &str| {
             let text = format!("---\nstatus: draft\n{fm}---\n# D\n\n## Files\n\n- `a`\n");
@@ -1944,8 +1986,10 @@ mod tests {
         };
         // A plan, and a document in a root of its own: no SD302, no value.
         for path in ["docs/intent/x/plan.md", "docs/procedures/x.md"] {
-            let (class, areas, from, issues) =
-                doc(path, "class: small-fix\nareas: [a]\nfrom: [a, b]\n");
+            let (class, areas, from, issues) = doc(
+                path,
+                "class: small-fix\nareas: [a]\nfrom: [a, b]\nimplements: [a, b]\n",
+            );
             assert_eq!((class, areas, from), (Class::Routine, vec![], None));
             assert_eq!(issues, 0, "{path}");
         }

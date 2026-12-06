@@ -2086,6 +2086,7 @@ fn born_change(ctx: &Ctx, folder: &str) -> (Change, Box<Corpus>) {
             class_unset: false,
             areas: Vec::new(),
             from: None,
+            implements: None,
         });
     (change, Box::new(corpus))
 }

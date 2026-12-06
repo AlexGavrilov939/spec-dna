@@ -46,6 +46,9 @@ pub struct Change {
     pub areas: Vec<String>,
     /// The `from` of the intent: the id of an incident.
     pub from: Option<String>,
+    /// The `implements` of the intent: the id of an accepted decision (ADR 0040).
+    #[allow(dead_code)] // SD917 and `classify` read it (tasks t14 to t17 of `class-floor`).
+    pub implements: Option<String>,
 }
 
 /// Collects the changes of a tree, in the order of their folders. A document
@@ -72,6 +75,7 @@ pub fn collect(corpus: &Corpus) -> Vec<Change> {
             class_unset: false,
             areas: Vec::new(),
             from: None,
+            implements: None,
         });
         let artifact = Some(Artifact {
             doc: i as u32,
@@ -84,6 +88,7 @@ pub fn collect(corpus: &Corpus) -> Vec<Change> {
                 change.class_unset = !d.class_set;
                 change.areas = d.areas.clone();
                 change.from = d.from.as_ref().map(|(f, _)| f.clone());
+                change.implements = d.implements.as_ref().map(|(v, _)| v.clone());
             }
             DocType::Spec => change.spec = artifact,
             _ => change.plan = artifact,
@@ -1632,7 +1637,7 @@ mod tests {
 
     #[test]
     fn changes_are_collected_by_folder() {
-        let intent = "---\nstatus: accepted\nclass: higher-risk\nareas: [valves, sensors]\nfrom: incidents/flood\n---\n# I\n\n## Intent\n\nText.\n";
+        let intent = "---\nstatus: accepted\nclass: higher-risk\nareas: [valves, sensors]\nfrom: incidents/flood\nimplements: adr/0001-store\n---\n# I\n\n## Intent\n\nText.\n";
         let c = corpus(&[
             (
                 "docs/intent/b-change/spec.md",
@@ -1667,10 +1672,12 @@ mod tests {
         assert_eq!(a.class, Class::HigherRisk);
         assert_eq!(a.areas, ["valves", "sensors"]);
         assert_eq!(a.from.as_deref(), Some("incidents/flood"));
+        assert_eq!(a.implements.as_deref(), Some("adr/0001-store"));
         let b = &changes[1];
         assert_eq!(b.slug, "b-change");
         assert!(b.intent.is_none() && b.plan.is_none());
         assert_eq!((b.class, b.intent_status()), (Class::Routine, ""));
+        assert_eq!(b.implements, None);
     }
 
     #[test]
