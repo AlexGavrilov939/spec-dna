@@ -4,6 +4,10 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 
 ## 0.9.0 - unreleased
 
+### Added
+
+- The change guide gives the recipe of 2 pull requests to turn on `[evidence] reports`: the tags and the test run first, with the reports off, then the key alone, because SD503 counts `spec-dna.toml` with each other file. `evidence run` and `evidence stamp` stop with exit code 3 while the key is absent, so the recipe has a guard for the CI step.
+
 ### Fixed
 
 - `check --reports` prints a note with the number of covered requirements in draft documents, because the reports do not check them. `check --json` gets the field `draft_covered`. `status` prints the line `drafts:`, and `status --json` gets the field `draft_covered`. Each shows only when the number is above 0, and not in `lite`.
