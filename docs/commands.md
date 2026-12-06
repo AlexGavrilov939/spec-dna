@@ -23,6 +23,7 @@ This page gives each command of spec-dna, its options, its behavior and the exit
 | `skill list`, `skill show` | Print the 11 skills of the workflow pack, or the text of one skill | [skill](#skill) |
 | `finish` | Apply the delta of a change, check the evidence, delete the folder of the change | [finish](#finish) |
 | `status` | Print each change, its class, its stage and its next gate | [status](#status) |
+| `classify` | Print the proposal of the class of a change, its moment and its reasons | [classify](#classify) |
 | `log` | Print the finished changes | [log](#log) |
 | `stats --sdlc` | Print the indicators of the playbook | [stats](#stats) |
 | `layer add`, `layer list` | Add a layer to the configuration, or list the layers | [layer](#layer) |
@@ -50,6 +51,8 @@ spec-dna finish sensor-timeout --dry-run   # the diff of the finish of a change,
 spec-dna finish sensor-timeout      # apply the delta, delete the folder, stage the paths
 spec-dna status                     # each change, its class, its stage and its next gate
 spec-dna status --group operations  # the changes of a group of areas
+spec-dna classify sensor-timeout    # the proposal of the class of a change, with its reasons
+spec-dna classify --json            # the proposal of each change of the diff, as JSON
 spec-dna log                        # the finished and the closed changes, from the history of git
 spec-dna log --since v0.6.0         # only the changes that finished after a revision
 spec-dna stats --sdlc               # the indicators of the playbook, from git and the files
@@ -742,7 +745,7 @@ Exit codes: 0 written or printed; 1 a refusal (an edit that `HEAD` does not have
 spec-dna next <slug> [--base <rev>]
 ```
 
-`next` prints the checklist to the next gate of the change `<slug>`, the folder `<intent folder>/<slug>/`. The first 2 lines give the change, its class, its stage and its base. An intent with no valid class (the field is absent, empty or invalid) has no class: the first line then says `(class not set)`. The other lines are the checklist, at most 10. Each line says done (`[x]`) or open (`[ ]`), and ends with `[skill: <name>]`. The last line is the edit or the command that ends the stage, for example ``set `status: accepted` in docs/intent/dose-limit/intent.md``. The output has at most 12 lines. The note of the roll-up and the note of an old plan (below) are one more line each.
+`next` prints the checklist to the next gate of the change `<slug>`, the folder `<intent folder>/<slug>/`. The first 2 lines give the change, its class, its stage and its base. An intent with no valid class (the field is absent, empty or invalid) has no class: the first line then says `(class not set)`. The other lines are the checklist, at most 10. Each line says done (`[x]`) or open (`[ ]`), and ends with `[skill: <name>]`. The last line is the edit or the command that ends the stage, for example ``set `status: accepted` in docs/intent/dose-limit/intent.md``. The output has at most 12 lines. The note of the roll-up, the note of an old plan and the note of the proposal (below) are one more line each.
 
 ```text
 change dose-limit (routine), stage build
@@ -838,7 +841,7 @@ With `[change] policy = "none"`, `next` says that the change process is off and 
 With `--json`, the output is one object:
 
 ```json
-{"slug":"dose-limit","class":"routine","stage":"build","base":"3f2a9c1b7e0d4a11...","items":[{"done":true,"text":"the intent is accepted","skill":"brainstorm"}],"next_task":{"id":"t2","text":"Close the valve","files":["src/valve.py"],"verify":"`pytest`"},"next":"change a file that `Files` of ...","notes":[]}
+{"slug":"dose-limit","class":"routine","stage":"build","base":"3f2a9c1b7e0d4a11...","items":[{"done":true,"text":"the intent is accepted","skill":"brainstorm"}],"next_task":{"id":"t2","text":"Close the valve","files":["src/valve.py"],"verify":"`pytest`"},"next":"change a file that `Files` of ...","proposal":null,"notes":[]}
 ```
 
 A plan that a commit added when `spec-dna.toml` pinned a version before 0.8.0 needs no acceptance record. When the change would need a record if its plan were new, and its folder has no `acceptance.toml`, `next` prints one note after the checklist, the same text as `finish`:
@@ -852,6 +855,16 @@ The root is the absolute root of the repository, in single quotes as in the reco
 When the delta makes a roll-up document due ([finish](#finish)), `next` prints one note after the checklist. The note reads ``note: the delta makes summaries/valves due at finish; edit the text of a summary whose meaning changes, and name each other one in `spec-dna finish <slug> --holds <id>` ``. It names each due document, and `<slug>` is the slug of the change. It has no done state, asks for no edit and changes no stage. With `--json`, it is the last entry of `notes`. A closed change, a change with no delta and a project with no roll-up document have no note.
 
 In the stages `plan` and `build`, `next` also prints one note for the test files that `Proof` of the plan names and that no item of `Files` matches. It reads each code span of `Proof` that has no white space and no `#`, and that names a test file by its name (`test_*.py`, `*_test.go`, `*.test.ts`, `*Test.java`, or a source file in a folder `tests`) and matches `[evidence] tests`. A leading `./`, a suffix `::<test>` and a suffix `:<line>` do not count. A folder and a data file, such as `tests/fixtures/data.json`, give no note. A test file gives the note only when the work adds or edits it: the file is not in the tree of `HEAD`, or the diff against the base has it. A test file that exists and that the branch does not change gives no note, because SD913 does not report it. The note reads ``note: `Proof` names `tests/test_valves.py` (and 1 more), and no item of `Files` matches it; add it to `Files`, or SD913 reports the edit of the test``. It names the first path and counts the others. A `covers:` id has a `#`, so it gives no note. With `[evidence] tests = []`, there is no note. With `--json`, it is an entry of `notes`.
+
+Where SD917 is on (not in `lite`, and not off by a rule), `next` prints one note for a change whose class is below its proposal ([classify](#classify)). The note is the third line, after the first 2 lines:
+
+```text
+note: class `routine` is below the proposal `higher-risk` (moment code): `ci/test.yml` matches `ci/**` of `watch-paths`; raise the class, or name an accepted decision in `implements:`
+```
+
+The note names the class, the proposal, the moment and the first reason. The note ends with the advice to raise the class. Where each row that applies is `watch` or `size`, it also advises to name an accepted decision in `implements:`. The note has at most 300 bytes: a longer reason ends with `...`. The note is no item. It does not change the next task and it never blocks a stage. A change at or above its proposal has no note. A change whose field `implements:` counts, and lifts each row that applies, has no note too ([The field `implements`](types.md#fields-of-an-intent)).
+
+With `--json`, the field `proposal` comes before `notes`. It is `null` when the class is at or above the proposal, or when no row applies. Else it is the object `{"class","proposal","moment","reasons","implements"}`. `reasons` holds the texts of at most 3 rows, in the order of the table. `implements` is the id of a field that counts, else `null`. The note is not in `notes`. Where SD917 is off, `next` has no field `proposal`.
 
 `base` is a SHA, or `null`. `class` is `null` if the intent has no valid class, and with the policy `none`. `next_task` is `null` outside the `build` stage, and it is `null` if the plan has no open task. A draft plan can have one. `next` is the text of the last item. An item of a person has `"person":true`; the other items have no such field. `notes` lists the notes, for example the note for no base. `next` warns on a pin mismatch, as `status` does.
 
@@ -1015,6 +1028,12 @@ spec-dna status [--group <name>] [--base <rev>]
 
 `status` lists each change of the working tree. For each change it gives the class, the stage, the statuses of the intent, spec and plan, the areas and the next gate. It also gives the progress of the tasks (`done/total`, `skipped <n>` if a task is skipped, `finish <n>` if a task closes with `finish`, and the id of the next open task, with `[person]` after it if it is a task of a person), and the token `partial <n>` when `<n>` requirements of the change have a partial `covers:` tag and no full evidence (`status --json`: the integer field `partial`, 0 if there is none). The line `next:` of `status` ends with `[person]` when the last item is an item of a person. A started change (an `accepted` intent) that has had no commit for `stale-days` days is `stale` (SD911). `status` also gives the number of started changes and the limit `max-started`.
 
+Where SD917 is on (not in `lite`, and not off by a rule), the line of a change has the token `proposal <class>` after its class. The token shows when the class is below the proposal of the change ([classify](#classify)) and no field `implements:` counts for it. `status --json` has the field `proposal` for each change, with the form that [next](#next) gives, and `null` when the class is at or above the proposal. Where SD917 is off, `status` has no token and no field.
+
+```text
+dose-limit routine proposal higher-risk build intent accepted spec - plan approved tasks 1/3 next-task t2
+```
+
 When a requirement of an active document has a proof debt and no evidence, and a code of the group `proof` is on (not in `lite`, unless a rule turns one on), `status` ends with the line `proof: 3 owed (manual 1, environment 2)`: the count, then the count of each reason that has a debt ([Proof levels and the proof debt](config.md#proof-levels-and-the-proof-debt)). `status --json` has the object `proof` at its end, only when a requirement has a `proof-owed` marker (a project with no marker gets the JSON of 0.7.1): `{"owed":3,"by_reason":{"manual":1,"environment":2,"external":0,"pending":0}}`. `status` reads no report, so it counts the debts only. With the policy `none`, `status` has no `proof`.
 
 Then `status` lists each open follow-up of an incident. A follow-up is an item `- [ ]` in the `Follow-ups` section. The list gives the incident id, the path, the line and the text, and it ends with `[skill: post-mortem]`. This is the stage Maintain. The follow-ups are not part of a group, because an incident has no areas.
@@ -1036,12 +1055,81 @@ The area of a delta target is the first folder under the folder of the layer of 
 The base and the policy `none` work as for [next](#next). The output has `notes` for the no-base note. With `--json`, the output is one object:
 
 ```json
-{"version":"0.6.0","policy":"three-class","base":"3f2a9c1b7e0d4a11...","started":1,"max_started":3,"notes":[],"changes":[{"slug":"dose-limit","path":"docs/intent/dose-limit","title":"Dose limit","class":"routine","statuses":{"intent":"accepted","spec":null,"plan":"approved"},"approved_in":{"intent":"base","spec":null,"plan":"base"},"stage":"build","next":"change a file that ...","stale":false,"areas":["valves"],"tasks":{"done":1,"skipped":0,"finish":0,"total":3,"next_task":{"id":"t2","text":"Close the valve","files":["src/valve.py"],"verify":"`pytest`"}},"partial":0}],"follow_ups":[{"incident":"incidents/valve-stuck","path":"docs/incidents/valve-stuck.md","line":13,"text":"Add an alarm for a stuck valve.","skill":"post-mortem"}]}
+{"version":"0.6.0","policy":"three-class","base":"3f2a9c1b7e0d4a11...","started":1,"max_started":3,"notes":[],"changes":[{"slug":"dose-limit","path":"docs/intent/dose-limit","title":"Dose limit","class":"routine","statuses":{"intent":"accepted","spec":null,"plan":"approved"},"approved_in":{"intent":"base","spec":null,"plan":"base"},"stage":"build","next":"change a file that ...","stale":false,"areas":["valves"],"tasks":{"done":1,"skipped":0,"finish":0,"total":3,"next_task":{"id":"t2","text":"Close the valve","files":["src/valve.py"],"verify":"`pytest`"}},"partial":0,"proposal":null}],"follow_ups":[{"incident":"incidents/valve-stuck","path":"docs/incidents/valve-stuck.md","line":13,"text":"Add an alarm for a stuck valve.","skill":"post-mortem"}]}
 ```
 
 A status is `null` if the file is absent. `class` is `null` if the intent has no valid class, and the text shows the token `none`. `approved_in` gives the source of the approval of each artifact: `"base"` (the base tree has the same status), `"branch <short sha>"` (the approval commit that set the status, with `[change] approval = "branch"`) or `null` (the status is not `accepted` or `approved`, the file is absent, or no approval counts). The short sha has 12 characters. With `approval = "branch"`, the text adds `(base)` or `(branch <short sha>)` after each `accepted` or `approved` status. With `approval = "base"`, the text does not change. Each item of `follow_ups` has `"skill":"post-mortem"`. `max_started` is `null` if the layer has no limit. `areas` lists the areas of the intent, then the areas of the delta targets. `tasks.done` counts the tasks with `- [x]` and no reason in `Skip:`, `tasks.skipped` counts the skipped tasks, and `tasks.finish` counts the open tasks that close with `finish` (a number). `tasks.next_task` is the next open task whatever the stage is, and it is `null` if the plan has none.
 
 Exit codes: 0 done; 2 usage, or an unknown group; 3 configuration, or a `--base` that is not a commit; 4 git.
+
+## classify
+
+```text
+spec-dna classify [<slug>] [--base <rev>] [--json]
+```
+
+`classify` prints the proposal of the class of a change: `small-fix`, `routine` or `higher-risk`. It also prints the moment of the change and the reasons of the proposal. It reads files and git, and it uses no model and no network. It writes nothing: a person changes the `class` of the intent. It runs in each profile, also in `lite`, where SD917 is off.
+
+With a slug, `classify` reads that change, also when the diff does not touch it. With no slug, it reads each change of the diff that has an intent, and the paths of the diff that no change holds. The base is the merge base of `--base` (default: `origin/HEAD`, then `[change] base`) and `HEAD`. With no base, a note says so, the rows read the head tree only, and `implements:` never counts. A change that the diff deletes gets the facts of its base tree. A finished change has no folder, so it has no proposal.
+
+### The rows
+
+The proposal is the highest floor of the rows that apply. This table lists the rows in their order:
+
+| Row | Floor | The row applies when | Sets the class for the acceptance |
+| --- | --- | --- | --- |
+| `layer-delta` | `higher-risk` | A delta line targets a document of a layer of `[change] high-risk-layers` | yes |
+| `layer-diff` | `higher-risk` | For a change with no delta line, the diff changes, adds or removes a requirement of such a layer | yes |
+| `path` | `higher-risk` | A path of the diff, or an item of `Files`, matches a glob of `[change] high-risk-paths` | yes |
+| `watch` | `higher-risk` | A path of the diff that belongs to the change, or an item of `Files`, matches a glob of `[change] watch-paths` | no |
+| `size` | `higher-risk` | At the moment `code`, the diff of the change has more files or more lines than `[change] large-change` | no |
+| `owner` | `routine` | A path of a diff with no change matches a glob of `[owners]` | no |
+
+The first 3 rows are the facts that SD917 read in 0.8.2. Only these rows set the class for the acceptance ([the acceptance record](config.md#the-acceptance-record)). The rows `watch` and `size` raise the proposal only, and SD917 reads each of them only when its key is in the configuration. [The table `change`](config.md#the-table-change) gives the keys, the size count and the files of the tool that these 2 rows skip. The row `owner` shows in `classify` only, because SD917 does not read it.
+
+With no row, the proposal of a change with an intent is `routine`. For the paths that no change holds, it is `small-fix` with the policy `three-class`, and `routine` with the policy `two-class`.
+
+### The moment
+
+The moment is `code` when a path of the diff outside the folder of the change and outside `.spec-dna/` belongs to the change. Else it is `plan` when the change has a plan. Else it is `none`. A path belongs to a change when the change is the only change of the diff, or when its `Files` match the path.
+
+Each row reads each fact that exists at the moment. For example, the row `layer-delta` reads the delta lines of a spec also at the moment `none`.
+
+### Output
+
+The text has one block for each change:
+
+```text
+change dose: class routine, proposal higher-risk (moment code)
+  higher-risk: `ci/test.yml` matches `ci/**` of `watch-paths`
+  question: does an approved higher-risk design hold the contract of this change?
+```
+
+- The class is `not set` for an intent with no valid `class`.
+- A row that applies more than 3 times has 3 lines, then the line `and <n> more`.
+- The last line is the question when the class is below the proposal and no field `implements:` counts. It is ``implements: `<id>` holds the contract of this change`` when a field counts and each row that applies is `watch` or `size`. Else it is `the class is at or above the proposal`.
+- A field `implements:` that does not count adds the line ``implements: `<id>` does not count: <cause>`` before the last line ([The field `implements`](types.md#fields-of-an-intent)).
+- The paths that no change holds have the block `diff: proposal <proposal> (moment code)` and their reasons. This block has no last line.
+- With no change and no path in the diff, the text is `no change and no path in the diff`.
+- A note of the base comes first, as the line `note: <text>`.
+
+With `--json`, the output is one object:
+
+```json
+{"version":"0.9.0","base":"3f2a9c1b7e0d4a11...","changes":[{"slug":"dose","class":"routine","proposal":"higher-risk","moment":"code","below":true,"implements":null,"rows":[{"row":"watch","floor":"higher-risk","text":"`ci/test.yml` matches `ci/**` of `watch-paths`","path":"ci/test.yml","glob":"ci/**"}]}],"diff":null,"notes":[]}
+```
+
+`base` is a commit, or `null`. `class` is a string, or `null` for an intent with no valid `class`. `below` is true when the class (`routine` when it is not set) is below the proposal. `implements` is the id of a field that counts, else `null`. `rows` lists each row that applies, with no limit. Each item has `row`, `floor` and `text`, and the fields of its row: `id` and `layer` for `layer-delta`; `id`, `layer` and `path` for `layer-diff`; `path` and `glob` for `path` and `watch`; `files`, `lines`, `max_files` and `max_lines` for `size`; `path` and `role` for `owner`. `diff` is `{"proposal","moment","rows"}` for the paths that no change holds, or `null` when each path belongs to a change.
+
+### Exit codes
+
+With the policy `none`, `classify` prints the note that the other change commands print, and it exits with 0. It reads the pin as `check` does ([The binary of the pin](#the-binary-of-the-pin)). The exit codes are:
+
+- 0: `classify` printed. This holds also for a class below its proposal. `classify` never exits with 1, because [check](#check) is the gate.
+- 2: usage, such as an unknown option, `--group`, or a slug that is not the name of a folder.
+- 3: configuration, a different version pin, or a `--base` that is not a commit.
+- 4: git error.
+- 5: no folder for the slug in the working tree. The message is ``no folder `<intent folder>/<slug>` for the change `<slug>`; a finished change has no proposal``.
 
 ## log
 
@@ -1657,7 +1745,7 @@ A stop of step 5 is exit code 1, and the message names each path. These are the 
 
 A configuration with no `[harness]` table, or with the level `none`, gets no harness file. `upgrade` writes the 0.6 adapters, as `init` does. It changes a document body only for the link destinations of a move. It never renames the file stem of a decision, so `legacy-ids` patterns still resolve. The one change of a stem is the move of a change into `intent/<slug>/intent.md`.
 
-When 2 old types with explicit keys merge into one, `upgrade` keeps the weaker value. `upgrade` never commits and never deletes a document. A second run after the commit changes nothing and prints `spec-dna upgrade: nothing to change`. A second run before the commit gives exit code 1.
+When 2 old types with explicit keys merge into one, `upgrade` keeps the weaker value. `upgrade` never commits and never deletes a document. A second run after the commit changes nothing and prints `spec-dna upgrade: nothing to change`, then the note on the test gates where it applies (below). A second run before the commit gives exit code 1.
 
 The proof reuses the preservation check of `mv`. It checks these items:
 
@@ -1680,7 +1768,7 @@ The paths start with `:/`, so the command works from each folder. The command li
 
 One `next:` line follows the command. SD503 does not count `spec-dna.toml` when only its pin, its table `[spec-dna-sha256]` and the new skill names in the list `skills` change to a later version ([diagnostics.md](diagnostics.md#files-that-sd503-counts)). In that case the line says that the commit can also hold other work. If `spec-dna.toml` has other edits, or the project is at 0.5 or earlier, the line says that the commit goes in a pull request of its own. A plan that leaves `spec-dna.toml` as it is has no `next:` line. If the plan writes a file that holds an older advisor rule, one `note:` line names the files and the new rule: the model-team line and the team page ask for a consult only in a change of class `higher-risk`. The plan changes no role and no key, and a second run prints no such line. If the project runs the pre-commit hook `typos` and has no setting for the hashes of the markers and of the acceptance records, a `note:` line follows ([init.md](init.md#spell-checkers)).
 
-`upgrade` can print 3 more `note:` lines. Each reads the committed tree (`HEAD`), and `upgrade` edits no file for them. A second run prints none of them, because its plan is empty.
+`upgrade` can print 4 more `note:` lines. Each reads the committed tree (`HEAD`), and `upgrade` edits no file for them. A second run prints none of the first 3, because its plan is empty. The fourth note has no such limit.
 
 - The first note names the files that `upgrade` does not write and that still name the old version. The old version is the old pin, and a tag such as `v0.7.1` counts too. The search reads the files that git tracks in `HEAD`, and it looks for a whole version number: `0.7.1` is not in `10.7.1`, `0.7.10`, `0.7.1.2` or `0.7.1x`. It skips these files:
   - a binary file;
@@ -1692,6 +1780,7 @@ One `next:` line follows the command. SD503 does not count `spec-dna.toml` when 
   These files name other versions by design. The note names at most 20 paths, in the order of the paths, then the count of the others. The list is a list of candidates: a file can name the version in prose, a pre-release id (`0.7.1-rc1`, `0.7.1+b`) counts as the version, and so does a file name such as `docs/changelog/0.7.1.md`. A pin that is not a version number (it needs 2 dots) gives no note.
 - The second note names the acceptance records that the commit of `upgrade` does not make stale. It reads `<folder of the intent layer>/<slug>/acceptance.toml` of each open change. A record is stale (SD929) when the hash of the code paths that it lists changes, or when a changed code path is in its scope and not in its list. The configuration, the adapters, the harness files, the hook files and the starter files of the evals are tool files, and a tool file is no code path. The default `tree-exclude` also leaves out the Markdown files. Thus a normal upgrade makes no record stale, and the note says so. If a path that `upgrade` changes is a code path that a record lists or that its scope matches, the note names the record and the path, and it asks to accept the change again after the commit. The note does not read the state of a record before the commit: a record that is stale now stays stale, and `check` reports it. A record in `.spec-dna/accepted/` belongs to a finished change, and no check reads it again, so the note leaves it out. A record that does not read (a file that is not valid TOML, or that has an unknown key) is not in the note. The note says how many records it could not read, in one clause, and `check` reports them. A project with no open record gets no note.
 - The third note is for a project that pins a release before 0.8.2 and sets `[evidence] reports`. It says that a failed bound test case now gives the error SD624 in place of the warning SD616 in `standard` and `strict`, and it names the rules that set it down (`reports = "warning"` or `SD624 = "warning"` in `[rules]`).
+- The fourth note is for a project of `standard` or `strict` with a policy other than `none`. It names the test gates and the rule files that no glob of `[change] watch-paths` or `high-risk-paths` matches. The files are the list that `init` detects ([init.md](init.md#questions)). The note names at most 8 paths, then `and <n> more`, and it ends with the advice to list them in `watch-paths`, to get a proposal for a change that edits them. For one file, the note reads `1 file of test gates and rules matches no glob`, and it says `list it`. A project of `lite`, and a project with no such file, get no note. `upgrade` adds no key. The note shows at each run, also when the plan is empty, until a glob matches each file.
 
 The report lists these items:
 
@@ -1703,6 +1792,7 @@ The report lists these items:
 - each edit of `spec-dna.toml` beyond the pin (the `types` list and the `pending` layer of a 0.6 project);
 - the table `[spec-dna-sha256]`, if `--pin-file` added it, each warning of the harness configuration and each hand edit of `spec-dna.toml` that the plan cannot make;
 - a note for a project that pins a release before 0.8.2 and sets `[evidence] reports`: a failed bound test case now gives the error SD624 in place of the warning SD616 in `standard` and `strict`. The note names the rule that sets it down: `reports = "warning"` (the group) or `SD624 = "warning"` in `[rules]`. A project with no key `reports` gets no note;
+- a note for a project of `standard` or `strict` with test gates or rule files that no glob of `watch-paths` or `high-risk-paths` matches. It adds no key;
 - the changes of behavior in the list below, for a project of 0.5 or earlier only;
 - the count of each error code of `check --all` on the new tree, without SD506. The check uses the new tree as its own base, as `check --all` does after the commit of the upgrade. Thus an old excess of a budget (SD702) is not an error. The check of a pull request compares with the merge base, so it can report other new findings.
 
@@ -1824,12 +1914,12 @@ An unknown layout stops with exit code 3 and writes nothing: `.specify/` or `spe
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Success. For `check`: no new error (with `--all`: no error). For `eval run`: the pass rate is at least `min-pass-rate`. `hook` always exits with 0 |
+| 0 | Success. For `check`: no new error (with `--all`: no error). For `eval run`: the pass rate is at least `min-pass-rate`. `hook` always exits with 0. `classify` always exits with 0 when it prints, also for a class below its proposal |
 | 1 | `check` found a new error (with `--all`: any error), `evidence stamp` found an unreadable report or no report, `evidence run` stamped a program that exited with another code or refused to stamp, the preservation check of `mv`, `history` or `index` refused the change, the guard of `refresh` refused a document, a step of `finish` stopped, `approve` refused (steps 3 to 7), `accept` refused (an edit that `HEAD` does not have, a change with no plan or no intent, or a changed code), `upgrade` or `import` refused or its proof failed, or the pass rate of `eval run` is below `min-pass-rate` |
-| 2 | Usage error. Also `evidence run` with no `--` or with no program after it, `outline` with no path, `transcript --change` or `--prices` with no `--cost`, `transcript --expect` with `--cost`, a `transcript --change` that is not a name of a change, a prices file of `transcript` that is not valid, a refusal of `layer add` (it changes nothing), an unknown `--group` of `status`, `stats` or `context`, `stats` without `--sdlc`, an unknown id or an unknown harness arm of `eval run`, `--arms` with no arm or more than 3, `--arms` with `--ab`, `--no-isolate` with `--arms` or `--harness`, a `--compare` that is not 2 arms of its files, an `index` of a place that gives no type, a `refresh` with `--all` and `--holds`, with no id, or with an id that is not a roll-up document, a `finish` with a `--holds` id that is no due roll-up document, a `new summary` of an area that has no folder, a `new` or `mv` into an area that differs from a name of `areas` only in case, and an `import` with a missing layer for a type that it writes or for `--keep research` |
+| 2 | Usage error. Also `evidence run` with no `--` or with no program after it, `outline` with no path, `transcript --change` or `--prices` with no `--cost`, `transcript --expect` with `--cost`, a `transcript --change` that is not a name of a change, a prices file of `transcript` that is not valid, a refusal of `layer add` (it changes nothing), an unknown `--group` of `status`, `stats` or `context`, a `classify` with `--group` or with a slug that is not the name of a folder, `stats` without `--sdlc`, an unknown id or an unknown harness arm of `eval run`, `--arms` with no arm or more than 3, `--arms` with `--ab`, `--no-isolate` with `--arms` or `--harness`, a `--compare` that is not 2 arms of its files, an `index` of a place that gives no type, a `refresh` with `--all` and `--holds`, with no id, or with an id that is not a roll-up document, a `finish` with a `--holds` id that is no due roll-up document, a `new summary` of an area that has no folder, a `new` or `mv` into an area that differs from a name of `areas` only in case, and an `import` with a missing layer for a type that it writes or for `--keep research` |
 | 3 | Configuration error: no valid `spec-dna.toml` (also 2 names in `areas` that differ only in case, `evidence stamp` or `evidence run` with no `[evidence] reports`, a glob of `[evidence] reports` that is absolute or has `..`, or `[evidence] reliable-for` other than `none` with no `reports`), a different version pin (see [The binary of the pin](#the-binary-of-the-pin)), an unknown base revision (for `log`: an unknown `--since`), or no git repository. For `check`: also a base that pins a version before 0.4.0, or that `upgrade` cannot plan. For `upgrade`: also a form that it cannot edit, or a bad `--pin-file`. For `finish`: also an `accepted` change with no base. For `import`: no project, an unknown layout or a bad file of `--areas`. For `eval run`, `--ab` and `--arms`: also an invalid eval, an estimate above the cap, a stop by the cap or by the floor of free space, or a `claude` that is absent. For `eval verdict --compare`: a file that is no result of `eval run --arms`, or a run of one eval in one arm that 2 files hold |
 | 4 | Git or file system error. For `finish`: a write failed, and the message lists the files. For `approve`: the commit failed, and the file has its old text. For `import`: a failed `git mv` or write, and the message gives the commands that restore the tree. For `eval run`: the temporary folder, the copy, the base commit or the result file. For `evidence run`: the program cannot start. For `evidence stamp`, `evidence run` and `check --reports`: a folder of reports that exists and cannot be read |
-| 5 | A target names no document, section or requirement. For `context`, a positional target with no extension that has the first folder of a document id also counts, as a mistyped id; other targets with a `/` or an extension are code paths. For `refresh`: an id names no document. For `finish`, `next`, `approve` and `accept`: no folder for the slug, and for `approve` also no file of the artifact. For `transcript --cost`: `--change` names no change. For `outline`: a path has `..`, is outside the repository, or names no file |
+| 5 | A target names no document, section or requirement. For `context`, a positional target with no extension that has the first folder of a document id also counts, as a mistyped id; other targets with a `/` or an extension are code paths. For `refresh`: an id names no document. For `finish`, `next`, `classify`, `approve` and `accept`: no folder for the slug, and for `approve` also no file of the artifact. For `transcript --cost`: `--change` names no change. For `outline`: a path has `..`, is outside the repository, or names no file |
 
 ### The binary of the pin
 
@@ -1837,7 +1927,7 @@ Each command that reads the pin of `spec-dna.toml` runs the installed binary of 
 
 | Command | Binary of the pin installed | Not installed |
 | --- | --- | --- |
-| `check`, `finish`, `approve`, `accept`, `evidence`, `refresh`, `init`, `import`, `eval run` | Runs the binary of the pin | Exit code 3. If the file is not in the folder, the message has one more line: `Or install it in <versions>/<pin>/bin/, and spec-dna runs it for this tree` |
+| `check`, `classify`, `finish`, `approve`, `accept`, `evidence`, `refresh`, `init`, `import`, `eval run` | Runs the binary of the pin | Exit code 3. If the file is not in the folder, the message has one more line: `Or install it in <versions>/<pin>/bin/, and spec-dna runs it for this tree` |
 | `new`, `mv`, `layer`, `index`, `history`, `context`, `show`, `next`, `status`, `log`, `stats`, `skill list`, `transcript`, `eval pack`, `eval verdict` | Runs the binary of the pin | A warning on stderr, then the rules of this binary |
 | `upgrade` | Moves the pin, and runs no other binary | Moves the pin |
 | `hook`, `outline`, `skill show`, `eval records` | No change: they read no pin | No change |
