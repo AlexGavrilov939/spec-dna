@@ -893,7 +893,12 @@ pub fn repair_states(text: &str, own: usize) -> Result<Repair, Fatal> {
     if add.is_empty() {
         return Ok(out);
     }
-    match insert_keys(text, &[k("harness")], &add) {
+    // `init` writes `card-agents` before `return-states`. The text has the same
+    // order, so that a later `init --reconfigure` changes no line. The edits and
+    // the notes keep the order of 0.8.2.
+    let mut ordered: Vec<(&str, Value)> = add.clone();
+    ordered.sort_by_key(|(name, _)| *name != "card-agents");
+    match insert_keys(text, &[k("harness")], &ordered) {
         Ok(t) => {
             out.text = t;
             out.edits = edits;
