@@ -391,6 +391,39 @@ fn the_level_none_with_the_value_writes_the_key_the_skills_and_the_copies_only()
 }
 
 #[test]
+fn upgrade_at_the_level_none_follows_the_key_for_the_copies() {
+    let r = project();
+    init_ok(&r, &none_answers("\"agents-skills\""), &[]);
+    r.commit("init");
+    let defaults = default_skills();
+    let names: Vec<&str> = defaults.iter().map(String::as_str).collect();
+    // `true`: an absent copy of the adapter and of a skill come back.
+    let skill = copy_of(names[0]);
+    let skill_text = r.read(&skill);
+    fs::remove_file(r.dir.join(ADAPTER_COPY)).unwrap();
+    fs::remove_file(r.dir.join(&skill)).unwrap();
+    r.commit("delete the copies");
+    old_pin(&r);
+    let out = upgrade_ok(&r);
+    assert!(out.contains(&format!("wrote {ADAPTER_COPY}")), "{out}");
+    assert!(out.contains(&format!("wrote {skill}")), "{out}");
+    assert_eq!(r.read(&skill), skill_text);
+    assert!(exists(&r, ADAPTER_COPY));
+    // The note is for a table with no key only.
+    assert!(!out.contains(NOTE), "{out}");
+    r.commit("upgrade");
+    // `false`: each unedited copy goes.
+    set_key(&r, Some(false));
+    r.commit("false");
+    old_pin(&r);
+    let out = upgrade_ok(&r);
+    assert!(out.contains(&format!("removed {ADAPTER_COPY}")), "{out}");
+    for p in copies(&names) {
+        assert!(!exists(&r, &p), "{p}");
+    }
+}
+
+#[test]
 fn guard_the_level_none_with_no_value_writes_no_key() {
     let r = project();
     let text = none_answers(PLAIN);
@@ -762,10 +795,9 @@ fn guard_with_no_key_init_and_upgrade_do_not_read_the_neutral_folder() {
             _ => r.run(&["upgrade"]),
         };
         assert_eq!(code, 0, "{mode}: {out}{err}");
-        assert!(
-            !format!("{out}{err}").contains(".agents/"),
-            "{mode}: {out}{err}"
-        );
+        // The note of rule 13 names the folder, so the guard reads the other lines.
+        let shown = format!("{out}{err}").replace(NOTE, "");
+        assert!(!shown.contains(".agents/"), "{mode}: {out}{err}");
         for (p, t) in &before {
             let now = r.read(p);
             if *p == copy_of("review") {
