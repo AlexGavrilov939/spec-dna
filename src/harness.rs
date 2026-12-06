@@ -2577,14 +2577,37 @@ pub fn hook_commands(h: &Harness) -> Vec<String> {
         .collect()
 }
 
-/// True if a hook handler is an entry of spec-dna: its command is exactly one of
-/// `commands`, the commands that the harness writes. A command that only starts
-/// with `spec-dna hook` is no entry: a shell runs the rest of it.
+/// True if a hook handler is an entry of spec-dna: it is exactly the object that
+/// the harness writes, `{"type": "command", "command": <c>}`, with `c` one of
+/// `commands`. A command that only starts with `spec-dna hook` is no entry (a
+/// shell runs the rest of it), and a handler with another type or another field
+/// (`timeout`) is no entry either.
 fn is_spec_dna_handler(handler: &Value, commands: &[String]) -> bool {
-    handler
-        .get("command")
-        .as_str()
-        .is_some_and(|c| commands.iter().any(|w| w == c))
+    let Value::Obj(fields) = handler else {
+        return false;
+    };
+    fields.len() == 2
+        && handler.get("type").as_str() == Some("command")
+        && handler
+            .get("command")
+            .as_str()
+            .is_some_and(|c| commands.iter().any(|w| w == c))
+}
+
+/// True if an object of the value has a key twice. A reader of JSON takes the
+/// first or the last of the 2 values, so `get` cannot tell what a handler runs.
+fn has_duplicate_key(v: &Value) -> bool {
+    match v {
+        Value::Obj(fields) => {
+            fields
+                .iter()
+                .enumerate()
+                .any(|(i, (k, _))| fields[..i].iter().any(|(o, _)| o == k))
+                || fields.iter().any(|(_, c)| has_duplicate_key(c))
+        }
+        Value::Arr(items) => items.iter().any(has_duplicate_key),
+        _ => false,
+    }
 }
 
 /// Removes each empty object and each empty array, and sorts the keys of each
@@ -2622,7 +2645,22 @@ fn normalize(v: &mut Value) {
 /// of the base.
 pub fn settings_without_spec_dna(text: &str, h: &Harness) -> Option<Value> {
     let mut doc = parse_settings(text).ok()?;
+    // A key twice in an object: the file counts.
+    if has_duplicate_key(&doc) {
+        return None;
+    }
     let commands = hook_commands(h);
+    let matchers: Vec<&str> = wants(h)
+        .iter()
+        .filter_map(|w| match w {
+            Want::Hook {
+                matcher,
+                command: Some(_),
+                ..
+            } => Some(*matcher),
+            _ => None,
+        })
+        .collect();
     for want in wants(h) {
         match want {
             Want::Set { path, .. } => {
@@ -2653,12 +2691,27 @@ pub fn settings_without_spec_dna(text: &str, h: &Harness) -> Option<Value> {
                 continue;
             };
             groups.retain_mut(|g| {
+                let Value::Obj(fields) = g else {
+                    return true;
+                };
+                let matcher = fields
+                    .iter()
+                    .find(|(k, _)| k == "matcher")
+                    .and_then(|(_, m)| m.as_str())
+                    .map(str::to_string);
+                // Only the key `matcher` and the key `hooks`: the group that the
+                // harness writes. Another key keeps the group in the value.
+                let plain = fields.len() == 2 && matcher.is_some();
                 let Some(Value::Arr(handlers)) = get_mut(g, "hooks") else {
                     return true;
                 };
                 let before = handlers.len();
                 handlers.retain(|x| !is_spec_dna_handler(x, &commands));
-                before == handlers.len() || !handlers.is_empty()
+                // The group goes when it held only handlers of the harness, and
+                // its matcher is the matcher that the harness writes for one of
+                // them. Else the matcher and the other keys stay, and they count.
+                let whole = before > 0 && handlers.is_empty() && plain;
+                !(whole && matcher.is_some_and(|m| matchers.iter().any(|w| *w == m)))
             });
         }
     }
@@ -3426,6 +3479,45 @@ mod tests {
     fn a_text_that_is_not_a_json_object_gives_none() {
         for text in ["", "{", "[]", "\"x\"", "{\"a\": 1,}"] {
             assert_eq!(settings_without_spec_dna(text, &full()), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_group_or_handler_that_the_harness_does_not_write_stays() {
+        let h = lean();
+        let cmd = h
+            .context_hook_on()
+            .then(|| context_command(&h))
+            .expect("the level lean writes the context hook");
+        let doc = |group: &str| format!(r#"{{"hooks": {{"PostToolUse": [{group}]}}}}"#);
+        let own =
+            format!(r#"{{"matcher": "*", "hooks": [{{"type": "command", "command": "{cmd}"}}]}}"#);
+        // The group that the harness writes goes whole.
+        let v = settings_without_spec_dna(&doc(&own), &h).unwrap();
+        assert_eq!(v.get("hooks").as_arr().len(), 0, "{v:?}");
+        for edit in [
+            own.replace(r#""*""#, r#""Bash""#),
+            own.replace(r#""type": "command""#, r#""type": "prompt""#),
+            own.replace(
+                &format!(r#""command": "{cmd}""#),
+                &format!(r#""command": "{cmd}", "timeout": 9"#),
+            ),
+            own.replace(r#""matcher""#, r#""if": "x", "matcher""#),
+            own.replace(r#""matcher": "*", "#, ""),
+        ] {
+            assert_ne!(edit, own);
+            let v = settings_without_spec_dna(&doc(&edit), &h).unwrap();
+            assert_ne!(v, settings_without_spec_dna("{}", &h).unwrap(), "{edit}");
+        }
+        // A key twice in a group or a handler: the file counts.
+        for dup in [
+            own.replace(
+                r#""type": "command""#,
+                r#""type": "command", "type": "prompt""#,
+            ),
+            own.replace(r#""matcher": "*""#, r#""matcher": "*", "matcher": "Bash""#),
+        ] {
+            assert_eq!(settings_without_spec_dna(&doc(&dup), &h), None, "{dup}");
         }
     }
 
