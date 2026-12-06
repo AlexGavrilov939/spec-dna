@@ -478,6 +478,35 @@ pub struct Corpus {
     pub covers: Vec<crate::evidence::Cover>,
 }
 
+/// The files of the top folder that a person or a tool can write, and that are
+/// documents only with a `type` (rule 11 of the change `carry-fixes`, design
+/// 0.9.0, D136).
+const TOP_FILES: [&str; 3] = ["AGENTS.md", "CLAUDE.md", "REVIEW.md"];
+
+/// Returns false for `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` of the top folder
+/// that has no `type` in its front matter and that no pointer of `[conventions]`
+/// names: `init` writes such a file with no front matter, so it is no document.
+/// The path rule of `Config::is_excluded` cannot decide this, because it runs
+/// before the parse. A pointer keeps the file as a document: it is the one
+/// source of the conventions of its type. Every other path gives true.
+fn keeps_top_file(config: &Config, path: &str, parsed: &ParsedDoc) -> bool {
+    if !TOP_FILES.contains(&path)
+        || parsed
+            .front_matter
+            .as_ref()
+            .is_some_and(|fm| fm.get("type").is_some())
+    {
+        return true;
+    }
+    let id = config
+        .root_of(path)
+        .map(|r| canonical(&nfc(&root_doc_id(&config.roots[r], path))));
+    config.conventions.iter().flatten().any(|p| {
+        let target = p.split('#').next().unwrap_or(p).trim_start_matches("./");
+        target == path || id.as_deref() == Some(canonical(target).as_str())
+    })
+}
+
 impl Corpus {
     /// `files` is every path in the tree. `docs` contains the document paths
     /// with their parsed data, after the filter by roots and excludes.
@@ -498,6 +527,7 @@ impl Corpus {
         }
         let docs: Vec<Doc> = docs
             .into_iter()
+            .filter(|(path, parsed)| keeps_top_file(config, path, parsed))
             .map(|(path, parsed)| make_doc(config, path, parsed))
             .collect();
         let mut lookup: HashMap<String, Vec<u32>> = HashMap::new();

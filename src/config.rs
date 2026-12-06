@@ -945,6 +945,43 @@ pub fn install_hint(pin: &str, binary: &str, dir: Option<&std::path::Path>) -> O
     ))
 }
 
+/// The 2 lines of the warning of a read command on a tree whose pin differs
+/// from the binary (D134). The first line names the rules that answered. The
+/// second names the next step, by the first case that matches. `binary` is the
+/// version of the binary. `tree_binary` is true when this binary is a tree
+/// binary. `versions` is the folder of the installed versions, if it is known.
+pub fn pin_warning(
+    pin: &str,
+    binary: &str,
+    tree_binary: bool,
+    versions: Option<&std::path::Path>,
+) -> String {
+    let step = if tree_binary {
+        "this is a tree binary; it runs no binary of the pin".to_string()
+    } else {
+        match pin_class(pin, binary) {
+            PinClass::Invalid => format!("the pin {pin} is not a version; run spec-dna upgrade"),
+            PinClass::AfterBinary => format!("install spec-dna {pin} on PATH"),
+            _ if dispatch_pin(pin, binary) => {
+                let place = match versions {
+                    Some(dir) => dir
+                        .join(pin)
+                        .join("bin")
+                        .join(program_name())
+                        .display()
+                        .to_string(),
+                    None => format!("<versions>/{pin}/bin/{}", program_name()),
+                };
+                format!("install {pin} for its rules: {place}")
+            }
+            _ => format!("run spec-dna upgrade to move the pin to {binary}"),
+        }
+    };
+    format!(
+        "spec-dna: warning: spec-dna.toml pins {pin}, this binary is {binary}; this output follows the rules of {binary}\n  {step}\n"
+    )
+}
+
 /// The file name of the binary in `<versions>/<pin>/bin/`.
 pub fn program_name() -> &'static str {
     if cfg!(windows) {
@@ -2289,11 +2326,25 @@ impl Config {
         self.harness.as_ref().is_some_and(|h| h.writes_doc(path))
     }
 
+    /// True for a Markdown file that `init` or `upgrade` writes whole, whatever
+    /// the keys are: the adapter skill, the workflow skills, the agent files and
+    /// the team page, with the paths of 0.5 and 0.6. It is `harness::is_output_path`
+    /// without `CLAUDE.md` and `REVIEW.md`. A project does not keep a document at
+    /// these paths. `AGENTS.md`, `CLAUDE.md` and `REVIEW.md` can be documents, so
+    /// `Corpus::build` decides on them (change `carry-fixes`, rules 10 and 11).
+    fn is_written_whole(path: &str) -> bool {
+        path.ends_with(".md")
+            && path != "CLAUDE.md"
+            && path != "REVIEW.md"
+            && (path == crate::adapters::SKILL || crate::harness::is_output_path(path))
+    }
+
     pub fn is_excluded(&self, root: usize, path: &str) -> bool {
         let rel = self.roots[root].rel(path);
         self.in_templates_dir(path)
             || self.in_evals_dir(path)
             || self.is_harness_doc(path)
+            || Self::is_written_whole(path)
             || self.exclude.iter().any(|g| crate::glob::matches(g, path))
             || self.roots[root]
                 .exclude
@@ -3670,6 +3721,89 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
     }
 
     #[test]
+    fn the_warning_of_a_different_pin_names_the_rules_and_the_next_step() {
+        let head = |pin: &str, binary: &str| {
+            format!(
+                "spec-dna: warning: spec-dna.toml pins {pin}, this binary is {binary}; this output follows the rules of {binary}\n"
+            )
+        };
+        let w = |pin: &str, binary: &str, tree: bool, dir: Option<&str>| {
+            pin_warning(pin, binary, tree, dir.map(std::path::Path::new))
+        };
+        for binary in ["0.9.0", "0.9.3"] {
+            // A tree binary comes first, whatever the pin.
+            for pin in ["0.9.1", "0.8.2", "9.9.9", "0.9"] {
+                assert_eq!(
+                    w(pin, binary, true, Some("/v")),
+                    format!(
+                        "{}  this is a tree binary; it runs no binary of the pin\n",
+                        head(pin, binary)
+                    ),
+                    "{binary} {pin}"
+                );
+            }
+            // A pin that is not 3 numbers.
+            assert_eq!(
+                w("0.9", binary, false, None),
+                format!(
+                    "{}  the pin 0.9 is not a version; run spec-dna upgrade\n",
+                    head("0.9", binary)
+                )
+            );
+            // A newer pin.
+            assert_eq!(
+                w("0.9.4", binary, false, None),
+                format!(
+                    "{}  install spec-dna 0.9.4 on PATH\n",
+                    head("0.9.4", binary)
+                )
+            );
+            // An older pin of another minor line.
+            assert_eq!(
+                w("0.8.2", binary, false, Some("/v")),
+                format!(
+                    "{}  run spec-dna upgrade to move the pin to {binary}\n",
+                    head("0.8.2", binary)
+                )
+            );
+        }
+        // An older pin of the minor line needs a third number above 0.
+        let file = |dir: &str| {
+            std::path::Path::new(dir)
+                .join("0.9.1")
+                .join("bin")
+                .join(program_name())
+                .display()
+                .to_string()
+        };
+        assert_eq!(
+            w("0.9.1", "0.9.3", false, Some("/v")),
+            format!(
+                "{}  install 0.9.1 for its rules: {}\n",
+                head("0.9.1", "0.9.3"),
+                file("/v")
+            )
+        );
+        // The folder is unknown.
+        assert_eq!(
+            w("0.9.1", "0.9.3", false, None),
+            format!(
+                "{}  install 0.9.1 for its rules: <versions>/0.9.1/bin/{}\n",
+                head("0.9.1", "0.9.3"),
+                program_name()
+            )
+        );
+        // At a version `0.9.0` no pin is an older pin of the minor line.
+        assert_eq!(
+            w("0.9.1", "0.9.0", false, Some("/v")),
+            format!(
+                "{}  install spec-dna 0.9.1 on PATH\n",
+                head("0.9.1", "0.9.0")
+            )
+        );
+    }
+
+    #[test]
     fn a_binary_runs_the_binary_of_an_older_pin_of_its_minor_line() {
         // The rule of D104 with explicit versions.
         assert!(dispatch_pin("0.8.1", "0.8.2"));
@@ -4290,10 +4424,12 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         assert!(!c.is_excluded(0, "q/evalsx/a.md"));
         assert!(c.is_excluded(0, "REVIEW.md"));
         assert!(c.is_excluded(0, ".claude/skills/spec-dna-specify/SKILL.md"));
-        // A skill that the configuration does not write stays a file of the root.
-        assert!(!c.is_excluded(0, ".claude/skills/spec-dna-write-plan/SKILL.md"));
+        // A root never reads the file of a workflow skill, whatever the keys write
+        // (rule 10 of the change `carry-fixes`).
+        assert!(c.is_excluded(0, ".claude/skills/spec-dna-write-plan/SKILL.md"));
         assert!(!c.is_excluded(0, "docs/a.md"));
-        // With `review-md = false`, and at level `none`, `REVIEW.md` is a document.
+        // With `review-md = false`, and at level `none`, `REVIEW.md` is a document,
+        // and a skill file is no document.
         for h in [
             "[harness]\nlevel = \"lean\"\n",
             "[harness]\nlevel = \"none\"\nreview-md = true\nskills = [\"specify\"]\n",
@@ -4304,13 +4440,56 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             .unwrap();
             assert!(!c.is_excluded(0, "REVIEW.md"), "{h}");
             assert!(
-                !c.is_excluded(0, ".claude/skills/spec-dna-specify/SKILL.md"),
+                c.is_excluded(0, ".claude/skills/spec-dna-specify/SKILL.md"),
                 "{h}"
             );
         }
         // No `[evals]` table: no folder.
         let c = Config::parse(BASE).unwrap();
         assert!(!c.in_evals_dir("evals/a.md"));
+    }
+
+    #[test]
+    fn a_root_never_reads_a_file_that_init_writes_whole() {
+        // No `[harness]` table, and a root `.`: the path rule needs no key.
+        let c = Config::parse("spec-dna = \"0.1.0\"\n[[roots]]\npath = \".\"\n").unwrap();
+        for p in [
+            ".claude/skills/spec-dna/SKILL.md",
+            ".claude/skills/spec-dna-specify/SKILL.md",
+            ".claude/skills/spec-dna-post-mortem/SKILL.md",
+            // The 3 skill paths of 0.6.
+            ".claude/skills/spec-dna-intent/SKILL.md",
+            ".claude/skills/spec-dna-spec/SKILL.md",
+            ".claude/skills/spec-dna-plan/SKILL.md",
+            ".claude/agents/verifier.md",
+            ".claude/agents/acceptor.md",
+            ".claude/agents/Explore.md",
+            ".claude/agents/model-team.md",
+            // The 2 agent paths of 0.5.
+            ".claude/agents/checker.md",
+            ".claude/agents/spec-writer.md",
+        ] {
+            assert!(c.is_excluded(0, p), "{p}");
+        }
+        for skill in crate::harness::Skill::ALL {
+            assert!(c.is_excluded(0, &skill.path()), "{}", skill.path());
+        }
+        // A file that init does not write whole stays a file of the root. The
+        // build of the corpus decides on `AGENTS.md`, `CLAUDE.md` and `REVIEW.md`
+        // (rule 11), so the path rule leaves them alone.
+        for p in [
+            "AGENTS.md",
+            "CLAUDE.md",
+            "REVIEW.md",
+            "docs/AGENTS.md",
+            ".claude/agents/builder.md",
+            ".claude/skills/spec-dna-specify/notes.md",
+            ".claude/skills/own-skill/SKILL.md",
+            "a/.claude/skills/spec-dna/SKILL.md",
+            "docs/a.md",
+        ] {
+            assert!(!c.is_excluded(0, p), "{p}");
+        }
     }
 
     #[test]

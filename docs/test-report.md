@@ -6,6 +6,8 @@ A tag is a claim of the author. With `[evidence] reports`, a tag proves a requir
 
 ## Turn the reports on
 
+Set the key in a pull request of its own, because SD503 counts `spec-dna.toml` with each other file. [The change guide](guides/change.md#turn-the-reports-on-in-2-pull-requests) gives the 2 pull requests.
+
 Make 3 steps in the job that runs the tests ([the change guide](guides/change.md#test-reports-in-ci) gives them with an example):
 
 1. Run the tests so that they write a report. spec-dna reads 2 formats ([The report formats](#the-report-formats)).

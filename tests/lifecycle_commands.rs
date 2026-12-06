@@ -2204,3 +2204,195 @@ fn the_note_follows_the_base_note_and_does_not_replace_it() {
         "{out}"
     );
 }
+
+// ---- A completed change whose work merged in an earlier pull request ----
+
+const BUILD_LINE: &str = "[ ] change a file that `Files` of docs/intent/dose/plan.md lists: none differs from the base [skill: execute]";
+const DONE_TASKS: &str = "- [x] t1: Edit the code. Files: `src/dose.py`. Verify: `pytest`.";
+
+/// The intent and the plan of a change whose tasks are all ticked.
+fn completed_change(files: &[&str]) -> Vec<(&'static str, String)> {
+    vec![
+        (INTENT, intent("accepted", "routine", "")),
+        (PLAN, plan("approved", files, DONE_TASKS)),
+    ]
+}
+
+/// Writes files on the current branch and commits them.
+fn commit_files(r: &Repo, files: &[(&str, String)], msg: &str) {
+    for (p, t) in files {
+        r.write(p, t);
+    }
+    r.commit(msg);
+}
+
+/// Moves `main` and `origin/HEAD` to the branch `feature`, then starts the
+/// branch `after` there. The base of the change holds all its work.
+fn merge_feature(r: &Repo, no_ff: bool) {
+    r.git(&["checkout", "-q", "main"]);
+    if no_ff {
+        r.git(&[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "merge the pull request",
+            "feature",
+        ]);
+    } else {
+        r.git(&["merge", "-q", "--ff-only", "feature"]);
+    }
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "after"]);
+    commit_files(
+        r,
+        &[("tests/test_other.py", "# later work\n".to_string())],
+        "later work",
+    );
+}
+
+/// A squash commit that holds the intent, the plan and the code, merged in an
+/// earlier pull request.
+fn squashed(files: &[&str], code: (&str, &str)) -> Repo {
+    let r = start();
+    let mut all = completed_change(files);
+    all.push((code.0, code.1.to_string()));
+    commit_files(&r, &all, "squash of the pull request");
+    merge_feature(&r, false);
+    r
+}
+
+fn short_of(r: &Repo, rev: &str) -> String {
+    r.git_out(&["rev-parse", rev])[..12].to_string()
+}
+
+fn assert_closed_by_finish(r: &Repo, sha: &str) {
+    let text = next_text(r);
+    assert_stage(r, "deploy");
+    let line =
+        format!("[x] the files of `Files` are in the base already (since {sha}) [skill: execute]");
+    assert!(items(&text).contains(&line.as_str()), "{text}");
+    let last = items(&text).last().copied().unwrap();
+    assert!(last.contains("`spec-dna finish dose`"), "{last}");
+    assert!(
+        !text.contains("none differs from the base") && !text.contains("a file of `Files` differs"),
+        "{text}"
+    );
+    let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn a_squash_commit_with_the_code_and_the_folder_closes_the_stage_build() {
+    let r = squashed(&["src/dose.py"], ("src/dose.py", "x = 2\n"));
+    assert_closed_by_finish(&r, &short_of(&r, "main"));
+}
+
+#[test]
+fn a_merge_commit_with_the_code_and_the_folder_closes_the_stage_build() {
+    let r = start();
+    commit_files(
+        &r,
+        &completed_change(&["src/dose.py"]),
+        "the intent and the plan",
+    );
+    commit_files(&r, &[("src/dose.py", "x = 2\n".to_string())], "the code");
+    merge_feature(&r, true);
+    assert_closed_by_finish(&r, &short_of(&r, "main"));
+}
+
+#[test]
+fn a_plan_that_lists_only_documents_is_closed_by_a_commit_that_holds_them() {
+    let r = squashed(&["README.md"], ("README.md", "# Project, edited\n"));
+    assert_closed_by_finish(&r, &short_of(&r, "main"));
+}
+
+/// Guard: ticked tasks and no file of `Files` in any commit keep the stage.
+#[test]
+fn ticked_tasks_and_no_code_stay_in_the_stage_build() {
+    let r = start();
+    commit_files(
+        &r,
+        &completed_change(&["src/dose.py"]),
+        "the intent and the plan",
+    );
+    merge_feature(&r, false);
+    let text = next_text(&r);
+    assert_stage(&r, "build");
+    assert_eq!(items(&text).last().copied(), Some(BUILD_LINE), "{text}");
+}
+
+/// Guard: another change merged an edit of a path of `Files`. That commit has
+/// no file of the folder of this change.
+#[test]
+fn an_edit_of_another_change_does_not_close_the_stage_build() {
+    let r = start();
+    r.git(&["checkout", "-q", "main"]);
+    commit_files(
+        &r,
+        &[("src/dose.py", "x = 3\n".to_string())],
+        "another change",
+    );
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "feature"]);
+    commit_files(
+        &r,
+        &completed_change(&["src/dose.py"]),
+        "the intent and the plan",
+    );
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge main", "main"]);
+    let text = next_text(&r);
+    assert_stage(&r, "build");
+    assert_eq!(items(&text).last().copied(), Some(BUILD_LINE), "{text}");
+}
+
+/// Guard: a merge by rebase puts the folder and the code in 2 commits.
+#[test]
+fn a_merge_by_rebase_does_not_close_the_stage_build() {
+    let r = start();
+    commit_files(
+        &r,
+        &completed_change(&["src/dose.py"]),
+        "the intent and the plan",
+    );
+    commit_files(&r, &[("src/dose.py", "x = 2\n".to_string())], "the code");
+    merge_feature(&r, false);
+    let text = next_text(&r);
+    assert_stage(&r, "build");
+    assert_eq!(items(&text).last().copied(), Some(BUILD_LINE), "{text}");
+}
+
+/// Guard: a shallow clone cannot name the commit that added the plan.
+#[test]
+fn a_shallow_clone_does_not_close_the_stage_build() {
+    let src = squashed(&["src/dose.py"], ("src/dose.py", "x = 2\n"));
+    let dst = Repo::empty();
+    shallow_clone(&src.dir, &dst.dir, 1);
+    assert_eq!(
+        dst.git_out(&["rev-parse", "--is-shallow-repository"]),
+        "true"
+    );
+    origin_head(&dst.dir, "HEAD");
+    let text = next_text(&dst);
+    assert_stage(&dst, "build");
+    assert_eq!(items(&text).last().copied(), Some(BUILD_LINE), "{text}");
+}
+
+/// A commit that is not in the base does not count (rule 5). The branch holds
+/// the folder and the code in one commit, and a later commit of the branch sets
+/// the code back, so no file of `Files` differs from the base.
+#[test]
+fn a_commit_of_the_branch_that_is_not_in_the_base_does_not_close_the_stage_build() {
+    let r = start();
+    let mut all = completed_change(&["src/dose.py"]);
+    all.push(("src/dose.py", "x = 2\n".to_string()));
+    commit_files(&r, &all, "the folder and the code");
+    commit_files(
+        &r,
+        &[("src/dose.py", "x = 1\n".to_string())],
+        "undo the code",
+    );
+    let text = next_text(&r);
+    assert_stage(&r, "build");
+    assert_eq!(items(&text).last().copied(), Some(BUILD_LINE), "{text}");
+}

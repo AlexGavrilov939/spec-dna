@@ -1059,6 +1059,77 @@ impl Git {
         Ok((!id.is_empty()).then_some(id))
     }
 
+    /// The commits of the first-parent line of `HEAD` that are in `base`, from the
+    /// commit that adds the literal path `plan_path` to `HEAD`, newest first. Each
+    /// has the paths that it changes against its first parent. A merge commit
+    /// shows the whole diff of its branch, so a squash commit and a merge commit
+    /// of one pull request each hold the folder and the code. A commit that is
+    /// not in `base` is not in the list. The list is empty if no commit of the
+    /// line adds the path, if the commit that adds it is not in `base`, and in a
+    /// shallow clone, where no commit is the true add (design 0.9.0, D132).
+    ///
+    /// The commits of the line that are not in `base` are the newest ones, so the
+    /// log skips them by their count. It runs 3 git commands, and 1 more that
+    /// reads the flag of a shallow clone.
+    pub fn commits_from_added(
+        &self,
+        plan_path: &str,
+        base: &str,
+    ) -> Result<Vec<(String, Vec<String>)>, String> {
+        if self.is_shallow() {
+            return Ok(Vec::new());
+        }
+        let spec = format!(":(literal){plan_path}");
+        let out = self.run(&[
+            "-c",
+            "log.showRoot=true",
+            "log",
+            "-1",
+            "-m",
+            "--first-parent",
+            "--no-renames",
+            "--diff-filter=A",
+            "--format=%H %P",
+            "HEAD",
+            "--",
+            &spec,
+        ])?;
+        let line = String::from_utf8_lossy(&out).trim().to_string();
+        let mut ids = line.split_whitespace();
+        let Some(added) = ids.next() else {
+            return Ok(Vec::new());
+        };
+        let has_parent = ids.next().is_some();
+        let out = self.run(&[
+            "rev-list",
+            "--first-parent",
+            "--count",
+            "HEAD",
+            "--not",
+            base,
+        ])?;
+        let outside = String::from_utf8_lossy(&out).trim().to_string();
+        let skip = format!("--skip={outside}");
+        let before = format!("{added}^");
+        let mut args = vec![
+            "-c",
+            "log.showRoot=true",
+            "log",
+            "-m",
+            "--first-parent",
+            "--no-renames",
+            "--name-only",
+            "--format=%x01%H",
+            "-z",
+            &skip,
+            "HEAD",
+        ];
+        if has_parent {
+            args.extend(["--not", &before]);
+        }
+        Ok(parse_path_log(&self.run(&args)?))
+    }
+
     /// The tip of the branch that the lifecycle base `base` starts (design 0.8.0,
     /// D3 item 8). It is `HEAD`, with one case: on the test merge that a code host
     /// makes for a pull request, `HEAD` is a merge commit with 2 parents. Its
@@ -1655,28 +1726,8 @@ impl Git {
             ],
             input,
         )?;
-        let mut cur: Option<String> = None;
-        let mut first = false;
-        for rec in text.split(|b| *b == 0).filter(|r| !r.is_empty()) {
-            let rec = String::from_utf8_lossy(rec);
-            if let Some(h) = rec.strip_prefix('\x01') {
-                let id = h.trim().to_string();
-                out.entry(id.clone()).or_insert_with(Vec::new);
-                cur = Some(id);
-                first = true;
-                continue;
-            }
-            let path = if first {
-                rec.strip_prefix('\n').unwrap_or(&rec)
-            } else {
-                &rec
-            };
-            first = false;
-            if let Some(c) = &cur
-                && !path.is_empty()
-            {
-                out.entry(c.clone()).or_default().push(path.to_string());
-            }
+        for (id, paths) in parse_path_log(&text) {
+            out.insert(id, paths);
         }
         Ok(out)
     }
@@ -2212,6 +2263,36 @@ struct DiffRecord {
     old: String,
     /// The new path of a rename or a copy.
     new: Option<String>,
+}
+
+/// Reads the output of `git log -m --first-parent --name-only -z
+/// --format=%x01%H`: the commits in the order of the output, each with its
+/// paths. A header record starts with `\x01`. A path record follows it. The
+/// first path record starts with the line feed that git writes after the
+/// message, and so does a header after a commit with no path.
+fn parse_path_log(text: &[u8]) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    let mut first = false;
+    for rec in text.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        let rec = String::from_utf8_lossy(rec);
+        let rec: &str = if first || rec.starts_with("\n\x01") {
+            rec.strip_prefix('\n').unwrap_or(&rec)
+        } else {
+            &rec
+        };
+        if let Some(h) = rec.strip_prefix('\x01') {
+            out.push((h.trim().to_string(), Vec::new()));
+            first = true;
+            continue;
+        }
+        first = false;
+        if let Some((_, paths)) = out.last_mut()
+            && !rec.is_empty()
+        {
+            paths.push(rec.to_string());
+        }
+    }
+    out
 }
 
 /// Reads the records of the output of `git diff-tree -r -M --name-status -z`.

@@ -10,12 +10,35 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 - `[change] large-change = { files = <n>, lines = <n> }` and `[change] watch-paths` turn on the rows `size` and `watch` of the class floor. `init` writes `{ files = 100, lines = 10000 }` and the detected test gates and rule files in a new configuration of `standard` and `strict`. The answers keys are `change-large-change` and `change-watch-paths`.
 - The field `implements:` of an intent names an accepted decision. It lifts SD917 for the rows `watch` and `size` only.
 - `next` prints a note for a change below its proposal. `next --json` and `status --json` have the field `proposal`, and `status` has the token `proposal <class>`. Where SD917 is off, as in `lite`, none of them shows.
+- The change guide gives the recipe of 2 pull requests to turn on `[evidence] reports`: the tags and the test run first, with the reports off, then the key alone, because SD503 counts `spec-dna.toml` with each other file. `evidence run` and `evidence stamp` stop with exit code 3 while the key is absent, so the recipe has a guard for the CI step.
 
 ### Changed
 
 - SD917 reads one table of rows. With a new key, a `routine` change below the proposal of the row `watch` or `size` gets SD917 with a new message. With no new key, SD917 gives the findings and the messages of 0.8.2. The class for the acceptance reads the 3 rows of 0.8.2 only.
 - `upgrade` adds no key. For `standard` and `strict`, it prints one note that names the test gates and the rule files that no glob of `watch-paths` or `high-risk-paths` matches. The note shows at each run, also when nothing else changes.
 - In each profile, also in `lite`, the help text names `classify`, the error for an unknown answers key lists the 2 new keys, and `check` reads the field `implements:` of an intent (SD101, SD302 and SD901).
+
+### Fixed
+
+- `check --reports` prints a note with the number of covered requirements in draft documents, because the reports do not check them. `check --json` gets the field `draft_covered`. `status` prints the line `drafts:`, and `status --json` gets the field `draft_covered`. Each shows only when the number is above 0, and not in `lite`.
+- `check` prints a note for each started change whose `ADD` lines name the requirements of `covers:` tags that SD105 skips. `check --json` gets the field `notes` only when a note exists.
+- `next` and `status` name `finish` for a completed change whose work merged in an earlier pull request. A squash commit or a merge commit must hold a file of `Files` and a file of the folder of the change.
+- The note of `upgrade` for `return-states = []` says that nothing changes where no hook or skill of the project uses the states.
+- The warning of a read command on a tree with another pin names the rules that answered and the next step.
+- A pin key in quotes (`"spec-dna" = "..."`) starts the binary of the pin.
+- A root reads no file that `init` or `upgrade` writes whole. An `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` with no `type` in its front matter is no document, unless a pointer of `[conventions]` names it. So the commit of `init` passes its own `check` in a root `.`.
+- `upgrade` writes `card-agents` before `return-states`, as `init` does, so a later `init --reconfigure` changes no line.
+- `init` and `upgrade` remove the key of a hook event whose list is empty. This happens after they remove a handler, such as the `"SubagentStop": []` of 0.8.2.
+- In a tree binary, a file of the versions folder that is no program gives exit code 3, not 4.
+- These fixes apply in each profile, also in `lite`.
+
+### Known limits of 0.9.0
+
+- A project that used an untyped `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` as a document, through `default-type` or a root of one type, adds `type` to its front matter.
+- The agent files of the project in `.claude/agents/` stay documents in a root `.`.
+- A byte order mark before the front matter hides the front matter, so a typed `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` with a mark counts as untyped. In a root `.`, `check` then leaves the file out with no message. Remove the mark.
+- After a merge by rebase, or in a shallow clone, `next` does not name `finish` for a change whose code merged earlier.
+- The message of a configuration that does not parse, SD503 and `upgrade` read only a pin key with no quotes.
 
 ## 0.8.2 - 2026-12-05
 

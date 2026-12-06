@@ -556,6 +556,8 @@ A subagent ends its report with one line: `State: <state>`. The key `return-stat
 
 The skill `execute`, line 6 of the card, the hook `return-state` and the message of `fix-limit` use the 4 lines of the key. With `[]`, step 3 of the skill is ``3. Read the report, and act on it by the rules of the agent file of the subagent. Do not send the same brief again.``, the card has no line 6, the harness writes no entry for `return-state`, and the message of `fix-limit` has no last sentence. `init` and `upgrade` remove the entry of `return-state` that an earlier configuration wrote, in each mode, and `check` gives SD502 for it until they run. `init` and `upgrade` write `return-states = []` for a project that has [agent files of its own](#agent-files-of-the-project). To use your own words there, set the 4 lines in `spec-dna.toml` and run `spec-dna init --reconfigure`.
 
+`init` and `upgrade` remove the handlers of a hook that is off from `.claude/settings.json`. If the list of an event is then empty, they remove the key of the event. This removes the `"SubagentStop": []` that 0.8.2 left. The object `hooks` stays.
+
 A report with no state line gets the same review as each other report. A state is never an input of a gate: `spec-dna next` and the acceptance record stay the source of truth. An acceptor that commits a record with `result = "rejected"` ends with `State: COMPLETE`.
 
 ### Lessons

@@ -811,6 +811,24 @@ pub const STATES_ADDED: &str = "`return-states` of `[harness]`: added `[]`";
 /// does not count it either.
 pub const CARD_AGENTS_ADDED: &str = "`card-agents` of `[harness]`: added `[\"spec-dna\"]`";
 
+/// True if a state of spec-dna can run in the project: the card runs
+/// (`subagent-card = true`), the message of `fix-limit` runs (`fix-limit` above
+/// 0), or the skill `execute` is on with a profile other than `lite`. The
+/// profile `lite` writes no skill `execute` (design 0.9.0, D133).
+fn states_run(table: &Table, harness: &Table) -> bool {
+    let lite = table.get("profile").and_then(Value::as_str) == Some("lite");
+    let execute = harness
+        .get("skills")
+        .and_then(Value::as_array)
+        .is_some_and(|l| l.iter().any(|v| v.as_str() == Some("execute")));
+    harness.get("subagent-card") == Some(&Value::Boolean(true))
+        || harness
+            .get("fix-limit")
+            .and_then(Value::as_integer)
+            .is_some_and(|n| n > 0)
+        || (execute && !lite)
+}
+
 /// The 2 lines of `[harness]` for a project with `own` agent files of its own
 /// (design 0.8.2, D105). `upgrade` writes them only where the file has no such
 /// key, so a key that a person set stays:
@@ -852,9 +870,15 @@ pub fn repair_states(text: &str, own: usize) -> Result<Repair, Fatal> {
     if !h.contains_key("return-states") {
         add.push(("return-states", Value::Array(Vec::new())));
         edits.push(format!("{STATES_ADDED}: {of_own}"));
-        notes.push(format!(
-            "{of_own}, so upgrade turned the return states of spec-dna off ([harness] return-states = []); to use them, set the 4 lines of your team (docs/harness.md#return-states)"
-        ));
+        notes.push(if states_run(&table, h) {
+            format!(
+                "{of_own}, so upgrade turned the return states of spec-dna off ([harness] return-states = []); to use them, set the 4 lines of your team (docs/harness.md#return-states)"
+            )
+        } else {
+            format!(
+                "{own} agent files of the project: upgrade wrote [harness] return-states = []; no hook or skill of this project uses the states, so nothing changes now"
+            )
+        });
     }
     if h.get("subagent-card") == Some(&Value::Boolean(true)) && !h.contains_key("card-agents") {
         add.push((
@@ -869,7 +893,12 @@ pub fn repair_states(text: &str, own: usize) -> Result<Repair, Fatal> {
     if add.is_empty() {
         return Ok(out);
     }
-    match insert_keys(text, &[k("harness")], &add) {
+    // `init` writes `card-agents` before `return-states`. The text has the same
+    // order, so that a later `init --reconfigure` changes no line. The edits and
+    // the notes keep the order of 0.8.2.
+    let mut ordered: Vec<(&str, Value)> = add.clone();
+    ordered.sort_by_key(|(name, _)| *name != "card-agents");
+    match insert_keys(text, &[k("harness")], &ordered) {
         Ok(t) => {
             out.text = t;
             out.edits = edits;
@@ -2885,9 +2914,11 @@ mod tests {
             r.text,
             HARNESS_08.replace(
                 "fix-limit = 3\n",
-                "fix-limit = 3\nreturn-states = []\ncard-agents = [\"spec-dna\"]\n"
+                "fix-limit = 3\ncard-agents = [\"spec-dna\"]\nreturn-states = []\n"
             )
         );
+        // The text has the order of `init`. The edits and the notes keep the
+        // order of 0.8.2.
         assert_eq!(r.edits.len(), 2, "{:?}", r.edits);
         assert!(r.edits[0].starts_with(STATES_ADDED), "{:?}", r.edits);
         assert!(r.edits[1].starts_with(CARD_AGENTS_ADDED), "{:?}", r.edits);
@@ -2904,6 +2935,77 @@ mod tests {
         let again = repair_states(&r.text, 2).unwrap();
         assert_eq!(again.text, r.text);
         assert!(again.edits.is_empty() && again.notes.is_empty());
+    }
+
+    /// A file of a project where no hook or skill uses the return states.
+    const QUIET: &str = "spec-dna = \"0.8.2\"\n\n[[roots]]\npath = \"docs\"\n\n[harness]\nlevel = \"lean\"\nsubagent-card = false\nfix-limit = 0\n";
+
+    const NOTE_OFF_OLD: &str = "agent files of the project, so upgrade turned the return states of spec-dna off ([harness] return-states = []); to use them, set the 4 lines of your team (docs/harness.md#return-states)";
+
+    /// The note of the line `return-states = []`, as the text of `Repair::notes`.
+    fn states_note(r: &Repair) -> &str {
+        r.notes
+            .iter()
+            .find(|n| n.contains("return-states = []"))
+            .unwrap_or_else(|| panic!("no note of the states: {:?}", r.notes))
+    }
+
+    #[test]
+    fn the_note_of_the_states_says_that_nothing_changes_where_no_state_runs() {
+        let r = repair_states(QUIET, 2).unwrap();
+        assert!(r.text.contains("\nreturn-states = []\n"), "{}", r.text);
+        assert_eq!(r.edits.len(), 1, "{:?}", r.edits);
+        assert!(r.edits[0].starts_with(STATES_ADDED), "{:?}", r.edits);
+        assert_eq!(
+            r.notes,
+            [
+                "2 agent files of the project: upgrade wrote [harness] return-states = []; no hook or skill of this project uses the states, so nothing changes now"
+            ]
+        );
+        // The same, with no `fix-limit` and no `subagent-card`.
+        let bare =
+            "spec-dna = \"0.8.2\"\n\n[[roots]]\npath = \"docs\"\n\n[harness]\nlevel = \"lean\"\n";
+        assert!(
+            states_note(&repair_states(bare, 1).unwrap())
+                .starts_with("1 agent files of the project: upgrade wrote")
+        );
+        // The skill `execute` of `lite` writes no state either.
+        let lite = QUIET
+            .replace(
+                "spec-dna = \"0.8.2\"\n",
+                "spec-dna = \"0.8.2\"\nprofile = \"lite\"\n",
+            )
+            .replace(
+                "fix-limit = 0\n",
+                "fix-limit = 0\nskills = [\"execute\", \"finish\"]\n",
+            );
+        assert!(states_note(&repair_states(&lite, 2).unwrap()).contains("nothing changes now"));
+    }
+
+    #[test]
+    fn each_key_that_uses_the_states_keeps_the_note_of_0_8_2() {
+        let card = QUIET.replace("subagent-card = false", "subagent-card = true");
+        let fix = QUIET.replace("fix-limit = 0", "fix-limit = 3");
+        let execute = QUIET.replace("fix-limit = 0\n", "skills = [\"review\", \"execute\"]\n");
+        for (what, t) in [("card", card), ("fix-limit", fix), ("execute", execute)] {
+            let r = repair_states(&t, 2).unwrap();
+            let note = states_note(&r);
+            assert_eq!(
+                note,
+                format!(".claude/agents/ has 2 {NOTE_OFF_OLD}"),
+                "{what}"
+            );
+        }
+        // The profile `standard` keeps the skill `execute`.
+        let strict = QUIET
+            .replace(
+                "spec-dna = \"0.8.2\"\n",
+                "spec-dna = \"0.8.2\"\nprofile = \"strict\"\n",
+            )
+            .replace("fix-limit = 0\n", "skills = [\"execute\"]\n");
+        assert!(
+            states_note(&repair_states(&strict, 2).unwrap()).starts_with(".claude/agents/ has 2 ")
+        );
     }
 
     #[test]
