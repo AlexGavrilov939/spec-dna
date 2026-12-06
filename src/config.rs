@@ -893,17 +893,41 @@ pub fn install_hint(pin: &str, binary: &str, dir: Option<&std::path::Path>) -> O
     ))
 }
 
-/// The warning of a read command on a tree whose pin differs from the binary
-/// (D134). `binary` is the version of the binary. `tree_binary` is true when
-/// this binary is a tree binary. `versions` is the folder of the installed
-/// versions, if it is known.
+/// The 2 lines of the warning of a read command on a tree whose pin differs
+/// from the binary (D134). The first line names the rules that answered. The
+/// second names the next step, by the first case that matches. `binary` is the
+/// version of the binary. `tree_binary` is true when this binary is a tree
+/// binary. `versions` is the folder of the installed versions, if it is known.
 pub fn pin_warning(
     pin: &str,
     binary: &str,
-    _tree_binary: bool,
-    _versions: Option<&std::path::Path>,
+    tree_binary: bool,
+    versions: Option<&std::path::Path>,
 ) -> String {
-    format!("spec-dna: warning: spec-dna.toml pins {pin}, this binary is {binary}\n")
+    let step = if tree_binary {
+        "this is a tree binary; it runs no binary of the pin".to_string()
+    } else {
+        match pin_class(pin, binary) {
+            PinClass::Invalid => format!("the pin {pin} is not a version; run spec-dna upgrade"),
+            PinClass::AfterBinary => format!("install spec-dna {pin} on PATH"),
+            _ if dispatch_pin(pin, binary) => {
+                let place = match versions {
+                    Some(dir) => dir
+                        .join(pin)
+                        .join("bin")
+                        .join(program_name())
+                        .display()
+                        .to_string(),
+                    None => format!("<versions>/{pin}/bin/{}", program_name()),
+                };
+                format!("install {pin} for its rules: {place}")
+            }
+            _ => format!("run spec-dna upgrade to move the pin to {binary}"),
+        }
+    };
+    format!(
+        "spec-dna: warning: spec-dna.toml pins {pin}, this binary is {binary}; this output follows the rules of {binary}\n  {step}\n"
+    )
 }
 
 /// The file name of the binary in `<versions>/<pin>/bin/`.

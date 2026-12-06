@@ -1192,11 +1192,18 @@ fn expect_args(a: &Args, min: usize, max: usize) -> Result<(), Fatal> {
     Ok(())
 }
 
-fn warn_pin(cfg: &config::Config) {
+/// The warning of a read command whose pin differs from this binary (D134).
+/// The tree binary is a fact of the repository, so the repository is an input.
+fn warn_pin(repo: &Repo, cfg: &config::Config) {
     if cfg.pin != VERSION {
         eprint!(
             "{}",
-            config::pin_warning(&cfg.pin, VERSION, false, config::versions_dir().as_deref())
+            config::pin_warning(
+                &cfg.pin,
+                VERSION,
+                repo.is_tree_binary(),
+                config::versions_dir().as_deref()
+            )
         );
     }
 }
@@ -2808,7 +2815,7 @@ fn human_lines(diags: &[&diag::Diag], lint: bool) -> Vec<String> {
 
 fn load_head(repo: &Repo, a: &Args) -> Result<(config::Config, model::Corpus), Fatal> {
     let cfg = repo.load_config()?;
-    warn_pin(&cfg);
+    warn_pin(repo, &cfg);
     let snap = Snapshot::worktree(repo, &repo::root_paths(&cfg), true)?;
     let mut loaded = repo::load(repo, &cfg, &[&snap], !a.no_cache, false)?;
     Ok((cfg, loaded.corpora.remove(0)))
@@ -3110,7 +3117,7 @@ fn new_doc(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     use model::DocType;
     expect_args(a, 1, 2)?;
     let cfg = repo.load_config()?;
-    warn_pin(&cfg);
+    warn_pin(repo, &cfg);
     let name = &a.positional[0];
     let ty = DocType::from_name(name).ok_or_else(|| match DocType::from_old_name(name) {
         Some(t) => Fatal::Usage(format!("unknown type `{name}`; use `new {}`", t.name())),
@@ -3415,7 +3422,7 @@ fn layer_add(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         ))
     })?;
     let cfg = Repo::parse_config(&text)?;
-    warn_pin(&cfg);
+    warn_pin(repo, &cfg);
     let out = layer::add_layer(
         &text,
         &cfg.layers,
@@ -4221,7 +4228,7 @@ fn next(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         ));
     }
     let cfg = repo.load_config()?;
-    warn_pin(&cfg);
+    warn_pin(repo, &cfg);
     stage::next(repo, &cfg, slug, a.base.as_deref(), a.json, !a.no_cache)
 }
 
@@ -4284,7 +4291,7 @@ fn group_areas<'a>(cfg: &'a config::Config, name: &str) -> Result<&'a [String], 
 fn status(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     expect_args(a, 0, 0)?;
     let cfg = repo.load_config()?;
-    warn_pin(&cfg);
+    warn_pin(repo, &cfg);
     let areas = a
         .group
         .as_deref()
@@ -4306,7 +4313,7 @@ fn log(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         }
     }
     let cfg = repo.load_config()?;
-    warn_pin(&cfg);
+    warn_pin(repo, &cfg);
     sdlc::log(repo, &cfg, a.since.as_deref(), a.json)
 }
 
@@ -4323,7 +4330,7 @@ fn skill(cwd: &std::path::Path, a: &Args) -> Result<u8, Fatal> {
             let on: Option<Vec<harness::Skill>> = match Repo::discover(cwd) {
                 Ok(repo) if repo.config_path().is_file() => {
                     let cfg = repo.load_config()?;
-                    warn_pin(&cfg);
+                    warn_pin(&repo, &cfg);
                     Some(cfg.harness.map(|h| h.skills).unwrap_or_default())
                 }
                 _ => None,
@@ -4501,7 +4508,7 @@ fn eval(cwd: &std::path::Path, a: &Args) -> Result<u8, Fatal> {
     match sub {
         Some("pack") => return eval_pack_cmd(&repo, &cfg, a.json),
         Some("verdict") => {
-            warn_pin(&cfg);
+            warn_pin(&repo, &cfg);
             return eval_verdict_cmd(&repo, &cfg, a.json);
         }
         _ => {}
@@ -4645,7 +4652,7 @@ fn eval_pack_cmd(repo: &Repo, cfg: &config::Config, json: bool) -> Result<u8, Fa
                 .into(),
         )
     })?;
-    warn_pin(cfg);
+    warn_pin(repo, cfg);
     let w = eval_pack::write(repo, &table.dir, &eval_pack::all())?;
     if json {
         let list = |v: &[String]| {
@@ -4815,7 +4822,7 @@ fn stats(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         }
     }
     let cfg = repo.load_config()?;
-    warn_pin(&cfg);
+    warn_pin(repo, &cfg);
     let group = a
         .group
         .as_deref()
@@ -5477,8 +5484,8 @@ fn transcript_cost(
             Err(Fatal::Config(_)) => None,
             Err(e) => return Err(e),
         };
-    if let Some((_, cfg)) = &configured {
-        warn_pin(cfg);
+    if let Some((repo, cfg)) = &configured {
+        warn_pin(repo, cfg);
     }
     let advisor = configured.as_ref().and_then(|(_, cfg)| advisor_model(cfg));
     let root = configured.as_ref().map(|(repo, _)| repo.root.as_path());
