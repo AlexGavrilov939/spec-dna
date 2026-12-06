@@ -1719,7 +1719,7 @@ pub fn base_checks(
         paths: OnceCell::new(),
         branch: OnceCell::new(),
     };
-    let changes = diff_changes(&ctx)?;
+    let changes = diff_changes(&ctx, true)?;
     let mut out = Vec::new();
     let mut approvals = Vec::new();
     if on(Code::GateApprovalMissing) {
@@ -1849,7 +1849,12 @@ fn path_diag(path: &str, code: Code, target: &str, message: String) -> Diag {
 /// The changes of the diff (design K2): the folders that the diff touches, the
 /// changes that a commit of the branch added and finished (B5), and the changes
 /// whose `Files` match a path of the diff. A diff with none is a small fix.
-fn diff_changes(ctx: &Ctx) -> Result<Vec<DiffChange>, String> {
+///
+/// A born change costs 4 git calls to read its text. With `read_born` false it
+/// keeps its place in the list, so the count of the changes of the diff is the
+/// same, but it has no artifact. `floors` for one change or for all changes
+/// reads the count only, and sets this flag false.
+fn diff_changes(ctx: &Ctx, read_born: bool) -> Result<Vec<DiffChange>, String> {
     let head_changes = change::collect(ctx.head);
     let base_changes = change::collect(ctx.base);
     let mut out: Vec<DiffChange> = Vec::new();
@@ -1869,7 +1874,14 @@ fn diff_changes(ctx: &Ctx) -> Result<Vec<DiffChange>, String> {
     for dir in intent_dirs(ctx.config) {
         for folder in ctx.git.added_intents(ctx.base_rev, &tip, &dir)? {
             if seen.insert(folder.clone()) {
-                let (change, corpus) = born_change(ctx, &folder);
+                let (change, corpus) = if read_born {
+                    born_change(ctx, &folder)
+                } else {
+                    (
+                        blank_change(&folder),
+                        Box::new(Corpus::build(ctx.config, Vec::new(), Vec::new())),
+                    )
+                };
                 out.push(make(ctx, change, Origin::Born, Side::Born(corpus)));
             }
         }
@@ -2091,19 +2103,24 @@ fn born_change(ctx: &Ctx, folder: &str) -> (Change, Box<Corpus>) {
     let change = change::collect(&corpus)
         .into_iter()
         .find(|c| c.dir == folder)
-        .unwrap_or_else(|| Change {
-            slug: folder.rsplit('/').next().unwrap_or(folder).to_string(),
-            dir: folder.to_string(),
-            intent: None,
-            spec: None,
-            plan: None,
-            class: Class::Routine,
-            class_unset: false,
-            areas: Vec::new(),
-            from: None,
-            implements: None,
-        });
+        .unwrap_or_else(|| blank_change(folder));
     (change, Box::new(corpus))
+}
+
+/// A change of a folder with no artifact.
+fn blank_change(folder: &str) -> Change {
+    Change {
+        slug: folder.rsplit('/').next().unwrap_or(folder).to_string(),
+        dir: folder.to_string(),
+        intent: None,
+        spec: None,
+        plan: None,
+        class: Class::Routine,
+        class_unset: false,
+        areas: Vec::new(),
+        from: None,
+        implements: None,
+    }
 }
 
 fn born_corpus(ctx: &Ctx, folder: &str) -> Option<Corpus> {
@@ -3073,7 +3090,9 @@ pub fn floors(
     };
     let keyed = Keyed::read(&ctx)?;
     let mut all = if base.is_some() {
-        diff_changes(&ctx)?
+        // Only the table of the diff reads the text of a born change: for the
+        // rows of a change of the head tree, a born change counts in `in_diff`.
+        diff_changes(&ctx, matches!(which, Which::Diff))?
     } else {
         Vec::new()
     };
