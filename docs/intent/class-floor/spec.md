@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The class floor and `spec-dna classify`: spec
 
@@ -22,9 +22,9 @@ Rule 5: The row `owner` applies only to a diff with no change. A path that match
 Rule 6: The rows `watch` and `size` read the files of the tool in this way:
 
 - These paths never count, because `init` writes them whole: `spec-dna.toml`, the adapter skill `.claude/skills/spec-dna/SKILL.md`, the 6 agent files of the harness in `.claude/agents/` (`fallback-advisor.md`, `verifier.md`, `acceptor.md`, `Explore.md`, `implementer.md` and `code-simplifier.md`), `.claude/agents/model-team.md`, the 11 skill files `.claude/skills/spec-dna-<skill>/SKILL.md`, `REVIEW.md` when the harness of the head writes it (a level other than `none`, and `review-md` on), `.github/workflows/spec-dna.yml`, and the starter files of the evals when the head has `[evals]`.
-- A path `AGENTS.md` or `CLAUDE.md` of the diff counts only when its text without the generated lines (the adapter line and the model-team line, each with its marker) differs from the base text without them.
-- A path `.claude/settings.json` of the diff counts only when its JSON without the entries of spec-dna differs from the base JSON without them. The entries of spec-dna are each hook handler whose command starts with the words `spec-dna hook`, and each value and each item of `permissions.deny` that the harness of the head sets. A text that is not valid JSON counts.
-- A path `.pre-commit-config.yaml` or `.husky/pre-commit` of the diff counts only when its text without the hook of spec-dna differs from the base text without it. The hook of spec-dna is the local hook with `id: spec-dna`, and a line `spec-dna check --staged` or `spec-dna check`.
+- A path `AGENTS.md` or `CLAUDE.md` of the diff counts only when its text without the generated lines (the adapter line and the model-team line, each line exactly as `init` writes it for the head, with its marker) differs from the base text without them.
+- A path `.claude/settings.json` of the diff counts only when its JSON without the entries of spec-dna differs from the base JSON without them. The entries of spec-dna are each hook handler whose command is exactly a command that the harness of the head writes (another command counts), and each value and each item of `permissions.deny` that the harness of the head sets. A text that is not valid JSON counts.
+- A path `.pre-commit-config.yaml` or `.husky/pre-commit` of the diff counts only when its text without the hook of spec-dna differs from the base text without it. The hook of spec-dna is the local hook with `id: spec-dna` and the `entry` that `init` writes, and a line `spec-dna check --staged` or `spec-dna check`.
 - An item of `Files` counts as its text, as the row `path` reads it in 0.8.2. An item that names a path of the first point does not count. An item that names one of the 5 files of the 3 points above does not count either: for these files, only their text in the diff counts.
 - Each other path counts, also a path whose file name starts with `spec-dna` and that `init` does not write, such as `schema/spec-dna.schema.json`. The row `path` reads each path as in 0.8.2.
 
@@ -54,7 +54,7 @@ Rule 13: `[change] large-change` is an inline table `{ files = <n>, lines = <n> 
 
 ### `classify`
 
-Rule 14: `spec-dna classify [<slug>] [--base <rev>] [--json]` reads files and git only. It writes nothing, and it uses no model and no network. With a slug, it reads that change. With no slug, it reads each change of the diff, and the paths that no change holds. A change that the diff deletes gets the facts of the base tree, as SD917 reads them. The base is `--base`, else the base of the change checks. It runs in each profile. With the policy `none`, it prints the note of the other change commands and exits with 0. For the pin, it is a read command (`command_reads_pin`). Exit codes: 0 printed, also with a class below its proposal; 2 usage; 3 configuration, or a `--base` that is not a commit; 4 git; 5 no folder for the slug in the head. A finished change has no folder, so its slug gives 5 and the message ``no folder `<intent folder>/<slug>` for the change `<slug>`; a finished change has no proposal``. `classify` never exits with 1.
+Rule 14: `spec-dna classify [<slug>] [--base <rev>] [--json]` reads files and git only. It writes no file of the project, and it uses no model and no network. Like `status`, it can write the cache in `.git/spec-dna/`. With a slug, it reads that change. With no slug, it reads each change of the diff, and the paths that no change holds. A change that the diff deletes gets the facts of the base tree, as SD917 reads them. The base is `--base`, else the base of the change checks. It runs in each profile. With the policy `none`, it prints the note of the other change commands and exits with 0. For the pin, it is a read command (`command_reads_pin`). Exit codes: 0 printed, also with a class below its proposal; 2 usage; 3 configuration, or a `--base` that is not a commit; 4 git; 5 no folder for the slug in the head. A finished change has no folder, so its slug gives 5 and the message ``no folder `<intent folder>/<slug>` for the change `<slug>`; a finished change has no proposal``. `classify` never exits with 1.
 
 Rule 15: The text of `classify` has one block for each change:
 
@@ -84,7 +84,7 @@ Rule 19: Where SD917 is on, the line of a change in `status` has the token `prop
 
 ### `init` and `upgrade`
 
-Rule 20: `init` writes 2 keys in the table `[change]` of a new configuration of `standard` and `strict`: `large-change = { files = 100, lines = 10000 }` and `watch-paths = [<paths>]`, each with a comment. The list can be empty. The preview shows both lines. No question asks for them. `--non-interactive` writes the detected list. `--reconfigure` keeps the keys of the file and adds none. `lite` and `import` write neither key.
+Rule 20: `init` writes 2 keys in the table `[change]` of a new configuration of `standard` and `strict`: `large-change = { files = 100, lines = 10000 }` and `watch-paths = [<paths>]`, each with a comment. The list can be empty. The preview shows both lines. No question asks for them. `--non-interactive` writes the detected list. `--reconfigure` keeps the keys of the file and adds none, unless the answers file names the key. `lite` and `import` write neither key.
 
 Rule 21: The detected list holds each path from the root of the repository that git tracks and that is one of these:
 

@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The class floor and `spec-dna classify`: plan
 
@@ -26,6 +26,7 @@ status: approved
 - `tests/change_config.rs` The checks of the 2 keys.
 - `tests/init_profiles.rs` The 2 keys of `init` in each profile, the answers keys, `--non-interactive`, `--reconfigure` and the note of `lite`.
 - `tests/init_change.rs` The test of the keys of a new table `[change]`: 10 keys in place of 8.
+- `tests/upgrade_config.rs` The test of a second `upgrade`: it allows the note of the gates after the line "nothing to change".
 - `tests/upgrade_cli.rs` The note of `upgrade` in `standard` and `strict`, no note in `lite`, and no new key.
 - `tests/pin_dispatch.rs` `classify` runs the binary of the pin.
 - `tests/fixtures/classify/history.json` New. The 61 rows of the history test (rule 25).
@@ -95,6 +96,9 @@ The responsible agent of t1 to t5, t28 and t29 is `test-engineer`, of t6 `archit
 - [x] t27: Write the glossary rows, the section of the change guide and the CHANGELOG lines. Files: `docs/glossary.md`, `docs/guides/change.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files` passes, and `cargo run --quiet -- check` gives no new error. Hours: 1.
 - [x] t28: Run the whole suite and the guard of `lite`. Files: none. Verify: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass, and `git diff <commit of t5> -- tests/golden/classify/lite/` is empty. Hours: 1.
 - [x] t29: Run the tree binary of the branch over the history of this repository, and write the report in the lab folder of the session, not in the repository. For a row whose finish commit holds the code, use a temporary worktree at the finish commit and `classify --base <finish commit>^ --json`. For another row, use a worktree at the first parent of the finish commit and `classify <slug> --base <the first parent of the commit that added the folder> --json`. Put each of the 4 configurations of rule 25 in the `spec-dna.toml` of the worktree, with `git update-index --skip-worktree spec-dna.toml`, so the file is no path of the diff. Files: none: the report is `/private/var/www/spec-dna-lab/session-44/classify-history.md`. Verify: for each configuration, the report gives the counts of the binary next to the counts of the design (41; 36 and 4; 0 and 19; 30 and 4; 27 and 5) and of rule 25, how often the proposal matched the class, how often an author would give a reason (a `routine` change below its proposal), and how many of these can name an accepted decision in `implements:`, and each row whose proposal differs from the history test has one line with the cause. Hours: 3.
+- [ ] t33: Fix the finding of the check on `AGENTS.md` and `CLAUDE.md`: the row `watch` drops only the lines that `init` writes, not each line that holds a marker. Write the test that fails first. R: `diagnostics-engineer`. Files: `src/floor.rs`, `tests/class_floor.rs`. Verify: `cargo test --test class_floor`. Hours: 1.
+- [ ] t34: Fix the finding of the check on `.claude/settings.json`: a hook handler counts as an entry of spec-dna only with a command that the harness of the head writes. Write the test that fails first. R: `init-engineer`. Files: `src/harness.rs`, `tests/class_floor.rs`. Verify: `cargo test --test class_floor`. Hours: 1.
+- [ ] t35: Fix the finding of the check on `.pre-commit-config.yaml`: the hook with `id: spec-dna` is a hook of spec-dna only with the `entry` that `init` writes. Write the test that fails first. R: `init-engineer`. Files: `src/init.rs`, `tests/class_floor.rs`. Verify: `cargo test --test class_floor`. Hours: 1.
 - [ ] t30: Run the independent check of the finished work. Files: none. Verify: `checker` reports no open blocker. Hours: 1.5.
 - [ ] t31: Run the acceptance pass. Files: none: the acceptor commits `acceptance.toml` alone. Verify: `spec-dna next class-floor` shows the item of the record as done, and the record has the result `accepted`. Hours: 1.
 - [ ] t32: Finish the change in a pull request after the merge of the code. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish class-floor --dry-run`. Hours: 0.5.
