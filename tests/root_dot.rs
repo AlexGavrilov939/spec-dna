@@ -218,3 +218,111 @@ fn the_dry_run_of_finish_passes_in_a_root_dot_guard() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("(dry run)"), "{out}");
 }
+
+// Rule 18 of the change `agents-skills`: a root `.` reads none of the 12 paths of
+// `.agents/skills/`, whatever the key. `Config::is_written_whole` gives the rule.
+
+/// The 11 names of the skills.
+const SKILLS: [&str; 11] = [
+    "brainstorm",
+    "specify",
+    "clarify",
+    "write-plan",
+    "execute",
+    "tdd",
+    "review",
+    "verify",
+    "finish",
+    "debug",
+    "post-mortem",
+];
+
+/// The 12 paths: the adapter copy and the 11 workflow copies.
+fn neutral_paths() -> Vec<String> {
+    let mut v = vec![".agents/skills/spec-dna/SKILL.md".to_string()];
+    v.extend(
+        SKILLS
+            .iter()
+            .map(|n| format!(".agents/skills/spec-dna-{n}/SKILL.md")),
+    );
+    v
+}
+
+/// A root `.` with `[harness] level = "none"`, the key line `key`, and the 12
+/// paths with the text of a skill file. Each file has no `type`, so a root that
+/// reads it gives SD303.
+fn root_dot_with_copies(key: &str) -> Repo {
+    let r = repo_with(&format!(
+        "profile = \"standard\"\n\n[harness]\nlevel = \"none\"\n{key}\n[[roots]]\npath = \".\"\ntype = \"mixed\"\nexclude = [\"README.md\"]\n"
+    ));
+    r.write("README.md", "# Project\n");
+    r.write("page.md", PAGE);
+    for p in neutral_paths() {
+        r.write(
+            &p,
+            "---\nname: a-skill\ndescription: A skill that a person wrote.\n---\n\n# A skill\n\nText.\n",
+        );
+    }
+    r.commit("base");
+    r
+}
+
+/// The lines of `out` that give the code `code` for a path of `.agents/`.
+fn neutral_lines<'a>(out: &'a str, code: &str) -> Vec<&'a str> {
+    lines_of(out, code)
+        .into_iter()
+        .filter(|l| l.starts_with(".agents/"))
+        .collect()
+}
+
+/// `check --all` reads none of the 12 paths as a document.
+fn assert_no_neutral_document(r: &Repo, what: &str) {
+    let (code, out, err) = run(r, &["check", "--all"]);
+    // The configuration loads: the key is known.
+    assert!(code == 0 || code == 1, "{what}: exit {code}\n{out}{err}");
+    for sd in ["SD303", "SD304", "SD305"] {
+        let found = neutral_lines(&out, sd);
+        assert!(
+            found.is_empty(),
+            "{what}: {sd} for a copy:\n{}",
+            found.join("\n")
+        );
+    }
+}
+
+#[test]
+fn a_root_dot_reads_none_of_the_12_paths_with_no_key() {
+    assert_no_neutral_document(&root_dot_with_copies(""), "no key");
+}
+
+#[test]
+fn a_root_dot_reads_none_of_the_12_paths_with_the_key_true() {
+    assert_no_neutral_document(&root_dot_with_copies("agents-skills = true\n"), "true");
+}
+
+#[test]
+fn a_root_dot_reads_none_of_the_12_paths_with_the_key_false() {
+    assert_no_neutral_document(&root_dot_with_copies("agents-skills = false\n"), "false");
+}
+
+#[test]
+fn guard_a_root_dot_reads_a_file_of_the_neutral_folder_that_is_not_one_of_the_12_paths() {
+    // A page that a person keeps in `.agents/` is a document of the root: the rule
+    // names the 12 paths only.
+    let r = root_dot_with_copies("");
+    r.write(".agents/notes.md", "# Notes\n\nText.\n");
+    r.write(".agents/skills/mine/SKILL.md", "# Mine\n\nText.\n");
+    r.commit("pages");
+    let (_, out, err) = run(&r, &["check", "--all"]);
+    let found = neutral_lines(&out, "SD303");
+    assert!(
+        found.iter().any(|l| l.starts_with(".agents/notes.md:")),
+        "{out}{err}"
+    );
+    assert!(
+        found
+            .iter()
+            .any(|l| l.starts_with(".agents/skills/mine/SKILL.md:")),
+        "{out}{err}"
+    );
+}
