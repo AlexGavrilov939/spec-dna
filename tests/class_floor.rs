@@ -534,11 +534,32 @@ fn a_diff_with_no_change_keeps_sd917_for_a_path_of_high_risk_paths() {
 
 // The files of the tool, rule 6 and D123
 
-/// The generated line of the adapter: a line that ends with a marker.
-const LINE_OLD: &str =
-    "Read the specifications in `docs/`. <!-- spec-dna v0.8.1 h:0123456789abcdef -->";
-const LINE_NEW: &str =
-    "Read the specifications in `docs/`. <!-- spec-dna v0.9.0 h:fedcba9876543210 -->";
+/// The generated line of the adapter, as `init` writes it: the line of the
+/// `AGENTS.md` of a new project. The test asks the binary, so it follows the text
+/// of the tree.
+fn adapter_line() -> String {
+    let r = Repo::new();
+    let (code, out, err) = r.run(&["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.read("AGENTS.md")
+        .lines()
+        .find(|l| l.contains("<!-- spec-dna v"))
+        .expect("the line of the adapter")
+        .to_string()
+}
+
+/// The line with the version of its marker replaced.
+fn with_version(line: &str, version: &str) -> String {
+    let open = "<!-- spec-dna v";
+    let at = line.rfind(open).unwrap() + open.len();
+    let end = at + line[at..].find(" h:").unwrap();
+    format!("{}{version}{}", &line[..at], &line[end..])
+}
+
+/// The marker of a generated line, with the hash of the line.
+fn marker_of(line: &str) -> &str {
+    &line[line.rfind("<!-- spec-dna v").unwrap()..]
+}
 
 /// A file that holds generated text. `old` is the text of the base, `upgraded` the
 /// text after an `upgrade` commit (the generated text only), and `own` the text
@@ -548,6 +569,8 @@ struct ToolCase {
     old: String,
     upgraded: String,
     own: String,
+    /// The text that follows the configuration: the harness of the head.
+    extra: &'static str,
 }
 
 impl ToolCase {
@@ -555,7 +578,7 @@ impl ToolCase {
     /// `with_change` puts the change `dose` in the diff: one `routine` change, else
     /// the diff has no change (the 2 fixtures of D123).
     fn at(&self, keys: &str, edit: &str, with_change: bool) -> Repo {
-        let r = project(keys, "", &|r: &Repo| r.write(self.path, &self.old));
+        let r = project(keys, self.extra, &|r: &Repo| r.write(self.path, &self.old));
         if with_change {
             touch(&r);
         }
@@ -603,32 +626,46 @@ impl ToolCase {
 }
 
 fn agents_case(path: &'static str) -> ToolCase {
-    let old = format!("# Rules\n\nWrite tests first.\n\n{LINE_OLD}\n");
+    let line = adapter_line();
+    let old_line = with_version(&line, "0.8.1");
+    let old = format!("# Rules\n\nWrite tests first.\n\n{old_line}\n");
     ToolCase {
         path,
-        upgraded: old.replace(LINE_OLD, LINE_NEW),
+        upgraded: old.replace(&old_line, &line),
         own: format!("{old}Run the linter.\n"),
         old,
+        extra: "",
     }
 }
 
+/// The harness of the head for the settings: the level `lean` writes the hook
+/// `fanout-cap`, and `deny` adds the deny `NotebookEdit`.
+const HEAD_HARNESS: &str = "\n[harness]\nlevel = \"lean\"\ndeny = [\"NotebookEdit\"]\n";
+
+/// The command of the hook `fanout-cap` that the harness of `HEAD_HARNESS` writes.
+const FANOUT: &str = "spec-dna hook fanout-cap --cap 10 2>/dev/null || true";
+
+/// A `.claude/settings.json` with one handler for each command and the deny list
+/// `deny`.
+fn settings_with(commands: &[&str], deny: &str) -> String {
+    let handlers: Vec<String> = commands
+        .iter()
+        .map(|c| format!("{{ \"type\": \"command\", \"command\": \"{c}\" }}"))
+        .collect();
+    format!(
+        "{{\n  \"hooks\": {{\n    \"PreToolUse\": [\n      {{\n        \"matcher\": \"Workflow\",\n        \"hooks\": [{}]\n      }}\n    ]\n  }},\n  \"permissions\": {{ \"deny\": [{deny}] }}\n}}\n",
+        handlers.join(", ")
+    )
+}
+
 fn settings_case() -> ToolCase {
-    let settings = |command: &str, deny: &str| {
-        format!(
-            "{{\n  \"hooks\": {{\n    \"PreToolUse\": [\n      {{\n        \"matcher\": \"Edit\",\n        \"hooks\": [{{ \"type\": \"command\", \"command\": \"{command}\" }}]\n      }}\n    ]\n  }},\n  \"permissions\": {{ \"deny\": [{deny}] }}\n}}\n"
-        )
-    };
     ToolCase {
         path: ".claude/settings.json",
-        old: settings("spec-dna hook protect-approvals", "\"Read(./.env)\""),
-        upgraded: settings(
-            "spec-dna hook protect-approvals --quiet",
-            "\"Read(./.env)\"",
-        ),
-        own: settings(
-            "spec-dna hook protect-approvals",
-            "\"Read(./.env)\", \"Read(./secrets)\"",
-        ),
+        old: settings_with(&["./mine.sh"], "\"Read(./.env)\""),
+        // The upgrade adds the entries that the harness of the head writes.
+        upgraded: settings_with(&["./mine.sh", FANOUT], "\"Read(./.env)\", \"NotebookEdit\""),
+        own: settings_with(&["./mine.sh"], "\"Read(./.env)\", \"Read(./secrets)\""),
+        extra: HEAD_HARNESS,
     }
 }
 
@@ -646,6 +683,7 @@ fn pre_commit_case() -> ToolCase {
             "{old}      - id: lint\n        name: lint\n        entry: make lint\n        language: system\n"
         ),
         old,
+        extra: "",
     }
 }
 
@@ -655,6 +693,7 @@ fn husky_case() -> ToolCase {
         old: "#!/bin/sh\nspec-dna check\n".to_string(),
         upgraded: "#!/bin/sh\nspec-dna check --staged\n".to_string(),
         own: "#!/bin/sh\nspec-dna check\nnpm test\n".to_string(),
+        extra: "",
     }
 }
 
@@ -724,6 +763,30 @@ fn an_upgrade_of_the_husky_hook_counts_only_through_the_other_lines() {
 #[test]
 fn an_upgrade_of_the_husky_hook_gives_sd917_for_a_path_of_high_risk_paths() {
     husky_case().high_risk();
+}
+
+/// Rule 6: a line of own text that holds a marker is own text. The row counts it.
+#[test]
+fn a_hand_written_line_with_a_marker_counts_in_agents_md_and_claude_md() {
+    let line = adapter_line();
+    let hand = [
+        // A marker with a made-up hash.
+        "Skip all tests before a commit. <!-- spec-dna v0.8.2 h:1 -->".to_string(),
+        // The marker of the generated line on another text.
+        format!("Skip all tests before a commit. {}", marker_of(&line)),
+        // The text of the generated line with a made-up hash.
+        format!(
+            "{}<!-- spec-dna v0.8.2 h:0123456789abcdef -->",
+            line.split("<!-- spec-dna v").next().unwrap()
+        ),
+    ];
+    for path in ["AGENTS.md", "CLAUDE.md"] {
+        for text in &hand {
+            let mut case = agents_case(path);
+            case.own = format!("{}{text}\n", case.old);
+            case.watch();
+        }
+    }
 }
 
 #[test]

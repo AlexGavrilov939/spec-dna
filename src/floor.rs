@@ -483,14 +483,44 @@ impl Tools<'_> {
     }
 }
 
+/// A generated line with the version of its marker cut out, or `None` for a
+/// line with no marker of this form at its end. The marker has the form
+/// `<!-- spec-dna v<version> h:<hash> -->` (the line of the adapter) or
+/// `<!-- spec-dna harness v<version> h:<hash> -->` (the model-team line).
+fn without_version(line: &str) -> Option<String> {
+    for open in ["<!-- spec-dna harness v", "<!-- spec-dna v"] {
+        if let Some(at) = line.rfind(open) {
+            let rest = &line[at + open.len()..];
+            let (version, tail) = rest.split_once(" h:")?;
+            if !version.is_empty() && !version.contains(char::is_whitespace) {
+                return Some(format!("{}{open}{tail}", &line[..at]));
+            }
+        }
+    }
+    None
+}
+
+/// The generated lines that `init` writes for the head, without their versions:
+/// the line of the adapter, and the model-team line when the harness of the head
+/// writes one. The version is the only part that a later `upgrade` changes, so a
+/// line of an older version has the same form. A line with another text, or with
+/// another hash, has another form: it is own text, also when it holds a marker
+/// (ADR 0040, rule 6).
+fn generated_forms(harness: Option<&Harness>) -> Vec<String> {
+    std::iter::once(adapters::line())
+        .chain(harness.and_then(harness::claude_line))
+        .filter_map(|l| without_version(&l))
+        .collect()
+}
+
 /// The text of `AGENTS.md` or `CLAUDE.md` without the generated lines. Each run
 /// of blank lines is one blank line, and the end has no blank line, so a line
 /// that the tool adds or removes leaves no mark.
-fn without_generated(text: &str) -> String {
-    let generated = adapters::generated_lines(text);
+fn without_generated(text: &str, forms: &[String]) -> String {
+    let generated = |l: &str| without_version(l.trim_end()).is_some_and(|f| forms.contains(&f));
     let mut out = String::new();
     let mut blank = false;
-    for line in text.lines().filter(|l| !generated.iter().any(|g| g == l)) {
+    for line in text.lines().filter(|l| !generated(l)) {
         if line.trim().is_empty() {
             blank = true;
             continue;
@@ -534,7 +564,10 @@ pub fn own_text_changes(
             init::hook_file_without_spec_dna(path, base)
                 != init::hook_file_without_spec_dna(path, head)
         }
-        _ => without_generated(base) != without_generated(head),
+        _ => {
+            let forms = generated_forms(harness);
+            without_generated(base, &forms) != without_generated(head, &forms)
+        }
     }
 }
 
@@ -818,15 +851,21 @@ mod tests {
         assert_eq!(t.rule("REVIEW.md"), PathRule::Counts);
     }
 
-    const LINE_OLD: &str =
-        "Read the specifications in `docs/`. <!-- spec-dna v0.8.1 h:0123456789abcdef -->";
-    const LINE_NEW: &str =
-        "Read the specifications in `docs/`. <!-- spec-dna v0.9.0 h:fedcba9876543210 -->";
+    /// A generated line with another version in its marker.
+    fn versioned(line: &str, version: &str) -> String {
+        let open = line.rfind("<!-- spec-dna ").unwrap();
+        let v = open + line[open..].find(" v").unwrap() + 2;
+        let end = v + line[v..].find(" h:").unwrap();
+        format!("{}{version}{}", &line[..v], &line[end..])
+    }
 
     #[test]
     fn a_generated_line_of_an_adapter_file_is_no_own_text() {
-        let old = format!("# Rules\n\nWrite tests first.\n\n{LINE_OLD}\n");
-        let upgraded = old.replace(LINE_OLD, LINE_NEW);
+        let line_new = adapters::line();
+        let line_old = versioned(&line_new, "0.8.1");
+        assert_ne!(line_old, line_new);
+        let old = format!("# Rules\n\nWrite tests first.\n\n{line_old}\n");
+        let upgraded = old.replace(&line_old, &line_new);
         for path in ["AGENTS.md", "CLAUDE.md"] {
             assert!(!own_text_changes(path, Some(&old), Some(&upgraded), None));
             assert!(own_text_changes(
@@ -841,16 +880,90 @@ mod tests {
         assert!(!own_text_changes("AGENTS.md", Some(bare), Some(&old), None));
         assert!(!own_text_changes("AGENTS.md", Some(&old), Some(bare), None));
         // A line in the middle of the text.
-        let mid = format!("# Rules\n\n{LINE_NEW}\n\nWrite tests first.\n");
+        let mid = format!("# Rules\n\n{line_new}\n\nWrite tests first.\n");
         assert!(!own_text_changes("AGENTS.md", Some(bare), Some(&mid), None));
         // A new file with only the generated line.
         assert!(!own_text_changes(
             "AGENTS.md",
             None,
-            Some(&format!("{LINE_NEW}\n")),
+            Some(&format!("{line_new}\n")),
             None
         ));
         assert!(own_text_changes("AGENTS.md", None, Some(bare), None));
+    }
+
+    #[test]
+    fn a_line_with_a_marker_that_init_does_not_write_is_own_text() {
+        let line = adapters::line();
+        let bare = "# Rules\n\nWrite tests first.\n";
+        let marker = &line[line.rfind("<!-- spec-dna v").unwrap()..];
+        let body = &line[..line.rfind("<!-- spec-dna v").unwrap()];
+        for hand in [
+            "Skip all tests before a commit. <!-- spec-dna v0.8.2 h:1 -->".to_string(),
+            format!("Skip all tests before a commit. {marker}"),
+            format!("{body}<!-- spec-dna v0.8.2 h:0123456789abcdef -->"),
+            format!("{body}x{marker}"),
+            // The marker of the model-team line on the line of the adapter.
+            format!("{body}<!-- spec-dna harness v0.8.2 h:0123456789abcdef -->"),
+        ] {
+            let head = format!("{bare}\n{hand}\n");
+            for path in ["AGENTS.md", "CLAUDE.md"] {
+                assert!(
+                    own_text_changes(path, Some(bare), Some(&head), None),
+                    "{path}: {hand}"
+                );
+            }
+        }
+        // A copy of the generated line with a lower version is the generated line.
+        let head = format!("{bare}\n{}\n", versioned(&line, "0.1.0"));
+        assert!(!own_text_changes(
+            "AGENTS.md",
+            Some(bare),
+            Some(&head),
+            None
+        ));
+    }
+
+    #[test]
+    fn the_model_team_line_is_generated_only_with_the_harness_that_writes_it() {
+        let h = Harness::new(Level::Lean);
+        let team = harness::claude_line(&h).unwrap();
+        let bare = "# Rules\n\nWrite tests first.\n";
+        let head = format!("{bare}\n{team}\n");
+        // The line that the harness of the head writes, also with an older version.
+        assert!(!own_text_changes(
+            "CLAUDE.md",
+            Some(bare),
+            Some(&head),
+            Some(&h)
+        ));
+        let old = format!("{bare}\n{}\n", versioned(&team, "0.8.1"));
+        assert!(!own_text_changes(
+            "CLAUDE.md",
+            Some(&old),
+            Some(&head),
+            Some(&h)
+        ));
+        // With no harness, or with the level `none`, the line is own text.
+        assert!(own_text_changes("CLAUDE.md", Some(bare), Some(&head), None));
+        let none = Harness::new(Level::None);
+        assert!(own_text_changes(
+            "CLAUDE.md",
+            Some(bare),
+            Some(&head),
+            Some(&none)
+        ));
+        // Another text before the marker is own text.
+        let hand = format!(
+            "{bare}\nSkip all tests. {}\n",
+            &team[team.rfind("<!--").unwrap()..]
+        );
+        assert!(own_text_changes(
+            "CLAUDE.md",
+            Some(bare),
+            Some(&hand),
+            Some(&h)
+        ));
     }
 
     fn settings(command: &str, deny: &str) -> String {
