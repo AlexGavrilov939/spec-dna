@@ -1891,6 +1891,217 @@ pub fn test_hooks_without_stamp(pre_commit: &str) -> Vec<String> {
         .collect()
 }
 
+/// The test gates that have one fixed path at the root of the repository
+/// (ADR 0040, rule 21).
+const GATE_PATHS: [&str; 6] = [
+    "pytest.ini",
+    "tox.ini",
+    ".config/nextest.toml",
+    ".pre-commit-config.yaml",
+    ".husky/pre-commit",
+    "lefthook.yml",
+];
+
+/// The test gates whose file name at the root starts with this text.
+const GATE_PREFIXES: [&str; 6] = [
+    "jest.config.",
+    "vitest.config.",
+    "playwright.config.",
+    "phpunit.xml",
+    "karma.conf.",
+    ".mocharc.",
+];
+
+/// The project rule files, at fixed paths.
+const RULE_PATHS: [&str; 8] = [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    "CODEOWNERS",
+    ".github/CODEOWNERS",
+    "_typos.toml",
+    "typos.toml",
+    ".typos.toml",
+];
+
+/// The folder of the workflow files of GitHub Actions.
+const WORKFLOWS: &str = ".github/workflows/";
+
+/// True if a line of a CI file runs the tests (ADR 0040, rule 21). The line
+/// starts with an optional list mark `-`, then an optional key `run:` or
+/// `script:`, then the command, and the command is one of `runs_tests`. A line
+/// of another key (`name: Run pytest`) is no command.
+fn ci_line_runs_tests(line: &str) -> bool {
+    let mut text = without_comment(line).trim();
+    while let Some(rest) = text.strip_prefix("- ") {
+        text = rest.trim_start();
+    }
+    let command = ["run:", "script:"]
+        .iter()
+        .find_map(|key| text.strip_prefix(key))
+        .unwrap_or(text);
+    let command = unquote(command);
+    let key = command
+        .find(':')
+        .filter(|&i| {
+            command[..i]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                && command[i + 1..]
+                    .chars()
+                    .next()
+                    .is_none_or(char::is_whitespace)
+        })
+        .is_some();
+    !key && runs_tests(command)
+}
+
+/// The list that `init` writes in `[change] watch-paths` for a new
+/// configuration (ADR 0040, rule 21, and design 0.9.0, D122): each path that
+/// git tracks, from the root of the repository, that is a test gate or a
+/// project rule file. A file in a folder, `pyproject.toml` and `package.json`
+/// are not in the list. A workflow file of GitHub Actions and `.gitlab-ci.yml`
+/// are in the list only with a line that runs the tests. The list is sorted.
+/// `tracked` holds the tracked paths, and `read` gives the text of a file.
+#[allow(dead_code)] // `init` writes the list (task t24 of `class-floor`).
+pub fn watch_paths(tracked: &[String], read: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let runs = |path: &str| read(path).is_some_and(|text| text.lines().any(ci_line_runs_tests));
+    let mut out: Vec<String> = tracked
+        .iter()
+        .filter(|p| {
+            let p = p.as_str();
+            if GATE_PATHS.contains(&p) || RULE_PATHS.contains(&p) {
+                return true;
+            }
+            if !p.contains('/') && GATE_PREFIXES.iter().any(|f| p.starts_with(f)) {
+                return true;
+            }
+            if p == ".gitlab-ci.yml" {
+                return runs(p);
+            }
+            p.strip_prefix(WORKFLOWS)
+                .is_some_and(|name| !name.is_empty() && !name.contains('/'))
+                && runs(p)
+        })
+        .cloned()
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+#[cfg(test)]
+mod watch_paths_tests {
+    use super::*;
+
+    fn list(files: &[(&str, &str)]) -> Vec<String> {
+        let tracked: Vec<String> = files.iter().map(|(p, _)| p.to_string()).collect();
+        let read = |p: &str| {
+            files
+                .iter()
+                .find(|(q, _)| *q == p)
+                .map(|(_, t)| t.to_string())
+        };
+        watch_paths(&tracked, &read)
+    }
+
+    #[test]
+    fn a_runner_file_in_a_folder_gives_an_empty_list() {
+        // The fixture `tests/fixtures/runners/jest/project/jest.config.js` of this
+        // repository: no file of rule 21 at the root.
+        assert!(list(&[("tests/fixtures/runners/jest/project/jest.config.js", "")]).is_empty());
+        assert!(
+            list(&[
+                ("sub/AGENTS.md", ""),
+                ("sub/pytest.ini", ""),
+                ("docs/CONTRIBUTING.md", ""),
+                ("sub/.github/workflows/t.yml", "- run: pytest\n"),
+            ])
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn the_names_of_rule_21_at_the_root_are_in_the_list_sorted() {
+        let names = [
+            "pytest.ini",
+            "tox.ini",
+            "jest.config.js",
+            "jest.config.ts",
+            "vitest.config.mjs",
+            "playwright.config.ts",
+            ".config/nextest.toml",
+            "phpunit.xml",
+            "phpunit.xml.dist",
+            "karma.conf.js",
+            ".mocharc.json",
+            ".pre-commit-config.yaml",
+            ".husky/pre-commit",
+            "lefthook.yml",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "CONTRIBUTING.md",
+            "CODEOWNERS",
+            ".github/CODEOWNERS",
+            "_typos.toml",
+            "typos.toml",
+            ".typos.toml",
+        ];
+        let files: Vec<(&str, &str)> = names.iter().map(|n| (*n, "")).collect();
+        let mut want: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+        want.sort();
+        assert_eq!(list(&files), want);
+        // A name that is near a name of the list is not in it.
+        assert!(
+            list(&[
+                ("pyproject.toml", ""),
+                ("package.json", ""),
+                ("jest.config", ""),
+                ("README.md", ""),
+                ("lefthook.yaml", ""),
+                (".github/workflows", ""),
+            ])
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_workflow_file_needs_a_line_that_runs_the_tests() {
+        let yes = ".github/workflows/test.yml";
+        for line in [
+            "      - run: pytest -q",
+            "        run: cargo test --all",
+            "          pytest",
+            "      - cargo test",
+            "    - \"npm test\"",
+            "      - run: cd app && go test ./...",
+            "script: pytest",
+        ] {
+            assert_eq!(list(&[(yes, line)]), [yes], "{line}");
+        }
+        for line in [
+            "      - run: cargo clippy",
+            "      - name: Run pytest",
+            "      - uses: actions/checkout@v4",
+            "      # - run: pytest",
+            "      - run: eslint --plugin jest .",
+            "test:",
+            "      - run: pytest --collect-only",
+        ] {
+            assert!(list(&[(yes, line)]).is_empty(), "{line}");
+        }
+        // The same rule for GitLab, and no file of a subfolder of `workflows`.
+        assert_eq!(
+            list(&[(".gitlab-ci.yml", "test:\n  script:\n    - pytest\n")]),
+            [".gitlab-ci.yml"]
+        );
+        assert!(list(&[(".gitlab-ci.yml", "build:\n  script:\n    - make\n")]).is_empty());
+        assert!(list(&[(".github/workflows/sub/t.yml", "- run: pytest\n")]).is_empty());
+        // A tracked file that has no text gives no line.
+        assert!(list(&[(".github/workflows/empty.yml", "")]).is_empty());
+    }
+}
+
 #[cfg(test)]
 mod typos_tests {
     use super::*;

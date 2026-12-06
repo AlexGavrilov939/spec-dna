@@ -1894,6 +1894,97 @@ fn pre_commit_hook() -> String {
 /// file for lefthook.
 pub const HOOK_FILES: [&str; 2] = [".pre-commit-config.yaml", ".husky/pre-commit"];
 
+/// The value of `[change] large-change` that `init` writes in a new
+/// configuration of `standard` and `strict` (design 0.9.0, Q9).
+#[allow(dead_code)] // `init` writes the key (task t24 of `class-floor`).
+pub const LARGE_CHANGE_DEFAULT: config::LargeChange = config::LargeChange {
+    files: 100,
+    lines: 10_000,
+};
+
+/// The TOML text of a value of `[change] large-change`.
+#[allow(dead_code)] // `init` writes the key (task t24 of `class-floor`).
+pub fn large_change_toml(value: config::LargeChange) -> String {
+    format!("{{ files = {}, lines = {} }}", value.files, value.lines)
+}
+
+/// True if the line starts a hook item with the id `spec-dna`: `- id: spec-dna`,
+/// with optional quotes and an optional comment.
+fn is_spec_dna_hook_item(line: &str) -> bool {
+    let text = line.split(" #").next().unwrap_or(line).trim();
+    text.strip_prefix("- id:")
+        .is_some_and(|v| v.trim().trim_matches(['"', '\'']) == "spec-dna")
+}
+
+/// The number of spaces before the first character of a line.
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// The text of a hook file without the hook of spec-dna (ADR 0040, rule 6): each
+/// other line, with no blank line and with no space at the end of a line. For
+/// `.husky/pre-commit`, the hook is each line `spec-dna check --staged` and
+/// `spec-dna check`. For `.pre-commit-config.yaml`, it is the item with the id
+/// `spec-dna` and each line under it, and then the item `- repo: local` that
+/// has no hook left. `check` compares the text of the head with the text of
+/// the base.
+#[allow(dead_code)] // The rows `watch` and `size` of `src/floor.rs` read it (tasks t15 and t16 of `class-floor`).
+pub fn hook_file_without_spec_dna(path: &str, text: &str) -> String {
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    let mut kept: Vec<&str> = Vec::new();
+    if path == ".husky/pre-commit" {
+        kept.extend(
+            lines
+                .iter()
+                .filter(|l| !matches!(l.trim(), "spec-dna check --staged" | "spec-dna check")),
+        );
+    } else {
+        let mut i = 0;
+        while i < lines.len() {
+            if is_spec_dna_hook_item(lines[i]) {
+                let col = indent_of(lines[i]);
+                i += 1;
+                while i < lines.len() && (lines[i].trim().is_empty() || indent_of(lines[i]) > col) {
+                    i += 1;
+                }
+            } else {
+                kept.push(lines[i]);
+                i += 1;
+            }
+        }
+        // An item `- repo: local` with no hook left goes: its body has no line,
+        // or only the key `hooks:`.
+        let mut out: Vec<&str> = Vec::new();
+        let mut i = 0;
+        while i < kept.len() {
+            let local = kept[i].trim().split(" #").next().unwrap_or("").trim() == "- repo: local";
+            if local {
+                let col = indent_of(kept[i]);
+                let mut end = i + 1;
+                while end < kept.len()
+                    && (kept[end].trim().is_empty() || indent_of(kept[end]) > col)
+                {
+                    end += 1;
+                }
+                let body: Vec<&str> = kept[i + 1..end]
+                    .iter()
+                    .map(|l| l.split(" #").next().unwrap_or("").trim())
+                    .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                    .collect();
+                if body.is_empty() || body == ["hooks:"] {
+                    i = end;
+                    continue;
+                }
+            }
+            out.push(kept[i]);
+            i += 1;
+        }
+        kept = out;
+    }
+    kept.retain(|l| !l.trim().is_empty());
+    kept.iter().map(|l| format!("{l}\n")).collect()
+}
+
 /// True if `path` is a file that `init` or `upgrade` writes with
 /// `spec-dna.toml`: an adapter, a harness file, a hook file, a starter file of
 /// the evals, or a file whose name starts with `spec-dna`. SD503 does not count
@@ -5189,6 +5280,77 @@ mod tests {
         assert!(out.ends_with("  - repo: local\n    hooks:\n      - id: spec-dna\n        name: spec-dna check\n        entry: spec-dna check --staged\n        language: system\n        pass_filenames: false\n        always_run: true\n"), "{out}");
         assert!(pre_commit_append("repos:\n  - repo: a\nci:\n  skip: []\n").is_none());
         assert!(pre_commit_append("default_stages: [commit]\n").is_none());
+    }
+
+    #[test]
+    fn a_hook_file_without_the_hook_of_spec_dna_is_the_text_before_the_hook() {
+        let bases = [
+            "repos:\n  - repo: https://example.org/hooks\n    rev: v1\n    hooks:\n      - id: x\n",
+            "# my hooks\nrepos:\n\n  - repo: https://example.org/hooks\n    rev: v1  # pinned\n    hooks:\n      - id: x\n        args: [--a]\n\n  - repo: local\n    hooks:\n      - id: tests\n        entry: pytest\n",
+            "repos:\n  - repo: https://example.org/hooks\n    rev: v1\n    hooks:\n      - id: x",
+        ];
+        for base in bases {
+            let head = pre_commit_append(base).unwrap();
+            assert_ne!(head, base);
+            let path = ".pre-commit-config.yaml";
+            assert_eq!(
+                hook_file_without_spec_dna(path, &head),
+                hook_file_without_spec_dna(path, base),
+                "{head}"
+            );
+        }
+        // The hook of a person stays, and a hook of spec-dna inside the local
+        // repository of a person goes alone.
+        let own = "repos:\n  - repo: local\n    hooks:\n      - id: tests\n        entry: pytest\n      - id: spec-dna # ours\n        name: spec-dna check\n        entry: spec-dna check --staged\n        language: system\n      - id: lint\n        entry: ruff\n";
+        let out = hook_file_without_spec_dna(".pre-commit-config.yaml", own);
+        assert_eq!(
+            out,
+            "repos:\n  - repo: local\n    hooks:\n      - id: tests\n        entry: pytest\n      - id: lint\n        entry: ruff\n"
+        );
+        // An edit of a person counts: the text differs.
+        let edit = pre_commit_append(&bases[0].replace("rev: v1", "rev: v2")).unwrap();
+        assert_ne!(
+            hook_file_without_spec_dna(".pre-commit-config.yaml", &edit),
+            hook_file_without_spec_dna(
+                ".pre-commit-config.yaml",
+                &pre_commit_append(bases[0]).unwrap()
+            )
+        );
+        // A file with no hook of spec-dna keeps its lines.
+        assert_eq!(
+            hook_file_without_spec_dna(".pre-commit-config.yaml", bases[0]),
+            bases[0]
+        );
+    }
+
+    #[test]
+    fn a_husky_file_without_the_line_of_spec_dna_is_the_text_before_the_line() {
+        let base = "#!/bin/sh\nnpm test\n";
+        let path = ".husky/pre-commit";
+        for line in [
+            "spec-dna check --staged",
+            "spec-dna check",
+            "  spec-dna check --staged  ",
+        ] {
+            let head = format!("{base}{line}\n");
+            assert_eq!(hook_file_without_spec_dna(path, &head), base, "{head}");
+        }
+        // The line before the end of a text with no final newline.
+        assert_eq!(
+            hook_file_without_spec_dna(path, "#!/bin/sh\nnpm test\nspec-dna check --staged"),
+            base
+        );
+        // Another line with the words stays.
+        let other = "spec-dna check --staged --all\necho spec-dna check\n";
+        assert_eq!(hook_file_without_spec_dna(path, other), other);
+    }
+
+    #[test]
+    fn the_default_of_large_change_is_100_files_or_10000_lines() {
+        assert_eq!(
+            large_change_toml(LARGE_CHANGE_DEFAULT),
+            "{ files = 100, lines = 10000 }"
+        );
     }
 
     #[test]

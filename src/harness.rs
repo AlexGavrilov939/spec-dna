@@ -2558,6 +2558,94 @@ fn shape_error(doc: &Value, ws: &[Want]) -> Option<String> {
     })
 }
 
+/// True if a hook handler runs `spec-dna hook`: its command starts with the
+/// words `spec-dna hook`, with any name after them.
+fn is_spec_dna_handler(handler: &Value) -> bool {
+    handler
+        .get("command")
+        .as_str()
+        .and_then(|c| c.strip_prefix("spec-dna hook"))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
+/// Removes each empty object and each empty array, and sorts the keys of each
+/// object, so that the equal JSON of 2 files gives equal values.
+fn normalize(v: &mut Value) {
+    match v {
+        Value::Obj(fields) => {
+            for (_, child) in fields.iter_mut() {
+                normalize(child);
+            }
+            fields.retain(|(_, c)| {
+                !matches!(c, Value::Obj(f) if f.is_empty())
+                    && !matches!(c, Value::Arr(a) if a.is_empty())
+            });
+            fields.sort_by(|a, b| a.0.cmp(&b.0));
+        }
+        Value::Arr(items) => {
+            for child in items.iter_mut() {
+                normalize(child);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The JSON of a `.claude/settings.json` text without the entries of spec-dna
+/// (ADR 0040, rule 6), or `None` if the text is not a JSON object: then the
+/// file counts. The entries of spec-dna are each hook handler whose command
+/// starts with the words `spec-dna hook`, and the value of each key and each
+/// item of `permissions.deny` that the harness `h` sets. A group of hooks that
+/// has no handler left because of this goes. An empty object and an empty list
+/// go, and the keys are sorted, so 2 texts with the same entries of a person
+/// give 2 equal values. `check` compares the value of the head with the value
+/// of the base.
+#[allow(dead_code)] // The rows `watch` and `size` of `src/floor.rs` read it (tasks t15 and t16 of `class-floor`).
+pub fn settings_without_spec_dna(text: &str, h: &Harness) -> Option<Value> {
+    let mut doc = parse_settings(text).ok()?;
+    for want in wants(h) {
+        match want {
+            Want::Set { path, .. } => {
+                let Some((last, parents)) = path.split_last() else {
+                    continue;
+                };
+                let mut cur = Some(&mut doc);
+                for key in parents {
+                    cur = cur.and_then(|v| get_mut(v, key));
+                }
+                if let Some(Value::Obj(fields)) = cur {
+                    fields.retain(|(k, _)| k != last);
+                }
+            }
+            Want::Deny(tool) => {
+                if let Some(Value::Obj(perm)) = get_mut(&mut doc, "permissions")
+                    && let Some((_, Value::Arr(items))) = perm.iter_mut().find(|(k, _)| k == "deny")
+                {
+                    items.retain(|x| x.as_str() != Some(tool.as_str()));
+                }
+            }
+            Want::Hook { .. } => {}
+        }
+    }
+    if let Some(Value::Obj(events)) = get_mut(&mut doc, "hooks") {
+        for (_, groups) in events.iter_mut() {
+            let Value::Arr(groups) = groups else {
+                continue;
+            };
+            groups.retain_mut(|g| {
+                let Some(Value::Arr(handlers)) = get_mut(g, "hooks") else {
+                    return true;
+                };
+                let before = handlers.len();
+                handlers.retain(|x| !is_spec_dna_handler(x));
+                before == handlers.len() || !handlers.is_empty()
+            });
+        }
+    }
+    normalize(&mut doc);
+    Some(doc)
+}
+
 fn parse_settings(text: &str) -> Result<Value, String> {
     let v = json::parse(text).map_err(|e| format!("{SETTINGS} is not valid JSON: {e}"))?;
     if !matches!(v, Value::Obj(_)) {
@@ -3236,6 +3324,110 @@ mod tests {
             [".claude/agents/builder.md", ".claude/agents/crlf.md"]
         );
         assert!(own_agent_files(&[]).is_empty());
+    }
+
+    /// The text of `.claude/settings.json` after the harness `h` wrote it over
+    /// `base` (`None`: no file).
+    fn written_over(base: Option<&str>, h: &Harness) -> String {
+        let mut plan = Plan::default();
+        settings_change(&mut plan, base, None, h, Mode::Reconfigure).unwrap();
+        plan.changes
+            .into_iter()
+            .next()
+            .map_or_else(|| base.unwrap().to_string(), |c| c.text)
+    }
+
+    const PERSON: &str = r#"{
+    "theme": "dark",
+    "permissions": {"allow": ["Bash(ls)"], "deny": ["Other"]},
+    "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "./mine.sh"}]}]},
+    "env": {"MINE": "1"}
+}"#;
+
+    #[test]
+    fn the_text_that_the_harness_writes_strips_to_the_text_before() {
+        let hs = [
+            lean(),
+            full(),
+            card_on(""),
+            parse("level = \"lean\"\ndeny = [\"NotebookEdit\", \"Other\"]\nprotect-tests = \"always\"\n")
+                .unwrap(),
+        ];
+        for h in &hs {
+            for base in [None, Some("{}"), Some(PERSON)] {
+                let head = written_over(base, h);
+                // The harness writes entries, so the 2 texts differ.
+                assert_ne!(head, base.unwrap_or("{}"));
+                let want = settings_without_spec_dna(base.unwrap_or("{}"), h);
+                assert!(want.is_some());
+                assert_eq!(
+                    settings_without_spec_dna(&head, h),
+                    want,
+                    "{base:?}\n{head}"
+                );
+            }
+        }
+        // Guard: the stripped JSON keeps what a person wrote.
+        let v = settings_without_spec_dna(&written_over(Some(PERSON), &full()), &full()).unwrap();
+        assert_eq!(v.get("theme").as_str(), Some("dark"));
+        assert_eq!(v.get("env").get("MINE").as_str(), Some("1"));
+        assert_eq!(
+            v.get("permissions").get("deny").as_arr(),
+            [Value::Str("Other".into())]
+        );
+        assert_eq!(v.get("hooks").get("PreToolUse").as_arr().len(), 1);
+    }
+
+    #[test]
+    fn the_head_text_with_an_edit_of_a_person_gives_another_value() {
+        let h = full();
+        let head = written_over(Some(PERSON), &h);
+        let base = settings_without_spec_dna(PERSON, &h);
+        for edit in [
+            head.replace("\"dark\"", "\"light\""),
+            head.replace("./mine.sh", "./yours.sh"),
+            head.replace("\"Other\"", "\"Other\", \"Another\""),
+            head.replace("\"MINE\": \"1\"", "\"MINE\": \"2\""),
+        ] {
+            assert_ne!(edit, head);
+            assert_ne!(settings_without_spec_dna(&edit, &h), base, "{edit}");
+        }
+        // The white space and the order of the keys do not count.
+        let compact: json::Value = json::parse(&head).unwrap();
+        let text = json::pretty(&compact);
+        assert_eq!(settings_without_spec_dna(&text, &h), base);
+        assert_eq!(
+            settings_without_spec_dna("{\"b\": 1, \"a\": {\"y\": 1, \"x\": 2}}", &h),
+            settings_without_spec_dna("{\"a\": {\"x\": 2, \"y\": 1}, \"b\": 1}", &h)
+        );
+    }
+
+    #[test]
+    fn a_text_that_is_not_a_json_object_gives_none() {
+        for text in ["", "{", "[]", "\"x\"", "{\"a\": 1,}"] {
+            assert_eq!(settings_without_spec_dna(text, &full()), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_hook_of_a_person_with_a_similar_command_stays() {
+        let text = r#"{"hooks": {"PostToolUse": [
+            {"matcher": "*", "hooks": [{"type": "command", "command": "spec-dna hook context-meter --levels 1,2 2>/dev/null || true"}]},
+            {"matcher": "*", "hooks": [{"type": "command", "command": "spec-dna hooks"}, {"type": "command", "command": "spec-dna hook"}]},
+            {"matcher": "*", "hooks": [{"type": "command", "command": "echo spec-dna hook x"}]}
+    ]}}"#;
+        let v = settings_without_spec_dna(text, &lean()).unwrap();
+        let groups = v.get("hooks").get("PostToolUse").as_arr();
+        assert_eq!(groups.len(), 2, "{v:?}");
+        assert_eq!(groups[0].get("hooks").as_arr().len(), 1);
+        assert_eq!(
+            groups[0].get("hooks").as_arr()[0].get("command").as_str(),
+            Some("spec-dna hooks")
+        );
+        assert_eq!(
+            groups[1].get("hooks").as_arr()[0].get("command").as_str(),
+            Some("echo spec-dna hook x")
+        );
     }
 
     #[test]
