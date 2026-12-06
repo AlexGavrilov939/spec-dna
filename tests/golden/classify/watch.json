@@ -1,0 +1,1 @@
+{"version":"<version>","base":"<id>","changes":[{"slug":"dose","class":"routine","proposal":"higher-risk","moment":"code","below":true,"implements":null,"rows":[{"row":"watch","floor":"higher-risk","text":"`ci/test.yml` matches `ci/**` of `watch-paths`","path":"ci/test.yml","glob":"ci/**"}]}],"diff":null,"notes":[]}
