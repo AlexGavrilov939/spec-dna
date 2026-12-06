@@ -71,7 +71,7 @@ The responsible agent of t1, t3 to t5 and t23 is `test-engineer`, of t2 `archite
 - [x] t21: Write the adapters of `init`, the glossary rows and the line of the docs map. Files: `docs/commands.md`, `docs/glossary.md`, `docs/README.md`. Verify: `pre-commit run --all-files` passes, and `cargo run --quiet -- check` gives no new error. Hours: 1.
 - [x] t22: Write the CHANGELOG lines. Files: `CHANGELOG.md`. Verify: `pre-commit run --all-files` passes. Hours: 0.5.
 - [x] t23: Run the whole suite and the guards of `lite`. Files: none. Verify: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass. `git diff <commit of t5> -- tests/golden/agents-skills/lite/` is empty, and `git diff <base of the change> -- tests/golden/lite-outputs.txt tests/golden/harness/ src/harness_text.rs` is empty. Hours: 1.
-- [ ] t24: Run the independent check of the finished work. Files: none. Verify: `checker` reports no open blocker. Hours: 1.5.
+- [x] t24: Run the independent check of the finished work. Files: none. Verify: `checker` reports no open blocker. Hours: 1.5.
 - [ ] t25: Run the acceptance pass. Files: none: the acceptor commits `acceptance.toml` alone. Verify: `spec-dna next agents-skills` shows the item of the record as done, and the record has the result `accepted`. Hours: 1.
 - [ ] t26: Finish the change in a pull request after the merge of the code. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish agents-skills --dry-run`. Hours: 0.5.
 
