@@ -1583,9 +1583,32 @@ struct Ctx<'a> {
     /// The commits of `base..HEAD`, read on the first call and only with
     /// `approval = "branch"` ([`Ctx::branch`]).
     branch: OnceCell<Option<Branch>>,
+    /// True if the configuration of `base_rev` sets `agents-skills = true`.
+    base_copies: OnceCell<bool>,
 }
 
 impl<'a> Ctx<'a> {
+    /// True if the 12 copies in `.agents/skills/` are files of the tool: the
+    /// configuration of the head or of the base sets `agents-skills = true`
+    /// (rules 19 and 20 of the change `agents-skills`). A base with no
+    /// configuration, or one that does not parse, has no key.
+    fn copies_on(&self) -> bool {
+        let head = |c: &Config| c.harness.as_ref().is_some_and(|h| h.copies_on());
+        head(self.config)
+            || *self.base_copies.get_or_init(|| {
+                if self.base_rev.is_empty() {
+                    return false;
+                }
+                let spec = [(self.base_rev.to_string(), config::FILE_NAME.to_string())];
+                self.git
+                    .read_at(&spec)
+                    .ok()
+                    .and_then(|v| v.into_iter().next().flatten())
+                    .and_then(|b| Config::parse(&String::from_utf8_lossy(&b)).ok())
+                    .is_some_and(|c| head(&c))
+            })
+    }
+
     fn corpus<'s>(&'s self, ch: &'s DiffChange) -> &'s Corpus {
         match &ch.side {
             Side::Head => self.head,
@@ -1718,6 +1741,7 @@ pub fn base_checks(
         base_layers: crate::check::doc_layers(config, base),
         paths: OnceCell::new(),
         branch: OnceCell::new(),
+        base_copies: OnceCell::new(),
     };
     let changes = diff_changes(&ctx)?;
     let mut out = Vec::new();
@@ -2408,6 +2432,7 @@ fn outside_plan(ctx: &Ctx, changes: &[DiffChange]) -> Vec<Diag> {
         if changes.iter().any(|c| change::in_scope(&c.scope, p))
             || ctx.paths().generated.contains(p)
             || crate::init::is_tool_file(ctx.config, p)
+            || (ctx.copies_on() && crate::harness::is_copy_path(p))
             || crate::acceptance::is_archive_path(p)
             || ctx.paths().rollup.contains(p)
             || shared_path(ctx.config, p)
@@ -2765,6 +2790,7 @@ impl<'a> Keyed<'a> {
         let tools = floor::Tools {
             harness: config.harness.as_ref(),
             evals_dir: config.evals.as_ref().map(|e| e.dir.as_str()),
+            copies: ctx.copies_on(),
         };
         let on = !config.watch_paths.is_empty() || config.large_change.is_some();
         let counted = if on {
@@ -3054,6 +3080,7 @@ pub fn floors(
         base_layers: crate::check::doc_layers(config, base_corpus),
         paths: OnceCell::new(),
         branch: OnceCell::new(),
+        base_copies: OnceCell::new(),
     };
     let facts = MinimumFacts {
         config,
