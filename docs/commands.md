@@ -231,7 +231,9 @@ SD105 skips a tag that names a requirement of an `ADD` line of an `accepted` cha
 note: 2 `covers:` tag(s) name requirements that the change `dose` adds; `spec-dna finish dose` creates them
 ```
 
-The number counts the skipped tags of the change, full and partial. `--json` then has the field `notes`, before `documents`. It is an array with one object for each note: `{"code":"SD105","slug":"dose","count":2,"text":"..."}`. `text` is the note with no prefix `note:`. With no such note, the field is absent. A note changes no exit code. The field `notes` of `check --json` holds objects, and the field `notes` of `status --json` holds strings.
+The number counts the skipped tags of the change, full and partial. A note changes no exit code.
+
+`--json` then has the field `notes`, before `documents`. It is an array with one object for each note: `{"code":"SD105","slug":"dose","count":2,"text":"..."}`. `text` is the note with no prefix `note:`. With no such note, the field is absent. The field `notes` of `check --json` holds objects, and the field `notes` of `status --json` holds strings.
 
 ## evidence
 
@@ -819,7 +821,12 @@ A change has no stage field. The stage is the first row of this table that match
 - A routine change with an approved plan that lists no files has no step for the diff. The plan states this with one `Files` item that starts with `none` ([Files and paths](types.md#files-and-paths)). The line `[x] the plan lists no files: the change edits no file` replaces the step of the files. The stage passes `build` when each task of `Order` is closed, or when `Order` has no task, with or without a base. A higher-risk change keeps the step of the files. A paragraph under `Files` states the same when its first word is `none`, followed by `:`, `.` or the end of the paragraph (`None.`, `None: research only.`).
 - If the `Files` section of the plan has a paragraph and no list item, and the paragraph is not in that `none` form, the plan lists no path. The line is "the section `Files` has a paragraph and no list item; write the paths as a list, or write `- none`" ([A paragraph under `Files`](types.md#a-paragraph-under-files)). With an `approved` plan, it is the last line. With a `draft` plan, it comes first among the lines of the plan, and the line of the approval stays the last. `status` shows it in the same way.
 - A file of `Files` differs from the base if the diff against the base has a path that a `Files` item matches. The diff is the diff of the working tree. A file of the folder of the change does not count. With no base, the diff is unknown. Then a change with an approved plan stays in `build`.
-- The work can be in the base already: an earlier pull request merged it. Then the step of the files is done, and the stage `build` ends, when 5 facts are true. The plan is `approved`. Each task of `Order` is closed. The base is known. No file of `Files` differs from the base. A commit of the first-parent line of `HEAD` holds the work.
+- The work can be in the base already, because an earlier pull request merged it. Then the step of the files is done, and the stage `build` ends, when 5 facts are true:
+  - The plan is `approved`.
+  - Each task of `Order` is closed.
+  - The base is known.
+  - No file of `Files` differs from the base.
+  - A commit of the first-parent line of `HEAD` holds the work.
   - The commit is the commit that adds `plan.md` of the change, or a later commit of that line. Its diff against its first parent changes a file of `Files` outside the folder of the change, as the stage reads `Files`. The same diff changes a file of the folder of the change. A squash commit or a merge commit can be such a commit.
   - The line of the step is ``[x] the files of `Files` are in the base already (since <12 characters>) [skill: execute]``. The commit is the newest commit that holds the work.
   - The next stages are the stages above, so the stage `deploy` ends with the line of `finish`. `status` shows the same stage.
@@ -1873,9 +1880,11 @@ Each command that reads the pin of `spec-dna.toml` runs the installed binary of 
 
 The command prints one line on stderr: `spec-dna: spec-dna.toml pins <pin>, and this binary is <version>; it runs <path>`. Then it runs the file with the same arguments, folder, streams and environment. It adds the variable `SPEC_DNA_DISPATCHED`, with the canonical path of the file. A binary that finds its own canonical path in this variable runs no other binary. Thus a copy or a link of this binary in the folder cannot start a loop. A wrapper that starts the binary on `PATH` can, so install only the release of the pin. On Unix the command replaces its process. On Windows it waits for the file and exits with its exit code. The output, the `--json` text and the exit code are those of the binary of the pin. `check --staged` reads the pin of the git index.
 
-The command reads the key `spec-dna` as TOML reads it, so a key in quotes (`"spec-dna" = "<pin>"`) also selects the binary of the pin. A text that is not TOML gets a scan of its lines for the key with no quotes. Other reads of the pin line read only a key with no quotes: the message of a configuration that does not parse, SD503, `upgrade` and the acceptance record.
+The command reads the key `spec-dna` as TOML reads it, so a key in quotes (`"spec-dna" = "<pin>"`) also selects the binary of the pin. A text that is not TOML gets a scan of its lines for the key with no quotes. Other reads of the pin line read a key with no quotes only. These are the message of a configuration that does not parse, SD503, `upgrade` and the acceptance record.
 
-A newer pin, a pin of another minor line, a pin that is not 3 numbers and a tree binary run no other binary. They keep the exit code 3 or the warning below. If the file exists and cannot start, the command exits with code 4 and names the file. It does the same for a file that is empty, or that starts with no script line or program header. A tree binary is the exception: it reads no file of the folder of the versions. So a file there that is no program gives exit code 3 for a command of the first row of the table, and the warning below for a command of the second row. The message of exit code 3 then has no line "Or install it in", because the file exists.
+A newer pin, a pin of another minor line, a pin that is not 3 numbers and a tree binary run no other binary. They keep the exit code 3 or the warning below. If the file exists and cannot start, the command exits with code 4 and names the file. It does the same for a file that is empty, or that starts with no script line or program header.
+
+A tree binary is the exception: it reads no file of the folder of the versions. A file there that is no program gives exit code 3 for a command of the first row of the table. It gives the warning below for a command of the second row. The message of exit code 3 then has no line "Or install it in", because the file exists.
 
 A command of the second row that runs no binary of the pin prints 2 lines on stderr, when the pin differs from this binary:
 

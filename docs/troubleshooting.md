@@ -83,10 +83,10 @@ spec-dna: warning: spec-dna.toml pins 0.9.1, this binary is 0.9.3; this output f
 
 The first line names the rules that answered. The second line gives the next step:
 
-- A tree binary: `this is a tree binary; it runs no binary of the pin`. Use an installed binary of the pin, or move the pin.
+- A tree binary: `this is a tree binary; it runs no binary of the pin`.
 - A pin that is not 3 numbers: run `spec-dna upgrade`.
 - A newer pin: install that version on `PATH`.
-- An older pin of the minor line: install the pin in the folder of the line. Then the command runs the binary of the pin.
+- An older pin of the minor line: install the pin in `<versions>/<pin>/bin/`. Then the command runs the binary of the pin.
 - An older pin of another minor line: run `spec-dna upgrade`.
 
 The stdout and the exit code are those of this binary. A pin key in quotes (`"spec-dna" = "0.9.1"`) selects the binary of the pin as a key with no quotes does.

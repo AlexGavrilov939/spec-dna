@@ -12,17 +12,15 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 - The note of `upgrade` for `return-states = []` says that nothing changes where no hook or skill of the project uses the states.
 - The warning of a read command on a tree with another pin names the rules that answered and the next step.
 - A pin key in quotes (`"spec-dna" = "..."`) starts the binary of the pin.
-- A root reads no file that `init` or `upgrade` writes whole.
-  - An `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` with no `type` in its front matter is no document, unless a pointer of `[conventions]` names it.
-  - So the commit of `init` passes its own `check` in a root `.`.
+- A root reads no file that `init` or `upgrade` writes whole. An `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` with no `type` in its front matter is no document, unless a pointer of `[conventions]` names it. So the commit of `init` passes its own `check` in a root `.`.
 - `upgrade` writes `card-agents` before `return-states`, as `init` does, so a later `init --reconfigure` changes no line.
-- `init` and `upgrade` remove the key of a hook event whose list is empty after they remove a handler, such as the `"SubagentStop": []` of 0.8.2.
+- `init` and `upgrade` remove the key of a hook event whose list is empty. This happens after they remove a handler, such as the `"SubagentStop": []` of 0.8.2.
 - In a tree binary, a file of the versions folder that is no program gives exit code 3, not 4.
-- The fixes for the notes of `check`, the stage of `next` and `status`, the notes of `upgrade`, the pin, the files of a root and `.claude/settings.json` apply in each profile, also in `lite`. Only the draft count is not in `lite`.
+- These fixes apply in each profile, also in `lite`.
 
 ### Known limits of 0.9.0
 
-- A project that used an untyped `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` as a document, through `default-type` or a root of one type, must add `type` to its front matter.
+- A project that used an untyped `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` as a document, through `default-type` or a root of one type, adds `type` to its front matter.
 - The agent files of the project in `.claude/agents/` stay documents in a root `.`.
 - After a merge by rebase, or in a shallow clone, `next` does not name `finish` for a change whose code merged earlier.
 - The message of a configuration that does not parse, SD503 and `upgrade` read only a pin key with no quotes.
