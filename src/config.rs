@@ -110,6 +110,16 @@ pub struct Config {
     /// `[change] high-risk-paths`: globs from the repository root. The
     /// default is none.
     pub high_risk_paths: Vec<String>,
+    /// `[change] large-change`: the size of a diff above which the row `size` of
+    /// the class floor applies (ADR 0040). `None`: the key is absent, so the row
+    /// never applies.
+    #[allow(dead_code)] // The table of `src/floor.rs` reads it (task t15 of `class-floor`).
+    pub large_change: Option<LargeChange>,
+    /// `[change] watch-paths`: globs from the repository root. A path that one
+    /// of them matches gives the row `watch` of the class floor (ADR 0040). The
+    /// default is none, so the row never applies.
+    #[allow(dead_code)] // The table of `src/floor.rs` reads it (task t15 of `class-floor`).
+    pub watch_paths: Vec<String>,
     /// `[change] shared-paths`: globs from the repository root. SD913 does not
     /// report a path that one of them matches. The default is none.
     pub shared_paths: Vec<String>,
@@ -384,12 +394,51 @@ pub const DEFAULT_HIGHER_RISK_ACCEPTORS: u32 = 1;
 /// not have is dropped.
 pub const DEFAULT_HIGH_RISK_LAYERS: [&str; 2] = ["interfaces", "rules"];
 
+/// The largest value of a field of `[change] large-change`.
+const LARGE_CHANGE_MAX: i64 = 1_000_000;
+
+/// `[change] large-change`: a diff with more files or more lines has the row
+/// `size` of the class floor (ADR 0040). Each value is from 1 to
+/// `LARGE_CHANGE_MAX`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // The table of `src/floor.rs` reads the fields (task t15 of `class-floor`).
+pub struct LargeChange {
+    pub files: u32,
+    pub lines: u32,
+}
+
+/// Reads the value of `[change] large-change`: an inline table with the 2
+/// integer keys `files` and `lines` and no other key.
+fn large_change_value(v: &Value) -> Result<LargeChange, String> {
+    let bad = || {
+        format!(
+            "`change.large-change` must be `{{ files = <n>, lines = <n> }}`, with integers from 1 to {LARGE_CHANGE_MAX}"
+        )
+    };
+    let Value::Table(t) = v else {
+        return Err(bad());
+    };
+    if t.len() != 2 {
+        return Err(bad());
+    }
+    let field = |key: &str| match t.get(key) {
+        Some(Value::Integer(n)) if (1..=LARGE_CHANGE_MAX).contains(n) => Ok(*n as u32),
+        _ => Err(bad()),
+    };
+    Ok(LargeChange {
+        files: field("files")?,
+        lines: field("lines")?,
+    })
+}
+
 /// The values of the table `[change]`.
 struct ChangeTable {
     policy: ChangePolicy,
     gate: Option<Gate>,
     high_risk_layers: Vec<String>,
     high_risk_paths: Vec<String>,
+    large_change: Option<LargeChange>,
+    watch_paths: Vec<String>,
     shared_paths: Vec<String>,
     max_fanout: u32,
     max_task_files: u32,
@@ -409,6 +458,8 @@ impl ChangeTable {
             gate: None,
             high_risk_layers: default_high_risk_layers(graph),
             high_risk_paths: Vec::new(),
+            large_change: None,
+            watch_paths: Vec::new(),
             shared_paths: Vec::new(),
             max_fanout: DEFAULT_MAX_FANOUT,
             max_task_files: DEFAULT_MAX_TASK_FILES,
@@ -470,6 +521,8 @@ impl ChangeTable {
             }
         };
         let high_risk_paths = globs_value("high-risk-paths", &f.opt_strs("high-risk-paths")?)?;
+        let large_change = f.take("large-change").map(large_change_value).transpose()?;
+        let watch_paths = globs_value("watch-paths", &f.opt_strs("watch-paths")?)?;
         let shared_paths = globs_value("shared-paths", &f.opt_strs("shared-paths")?)?;
         let max_fanout = f.opt_u32("max-fanout")?.unwrap_or(DEFAULT_MAX_FANOUT);
         let max_task_files = match f.take("max-task-files") {
@@ -543,6 +596,8 @@ impl ChangeTable {
             gate,
             high_risk_layers,
             high_risk_paths,
+            large_change,
+            watch_paths,
             shared_paths,
             max_fanout,
             max_task_files,
@@ -2093,6 +2148,8 @@ impl Config {
             change_gate: change.gate,
             high_risk_layers: change.high_risk_layers,
             high_risk_paths: change.high_risk_paths,
+            large_change: change.large_change,
+            watch_paths: change.watch_paths,
             shared_paths: change.shared_paths,
             max_fanout: change.max_fanout,
             max_task_files: change.max_task_files,
@@ -4472,6 +4529,50 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             assert!(e.contains("`change.high-risk-paths`"), "{bad}: {e}");
             assert!(e.contains(want), "{bad}: {e}");
         }
+        // watch-paths and large-change (ADR 0040): no key, no row.
+        let c = ok("");
+        assert!(c.watch_paths.is_empty());
+        assert_eq!(c.large_change, None);
+        assert_eq!(
+            ok("watch-paths = [\"CONTRIBUTING.md\", \"./ci/**\"]").watch_paths,
+            ["CONTRIBUTING.md", "ci/**"]
+        );
+        let e = err("watch-paths = [\"/abs\"]");
+        assert!(
+            e.contains("`change.watch-paths`") && e.contains("relative path"),
+            "{e}"
+        );
+        assert_eq!(
+            ok("large-change = { files = 100, lines = 10000 }").large_change,
+            Some(LargeChange {
+                files: 100,
+                lines: 10000
+            })
+        );
+        assert_eq!(
+            ok("large-change = { lines = 1, files = 1000000 }").large_change,
+            Some(LargeChange {
+                files: 1_000_000,
+                lines: 1
+            })
+        );
+        for bad in [
+            "large-change = { files = 0, lines = 10 }",
+            "large-change = { files = 10, lines = 1000001 }",
+            "large-change = { files = 10 }",
+            "large-change = { files = 10, lines = 10, extra = 1 }",
+            "large-change = { files = \"10\", lines = 10 }",
+            "large-change = { files = 1.5, lines = 10 }",
+            "large-change = 100",
+        ] {
+            let e = err(bad);
+            assert!(
+                e.contains(
+                    "`change.large-change` must be `{ files = <n>, lines = <n> }`, with integers from 1 to 1000000"
+                ),
+                "{bad}: {e}"
+            );
+        }
         // high-risk-layers: the default graph has both layers of the default.
         let layers = "[layers.rules]\ntypes = [\"rule\"]\n[layers.other]\ntypes = [\"decision\"]\n";
         let c = with("", &format!("{layers}{}", table(""))).unwrap();
@@ -5518,10 +5619,12 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
                 "high-risk-paths",
                 "higher-risk-acceptors",
                 "invariants",
+                "large-change",
                 "max-fanout",
                 "max-task-files",
                 "policy",
-                "shared-paths"
+                "shared-paths",
+                "watch-paths"
             ]
         );
         for (k, bad) in [
@@ -5533,6 +5636,8 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             ("high-risk-layers", "1"),
             ("high-risk-paths", "1"),
             ("shared-paths", "1"),
+            ("watch-paths", "1"),
+            ("large-change", "1"),
             ("max-fanout", "\"x\""),
             ("max-task-files", "\"x\""),
             ("higher-risk-acceptors", "\"x\""),

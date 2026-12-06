@@ -77,6 +77,36 @@
           },
           "uniqueItems": true
         },
+        "watch-paths": {
+          "description": "Globs from the repository root. A path of the diff of a change, or an item of `Files` of its plan, that matches one of them gives the class floor `higher-risk` (the row `watch`), and SD917 reports a `routine` change. The row does not change the class for the acceptance. The globs follow the rules of `high-risk-paths`. Without the key, the row never applies.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "large-change": {
+          "description": "The size of a diff above which the class floor is `higher-risk` (the row `size`). The row applies when the diff of a change has more files or more lines than the table says. Both keys are necessary, and each value is an integer from 1 to 1000000. Without the key, the row never applies.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "files",
+            "lines"
+          ],
+          "properties": {
+            "files": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "lines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            }
+          }
+        },
         "shared-paths": {
           "description": "Globs from the repository root: documents that each change can edit, such as a roadmap. SD913 does not report a path that matches one of them. Default: none.",
           "type": "array",
