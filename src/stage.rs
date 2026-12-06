@@ -1620,6 +1620,21 @@ fn proposal_on(cfg: &Config) -> bool {
     !cfg.is_off(Code::ClassTooLow)
 }
 
+/// True where the proposal of `next` and `status` can show. They print it only
+/// for a `routine` change below its proposal, and only a row can raise the
+/// proposal. These 2 commands get a row from a high-risk layer, a high-risk
+/// path, a watch path or a size limit (`[owners]` gives a row to `classify`
+/// with no slug only). With none of them, or with no `routine` change, the
+/// floor needs no git call.
+fn floor_can_show(cfg: &Config, any_routine: bool) -> bool {
+    proposal_on(cfg)
+        && any_routine
+        && (!cfg.high_risk_layers.is_empty()
+            || !cfg.high_risk_paths.is_empty()
+            || !cfg.watch_paths.is_empty()
+            || cfg.large_change.is_some())
+}
+
 /// The most bytes of the line of the note of `next` (rule 17).
 const NOTE_MAX: usize = 300;
 
@@ -1713,7 +1728,7 @@ pub fn next(
         ))
     })?;
     let r = cx.derive(ch);
-    let floor = if proposal_on(cfg) {
+    let floor = if floor_can_show(cfg, ch.class == Class::Routine) {
         floors_of(repo, cfg, &view, lifecycle::Which::Slug(slug))?
             .changes
             .into_iter()
@@ -2120,7 +2135,8 @@ pub fn status(
         }
         _ => None,
     };
-    let mut floors: HashMap<String, lifecycle::ChangeFloor> = if proposal_on(cfg) {
+    let any_routine = cx.changes.iter().any(|c| c.class == Class::Routine);
+    let mut floors: HashMap<String, lifecycle::ChangeFloor> = if floor_can_show(cfg, any_routine) {
         floors_of(repo, cfg, &view, lifecycle::Which::All)?
             .changes
             .into_iter()

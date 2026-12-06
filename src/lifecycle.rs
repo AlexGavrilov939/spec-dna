@@ -2804,12 +2804,14 @@ struct Keyed<'a> {
 impl<'a> Keyed<'a> {
     fn read(ctx: &Ctx<'a>) -> Result<Keyed<'a>, String> {
         let config = ctx.config;
+        let on = !config.watch_paths.is_empty() || config.large_change.is_some();
+        // `copies_on` can read the configuration of the base from git, and only
+        // the rows `watch` and `size` use `tools`.
         let tools = floor::Tools {
             harness: config.harness.as_ref(),
             evals_dir: config.evals.as_ref().map(|e| e.dir.as_str()),
-            copies: ctx.copies_on(),
+            copies: on && ctx.copies_on(),
         };
-        let on = !config.watch_paths.is_empty() || config.large_change.is_some();
         let counted = if on {
             counted_paths(ctx, &tools)?
         } else {
