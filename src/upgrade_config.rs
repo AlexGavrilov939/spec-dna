@@ -811,6 +811,24 @@ pub const STATES_ADDED: &str = "`return-states` of `[harness]`: added `[]`";
 /// does not count it either.
 pub const CARD_AGENTS_ADDED: &str = "`card-agents` of `[harness]`: added `[\"spec-dna\"]`";
 
+/// True if a state of spec-dna can run in the project: the card runs
+/// (`subagent-card = true`), the message of `fix-limit` runs (`fix-limit` above
+/// 0), or the skill `execute` is on with a profile other than `lite`. The
+/// profile `lite` writes no skill `execute` (design 0.9.0, D133).
+fn states_run(table: &Table, harness: &Table) -> bool {
+    let lite = table.get("profile").and_then(Value::as_str) == Some("lite");
+    let execute = harness
+        .get("skills")
+        .and_then(Value::as_array)
+        .is_some_and(|l| l.iter().any(|v| v.as_str() == Some("execute")));
+    harness.get("subagent-card") == Some(&Value::Boolean(true))
+        || harness
+            .get("fix-limit")
+            .and_then(Value::as_integer)
+            .is_some_and(|n| n > 0)
+        || (execute && !lite)
+}
+
 /// The 2 lines of `[harness]` for a project with `own` agent files of its own
 /// (design 0.8.2, D105). `upgrade` writes them only where the file has no such
 /// key, so a key that a person set stays:
@@ -852,9 +870,15 @@ pub fn repair_states(text: &str, own: usize) -> Result<Repair, Fatal> {
     if !h.contains_key("return-states") {
         add.push(("return-states", Value::Array(Vec::new())));
         edits.push(format!("{STATES_ADDED}: {of_own}"));
-        notes.push(format!(
-            "{of_own}, so upgrade turned the return states of spec-dna off ([harness] return-states = []); to use them, set the 4 lines of your team (docs/harness.md#return-states)"
-        ));
+        notes.push(if states_run(&table, h) {
+            format!(
+                "{of_own}, so upgrade turned the return states of spec-dna off ([harness] return-states = []); to use them, set the 4 lines of your team (docs/harness.md#return-states)"
+            )
+        } else {
+            format!(
+                "{own} agent files of the project: upgrade wrote [harness] return-states = []; no hook or skill of this project uses the states, so nothing changes now"
+            )
+        });
     }
     if h.get("subagent-card") == Some(&Value::Boolean(true)) && !h.contains_key("card-agents") {
         add.push((
