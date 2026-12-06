@@ -2434,6 +2434,13 @@ fn apply_want(doc: &mut Value, want: &Want, remove_off: bool) {
                 hs.retain(|h| !is_handler_of(h, name));
                 before == hs.len() || !hs.is_empty()
             });
+            // An event with an empty list is of no use. This also clears the
+            // `"SubagentStop": []` that 0.8.2 left (carry-fixes, rule 13).
+            if groups.is_empty()
+                && let Value::Obj(f) = hooks
+            {
+                f.retain(|(k, _)| k != event);
+            }
         }
     }
 }
