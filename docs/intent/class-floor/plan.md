@@ -99,7 +99,7 @@ The responsible agent of t1 to t5, t28 and t29 is `test-engineer`, of t6 `archit
 - [x] t33: Fix the finding of the check on `AGENTS.md` and `CLAUDE.md`: the row `watch` drops only the lines that `init` writes, not each line that holds a marker. Write the test that fails first. R: `diagnostics-engineer`. Files: `src/floor.rs`, `tests/class_floor.rs`. Verify: `cargo test --test class_floor`. Hours: 1.
 - [x] t34: Fix the finding of the check on `.claude/settings.json`: a hook handler counts as an entry of spec-dna only with a command that the harness of the head writes. Write the test that fails first. R: `init-engineer`. Files: `src/harness.rs`, `tests/class_floor.rs`. Verify: `cargo test --test class_floor`. Hours: 1.
 - [x] t35: Fix the finding of the check on `.pre-commit-config.yaml`: the hook with `id: spec-dna` is a hook of spec-dna only with the `entry` that `init` writes. Write the test that fails first. R: `init-engineer`. Files: `src/init.rs`, `tests/class_floor.rs`. Verify: `cargo test --test class_floor`. Hours: 1.
-- [ ] t30: Run the independent check of the finished work. Files: none. Verify: `checker` reports no open blocker. Hours: 1.5.
+- [x] t30: Run the independent check of the finished work. Files: none. Verify: `checker` reports no open blocker. Hours: 1.5.
 - [ ] t31: Run the acceptance pass. Files: none: the acceptor commits `acceptance.toml` alone. Verify: `spec-dna next class-floor` shows the item of the record as done, and the record has the result `accepted`. Hours: 1.
 - [ ] t32: Finish the change in a pull request after the merge of the code. Files: none: finish deletes the folder of the change. Verify: `spec-dna finish class-floor --dry-run`. Hours: 0.5.
 
