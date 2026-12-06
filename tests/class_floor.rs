@@ -1487,3 +1487,236 @@ fn a_row_of_0_8_2_needs_a_record_also_with_a_field_implements() {
         assert!(has(&out, "SD927"), "{out}");
     }
 }
+
+// The 12 paths of `.agents/skills/`, rule 20 of the change `agents-skills`
+
+const ADAPTER_COPY: &str = ".agents/skills/spec-dna/SKILL.md";
+
+/// The 11 names of the skills.
+const SKILLS: [&str; 11] = [
+    "brainstorm",
+    "specify",
+    "clarify",
+    "write-plan",
+    "execute",
+    "tdd",
+    "review",
+    "verify",
+    "finish",
+    "debug",
+    "post-mortem",
+];
+
+/// The 12 paths: the adapter copy and the 11 workflow copies.
+fn neutral_paths() -> Vec<String> {
+    let mut v = vec![ADAPTER_COPY.to_string()];
+    v.extend(
+        SKILLS
+            .iter()
+            .map(|n| format!(".agents/skills/spec-dna-{n}/SKILL.md")),
+    );
+    v
+}
+
+/// The first 9 of the 12 paths.
+fn nine() -> Vec<String> {
+    neutral_paths().into_iter().take(9).collect()
+}
+
+/// The `[harness]` table of the head: the level `none`, so that no other file is
+/// expected, and the key.
+fn table(key: Option<bool>) -> String {
+    match key {
+        None => "\n[harness]\nlevel = \"none\"\n".to_string(),
+        Some(v) => format!("\n[harness]\nlevel = \"none\"\nagents-skills = {v}\n"),
+    }
+}
+
+/// The working tree takes the key `to`, as the commit that sets `false` does.
+fn set_key(r: &Repo, from: Option<bool>, to: Option<bool>) {
+    let text = r.read("spec-dna.toml").replace(&table(from), &table(to));
+    assert!(text.contains(&table(to)), "{text}");
+    r.write("spec-dna.toml", &text);
+}
+
+fn project_with_key(change: &str, key: Option<bool>, prep: &dyn Fn(&Repo)) -> Repo {
+    project(change, &table(key), prep)
+}
+
+const SIZE: &str = "large-change = { files = 2, lines = 1000 }\n";
+
+/// The 9 copies exist in the base commit.
+fn nine_in_the_base(r: &Repo) {
+    for p in nine() {
+        r.write(&p, "old\n");
+    }
+}
+
+#[test]
+fn with_the_key_in_the_head_the_copies_do_not_count_for_the_row_size() {
+    let r = project_with_key(SIZE, Some(true), &nothing);
+    touch(&r);
+    for p in nine() {
+        r.write(&p, "text\n");
+    }
+    let out = run_check(&r);
+    assert!(!has(&out, "SD917"), "{out}");
+}
+
+#[test]
+fn guard_with_no_key_the_copies_count_for_the_row_size() {
+    // The control of the tests of the key: the same diff gives SD917.
+    let r = project_with_key(SIZE, None, &nothing);
+    touch(&r);
+    for p in nine() {
+        r.write(&p, "text\n");
+    }
+    let out = run_check(&r);
+    assert!(
+        one_sd917(&out).contains("more than `large-change` (2 files or 1000 lines)"),
+        "{out}"
+    );
+}
+
+#[test]
+fn with_the_key_only_in_the_base_the_copies_do_not_count_for_the_row_size() {
+    // The commit that sets `false` and removes the 9 copies: the base has the key.
+    let r = project_with_key(SIZE, Some(true), &nine_in_the_base);
+    touch(&r);
+    set_key(&r, Some(true), Some(false));
+    for p in nine() {
+        std::fs::remove_file(r.dir.join(p)).unwrap();
+    }
+    let out = run_check(&r);
+    assert!(!has(&out, "SD917"), "{out}");
+}
+
+#[test]
+fn guard_with_no_key_in_both_the_removed_copies_count_for_the_row_size() {
+    let r = project_with_key(SIZE, None, &nine_in_the_base);
+    touch(&r);
+    for p in nine() {
+        std::fs::remove_file(r.dir.join(p)).unwrap();
+    }
+    let out = run_check(&r);
+    assert!(
+        one_sd917(&out).contains("more than `large-change` (2 files or 1000 lines)"),
+        "{out}"
+    );
+}
+
+const WATCH_NEUTRAL: &str = "watch-paths = [\".agents/**\"]\n";
+
+fn one_copy_in_the_base(r: &Repo) {
+    r.write(ADAPTER_COPY, "old\n");
+}
+
+#[test]
+fn with_the_key_in_the_head_a_copy_does_not_count_for_the_row_watch() {
+    let r = project_with_key(WATCH_NEUTRAL, Some(true), &one_copy_in_the_base);
+    touch(&r);
+    r.write(ADAPTER_COPY, "new\n");
+    let out = run_check(&r);
+    assert!(!has(&out, "SD917"), "{out}");
+}
+
+#[test]
+fn guard_with_no_key_a_copy_counts_for_the_row_watch() {
+    let r = project_with_key(WATCH_NEUTRAL, None, &one_copy_in_the_base);
+    touch(&r);
+    r.write(ADAPTER_COPY, "new\n");
+    let out = run_check(&r);
+    assert!(
+        one_sd917(&out).ends_with(&below(&watch(ADAPTER_COPY, ".agents/**"))),
+        "{out}"
+    );
+}
+
+#[test]
+fn with_the_key_only_in_the_base_a_copy_does_not_count_for_the_row_watch() {
+    let r = project_with_key(WATCH_NEUTRAL, Some(true), &one_copy_in_the_base);
+    touch(&r);
+    set_key(&r, Some(true), Some(false));
+    r.write(ADAPTER_COPY, "new\n");
+    let out = run_check(&r);
+    assert!(!has(&out, "SD917"), "{out}");
+}
+
+/// A project whose plan names the copy in `Files`, and a diff that edits only the code.
+fn item_names_a_copy(key: Option<bool>) -> Repo {
+    let r = project_with(
+        &config("standard", WATCH_NEUTRAL, &table(key)),
+        &intent("accepted", None),
+        &["src/dose.py", ADAPTER_COPY],
+        &one_copy_in_the_base,
+    );
+    touch(&r);
+    r
+}
+
+#[test]
+fn an_item_of_files_that_names_a_copy_does_not_count_with_the_key() {
+    let out = run_check(&item_names_a_copy(Some(true)));
+    assert!(!has(&out, "SD917"), "{out}");
+}
+
+#[test]
+fn guard_with_no_key_an_item_of_files_that_names_a_copy_is_a_watched_path() {
+    let out = run_check(&item_names_a_copy(None));
+    assert!(
+        one_sd917(&out).ends_with(&below(&watch(ADAPTER_COPY, ".agents/**"))),
+        "{out}"
+    );
+}
+
+/// `classify --json` of the project: the exit code must be 0.
+fn classify_json(r: &Repo) -> String {
+    let (code, out, err) = r.run(&["classify", "--json"]);
+    assert_eq!(
+        code, 0,
+        "classify exit {code}\n--- stdout\n{out}--- stderr\n{err}"
+    );
+    out
+}
+
+#[test]
+fn classify_shows_no_row_size_for_the_copies_with_the_key() {
+    let r = project_with_key(SIZE, Some(true), &nothing);
+    touch(&r);
+    for p in nine() {
+        r.write(&p, "text\n");
+    }
+    let json = classify_json(&r);
+    assert!(!json.contains("\"row\":\"size\""), "{json}");
+}
+
+#[test]
+fn guard_classify_shows_the_row_size_for_the_copies_with_no_key() {
+    let r = project_with_key(SIZE, None, &nothing);
+    touch(&r);
+    for p in nine() {
+        r.write(&p, "text\n");
+    }
+    let json = classify_json(&r);
+    assert!(json.contains("\"row\":\"size\""), "{json}");
+    assert!(json.contains("\"max_files\":2"), "{json}");
+}
+
+#[test]
+fn classify_shows_no_row_watch_for_a_copy_with_the_key() {
+    let r = project_with_key(WATCH_NEUTRAL, Some(true), &one_copy_in_the_base);
+    touch(&r);
+    r.write(ADAPTER_COPY, "new\n");
+    let json = classify_json(&r);
+    assert!(!json.contains("\"row\":\"watch\""), "{json}");
+}
+
+#[test]
+fn guard_classify_shows_the_row_watch_for_a_copy_with_no_key() {
+    let r = project_with_key(WATCH_NEUTRAL, None, &one_copy_in_the_base);
+    touch(&r);
+    r.write(ADAPTER_COPY, "new\n");
+    let json = classify_json(&r);
+    assert!(json.contains("\"row\":\"watch\""), "{json}");
+    assert!(json.contains("\"glob\":\".agents/**\""), "{json}");
+}
