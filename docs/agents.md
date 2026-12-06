@@ -80,7 +80,7 @@ The key decides, not the profile. A `lite` project that sets the key gets copies
 - Copilot, Amp, opencode and Cursor read both folders. No test ran for them, because the machine of the build had none of them. Nobody tested whether they list one skill once.
 - In the worst case, such an agent lists each skill 2 times. A request then has 1,059 to 1,431 bytes more.
 
-For this reason, a team of these 4 agents sets `agents-skills = true` by hand, or sets no key. A team of Claude Code and one of these 4 agents gains nothing from the copies, because the agent already reads `.claude/skills/`. Such a team keeps the key off.
+For this reason, a team of these 4 agents sets `agents-skills = true` by hand, or sets no key. A team of Claude Code and one of these 4 agents gains nothing from the copies, because the agent already reads `.claude/skills/`. Such a team sets `agents-skills = false` or sets no key.
 
 ## What each agent gets
 

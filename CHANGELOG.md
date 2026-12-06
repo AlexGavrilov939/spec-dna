@@ -57,6 +57,8 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 - `check` does not read a skill file that a person wrote at one of the 12 paths of `.agents/skills/`, with no marker, if `skills` does not list it. With `agents-skills = true`, the rows `watch` and `size` do not count it. This is the rule of `.claude/skills/`.
 - `init` writes the detected list `watch-paths` from the files that git tracks. A new `AGENTS.md` is not in the list when git did not track it at the time of `init`.
 - `init` and `check` do not follow a symbolic link at a copy path. A link stops `init` with exit code 1, and `check` reports it.
+- With `agents-skills = true`, `layer add` updates `.claude/skills/spec-dna/SKILL.md` and not its copy in `.agents/skills/`, so `check` gives SD502 for the copy until `init` runs.
+- A symbolic link at a copy path is an error in the working tree only. If the link and the key are in the base already, `check` reports it as new in each later change.
 
 ## 0.8.2 - 2026-12-05
 
