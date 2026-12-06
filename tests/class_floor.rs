@@ -841,6 +841,31 @@ fn settings_groups(groups: &[&str]) -> String {
 const MINE: &str =
     r#"{"matcher": "Workflow", "hooks": [{"type": "command", "command": "./mine.sh"}]}"#;
 
+/// Rule 6: the version slot of the marker is `v` and digits and dots. Another
+/// text in it is own text, also with the text and the hash of the generated line.
+#[test]
+fn a_marker_with_other_text_in_the_version_slot_counts() {
+    let line = adapter_line();
+    let open = "<!-- spec-dna v";
+    let at = line.rfind(open).unwrap();
+    let (body, hash) = (&line[..at], line[at..].split_once(" h:").unwrap().1);
+    for slot in [
+        "0.8.2--><!--x",
+        "0.8.2;INJECT",
+        "x",
+        "0.8.2-rc1",
+        "0.8 2",
+        "",
+    ] {
+        let hand = format!("{body}{open}{slot} h:{hash}");
+        for path in ["AGENTS.md", "CLAUDE.md"] {
+            let mut case = agents_case(path);
+            case.own = format!("{}{hand}\n", case.old);
+            case.watch();
+        }
+    }
+}
+
 /// Rule 6: a hook group or handler counts unless it is the object that the
 /// harness writes. Another matcher, type, field or key gives SD917, also with the
 /// command of the harness. The group that the harness writes does not count.

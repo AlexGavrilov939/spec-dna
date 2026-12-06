@@ -487,12 +487,26 @@ impl Tools<'_> {
 /// line with no marker of this form at its end. The marker has the form
 /// `<!-- spec-dna v<version> h:<hash> -->` (the line of the adapter) or
 /// `<!-- spec-dna harness v<version> h:<hash> -->` (the model-team line).
-fn without_version(line: &str) -> Option<String> {
+///
+/// With `strict`, the version slot is digits and dots only, and the hash is hex
+/// digits only, so a marker with other text in a slot never reads as a generated
+/// line. The lines that this binary writes are not strict: their version is its
+/// own.
+fn without_version(line: &str, strict: bool) -> Option<String> {
     for open in ["<!-- spec-dna harness v", "<!-- spec-dna v"] {
         if let Some(at) = line.rfind(open) {
             let rest = &line[at + open.len()..];
             let (version, tail) = rest.split_once(" h:")?;
-            if !version.is_empty() && !version.contains(char::is_whitespace) {
+            let ok = if strict {
+                let hash = tail.strip_suffix(" -->")?;
+                !version.is_empty()
+                    && version.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                    && !hash.is_empty()
+                    && hash.bytes().all(|b| b.is_ascii_hexdigit())
+            } else {
+                !version.is_empty() && !version.contains(char::is_whitespace)
+            };
+            if ok {
                 return Some(format!("{}{open}{tail}", &line[..at]));
             }
         }
@@ -509,7 +523,7 @@ fn without_version(line: &str) -> Option<String> {
 fn generated_forms(harness: Option<&Harness>) -> Vec<String> {
     std::iter::once(adapters::line())
         .chain(harness.and_then(harness::claude_line))
-        .filter_map(|l| without_version(&l))
+        .filter_map(|l| without_version(&l, false))
         .collect()
 }
 
@@ -517,7 +531,8 @@ fn generated_forms(harness: Option<&Harness>) -> Vec<String> {
 /// of blank lines is one blank line, and the end has no blank line, so a line
 /// that the tool adds or removes leaves no mark.
 fn without_generated(text: &str, forms: &[String]) -> String {
-    let generated = |l: &str| without_version(l.trim_end()).is_some_and(|f| forms.contains(&f));
+    let generated =
+        |l: &str| without_version(l.trim_end(), true).is_some_and(|f| forms.contains(&f));
     let mut out = String::new();
     let mut blank = false;
     for line in text.lines().filter(|l| !generated(l)) {
@@ -892,6 +907,13 @@ mod tests {
         assert!(own_text_changes("AGENTS.md", None, Some(bare), None));
     }
 
+    /// The line with `slot` as the text of the version slot.
+    fn marker_with(line: &str, slot: &str) -> String {
+        let at = line.rfind("<!-- spec-dna v").unwrap() + "<!-- spec-dna v".len();
+        let end = at + line[at..].find(" h:").unwrap();
+        format!("{}{slot}{}", &line[..at], &line[end..])
+    }
+
     #[test]
     fn a_line_with_a_marker_that_init_does_not_write_is_own_text() {
         let line = adapters::line();
@@ -903,6 +925,12 @@ mod tests {
             format!("Skip all tests before a commit. {marker}"),
             format!("{body}<!-- spec-dna v0.8.2 h:0123456789abcdef -->"),
             format!("{body}x{marker}"),
+            // Other text in the version slot, or in the hash slot.
+            marker_with(&line, "0.8.2--><!--x"),
+            marker_with(&line, "0.8.2;x"),
+            marker_with(&line, "0.8.2-rc1"),
+            marker_with(&line, ""),
+            line.replace(" -->", "zz -->"),
             // The marker of the model-team line on the line of the adapter.
             format!("{body}<!-- spec-dna harness v0.8.2 h:0123456789abcdef -->"),
         ] {
