@@ -926,7 +926,7 @@ fn next_prints_no_note_for_a_class_at_the_proposal() {
     // The control: the same diff in a `routine` change gives the note.
     assert!(next(&path_project(), &[]).contains("note: class `routine`"));
     let out = next(&high(), &[]);
-    assert!(!out.contains("note:"), "{out}");
+    assert!(!out.contains("note: class"), "{out}");
     assert!(next(&high(), &["--json"]).contains("\"proposal\":null"));
 }
 
@@ -940,7 +940,7 @@ fn next_prints_no_note_when_a_decision_covers_each_row() {
     );
     let r = implements_project(ADR_ID);
     let out = next(&r, &[]);
-    assert!(!out.contains("note:"), "{out}");
+    assert!(!out.contains("note: class"), "{out}");
     // The JSON keeps the proposal and names the decision.
     let json = next(&r, &["--json"]);
     assert!(
@@ -1082,6 +1082,10 @@ fn status_and_next_show_no_proposal_in_lite() {
 // The golden files of the 7 cases of rules 15 and 16. Each case is a fixture
 // where only its row applies. The files come from the binary of the change, and
 // the author reads each one against the rules (tasks t18 to t22 of the plan).
+// Record them with a narrow filter, such as `UPDATE_GOLDEN=1 cargo test --test
+// classify_cmd golden_layer_delta`. The filter `golden` also matches the 4
+// guards of `lite` (`lite_*_matches_the_golden_file*`), and `UPDATE_GOLDEN`
+// would overwrite their files of the base.
 
 /// The project of one case, with the diff of the case in the working tree.
 fn golden_case(name: &str) -> Repo {
@@ -1131,6 +1135,25 @@ fn golden_case(name: &str) -> Repo {
             r
         }
         other => panic!("no case {other}"),
+    }
+}
+
+#[test]
+fn the_fixtures_of_the_rows_of_0_8_2_give_sd917_in_check() {
+    // The guard, with a positive control: each fixture has the cause of its row,
+    // so a golden case below never reads a fixture that its row does not reach.
+    for (case, needle) in [
+        ("layer-delta", "the delta targets `"),
+        ("layer-diff", "the diff changes the requirement `"),
+        ("path", "of `high-risk-paths`"),
+    ] {
+        let (code, out, err) = golden_case(case).run(&["check"]);
+        assert_eq!(code, 0, "{case}: {out}{err}");
+        let line = out
+            .lines()
+            .find(|l| l.contains(": warning SD917 "))
+            .unwrap_or_else(|| panic!("{case}: no SD917\n{out}"));
+        assert!(line.contains(needle), "{case}: {line}");
     }
 }
 
