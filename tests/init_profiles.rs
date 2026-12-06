@@ -3280,7 +3280,9 @@ fn lite_writes_neither_change_key_and_the_answers_keys_give_a_note() {
         &["--dry-run", "--json"],
     );
     assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(out.matches(note).count(), 1, "{out}");
+    // The items of `notes` in the JSON have no `note: ` prefix.
+    let bare = note.strip_prefix("note: ").unwrap();
+    assert!(out.contains(bare) && !out.contains(note), "{out}");
     // Guard: with no answers key, `lite` prints no note and writes no key.
     let r = repo_with_gates();
     let (code, out, err) = init_with(&r, "profile = \"lite\"\nharness = \"none\"\n", &[]);
