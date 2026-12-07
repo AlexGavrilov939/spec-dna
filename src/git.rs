@@ -1173,6 +1173,31 @@ impl Git {
             .collect())
     }
 
+    /// The subjects of the commits of the branch, newest first: the first line of
+    /// the message of each commit of `<base>..<tip>`, with `<tip>` from
+    /// [`Git::branch_tip`]. The read is one `git log`, and the range holds no test
+    /// merge. An empty subject stays in the list as an empty text.
+    pub fn branch_subjects(&self, base: &str) -> Result<Vec<String>, String> {
+        let range = format!("{base}..{}", self.branch_tip(base));
+        // `%B` is the whole message, so the first line is the subject and a
+        // subject of 2 lines is not joined. A NUL ends each message.
+        let out = self.run(&["log", "--format=%B%x00", &range, "--"])?;
+        let mut messages: Vec<&[u8]> = out.split(|b| *b == 0).collect();
+        // The text after the last NUL belongs to no commit.
+        messages.pop();
+        Ok(messages
+            .into_iter()
+            .map(|m| {
+                String::from_utf8_lossy(m)
+                    .trim_start_matches('\n')
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .to_string()
+            })
+            .collect())
+    }
+
     /// True if a shallow clone cuts the history of the branch ([`Git::first_parent_commits`]): the repository
     /// is shallow, and the oldest commit of the range has no parent that the
     /// repository has. A real root commit of a shallow repository gives the same
@@ -3263,5 +3288,49 @@ mod tests {
             assert_eq!(read("sub"), None, "a folder, staged {staged}");
             assert_eq!(read("absent.txt"), None);
         }
+    }
+
+    #[test]
+    fn the_subjects_of_the_branch_are_the_first_lines_of_base_to_tip() {
+        let t = Tmp::new();
+        t.write("a.txt", "a\n");
+        let base = t.commit("a@example.test", "base commit");
+        t.git(&["checkout", "-q", "-b", "feature"]);
+        t.write("a.txt", "b\n");
+        t.commit(
+            "a@example.test",
+            "feat: build dose-limit\n\nA body line that is no subject.",
+        );
+        t.write("a.txt", "c\n");
+        t.commit("a@example.test", "fix: a first line\nsecond line of it");
+        let g = Git::new(&t.dir);
+        // Newest first, the first line of each message, and no commit of the base.
+        assert_eq!(
+            g.branch_subjects(&base).unwrap(),
+            ["fix: a first line", "feat: build dose-limit"]
+        );
+        // A branch with no commit has none.
+        assert!(g.branch_subjects("HEAD").unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_subjects_of_a_test_merge_do_not_hold_the_merge_commit() {
+        let t = Tmp::new();
+        t.write("a.txt", "a\n");
+        let base = t.commit("a@example.test", "base commit");
+        t.git(&["checkout", "-q", "-b", "feature"]);
+        t.write("b.txt", "b\n");
+        t.commit("a@example.test", "feat: the branch");
+        t.git(&["checkout", "-q", "-b", "test-merge", &base]);
+        t.git(&[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "Merge pull request",
+            "feature",
+        ]);
+        let g = Git::new(&t.dir);
+        assert_eq!(g.branch_subjects(&base).unwrap(), ["feat: the branch"]);
     }
 }
