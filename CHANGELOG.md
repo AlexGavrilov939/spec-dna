@@ -11,14 +11,14 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 Run the upgrade:
 
 - Install the 0.9.0 binary. Then run `spec-dna upgrade --pin-file <spec-dna-pin.toml>` on a clean tree, and commit the paths that it prints in one commit. [The upgrade guide](docs/guides/upgrade-0.6.md#run-the-upgrade) gives the report and the steps. A project with the table `[spec-dna-sha256]` needs `--pin-file`: with no file, `upgrade` exits with code 3 and writes nothing. A project with no table can run `spec-dna upgrade` with no file. A file that git does not track and does not ignore makes the tree not clean.
-- The pin stays exact, so each teammate needs 0.9.0 for a branch that pins 0.9.0. The binary of 0.9.0 does not run the binary of a pin of another minor line. A branch that still pins 0.8.2 needs the binary of 0.8.2: with the binary of 0.9.0, 10 commands exit with code 3, such as `check`, `classify`, `finish` and `init`, and each other command that reads the pin, such as `new`, `status` and `next`, prints a warning. `upgrade` moves the pin. [The binary of the pin](docs/commands.md#the-binary-of-the-pin) lists each command, and [Keep 2 versions](docs/quickstart.md#keep-2-versions) gives the install steps. A hook that runs `spec-dna check` refuses each commit while the pin is older than the binary, so make the upgrade the first commit of the branch.
+- The pin stays exact. The binary of 0.9.0 runs the installed binary of each older pin from 0.8.0, so a branch that still pins 0.8.2 keeps the rules of 0.8.2 after one more install ([Keep 2 versions](docs/quickstart.md#keep-2-versions)). With no binary of 0.8.2, 12 commands exit with code 3, such as `check`, `classify`, `status`, `next`, `finish` and `init`, and each other command that reads the pin, such as `new` and `context`, prints a warning. `upgrade` moves the pin. [The binary of the pin](docs/commands.md#the-binary-of-the-pin) lists each command. A hook that runs `spec-dna check` refuses each commit while the pin differs and its binary is not installed, so install it, or make the upgrade the first commit of the branch.
 - `upgrade` changes the pin line of `spec-dna.toml`, and each generated file changes the version in its marker. SD502 reports each such file after the pin moves, until `upgrade` or `init` writes it again. `check --all` stops on it. `check --base <rev>` counts these errors in the total only and exits with code 0, also in a branch that moves the pin line alone.
 - `upgrade` adds no key. For `standard` and `strict`, it can print 2 `note:` lines, and it edits no file for them:
   - a note for a project that has a `[harness]` table and no key `agents-skills`, when its plan is not empty. To get the copies in `.agents/skills/`, which Codex and Gemini CLI read, set `agents-skills = true` and run `init`. Commit `spec-dna.toml` and the copies in a change of their own, because SD503 counts other files.
   - a note that names the test gates and the rule files that no glob of `[change] watch-paths` or `high-risk-paths` matches. Without these globs, a change that edits them gets no proposal from the row `watch`. The note shows at each run, until a glob matches each file. To turn on the rows `watch` and `size`, set `watch-paths` and `large-change` by hand ([the table `change`](docs/config.md#the-table-change)). With no new key, SD917 gives the findings and the messages of 0.8.2.
 - A project that used an untyped `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` as a document, through `default-type` or a root of one type, must add `type` to its front matter. A root no longer reads such a file as a document, unless a pointer of `[conventions]` names it.
 - A new project of `standard` or `strict` gets `AGENTS.md` by default, also next to a `CLAUDE.md`, and a configuration with `large-change` and `watch-paths`. `lite` keeps the default of 0.8.2.
-- `lite` shows the fixes of "Fixed". It also shows 3 small changes of the help text and of the checks: the help text names `classify`, the error for an unknown answers key lists the 2 new keys, and `check` reads the field `implements:`. It shows no proposal, because SD917 is off there.
+- `lite` shows the fixes of "Fixed". It also shows 3 small changes of the help text and of the checks: the help text names `classify`, the error for an unknown answers key lists the 2 new keys, and `check` reads the field `implements:`. It shows no proposal, because SD917 is off there. `lite` also shows the exit code 3 of `status` and `next` on a tree with another pin.
 
 ### Added
 
@@ -40,6 +40,8 @@ Run the upgrade:
 - `upgrade` adds no key. For `standard` and `strict`, it prints one note that names the test gates and the rule files that no glob of `watch-paths` or `high-risk-paths` matches. The note shows at each run, also when nothing else changes.
 - In each profile, also in `lite`, the help text names `classify`, the error for an unknown answers key lists the 2 new keys, and `check` reads the field `implements:` of an intent (SD101, SD302 and SD901).
 - A new configuration of `standard` and `strict` writes the line of `AGENTS.md` by default, also next to a `CLAUDE.md`. So `init` in a new `standard` project with a lone `CLAUDE.md` writes a new file `AGENTS.md`. This change is visible: add the file to your commit. Claude Code reads `AGENTS.md` only when no `CLAUDE.md` exists, so its requests do not grow. `lite` keeps the default of 0.8.2.
+- The binary runs the installed binary of each older pin from 0.8.0, not only of an older pin of its own minor line. `status` and `next` on a tree with another pin and no binary of the pin stop with exit code 3, as `check` does, in each profile, also in `lite`. They no longer answer with a warning.
+- The message of exit code 3 for an older pin from 0.8.0 names the install as `<versions>/<pin>/bin/spec-dna`, and `cargo install` with `--root`. It no longer names `cargo install --force`, which wrote over the binary on `PATH`.
 
 ### Fixed
 
@@ -58,6 +60,9 @@ Run the upgrade:
 
 ### Known limits of 0.9.0
 
+- A command or an option that the binary of an older pin does not know gives its usage error, exit code 2, for example `classify` on a tree that pins 0.8.2.
+- The binaries of 0.8.0 and 0.8.1 have no dispatch of their own, so they run no other binary. The contracts of the [amendment of ADR 0036](docs/adr/0036-limits-of-0-8-1.md) bind each later release: a release that removes an option of 0.8.0 breaks the dispatch for it.
+- The hooks of Claude Code (`spec-dna hook`) read no pin, so they run the binary on `PATH`, also on a tree with an older pin.
 - A project that used an untyped `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` as a document, through `default-type` or a root of one type, adds `type` to its front matter.
 - The agent files of the project in `.claude/agents/` stay documents in a root `.`.
 - A byte order mark before the front matter hides the front matter, so a typed `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` with a mark counts as untyped. In a root `.`, `check` then leaves the file out with no message. Remove the mark.
