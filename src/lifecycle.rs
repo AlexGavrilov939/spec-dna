@@ -3264,8 +3264,11 @@ pub struct Floors {
 /// with no base, the rows read the head tree only, and `implements:` never
 /// counts. A change that the diff deletes has the facts of the base tree.
 ///
-/// `sole` comes from the whole diff and never from `which`, so the rows of a
-/// change are the same for each value of `which`.
+/// `sole` and the changes of the branch come from the whole diff and never from
+/// `which`. So the rows of a change of the diff are the same for each value of
+/// `which`. A change of the branch that the diff does not hold differs: with
+/// `Which::Diff` it gets the rows `watch` and `size` only (rule 4), and the other 2
+/// values also give it the rows of 0.8.2 from its delta and its `Files`.
 pub fn floors(
     config: &Config,
     git: &Git,
