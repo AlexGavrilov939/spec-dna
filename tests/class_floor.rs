@@ -271,8 +271,31 @@ fn an_item_of_files_that_matches_a_watch_glob_gives_sd917() {
         &["src/dose.py", "ci/test.yml"],
         &|r: &Repo| r.write("ci/test.yml", "name: test\n"),
     );
-    // The diff has no path of `ci/`: only the item of `Files` does.
+    // The diff has no path of `ci/`: only the item of `Files` does. The diff
+    // holds the plan alone, so the moment is `plan` and the item counts (rule 6
+    // of the change `class-proposal-noise`).
+    touch_plan(&r);
+    let out = run_check(&r);
+    assert!(
+        one_sd917(&out).ends_with(&below(&watch("ci/test.yml", "ci/**"))),
+        "{out}"
+    );
+}
+
+#[test]
+fn at_the_moment_code_an_item_of_files_that_the_diff_does_not_touch_gives_no_row() {
+    // Rule 6. The same plan, and the diff holds the code: the moment is `code`.
+    let r = project_with(
+        &config("standard", "watch-paths = [\"ci/**\"]\n", ""),
+        &intent("accepted", None),
+        &["src/dose.py", "ci/test.yml"],
+        &|r: &Repo| r.write("ci/test.yml", "name: test\n"),
+    );
     touch(&r);
+    let out = run_check(&r);
+    assert!(!has(&out, "SD917"), "{out}");
+    // The control: the diff touches the watched path.
+    r.write("ci/test.yml", "name: test again\n");
     let out = run_check(&r);
     assert!(
         one_sd917(&out).ends_with(&below(&watch("ci/test.yml", "ci/**"))),
@@ -321,7 +344,7 @@ fn a_large_diff_gives_sd917_with_the_count_of_files_and_lines() {
     let line = one_sd917(&out);
     assert!(
         line.ends_with(&below(
-            "the diff has 3 files and 12 lines, more than `large-change` (2 files or 1000 lines)"
+            "the diff of the change has 3 files and 12 lines without the files of the tool, more than `large-change` (2 files or 1000 lines)"
         )),
         "{out}"
     );
@@ -350,7 +373,7 @@ fn a_diff_at_the_limit_gives_no_sd917_and_a_diff_over_it_gives_one() {
     let out = run_check(&r);
     assert!(
         one_sd917(&out).contains(
-            "the diff has 3 files and 12 lines, more than `large-change` (3 files or 11 lines)"
+            "the diff of the change has 3 files and 12 lines without the files of the tool, more than `large-change` (3 files or 11 lines)"
         ),
         "{out}"
     );
@@ -1032,7 +1055,7 @@ fn an_item_of_files_that_names_a_file_of_the_tool_does_not_count() {
             r.write(".claude/agents/acceptor.md", "old\n");
         },
     );
-    touch(&r);
+    touch_plan(&r);
     let out = run_check(&r);
     assert!(!has(&out, "SD917"), "{out}");
     // The control: an item of another path counts.
@@ -1042,7 +1065,7 @@ fn an_item_of_files_that_names_a_file_of_the_tool_does_not_count() {
         &["src/dose.py", "ci/test.yml"],
         &|r: &Repo| r.write("ci/test.yml", "name: test\n"),
     );
-    touch(&r);
+    touch_plan(&r);
     let out = run_check(&r);
     assert!(
         one_sd917(&out).ends_with(&below(&watch("ci/test.yml", "ci/**"))),
@@ -1650,7 +1673,7 @@ fn item_names_a_copy(key: Option<bool>) -> Repo {
         &["src/dose.py", ADAPTER_COPY],
         &one_copy_in_the_base,
     );
-    touch(&r);
+    touch_plan(&r);
     r
 }
 
@@ -1719,4 +1742,393 @@ fn guard_classify_shows_the_row_watch_for_a_copy_with_no_key() {
     let json = classify_json(&r);
     assert!(json.contains("\"row\":\"watch\""), "{json}");
     assert!(json.contains("\"glob\":\".agents/**\""), "{json}");
+}
+
+// The change of the branch (spec `class-proposal-noise`, rules 1 to 7)
+
+const WARD_INTENT: &str = "docs/intent/ward/intent.md";
+const WARD_PLAN: &str = "docs/intent/ward/plan.md";
+
+/// The intent of a started `routine` change `ward`.
+fn ward_intent() -> String {
+    "---\nstatus: accepted\nclass: routine\n---\n# Ward\n\n## Intent\n\nThe ward is too cold.\n"
+        .to_string()
+}
+
+/// The plan of `ward` with the items `files`. `open` is true for an open task.
+fn ward_plan(files: &[&str], open: bool) -> String {
+    let items: Vec<String> = files.iter().map(|f| format!("- `{f}`")).collect();
+    let mark = if open { " " } else { "x" };
+    format!(
+        "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n{}\n\n## Order\n\n- [{mark}] t1: Edit the code. Files: `src/payments/pay.py`. Verify: a test.\n\n## Risks\n\n- None.\n\n## Proof\n\n- A test.\n",
+        items.join("\n")
+    )
+}
+
+/// Puts the started change `ward` in the base, with its plan.
+fn with_ward(files: &'static [&'static str], open: bool) -> impl Fn(&Repo) {
+    move |r: &Repo| {
+        r.write(WARD_INTENT, &ward_intent());
+        r.write(WARD_PLAN, &ward_plan(files, open));
+    }
+}
+
+/// Puts the folder of `dose` in the diff, with an edit of its plan.
+fn touch_plan(r: &Repo) {
+    let text = r.read(PLAN);
+    r.write(
+        PLAN,
+        &text.replace("- None.\n", "- None.\n- One more risk.\n"),
+    );
+}
+
+/// The guard of rule 4. The branch touches the folder of `dose`, and its code
+/// edit is also a path of the plan of the started change `ward`. The keys
+/// `watch-paths` and `large-change` are set, and no path of the diff matches
+/// them, so no row `watch` or `size` can apply by either rule. SD917 for `ward`
+/// has the message of 0.8.2, `dose` has none, and SD905, SD913 and SD910 stay
+/// silent. This test passes on the base binary.
+#[test]
+fn guard_0_8_2_a_neighbour_keeps_the_message_and_the_checks_of_0_8_2() {
+    let change = "high-risk-paths = [\"src/payments/**\"]\nwatch-paths = [\"deploy/**\"]\nlarge-change = { files = 100, lines = 10000 }\n";
+    let r = project(change, "", &with_ward(&["src/payments/pay.py"], true));
+    touch_plan(&r);
+    r.write("src/payments/pay.py", "z = 2\n");
+    let out = run_check(&r);
+    let found = lines(&out, "SD917");
+    assert_eq!(found.len(), 1, "{out}");
+    assert_eq!(
+        found[0],
+        format!(
+            "{WARD_INTENT}:1: warning SD917 class-too-low: the class of the change `ward` is `routine`, and `src/payments/pay.py` matches `src/payments/**` of `high-risk-paths`; set `class: higher-risk`"
+        ),
+        "{out}"
+    );
+    let json = run_json(&r);
+    assert_eq!(
+        json_field(&json, "SD917", "fix").as_deref(),
+        Some(FIX_0_8_2)
+    );
+    assert_eq!(
+        json_field(&json, "SD917", "target").as_deref(),
+        Some("src/payments/**")
+    );
+    for code in ["SD905", "SD910", "SD913"] {
+        assert!(!has(&out, code), "{code}: {out}");
+    }
+}
+
+/// Puts the folder of `ward` in the diff, with an edit of its plan.
+fn touch_ward_plan(r: &Repo) {
+    let text = r.read(WARD_PLAN);
+    r.write(
+        WARD_PLAN,
+        &text.replace("- None.\n", "- None.\n- One more risk.\n"),
+    );
+}
+
+/// Puts the intent of `ward` in the diff.
+fn touch_ward_intent(r: &Repo) {
+    let text = r.read(WARD_INTENT);
+    r.write(WARD_INTENT, &format!("{text}\nMore text.\n"));
+}
+
+#[test]
+fn a_neighbour_that_its_files_bring_into_the_diff_gets_no_sd917() {
+    // Rules 1 and 2. `dose` is the change of the branch: the diff touches its
+    // folder. `ward` has the item `Makefile` in `Files` and an open task, so its
+    // `Files` bring the watched path into the diff. Only the change of the branch
+    // gets the row, and with one change of the branch it holds each path.
+    let change = "watch-paths = [\"Makefile\"]\n";
+    let prep = |r: &Repo| {
+        with_ward(&["Makefile"], true)(r);
+        r.write("Makefile", "all:\n");
+    };
+    let r = project(change, "", &prep);
+    touch_plan(&r);
+    r.write("Makefile", "all:\n\ttrue\n");
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{INTENT}:")), "{out}");
+    assert!(
+        line.ends_with(&below(&watch("Makefile", "Makefile"))),
+        "{out}"
+    );
+    assert!(!out.contains("`ward`"), "{out}");
+}
+
+#[test]
+fn a_change_of_the_branch_with_a_neighbour_counts_each_path_of_the_diff() {
+    // Rule 3. The plan of `dose` names `src/dose.py` only. The diff has its plan,
+    // its code and 2 paths outside its `Files`: 4 files. `ward` names
+    // `src/other.py` and is a neighbour.
+    let change = "large-change = { files = 3, lines = 1000 }\n";
+    let r = project(change, "", &with_ward(&["src/other.py"], true));
+    touch_plan(&r);
+    touch(&r);
+    r.write("src/other.py", "y = 2\n");
+    r.write("src/third.py", "w = 2\n");
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{INTENT}:")), "{out}");
+    assert!(line.contains("the diff "), "{out}");
+    assert!(line.contains(" has 4 files and "), "{out}");
+    assert!(!out.contains("`ward`"), "{out}");
+}
+
+#[test]
+fn two_changes_of_the_branch_each_count_their_folder_and_their_files() {
+    // Rule 3. Each of `dose` and `ward` has a path of its folder in the diff.
+    // `ward` holds its plan, its intent and `src/payments/pay.py`: 3 files. The
+    // path `src/other.py` belongs to none of them.
+    let change = "large-change = { files = 2, lines = 1000 }\n";
+    let r = project(change, "", &with_ward(&["src/payments/pay.py"], true));
+    touch_plan(&r);
+    touch_ward_plan(&r);
+    touch_ward_intent(&r);
+    r.write("src/payments/pay.py", "z = 2\n");
+    r.write("src/other.py", "y = 2\n");
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{WARD_INTENT}:")), "{out}");
+    assert!(line.contains("`ward`"), "{out}");
+    assert!(line.contains(" has 3 files and "), "{out}");
+}
+
+#[test]
+fn a_matching_change_with_no_open_task_gets_no_row() {
+    // Rule 1, step 3. The task of `dose` is done, so no change is the change of
+    // the branch. The diff has the watched path, and SD917 stays silent.
+    let change = "watch-paths = [\"ci/**\"]\n";
+    let done = |r: &Repo| {
+        r.write(
+            PLAN,
+            &plan(&["src/dose.py"]).replace("- [ ] t1", "- [x] t1"),
+        );
+        r.write("ci/test.yml", "name: test\n");
+    };
+    let r = project(change, "", &done);
+    touch(&r);
+    r.write("ci/test.yml", "name: test again\n");
+    let out = run_check(&r);
+    assert!(!has(&out, "SD917"), "{out}");
+    // The control: with an open task, `dose` is the change of the branch.
+    let open = |r: &Repo| r.write("ci/test.yml", "name: test\n");
+    let r = project(change, "", &open);
+    touch(&r);
+    r.write("ci/test.yml", "name: test again\n");
+    assert!(has(&run_check(&r), "SD917"));
+}
+
+#[test]
+fn two_matching_changes_with_open_tasks_give_no_change_of_the_branch() {
+    // Rule 1, step 3. `dose` and `ward` both name `src/dose.py` and both have an
+    // open task.
+    let change = "watch-paths = [\"src/**\"]\n";
+    let r = project(change, "", &with_ward(&["src/dose.py"], true));
+    touch(&r);
+    let out = run_check(&r);
+    assert!(!has(&out, "SD917"), "{out}");
+    // The control: when the task of `ward` is done, `dose` is the only one.
+    let r = project(change, "", &with_ward(&["src/dose.py"], false));
+    touch(&r);
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{INTENT}:")), "{out}");
+}
+
+// The subject of a commit names the change (rule 1, step 2)
+
+/// Puts a started change in the base: `slug` with the intent status `status`, the
+/// items `files`, and an open task when `open` is true.
+fn named(
+    slug: &'static str,
+    status: &'static str,
+    files: &'static [&'static str],
+    open: bool,
+) -> impl Fn(&Repo) {
+    move |r: &Repo| {
+        let intent = ward_intent().replace("status: accepted", &format!("status: {status}"));
+        r.write(&format!("docs/intent/{slug}/intent.md"), &intent);
+        r.write(
+            &format!("docs/intent/{slug}/plan.md"),
+            &ward_plan(files, open),
+        );
+    }
+}
+
+const LIMIT_INTENT: &str = "docs/intent/dose-limit/intent.md";
+
+/// A branch that edits the code of `dose` and the code of `dose-limit`, which
+/// both name `src/dose.py`, in one commit with the subject `subject`. The branch
+/// does not touch the folder of any change.
+fn subject_project(subject: &str) -> Repo {
+    let r = project(
+        "watch-paths = [\"src/**\"]\n",
+        "",
+        &named("dose-limit", "accepted", &["src/dose.py"], true),
+    );
+    touch(&r);
+    r.commit(subject);
+    r
+}
+
+#[test]
+fn a_subject_that_names_a_started_change_makes_it_the_change_of_the_branch() {
+    // 2 changes with open tasks match, so step 3 gives none. The subject names
+    // `dose-limit`, and `dose` is no whole word in it.
+    let out = run_check(&subject_project("feat: build dose-limit"));
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{LIMIT_INTENT}:")), "{out}");
+    assert!(line.contains("the change `dose-limit` "), "{out}");
+    // The slug `dose` is a whole word here, and `dose-limit` is not.
+    let out = run_check(&subject_project("feat: build dose and its tests"));
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{INTENT}:")), "{out}");
+    // The slug may sit in brackets.
+    let out = run_check(&subject_project("fix(dose): more"));
+    assert!(one_sd917(&out).starts_with(&format!("{INTENT}:")), "{out}");
+}
+
+#[test]
+fn a_subject_with_a_longer_word_names_no_change() {
+    for subject in [
+        "feat: build dose-limits",
+        "feat: build dose-limit-2",
+        "feat: build my_dose-limit",
+        "feat: build dose_limit",
+        "feat: build overdose",
+        "feat: build dosed",
+        "feat: build dose2",
+        "feat: build dose-",
+    ] {
+        let out = run_check(&subject_project(subject));
+        assert!(!has(&out, "SD917"), "{subject}: {out}");
+    }
+}
+
+#[test]
+fn two_named_changes_each_hold_their_files() {
+    // `dose` holds `src/dose.py` and `dose-limit` holds `src/limit.py`. The path
+    // `src/other.py` belongs to none of them.
+    let r = project("watch-paths = [\"src/**\"]\n", "", &|r: &Repo| {
+        named("dose-limit", "accepted", &["src/limit.py"], true)(r);
+        r.write("src/limit.py", "l = 1\n");
+    });
+    touch(&r);
+    r.write("src/limit.py", "l = 2\n");
+    r.write("src/other.py", "y = 2\n");
+    r.commit("feat: build dose and dose-limit");
+    let out = run_check(&r);
+    let found = lines(&out, "SD917");
+    assert_eq!(found.len(), 2, "{out}");
+    let dose = found.iter().find(|l| l.starts_with(INTENT)).expect("dose");
+    let limit = found
+        .iter()
+        .find(|l| l.starts_with(LIMIT_INTENT))
+        .expect("dose-limit");
+    assert!(dose.contains("`src/dose.py` matches"), "{out}");
+    assert!(!dose.contains("src/limit.py"), "{out}");
+    assert!(limit.contains("`src/limit.py` matches"), "{out}");
+    assert!(!limit.contains("src/dose.py"), "{out}");
+    assert!(!out.contains("src/other.py"), "{out}");
+}
+
+#[test]
+fn a_named_change_that_the_diff_does_not_hold_still_gets_the_rows() {
+    // The `Files` of `dose-limit` match no path of the diff, and its folder is
+    // not in the diff. The subject names it, so it holds each path of the diff.
+    let r = project("watch-paths = [\"ci/**\"]\n", "", &|r: &Repo| {
+        named("dose-limit", "accepted", &["src/limit.py"], true)(r);
+        r.write("ci/test.yml", "name: test\n");
+    });
+    r.write("ci/test.yml", "name: test again\n");
+    r.commit("feat: build dose-limit");
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{LIMIT_INTENT}:")), "{out}");
+    assert!(
+        line.ends_with(&below(&watch("ci/test.yml", "ci/**")).replace("`dose`", "`dose-limit`")),
+        "{out}"
+    );
+}
+
+/// Rule 4. The diff does not hold `dose`: its `Files` name a path of
+/// `high-risk-paths` that the branch does not edit. Only the subject names it, so
+/// it gets the rows `watch` and `size` and no row of 0.8.2.
+fn contract_project() -> Repo {
+    let change = "high-risk-paths = [\"src/contract/**\"]\nwatch-paths = [\"Makefile\"]\n";
+    let r = project_with(
+        &config("standard", change, ""),
+        &intent("accepted", None),
+        &["src/contract/api.py"],
+        &|r: &Repo| {
+            r.write("src/contract/api.py", "a = 1\n");
+            r.write("Makefile", "all:\n");
+        },
+    );
+    r.write("src/other.py", "y = 2\n");
+    r.commit("fix: tune dose");
+    r
+}
+
+#[test]
+fn a_change_that_only_a_subject_names_gets_no_row_path() {
+    let r = contract_project();
+    let out = run_check(&r);
+    assert!(!has(&out, "SD917"), "{out}");
+    let (code, out, err) = r.run(&["classify"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("change dose: class routine, proposal routine (moment code)\n"),
+        "{out}"
+    );
+    assert!(!out.contains("high-risk-paths"), "{out}");
+    assert!(
+        out.contains("diff: proposal small-fix (moment code)\n"),
+        "{out}"
+    );
+    // The control: the same change gets the row `watch` for a watched path.
+    r.write("Makefile", "all:\n\ttrue\n");
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(
+        line.ends_with(&below(&watch("Makefile", "Makefile"))),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_draft_intent_is_never_named() {
+    // `dose` has no open task, and the subject names the draft `dose-limit`.
+    let r = project("watch-paths = [\"src/**\"]\n", "", &|r: &Repo| {
+        r.write(
+            PLAN,
+            &plan(&["src/dose.py"]).replace("- [ ] t1", "- [x] t1"),
+        );
+        named("dose-limit", "draft", &["src/dose.py"], true)(r);
+    });
+    touch(&r);
+    r.commit("feat: build dose-limit");
+    let out = run_check(&r);
+    assert!(!out.contains("the change `dose-limit` "), "{out}");
+    assert!(!has(&out, "SD917"), "{out}");
+}
+
+#[test]
+fn a_change_with_a_path_of_its_folder_in_the_diff_turns_the_subject_off() {
+    // The diff touches the folder of `dose`: step 1. The subject names
+    // `dose-limit`, which step 2 does not read.
+    let r = project(
+        "watch-paths = [\"src/**\"]\n",
+        "",
+        &named("dose-limit", "accepted", &["src/dose.py"], true),
+    );
+    touch_plan(&r);
+    touch(&r);
+    r.commit("feat: build dose-limit");
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{INTENT}:")), "{out}");
+    assert!(!out.contains("`dose-limit`"), "{out}");
 }

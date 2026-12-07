@@ -485,7 +485,7 @@ fn the_row_size_names_the_counts_in_plain_digits() {
     let out = classify(&r, &[]);
     assert!(
         out.contains(
-            "  higher-risk: the diff has 3 files and 6 lines, more than `large-change` (2 files or 1000 lines)\n"
+            "  higher-risk: the diff of the change has 3 files and 6 lines without the files of the tool, more than `large-change` (2 files or 1000 lines)\n"
         ),
         "{out}"
     );
@@ -517,7 +517,7 @@ fn the_row_size_counts_an_untracked_file_and_skips_a_binary_file() {
     let out = classify(&r, &[]);
     assert!(
         out.contains(
-            "the diff has 3 files and 6 lines, more than `large-change` (100 files or 5 lines)"
+            "the diff of the change has 3 files and 6 lines without the files of the tool, more than `large-change` (100 files or 5 lines)"
         ),
         "{out}"
     );
@@ -587,6 +587,8 @@ fn a_path_that_no_change_holds_goes_into_the_diff_when_2_changes_are_in_it() {
     r.write("src/other.py", "y = 2\n");
     r.write("src/payments/pay.py", "z = 2\n");
     let out = classify(&r, &[]);
+    // With no key `watch-paths` and `large-change`, the moment keeps the rule of
+    // 0.9.0.
     assert!(
         out.contains("change dose: class routine, proposal routine (moment code)\n"),
         "{out}"
@@ -618,6 +620,102 @@ fn a_path_that_no_change_holds_goes_into_the_diff_when_2_changes_are_in_it() {
         "{out}"
     );
     assert!(classify(&r, &["--json"]).contains("\"diff\":null"));
+}
+
+/// The started change `ward`, with an open task and the paths `files`.
+fn with_ward(files: &'static [&'static str]) -> impl Fn(&Repo) {
+    move |r: &Repo| {
+        r.write(
+            "docs/intent/ward/intent.md",
+            &intent_text(Some("routine"), None),
+        );
+        r.write("docs/intent/ward/plan.md", &plan_text(files));
+        r.write("ci/test.yml", "name: test\n");
+    }
+}
+
+/// Puts the folder of `dose` in the diff, with an edit of its plan.
+fn touch_plan(r: &Repo) {
+    let text = r.read(PLAN);
+    r.write(
+        PLAN,
+        &text.replace("- None.\n", "- None.\n- One more risk.\n"),
+    );
+}
+
+#[test]
+fn a_change_that_the_diff_does_not_hold_gets_no_row_watch_or_size() {
+    // Rule 2. The diff touches the folder of `dose`. The plan of `ward` names the
+    // watched path `ci/test.yml`, and the diff does not hold `ward`.
+    let r = project("watch-paths = [\"ci/**\"]\n", &with_ward(&["ci/test.yml"]));
+    touch_plan(&r);
+    let json = classify(&r, &["ward", "--json"]);
+    assert!(json.contains("\"slug\":\"ward\""), "{json}");
+    assert!(json.contains("\"moment\":\"plan\""), "{json}");
+    assert!(json.contains("\"rows\":[]"), "{json}");
+    assert!(!json.contains("\"row\":\"watch\""), "{json}");
+    let out = classify(&r, &["ward"]);
+    assert!(!out.contains("matches `ci/**`"), "{out}");
+    // `next` shows no proposal for it.
+    let (code, json, err) = r.run(&["next", "ward", "--json"]);
+    assert_eq!(code, 0, "{json}{err}");
+    assert!(json.contains("\"proposal\":null"), "{json}");
+    // `status` shows no proposal for it either.
+    let all = status(&r, &["--json"]);
+    let at = all.find("\"slug\":\"ward\"").expect("ward is listed");
+    let ward = &all[at..];
+    let end = ward[1..].find("\"slug\":").map_or(ward.len(), |e| e + 1);
+    assert!(ward[..end].contains("\"proposal\":null"), "{all}");
+    // The control: `dose` holds the plan that names the path, and it is a change
+    // of the branch at the moment `plan`.
+    let r = project("watch-paths = [\"ci/**\"]\n", &with_ward(&["src/other.py"]));
+    r.write(
+        PLAN,
+        &plan_text(&["src/dose.py", "ci/test.yml"]).replace("- None.\n", "- None.\n- One.\n"),
+    );
+    let json = classify(&r, &["dose", "--json"]);
+    assert!(json.contains("\"row\":\"watch\""), "{json}");
+}
+
+#[test]
+fn a_diff_with_no_change_of_the_branch_shows_the_row_watch_in_the_block_diff() {
+    // Rule 5. `dose` and `ward` both name `src/dose.py` and both have an open
+    // task. The watched path belongs to no change of the branch.
+    let r = project("watch-paths = [\"src/**\"]\n", &with_ward(&["src/dose.py"]));
+    touch(&r);
+    let json = classify(&r, &["--json"]);
+    assert!(
+        json.contains("\"diff\":{\"proposal\":\"higher-risk\",\"moment\":\"code\",\"rows\":[{\"row\":\"watch\""),
+        "{json}"
+    );
+    assert!(!json.contains("\"diff\":null"), "{json}");
+    // Each change has no row.
+    assert_eq!(json.matches("\"row\":\"watch\"").count(), 1, "{json}");
+    let out = classify(&r, &[]);
+    assert!(
+        out.contains("diff: proposal higher-risk (moment code)\n  higher-risk: `src/dose.py` matches `src/**` of `watch-paths`\n"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_change_that_only_a_subject_names_gets_no_row_layer_delta() {
+    // Rule 4. The delta of `dose` targets a requirement of a high-risk layer. The
+    // diff does not hold `dose`: it has a path that no `Files` item names, and
+    // only the subject names the change.
+    let change = "high-risk-layers = [\"requirements\"]\nwatch-paths = [\"ci/**\"]\n";
+    let r = project(change, &|r: &Repo| r.write(SPEC, SPEC_TEXT));
+    r.write("src/third.py", "w = 2\n");
+    r.commit("fix: tune dose");
+    let (code, out, err) = r.run(&["check"]);
+    assert!(code == 0 || code == 1, "{out}{err}");
+    assert!(!out.contains("SD917"), "{out}");
+    let json = classify(&r, &["--json"]);
+    assert!(json.contains("\"slug\":\"dose\""), "{json}");
+    assert!(!json.contains("\"row\":\"layer-delta\""), "{json}");
+    // The control: `classify <slug>` reads the delta as before.
+    let json = classify(&r, &["dose", "--json"]);
+    assert!(json.contains("\"row\":\"layer-delta\""), "{json}");
 }
 
 #[test]
@@ -762,20 +860,378 @@ fn the_help_text_names_classify() {
     let (code, all, _) = Repo::new().run(&["--help"]);
     assert_eq!(code, 0);
     assert!(
-        all.contains("classify [<slug>] [--base <rev>] [--json]"),
+        all.contains("classify [<slug>] [--base <rev>] [--head <rev>] [--json]"),
         "{all}"
     );
     for args in [["classify", "--help"], ["help", "classify"]] {
         let (code, out, err) = Repo::new().run(&args);
         assert_eq!(code, 0, "{args:?}: {out}{err}");
         assert!(
-            out.starts_with("usage: spec-dna classify [<slug>] [--base <rev>] [--json]\n"),
+            out.starts_with(
+                "usage: spec-dna classify [<slug>] [--base <rev>] [--head <rev>] [--json]\n"
+            ),
             "{out}"
         );
-        for needle in ["5 no folder", "proposal", "never exits with 1"] {
+        for needle in ["5 no folder", "proposal", "never exits with 1", "--head"] {
             assert!(out.contains(needle), "{needle}: {out}");
         }
     }
+}
+
+// `classify --head` (rules 8 to 10 of the change `class-proposal-noise`)
+
+const HEAD_KEYS: &str = "watch-paths = [\"ci/**\"]\nlarge-change = { files = 2, lines = 1000 }\n";
+
+/// A pull request of `dose` that edits 3 files: `src/dose.py`, `ci/test.yml` and
+/// `src/other.py`. Its commit subject names `dose`. The neighbour `ward` names
+/// `ci/test.yml` and has an open task. The branch is then merged into `main` as
+/// `how` says (`merge`: a merge commit, else a squash commit). After it, `main`
+/// gets a later commit, and the working tree has an edit of a tracked file and an
+/// untracked watched file that no commit holds. It returns the repository, with
+/// the keys `keys` in the tree of the pull request, and the merged commit.
+fn merged(how: &str, keys: &str) -> (Repo, String) {
+    let r = project(keys, &with_ward(&["ci/test.yml"]));
+    r.write("src/dose.py", "x = 2\n");
+    r.write("ci/test.yml", "name: test again\n");
+    r.write("src/other.py", "y = 2\n");
+    r.commit("feat: build dose");
+    r.git(&["checkout", "-q", "main"]);
+    if how == "merge" {
+        r.git(&[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "Merge pull request #1",
+            "feature",
+        ]);
+    } else {
+        r.git(&["merge", "-q", "--squash", "feature"]);
+        r.commit("feat: build dose (#1)");
+    }
+    let done = r.git_out(&["rev-parse", "HEAD"]);
+    r.write("src/later.py", "l = 1\n");
+    r.commit("chore: a later commit");
+    r.write("src/third.py", "w = 2\n");
+    r.write("ci/extra.yml", "name: extra\n");
+    (r, done)
+}
+
+/// Puts the keys of `HEAD_KEYS` in the configuration of the working tree.
+fn add_head_keys(r: &Repo) {
+    let text = r.read("spec-dna.toml");
+    r.write(
+        "spec-dna.toml",
+        &text.replace("[change]\n", &format!("[change]\n{HEAD_KEYS}")),
+    );
+}
+
+/// The part of the JSON of `classify` for the change `slug`.
+fn change_json<'a>(json: &'a str, slug: &str) -> &'a str {
+    let at = json
+        .find(&format!("{{\"slug\":\"{slug}\""))
+        .unwrap_or_else(|| panic!("no change {slug}: {json}"));
+    let rest = &json[at..];
+    let end = rest.find("]}").map_or(rest.len(), |e| e + 2);
+    &rest[..end]
+}
+
+fn assert_merged_rows(json: &str) {
+    let dose = change_json(json, "dose");
+    assert!(dose.contains("\"moment\":\"code\""), "{json}");
+    assert!(
+        dose.contains("`ci/test.yml` matches `ci/**` of `watch-paths`"),
+        "{json}"
+    );
+    assert!(dose.contains("\"row\":\"size\""), "{json}");
+    assert!(dose.contains("\"files\":3,"), "{json}");
+    // The edit and the file that no commit holds, and the later commit, count not.
+    assert!(!json.contains("ci/extra.yml"), "{json}");
+    assert_eq!(json.matches("\"row\":\"watch\"").count(), 1, "{json}");
+    // The neighbour gets no row.
+    let ward = change_json(json, "ward");
+    assert!(ward.contains("\"rows\":[]"), "{json}");
+}
+
+#[test]
+fn head_reads_a_merge_commit_of_a_merged_pull_request() {
+    let (r, m) = merged("merge", HEAD_KEYS);
+    let base = format!("{m}^1");
+    let json = classify(&r, &["--base", &base, "--head", &m, "--json"]);
+    assert_merged_rows(&json);
+    // The base is the parent of the merge, and no note says that it changed.
+    let parent = r.git_out(&["rev-parse", &base]);
+    assert!(json.contains(&format!("\"base\":\"{parent}\"")), "{json}");
+    assert!(json.contains("\"notes\":[]"), "{json}");
+    // The text has the same rows.
+    let out = classify(&r, &["--base", &base, "--head", &m]);
+    assert!(
+        out.contains("change dose: class routine, proposal higher-risk (moment code)\n"),
+        "{out}"
+    );
+    assert!(!out.contains("note:"), "{out}");
+}
+
+#[test]
+fn head_reads_a_squash_commit_of_a_merged_pull_request() {
+    let (r, s) = merged("squash", HEAD_KEYS);
+    let base = format!("{s}^");
+    let json = classify(&r, &["--base", &base, "--head", &s, "--json"]);
+    assert_merged_rows(&json);
+}
+
+#[test]
+fn head_reads_a_rebase_merge_with_the_commit_before_the_first_commit() {
+    let r = project(HEAD_KEYS, &with_ward(&["ci/test.yml"]));
+    let before = r.git_out(&["rev-parse", "HEAD"]);
+    r.write("src/dose.py", "x = 2\n");
+    r.write("ci/test.yml", "name: test again\n");
+    r.write("src/other.py", "y = 2\n");
+    r.commit("feat: build dose");
+    let last = r.git_out(&["rev-parse", "HEAD"]);
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&["merge", "-q", "--ff-only", "feature"]);
+    r.write("src/later.py", "l = 1\n");
+    r.commit("chore: a later commit");
+    let json = classify(&r, &["--base", &before, "--head", &last, "--json"]);
+    assert_merged_rows(&json);
+}
+
+#[test]
+fn head_reads_the_keys_of_the_working_tree_and_the_commit_for_the_rest() {
+    // The tree of the pull request has no key, and the working tree has them.
+    let (r, m) = merged("merge", "");
+    let base = format!("{m}^1");
+    let args = ["--base", base.as_str(), "--head", m.as_str(), "--json"];
+    let before = classify(&r, &args);
+    assert!(!before.contains("\"row\":\"watch\""), "{before}");
+    add_head_keys(&r);
+    assert_merged_rows(&classify(&r, &args));
+    // The control: with no `--head`, the working tree gives other paths.
+    let plain = classify(&r, &["--base", &base, "--json"]);
+    assert!(plain.contains("ci/extra.yml"), "{plain}");
+}
+
+#[test]
+fn head_reads_a_pull_request_that_deleted_the_folder_of_its_change() {
+    let r = project(HEAD_KEYS, &nothing);
+    r.write("src/dose.py", "x = 2\n");
+    r.write("ci/test.yml", "name: test again\n");
+    r.git(&["rm", "-rq", "docs/intent/dose"]);
+    r.commit("feat: build dose");
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&[
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        "Merge pull request #1",
+        "feature",
+    ]);
+    let m = r.git_out(&["rev-parse", "HEAD"]);
+    // The folder is not in the tree of the merge, so no slug is needed.
+    assert!(!r.dir.join("docs/intent/dose").exists());
+    let base = format!("{m}^1");
+    let json = classify(&r, &["--base", &base, "--head", &m, "--json"]);
+    let dose = change_json(&json, "dose");
+    assert!(
+        dose.contains("`ci/test.yml` matches `ci/**` of `watch-paths`"),
+        "{json}"
+    );
+}
+
+#[test]
+fn head_needs_base_and_a_commit() {
+    let (r, m) = merged("merge", HEAD_KEYS);
+    let (code, out, err) = r.run(&["classify", "--head", &m]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(
+        err.contains(
+            "--head needs --base; for a merged pull request, pass the first parent of the commit, such as `--base <rev>^1`"
+        ),
+        "{err}"
+    );
+    let base = format!("{m}^1");
+    let (code, out, err) = r.run(&["classify", "--base", &base, "--head", "nothing"]);
+    assert_eq!(code, 3, "{out}{err}");
+    assert!(err.contains("`nothing` is not a commit here"), "{err}");
+    let (code, out, err) = r.run(&["classify", "--base", "nothing", "--head", &m]);
+    assert_eq!(code, 3, "{out}{err}");
+    assert!(err.contains("`nothing` is not a commit here"), "{err}");
+}
+
+#[test]
+fn head_is_an_unknown_option_of_the_other_commands() {
+    let (r, m) = merged("merge", HEAD_KEYS);
+    for args in [
+        vec!["next", "dose", "--head", &m],
+        vec!["status", "--head", &m],
+        vec!["check", "--head", &m],
+    ] {
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 2, "{args:?}: {out}{err}");
+        assert!(err.contains("unknown option `--head`"), "{args:?}: {err}");
+    }
+}
+
+// The note of a replaced base (rule 11 of the change `class-proposal-noise`)
+
+/// The note of `check` for an older `--base`, as the 4 commands print it.
+fn raised(rev: &str, sha12: &str) -> String {
+    format!(
+        "`--base {rev}` is older than the merge base of HEAD and origin/HEAD ({sha12}), so the change checks use that merge base: the commits between them are merged pull requests, and a squash merge keeps no approval commit"
+    )
+}
+
+/// A project whose `main` has one more commit after the tag `v0`, and whose
+/// `origin/HEAD` names the tip of `main`. The branch `feature` starts there and
+/// edits `src/dose.py`. `--base v0` is older than the merge base of `origin/HEAD`.
+fn raised_project() -> Repo {
+    let r = project("watch-paths = [\"ci/**\"]\n", &nothing);
+    r.git(&["tag", "v0"]);
+    r.git(&["checkout", "-q", "main"]);
+    r.write("src/other.py", "y = 2\n");
+    r.commit("second");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-B", "feature", "main"]);
+    touch(&r);
+    r
+}
+
+fn short_of(r: &Repo, rev: &str) -> String {
+    r.git_out(&["rev-parse", rev])[..12].to_string()
+}
+
+#[test]
+fn classify_prints_the_note_of_a_replaced_base() {
+    let r = raised_project();
+    let note = raised("v0", &short_of(&r, "origin/HEAD"));
+    let out = classify(&r, &["--base", "v0"]);
+    assert!(out.starts_with(&format!("note: {note}\n")), "{out}");
+    assert_eq!(out.matches("is older than").count(), 1, "{out}");
+    let json = classify(&r, &["--base", "v0", "--json"]);
+    assert!(json.contains(&format!("\"notes\":[\"{note}\"]")), "{json}");
+    // The base that it reads is the later merge base.
+    let full = r.git_out(&["rev-parse", "origin/HEAD"]);
+    assert!(json.contains(&format!("\"base\":\"{full}\"")), "{json}");
+}
+
+#[test]
+fn classify_prints_no_note_for_a_base_that_stays() {
+    // The guard: no `--base`, and a base at the merge base with `origin/HEAD`.
+    let r = raised_project();
+    assert!(!classify(&r, &[]).contains("is older than"));
+    let out = classify(&r, &["--base", "origin/HEAD"]);
+    assert!(!out.contains("is older than"), "{out}");
+    let json = classify(&r, &["--base", "origin/HEAD", "--json"]);
+    assert!(json.contains("\"notes\":[]"), "{json}");
+}
+
+#[test]
+fn next_prints_the_note_of_a_replaced_base() {
+    let r = raised_project();
+    let note = raised("v0", &short_of(&r, "origin/HEAD"));
+    let out = next(&r, &["--base", "v0"]);
+    assert_eq!(out.matches(&format!("note: {note}\n")).count(), 1, "{out}");
+    let json = next(&r, &["--base", "v0", "--json"]);
+    assert!(json.contains(&format!("\"notes\":[\"{note}\"")), "{json}");
+    assert!(!next(&r, &[]).contains("is older than"));
+}
+
+#[test]
+fn status_prints_the_note_of_a_replaced_base() {
+    let r = raised_project();
+    let note = raised("v0", &short_of(&r, "origin/HEAD"));
+    let out = status(&r, &["--base", "v0"]);
+    assert_eq!(out.matches(&format!("note: {note}\n")).count(), 1, "{out}");
+    let json = status(&r, &["--base", "v0", "--json"]);
+    assert!(json.contains(&format!("\"notes\":[\"{note}\"]")), "{json}");
+    assert!(!status(&r, &[]).contains("is older than"));
+}
+
+// The calls of git with no key of the rows `watch` and `size`
+
+/// The base has the change `dose` with the intent status `status` and an open
+/// task. The branch edits its code and does not touch its folder, and the subject
+/// of the commit names it. `keys` holds the keys of `[change]`.
+fn held_project(keys: &str, status: &str) -> Repo {
+    let intent = intent_text(Some("routine"), None)
+        .replace("status: accepted", &format!("status: {status}"));
+    let r = project_with(
+        &config("three-class", "standard", keys, ""),
+        &intent,
+        &["src/dose.py"],
+        &nothing,
+    );
+    touch(&r);
+    r.commit("feat: build dose");
+    r
+}
+
+/// The arguments of each git call of `args`, one call on each line. A stub `git`
+/// on `PATH` writes them to a log.
+fn git_calls(r: &Repo, args: &[&str]) -> Vec<String> {
+    let path = std::env::var_os("PATH").expect("PATH is set");
+    let real = std::env::split_paths(&path)
+        .map(|d| d.join("git"))
+        .find(|p| p.is_file())
+        .expect("git is on PATH");
+    let stubs = Repo::empty();
+    let log = stubs.dir.join("calls");
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+        log.display(),
+        real.display()
+    );
+    let bin = stubs.dir.join("bin");
+    stub_bin(&bin, "git", &script);
+    let mut full: Vec<&str> = args.to_vec();
+    full.push("--no-cache");
+    let (code, out, err) = r.run_env(&full, &[("PATH", &path_with(&bin))], &[]);
+    assert!(code == 0 || code == 1, "{args:?} exit {code}\n{out}{err}");
+    fs::read_to_string(&log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// The read of the subjects of the commits of the branch.
+fn reads_subjects(calls: &[String]) -> bool {
+    calls.iter().any(|c| c.contains("log --format=%B"))
+}
+
+/// With no `watch-paths` and no `large-change`, no row can use the change of the
+/// branch, so no command reads the subjects of the commits.
+#[test]
+fn with_no_key_of_the_rows_watch_and_size_no_command_reads_the_subjects() {
+    for keys in ["", PATHS] {
+        for args in [
+            vec!["status"],
+            vec!["next", "dose"],
+            vec!["classify", "dose"],
+            vec!["classify"],
+            vec!["check"],
+        ] {
+            let calls = git_calls(&held_project(keys, "accepted"), &args);
+            assert!(!reads_subjects(&calls), "{keys:?} {args:?}: {calls:#?}");
+        }
+        // `classify` reads no record, and no step of the rule reads a `draft`
+        // intent, so the `draft` project gives the count of calls of the base.
+        for args in [vec!["classify", "dose"], vec!["classify"]] {
+            let started = git_calls(&held_project(keys, "accepted"), &args);
+            let draft = git_calls(&held_project(keys, "draft"), &args);
+            assert_eq!(
+                started.len(),
+                draft.len(),
+                "git calls of {args:?} with {keys:?}"
+            );
+        }
+    }
+    // The control: with a key, `classify` reads them.
+    let keys = "watch-paths = [\"ci/**\"]\n";
+    let calls = git_calls(&held_project(keys, "accepted"), &["classify", "dose"]);
+    assert!(reads_subjects(&calls), "{calls:#?}");
 }
 
 // `implements:` in `classify`

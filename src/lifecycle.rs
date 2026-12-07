@@ -189,6 +189,58 @@ pub fn newer_merge_base(git: &Git, older: &str) -> Option<String> {
     (newer != older && git.is_ancestor(older, &newer)).then_some(newer)
 }
 
+/// The base of `classify --head` (ADR 0040, amendment of 2026-12-07, rule 8): the
+/// merge base of `--base` and the commit `head`. No later merge base with
+/// `origin/HEAD` replaces it, and no note says so. It returns `None` if the policy
+/// is `none`, if `--base` is absent, or if the 2 commits have no merge base. It
+/// returns an error if `--base` is not a commit.
+pub fn head_base(
+    config: &Config,
+    git: &Git,
+    base: Option<&str>,
+    head: &str,
+) -> Result<Option<String>, String> {
+    if config.change_policy == ChangePolicy::None {
+        return Ok(None);
+    }
+    let Some(rev) = base else {
+        return Ok(None);
+    };
+    let given = git.commit(rev).ok_or_else(|| {
+        format!(
+            "base `{rev}` is not a commit here; fetch it first (a depth-1 fetch of the base commit is enough)"
+        )
+    })?;
+    Ok(git.merge_base(&given, head))
+}
+
+/// The note that `check`, `classify`, `next` and `status` print when a later
+/// merge base with `origin/HEAD` replaces an older `--base` (design 0.7.1, B10).
+/// `rev` is the text of `--base`, and `base` is the merge base that replaces it.
+/// The 4 commands use this one text.
+pub fn raised_base_note(rev: &str, base: &str) -> String {
+    format!(
+        "`--base {rev}` is older than the merge base of HEAD and origin/HEAD ({}), so the change checks use that merge base: the commits between them are merged pull requests, and a squash merge keeps no approval commit",
+        &base[..base.len().min(12)]
+    )
+}
+
+/// The note of [`raised_base_note`] for `classify`, `next` and `status`, or
+/// `None`. `base_arg` is `--base`, and `used` is the lifecycle base that
+/// [`change_base`] gave. The note applies when `--base` is set and the base that
+/// the commands use differs from the merge base of `--base` and `HEAD`, which is
+/// the base that `check` also compares.
+pub fn raised_note(git: &Git, base_arg: Option<&str>, used: Option<&str>) -> Option<String> {
+    let rev = base_arg?;
+    let used = used?;
+    let given = git.commit(rev)?;
+    let older = match git.commit("HEAD") {
+        Some(h) => git.merge_base(&given, &h).unwrap_or(given),
+        None => given,
+    };
+    (older != used).then(|| raised_base_note(rev, used))
+}
+
 /// SD923 and SD924 skip an `approved` plan that a commit added when
 /// `spec-dna.toml` pinned a version before 0.7.0 (design 0.7.1, B5). The
 /// templates of 0.6 already had `Files:` and `Verify:`, so only the history
@@ -2715,6 +2767,18 @@ fn class_too_low(ctx: &Ctx, changes: &[DiffChange]) -> Result<Vec<Diag>, String>
     let risky = facts.risky();
     let layer_of_path = |path: &str| -> String { facts.layer_of_path(path) };
     let mut out = Vec::new();
+    // The changes of the branch (rule 1) read the keys of the rows `watch` and
+    // `size`. With no key, no row applies, and no commit is read.
+    let on = !config.watch_paths.is_empty() || config.large_change.is_some();
+    let branch = if on {
+        branch_changes(ctx, changes)
+    } else {
+        Vec::new()
+    };
+    // A change of the branch that the diff does not hold gets the rows `watch`
+    // and `size` only. It is no change of the diff, so `sole` and the rows of
+    // 0.8.2 do not read it.
+    let extra = branch_extras(ctx, changes, &branch);
     if changes.is_empty() {
         for (id, list) in by_document(&risky) {
             let first = list[0];
@@ -2744,18 +2808,21 @@ fn class_too_low(ctx: &Ctx, changes: &[DiffChange]) -> Result<Vec<Diag>, String>
                 ));
             }
         }
-        return Ok(out);
+        if extra.is_empty() {
+            return Ok(out);
+        }
     }
-    let sole = changes.len() == 1;
     let keyed = Keyed::read(ctx)?;
-    for ch in changes {
+    for (i, ch) in changes.iter().chain(&extra).enumerate() {
+        // `None` for a change of `extra`: the diff does not hold it.
+        let sole = (i < changes.len()).then_some(changes.len() == 1);
         let Some(intent) = &ch.change.intent else {
             continue;
         };
         if ch.change.class != Class::Routine {
             continue;
         }
-        let rows = change_rows(ctx, &facts, &risky, &keyed, ch, sole);
+        let rows = change_rows(ctx, &facts, &risky, &keyed, ch, sole, &branch);
         let implements = if rows.iter().any(|r| r.id.is_new()) {
             implements_state(ctx, ch)
         } else {
@@ -2831,28 +2898,151 @@ impl<'a> Keyed<'a> {
     }
 }
 
+/// The changes of the branch (ADR 0040, amendment of 2026-12-07, rule 1), as
+/// the folders of the changes, in this order of steps:
+///
+/// 1. Each change of `diff` that the diff touches or that a commit of the branch
+///    added: the changes with an origin other than `FilesMatch`.
+/// 2. Else each started change whose slug is a whole word in the subject of a
+///    commit of the branch ([`names_slug`]).
+/// 3. Else the only started change with an open task whose `Files` match a path
+///    of the diff.
+/// 4. Else none.
+///
+/// `diff` is the list of the changes of the diff. Steps 2 and 3 read the head
+/// tree, and step 2 reads one `git log` of the branch. A started change has an
+/// intent with the status `accepted`. An open task is a line `- [ ]`, so step 3
+/// reads the box and not `PlanTask::is_open`, which also skips the tasks that
+/// `finish` closes.
+fn branch_changes(ctx: &Ctx, diff: &[DiffChange]) -> Vec<String> {
+    let first: Vec<String> = diff
+        .iter()
+        .filter(|c| c.origin != Origin::FilesMatch)
+        .map(|c| c.change.dir.clone())
+        .collect();
+    if !first.is_empty() {
+        return first;
+    }
+    let started: Vec<Change> = change::collect(ctx.head)
+        .into_iter()
+        .filter(|c| c.intent_status() == "accepted")
+        .collect();
+    if !ctx.base_rev.is_empty()
+        && !started.is_empty()
+        && let Ok(subjects) = ctx.git.branch_subjects(ctx.base_rev)
+    {
+        let named: Vec<String> = started
+            .iter()
+            .filter(|c| subjects.iter().any(|s| names_slug(s, &c.slug)))
+            .map(|c| c.dir.clone())
+            .collect();
+        if !named.is_empty() {
+            return named;
+        }
+    }
+    let mut open = started.into_iter().filter(|c| {
+        if !c.tasks(ctx.head).iter().any(|t| !t.done) {
+            return false;
+        }
+        let files = c.files(ctx.head);
+        ctx.diff
+            .files
+            .iter()
+            .any(|(p, _)| change::in_scope(&files, p))
+    });
+    match (open.next(), open.next()) {
+        (Some(only), None) => vec![only.dir],
+        _ => Vec::new(),
+    }
+}
+
+/// True if `slug` is a whole word in `subject`: no letter, digit, `-` or `_`
+/// stands just before it and just after it. Thus `feat: build dose-limit` names
+/// `dose-limit`, and `dose-limits` and `dose-limit-2` do not.
+fn names_slug(subject: &str, slug: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    !slug.is_empty()
+        && subject.match_indices(slug).any(|(at, m)| {
+            !subject[..at].chars().next_back().is_some_and(word)
+                && !subject[at + m.len()..].chars().next().is_some_and(word)
+        })
+}
+
+/// The changes of the branch that are not in `diff`, as changes of the head
+/// tree. They get the rows `watch` and `size` only.
+fn branch_extras(ctx: &Ctx, diff: &[DiffChange], branch: &[String]) -> Vec<DiffChange> {
+    let missing: Vec<&String> = branch
+        .iter()
+        .filter(|d| !diff.iter().any(|c| c.change.dir == **d))
+        .collect();
+    if missing.is_empty() {
+        return Vec::new();
+    }
+    change::collect(ctx.head)
+        .into_iter()
+        .filter(|c| missing.contains(&&c.dir))
+        .map(|c| make(ctx, c, Origin::FilesMatch, Side::Head))
+        .collect()
+}
+
+/// The paths of the diff that belong to `ch` for the rows `watch` and `size`
+/// and for its moment (rule 3), or `None` when `ch` is no change of the branch.
+/// With one change of the branch, each path of the diff belongs to it. With more,
+/// a path belongs to each change whose folder or `Files` hold it.
+fn branch_paths<'a>(ctx: &'a Ctx, branch: &[String], ch: &DiffChange) -> Option<Vec<&'a str>> {
+    if !branch.contains(&ch.change.dir) {
+        return None;
+    }
+    let all = ctx.diff.files.iter().map(|(p, _)| p.as_str());
+    if branch.len() == 1 {
+        return Some(all.collect());
+    }
+    let folder = format!("{}/", ch.change.dir);
+    Some(
+        all.filter(|p| p.starts_with(&folder) || change::in_scope(&ch.files, p))
+            .collect(),
+    )
+}
+
+/// The moment of a change when a key of the rows `watch` and `size` is set: it
+/// reads the paths of rule 3, so a change that is not a change of the branch has
+/// the moment `plan` or `none`.
+fn moment_of(ctx: &Ctx, branch: &[String], ch: &DiffChange) -> floor::Moment {
+    let own = branch_paths(ctx, branch, ch).unwrap_or_default();
+    floor::moment(&ch.change.dir, own, ch.change.plan.is_some())
+}
+
 /// The rows of one change, in the order of the table: the 3 rows of 0.8.2, then
-/// `watch` and `size` when a key is on. `sole` is true when no other change
-/// touches the diff, so each path of the diff is a path of this change.
+/// `watch` and `size` when a key is on. `sole` is `None` for a change of the
+/// branch that the diff does not hold: it gets no row of 0.8.2, which apply as
+/// before to the changes of the diff (rule 4). Else `sole` is true when no other
+/// change touches the diff, so each path of the diff is a path of this change.
+/// The rows `watch` and `size` read `branch`, the changes of the branch (rule 2).
 fn change_rows(
     ctx: &Ctx,
     facts: &MinimumFacts,
     risky: &[ReqChange],
     keyed: &Keyed,
     ch: &DiffChange,
-    sole: bool,
+    sole: Option<bool>,
+    branch: &[String],
 ) -> Vec<floor::Row> {
-    let mine = |path: &str| sole || change::in_scope(&ch.files, path);
-    let mut rows = facts.rows(
-        risky,
-        &ch.files,
-        &ch.targets,
-        ch.delta_count,
-        matches!(ch.side, Side::Base),
-        &mine,
-    );
+    let mut rows = match sole {
+        Some(sole) => {
+            let mine = |path: &str| sole || change::in_scope(&ch.files, path);
+            facts.rows(
+                risky,
+                &ch.files,
+                &ch.targets,
+                ch.delta_count,
+                matches!(ch.side, Side::Base),
+                &mine,
+            )
+        }
+        None => Vec::new(),
+    };
     if keyed.on {
-        rows.extend(new_rows(ctx, ch, keyed, &mine));
+        rows.extend(new_rows(ctx, ch, keyed, branch));
     }
     rows
 }
@@ -2905,32 +3095,30 @@ fn diff_lines(ctx: &Ctx) -> Result<HashMap<String, u64>, String> {
         .collect())
 }
 
-/// The rows `watch` and `size` of one change. A path counts when it belongs to
-/// the change and rule 6 counts it. An item of `Files` counts as its text.
-fn new_rows(
-    ctx: &Ctx,
-    ch: &DiffChange,
-    keyed: &Keyed,
-    mine: &dyn Fn(&str) -> bool,
-) -> Vec<floor::Row> {
-    let own: Vec<&str> = ctx
-        .diff
-        .files
-        .iter()
-        .map(|(p, _)| p.as_str())
-        .filter(|p| mine(p))
-        .collect();
+/// The rows `watch` and `size` of one change. Only a change of the branch gets
+/// them (rule 2). A path counts when it belongs to the change (rule 3) and rule 6
+/// of the class floor counts it. An item of `Files` counts as its text.
+fn new_rows(ctx: &Ctx, ch: &DiffChange, keyed: &Keyed, branch: &[String]) -> Vec<floor::Row> {
+    let Some(own) = branch_paths(ctx, branch, ch) else {
+        return Vec::new();
+    };
     let moment = floor::moment(
         &ch.change.dir,
         own.iter().copied(),
         ch.change.plan.is_some(),
     );
-    let items: Vec<&str> = ch
-        .files
-        .iter()
-        .map(String::as_str)
-        .filter(|i| keyed.tools.item_counts(i))
-        .collect();
+    // At the moment `code`, the row `watch` reads the paths of the diff only
+    // (rule 6). At the moment `plan`, it also reads the items of `Files`, so a
+    // person can raise the class before the approval of the plan.
+    let items: Vec<&str> = if moment == floor::Moment::Code {
+        Vec::new()
+    } else {
+        ch.files
+            .iter()
+            .map(String::as_str)
+            .filter(|i| keyed.tools.item_counts(i))
+            .collect()
+    };
     keyed_rows(ctx, keyed, &own, &items, moment)
 }
 
@@ -3076,8 +3264,11 @@ pub struct Floors {
 /// with no base, the rows read the head tree only, and `implements:` never
 /// counts. A change that the diff deletes has the facts of the base tree.
 ///
-/// `sole` comes from the whole diff and never from `which`, so the rows of a
-/// change are the same for each value of `which`.
+/// `sole` and the changes of the branch come from the whole diff and never from
+/// `which`. So the rows of a change of the diff are the same for each value of
+/// `which`. A change of the branch that the diff does not hold differs: with
+/// `Which::Diff` it gets the rows `watch` and `size` only (rule 4), and the other 2
+/// values also give it the rows of 0.8.2 from its delta and its `Files`.
 pub fn floors(
     config: &Config,
     git: &Git,
@@ -3126,7 +3317,20 @@ pub fn floors(
         Vec::new()
     };
     let in_diff = all.len();
-    if !matches!(which, Which::Diff) {
+    // The changes of the branch (rule 1) come from the changes of the diff, and
+    // before the other changes of the head tree join the list. Only the rows
+    // `watch` and `size` use them, so with no key of these rows no commit subject
+    // is read, and the output is the output of 0.9.0.
+    let branch = if keyed.on {
+        branch_changes(&ctx, &all)
+    } else {
+        Vec::new()
+    };
+    if matches!(which, Which::Diff) {
+        // A change of the branch that the diff does not hold has its own block.
+        let extra = branch_extras(&ctx, &all, &branch);
+        all.extend(extra);
+    } else {
         let seen: HashSet<String> = all.iter().map(|c| c.change.dir.clone()).collect();
         for ch in change::collect(head) {
             let wanted = match which {
@@ -3148,18 +3352,25 @@ pub fn floors(
         if !wanted {
             continue;
         }
-        let sole = in_diff == 1 && i == 0;
-        let rows = change_rows(&ctx, &facts, &risky, &keyed, ch, sole);
-        let mine = |p: &str| sole || change::in_scope(&ch.files, p);
-        let moment = floor::moment(
-            &ch.change.dir,
-            ctx.diff
+        // `classify` with no slug appends the changes of the branch that the diff
+        // does not hold after the `in_diff` changes. The other 2 forms of `which`
+        // append the changes that they read, which keep the rows of 0.8.2.
+        let extra = matches!(which, Which::Diff) && i >= in_diff;
+        let sole = (!extra).then_some(in_diff == 1 && i == 0);
+        let rows = change_rows(&ctx, &facts, &risky, &keyed, ch, sole, &branch);
+        let moment = if keyed.on {
+            moment_of(&ctx, &branch, ch)
+        } else {
+            // The rule of 0.9.0: a path belongs to a change when it is the only
+            // change of the diff, or when its `Files` match the path.
+            let mine = ctx
+                .diff
                 .files
                 .iter()
                 .map(|(p, _)| p.as_str())
-                .filter(|p| mine(p)),
-            ch.change.plan.is_some(),
-        );
+                .filter(|p| sole == Some(true) || change::in_scope(&ch.files, p));
+            floor::moment(&ch.change.dir, mine, ch.change.plan.is_some())
+        };
         let implements = match ch.change.implements {
             None => floor::Implements::None,
             Some(_) => match implements_state(&ctx, ch) {
@@ -3186,49 +3397,62 @@ pub fn floors(
     }
     out.changes.sort_by(|a, b| a.slug.cmp(&b.slug));
     if matches!(which, Which::Diff) {
-        out.diff = unheld_floor(&ctx, &facts, &risky, &keyed, &all[..in_diff]);
+        out.diff = unheld_floor(&ctx, &facts, &risky, &keyed, (&all, in_diff), &branch);
     }
     Ok(out)
 }
 
-/// The proposal of the paths of the diff that no change of `changes` holds. A
-/// change holds the paths of its folder and of its `Files`, or each path when it
-/// is the only change of the diff (rule 8). The row `owner` applies only when the
-/// diff has no change (rule 5).
+/// The proposal of the paths of the diff that no change holds. It reads 2 sets of
+/// paths (rule 5). The rows of 0.8.2 read the paths that no change of the diff
+/// holds: a change holds the paths of its folder and of its `Files`, or each path
+/// when it is the only change of the diff. The rows `watch` and `size` read the
+/// paths that no change of the branch holds (rule 3). The row `owner` applies
+/// only when the diff has no change. `all` is the list of the changes of the
+/// diff, the first `in_diff` of them, then the changes of the branch that the
+/// diff does not hold. The block is `None` when both sets are empty.
 fn unheld_floor(
     ctx: &Ctx,
     facts: &MinimumFacts,
     risky: &[ReqChange],
     keyed: &Keyed,
-    changes: &[DiffChange],
+    (all, in_diff): (&[DiffChange], usize),
+    branch: &[String],
 ) -> Option<DiffFloor> {
-    if changes.len() == 1 {
-        return None;
-    }
-    let folders: Vec<String> = changes
-        .iter()
-        .map(|c| format!("{}/", c.change.dir))
-        .collect();
-    let held = |p: &str| {
-        changes
-            .iter()
-            .zip(&folders)
-            .any(|(c, f)| change::in_scope(&c.files, p) || p.starts_with(f.as_str()))
+    let changes = &all[..in_diff];
+    let holds = |c: &DiffChange, p: &str| {
+        change::in_scope(&c.files, p) || p.starts_with(&format!("{}/", c.change.dir))
     };
-    let free: Vec<&str> = ctx
-        .diff
-        .files
-        .iter()
-        .map(|(p, _)| p.as_str())
-        .filter(|p| !held(p))
-        .collect();
-    if free.is_empty() {
+    let paths = || ctx.diff.files.iter().map(|(p, _)| p.as_str());
+    let free: Vec<&str> = if changes.len() == 1 {
+        Vec::new()
+    } else {
+        paths()
+            .filter(|p| !changes.iter().any(|c| holds(c, p)))
+            .collect()
+    };
+    let free_keyed: Vec<&str> = if keyed.on && branch.len() != 1 {
+        paths()
+            .filter(|p| {
+                !all.iter()
+                    .any(|c| branch.contains(&c.change.dir) && holds(c, p))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if free.is_empty() && free_keyed.is_empty() {
         return None;
     }
     let mine = |p: &str| free.contains(&p);
     let mut rows = facts.rows(risky, &[], &[], 0, false, &mine);
-    if keyed.on {
-        rows.extend(keyed_rows(ctx, keyed, &free, &[], floor::Moment::Code));
+    if !free_keyed.is_empty() {
+        rows.extend(keyed_rows(
+            ctx,
+            keyed,
+            &free_keyed,
+            &[],
+            floor::Moment::Code,
+        ));
     }
     if changes.is_empty() {
         for p in &free {
@@ -4191,6 +4415,35 @@ mod tests {
 
     fn all(_: &Doc) -> bool {
         true
+    }
+
+    #[test]
+    fn a_slug_is_named_only_as_a_whole_word() {
+        let yes = [
+            ("feat: build dose-limit", "dose-limit"),
+            ("dose-limit", "dose-limit"),
+            ("fix(dose): more", "dose"),
+            ("feat: dose, then more", "dose"),
+            ("feat: build dose-limits and dose-limit", "dose-limit"),
+            ("feat: build [dose-limit] (#12)", "dose-limit"),
+        ];
+        for (subject, slug) in yes {
+            assert!(names_slug(subject, slug), "{subject}: {slug}");
+        }
+        let no = [
+            ("feat: build dose-limits", "dose-limit"),
+            ("feat: build dose-limit-2", "dose-limit"),
+            ("feat: build dose-limit", "dose"),
+            ("feat: build my_dose", "dose"),
+            ("feat: build dose_x", "dose"),
+            ("feat: build overdose", "dose"),
+            ("feat: build dose2", "dose"),
+            ("feat: build Dose", "dose"),
+            ("feat: build it", ""),
+        ];
+        for (subject, slug) in no {
+            assert!(!names_slug(subject, slug), "{subject}: {slug}");
+        }
     }
 
     #[test]

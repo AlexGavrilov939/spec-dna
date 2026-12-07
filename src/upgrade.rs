@@ -1264,8 +1264,11 @@ const MAX_GATE_PATHS: usize = 8;
 /// The note on the test gates and the rule files that no glob of
 /// `[change] watch-paths` or `high-risk-paths` matches (ADR 0040, rule 23), or
 /// `None`. The files are the detected list of `init` (`detect::watch_paths`), and
-/// `tracked` holds the paths that git tracks. A project of `lite`, a project with
-/// the policy `none` and a configuration that does not parse get no note.
+/// `tracked` holds the paths that git tracks. An item of the list can be a glob
+/// of a rule folder, such as `.cursor/rules/**`. The note names it, and it reads
+/// the glob as a path: a glob of the configuration must match this text. A project
+/// of `lite`, a project with the policy `none` and a configuration that does not
+/// parse get no note.
 /// `upgrade` adds no key: the note only names the files.
 fn gates_note(
     text: &str,

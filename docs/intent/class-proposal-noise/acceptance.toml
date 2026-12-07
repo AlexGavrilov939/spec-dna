@@ -1,0 +1,107 @@
+format = 2
+change = "class-proposal-noise"
+scope = ["/private/var/www/spec-dna-lab/session-45/classify-history.md", "CHANGELOG.md", "acceptance.toml", "docs/adr/0040-the-class-floor-and-classify.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/glossary.md", "docs/guides/change.md", "docs/init.md", "src/approval.rs", "src/detect.rs", "src/floor.rs", "src/git.rs", "src/lifecycle.rs", "src/main.rs", "src/stage.rs", "src/upgrade.rs", "tests/class_floor.rs", "tests/classify_cmd.rs", "tests/golden/classify/size.json", "tests/golden/classify/size.txt", "tests/init_profiles.rs", "tests/upgrade_cli.rs"]
+paths = ["src/approval.rs", "src/detect.rs", "src/floor.rs", "src/git.rs", "src/lifecycle.rs", "src/main.rs", "src/stage.rs", "src/upgrade.rs", "tests/class_floor.rs", "tests/classify_cmd.rs", "tests/golden/classify/size.json", "tests/golden/classify/size.txt", "tests/init_profiles.rs", "tests/upgrade_cli.rs"]
+tree = "51024ad3d6dbd490"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "1a4954e330fa8356"
+session = "099e5603-e12f-48a4-b395-e0bf9d55006d"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `pre-commit run --all-files`, `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` pass on 14b5abb0. The full `cargo test --no-fail-fast` passes: 96 suites, 4465 passed, 0 failed, 4 ignored."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`spec-dna check --base origin/master` with the tree binary: 0 new errors and 1 new warning (SD703 on ADR 0040). Each path of the diff is in `Files` or in the folder of the change."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1 step 1 and rule 2, in a scratch repository with 4 started routine changes and `watch-paths = [\"Makefile\", \"ci/**\"]`: the diff touches the folder of `alpha` and edits `Makefile`, which only the `Files` of `beta` list. SD917 and `classify` give the row `watch` to `alpha` (moment `code`), and `beta` gets no row (moment `plan`)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1 step 2: the commit `feat: build beta` edits `Makefile` and `src/a.py`, so the `Files` of `alpha` and `beta` both match. Only `beta` gets SD917. A commit `feat: build dose-limit` makes `dose-limit` the change of the branch although the diff does not hold it: SD917, `classify`, `classify dose-limit` and `status --json` agree, `dose` is not named, and `beta` gets no row."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1 steps 3 and 4: the subject `wip` with only `Makefile` in the diff makes `beta` the change of the branch. With `Makefile` and `src/a.py`, 2 changes with open tasks match: no SD917, and `classify` shows the row `watch` in the block `diff`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3 and rule 5: the diff touches the folders of `alpha` and `beta`, `Makefile`, `src/a.py`, `ci/t.yml` and 2 free paths. `beta` gets `Makefile`, `alpha` gets no watched path, and the block `diff` holds only `ci/t.yml` for the row `watch`. 3 free files at `files = 3` give no row `size` (equal is not more)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6: a diff that touches only the folder of `beta` (moment `plan`) gives the row `watch` from the item `Makefile` of its `Files`. One more code path (moment `code`) removes the row. A path under `.spec-dna/` keeps the moment `plan`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 8 to 10: `classify --base M^1 --head M` on a `--no-ff` merge reads the tip of the branch (subject `feat: build beta`) and gives the row of `beta` only. An edit and an untracked file of the working tree under `ci/**` do not count. An uncommitted `spec-dna.toml` of the working tree with other keys applies, and the reason of the row `size` is the text of rule 7 (2 files, 4 lines). The squash form `--base S^ --head S` gives the same rows."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 9 and errors: `--head` with no `--base` exits with 2 and the message of rule 9. `--head nothing` exits with 3, and `--base nothing --head M` exits with 3. `next`, `status` and `check` with `--head` exit with 2 as an unknown option. A pull request that deleted the folder of its change reads with no slug (facts of the base tree), a slug exits with 5, and `--base X --head X` prints no change."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 11: with an older `--base` and a later merge base with `origin/HEAD`, `classify`, `next` and `status` print the note of `check` byte for byte, in the text and in `notes` of the JSON. A `--base` that stays and `classify --head` print no such note. With no `origin/HEAD`, `next` prints the reason of the missing base once."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 12: `init --non-interactive` in a repository with names in folders lists `.claude/rules/**`, `.cursor/rules/**`, `.github/instructions/**`, `a/b/GEMINI.md`, `packages/web/jest.config.ts`, `pkg/tox.ini` and `sub/AGENTS.md`. It leaves out `vendor/`, `node_modules/`, `tests/fixtures/`, a hidden folder and a nested `.husky/pre-commit`. The note of `upgrade` reads `.cursor/rules/**` as a path that `.cursor/**` matches."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 14: the history test in `src/floor.rs` holds the counts of the replica for each configuration (41/0/20, 37/3/21, 0/19/42 and 0/20/41, 31/3/27). Rule 4: `acceptance.rs` builds its own `MinimumFacts` and the diff does not change it, and the guard `guard_0_8_2_*` passes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Spec rule 3 read as a test with no key: `classify --base M^1 --head M` with no `watch-paths` and no `large-change` gives the moment `code` to `alpha`, which is not the change of the branch (the subject names `beta`). The text of rule 3 says that such a change has the moment `plan` or `none`."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/lifecycle.rs"
+line = 3361
+text = "With no key `watch-paths` and no key `large-change`, `floors` keeps the moment rule of 0.9.0, so a change whose `Files` match the diff shows the moment `code` although it is not the change of the branch. Spec rule 3 has no such condition. No deviation records it. It is a note: rule 3 is about the rows `watch` and `size`, which do not apply with no key; the risks of the plan read the subjects only with a key; and only the label of the moment changes. The owner can confirm the condition or ask for the moment of rule 3 in each case."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0040-the-class-floor-and-classify.md"
+line = 115
+text = "The branch edits the text of the accepted amendment of 2026-12-07 (commit 14b5abb0) to add the moment rule with no key of the finding above. The edit has no new approval. `check --base origin/master` gives a new SD703: the document grew from 13052 to 13210 characters over its budget."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "tests/class_floor.rs"
+line = 277
+text = "The Proof says that the tests of 0.9.0 pass with no edit except the texts of the row `size`. 3 tests change `touch` to `touch_plan` (lines 277, 1058 and 1068, and the helper at 1676), and the help test of `tests/classify_cmd.rs` adds `--head`. Rules 6 and 8 make these edits necessary, and each test keeps its purpose at the moment `plan`. A new test covers the moment `code`. The text of the guard in the spec cannot hold as written."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/class-proposal-noise/plan.md"
+text = "t21 asks for a run of each of the 61 rows of `tests/fixtures/classify/history.json`. The t21 history report outside the repository runs the 30 latest merged pull requests instead. 53 rows are not run, and the 8 rows among the 30 commits are not compared row by row. The binary of the report is older than the last 6 commits of the branch, which change `src/lifecycle.rs` and `src/detect.rs`. The report gives the counts of the 4 configurations next to those of rule 14, the cause of each difference, and 0 SD917 on the 5 latest commits, so rule 15 is met for these parts."

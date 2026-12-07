@@ -25,6 +25,10 @@ pub struct Git {
     /// working tree. The readers of the head tree then use `--cached` and
     /// never read untracked files.
     staged: bool,
+    /// The commit that is the head tree, for `classify --head`. With it, the
+    /// readers of the head tree read this commit and not the working tree, and
+    /// `HEAD` is no part of the reads (see [`Git::at_commit`]).
+    head: Option<String>,
 }
 
 /// A tree entry: path, object id, and whether it is a submodule.
@@ -186,6 +190,7 @@ impl Git {
         Git {
             root: root.to_path_buf(),
             staged: false,
+            head: None,
         }
     }
 
@@ -194,7 +199,48 @@ impl Git {
         Git {
             root: self.root.clone(),
             staged: true,
+            head: None,
         }
+    }
+
+    /// The same repository, with the commit `rev` as its head tree (`classify
+    /// --head`, ADR 0040, amendment of 2026-12-07). `rev` is a commit id. These
+    /// readers then read `rev`, not the working tree and `HEAD`:
+    ///
+    /// - the paths, the lines and the renames of the diff against a base
+    ///   ([`Git::diff_paths`], [`Git::diff_lines`], [`Git::renamed_paths`]), with no
+    ///   untracked file;
+    /// - the files of the head tree ([`Git::head_file`], [`Git::head_file_checked`],
+    ///   [`Git::head_is_symlink`]);
+    /// - the tip of the branch and the lists of its commits ([`Git::branch_tip`],
+    ///   [`Git::branch_subjects`], [`Git::first_parent_commits`]), and the history
+    ///   readers that start at `HEAD` ([`Git::added_by`],
+    ///   [`Git::commits_from_added`], [`Git::deleted_intents`],
+    ///   [`Git::artifact_touches`]).
+    ///
+    /// The readers of the floor that name a revision or a range read it as given:
+    /// [`Git::read_at`], [`Git::file_log`], [`Git::added_intents`],
+    /// [`Git::ls_tree`] and [`Git::branch_walk`]. The caller of the walk of the
+    /// branch passes [`Git::head_rev`]. The readers of the working tree and of the
+    /// index ([`Git::status`], [`Git::ls_files`]) are no part of the floor with a
+    /// head commit, because the caller reads the tree with [`Git::ls_tree`].
+    pub fn at_commit(&self, rev: &str) -> Git {
+        Git {
+            root: self.root.clone(),
+            staged: false,
+            head: Some(rev.to_string()),
+        }
+    }
+
+    /// The revision that names the head tree: the commit of [`Git::at_commit`], or
+    /// `HEAD`.
+    pub fn head_rev(&self) -> &str {
+        self.head.as_deref().unwrap_or("HEAD")
+    }
+
+    /// True if the head tree is a commit that [`Git::at_commit`] set.
+    pub fn head_is_commit(&self) -> bool {
+        self.head.is_some()
     }
 
     /// Returns the paths that the index has as intent-to-add (`git add -N`).
@@ -282,13 +328,14 @@ impl Git {
 
     /// Like `changed_since`, with the kind of each change. A deleted file is
     /// in the result. The diff has no rename detection, so a move is a deletion
-    /// and an addition.
+    /// and an addition. With a head commit ([`Git::at_commit`]), the diff is the
+    /// commit against `rev`, and no untracked file counts.
     pub fn diff_paths(
         &self,
         rev: &str,
         untracked: bool,
     ) -> Result<Vec<(String, PathChange)>, String> {
-        let untracked = untracked && !self.staged;
+        let untracked = untracked && !self.staged && self.head.is_none();
         let mut args = vec!["diff"];
         if self.staged {
             args.push("--cached");
@@ -299,8 +346,9 @@ impl Git {
             "--no-renames",
             "--ignore-submodules=all",
             rev,
-            "--",
         ]);
+        args.extend(self.head.as_deref());
+        args.push("--");
         let out = self.run(&args)?;
         let mut v = Vec::new();
         let mut recs = out.split(|b| *b == 0).filter(|r| !r.is_empty());
@@ -326,13 +374,15 @@ impl Git {
     /// `git diff --numstat`. The paths are the paths of [`Git::diff_paths`]: no
     /// rename detection, so a move is a deletion and an addition. A binary file
     /// has 0 and 0. With `untracked`, each untracked file that git does not
-    /// ignore adds its lines (ADR 0040, rule 4).
+    /// ignore adds its lines (ADR 0040, rule 4). With a head commit
+    /// ([`Git::at_commit`]), the lines are those of the commit against `rev`, and
+    /// no untracked file counts.
     pub fn diff_lines(
         &self,
         rev: &str,
         untracked: bool,
     ) -> Result<Vec<(String, PathLines)>, String> {
-        let untracked = untracked && !self.staged;
+        let untracked = untracked && !self.staged && self.head.is_none();
         let mut args = vec!["diff"];
         if self.staged {
             args.push("--cached");
@@ -343,8 +393,9 @@ impl Git {
             "--no-renames",
             "--ignore-submodules=all",
             rev,
-            "--",
         ]);
+        args.extend(self.head.as_deref());
+        args.push("--");
         let out = self.run(&args)?;
         let mut v = Vec::new();
         for rec in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
@@ -376,20 +427,16 @@ impl Git {
     /// Returns the new paths of the renames between a commit and the working
     /// tree (or the git index, for a `staged` `Git`), with the rename
     /// detection of git. Only a tracked path can be the target of a rename, so
-    /// an untracked file is never in the result.
+    /// an untracked file is never in the result. With a head commit
+    /// ([`Git::at_commit`]), the renames are those of the commit against `rev`.
     pub fn renamed_paths(&self, rev: &str) -> Result<Vec<String>, String> {
         let mut args = vec!["diff"];
         if self.staged {
             args.push("--cached");
         }
-        args.extend([
-            "--name-status",
-            "-z",
-            "-M",
-            "--ignore-submodules=all",
-            rev,
-            "--",
-        ]);
+        args.extend(["--name-status", "-z", "-M", "--ignore-submodules=all", rev]);
+        args.extend(self.head.as_deref());
+        args.push("--");
         let out = self.run(&args)?;
         let mut v = Vec::new();
         let mut recs = out.split(|b| *b == 0).filter(|r| !r.is_empty());
@@ -1030,7 +1077,7 @@ impl Git {
     /// gives `None`: its boundary commit shows each file as added, and the
     /// commit is not the true add. The lookup is one `git log`.
     pub fn added_by(&self, path: &str) -> Result<Option<String>, String> {
-        self.added_at("HEAD", path)
+        self.added_at(self.head_rev(), path)
     }
 
     /// Like `added_by`, for the history of `rev`: the newest commit that is an
@@ -1080,6 +1127,7 @@ impl Git {
             return Ok(Vec::new());
         }
         let spec = format!(":(literal){plan_path}");
+        let head = self.head_rev();
         let out = self.run(&[
             "-c",
             "log.showRoot=true",
@@ -1090,7 +1138,7 @@ impl Git {
             "--no-renames",
             "--diff-filter=A",
             "--format=%H %P",
-            "HEAD",
+            head,
             "--",
             &spec,
         ])?;
@@ -1100,14 +1148,7 @@ impl Git {
             return Ok(Vec::new());
         };
         let has_parent = ids.next().is_some();
-        let out = self.run(&[
-            "rev-list",
-            "--first-parent",
-            "--count",
-            "HEAD",
-            "--not",
-            base,
-        ])?;
+        let out = self.run(&["rev-list", "--first-parent", "--count", head, "--not", base])?;
         let outside = String::from_utf8_lossy(&out).trim().to_string();
         let skip = format!("--skip={outside}");
         let before = format!("{added}^");
@@ -1122,7 +1163,7 @@ impl Git {
             "--format=%x01%H",
             "-z",
             &skip,
-            "HEAD",
+            head,
         ];
         if has_parent {
             args.extend(["--not", &before]);
@@ -1137,15 +1178,17 @@ impl Git {
     /// The merge commit is no commit of the branch. In every other case the tip is
     /// `HEAD`. Examples are a merge of the base into the branch, an octopus
     /// merge, and a merge whose first parent is not the base. The result is `HEAD`
-    /// or a full commit id. It is the one source of the range of the branch.
+    /// or a full commit id. It is the one source of the range of the branch. With
+    /// a head commit ([`Git::at_commit`]), that commit takes the place of `HEAD`,
+    /// so a merge commit with `base` as its first parent gives its second parent.
     pub fn branch_tip(&self, base: &str) -> String {
-        let head = || "HEAD".to_string();
-        let Ok(out) = self.run(&["rev-list", "--no-walk", "--parents", "HEAD"]) else {
+        let head = || self.head_rev().to_string();
+        let Ok(out) = self.run(&["rev-list", "--no-walk", "--parents", self.head_rev()]) else {
             return head();
         };
         let line = String::from_utf8_lossy(&out).trim().to_string();
         let ids: Vec<&str> = line.split_whitespace().collect();
-        // `HEAD`, then its parents.
+        // The head, then its parents.
         let [_, first, second] = ids[..] else {
             return head();
         };
@@ -1170,6 +1213,31 @@ impl Git {
         Ok(String::from_utf8_lossy(&out)
             .lines()
             .map(str::to_string)
+            .collect())
+    }
+
+    /// The subjects of the commits of the branch, newest first: the first line of
+    /// the message of each commit of `<base>..<tip>`, with `<tip>` from
+    /// [`Git::branch_tip`]. The read is one `git log`, and the range holds no test
+    /// merge. An empty subject stays in the list as an empty text.
+    pub fn branch_subjects(&self, base: &str) -> Result<Vec<String>, String> {
+        let range = format!("{base}..{}", self.branch_tip(base));
+        // `%B` is the whole message, so the first line is the subject and a
+        // subject of 2 lines is not joined. A NUL ends each message.
+        let out = self.run(&["log", "--format=%B%x00", &range, "--"])?;
+        let mut messages: Vec<&[u8]> = out.split(|b| *b == 0).collect();
+        // The text after the last NUL belongs to no commit.
+        messages.pop();
+        Ok(messages
+            .into_iter()
+            .map(|m| {
+                String::from_utf8_lossy(m)
+                    .trim_start_matches('\n')
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .to_string()
+            })
             .collect())
     }
 
@@ -1506,7 +1574,8 @@ impl Git {
         since: Option<&str>,
         first_parent: bool,
     ) -> Result<Vec<DeletedIntent>, String> {
-        let range = since.map_or("HEAD".to_string(), |s| format!("{s}..HEAD"));
+        let head = self.head_rev();
+        let range = since.map_or(head.to_string(), |s| format!("{s}..{head}"));
         let spec = intent_glob(dir);
         let mut args = vec![
             "log",
@@ -1648,7 +1717,7 @@ impl Git {
             "--name-status",
             "--format=%x01%H %P|%ct",
             "-z",
-            "HEAD",
+            self.head_rev(),
             "--",
         ];
         args.extend(specs.iter().map(String::as_str));
@@ -1808,6 +1877,10 @@ impl Git {
             let got = self.read_at(&[(String::new(), path.to_string())])?;
             return Ok(got.into_iter().next().flatten());
         }
+        if let Some(rev) = &self.head {
+            let got = self.read_at(&[(rev.clone(), path.to_string())])?;
+            return Ok(got.into_iter().next().flatten());
+        }
         Ok(std::fs::read(self.root.join(path)).ok())
     }
 
@@ -1854,7 +1927,40 @@ impl Git {
                 None => Limited::Absent,
             });
         }
+        if let Some(rev) = &self.head {
+            return self.commit_file_checked(rev, path, limit);
+        }
         Ok(read_limited(&self.root.join(path), limit))
+    }
+
+    /// The file `path` of the commit `rev`, with a size limit, as
+    /// [`Git::head_file_checked`] reads the index: the mode and the size come
+    /// before the read.
+    fn commit_file_checked(&self, rev: &str, path: &str, limit: usize) -> Result<Limited, String> {
+        let entry = self.run(&["ls-tree", "-z", rev, "--", path])?;
+        if entry.is_empty() {
+            return Ok(Limited::Absent);
+        }
+        // One entry whose path is `path` (a folder lists its entries), a blob, and
+        // a regular mode.
+        let mut want = format!("\t{path}").into_bytes();
+        want.push(0);
+        let regular = entry.starts_with(b"100644 blob ") || entry.starts_with(b"100755 blob ");
+        if !regular || !entry.ends_with(&want) || entry.iter().filter(|b| **b == 0).count() != 1 {
+            return Ok(Limited::NotRegular);
+        }
+        let size = self.run(&["cat-file", "-s", &format!("{rev}:{path}")])?;
+        let size: usize = String::from_utf8_lossy(&size)
+            .trim()
+            .parse()
+            .map_err(|_| format!("bad size of `{path}` from git"))?;
+        if size > limit {
+            return Ok(Limited::TooBig);
+        }
+        Ok(match self.head_file(path)? {
+            Some(b) => Limited::Bytes(b),
+            None => Limited::Absent,
+        })
     }
 
     /// True if the head entry of `path` is a symbolic link: the file of the
@@ -1867,6 +1973,11 @@ impl Git {
         if self.staged {
             return self
                 .run(&["ls-files", "-s", "-z", "--", path])
+                .is_ok_and(|out| out.starts_with(b"120000 "));
+        }
+        if let Some(rev) = &self.head {
+            return self
+                .run(&["ls-tree", "-z", rev, "--", path])
                 .is_ok_and(|out| out.starts_with(b"120000 "));
         }
         std::fs::symlink_metadata(self.root.join(path)).is_ok_and(|m| m.file_type().is_symlink())
@@ -3263,5 +3374,179 @@ mod tests {
             assert_eq!(read("sub"), None, "a folder, staged {staged}");
             assert_eq!(read("absent.txt"), None);
         }
+    }
+
+    #[test]
+    fn the_subjects_of_the_branch_are_the_first_lines_of_base_to_tip() {
+        let t = Tmp::new();
+        t.write("a.txt", "a\n");
+        let base = t.commit("a@example.test", "base commit");
+        t.git(&["checkout", "-q", "-b", "feature"]);
+        t.write("a.txt", "b\n");
+        t.commit(
+            "a@example.test",
+            "feat: build dose-limit\n\nA body line that is no subject.",
+        );
+        t.write("a.txt", "c\n");
+        t.commit("a@example.test", "fix: a first line\nsecond line of it");
+        let g = Git::new(&t.dir);
+        // Newest first, the first line of each message, and no commit of the base.
+        assert_eq!(
+            g.branch_subjects(&base).unwrap(),
+            ["fix: a first line", "feat: build dose-limit"]
+        );
+        // A branch with no commit has none.
+        assert!(g.branch_subjects("HEAD").unwrap().is_empty());
+    }
+
+    /// A repository whose `rev` is older than `HEAD`, and whose working tree
+    /// differs from both. The base has `a.txt` and `old.txt`. `rev` edits
+    /// `a.txt`, adds `b.txt` and `link`, and renames `old.txt`. The commit after
+    /// `rev` adds `d.txt`. The working tree edits `a.txt` again and holds the
+    /// untracked file `u.txt`. It returns the ids of the base and of `rev`.
+    #[cfg(unix)]
+    fn commit_head_fixture(t: &Tmp) -> (String, String) {
+        t.write("a.txt", "1\n");
+        t.write("old.txt", "one\ntwo\nthree\nfour\nfive\nsix\n");
+        let base = t.commit("a@example.test", "base commit");
+        t.git(&["checkout", "-q", "-b", "feature"]);
+        t.write("a.txt", "1\n2\n");
+        t.write("b.txt", "b\n");
+        std::os::unix::fs::symlink("a.txt", t.dir.join("link")).unwrap();
+        t.git(&["mv", "old.txt", "moved.txt"]);
+        let rev = t.commit("a@example.test", "feat: the commit of the head");
+        t.write("d.txt", "d\n");
+        t.commit("a@example.test", "chore: a later commit");
+        t.write("a.txt", "1\n2\n3\n3\n");
+        t.write("u.txt", "u\n");
+        (base, rev)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_git_with_a_commit_as_head_reads_the_diff_of_that_commit() {
+        let t = Tmp::new();
+        let (base, rev) = commit_head_fixture(&t);
+        let plain = Git::new(&t.dir);
+        let g = plain.at_commit(&rev);
+        // The paths of `rev` against the base. The later commit, the edit of the
+        // working tree and the untracked file are not in the list.
+        let paths = g.diff_paths(&base, true).unwrap();
+        let names: Vec<&str> = paths.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(names, ["a.txt", "b.txt", "link", "moved.txt", "old.txt"]);
+        assert_eq!(paths[1].1, PathChange::Added);
+        assert_eq!(paths[4].1, PathChange::Deleted);
+        // The plain `Git` still reads the working tree and `HEAD`.
+        let all = plain.diff_paths(&base, true).unwrap();
+        assert!(all.iter().any(|(p, _)| p == "u.txt"));
+        assert!(all.iter().any(|(p, _)| p == "d.txt"));
+        // The lines of `rev`: the add of `a.txt` is 1 line, and a move is a
+        // deletion and an addition with the lines of both.
+        let lines = g.diff_lines(&base, true).unwrap();
+        let of = |p: &str| lines.iter().find(|(n, _)| n == p).unwrap().1;
+        assert_eq!(
+            of("a.txt"),
+            PathLines {
+                added: 1,
+                deleted: 0
+            }
+        );
+        assert_eq!(of("moved.txt").added, 6);
+        assert_eq!(of("old.txt").deleted, 6);
+        assert!(lines.iter().all(|(p, _)| p != "u.txt" && p != "d.txt"));
+        // Only the renames of `rev` count.
+        assert_eq!(g.renamed_paths(&base).unwrap(), ["moved.txt"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_git_with_a_commit_as_head_reads_the_files_of_that_commit() {
+        let t = Tmp::new();
+        let (_, rev) = commit_head_fixture(&t);
+        let g = Git::new(&t.dir).at_commit(&rev);
+        assert_eq!(g.head_file("a.txt").unwrap().unwrap(), b"1\n2\n");
+        assert_eq!(g.head_file("d.txt").unwrap(), None);
+        assert_eq!(g.head_file("u.txt").unwrap(), None);
+        assert_eq!(
+            g.head_file_checked("a.txt", 64).unwrap(),
+            Limited::Bytes(b"1\n2\n".to_vec())
+        );
+        assert_eq!(g.head_file_checked("a.txt", 2).unwrap(), Limited::TooBig);
+        assert_eq!(g.head_file_checked("d.txt", 64).unwrap(), Limited::Absent);
+        assert_eq!(
+            g.head_file_checked("link", 64).unwrap(),
+            Limited::NotRegular
+        );
+        assert_eq!(g.head_file_limited("link", 64).unwrap(), None);
+        assert!(g.head_is_symlink("link"));
+        assert!(!g.head_is_symlink("a.txt"));
+        assert!(!g.head_is_symlink("d.txt"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_git_with_a_commit_as_head_has_the_branch_of_that_commit() {
+        let t = Tmp::new();
+        let (base, rev) = commit_head_fixture(&t);
+        let g = Git::new(&t.dir).at_commit(&rev);
+        assert_eq!(g.head_rev(), rev);
+        assert_eq!(Git::new(&t.dir).head_rev(), "HEAD");
+        // The tip is the commit, and the subjects stop at it.
+        assert_eq!(g.branch_tip(&base), rev);
+        assert_eq!(
+            g.branch_subjects(&base).unwrap(),
+            ["feat: the commit of the head"]
+        );
+        assert_eq!(g.first_parent_commits(&base).unwrap(), [rev]);
+    }
+
+    #[test]
+    fn a_git_with_a_merge_commit_as_head_has_the_second_parent_as_its_tip() {
+        let t = Tmp::new();
+        t.write("a.txt", "a\n");
+        let base = t.commit("a@example.test", "base commit");
+        t.git(&["checkout", "-q", "-b", "feature"]);
+        t.write("b.txt", "b\n");
+        let tip = t.commit("a@example.test", "feat: the branch");
+        t.git(&["checkout", "-q", "-b", "merged", &base]);
+        t.git(&[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "Merge pull request",
+            "feature",
+        ]);
+        let merge = t.git(&["rev-parse", "HEAD"]);
+        // `HEAD` leaves the merge, so only the head of the `Git` names it.
+        t.git(&["checkout", "-q", "feature"]);
+        let g = Git::new(&t.dir).at_commit(&merge);
+        assert_eq!(g.branch_tip(&base), tip);
+        assert_eq!(g.branch_subjects(&base).unwrap(), ["feat: the branch"]);
+        assert_eq!(
+            g.diff_paths(&base, true).unwrap(),
+            [("b.txt".to_string(), PathChange::Added)]
+        );
+    }
+
+    #[test]
+    fn the_subjects_of_a_test_merge_do_not_hold_the_merge_commit() {
+        let t = Tmp::new();
+        t.write("a.txt", "a\n");
+        let base = t.commit("a@example.test", "base commit");
+        t.git(&["checkout", "-q", "-b", "feature"]);
+        t.write("b.txt", "b\n");
+        t.commit("a@example.test", "feat: the branch");
+        t.git(&["checkout", "-q", "-b", "test-merge", &base]);
+        t.git(&[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "Merge pull request",
+            "feature",
+        ]);
+        let g = Git::new(&t.dir);
+        assert_eq!(g.branch_subjects(&base).unwrap(), ["feat: the branch"]);
     }
 }

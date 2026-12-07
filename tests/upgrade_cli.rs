@@ -2982,22 +2982,63 @@ fn the_note_names_at_most_8_paths_then_and_n_more() {
 }
 
 #[test]
-fn a_file_below_the_root_and_a_manifest_are_no_gate_for_the_note() {
+fn the_note_names_a_runner_file_a_rule_file_and_a_rule_folder_below_the_root() {
     let repo = Repo::from_fixture("v071", &[]);
-    repo.write("sub/jest.config.js", "x\n");
+    repo.write("packages/web/jest.config.ts", "x\n");
     repo.write("sub/AGENTS.md", "x\n");
+    repo.write(".cursor/rules/a.mdc", "x\n");
+    repo.write(".cursor/rules/b.mdc", "x\n");
+    // Not in the list: a fixture, a vendored file, a manifest, a hook file in
+    // a folder.
+    repo.write("tests/fixtures/x/jest.config.js", "x\n");
+    repo.write("vendor/p/CLAUDE.md", "x\n");
     repo.write("package.json", "{}\n");
     repo.write("pyproject.toml", "[project]\n");
-    repo.commit("files that the rule does not list");
+    repo.write("sub/lefthook.yml", "x\n");
+    repo.commit("files for the note");
     let (code, out, err) = upgrade(&repo, &["--dry-run"]);
     assert_eq!(code, 0, "{out}{err}");
-    // The note names the 3 files of the fixture and none of the new files.
-    let notes = gates_notes(&out);
-    assert_eq!(notes.len(), 1, "{out}");
-    assert!(
-        notes[0].starts_with("note: 3 files of test gates and rules match"),
-        "{out}"
+    // The 3 files of the fixture, 2 files below the root and one glob.
+    let want = format!(
+        "note: 6 files of test gates and rules match no glob of `[change] watch-paths` or `high-risk-paths`: .cursor/rules/**, .pre-commit-config.yaml, AGENTS.md, CLAUDE.md, packages/web/jest.config.ts, sub/AGENTS.md{GATES_TAIL}"
     );
+    assert_eq!(gates_notes(&out), [want.as_str()], "{out}");
+}
+
+#[test]
+fn the_note_reads_a_glob_of_the_list_as_a_path() {
+    // A glob of `watch-paths` that matches the glob `.cursor/rules/**` as a
+    // path leaves it out of the note. A glob that does not match it keeps it.
+    for (key, left_out) in [
+        ("watch-paths = [\".cursor/rules/**\"]", true),
+        ("high-risk-paths = [\".cursor/**\"]", true),
+        ("watch-paths = [\".cursor/rules/*.mdc\"]", false),
+    ] {
+        let repo = Repo::from_fixture("v071", &[]);
+        repo.write(".cursor/rules/a.mdc", "x\n");
+        let text = repo.read("spec-dna.toml");
+        let text = if key.starts_with("high-risk-paths") {
+            assert!(text.contains("high-risk-paths = []"), "{text}");
+            text.replacen("high-risk-paths = []", key, 1)
+        } else {
+            text.replacen(
+                "high-risk-paths = []",
+                &format!("high-risk-paths = []\n{key}"),
+                1,
+            )
+        };
+        repo.write("spec-dna.toml", &text);
+        repo.commit("a rule folder");
+        let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+        assert_eq!(code, 0, "{key}: {out}{err}");
+        let notes = gates_notes(&out);
+        assert_eq!(notes.len(), 1, "{key}: {out}");
+        assert_eq!(
+            notes[0].contains(".cursor/rules/**"),
+            !left_out,
+            "{key}: {out}"
+        );
+    }
 }
 
 #[test]

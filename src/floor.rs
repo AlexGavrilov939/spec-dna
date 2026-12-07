@@ -221,7 +221,7 @@ pub fn size_row(files: usize, lines: u64, max: LargeChange) -> Row {
         id: RowId::Size,
         target: "large-change".to_string(),
         text: format!(
-            "the diff has {files} files and {lines} lines, more than `large-change` ({} files or {} lines)",
+            "the diff of the change has {files} files and {lines} lines without the files of the tool, more than `large-change` ({} files or {} lines)",
             max.files, max.lines
         ),
         detail: Detail::Size {
@@ -781,7 +781,7 @@ mod tests {
         assert!(size_rows(max, Moment::Code, 3, 12).is_empty());
         assert_eq!(
             size_rows(max, Moment::Code, 4, 1)[0].text,
-            "the diff has 4 files and 1 lines, more than `large-change` (3 files or 12 lines)"
+            "the diff of the change has 4 files and 1 lines without the files of the tool, more than `large-change` (3 files or 12 lines)"
         );
         assert_eq!(size_rows(max, Moment::Code, 3, 13).len(), 1);
         assert!(size_rows(max, Moment::Plan, 40, 4000).is_empty());
@@ -1151,27 +1151,49 @@ mod tests {
         high_risk_paths: Vec<String>,
         watch_paths: Vec<String>,
         large_change: Option<LargeChange>,
-        /// True if the rows `path` and `watch` read the items of `Files` too.
+        /// True if the row `path` reads the items of `Files` too. The row `watch`
+        /// reads the paths of the diff only, because each row of the data is at
+        /// the moment `code`.
         items: bool,
     }
 
-    /// The proposal of one row of the history. The data has no text of a file, so
-    /// each path of the diff counts; an item of `Files` counts by rule 6.
-    fn proposal_of(row: &HistoryRow, keys: &Keys) -> Proposal {
-        let t = tools();
+    /// True if the change of a row holds the path of the diff `path`: the path is
+    /// in its folder or in its `Files`.
+    fn holds(row: &HistoryRow, path: &str) -> bool {
+        path.starts_with(&format!("docs/intent/{}/", row.slug))
+            || crate::change::in_scope(&row.items, path)
+    }
+
+    /// The proposal of one row of the history, as the change of the branch of its
+    /// diff (rule 14 of the change `class-proposal-noise`). `same` is the number of
+    /// rows with the same paths. Such rows are `same` changes of one branch: each
+    /// has the paths of its folder and of its `Files`, and the count of lines is
+    /// unknown. A row with paths of its own is the only change of its branch, so
+    /// each path of the diff is its path. The data has no text of a file, so each
+    /// path of the diff counts. The row `path` keeps the rule of 0.8.2.
+    fn proposal_of(row: &HistoryRow, keys: &Keys, same: usize) -> Proposal {
         let diff: Vec<&str> = row.paths.iter().map(String::as_str).collect();
         let items: Vec<&str> = if keys.items {
             row.items.iter().map(String::as_str).collect()
         } else {
             Vec::new()
         };
-        let counted: Vec<&str> = items.iter().copied().filter(|i| t.item_counts(i)).collect();
         let mut rows = glob_rows(RowId::Path, &keys.high_risk_paths, &diff, &items);
-        rows.extend(glob_rows(RowId::Watch, &keys.watch_paths, &diff, &counted));
+        let own: Vec<&str> = if same == 1 {
+            diff.clone()
+        } else {
+            diff.iter().copied().filter(|p| holds(row, p)).collect()
+        };
+        rows.extend(glob_rows(RowId::Watch, &keys.watch_paths, &own, &[]));
+        let (files, lines) = if same == 1 {
+            (row.files, row.lines)
+        } else {
+            (own.len(), None)
+        };
         if let Some(max) = keys.large_change
-            && is_large(max, row.files, row.lines)
+            && is_large(max, files, lines)
         {
-            rows.push(size_row(row.files, row.lines.unwrap_or(0), max));
+            rows.push(size_row(files, lines.unwrap_or(0), max));
         }
         proposal(&rows, true, ChangePolicy::ThreeClass)
     }
@@ -1181,7 +1203,8 @@ mod tests {
         let (_, rows) = history();
         let (mut under, mut over, mut same) = (0, 0, 0);
         for row in &rows {
-            let p = proposal_of(row, keys);
+            let twins = rows.iter().filter(|r| r.paths == row.paths).count();
+            let p = proposal_of(row, keys, twins);
             match (row.higher_risk, p) {
                 (true, Proposal::HigherRisk) | (false, Proposal::Routine) => same += 1,
                 (true, _) => under += 1,
@@ -1232,7 +1255,7 @@ mod tests {
             large_change: Some(DEFAULT_LARGE),
             items: true,
         };
-        assert_eq!(counts(&keys), (36, 4, 21));
+        assert_eq!(counts(&keys), (37, 3, 21));
     }
 
     #[test]
@@ -1265,8 +1288,9 @@ mod tests {
             large_change: Some(DEFAULT_LARGE),
             items: false,
         };
-        assert_eq!(counts(&keys), (30, 4, 27));
+        assert_eq!(counts(&keys), (31, 3, 27));
+        // The row `watch` reads the paths of the diff only: the items of `Files` change nothing.
         keys.items = true;
-        assert_eq!(counts(&keys), (29, 5, 27));
+        assert_eq!(counts(&keys), (31, 3, 27));
     }
 }
