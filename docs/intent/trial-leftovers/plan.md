@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # The leftovers of trial A on 0.9.0: plan
 
