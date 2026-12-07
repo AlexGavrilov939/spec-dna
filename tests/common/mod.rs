@@ -123,6 +123,17 @@ pub fn shallow_clone(src: &Path, dst: &Path, depth: usize) {
     git(src, &["clone", "-q", "--depth", &depth, &url, dst]);
 }
 
+/// A full clone of the repository `src` in `dst`, through a plain path, as
+/// `git clone <path>` makes it. The clone has the whole history, and `origin/HEAD`
+/// points to the branch that `HEAD` of `src` names. `dst` must not exist or
+/// must be empty.
+pub fn full_clone(src: &Path, dst: &Path) {
+    let abs = fs::canonicalize(src).expect("source exists");
+    let abs = abs.to_str().expect("path is UTF-8");
+    let dst = dst.to_str().expect("path is UTF-8");
+    git(src, &["clone", "-q", abs, dst]);
+}
+
 fn write_file(dir: &Path, path: &str, text: &str) {
     let full = dir.join(path);
     fs::create_dir_all(full.parent().unwrap()).unwrap();
