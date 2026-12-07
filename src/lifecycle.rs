@@ -189,6 +189,31 @@ pub fn newer_merge_base(git: &Git, older: &str) -> Option<String> {
     (newer != older && git.is_ancestor(older, &newer)).then_some(newer)
 }
 
+/// The base of `classify --head` (ADR 0040, amendment of 2026-12-07, rule 8): the
+/// merge base of `--base` and the commit `head`. No later merge base with
+/// `origin/HEAD` replaces it, and no note says so. It returns `None` if the policy
+/// is `none`, if `--base` is absent, or if the 2 commits have no merge base. It
+/// returns an error if `--base` is not a commit.
+pub fn head_base(
+    config: &Config,
+    git: &Git,
+    base: Option<&str>,
+    head: &str,
+) -> Result<Option<String>, String> {
+    if config.change_policy == ChangePolicy::None {
+        return Ok(None);
+    }
+    let Some(rev) = base else {
+        return Ok(None);
+    };
+    let given = git.commit(rev).ok_or_else(|| {
+        format!(
+            "base `{rev}` is not a commit here; fetch it first (a depth-1 fetch of the base commit is enough)"
+        )
+    })?;
+    Ok(git.merge_base(&given, head))
+}
+
 /// The note that `check`, `classify`, `next` and `status` print when a later
 /// merge base with `origin/HEAD` replaces an older `--base` (design 0.7.1, B10).
 /// `rev` is the text of `--base`, and `base` is the merge base that replaces it.

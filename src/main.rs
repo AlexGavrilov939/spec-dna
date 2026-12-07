@@ -465,21 +465,28 @@ and no output on stdout, as `check` does. Exit codes: 2 usage or unknown group,
     ),
     (
         "classify",
-        "classify [<slug>] [--base <rev>] [--json]",
+        "classify [<slug>] [--base <rev>] [--head <rev>] [--json]",
         "Prints the proposal of the class of each change of the diff, with its moment
 and its reasons. The proposal is the highest floor of the rows of the class
 floor that apply: layer-delta, layer-diff and path (floor higher-risk, as SD917
 reads them), watch and size (floor higher-risk, with the keys [change]
 watch-paths and large-change), and owner (floor routine, only for a diff with no
-change). The moment is code, plan or none. With <slug>, it reads that change, also
-when the diff does not touch it. The paths that no change holds have a block
-`diff`. A field `implements:` that counts lifts the rows watch and size only.
-It reads files and git, writes nothing, and uses no model and no network. The
-base is the merge base of --base (default: origin/HEAD, then [change] base) and
-HEAD. It runs in each profile. With the policy none, it says that the change
-process is off. Exit codes: 0 printed, also for a class below its proposal (the
-command never exits with 1; `check` is the gate), 2 usage, 3 base or
-configuration, 4 git, 5 no folder for the slug in the working tree: a finished
+change). The rows watch and size apply only to a change of the branch: a change
+whose folder the diff touches or that a commit of the branch added, else a
+started change that the subject of a commit names, else the only started change
+with an open task whose Files match the diff. The moment is code, plan or none.
+With <slug>, it reads that change, also when the diff does not touch it. The
+paths that no change holds have a block `diff`. A field `implements:` that counts
+lifts the rows watch and size only. It reads files and git, writes nothing, and
+uses no model and no network. The base is the merge base of --base (default:
+origin/HEAD, then [change] base) and HEAD. With --head <rev>, it reads the tree,
+the diff and the commits of the branch at the commit <rev>, with the keys of the
+working tree: --head needs --base, and the base is the merge base of --base and
+<rev>. A merge commit M reads with `--base M^1 --head M`, and a squash commit S
+with `--base S^ --head S`. It runs in each profile. With the policy none, it says
+that the change process is off. Exit codes: 0 printed, also for a class below its
+proposal (the command never exits with 1; `check` is the gate), 2 usage, 3 base,
+head or configuration, 4 git, 5 no folder for the slug in the tree: a finished
 change has no proposal.",
     ),
     (
@@ -707,6 +714,8 @@ struct Args {
     help: bool,
     positional: Vec<String>,
     base: Option<String>,
+    /// `--head <rev>` of `classify` (ADR 0040, amendment of 2026-12-07).
+    head: Option<String>,
     all: bool,
     json: bool,
     no_cache: bool,
@@ -819,6 +828,7 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
         help: false,
         positional: Vec::new(),
         base: None,
+        head: None,
         all: false,
         json: false,
         no_cache: false,
@@ -935,6 +945,7 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
             "--answers" => a.answers = Some(value("--answers")?),
             "--approver" => a.approvers.push(value("--approver")?),
             "--base" => a.base = Some(value("--base")?),
+            "--head" => a.head = Some(value("--head")?),
             "--group" => a.group = Some(value("--group")?),
             "--since" => a.since = Some(value("--since")?),
             "--sdlc" => a.sdlc = true,
@@ -1093,6 +1104,9 @@ fn run(a: Args) -> Result<u8, Fatal> {
     }
     if a.since.is_some() && a.command != "log" {
         return Err(Fatal::Usage("--since is an option of `log`".into()));
+    }
+    if a.head.is_some() && a.command != "classify" {
+        return Err(Fatal::Usage("unknown option `--head`".into()));
     }
     if a.command != "upgrade" {
         for (given, name) in [
@@ -4426,13 +4440,22 @@ fn classify(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     if a.group.is_some() {
         return Err(Fatal::Usage("`classify` has no --group option".into()));
     }
+    if a.head.is_some() && a.base.is_none() {
+        return Err(Fatal::Usage(
+            "--head needs --base; for a merged pull request, pass the first parent of the commit, such as `--base <rev>^1`".into(),
+        ));
+    }
     let cfg = repo.load_config()?;
     // A read command that refuses a pin that is not this version, as `check`
     // does (D104): the proposal of another version can differ.
     if cfg.pin != VERSION {
         return Err(pin_mismatch(&cfg));
     }
-    stage::classify(repo, &cfg, slug, a.base.as_deref(), a.json, !a.no_cache)
+    let at = stage::At {
+        base: a.base.as_deref(),
+        head: a.head.as_deref(),
+    };
+    stage::classify(repo, &cfg, slug, at, a.json, !a.no_cache)
 }
 
 /// `log [--since <rev>]`: the finished and the closed changes (`sdlc.rs`).

@@ -268,20 +268,52 @@ pub struct AcceptItem {
 /// is exit code 3, and a git error is exit code 4. A change process that is off
 /// (policy `none`) reads no second tree.
 pub fn load(repo: &Repo, cfg: &Config, base: Option<&str>, use_cache: bool) -> Result<View, Fatal> {
-    load_view(repo, cfg, base, use_cache, true)
+    load_view(repo, cfg, At::tree(base), use_cache, true)
+}
+
+/// The revisions that a read command takes from its options: `--base`, and
+/// `--head` of `classify` (ADR 0040, amendment of 2026-12-07).
+#[derive(Clone, Copy, Default)]
+pub struct At<'a> {
+    pub base: Option<&'a str>,
+    /// With a head, the commands read the commit and not the working tree.
+    pub head: Option<&'a str>,
+}
+
+impl<'a> At<'a> {
+    fn tree(base: Option<&'a str>) -> At<'a> {
+        At { base, head: None }
+    }
+}
+
+/// The message of a `--head` that is no commit. It follows the message of
+/// `--base`.
+fn head_missing(rev: &str) -> Fatal {
+    Fatal::Config(format!(
+        "head `{rev}` is not a commit here; fetch it first (a depth-1 fetch of the commit is enough)"
+    ))
 }
 
 /// [`load`]. With `records` false, it reads no acceptance record: `classify`
-/// needs the trees and the diff only.
+/// needs the trees and the diff only. With a head commit, `repo.git` must read
+/// that commit ([`Git::at_commit`]): the head tree is its tree, and the base is the
+/// merge base of `--base` and the commit, with no later merge base.
 fn load_view(
     repo: &Repo,
     cfg: &Config,
-    base: Option<&str>,
+    at: At,
     use_cache: bool,
     records: bool,
 ) -> Result<View, Fatal> {
-    let base_rev = lifecycle::change_base(cfg, &repo.git, base).map_err(Fatal::Config)?;
-    let head_snap = Snapshot::worktree(repo, &repo::root_paths(cfg), true)?;
+    let base = at.base;
+    let base_rev = match at.head {
+        Some(head) => lifecycle::head_base(cfg, &repo.git, base, head).map_err(Fatal::Config)?,
+        None => lifecycle::change_base(cfg, &repo.git, base).map_err(Fatal::Config)?,
+    };
+    let head_snap = match at.head {
+        Some(head) => Snapshot::at(repo, head)?,
+        None => Snapshot::worktree(repo, &repo::root_paths(cfg), true)?,
+    };
     let base_snap = base_rev
         .as_deref()
         .map(|r| Snapshot::at(repo, r))
@@ -295,7 +327,10 @@ fn load_view(
         None
     };
     let mut head = loaded.corpora.remove(0);
-    head.covers = evidence::load(repo, cfg, None, true)?;
+    head.covers = match at.head {
+        Some(rev) => evidence::load(repo, cfg, Some(rev), false)?,
+        None => evidence::load(repo, cfg, None, true)?,
+    };
     let diff = base_rev
         .as_deref()
         .map(|r| Diff::read(&repo.git, r, true))
@@ -307,7 +342,11 @@ fn load_view(
     }
     // A later merge base with `origin/HEAD` replaces an older `--base`: `check`
     // prints a note, and so do these commands (rule 11).
-    notes.extend(lifecycle::raised_note(&repo.git, base, base_rev.as_deref()));
+    // With a head commit, the base is the merge base of `--base` and the commit,
+    // and no later merge base replaces it.
+    if at.head.is_none() {
+        notes.extend(lifecycle::raised_note(&repo.git, base, base_rev.as_deref()));
+    }
     let (accept, old_plan, accept_tasks) = if records {
         let (accept, old_plan) = accept_items(
             repo,
@@ -1530,15 +1569,16 @@ fn change_floor_json(f: &lifecycle::ChangeFloor) -> String {
         .end()
 }
 
-/// `spec-dna classify [<slug>] [--base <rev>] [--json]`: the proposal of the
-/// class of each change of the diff, or of one change, with its moment and its
-/// reasons (ADR 0040, rules 14 to 16). It reads files and git, writes nothing,
-/// and never gives exit code 1.
+/// `spec-dna classify [<slug>] [--base <rev>] [--head <rev>] [--json]`: the
+/// proposal of the class of each change of the diff, or of one change, with its
+/// moment and its reasons (ADR 0040, rules 14 to 16). It reads files and git,
+/// writes nothing, and never gives exit code 1. With `--head`, it reads the commit
+/// and not the working tree and `HEAD`, with the keys of the working tree.
 pub fn classify(
     repo: &Repo,
     cfg: &Config,
     slug: Option<&str>,
-    base: Option<&str>,
+    at: At,
     json: bool,
     use_cache: bool,
 ) -> Result<u8, Fatal> {
@@ -1559,7 +1599,21 @@ pub fn classify(
         }
         return Ok(0);
     }
-    let view = load_view(repo, cfg, base, use_cache, false)?;
+    // A head commit: the reads of git go to that commit (`Git::at_commit`).
+    let commit = at
+        .head
+        .map(|rev| repo.git.commit(rev).ok_or_else(|| head_missing(rev)))
+        .transpose()?;
+    let head_repo = commit.as_ref().map(|c| Repo {
+        git: repo.git.at_commit(c),
+        ..repo.clone()
+    });
+    let repo = head_repo.as_ref().unwrap_or(repo);
+    let at = At {
+        base: at.base,
+        head: commit.as_deref(),
+    };
+    let view = load_view(repo, cfg, at, use_cache, false)?;
     if let Some(slug) = slug
         && !change::collect(&view.head).iter().any(|c| c.slug == slug)
     {

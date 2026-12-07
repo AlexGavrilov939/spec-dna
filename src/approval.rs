@@ -1225,7 +1225,7 @@ mod tests {
         assert_eq!(from_head.commits, [approval.clone(), later.clone()]);
         assert!(from_head.touches.contains_key("tracked.txt"));
         // The commit has 1 commit of the branch, no later commit, and no edit.
-        assert_eq!(from_commit.commits, [approval.clone()]);
+        assert_eq!(from_commit.commits, std::slice::from_ref(&approval));
         assert_eq!(from_commit.position(&later), None);
         assert!(!from_commit.touches.contains_key("tracked.txt"));
         assert!(!from_commit.touches.contains_key("other.txt"));

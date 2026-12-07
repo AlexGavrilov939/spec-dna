@@ -834,19 +834,217 @@ fn the_help_text_names_classify() {
     let (code, all, _) = Repo::new().run(&["--help"]);
     assert_eq!(code, 0);
     assert!(
-        all.contains("classify [<slug>] [--base <rev>] [--json]"),
+        all.contains("classify [<slug>] [--base <rev>] [--head <rev>] [--json]"),
         "{all}"
     );
     for args in [["classify", "--help"], ["help", "classify"]] {
         let (code, out, err) = Repo::new().run(&args);
         assert_eq!(code, 0, "{args:?}: {out}{err}");
         assert!(
-            out.starts_with("usage: spec-dna classify [<slug>] [--base <rev>] [--json]\n"),
+            out.starts_with(
+                "usage: spec-dna classify [<slug>] [--base <rev>] [--head <rev>] [--json]\n"
+            ),
             "{out}"
         );
-        for needle in ["5 no folder", "proposal", "never exits with 1"] {
+        for needle in ["5 no folder", "proposal", "never exits with 1", "--head"] {
             assert!(out.contains(needle), "{needle}: {out}");
         }
+    }
+}
+
+// `classify --head` (rules 8 to 10 of the change `class-proposal-noise`)
+
+const HEAD_KEYS: &str = "watch-paths = [\"ci/**\"]\nlarge-change = { files = 2, lines = 1000 }\n";
+
+/// A pull request of `dose` that edits 3 files: `src/dose.py`, `ci/test.yml` and
+/// `src/other.py`. Its commit subject names `dose`. The neighbour `ward` names
+/// `ci/test.yml` and has an open task. The branch is then merged into `main` as
+/// `how` says (`merge`: a merge commit, else a squash commit). After it, `main`
+/// gets a later commit, and the working tree has an edit of a tracked file and an
+/// untracked watched file that no commit holds. It returns the repository, with
+/// the keys `keys` in the tree of the pull request, and the merged commit.
+fn merged(how: &str, keys: &str) -> (Repo, String) {
+    let r = project(keys, &with_ward(&["ci/test.yml"]));
+    r.write("src/dose.py", "x = 2\n");
+    r.write("ci/test.yml", "name: test again\n");
+    r.write("src/other.py", "y = 2\n");
+    r.commit("feat: build dose");
+    r.git(&["checkout", "-q", "main"]);
+    if how == "merge" {
+        r.git(&[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "Merge pull request #1",
+            "feature",
+        ]);
+    } else {
+        r.git(&["merge", "-q", "--squash", "feature"]);
+        r.commit("feat: build dose (#1)");
+    }
+    let done = r.git_out(&["rev-parse", "HEAD"]);
+    r.write("src/later.py", "l = 1\n");
+    r.commit("chore: a later commit");
+    r.write("src/third.py", "w = 2\n");
+    r.write("ci/extra.yml", "name: extra\n");
+    (r, done)
+}
+
+/// Puts the keys of `HEAD_KEYS` in the configuration of the working tree.
+fn add_head_keys(r: &Repo) {
+    let text = r.read("spec-dna.toml");
+    r.write(
+        "spec-dna.toml",
+        &text.replace("[change]\n", &format!("[change]\n{HEAD_KEYS}")),
+    );
+}
+
+/// The part of the JSON of `classify` for the change `slug`.
+fn change_json<'a>(json: &'a str, slug: &str) -> &'a str {
+    let at = json
+        .find(&format!("{{\"slug\":\"{slug}\""))
+        .unwrap_or_else(|| panic!("no change {slug}: {json}"));
+    let rest = &json[at..];
+    let end = rest.find("]}").map_or(rest.len(), |e| e + 2);
+    &rest[..end]
+}
+
+fn assert_merged_rows(json: &str) {
+    let dose = change_json(json, "dose");
+    assert!(dose.contains("\"moment\":\"code\""), "{json}");
+    assert!(
+        dose.contains("`ci/test.yml` matches `ci/**` of `watch-paths`"),
+        "{json}"
+    );
+    assert!(dose.contains("\"row\":\"size\""), "{json}");
+    assert!(dose.contains("\"files\":3,"), "{json}");
+    // The edit and the file that no commit holds, and the later commit, count not.
+    assert!(!json.contains("ci/extra.yml"), "{json}");
+    assert_eq!(json.matches("\"row\":\"watch\"").count(), 1, "{json}");
+    // The neighbour gets no row.
+    let ward = change_json(json, "ward");
+    assert!(ward.contains("\"rows\":[]"), "{json}");
+}
+
+#[test]
+fn head_reads_a_merge_commit_of_a_merged_pull_request() {
+    let (r, m) = merged("merge", HEAD_KEYS);
+    let base = format!("{m}^1");
+    let json = classify(&r, &["--base", &base, "--head", &m, "--json"]);
+    assert_merged_rows(&json);
+    // The base is the parent of the merge, and no note says that it changed.
+    let parent = r.git_out(&["rev-parse", &base]);
+    assert!(json.contains(&format!("\"base\":\"{parent}\"")), "{json}");
+    assert!(json.contains("\"notes\":[]"), "{json}");
+    // The text has the same rows.
+    let out = classify(&r, &["--base", &base, "--head", &m]);
+    assert!(
+        out.contains("change dose: class routine, proposal higher-risk (moment code)\n"),
+        "{out}"
+    );
+    assert!(!out.contains("note:"), "{out}");
+}
+
+#[test]
+fn head_reads_a_squash_commit_of_a_merged_pull_request() {
+    let (r, s) = merged("squash", HEAD_KEYS);
+    let base = format!("{s}^");
+    let json = classify(&r, &["--base", &base, "--head", &s, "--json"]);
+    assert_merged_rows(&json);
+}
+
+#[test]
+fn head_reads_a_rebase_merge_with_the_commit_before_the_first_commit() {
+    let r = project(HEAD_KEYS, &with_ward(&["ci/test.yml"]));
+    let before = r.git_out(&["rev-parse", "HEAD"]);
+    r.write("src/dose.py", "x = 2\n");
+    r.write("ci/test.yml", "name: test again\n");
+    r.write("src/other.py", "y = 2\n");
+    r.commit("feat: build dose");
+    let last = r.git_out(&["rev-parse", "HEAD"]);
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&["merge", "-q", "--ff-only", "feature"]);
+    r.write("src/later.py", "l = 1\n");
+    r.commit("chore: a later commit");
+    let json = classify(&r, &["--base", &before, "--head", &last, "--json"]);
+    assert_merged_rows(&json);
+}
+
+#[test]
+fn head_reads_the_keys_of_the_working_tree_and_the_commit_for_the_rest() {
+    // The tree of the pull request has no key, and the working tree has them.
+    let (r, m) = merged("merge", "");
+    let base = format!("{m}^1");
+    let args = ["--base", base.as_str(), "--head", m.as_str(), "--json"];
+    let before = classify(&r, &args);
+    assert!(!before.contains("\"row\":\"watch\""), "{before}");
+    add_head_keys(&r);
+    assert_merged_rows(&classify(&r, &args));
+    // The control: with no `--head`, the working tree gives other paths.
+    let plain = classify(&r, &["--base", &base, "--json"]);
+    assert!(plain.contains("ci/extra.yml"), "{plain}");
+}
+
+#[test]
+fn head_reads_a_pull_request_that_deleted_the_folder_of_its_change() {
+    let r = project(HEAD_KEYS, &nothing);
+    r.write("src/dose.py", "x = 2\n");
+    r.write("ci/test.yml", "name: test again\n");
+    r.git(&["rm", "-rq", "docs/intent/dose"]);
+    r.commit("feat: build dose");
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&[
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        "Merge pull request #1",
+        "feature",
+    ]);
+    let m = r.git_out(&["rev-parse", "HEAD"]);
+    // The folder is not in the tree of the merge, so no slug is needed.
+    assert!(!r.dir.join("docs/intent/dose").exists());
+    let base = format!("{m}^1");
+    let json = classify(&r, &["--base", &base, "--head", &m, "--json"]);
+    let dose = change_json(&json, "dose");
+    assert!(
+        dose.contains("`ci/test.yml` matches `ci/**` of `watch-paths`"),
+        "{json}"
+    );
+}
+
+#[test]
+fn head_needs_base_and_a_commit() {
+    let (r, m) = merged("merge", HEAD_KEYS);
+    let (code, out, err) = r.run(&["classify", "--head", &m]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(
+        err.contains(
+            "--head needs --base; for a merged pull request, pass the first parent of the commit, such as `--base <rev>^1`"
+        ),
+        "{err}"
+    );
+    let base = format!("{m}^1");
+    let (code, out, err) = r.run(&["classify", "--base", &base, "--head", "nothing"]);
+    assert_eq!(code, 3, "{out}{err}");
+    assert!(err.contains("`nothing` is not a commit here"), "{err}");
+    let (code, out, err) = r.run(&["classify", "--base", "nothing", "--head", &m]);
+    assert_eq!(code, 3, "{out}{err}");
+    assert!(err.contains("`nothing` is not a commit here"), "{err}");
+}
+
+#[test]
+fn head_is_an_unknown_option_of_the_other_commands() {
+    let (r, m) = merged("merge", HEAD_KEYS);
+    for args in [
+        vec!["next", "dose", "--head", &m],
+        vec!["status", "--head", &m],
+        vec!["check", "--head", &m],
+    ] {
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 2, "{args:?}: {out}{err}");
+        assert!(err.contains("unknown option `--head`"), "{args:?}: {err}");
     }
 }
 
