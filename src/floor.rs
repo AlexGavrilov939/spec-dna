@@ -221,7 +221,7 @@ pub fn size_row(files: usize, lines: u64, max: LargeChange) -> Row {
         id: RowId::Size,
         target: "large-change".to_string(),
         text: format!(
-            "the diff has {files} files and {lines} lines, more than `large-change` ({} files or {} lines)",
+            "the diff of the change has {files} files and {lines} lines without the files of the tool, more than `large-change` ({} files or {} lines)",
             max.files, max.lines
         ),
         detail: Detail::Size {
@@ -781,7 +781,7 @@ mod tests {
         assert!(size_rows(max, Moment::Code, 3, 12).is_empty());
         assert_eq!(
             size_rows(max, Moment::Code, 4, 1)[0].text,
-            "the diff has 4 files and 1 lines, more than `large-change` (3 files or 12 lines)"
+            "the diff of the change has 4 files and 1 lines without the files of the tool, more than `large-change` (3 files or 12 lines)"
         );
         assert_eq!(size_rows(max, Moment::Code, 3, 13).len(), 1);
         assert!(size_rows(max, Moment::Plan, 40, 4000).is_empty());

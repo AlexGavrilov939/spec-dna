@@ -344,7 +344,7 @@ fn a_large_diff_gives_sd917_with_the_count_of_files_and_lines() {
     let line = one_sd917(&out);
     assert!(
         line.ends_with(&below(
-            "the diff has 3 files and 12 lines, more than `large-change` (2 files or 1000 lines)"
+            "the diff of the change has 3 files and 12 lines without the files of the tool, more than `large-change` (2 files or 1000 lines)"
         )),
         "{out}"
     );
@@ -373,7 +373,7 @@ fn a_diff_at_the_limit_gives_no_sd917_and_a_diff_over_it_gives_one() {
     let out = run_check(&r);
     assert!(
         one_sd917(&out).contains(
-            "the diff has 3 files and 12 lines, more than `large-change` (3 files or 11 lines)"
+            "the diff of the change has 3 files and 12 lines without the files of the tool, more than `large-change` (3 files or 11 lines)"
         ),
         "{out}"
     );
