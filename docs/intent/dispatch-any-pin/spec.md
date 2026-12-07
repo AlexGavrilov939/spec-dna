@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # The binary of each older pin from 0.8.0: spec
 
