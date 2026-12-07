@@ -1,0 +1,66 @@
+format = 2
+change = "trial-leftovers"
+scope = [".spec-dna/accepted/", "CHANGELOG.md", "docs/adr/0032-acceptance-in-one-pass.md", "docs/commands.md", "docs/diagnostics.md", "docs/guides/change.md", "docs/troubleshooting.md", "src/accept.rs", "src/acceptance.rs", "src/main.rs", "src/record.rs", "src/report.rs", "src/tree.rs", "tests/accept_cmd.rs", "tests/acceptance_checks.rs", "tests/common/mod.rs", "tests/evidence_reports.rs"]
+paths = ["src/accept.rs", "src/acceptance.rs", "src/main.rs", "src/record.rs", "src/report.rs", "src/tree.rs", "tests/accept_cmd.rs", "tests/acceptance_checks.rs", "tests/common/mod.rs", "tests/evidence_reports.rs"]
+tree = "76f41ca2fc084a63"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "72489fec4a9d9cd8"
+session = "099e5603-e12f-48a4-b395-e0bf9d55006d"
+agent = "unknown"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Ran the Proof: cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test (96 test binaries, 4417 passed, 0 failed; this includes accept_cmd, acceptance_checks, evidence_reports, cli with the golden check-all.json, and the unit tests record:: and tree::), pre-commit run --all-files (all hooks pass) and spec-dna check --base origin/master (0 errors)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Copied the new tests of tests/accept_cmd.rs, tests/acceptance_checks.rs, tests/evidence_reports.rs and tests/common/mod.rs into an export of the base 61cee0d0 and ran them there. Each new test that is not a guard fails on the base. The guards of a code record (paths, tree f813d57cd8281aa3 and brief d5b51c79cd127b72), of a change with code and documents, of a document out of scope, of the right base and of a plain clone pass on the base and on the head, so a record of code paths keeps its bytes and its hash."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 1 to 3 in a scratch repository: a higher-risk change that edits only docs/guides/setup.md. The brief lists the document under paths, and the skeleton has the same paths and tree. The filled record passes finish (the archive file is written). A commit that edits the listed document after the record makes finish stop at step 5 with SD929."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4: an unstaged edit of the listed document and an untracked document under a glob of Files (docs/guides/**) make accept --brief exit with code 1 and the message for a document path. An unchanged document under the glob is not listed in paths."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5: a record with paths of a code path and a document path gives the SD928 message that names both. A path in the folder of the intent layer gives the message of 0.9.0 (not a code path)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6 and the follow-up chain on a record of documents: a record with an open note on the document, then a commit that fixes it. next names the follow-up, and accept --follow-up --brief gives the fix and the diff of the document."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 8 in a full clone of a source whose main is old, with the plan commit and a squash commit that adds the archive file: check gives SD935 and the note with the 12 characters of origin/main, also on stderr with --json. With SD935 = off in the base and the head, check gives no note."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 9 to 11: the message of report.rs is the text of rule 9, and its anchor is a heading of docs/guides/change.md. grep 'adds no key\\.' CHANGELOG.md finds no line. The 2 cases of the guide and the CHANGELOG lines agree with the spec and with the code."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "D80 item 4 and D73 item 10 for a change of documents: with an uncommitted edit of the listed document, next prints the prompt line of the acceptor (and, for a stale record with an open note, the prompt of the follow-up), but accept --brief and accept --follow-up --brief then refuse with exit code 1."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/stage.rs"
+line = 710
+text = "next reads the refusal of accept with is_code only (refused_paths and follow_up_check). Rule 4 adds a refusal of accept for an uncommitted edit of a document path in scope when paths holds documents, and next does not read it. So for a change of documents, next prints a prompt line that accept then refuses. docs/commands.md (section next, the item of an edit that HEAD does not have) says that next reads the same refusal as accept and prints no prompt line before the commit, and the comment of refused_paths in src/accept.rs says the same. The refusal message of accept names the fix, so no data is lost."

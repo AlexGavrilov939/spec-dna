@@ -13,7 +13,7 @@ Run the upgrade:
 - Install the 0.9.0 binary. Then run `spec-dna upgrade --pin-file <spec-dna-pin.toml>` on a clean tree, and commit the paths that it prints in one commit. [The upgrade guide](docs/guides/upgrade-0.6.md#run-the-upgrade) gives the report and the steps. A project with the table `[spec-dna-sha256]` needs `--pin-file`: with no file, `upgrade` exits with code 3 and writes nothing. A project with no table can run `spec-dna upgrade` with no file. A file that git does not track and does not ignore makes the tree not clean.
 - The pin stays exact. The binary of 0.9.0 runs the installed binary of each older pin from 0.8.0, so a branch that still pins 0.8.2 keeps the rules of 0.8.2 after one more install ([Keep 2 versions](docs/quickstart.md#keep-2-versions)). With no binary of 0.8.2, 12 commands exit with code 3, such as `check`, `classify`, `status`, `next`, `finish` and `init`, and each other command that reads the pin, such as `new` and `context`, prints a warning. `upgrade` moves the pin. [The binary of the pin](docs/commands.md#the-binary-of-the-pin) lists each command. A hook that runs `spec-dna check` refuses each commit while the pin differs and its binary is not installed, so install it, or make the upgrade the first commit of the branch.
 - `upgrade` changes the pin line of `spec-dna.toml`, and each generated file changes the version in its marker. SD502 reports each such file after the pin moves, until `upgrade` or `init` writes it again. `check --all` stops on it. `check --base <rev>` counts these errors in the total only and exits with code 0, also in a branch that moves the pin line alone.
-- `upgrade` adds no key. For `standard` and `strict`, it can print 2 `note:` lines, and it edits no file for them:
+- `upgrade` adds no key of 0.9.0. As in 0.8.2, a project with agent files of its own and a `[harness]` table of a level other than `none` gets the line `return-states = []` when the file has no such key, and the line `card-agents = ["spec-dna"]` when the file sets `subagent-card = true` and has no such key. For `standard` and `strict`, it can also print 2 `note:` lines, and it edits no file for them:
   - a note for a project that has a `[harness]` table and no key `agents-skills`, when its plan is not empty. To get the copies in `.agents/skills/`, which Codex and Gemini CLI read, set `agents-skills = true` and run `init`. Commit `spec-dna.toml` and the copies in a change of their own, because SD503 counts other files.
   - a note that names the test gates and the rule files that no glob of `[change] watch-paths` or `high-risk-paths` matches. Without these globs, a change that edits them gets no proposal from the row `watch`. The note shows at each run, until a glob matches each file. To turn on the rows `watch` and `size`, set `watch-paths` and `large-change` by hand ([the table `change`](docs/config.md#the-table-change)). With no new key, SD917 gives the findings and the messages of 0.8.2.
 - A project that used an untyped `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` as a document, through `default-type` or a root of one type, must add `type` to its front matter. A root no longer reads such a file as a document, unless a pointer of `[conventions]` names it.
@@ -32,12 +32,12 @@ Run the upgrade:
 - Question 10 of `init` has the value `agents-skills` in `standard` and `strict`. It writes the key and the copies.
 - With the key set, SD501, SD502 and SD504 also check the copies, at each level. With `agents-skills = true`, SD503, SD913, the code tree and the rows `watch` and `size` do not count the copies.
 - `docs/agents.md` says what each agent gets. For an agent with no hooks, each control of the Claude Code harness is text only.
-- `upgrade` adds no key. For `standard` and `strict` with a `[harness]` table and no key, it prints a note on `agents-skills` when its plan is not empty.
+- `upgrade` adds no key of 0.9.0, and it keeps the lines of 0.8.2 (`return-states` and `card-agents`, see "Upgrade from 0.8.2"). For `standard` and `strict` with a `[harness]` table and no key `agents-skills`, it prints a note on `agents-skills` when its plan is not empty.
 
 ### Changed
 
 - SD917 reads one table of rows. With a new key, a `routine` change below the proposal of the row `watch` or `size` gets SD917 with a new message. With no new key, SD917 gives the findings and the messages of 0.8.2. The class for the acceptance reads the 3 rows of 0.8.2 only.
-- `upgrade` adds no key. For `standard` and `strict`, it prints one note that names the test gates and the rule files that no glob of `watch-paths` or `high-risk-paths` matches. The note shows at each run, also when nothing else changes.
+- `upgrade` adds no key of 0.9.0. For `standard` and `strict`, it prints one note that names the test gates and the rule files that no glob of `watch-paths` or `high-risk-paths` matches. The note shows at each run, also when nothing else changes.
 - In each profile, also in `lite`, the help text names `classify`, the error for an unknown answers key lists the 2 new keys, and `check` reads the field `implements:` of an intent (SD101, SD302 and SD901).
 - A new configuration of `standard` and `strict` writes the line of `AGENTS.md` by default, also next to a `CLAUDE.md`. So `init` in a new `standard` project with a lone `CLAUDE.md` writes a new file `AGENTS.md`. This change is visible: add the file to your commit. Claude Code reads `AGENTS.md` only when no `CLAUDE.md` exists, so its requests do not grow. `lite` keeps the default of 0.8.2.
 - The binary runs the installed binary of each older pin from 0.8.0, not only of an older pin of its own minor line. `status` and `next` on a tree with another pin and no binary of the pin stop with exit code 3, as `check` does, in each profile, also in `lite`. They no longer answer with a warning.
@@ -56,6 +56,10 @@ Run the upgrade:
 - `upgrade` writes `card-agents` before `return-states`, as `init` does, so a later `init --reconfigure` changes no line.
 - `init` and `upgrade` remove the key of a hook event whose list is empty. This happens after they remove a handler, such as the `"SubagentStop": []` of 0.8.2.
 - In a tree binary, a file of the versions folder that is no program gives exit code 3, not 4.
+- A change of documents only gets a valid acceptance record. When the diff and the history since the plan have no code path in `scope`, `paths` lists the changed documents of `scope`, and `tree` binds them. A path under `.spec-dna/`, a path in a folder of the `intent` layer, a tool file and a test report are no documents of `paths`. The documents that `finish` writes are not in `paths` either (the document of a delta line, a roll-up document and a generated index), so `finish` keeps the record fresh. SD928 reads `paths` as code paths only, or document paths only. An edit of a listed document after the acceptance makes the record stale (SD929), also an edit that a base commit brings in. `accept` refuses an uncommitted edit of a listed document, as it does for code. A record of code paths keeps its bytes and its hash.
+- `check` prints a note on stderr when an archive file that the diff adds has no folder record in the base or in the commits of the branch, as after a squash merge or a merge commit, and the base is old. This happens in a clone of a local checkout whose default branch is old: its `origin/HEAD` is old, and `check` gave errors in `.spec-dna/accepted/` with no hint. The note names the base and the fix: `--base <the tip of the default branch>`, or `git remote set-head origin <branch>`. The diagnostics, the exit code and `check --json` do not change, and the errors stay until the base is right.
+- The exit code 3 of `evidence run` and `evidence stamp` with no key `reports` names the guard of a wrapper, such as a CI step or a `make` target, and links to the change guide.
+- The change guide gives 2 more variants of the recipe of the key `reports`: a project whose tests run on the machine of a person, and a change in flight when the key merges.
 - These fixes apply in each profile, also in `lite`.
 
 ### Known limits of 0.9.0
@@ -64,6 +68,7 @@ Run the upgrade:
 - The binaries of 0.8.0 and 0.8.1 have no dispatch of their own, so they run no other binary. The contracts of the [amendment of ADR 0036](docs/adr/0036-limits-of-0-8-1.md) bind each later release: a release that removes an option of 0.8.0 breaks the dispatch for it.
 - The hooks of Claude Code (`spec-dna hook`) read no pin, so they run the binary on `PATH`, also on a tree with an older pin.
 - The guard of the loop compares the path of the file that runs. A script in the versions folder that starts another binary of spec-dna makes a loop that does not end. Put the real binary in the folder, not a wrapper.
+- A change whose only document is the target of a delta line, or a document that `finish` writes, still has `paths = []`. SD928 then stops `finish` as in 0.8.2, because `paths` leaves out the documents that `finish` writes. Such a change needs `Files: none` in its plan.
 - A project that used an untyped `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` as a document, through `default-type` or a root of one type, adds `type` to its front matter.
 - The agent files of the project in `.claude/agents/` stay documents in a root `.`.
 - A byte order mark before the front matter hides the front matter, so a typed `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` with a mark counts as untyped. In a root `.`, `check` then leaves the file out with no message. Remove the mark.
@@ -81,6 +86,10 @@ Run the upgrade:
 - `init` and `check` do not follow a symbolic link at a copy path. A link stops `init` with exit code 1, and `check` reports it.
 - With `agents-skills = true`, `layer add` updates `.claude/skills/spec-dna/SKILL.md` and not its copy in `.agents/skills/`, so `check` gives SD502 for the copy until `init` runs.
 - A symbolic link at a copy path is an error in the working tree only. If the link and the key are in the base already, `check` reports it as new in each later change.
+- A document that the diff adds or edits after the acceptance, and that `paths` does not list, does not make the record stale.
+- After a merge by rebase or a fast-forward merge, the folder record stays on the first-parent line, so an old `origin/HEAD` gives a false SD929 and no note.
+- A glob of `[owners]` for documents can name a role in the block `=== roles ===` of the brief of a change of documents. The need of a role (SD933) still reads the code paths of the diff.
+- A document that many changes edit, such as a CHANGELOG, makes an open record of documents stale when a base commit edits it. Accept again.
 
 ## 0.8.2 - 2026-12-05
 

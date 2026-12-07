@@ -27,6 +27,7 @@ use crate::record::{self, ProofEntry, Record};
 use crate::repo::{self, Fatal, Repo, Snapshot};
 use crate::tree;
 use crate::{VERSION, report};
+use std::collections::HashSet;
 
 /// The options of `accept`.
 pub struct Opts<'a> {
@@ -268,6 +269,10 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
         .as_ref()
         .map(|d| d.files.iter().map(|f| f.0.clone()).collect())
         .unwrap_or_default();
+    // The paths of the diff, for step 3 of `paths`. `changed` can hold the paths
+    // since the plan after step 2.
+    let in_diff = changed.clone();
+    let mut since_plan: Option<Vec<String>> = None;
     let mut paths = record::select_paths(&scope, &changed, &is_code);
     if paths.is_empty() {
         // The code merged before this pull request: take the code paths that
@@ -280,7 +285,28 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
             let since = Diff::read(&repo.git, &from, false).map_err(Fatal::Io)?;
             changed = since.files.iter().map(|f| f.0.clone()).collect();
             paths = record::select_paths(&scope, &changed, &is_code);
+            since_plan = Some(changed.clone());
         }
+    }
+    // Steps 3 and 4 of `paths`: with no code path, the document paths of the
+    // diff, then the document paths since the plan. A document that `finish`
+    // writes stays out, so the record is not stale after `finish`.
+    let mut documents = false;
+    if paths.is_empty() {
+        let written = finish_written(ch, &head);
+        let is_doc =
+            |p: &str| tree::is_document_path(&cfg, p, &intent_dirs) && !written.contains(p);
+        paths = record::select_paths(&scope, &in_diff, &is_doc);
+        if paths.is_empty()
+            && let Some(since) = &since_plan
+        {
+            paths = record::select_paths(&scope, since, &is_doc);
+        }
+        documents = !paths.is_empty();
+    }
+    if documents {
+        let is_doc = |p: &str| tree::is_document_path(&cfg, p, &intent_dirs);
+        refuse_dirty(&dirty, &scope, &is_doc, "document")?;
     }
     refuse_uncovered(ch, &head, &scope, &changed, &is_code)?;
     if o.follow_up {
@@ -296,7 +322,7 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
         };
         return run_follow_up(&ctx, o);
     }
-    let entries = tree::entries(repo, &cfg).map_err(Fatal::Io)?;
+    let entries = tree::entries_for(&repo.git, &paths).map_err(Fatal::Io)?;
     let tree_hash = record::tree_hash(&entries, &paths);
     let decl = crate::acceptance::declared_for(&cfg, &repo.git, base_rev.as_deref(), ch, &head)
         .map_err(Fatal::Io)?;
@@ -837,6 +863,29 @@ fn oversize_message(
     format!("{head}; the largest part is {named} ({size} bytes); {fix}")
 }
 
+/// The paths of the documents that `finish` writes, which steps 3 and 4 of
+/// `paths` leave out (rule 2 of the change `trial-leftovers`): the document of
+/// each line of the delta of the spec, each roll-up document and each generated
+/// index. A line whose document is not in the tree yet adds no path: such a
+/// document is not in the diff before `finish`. A new kind of write in
+/// `finish` needs an entry here.
+fn finish_written(ch: &Change, head: &Corpus) -> HashSet<String> {
+    let mut out: HashSet<String> = HashSet::new();
+    for line in ch.delta(head) {
+        if let Ok(d) = &line.parsed
+            && let Res::Found(i, None, _) = head.resolve(&d.id)
+        {
+            out.insert(head.docs[i as usize].path.clone());
+        }
+    }
+    for d in &head.docs {
+        if d.generated.is_some() || crate::rollup::is_rollup(d) {
+            out.insert(d.path.clone());
+        }
+    }
+    out
+}
+
 /// The words that tell the user how to write a `Files` pattern that the scope of
 /// a record cannot hold ([`uncovered_path`]).
 pub fn scope_way(p: &str) -> String {
@@ -1033,12 +1082,24 @@ fn refuse_dirty_code(
     scope: &[String],
     is_code: &dyn Fn(&str) -> bool,
 ) -> Result<(), Fatal> {
-    let found = record::select_paths(scope, dirty, is_code);
+    refuse_dirty(dirty, scope, is_code, "code")
+}
+
+/// The refusal of [`refuse_dirty_code`] for the paths of one kind: `kind` is
+/// `code` or `document` (rule 4 of the change `trial-leftovers`: a record of
+/// document paths binds their files, as a record of code paths binds the code).
+fn refuse_dirty(
+    dirty: &[String],
+    scope: &[String],
+    is_kind: &dyn Fn(&str) -> bool,
+    kind: &str,
+) -> Result<(), Fatal> {
+    let found = record::select_paths(scope, dirty, is_kind);
     if found.is_empty() {
         return Ok(());
     }
     Err(Fatal::Refused(format!(
-        "the code {} that `scope` matches {} an edit that HEAD does not have, or {} untracked: {}; commit or remove {}, then accept",
+        "the {kind} {} that `scope` matches {} an edit that HEAD does not have, or {} untracked: {}; commit or remove {}, then accept",
         if found.len() == 1 { "path" } else { "paths" },
         if found.len() == 1 { "has" } else { "have" },
         if found.len() == 1 { "is" } else { "are" },

@@ -2571,6 +2571,19 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     for (_, _, text) in &add_notes {
         eprintln!("note: {text}");
     }
+    if let Some(base) = change_base.as_deref().or(base_commit.as_deref())
+        && let Some(text) = acceptance::no_folder_note(
+            outcome
+                .head
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| a.all || outcome.new[*i])
+                .map(|(_, d)| d),
+            base,
+        )
+    {
+        eprintln!("note: {text}");
+    }
     Ok(if failed { 1 } else { 0 })
 }
 

@@ -63,6 +63,28 @@ pub fn is_code_path(config: &Config, path: &str, intent_dirs: &[String]) -> bool
     !(crate::init::is_tool_file(config, path) || is_report_path(config, path))
 }
 
+/// True if `path` is a document path: the code tree leaves it out only because a
+/// glob of `[evidence] tree-exclude` matches it. A path under `.spec-dna/`, a path
+/// in a folder of the `intent` layer, a tool file and a report are no document
+/// paths: the code tree leaves them out for another reason too. A path of the
+/// code tree is no document path.
+pub fn is_document_path(config: &Config, path: &str, intent_dirs: &[String]) -> bool {
+    if path == ".spec-dna" || path.starts_with(".spec-dna/") {
+        return false;
+    }
+    if intent_dirs.iter().any(|d| {
+        path.strip_prefix(d.as_str())
+            .is_some_and(|r| r.starts_with('/'))
+    }) {
+        return false;
+    }
+    config
+        .evidence_tree_exclude
+        .iter()
+        .any(|g| glob::matches(g, path))
+        && !(crate::init::is_tool_file(config, path) || is_report_path(config, path))
+}
+
 /// Hashes the entries of the code tree. The entries need not be in order: the
 /// function sorts them by the bytes of the path. The result is the first 8
 /// bytes of SHA-256 as 16 hexadecimal digits, the form of `hash.rs`.
@@ -113,12 +135,30 @@ pub fn entries(repo: &Repo, config: &Config) -> Result<Vec<Entry>, String> {
 /// mode and the object id of each code path as they are, so a file on disk that
 /// differs from the index does not count.
 pub fn entries_of(git: &Git, config: &Config) -> Result<Vec<Entry>, String> {
-    let index = git.index_entries()?;
     let intent = crate::lifecycle::intent_dirs(config);
+    read_entries(git, &|text| is_code_path(config, text, &intent))
+}
+
+/// Returns the entries of the `paths` of a record (design of the change
+/// `trial-leftovers`, rule 3): the same reader as [`entries_of`], with the paths
+/// of the record as the filter in place of the code tree. A code path gets the
+/// same entry as from [`entries_of`]. A document path gets its entry with no
+/// filter of the code tree. A path that the index does not have gives no entry,
+/// and `record::tree_hash` reads that as `absent`. One function reads the entries
+/// for each place that hashes `paths`.
+pub fn entries_for(git: &Git, paths: &[String]) -> Result<Vec<Entry>, String> {
+    let wanted: HashSet<&str> = paths.iter().map(String::as_str).collect();
+    read_entries(git, &|text| wanted.contains(text))
+}
+
+/// The reader of the entries: the index, then the file on disk where it differs
+/// from the index. `keep_path` says which paths count.
+fn read_entries(git: &Git, keep_path: &dyn Fn(&str) -> bool) -> Result<Vec<Entry>, String> {
+    let index = git.index_entries()?;
     if git.is_staged() {
         return Ok(index
             .into_iter()
-            .filter(|(_, _, path)| is_code_path(config, &String::from_utf8_lossy(path), &intent))
+            .filter(|(_, _, path)| keep_path(&String::from_utf8_lossy(path)))
             .collect());
     }
     let root = git.root();
@@ -130,7 +170,7 @@ pub fn entries_of(git: &Git, config: &Config) -> Result<Vec<Entry>, String> {
         // The diff lists a path as text. A name that is not UTF-8 has the same
         // text in both lists, and no glob matches the replaced bytes by chance.
         let text = String::from_utf8_lossy(&path);
-        if !is_code_path(config, &text, &intent) || deleted.contains(text.as_ref()) {
+        if !keep_path(&text) || deleted.contains(text.as_ref()) {
             continue;
         }
         if modified.contains(text.as_ref()) && mode != "160000" {
@@ -318,6 +358,33 @@ mod tests {
         assert!(!code("out/junit.xml.stamp"));
         assert!(code("other/junit.xml"));
         assert!(code("out/junit.xml.bak"));
+    }
+
+    #[test]
+    fn a_document_path_is_left_out_of_the_code_tree_only_by_tree_exclude() {
+        let c = config("[evidence]\nreports = [\"out/*.md\"]\n");
+        let intent = crate::lifecycle::intent_dirs(&c);
+        let doc = |p: &str| is_document_path(&c, p, &intent);
+        assert!(doc("README.md"));
+        assert!(doc("docs/guides/setup.md"));
+        assert!(doc("docs/guide.markdown"));
+        // Another reason also leaves these out: a record, a folder of the intent
+        // layer, a tool file and a report.
+        assert!(!doc(".spec-dna/accepted/x.md"));
+        assert!(!doc("docs/intent/dose/plan.md"));
+        assert!(!doc("docs/intent/dose/spec.md"));
+        assert!(!doc("out/report.md"));
+        assert!(!doc("out/report.md.stamp"));
+        assert!(!doc("AGENTS.md"));
+        assert!(!doc("CLAUDE.md"));
+        assert!(!doc("docs/spec-dna-notes.md"));
+        // A code path is no document path.
+        assert!(!doc("src/main.rs"));
+        assert!(!doc("docs/intentional.txt"));
+        // The 2 predicates share no path.
+        for p in ["README.md", "src/main.rs", "AGENTS.md", "out/report.md"] {
+            assert!(!(doc(p) && is_code_path(&c, p, &intent)), "{p}");
+        }
     }
 
     #[test]

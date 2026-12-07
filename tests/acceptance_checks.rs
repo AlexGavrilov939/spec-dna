@@ -2419,3 +2419,342 @@ fn sd942_does_not_need_sd939_to_be_on() {
     let (_, out, err) = run(&r, NEW);
     assert_eq!(lines_with(&out, "SD939").len(), 1, "{out}{err}");
 }
+
+// A change of documents only (the amendment of 2026-12-07 of ADR 0032, rule 6).
+
+const GUIDE: &str = "docs/guides/setup.md";
+const GUIDE_OLD: &str =
+    "---\ntype: procedure\nstatus: active\n---\n# Setup\n\n## Steps\n\n- Install the controller.\n";
+const GUIDE_NEW: &str = "---\ntype: procedure\nstatus: active\n---\n# Setup\n\n## Steps\n\n- Install the controller.\n- Calibrate each sensor.\n";
+const NO_DELTA_SPEC: &str = "---\nstatus: approved\n---\n# Valve timeout\n\n## Delta\n\nNone.\n\n## Interfaces\n\nNone.\n\n## Decisions\n\nNone.\n\n## Concerns\n\n- [x] A slow sensor. Resolution: 60 seconds.\n\n## Open questions\n\n- [x] Does the valve reopen? Answer: no.\n";
+const INDEX: &str = "docs/requirements/README.md";
+const INDEX_TEXT: &str = "---\ngenerated: spec-dna index h:0000000000000000\n---\n# Requirements\n\n| Entry | Title | Status |\n| --- | --- | --- |\n| [valves](valves.md) | Valves | active |\n";
+
+/// A plan whose `Files` section and whose task list `files`.
+fn docs_plan(files: &[&str]) -> String {
+    let list: String = files.iter().map(|f| format!("- `{f}`\n")).collect();
+    let task: Vec<String> = files.iter().map(|f| format!("`{f}`")).collect();
+    format!(
+        "---\nstatus: approved\n---\n# Valve timeout\n\n## Files\n\n{list}\n## Order\n\n- [x] t1: Edit the guide. Files: {}. Verify: read it.\n\n## Risks\n\n- None.\n\n## Proof\n\nRead it.\n",
+        task.join(", ")
+    )
+}
+
+/// The pull request of a change of documents: the base has the guide and
+/// `base_extra`, the branch adds the plan in one commit and `edits` in the next.
+fn docs_flow(
+    files: &[&str],
+    spec: &str,
+    base_extra: &[(&str, &str)],
+    edits: &[(&str, &str)],
+) -> Repo {
+    let r = Repo::with_config(&config("standard", ""));
+    base_files(&r);
+    r.write(GUIDE, GUIDE_OLD);
+    for (p, t) in base_extra {
+        r.write(p, t);
+    }
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write(INTENT, INTENT_TEXT);
+    r.write(SPEC, spec);
+    r.write(PLAN, &docs_plan(files));
+    r.commit("plan");
+    for (p, t) in edits {
+        r.write(p, t);
+    }
+    r.commit("the work");
+    r
+}
+
+fn docs_only() -> Repo {
+    docs_flow(&[GUIDE], NO_DELTA_SPEC, &[], &[(GUIDE, GUIDE_NEW)])
+}
+
+fn no_record_code(out: &str) {
+    for code in ["SD927", "SD928", "SD929", "SD935"] {
+        assert!(!has(out, code), "{code}: {out}");
+    }
+}
+
+#[test]
+fn a_change_of_documents_passes_check_finish_and_the_check_after_finish() {
+    let r = docs_only();
+    commit_record(&r, &["acceptor"], "accepted");
+    let (_, out, err) = run(&r, &["check"]);
+    no_record_code(&format!("{out}{err}"));
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains(&format!("wrote {ARCHIVE}")), "{out}");
+    assert!(r.read(ARCHIVE).contains(&format!("paths = [\"{GUIDE}\"]")));
+    r.commit("finish");
+    let (_, out, err) = run(&r, &["check"]);
+    no_record_code(&format!("{out}{err}"));
+}
+
+#[test]
+fn an_edit_of_the_listed_document_after_the_record_gives_sd929_before_and_after_finish() {
+    // Before `finish`: the record is in the folder.
+    let r = docs_only();
+    commit_record(&r, &["acceptor"], "accepted");
+    r.write(GUIDE, &format!("{GUIDE_NEW}- Test the alarm.\n"));
+    r.commit("edit the listed document");
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(has(&out, "SD929"), "{out}");
+    // After `finish`: the record is the archive file.
+    let r = docs_only();
+    commit_record(&r, &["acceptor"], "accepted");
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("finish");
+    r.write(GUIDE, &format!("{GUIDE_NEW}- Test the alarm.\n"));
+    r.commit("edit the listed document");
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        out.lines()
+            .any(|l| l.contains(" SD929 ") && l.contains(ARCHIVE)),
+        "{out}"
+    );
+}
+
+#[test]
+fn the_documents_that_finish_writes_leave_the_record_fresh_in_accept_finish_and_check() {
+    // The glob of `Files` matches the requirements document that a line `ADD`
+    // edits, a new requirements document, and a generated index. The branch
+    // edits the first and the index by hand. `finish` writes the 3 files again.
+    let spec = NO_DELTA_SPEC.replace(
+        "None.\n\n## Interfaces",
+        "- ADD requirements/valves#sensor-timeout: When a sensor gives no value for 60 seconds, the controller SHALL close the valve of its bed.\n- ADD requirements/zones#zone-count: The controller SHALL support 8 zones.\n\n## Interfaces",
+    );
+    let tags = format!(
+        "{TEST_NEW}\n# covers: requirements/zones#zone-count\ndef test_zone_count():\n    ...\n"
+    );
+    let r = docs_flow(
+        &[GUIDE, "docs/requirements/**"],
+        &spec,
+        &[(INDEX, INDEX_TEXT), (TEST, &tags)],
+        &[
+            (GUIDE, GUIDE_NEW),
+            (REQ, &format!("{VALVES}\nA note.\n")),
+            (INDEX, &format!("{INDEX_TEXT}\nA hand-kept note.\n")),
+        ],
+    );
+    commit_record(&r, &["acceptor"], "accepted");
+    assert!(r.read(RECORD).contains(&format!("paths = [\"{GUIDE}\"]")));
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains(&format!("wrote {REQ}")), "{out}");
+    assert!(out.contains(&format!("wrote {INDEX}")), "{out}");
+    r.commit("finish");
+    let (_, out, err) = run(&r, &["check"]);
+    no_record_code(&format!("{out}{err}"));
+}
+
+// A clone whose `origin/HEAD` is old (rule 8 of the change `trial-leftovers`).
+
+#[derive(Clone, Copy)]
+enum Merge {
+    Squash,
+    Commit,
+}
+
+/// The source repository of a trial clone, with 4 commits on `main`: (1) the
+/// base, (2) the squash commit of the pull request of the plan, (3) the work as
+/// a squash commit or a merge commit, from a side branch where the acceptor
+/// commits the record and `finish` adds the archive file, (4) an edit of the code.
+/// The branch `rc` is at (4), `main` is back at (1), and `HEAD` is on `main`.
+/// It returns the source and the commit (1).
+fn trial_source(merge: Merge) -> (Repo, String) {
+    let r = Repo::with_config(&config("standard", ""));
+    base_files(&r);
+    r.commit("base");
+    let first = r.git_out(&["rev-parse", "HEAD"]);
+    change_files(&r, INTENT_TEXT);
+    r.commit("plan");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "work"]);
+    add_code(&r);
+    commit_record(&r, &["acceptor"], "accepted");
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("finish");
+    r.git(&["checkout", "-q", "main"]);
+    match merge {
+        Merge::Squash => {
+            r.git(&["merge", "-q", "--squash", "work"]);
+            r.git(&["commit", "-q", "-m", "the work"]);
+        }
+        Merge::Commit => {
+            // A second commit on `main` makes a real merge commit.
+            r.write("main-side.txt", "m\n");
+            r.commit("main side");
+            r.git(&["merge", "-q", "--no-ff", "-m", "the work", "work"]);
+        }
+    }
+    r.write(CODE, &format!("{CODE_NEW}\n\ndef more():\n    pass\n"));
+    r.commit("edit the code");
+    r.git(&["branch", "rc"]);
+    r.git(&["reset", "-q", "--hard", &first]);
+    // The remote refs of the source do not reach a clone.
+    (r, first)
+}
+
+/// A clone of the source through a plain path, with `rc` checked out detached.
+fn trial_clone(src: &Repo) -> Repo {
+    let dst = Repo::empty();
+    full_clone(&src.dir, &dst.dir);
+    dst.git(&["checkout", "-q", "--detach", "origin/rc"]);
+    dst
+}
+
+#[test]
+fn full_clone_has_the_whole_history_and_every_branch_as_a_remote_branch() {
+    let (src, first) = trial_source(Merge::Squash);
+    let dst = Repo::empty();
+    full_clone(&src.dir, &dst.dir);
+    assert_eq!(
+        git_out(&dst.dir, &["rev-parse", "--is-shallow-repository"]),
+        "false"
+    );
+    assert_eq!(
+        git_out(&dst.dir, &["rev-parse", "origin/rc"]),
+        src.git_out(&["rev-parse", "rc"])
+    );
+    // The clone has the whole history of `rc`: the base is an ancestor of it.
+    git(
+        &dst.dir,
+        &["merge-base", "--is-ancestor", &first, "origin/rc"],
+    );
+    assert_eq!(
+        git_out(&dst.dir, &["symbolic-ref", "refs/remotes/origin/HEAD"]),
+        "refs/remotes/origin/main"
+    );
+    assert_eq!(git_out(&dst.dir, &["rev-parse", "origin/main"]), first);
+}
+
+fn archive_line(out: &str, code: &str) -> bool {
+    out.lines()
+        .any(|l| l.contains(&format!(" {code} ")) && l.starts_with(ARCHIVE))
+}
+
+fn the_note(base: &str, n: usize) -> String {
+    format!(
+        "note: {n} archive file(s) that the diff adds have no folder record in the base or in the commits of the branch, as after a squash merge or a merge commit; if their changes merged before, the base {} is older than the default branch: pass --base <the tip of the default branch>, or run git remote set-head origin <branch>",
+        &base[..12]
+    )
+}
+
+#[test]
+fn a_clone_with_an_old_origin_head_gives_the_note_after_a_squash_merge() {
+    let (src, first) = trial_source(Merge::Squash);
+    let clone = trial_clone(&src);
+    let (code, out, err) = run(&clone, &["check"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(archive_line(&out, "SD929"), "{out}");
+    assert!(archive_line(&out, "SD935"), "{out}");
+    assert!(err.contains(&the_note(&first, 1)), "{err}");
+}
+
+#[test]
+fn a_clone_with_an_old_origin_head_gives_the_note_after_a_merge_commit() {
+    let (src, first) = trial_source(Merge::Commit);
+    let clone = trial_clone(&src);
+    let (code, out, err) = run(&clone, &["check"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(archive_line(&out, "SD935"), "{out}");
+    assert!(err.contains(&the_note(&first, 1)), "{err}");
+}
+
+#[test]
+fn guard_the_right_base_gives_no_error_on_the_archive_file_and_no_note() {
+    let (src, _) = trial_source(Merge::Squash);
+    let clone = trial_clone(&src);
+    let (code, out, err) = run(&clone, &["check", "--base", "origin/rc"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!has(&out, "SD929") && !has(&out, "SD935"), "{out}");
+    assert!(!err.contains("archive file(s)"), "{err}");
+    // The fix of the note: `origin/HEAD` names the branch of the work.
+    clone.git(&["remote", "set-head", "origin", "rc"]);
+    let (code, out, err) = run(&clone, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!has(&out, "SD929") && !has(&out, "SD935"), "{out}");
+    assert!(!err.contains("archive file(s)"), "{err}");
+}
+
+#[test]
+fn guard_a_plain_clone_of_a_current_checkout_makes_no_record_stale() {
+    let (src, _) = trial_source(Merge::Squash);
+    // `main` of the source is at the commit (4) now, so a clone has the right base.
+    src.git(&["reset", "-q", "--hard", "rc"]);
+    let clone = Repo::empty();
+    full_clone(&src.dir, &clone.dir);
+    let (code, out, err) = run(&clone, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!has(&out, "SD929") && !has(&out, "SD935"), "{out}");
+    assert!(!err.contains("archive file(s)"), "{err}");
+}
+
+#[test]
+fn guard_an_archive_file_that_a_branch_writes_by_hand_gives_sd935() {
+    // The branch writes the archive file and deletes the folder in one commit: the
+    // note cannot tell this from a squash merge, and the finding stays.
+    let r = base_flow();
+    let t = record_text(&r, &["acceptor"], "accepted");
+    finished_by_hand(&r, Some(&t));
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(archive_line(&out, "SD935"), "{out}");
+}
+
+#[test]
+fn guard_a_branch_that_finishes_its_change_and_edits_a_listed_path_gets_sd929_and_no_note() {
+    let r = base_flow();
+    commit_record(&r, &["acceptor"], "accepted");
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("finish");
+    r.write(CODE, &format!("{CODE_NEW}\n\ndef more():\n    pass\n"));
+    r.commit("edit the code");
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(archive_line(&out, "SD929"), "{out}");
+    assert!(!has(&out, "SD935"), "{out}");
+    assert!(!err.contains("archive file(s)"), "{err}");
+}
+
+#[test]
+fn guard_a_document_that_paths_does_not_list_makes_no_record_stale() {
+    let r = docs_flow(
+        &[GUIDE, "docs/other/**"],
+        NO_DELTA_SPEC,
+        &[],
+        &[(GUIDE, GUIDE_NEW)],
+    );
+    commit_record(&r, &["acceptor"], "accepted");
+    r.write("docs/other/extra.md", "# Extra\n");
+    r.commit("a new document in scope, not listed");
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!has(&out, "SD929"), "{out}");
+}
+
+#[test]
+fn guard_a_code_path_that_the_diff_gets_after_a_record_of_documents_gives_sd929() {
+    let r = docs_flow(
+        &[GUIDE, "src/**"],
+        NO_DELTA_SPEC,
+        &[],
+        &[(GUIDE, GUIDE_NEW)],
+    );
+    commit_record(&r, &["acceptor"], "accepted");
+    assert!(r.read(RECORD).contains(&format!("paths = [\"{GUIDE}\"]")));
+    r.write("src/extra.py", "z = 1\n");
+    r.commit("a code path in scope");
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(has(&out, "SD929"), "{out}");
+    assert!(out.contains("src/extra.py"), "{out}");
+}

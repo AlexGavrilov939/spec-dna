@@ -913,12 +913,14 @@ pub fn read_record(
 ) -> (Option<Record>, Vec<String>) {
     let intent_dirs = crate::lifecycle::intent_dirs(cfg);
     let is_code = |p: &str| tree::is_code_path(cfg, p, &intent_dirs);
+    let is_document = |p: &str| tree::is_document_path(cfg, p, &intent_dirs);
     let expect = Expect {
         archive: place == Place::Archive,
         slug,
         plan_has_files: facts.has_files,
         tasks_have_files: facts.tasks_have_files,
         is_code_path: &is_code,
+        is_document_path: &is_document,
     };
     match Record::parse(text) {
         Ok(r) => {
@@ -1504,7 +1506,7 @@ pub fn stale_reasons(
             quote(only_record)
         ));
     }
-    let entries = tree::entries_of(git, cfg)?;
+    let entries = tree::entries_for(git, &rec.paths)?;
     let now = record::tree_hash(&entries, &rec.paths);
     // The record is fresh against the tree of the last link of its chain (D73 item 6).
     if !tree::matches(rec.last_tree(), &now) {
@@ -2424,7 +2426,7 @@ impl<'a> Chain<'a> {
     fn entries(&self, s: &Source) -> Result<Vec<tree::Entry>, String> {
         match s {
             Source::Commit(c) => self.git.tree_entries_at(c, &self.rec.paths),
-            Source::Head => tree::entries_of(self.git, self.cfg),
+            Source::Head => tree::entries_for(self.git, &self.rec.paths),
         }
     }
 
@@ -2676,6 +2678,38 @@ fn moved_record(git: &Git, base_rev: &str, folder: &str) -> Result<Option<Vec<u8
 /// the finding for a cut history gets its own fix text.
 pub const CUT_MARK: &str = "is cut (a shallow clone)";
 
+/// The words of the SD935 message for an archive file that has no folder record
+/// in the base or in the commits of the branch. [`no_folder_note`] counts the
+/// findings with these words.
+pub const NO_FOLDER_MARK: &str = "so no `finish` moved it";
+
+/// The note of `check` for the SD935 findings that name an archive file with no
+/// folder record (rule 8 of the change `trial-leftovers`): a squash merge or a
+/// merge commit hides the folder record from the first parent line, and so does
+/// a base that is older than the default branch. `diags` are the diagnostics
+/// that `check` reports, and `base` is the lifecycle base. The count is the
+/// number of archive files. `None` when no finding names such a file. The note
+/// is for a person, and no diagnostic changes.
+pub fn no_folder_note<'a>(
+    diags: impl Iterator<Item = &'a crate::diag::Diag>,
+    base: &str,
+) -> Option<String> {
+    let mut files: Vec<&str> = diags
+        .filter(|d| d.code == crate::diag::Code::RecordEdited && d.message.contains(NO_FOLDER_MARK))
+        .map(|d| d.path.as_str())
+        .collect();
+    files.sort();
+    files.dedup();
+    if files.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{} archive file(s) that the diff adds have no folder record in the base or in the commits of the branch, as after a squash merge or a merge commit; if their changes merged before, the base {} is older than the default branch: pass --base <the tip of the default branch>, or run git remote set-head origin <branch>",
+        files.len(),
+        &base[..base.len().min(12)]
+    ))
+}
+
 /// The SD935 message if the archive file `archive`, which the diff adds with
 /// the bytes `bytes`, is not the record that `finish` moves: the bytes differ
 /// from the folder record, or no folder record is in the history of the branch
@@ -2706,7 +2740,7 @@ pub fn archive_differs(
             "the archive file `{archive}` is not the record of the change that `finish` moves: its bytes differ from `{rec_path}`; write the file again with `spec-dna finish`, or revert the edit"
         )),
         None => Some(format!(
-            "the archive file `{archive}` has no `{rec_path}` in the base or in the commits of the branch, so no `finish` moved it; run `spec-dna accept` and `spec-dna finish`"
+            "the archive file `{archive}` has no `{rec_path}` in the base or in the commits of the branch, {NO_FOLDER_MARK}; run `spec-dna accept` and `spec-dna finish`"
         )),
     })
 }

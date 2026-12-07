@@ -235,13 +235,37 @@ else
 fi
 ```
 
-`evidence run` and `evidence stamp` stop with exit code 3 where `[evidence] reports` is absent or empty, so the step cannot call them before pull request 2. The `grep` reads a list on one line, with double quotes. Another form runs the plain command, and the check of pull request 2 then reports SD613 to SD615.
+`evidence run` and `evidence stamp` stop with exit code 3 where `[evidence] reports` is absent or empty, so the step cannot call them before pull request 2. The message names this guard and links to this section. The `grep` reads a list on one line, with double quotes. Another form runs the plain command, and the check of pull request 2 then reports SD613 to SD615.
 
 Pull request 1 proves 2 facts. `check` passes with the tags, and the CI job writes the report. It does not prove the bind of the tags: `check --reports` changes nothing while the key is absent. To test the bind before pull request 2, add the key to `spec-dna.toml` on your machine, run the step, and run `spec-dna check --reports`. Do not commit the key.
 
 Pull request 2 holds the key and nothing else. Set `reports` to the globs of the report files, for example `reports = ["reports/*.xml"]`. The CI job of pull request 2 runs the step of pull request 1 with the key on, then `spec-dna check --reports --base origin/HEAD`. `check` reads the base with the configuration of the base, so each finding of the reports is new ([commands](../commands.md#check)). The pull request fails for a missing report (SD613), a tag with no passed case (SD616 or SD617) and a failed case (SD624). It proves that the tags, the seam and the key work together. If it fails, revert the one line of the key.
 
 SD503 does not count some paths, for example `.pre-commit-config.yaml` ([Files that SD503 counts](../diagnostics.md#files-that-sd503-counts)). Pull request 2 can hold such a file. A hook that runs `evidence run` can then come with the key, and not in pull request 1.
+
+#### A project whose reports are on the machine of a person
+
+Some projects run no tests in CI. The tests run on the machine of a person, and the report is there. In this case, CI runs `spec-dna check` with no `--reports`, because CI has no report. The guard goes into the wrapper of the tests, for example a `make` target. `make` runs each line of a recipe in its own shell, so put the whole guard on one line of the recipe:
+
+```sh
+if grep -q '^reports *= *\[ *"' spec-dna.toml; then spec-dna evidence run -- <test command that writes the report>; else <test command that writes the report>; fi
+```
+
+1. Pull request 1 holds the tags, the folder of the reports in `.gitignore` and the target with the guard. While the key is absent, `make test` runs the test command alone, and `check` passes with no `--reports`. A call of `spec-dna evidence run` or `spec-dna evidence stamp` gives exit code 3.
+2. Pull request 2 holds the key alone. CI still passes: its `check` has no `--reports`, and it needs no report. From now on, `make test` runs the test command with `spec-dna evidence run`, so the report gets its stamp.
+3. Before you merge pull request 2, run `make test` on your machine with the key set. Then run `spec-dna check --reports --base origin/HEAD`. Without `make test`, the check gives SD613, because the report of a plain run has no stamp.
+
+`finish` reads the reports when the key is set. The person who runs `finish` first runs `make test`, then `spec-dna check --reports`. With no report, or with a report that has no stamp, `finish` stops at step 5 (SD613) and changes nothing. A report of an older run gives SD614 in the same way. After `make test`, `finish` passes.
+
+#### A change in flight
+
+A branch that does not have the key keeps the rules of the tags alone. Its test command writes a report with no stamp, and `check` reads no report. If the owner merges pull request 2 while the branch is open, make these steps in the branch:
+
+1. Merge the base into the branch, for example `git merge origin/main`.
+2. Run the tests with `evidence run`, or with the wrapper of the project (`make test`).
+3. Run `spec-dna check --reports --base origin/HEAD`, then `spec-dna finish <slug>`.
+
+Until step 2, `check --reports` gives SD613 for a report that has no stamp, and `finish` stops at step 5. An acceptance record that an acceptor wrote before the merge stays fresh. The merge brings the key only, and the key is in no path that the record lists. A report that git tracks gives SD615, so keep the folder of the reports in `.gitignore`. If a commit of the base edits a path that the record lists, the record is stale (SD929): accept again.
 
 SD503 checks the diff, not the author. spec-dna does not check the identity of the approver ([ADR 0006](../adr/0006-change-lifecycle.md#who-approves)), and the code host enforces who can merge. Make the code host require the owner for a pull request that edits `spec-dna.toml`.
 
@@ -341,7 +365,7 @@ Some of these codes are warnings in some profiles. [profiles.md](../profiles.md)
 | SD916 | A new or changed requirement has no full evidence. A `covers: partial` tag alone is not evidence | Add a test with a `covers:` tag that covers all of it, or a `verified-by` path |
 | SD927 | A change that needs a record has none: `finish` finds no `acceptance.toml`, or the pull request deletes the folder and adds no archive file | Run the step "accept" ([above](#4-write-the-code-and-the-tests)): start an agent `acceptor` with the prompt line of `spec-dna next` (`cd '<root>' && spec-dna accept <slug> --brief`), or `claude --agent acceptor '<prompt>'` for a second acceptor in a new session. In a shallow clone, fetch the full history (`fetch-depth: 0`) |
 | SD928 | The record breaks a rule (also an id that 2 `[[invariant]]` or 2 `[[deviation]]` entries share, a `rejected` result with no reason, or a record of format 1), or the `brief` of an entry is not the brief of its adding commit. The compare does not run on an archive file that a person or an agent writes by hand, and its history is not read: only `finish` checks the brief and the history before it archives the record | Fix the record. For a wrong `brief`, remove the entry and accept again from a new brief. For a record of format 1, delete the record, commit, and accept again |
-| SD929 | The code that the record lists changed after the acceptance | Before `finish`: delete the record and accept again. After `finish`: run `git revert --no-commit` on the commit of `finish`, delete `<folder>/acceptance.toml`, commit, merge the base, accept again, and run `finish` again |
+| SD929 | The code or the documents that the record lists changed after the acceptance | Before `finish`: delete the record and accept again. After `finish`: run `git revert --no-commit` on the commit of `finish`, delete `<folder>/acceptance.toml`, commit, merge the base, accept again, and run `finish` again |
 | SD930, SD931, SD933 | SD930: the record says `rejected`. SD931: 2 entries have one session and one agent. SD933: the record has too few acceptors, or no entry for a matched role of `[owners]` | Fix each finding and accept again. Use another acceptor, or run `spec-dna accept <slug> --role <name>` for each missing acceptor or role |
 | SD932, SD934 | With `approval = "branch"` only. SD932: a commit of the current life of the record also changes another path, or an entry of `acknowledged-by` does not count. SD934: a record that has a deviation has no acknowledgement of an approver | For a commit that changes another path: delete the record in a commit of its own, then accept again. For SD934 and an entry that does not count: an approver runs `spec-dna approve <slug> acceptance` |
 | SD941 | With `approval = "branch"` only: the record comes after 2 rejected records of the change, and no approval commit of `plan.md` by an approver comes after the second | Commit `status: draft` of `plan.md` alone. Skip the commit hook for that commit only, and name the skip in the body of the commit: the draft commit gives SD401 and SD910 reason 9 until the approval commit. Then the approver runs `spec-dna approve <slug> plan`. In a shallow clone, fetch the full history (`fetch-depth: 0`) |

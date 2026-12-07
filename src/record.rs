@@ -185,6 +185,9 @@ pub struct Expect<'a> {
     pub tasks_have_files: bool,
     /// True if a path is a code path of the code tree (D1).
     pub is_code_path: &'a dyn Fn(&str) -> bool,
+    /// True if a path is a document path: the code tree leaves it out only by
+    /// `[evidence] tree-exclude` (rule 1 of the change `trial-leftovers`).
+    pub is_document_path: &'a dyn Fn(&str) -> bool,
 }
 
 // The reader.
@@ -555,12 +558,26 @@ pub fn validate(r: &Record, x: &Expect) -> Vec<String> {
             break;
         }
     }
+    // `paths` holds code paths only, or document paths only (rule 5 of the change
+    // `trial-leftovers`). A path that is neither keeps the message of 0.9.0.
+    let (mut first_code, mut first_doc): (Option<&String>, Option<&String>) = (None, None);
     for p in &r.paths {
-        if !(x.is_code_path)(p) {
+        if (x.is_code_path)(p) {
+            first_code.get_or_insert(p);
+        } else if (x.is_document_path)(p) {
+            first_doc.get_or_insert(p);
+        } else {
             out.push(format!("`paths` lists `{p}`, which is not a code path"));
-        } else if !change::in_scope(&r.scope, p) {
+            continue;
+        }
+        if !change::in_scope(&r.scope, p) {
             out.push(format!("`paths` lists `{p}`, which `scope` does not match"));
         }
+    }
+    if let (Some(c), Some(d)) = (first_code, first_doc) {
+        out.push(format!(
+            "`paths` mixes code paths and document paths: `{c}` and `{d}`"
+        ));
     }
     if r.paths.is_empty() && x.tasks_have_files {
         out.push("`paths` is empty, and a task of the plan has `Files:` with a path".to_string());
@@ -1649,6 +1666,12 @@ mod tests {
         !p.ends_with(".md")
     }
 
+    /// A document path of the tests: a Markdown file under `docs/`. Another
+    /// Markdown file is neither a code path nor a document path.
+    fn document(p: &str) -> bool {
+        p.starts_with("docs/") && p.ends_with(".md")
+    }
+
     fn valid_text() -> String {
         format!(
             "format = 2\nchange = \"demo\"\nscope = [\"src/**\"]\npaths = [\"src/a.rs\", \"src/b.rs\"]\ntree = \"3f2a9c1b7e0d4a11\"\nresult = \"accepted\"\nacknowledged-by = []\n\n[[acceptor]]\nroles = [\"acceptor\"]\nbrief = \"{HASH}\"\nsession = \"s1\"\nagent = \"unknown\"\nresult = \"accepted\"\n\n[[proof]]\nrequirement = \"requirements/a#k\"\nstate = \"passed-once\"\ncases = [\"t::one\"]\n\n[[attempt]]\nacceptor = 1\ntext = \"Sent a NaN value.\"\noutcome = \"held\"\n\n[[finding]]\nacceptor = 1\nseverity = \"note\"\npath = \"src/a.rs\"\nline = 8\ntext = \"A name has no unit.\"\n"
@@ -1662,6 +1685,7 @@ mod tests {
             plan_has_files: plan_files,
             tasks_have_files: task_files,
             is_code_path: &code,
+            is_document_path: &document,
         }
     }
 
@@ -1690,6 +1714,32 @@ mod tests {
         assert_eq!(r.acceptors[0].brief, HASH);
         assert_eq!(r.proofs[0].cases, ["t::one"]);
         assert_eq!(r.findings[0].line, Some(8));
+    }
+
+    #[test]
+    fn a_record_of_document_paths_only_is_valid() {
+        let text = edit(
+            "scope = [\"src/**\"]\npaths = [\"src/a.rs\", \"src/b.rs\"]",
+            "scope = [\"docs/**\"]\npaths = [\"docs/a.md\", \"docs/b.md\"]",
+        );
+        assert_eq!(problems_of(&text), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_record_with_a_code_path_and_a_document_path_gives_the_mixed_message() {
+        let text = edit(
+            "scope = [\"src/**\"]\npaths = [\"src/a.rs\", \"src/b.rs\"]",
+            "scope = [\"docs/**\", \"src/**\"]\npaths = [\"docs/a.md\", \"src/a.rs\"]",
+        );
+        let p = problems_of(&text);
+        assert!(
+            p.contains(
+                &"`paths` mixes code paths and document paths: `src/a.rs` and `docs/a.md`"
+                    .to_string()
+            ),
+            "{p:?}"
+        );
+        assert_eq!(p.len(), 1, "{p:?}");
     }
 
     #[test]
