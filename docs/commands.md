@@ -609,46 +609,47 @@ spec-dna new <type> [<id>] [--root <dir>] [--template <name>]
 ## approve
 
 ```text
-spec-dna approve <slug> intent|spec|plan|acceptance [--json]
+spec-dna approve <slug> intent|spec|plan|acceptance [--base <rev>] [--json]
 ```
 
 `approve` is the command of a person for an approval commit. It sets the `status` line of one artifact of the change `<slug>` to its approval value (`accepted` for an intent, `approved` for a spec or a plan), and it commits that file alone. The commit changes the `status` line and no other byte, so it is an approval commit of the branch rule ([config.md](config.md#approval-in-the-branch)). The command makes no check of the person: run it in a terminal of your own. The hook `protect-approvals` ([harness.md](harness.md#spec-dna-hook-protect-approvals)) denies it for an agent.
 
+Exit code 0 means that the command made a commit. Each other end writes `no approval commit was made:` to stderr, the cause and what to do, and `--json` then prints no object.
+
 The steps, in this order. A refusal gives exit code 1, and nothing changes:
 
-1. The pin is the version of the binary, and the project has a layer of the type `intent`. Else exit code 3.
-2. The folder `<intent folder>/<slug>/` and the file of the artifact exist. Else exit code 5.
-3. The file is tracked, and it has the same text in `HEAD`, in the index and in the working tree. Commit the text first.
-4. The status is `draft`. If it is the approval value already, the command prints that and ends with exit code 0, with no commit. Another status is a refusal.
+1. The pin is the version of the binary, and the project has a layer of the type `intent`. Else exit code 3. `HEAD` is on a branch: on a detached `HEAD`, a commit is on no branch, so the command refuses. End a rebase first.
+2. The folder `<intent folder>/<slug>/` and the file of the artifact exist. Else exit code 5, and the message names the branch and the root of the working tree.
+3. The file is tracked, and it has the same text in `HEAD`, in the index and in the working tree. Commit the text first. One edit is no obstacle: the leftover of a run that a signal ended. The index has the file of `HEAD`, and the working tree differs only in the `status` value, from `draft` to the approval value. The command then writes the text of `HEAD` back, says so, and goes on.
+4. The status is `draft`. If it is the approval value already, the command refuses: it names the branch and `spec-dna next <slug>`. With `approval = "branch"` and SD910 for the file, no approval commit of an approver set the status: commit `status: draft` of the file alone (skip the commit hook for that commit only, and name the skip in its body), then run `approve` again. Another status is a refusal.
 5. An intent needs a valid `class`. Set the class in a commit of its own first.
 6. The earlier artifact has its approval value: a spec needs an `accepted` intent. A plan needs an `approved` spec for a higher-risk change, and an `accepted` intent for a routine change.
 7. With `approval = "branch"`, the e-mail of the author (`git var GIT_AUTHOR_IDENT`, so `GIT_AUTHOR_EMAIL` counts) is in `[change] approvers`. The compare ignores case. With `approval = "base"`, the command does not check the author, because the merge is the approval.
 8. The command replaces the value of the `status` line in place. It keeps the indent, the quotes, a comment after the value and the line end (`\n` or `\r\n`).
-9. The command runs `git commit --only -m "docs: approve the <artifact> of <slug>" -- <path>`. Other staged changes stay staged and out of the commit. The command passes no `--no-verify` and no `--no-gpg-sign`, so the hooks and the signing of the person apply. A project whose commit rules reject this message gets exit code 4 with the text of git, and the person makes the commit by hand.
-10. If the commit fails, the command writes the old text back and exits with code 4.
+9. The command writes ``spec-dna: committing `<path>`; ...`` to stderr and runs `git commit --only --quiet -m "docs: approve the <artifact> of <slug>" -- <path>`. Other staged changes stay staged and out of the commit. The command passes no `--no-verify` and no `--no-gpg-sign`, so the hooks and the signing of the person apply. git writes to the standard error of the command, and it reads the standard input of the command when that is a terminal. Thus a prompt of a hook or of the signing shows. A project whose commit rules reject this message gets exit code 4, and the person makes the commit by hand.
+10. If the commit fails, the command writes the old text back and exits with code 4. The message gives the exit status of git and the folder of the hooks. With `commit.gpgsign`, it also says to run the command in a terminal or to set `GPG_TTY`.
+11. After the commit, `HEAD` must be one commit on the old `HEAD`, with that file alone and the text that the command wrote (CRLF and LF count the same). Else a hook changed the commit, and it gives no approval: exit code 1, with the commit left for you to read. To undo it: `git reset --soft HEAD~1`, then `git restore --staged --worktree --source=HEAD -- <path>`.
 
-The output is `approved <path> in <12 characters of the commit> (author <e-mail>)`. With `--json`: `{"slug", "artifact", "path", "status", "commit", "author"}`. `commit` is the full id, or `null` when the artifact already had the approval value.
+The output is ``approved <path> in <12 characters of the commit> (author <e-mail>) on branch `<branch>` ``. With `--json`: `{"slug", "artifact", "path", "status", "commit", "author"}`. `commit` is the full id.
 
 **`approve <slug> acceptance`** is the acknowledgement of the acceptance record with `approval = "branch"`. It adds the e-mail of its author to `acknowledged-by` of `<folder>/acceptance.toml`. It commits that file alone, with the message `docs: acknowledge the acceptance record of <slug>`. A record that has a deviation needs this acknowledgement (SD934), and SD932 checks the commit. The steps, in this order. A refusal gives exit code 1, and nothing changes:
 
 1. The pin is the version of the binary, and the project has a layer of the type `intent`. Else exit code 3.
 2. `approval` is `branch`. With `base`, the command refuses, because the merge of the pull request acknowledges the record there.
 3. The folder `<intent folder>/<slug>/` and the file `acceptance.toml` exist. Else exit code 5.
-4. The record is tracked, and it has the same text in `HEAD`, in the index and in the working tree. Commit the text first.
+4. The record is tracked, and it has the same text in `HEAD`, in the index and in the working tree. Commit the text first. The leftover of an ended run is no obstacle, as for an artifact: only the list `acknowledged-by` differs, with no entry but those of `HEAD` and the e-mail of the author.
 5. The e-mail of the author is in `[change] approvers`. The compare ignores case.
 6. The record reads. A record that does not read is a refusal. A record whose `acknowledged-by` list is not on one line is also a refusal.
-7. The walk of the commits finds the entries that count. If the author counts and no entry is stale, the command prints `<path> is already acknowledged by <e-mail>` and ends with exit code 0, with no commit.
+7. The walk of the commits finds the entries that count. With no base, and the e-mail of the author in the list, the command cannot tell whether that entry counts, so it refuses and names `--base <rev>`, `git remote set-head origin <branch>` and `[change] base`. If the author counts and no entry is stale, it refuses: the record is already acknowledged, and `spec-dna next <slug>` gives the next step.
 8. The command removes each stale entry first, in a commit of its own, `docs: clear the stale acknowledgements of the record of <slug>`. A stale entry is an entry that a later commit left behind, because that commit changed the record. The approver thus acknowledges the new text.
 9. The approval commit adds the author.
-10. If a commit fails, the command writes the old text back and exits with code 4. A failure of the approval commit keeps the commit that removed the stale entries.
+10. If a commit fails, the command writes the old text back and exits with code 4. A failure of the approval commit keeps the commit that removed the stale entries. Steps 9 to 11 of the artifacts apply to each commit.
 
-The output is `acknowledged <path> in <12 characters of the commit> (author <e-mail>)`. With `--json`, the fields are the fields of the other artifacts. `artifact` is `acceptance`, `status` is `acknowledged`, and `commit` is the id of the last commit, or `null` when the author already counted.
+The output is ``acknowledged <path> in <12 characters of the commit> (author <e-mail>) on branch `<branch>` ``. When the author already counted and the command only removed stale entries, the line says so. With `--json`, the fields are the fields of the other artifacts. `artifact` is `acceptance`, `status` is `acknowledged`, and `commit` is the id of the last commit.
 
-The walk needs a base (`origin/HEAD` or `change.base`) and a history that it can read. If the walk cannot run, the command treats each listed entry as an entry that counts, so it removes none. The same holds when the walk stops (a shallow clone, or a merge commit that merges another branch).
+The walk needs a base (`--base <rev>`, `origin/HEAD` or `[change] base`) and a history that it can read. A walk that stops (a shallow clone, or a merge commit that merges another branch) is a refusal that names the reason and its fix. `--base` is an option of the form `acceptance` only.
 
-For the form `acceptance`, exit code 1 is a refusal of step 2 or of steps 4 to 6 of its own list.
-
-Exit codes: 0 committed, or already approved; 1 a refusal of steps 3 to 7; 2 usage (the slug or the artifact name is bad, or an option is unknown); 3 configuration; 4 git or file error; 5 no folder or no file.
+Exit codes: 0 the command made a commit; 1 a refusal, or a commit that gives no approval; 2 usage (the slug or the artifact name is bad, `--base` with an artifact other than `acceptance`, or an option is unknown); 3 configuration; 4 git or file error; 5 no folder or no file.
 
 ## accept
 
@@ -2007,7 +2008,7 @@ An unknown layout stops with exit code 3 and writes nothing: `.specify/` or `spe
 | Code | Meaning |
 | --- | --- |
 | 0 | Success. For `check`: no new error (with `--all`: no error). For `eval run`: the pass rate is at least `min-pass-rate`. `hook` always exits with 0. `classify` always exits with 0 when it prints, also for a class below its proposal |
-| 1 | `check` found a new error (with `--all`: any error), `evidence stamp` found an unreadable report or no report, `evidence run` stamped a program that exited with another code or refused to stamp, the preservation check of `mv`, `history` or `index` refused the change, the guard of `refresh` refused a document, a step of `finish` stopped, `approve` refused (steps 3 to 7), `accept` refused (an edit that `HEAD` does not have, a change with no plan or no intent, or a changed code), `upgrade` or `import` refused or its proof failed, or the pass rate of `eval run` is below `min-pass-rate` |
+| 1 | `check` found a new error (with `--all`: any error), `evidence stamp` found an unreadable report or no report, `evidence run` stamped a program that exited with another code or refused to stamp, the preservation check of `mv`, `history` or `index` refused the change, the guard of `refresh` refused a document, a step of `finish` stopped, `approve` made no approval commit (a refusal, an artifact that has the approval already, or a commit that a hook changed), `accept` refused (an edit that `HEAD` does not have, a change with no plan or no intent, or a changed code), `upgrade` or `import` refused or its proof failed, or the pass rate of `eval run` is below `min-pass-rate` |
 | 2 | Usage error. Also `evidence run` with no `--` or with no program after it, `outline` with no path, `transcript --change` or `--prices` with no `--cost`, `transcript --expect` with `--cost`, a `transcript --change` that is not a name of a change, a prices file of `transcript` that is not valid, a refusal of `layer add` (it changes nothing), an unknown `--group` of `status`, `stats` or `context`, a `classify` with `--group` or with a slug that is not the name of a folder, `stats` without `--sdlc`, an unknown id or an unknown harness arm of `eval run`, `--arms` with no arm or more than 3, `--arms` with `--ab`, `--no-isolate` with `--arms` or `--harness`, a `--compare` that is not 2 arms of its files, an `index` of a place that gives no type, a `refresh` with `--all` and `--holds`, with no id, or with an id that is not a roll-up document, a `finish` with a `--holds` id that is no due roll-up document, a `new summary` of an area that has no folder, a `new` or `mv` into an area that differs from a name of `areas` only in case, and an `import` with a missing layer for a type that it writes or for `--keep research` |
 | 3 | Configuration error: no valid `spec-dna.toml` (also 2 names in `areas` that differ only in case, `evidence stamp` or `evidence run` with no `[evidence] reports`, a glob of `[evidence] reports` that is absolute or has `..`, or `[evidence] reliable-for` other than `none` with no `reports`), a different version pin (see [The binary of the pin](#the-binary-of-the-pin)), an unknown base revision (for `log`: an unknown `--since`), or no git repository. For `check`: also a base that pins a version before 0.4.0, or that `upgrade` cannot plan. For `upgrade`: also a form that it cannot edit, or a bad `--pin-file`. For `finish`: also an `accepted` change with no base. For `import`: no project, an unknown layout or a bad file of `--areas`. For `eval run`, `--ab` and `--arms`: also an invalid eval, an estimate above the cap, a stop by the cap or by the floor of free space, or a `claude` that is absent. For `eval verdict --compare`: a file that is no result of `eval run --arms`, or a run of one eval in one arm that 2 files hold |
 | 4 | Git or file system error. For `finish`: a write failed, and the message lists the files. For `approve`: the commit failed, and the file has its old text. For `import`: a failed `git mv` or write, and the message gives the commands that restore the tree. For `eval run`: the temporary folder, the copy, the base commit or the result file. For `evidence run`: the program cannot start. For `evidence stamp`, `evidence run` and `check --reports`: a folder of reports that exists and cannot be read |
