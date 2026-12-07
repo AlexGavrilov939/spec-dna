@@ -53,6 +53,7 @@ spec-dna status                     # each change, its class, its stage and its 
 spec-dna status --group operations  # the changes of a group of areas
 spec-dna classify sensor-timeout    # the proposal of the class of a change, with its reasons
 spec-dna classify --json            # the proposal of each change of the diff, as JSON
+spec-dna classify --base M^1 --head M  # a merged pull request, from its merge commit M
 spec-dna log                        # the finished and the closed changes, from the history of git
 spec-dna log --since v0.6.0         # only the changes that finished after a revision
 spec-dna stats --sdlc               # the indicators of the playbook, from git and the files
@@ -196,7 +197,7 @@ These rules apply to the lifecycle base:
   note: `--base v0.7.0` is older than the merge base of HEAD and origin/HEAD (<12 characters>), so the change checks use that merge base: the commits between them are merged pull requests, and a squash merge keeps no approval commit
   ```
 
-  The commits between the 2 bases are merged pull requests. A squash merge keeps no approval commit, so an older base gave SD910 (reason 4) for work that was approved. The document checks and the choice of the new diagnostics keep `--base`. `next`, `status` and `finish` follow the same rule, with no note. Only `origin/HEAD` starts this rule, not `[change] base`. A repository with no `origin/HEAD` keeps the older base.
+  The commits between the 2 bases are merged pull requests. A squash merge keeps no approval commit, so an older base gave SD910 (reason 4) for work that was approved. The document checks and the choice of the new diagnostics keep `--base`. `next`, `status`, `classify` and `finish` follow the same rule. `classify`, `next` and `status` print the same note on stdout, as the line `note: <text>`, and `--json` has it as an item of `notes`. `finish` prints no note. Only `origin/HEAD` starts this rule, not `[change] base`. `classify --head` follows no such rule ([A merged pull request](#a-merged-pull-request)). A repository with no `origin/HEAD` keeps the older base.
 - If SD935 reports an archive file that the diff adds, and the base and the commits of the branch have no folder record of it (the message has the words "so no `finish` moved it"), `check` prints one note on stderr, also with `--json` (the JSON text on stdout does not change). It comes after the summary line and after the other notes:
 
   ```text
@@ -1119,12 +1120,12 @@ Exit codes: 0 done; 2 usage, or an unknown group; 3 configuration, a different v
 ## classify
 
 ```text
-spec-dna classify [<slug>] [--base <rev>] [--json]
+spec-dna classify [<slug>] [--base <rev>] [--head <rev>] [--json]
 ```
 
 `classify` prints the proposal of the class of a change: `small-fix`, `routine` or `higher-risk`. It also prints the moment of the change and the reasons of the proposal. It reads files and git, and it uses no model and no network. It writes nothing: a person changes the `class` of the intent. It runs in each profile, also in `lite`, where SD917 is off.
 
-With a slug, `classify` reads that change, also when the diff does not touch it. With no slug, it reads each change of the diff that has an intent, and the paths of the diff that no change holds. The base is the merge base of `--base` (default: `origin/HEAD`, then `[change] base`) and `HEAD`. With no base, a note says so, the rows read the head tree only, and `implements:` never counts. A change that the diff deletes gets the facts of its base tree. A finished change has no folder, so it has no proposal.
+With a slug, `classify` reads that change, also when the diff does not touch it. With no slug, it reads each change of the diff that has an intent, each change of the branch that the diff does not hold, and the paths of the diff that no change holds. The base is the merge base of `--base` (default: `origin/HEAD`, then `[change] base`) and `HEAD`. With no base, a note says so, the rows read the head tree only, and `implements:` never counts. A change that the diff deletes gets the facts of its base tree. A finished change has no folder, so it has no proposal.
 
 ### The rows
 
@@ -1135,17 +1136,30 @@ The proposal is the highest floor of the rows that apply. This table lists the r
 | `layer-delta` | `higher-risk` | A delta line targets a document of a layer of `[change] high-risk-layers` | yes |
 | `layer-diff` | `higher-risk` | For a change with no delta line, the diff changes, adds or removes a requirement of such a layer | yes |
 | `path` | `higher-risk` | A path of the diff, or an item of `Files`, matches a glob of `[change] high-risk-paths` | yes |
-| `watch` | `higher-risk` | A path of the diff that belongs to the change, or an item of `Files`, matches a glob of `[change] watch-paths` | no |
+| `watch` | `higher-risk` | A path of the diff that belongs to the change matches a glob of `[change] watch-paths`. At the moment `plan`, an item of `Files` counts too | no |
 | `size` | `higher-risk` | At the moment `code`, the diff of the change has more files or more lines than `[change] large-change` | no |
 | `owner` | `routine` | A path of a diff with no change matches a glob of `[owners]` | no |
 
-The first 3 rows are the facts that SD917 read in 0.8.2. Only these rows set the class for the acceptance ([the acceptance record](config.md#the-acceptance-record)). The rows `watch` and `size` raise the proposal only, and SD917 reads each of them only when its key is in the configuration. [The table `change`](config.md#the-table-change) gives the keys, the size count and the files of the tool that these 2 rows skip. The row `owner` shows in `classify` only, because SD917 does not read it.
+The first 3 rows are the facts that SD917 read in 0.8.2. Only these rows set the class for the acceptance ([the acceptance record](config.md#the-acceptance-record)). The rows `watch` and `size` raise the proposal only, and SD917 reads each of them only when its key is in the configuration. They apply only to a change of the branch ([The change of the branch](#the-change-of-the-branch)). [The table `change`](config.md#the-table-change) gives the keys, the size count and the files of the tool that these 2 rows skip. The row `owner` shows in `classify` only, because SD917 does not read it.
 
 With no row, the proposal of a change with an intent is `routine`. For the paths that no change holds, it is `small-fix` with the policy `three-class`, and `routine` with the policy `two-class`.
 
+### The change of the branch
+
+The rows `watch` and `size` read only a change of the branch: the change that the branch works on. Another change gets neither row, also when its `Files` match a path of the diff. The same holds in SD917, `next` and `status`. The changes of the branch are, in this order:
+
+1. Each change with a path of its folder in the diff, and each change that a commit of the branch added and deleted.
+2. If there is none: each started change whose slug is a whole word in the subject of a commit of `<base>..HEAD`. A started change has an intent with the status `accepted`. A whole word has no letter, digit, `-` or `_` just before it and just after it. Thus the subject `feat: build dose-limit` names `dose-limit`, and `dose-limits` and `dose-limit-2` do not.
+3. If there is none: the only started change that has an open task (`- [ ]`) in its plan, and whose `Files` match a path of the diff.
+4. If there is none: no change.
+
+Thus a diff with no change of the branch gives no row `watch` or `size`, also when 2 started changes match with open tasks. `classify` shows the rows in the block `diff`, and SD917 does not read them. A `classify <slug>` for a change that is not a change of the branch gives no row `watch` or `size`.
+
+With one change of the branch, each path of the diff belongs to it. With more, a path belongs to each change of the branch whose folder or `Files` hold the path. The rows `layer-delta`, `layer-diff` and `path` keep the rule of 0.8.2: a path belongs to a change when the change is the only change of the diff, or when its `Files` match the path.
+
 ### The moment
 
-The moment is `code` when a path of the diff outside the folder of the change and outside `.spec-dna/` belongs to the change. Else it is `plan` when the change has a plan. Else it is `none`. A path belongs to a change when the change is the only change of the diff, or when its `Files` match the path.
+The moment is `code` when a path of the diff outside the folder of the change and outside `.spec-dna/` belongs to the change. Else it is `plan` when the change has a plan. Else it is `none`. A path belongs to a change by the rule of [The change of the branch](#the-change-of-the-branch). Thus a change that is not a change of the branch has the moment `plan` or `none`. At the moment `code`, the row `watch` reads the paths of the diff only. At the moment `plan`, it reads the items of `Files`, so a person can raise the class before the approval of the plan.
 
 Each row reads each fact that exists at the moment. For example, the row `layer-delta` reads the delta lines of a spec also at the moment `none`.
 
@@ -1163,9 +1177,9 @@ change dose: class routine, proposal higher-risk (moment code)
 - A row that applies more than 3 times has 3 lines, then the line `and <n> more`.
 - The last line is the question when the class is below the proposal and no field `implements:` counts. It is ``implements: `<id>` holds the contract of this change`` when a field counts and each row that applies is `watch` or `size`. Else it is `the class is at or above the proposal`.
 - A field `implements:` that does not count adds the line ``implements: `<id>` does not count: <cause>`` before the last line ([The field `implements`](types.md#fields-of-an-intent)).
-- The paths that no change holds have the block `diff: proposal <proposal> (moment code)` and their reasons. This block has no last line.
+- The block `diff: proposal <proposal> (moment code)` and its reasons come after the blocks of the changes. This block has no last line. It reads 2 sets of paths. Its rows `layer-delta`, `layer-diff` and `path` read the paths that no change of the diff holds. Its rows `watch` and `size` read the paths that no change of the branch holds. Its row `owner` applies only to a diff with no change. SD917 reads no row `watch` or `size` of this block.
 - With no change and no path in the diff, the text is `no change and no path in the diff`.
-- A note of the base comes first, as the line `note: <text>`.
+- A note of the base comes first, as the line `note: <text>`. When a later merge base with `origin/HEAD` replaces an older `--base`, the note is the note of [check](#check), word for word. `next` and `status` print the same text.
 
 With `--json`, the output is one object:
 
@@ -1173,15 +1187,29 @@ With `--json`, the output is one object:
 {"version":"0.9.0","base":"3f2a9c1b7e0d4a11...","changes":[{"slug":"dose","class":"routine","proposal":"higher-risk","moment":"code","below":true,"implements":null,"rows":[{"row":"watch","floor":"higher-risk","text":"`ci/test.yml` matches `ci/**` of `watch-paths`","path":"ci/test.yml","glob":"ci/**"}]}],"diff":null,"notes":[]}
 ```
 
-`base` is a commit, or `null`. `class` is a string, or `null` for an intent with no valid `class`. `below` is true when the class (`routine` when it is not set) is below the proposal. `implements` is the id of a field that counts, else `null`. `rows` lists each row that applies, with no limit. Each item has `row`, `floor` and `text`, and the fields of its row: `id` and `layer` for `layer-delta`; `id`, `layer` and `path` for `layer-diff`; `path` and `glob` for `path` and `watch`; `files`, `lines`, `max_files` and `max_lines` for `size`; `path` and `role` for `owner`. `diff` is `{"proposal","moment","rows"}` for the paths that no change holds, or `null` when each path belongs to a change.
+`base` is a commit, or `null`. `class` is a string, or `null` for an intent with no valid `class`. `below` is true when the class (`routine` when it is not set) is below the proposal. `implements` is the id of a field that counts, else `null`. `rows` lists each row that applies, with no limit. Each item has `row`, `floor` and `text`, and the fields of its row: `id` and `layer` for `layer-delta`; `id`, `layer` and `path` for `layer-diff`; `path` and `glob` for `path` and `watch`; `files`, `lines`, `max_files` and `max_lines` for `size`; `path` and `role` for `owner`. `diff` is `{"proposal","moment","rows"}` for the paths of the block `diff`, or `null` when both sets of paths are empty. `notes` holds the notes of the text output, with the same text.
+
+### A merged pull request
+
+`--head <rev>` reads a pull request after its merge, with the keys of today. With `--head`, `classify` reads the head tree, the diff, the line counts, the files of the tool and the commits of the branch at the commit `<rev>`, in place of the working tree and `HEAD`. An untracked file and an edit that no commit holds do not count. The configuration and the pin come from the working tree. `--head` needs `--base`. The base is the merge base of `--base` and `<rev>`. No later merge base with `origin/HEAD` replaces it, and no note says so. With `[change] approval = "branch"`, the walk of `implements:` reads `<base>..<rev>`. The JSON has no new field. No other command has the option `--head`.
+
+These forms read a merged pull request:
+
+| Merge | Command |
+| --- | --- |
+| A merge commit `M` | `spec-dna classify --base M^1 --head M` |
+| A squash commit `S` | `spec-dna classify --base S^ --head S` |
+| A rebase merge | `spec-dna classify --base <the commit before the first commit> --head <the last commit>` |
+
+The rows `watch` and `size` read the change of the branch of the pull request ([The change of the branch](#the-change-of-the-branch)), and no neighbour change. A merged change that waits for `finish` has no path in the diff of the default branch, so only `--head` reads the size of its pull request. A pull request that deleted the folder of its change has no folder at `<rev>`. Run `classify` with no slug: it reads the change with the facts of the base tree. A slug gives exit code 5.
 
 ### Exit codes
 
 With the policy `none`, `classify` prints the note that the other change commands print, and it exits with 0. It reads the pin as `check` does ([The binary of the pin](#the-binary-of-the-pin)). The exit codes are:
 
 - 0: `classify` printed. This holds also for a class below its proposal. `classify` never exits with 1, because [check](#check) is the gate.
-- 2: usage, such as an unknown option, `--group`, or a slug that is not the name of a folder.
-- 3: configuration, a different version pin, or a `--base` that is not a commit.
+- 2: usage, such as an unknown option, `--group`, or a slug that is not the name of a folder. Also `--head` with no `--base`. The message is ``--head needs --base; for a merged pull request, pass the first parent of the commit, such as `--base <rev>^1` ``.
+- 3: configuration, a different version pin, a `--base` that is not a commit, or a `--head` that is not a commit. The message of `--head` follows the message of `--base`.
 - 4: git error.
 - 5: no folder for the slug in the working tree. The message is ``no folder `<intent folder>/<slug>` for the change `<slug>`; a finished change has no proposal``.
 
@@ -1834,7 +1862,7 @@ One `next:` line follows the command. SD503 does not count `spec-dna.toml` when 
   These files name other versions by design. The note names at most 20 paths, in the order of the paths, then the count of the others. The list is a list of candidates: a file can name the version in prose, a pre-release id (`0.7.1-rc1`, `0.7.1+b`) counts as the version, and so does a file name such as `docs/changelog/0.7.1.md`. A pin that is not a version number (it needs 2 dots) gives no note.
 - The second note names the acceptance records that the commit of `upgrade` does not make stale. It reads `<folder of the intent layer>/<slug>/acceptance.toml` of each open change. A record is stale (SD929) when the hash of the code paths that it lists changes, or when a changed code path is in its scope and not in its list. The configuration, the adapters, the harness files, the hook files and the starter files of the evals are tool files, and a tool file is no code path. The default `tree-exclude` also leaves out the Markdown files. Thus a normal upgrade makes no record stale, and the note says so. If a path that `upgrade` changes is a code path that a record lists or that its scope matches, the note names the record and the path, and it asks to accept the change again after the commit. The note does not read the state of a record before the commit: a record that is stale now stays stale, and `check` reports it. A record in `.spec-dna/accepted/` belongs to a finished change, and no check reads it again, so the note leaves it out. A record that does not read (a file that is not valid TOML, or that has an unknown key) is not in the note. The note says how many records it could not read, in one clause, and `check` reports them. A project with no open record gets no note.
 - The third note is for a project that pins a release before 0.8.2 and sets `[evidence] reports`. It says that a failed bound test case now gives the error SD624 in place of the warning SD616 in `standard` and `strict`, and it names the rules that set it down (`reports = "warning"` or `SD624 = "warning"` in `[rules]`).
-- The fourth note is for a project of `standard` or `strict` with a policy other than `none`. It names the test gates and the rule files that no glob of `[change] watch-paths` or `high-risk-paths` matches. The files are the list that `init` detects ([init.md](init.md#questions)). The note names at most 8 paths, then `and <n> more`, and it ends with the advice to list them in `watch-paths`, to get a proposal for a change that edits them. For one file, the note reads `1 file of test gates and rules matches no glob`, and it says `list it`. A project of `lite`, and a project with no such file, get no note. `upgrade` adds no key. The note shows at each run, also when the plan is empty, until a glob matches each file.
+- The fourth note is for a project of `standard` or `strict` with a policy other than `none`. It names the test gates and the rule files that no glob of `[change] watch-paths` or `high-risk-paths` matches. The files are the list that `init` detects ([init.md](init.md#questions)): runner configurations, `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` also in folders, and a glob for each rule folder of an agent tool, such as `.cursor/rules/**`. The note reads such a glob as a path, so a glob of the configuration matches it only when it matches this text. The note names at most 8 paths, then `and <n> more`, and it ends with the advice to list them in `watch-paths`, to get a proposal for a change that edits them. For one file, the note reads `1 file of test gates and rules matches no glob`, and it says `list it`. A project of `lite`, and a project with no such file, get no note. `upgrade` adds no key. The note shows at each run, also when the plan is empty, until a glob matches each file.
 
 The report lists these items:
 
