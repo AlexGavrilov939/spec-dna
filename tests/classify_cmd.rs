@@ -485,7 +485,7 @@ fn the_row_size_names_the_counts_in_plain_digits() {
     let out = classify(&r, &[]);
     assert!(
         out.contains(
-            "  higher-risk: the diff has 3 files and 6 lines, more than `large-change` (2 files or 1000 lines)\n"
+            "  higher-risk: the diff of the change has 3 files and 6 lines without the files of the tool, more than `large-change` (2 files or 1000 lines)\n"
         ),
         "{out}"
     );
@@ -517,7 +517,7 @@ fn the_row_size_counts_an_untracked_file_and_skips_a_binary_file() {
     let out = classify(&r, &[]);
     assert!(
         out.contains(
-            "the diff has 3 files and 6 lines, more than `large-change` (100 files or 5 lines)"
+            "the diff of the change has 3 files and 6 lines without the files of the tool, more than `large-change` (100 files or 5 lines)"
         ),
         "{out}"
     );
