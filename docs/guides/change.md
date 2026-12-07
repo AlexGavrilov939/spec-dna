@@ -17,10 +17,12 @@ If the class of an intent is too low for its diff, `check` reports SD917. The hi
 To see the class that the facts of a change give, run `spec-dna classify <slug>`. It prints the proposal, the moment and the reasons, and it writes nothing. The proposal is the highest floor of these rows ([commands.md](../commands.md#classify)):
 
 - The 3 rows of 0.8.2: a delta line or a requirement of the diff is in a layer of `high-risk-layers`, or a path matches `[change] high-risk-paths`.
-- The row `watch`: a path of the diff, or an item of `Files`, matches `[change] watch-paths`. `init` fills this list with the test gates and the rule files of the project.
-- The row `size`: the diff has more files or more lines than `[change] large-change`.
+- The row `watch`: a path of the diff matches `[change] watch-paths`. At the moment `plan`, an item of `Files` counts too. `init` fills this list in a new configuration with the test gates and the rule files of the project.
+- The row `size`: the diff of the change has more files or more lines than `[change] large-change`.
 
-A `routine` change below its proposal gets SD917, and `next` and `status` show it. In `lite`, SD917 is off, so `next` and `status` show nothing, but `classify` runs there. With no key `watch-paths` and no key `large-change`, the rows `watch` and `size` never apply.
+The rows `watch` and `size` read only the change that the branch works on ([The change of the branch](../commands.md#the-change-of-the-branch)). Another change that waits for `finish` gets no such row from the branch. To read a pull request after its merge, run `spec-dna classify --base <merge>^1 --head <merge>` ([A merged pull request](../commands.md#a-merged-pull-request)).
+
+A `routine` change below its proposal gets SD917, and `next` and `status` show it. In `lite`, SD917 is off, so `next` and `status` show nothing, but `classify` runs there. With no key `watch-paths` and no key `large-change`, the rows `watch` and `size` never apply. A project with a configuration sets these keys by hand: `init` writes them only in a new configuration.
 
 If only the rows `watch` and `size` apply, and an accepted decision already holds the contract of the change, name it in the front matter of the intent. Then approve the intent again ([The approval commit](#the-approval-commit)):
 

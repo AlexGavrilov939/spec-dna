@@ -1149,13 +1149,13 @@ With no row, the proposal of a change with an intent is `routine`. For the paths
 The rows `watch` and `size` read only a change of the branch: the change that the branch works on. Another change gets neither row, also when its `Files` match a path of the diff. The same holds in SD917, `next` and `status`. The changes of the branch are, in this order:
 
 1. Each change with a path of its folder in the diff, and each change that a commit of the branch added and deleted.
-2. If there is none: each started change whose slug is a whole word in the subject of a commit of `<base>..HEAD`. A started change has an intent with the status `accepted`. A whole word has no letter, digit, `-` or `_` just before it and just after it. Thus the subject `feat: build dose-limit` names `dose-limit`, and `dose-limits` and `dose-limit-2` do not.
+2. If there is none: each started change whose slug is a whole word in the subject of a commit of the branch. A started change has an intent with the status `accepted`. A whole word has no letter, digit, `-` or `_` just before it and just after it. Thus the subject `feat: build dose-limit` names `dose-limit`, and `dose-limits` and `dose-limit-2` do not.
 3. If there is none: the only started change that has an open task (`- [ ]`) in its plan, and whose `Files` match a path of the diff.
 4. If there is none: no change.
 
 Thus a diff with no change of the branch gives no row `watch` or `size`, also when 2 started changes match with open tasks. `classify` shows the rows in the block `diff`, and SD917 does not read them. A `classify <slug>` for a change that is not a change of the branch gives no row `watch` or `size`.
 
-With one change of the branch, each path of the diff belongs to it. With more, a path belongs to each change of the branch whose folder or `Files` hold the path. The rows `layer-delta`, `layer-diff` and `path` keep the rule of 0.8.2: a path belongs to a change when the change is the only change of the diff, or when its `Files` match the path.
+With one change of the branch, each path of the diff belongs to it. With more, a path belongs to each change of the branch whose folder or `Files` hold the path. The rows `layer-delta`, `layer-diff` and `path` keep the rule of 0.8.2. A path belongs to a change when the change is the only change of the diff, or when its `Files` match the path.
 
 ### The moment
 
@@ -1191,7 +1191,14 @@ With `--json`, the output is one object:
 
 ### A merged pull request
 
-`--head <rev>` reads a pull request after its merge, with the keys of today. With `--head`, `classify` reads the head tree, the diff, the line counts, the files of the tool and the commits of the branch at the commit `<rev>`, in place of the working tree and `HEAD`. An untracked file and an edit that no commit holds do not count. The configuration and the pin come from the working tree. `--head` needs `--base`. The base is the merge base of `--base` and `<rev>`. No later merge base with `origin/HEAD` replaces it, and no note says so. With `[change] approval = "branch"`, the walk of `implements:` reads `<base>..<rev>`. The JSON has no new field. No other command has the option `--head`.
+`--head <rev>` reads a pull request after its merge, with the configuration of the working tree. With `--head`:
+
+- `classify` reads the head tree, the diff, the line counts, the files of the tool and the commits of the branch at the commit `<rev>`. It does not read the working tree and `HEAD`. An untracked file and an edit that no commit holds do not count.
+- The configuration and the pin come from the working tree.
+- `--head` needs `--base`. The base is the merge base of `--base` and `<rev>`. No later merge base with `origin/HEAD` replaces it, and no note says so.
+- With `[change] approval = "branch"`, the walk of `implements:` reads `<base>..<rev>`.
+
+The JSON has no new field. No other command has the option `--head`.
 
 These forms read a merged pull request:
 
@@ -1201,7 +1208,7 @@ These forms read a merged pull request:
 | A squash commit `S` | `spec-dna classify --base S^ --head S` |
 | A rebase merge | `spec-dna classify --base <the commit before the first commit> --head <the last commit>` |
 
-The rows `watch` and `size` read the change of the branch of the pull request ([The change of the branch](#the-change-of-the-branch)), and no neighbour change. A merged change that waits for `finish` has no path in the diff of the default branch, so only `--head` reads the size of its pull request. A pull request that deleted the folder of its change has no folder at `<rev>`. Run `classify` with no slug: it reads the change with the facts of the base tree. A slug gives exit code 5.
+The rows `watch` and `size` read the change of the branch of the pull request ([The change of the branch](#the-change-of-the-branch)), and no other change. A merged change that waits for `finish` has no path in the diff of the default branch, so only `--head` reads the size of its pull request. A pull request that deleted the folder of its change has no folder at `<rev>`. Run `classify` with no slug: it reads the change with the facts of the base tree. A slug gives exit code 5.
 
 ### Exit codes
 
@@ -1211,7 +1218,7 @@ With the policy `none`, `classify` prints the note that the other change command
 - 2: usage, such as an unknown option, `--group`, or a slug that is not the name of a folder. Also `--head` with no `--base`. The message is ``--head needs --base; for a merged pull request, pass the first parent of the commit, such as `--base <rev>^1` ``.
 - 3: configuration, a different version pin, a `--base` that is not a commit, or a `--head` that is not a commit. The message of `--head` follows the message of `--base`.
 - 4: git error.
-- 5: no folder for the slug in the working tree. The message is ``no folder `<intent folder>/<slug>` for the change `<slug>`; a finished change has no proposal``.
+- 5: no folder for the slug in the working tree, or in the commit of `--head`. The message is ``no folder `<intent folder>/<slug>` for the change `<slug>`; a finished change has no proposal``.
 
 ## log
 
