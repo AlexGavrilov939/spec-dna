@@ -3082,7 +3082,7 @@ fn watch_paths(r: &Repo) -> Option<Vec<String>> {
 
 /// A repository with the files of the proof of rule 21, all committed: a
 /// workflow that runs `pytest`, a workflow that runs no test, a rule file, a
-/// runner file in a folder (never listed), and `pyproject.toml` (never listed).
+/// runner file in a fixture folder (never listed), and `pyproject.toml` (never listed).
 fn repo_with_gates() -> Repo {
     let r = repo();
     r.write(
@@ -3157,8 +3157,8 @@ fn non_interactive_writes_the_detected_list_of_the_root_files_that_git_tracks() 
     assert_eq!(code, 0, "{out}{err}");
     assert_eq!(large_change(&r), Some((100, 10000)));
     // The workflow that runs `pytest` and `CONTRIBUTING.md`: sorted. Not in the
-    // list: the workflow with no test, `tests/fixtures/x/jest.config.js` (not at
-    // the root), `pyproject.toml`, and the untracked `tox.ini`.
+    // list: the workflow with no test, `tests/fixtures/x/jest.config.js` (in a
+    // fixture folder), `pyproject.toml`, and the untracked `tox.ini`.
     assert_eq!(
         watch_paths(&r),
         Some(vec![
