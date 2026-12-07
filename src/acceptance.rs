@@ -913,12 +913,14 @@ pub fn read_record(
 ) -> (Option<Record>, Vec<String>) {
     let intent_dirs = crate::lifecycle::intent_dirs(cfg);
     let is_code = |p: &str| tree::is_code_path(cfg, p, &intent_dirs);
+    let is_document = |p: &str| tree::is_document_path(cfg, p, &intent_dirs);
     let expect = Expect {
         archive: place == Place::Archive,
         slug,
         plan_has_files: facts.has_files,
         tasks_have_files: facts.tasks_have_files,
         is_code_path: &is_code,
+        is_document_path: &is_document,
     };
     match Record::parse(text) {
         Ok(r) => {

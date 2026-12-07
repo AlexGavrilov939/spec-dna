@@ -1754,3 +1754,170 @@ fn the_message_of_a_record_over_the_limit_names_the_part_of_the_text_that_would_
         "{err}"
     );
 }
+
+// A change of documents only (the amendment of 2026-12-07 of ADR 0032).
+
+const GUIDE: &str = "docs/guides/setup.md";
+const GUIDE_OLD: &str = "---\ntype: procedure\nstatus: active\n---\n# Setup\n\n## Steps\n\n- Install the controller.\n";
+const GUIDE_NEW: &str = "---\ntype: procedure\nstatus: active\n---\n# Setup\n\n## Steps\n\n- Install the controller.\n- Calibrate each sensor.\n";
+const HIGHER_RISK_INTENT: &str = "---\nstatus: accepted\nclass: higher-risk\n---\n# Valve timeout\n\n## Intent\n\nExplain the set-up of the controller.\n\n## Why now\n\nThe guide is short.\n\n## Out of scope\n\n- Code.\n";
+
+/// A plan whose `Files` section lists `files` (code spans), and whose task has
+/// the same paths in its `Files:` line.
+fn plan_of(files: &[&str]) -> String {
+    let list: String = files.iter().map(|f| format!("- `{f}`\n")).collect();
+    let task: Vec<String> = files.iter().map(|f| format!("`{f}`")).collect();
+    format!(
+        "---\nstatus: approved\n---\n# Valve timeout\n\n## Files\n\n{list}\n## Order\n\n- [x] t1: Edit the guide. Files: {}. Verify: read it.\n\n## Risks\n\n- None.\n\n## Proof\n\nRead it.\n",
+        task.join(", ")
+    )
+}
+
+/// The base with the guide, then a branch with the plan in one commit and
+/// `edits` in the next. The spec is `SPEC_TEXT` when `with_spec` is true.
+fn docs_built(files: &[&str], with_spec: bool, edits: &[(&str, &str)]) -> Repo {
+    let r = start(&config("standard", ""));
+    r.write(GUIDE, GUIDE_OLD);
+    r.commit("the guide");
+    origin_head(&r.dir, "HEAD");
+    r.write(INTENT, HIGHER_RISK_INTENT);
+    if with_spec {
+        r.write(SPEC, SPEC_TEXT);
+    }
+    r.write(PLAN, &plan_of(files));
+    r.commit("plan");
+    for (path, text) in edits {
+        r.write(path, text);
+    }
+    r.commit("the work");
+    r
+}
+
+fn docs_only() -> Repo {
+    docs_built(&[GUIDE], false, &[(GUIDE, GUIDE_NEW)])
+}
+
+#[test]
+fn the_brief_of_a_change_of_documents_lists_the_document_and_its_entry_is_the_tree() {
+    let r = docs_only();
+    let b = brief(&r, &[]);
+    assert!(
+        b.contains(&format!(
+            "=== scope ===\n- {GUIDE}\n=== paths ===\n- {GUIDE}\n=== tree ===\n"
+        )),
+        "{b}"
+    );
+    let oid = r.git_out(&["rev-parse", &format!("HEAD:{GUIDE}")]);
+    let text = format!("spec-dna-tree 1\n100644 {oid}\t{GUIDE}\n");
+    assert!(
+        b.contains(&format!("=== tree ===\n{}\n", sha16(text.as_bytes()))),
+        "{b}"
+    );
+}
+
+#[test]
+fn the_skeleton_of_a_change_of_documents_has_the_same_paths_and_tree() {
+    let r = docs_only();
+    let b = brief(&r, &[]);
+    let t = write_record(&r);
+    assert!(t.contains(&format!("paths = [\"{GUIDE}\"]\n")), "{t}");
+    let tree = field(&t, "tree");
+    assert!(b.contains(&format!("=== tree ===\n{tree}\n")), "{b}");
+    assert_ne!(tree, sha16(b"spec-dna-tree 1\n"));
+}
+
+#[test]
+fn accept_refuses_an_uncommitted_edit_of_a_listed_document_in_both_forms() {
+    type Edit = fn(&Repo);
+    let edits: [(&str, Edit); 3] = [
+        ("unstaged edit", |r| {
+            r.write(GUIDE, &format!("{GUIDE_NEW}- More.\n"));
+        }),
+        ("staged edit", |r| {
+            r.write(GUIDE, &format!("{GUIDE_NEW}- More.\n"));
+            r.git(&["add", GUIDE]);
+            r.write(GUIDE, GUIDE_NEW);
+        }),
+        ("deleted file", |r| {
+            std::fs::remove_file(r.dir.join(GUIDE)).unwrap();
+        }),
+    ];
+    for (name, edit) in edits {
+        for form in [vec![SLUG, "--brief"], vec![SLUG]] {
+            let r = docs_only();
+            edit(&r);
+            let (code, out, err) = accept(&r, &form);
+            assert_eq!(code, 1, "{name} {form:?}: {out}{err}");
+            assert!(
+                err.contains("commit or remove") && err.contains(GUIDE),
+                "{name}: {err}"
+            );
+            assert!(out.is_empty(), "{name}: {out}");
+            assert!(!r.dir.join(RECORD).exists(), "{name}");
+        }
+    }
+}
+
+#[test]
+fn guard_an_edit_of_a_document_out_of_scope_is_no_refusal_for_a_change_of_documents() {
+    let r = docs_only();
+    r.write("README.md", "# Project, edited\n");
+    r.write("notes/draft.md", "# Draft\n");
+    let (code, out, err) = accept(&r, &[SLUG, "--brief"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn the_documents_that_finish_writes_stay_out_of_paths() {
+    // The glob of `Files` matches 3 documents that `finish` writes: the target of a
+    // delta line, a roll-up document and a generated index. They are in the diff
+    // and in scope, and `paths` does not list them.
+    let rollup = "docs/requirements/system.md";
+    let index = "docs/requirements/index.md";
+    let r = docs_built(
+        &[GUIDE, "docs/requirements/**"],
+        true,
+        &[
+            (GUIDE, GUIDE_NEW),
+            (REQ, &format!("{VALVES}\nA note.\n")),
+            (
+                rollup,
+                "---\ntype: system\nrests-on: []\n---\n# System\n\n## Overview\n\nValves.\n\n## Constraints\n\n- None.\n",
+            ),
+            (
+                index,
+                "---\ngenerated: spec-dna index h:0000000000000000\n---\n# Requirements\n\n| Entry | Title | Status |\n| --- | --- | --- |\n| [valves](valves.md) | Valves | active |\n",
+            ),
+        ],
+    );
+    let t = write_record(&r);
+    assert!(t.contains(&format!("paths = [\"{GUIDE}\"]\n")), "{t}");
+}
+
+#[test]
+fn guard_a_change_of_code_keeps_its_paths_its_tree_and_its_brief_hash_of_0_9_0() {
+    let r = built();
+    let b = brief(&r, &[]);
+    let t = write_record(&r);
+    assert!(
+        t.contains("paths = [\"src/valves.py\", \"tests/test_valves.py\"]\n"),
+        "{t}"
+    );
+    // The values of the base d0b435db (0.9.0): a literal, so a change of the form is seen.
+    assert_eq!(field(&t, "tree"), "f813d57cd8281aa3");
+    assert_eq!(last_line(&b), "brief d5b51c79cd127b72");
+}
+
+#[test]
+fn guard_a_change_with_code_and_documents_lists_the_code_only() {
+    let r = docs_built(
+        &[CODE, GUIDE],
+        false,
+        &[(CODE, CODE_NEW), (GUIDE, GUIDE_NEW)],
+    );
+    let t = write_record(&r);
+    assert!(t.contains(&format!("paths = [\"{CODE}\"]\n")), "{t}");
+    let oid = r.git_out(&["rev-parse", &format!("HEAD:{CODE}")]);
+    let text = format!("spec-dna-tree 1\n100644 {oid}\t{CODE}\n");
+    assert_eq!(field(&t, "tree"), sha16(text.as_bytes()));
+}
