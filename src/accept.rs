@@ -294,9 +294,8 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
     let mut documents = false;
     if paths.is_empty() {
         let written = finish_written(ch, &head);
-        let is_doc = |p: &str| {
-            tree::is_document_path(&cfg, p, &intent_dirs) && !written.contains(p)
-        };
+        let is_doc =
+            |p: &str| tree::is_document_path(&cfg, p, &intent_dirs) && !written.contains(p);
         paths = record::select_paths(&scope, &in_diff, &is_doc);
         if paths.is_empty()
             && let Some(since) = &since_plan

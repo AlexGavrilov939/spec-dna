@@ -2423,7 +2423,8 @@ fn sd942_does_not_need_sd939_to_be_on() {
 // A change of documents only (the amendment of 2026-12-07 of ADR 0032, rule 6).
 
 const GUIDE: &str = "docs/guides/setup.md";
-const GUIDE_OLD: &str = "---\ntype: procedure\nstatus: active\n---\n# Setup\n\n## Steps\n\n- Install the controller.\n";
+const GUIDE_OLD: &str =
+    "---\ntype: procedure\nstatus: active\n---\n# Setup\n\n## Steps\n\n- Install the controller.\n";
 const GUIDE_NEW: &str = "---\ntype: procedure\nstatus: active\n---\n# Setup\n\n## Steps\n\n- Install the controller.\n- Calibrate each sensor.\n";
 const NO_DELTA_SPEC: &str = "---\nstatus: approved\n---\n# Valve timeout\n\n## Delta\n\nNone.\n\n## Interfaces\n\nNone.\n\n## Decisions\n\nNone.\n\n## Concerns\n\n- [x] A slow sensor. Resolution: 60 seconds.\n\n## Open questions\n\n- [x] Does the valve reopen? Answer: no.\n";
 const INDEX: &str = "docs/requirements/README.md";

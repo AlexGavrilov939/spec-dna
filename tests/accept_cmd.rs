@@ -1758,7 +1758,8 @@ fn the_message_of_a_record_over_the_limit_names_the_part_of_the_text_that_would_
 // A change of documents only (the amendment of 2026-12-07 of ADR 0032).
 
 const GUIDE: &str = "docs/guides/setup.md";
-const GUIDE_OLD: &str = "---\ntype: procedure\nstatus: active\n---\n# Setup\n\n## Steps\n\n- Install the controller.\n";
+const GUIDE_OLD: &str =
+    "---\ntype: procedure\nstatus: active\n---\n# Setup\n\n## Steps\n\n- Install the controller.\n";
 const GUIDE_NEW: &str = "---\ntype: procedure\nstatus: active\n---\n# Setup\n\n## Steps\n\n- Install the controller.\n- Calibrate each sensor.\n";
 const HIGHER_RISK_INTENT: &str = "---\nstatus: accepted\nclass: higher-risk\n---\n# Valve timeout\n\n## Intent\n\nExplain the set-up of the controller.\n\n## Why now\n\nThe guide is short.\n\n## Out of scope\n\n- Code.\n";
 
