@@ -167,6 +167,22 @@ docs/requirements/valves.md:8: warning SD921 truth-changed-without-change: requi
 
 The project has a change policy, and the change edits a requirement with no intent folder. Start the change with `spec-dna new intent <slug>` in the same pull request ([the change guide](guides/change.md)). A move that keeps the text of each requirement gives no SD921.
 
+### A clone reports errors in `.spec-dna/accepted/`
+
+```text
+.spec-dna/accepted/sensor-timeout.toml:1: error SD935 record-edited: the archive file `.spec-dna/accepted/sensor-timeout.toml` has no `docs/intent/sensor-timeout/acceptance.toml` in the base or in the commits of the branch, so no `finish` moved it; run `spec-dna accept` and `spec-dna finish`
+note: 1 archive file(s) that the diff adds have no folder record in the base or in the commits of the branch, as after a squash merge or a merge commit; if their changes merged before, the base 3f2a9c1b7e0d is older than the default branch: pass --base <the tip of the default branch>, or run git remote set-head origin <branch>
+```
+
+`check` compares the branch with its base, and the default base comes from `origin/HEAD`. In a clone of a local checkout, `origin/HEAD` is the default branch of that checkout, and that branch can be old. Each squash commit or merge commit that came after it then looks like work of the branch. Its archive files look new, and `check` gives SD935 for each one. `check` also gives SD929 where a later commit edited a path that the record lists.
+
+The note names the base that `check` used. Do one of these steps:
+
+- Pass the tip of the default branch: `spec-dna check --base origin/<branch>`.
+- Run `git remote set-head origin <branch>`, then run `check` again.
+
+Do not run `git remote set-head origin --auto`. It reads the default branch of the source checkout, so the base stays old. A plain clone of a current checkout gives no such error. If the changes did not merge before, the errors are right: [SD935](diagnostics.md#the-acceptance-record-sd927-to-sd935) gives the fix.
+
 ## Changes
 
 ### No root takes an intent
