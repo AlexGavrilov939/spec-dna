@@ -1506,7 +1506,7 @@ pub fn stale_reasons(
             quote(only_record)
         ));
     }
-    let entries = tree::entries_of(git, cfg)?;
+    let entries = tree::entries_for(git, &rec.paths)?;
     let now = record::tree_hash(&entries, &rec.paths);
     // The record is fresh against the tree of the last link of its chain (D73 item 6).
     if !tree::matches(rec.last_tree(), &now) {
@@ -2426,7 +2426,7 @@ impl<'a> Chain<'a> {
     fn entries(&self, s: &Source) -> Result<Vec<tree::Entry>, String> {
         match s {
             Source::Commit(c) => self.git.tree_entries_at(c, &self.rec.paths),
-            Source::Head => tree::entries_of(self.git, self.cfg),
+            Source::Head => tree::entries_for(self.git, &self.rec.paths),
         }
     }
 

@@ -2419,3 +2419,169 @@ fn sd942_does_not_need_sd939_to_be_on() {
     let (_, out, err) = run(&r, NEW);
     assert_eq!(lines_with(&out, "SD939").len(), 1, "{out}{err}");
 }
+
+// A change of documents only (the amendment of 2026-12-07 of ADR 0032, rule 6).
+
+const GUIDE: &str = "docs/guides/setup.md";
+const GUIDE_OLD: &str = "---\ntype: procedure\nstatus: active\n---\n# Setup\n\n## Steps\n\n- Install the controller.\n";
+const GUIDE_NEW: &str = "---\ntype: procedure\nstatus: active\n---\n# Setup\n\n## Steps\n\n- Install the controller.\n- Calibrate each sensor.\n";
+const NO_DELTA_SPEC: &str = "---\nstatus: approved\n---\n# Valve timeout\n\n## Delta\n\nNone.\n\n## Interfaces\n\nNone.\n\n## Decisions\n\nNone.\n\n## Concerns\n\n- [x] A slow sensor. Resolution: 60 seconds.\n\n## Open questions\n\n- [x] Does the valve reopen? Answer: no.\n";
+const INDEX: &str = "docs/requirements/README.md";
+const INDEX_TEXT: &str = "---\ngenerated: spec-dna index h:0000000000000000\n---\n# Requirements\n\n| Entry | Title | Status |\n| --- | --- | --- |\n| [valves](valves.md) | Valves | active |\n";
+
+/// A plan whose `Files` section and whose task list `files`.
+fn docs_plan(files: &[&str]) -> String {
+    let list: String = files.iter().map(|f| format!("- `{f}`\n")).collect();
+    let task: Vec<String> = files.iter().map(|f| format!("`{f}`")).collect();
+    format!(
+        "---\nstatus: approved\n---\n# Valve timeout\n\n## Files\n\n{list}\n## Order\n\n- [x] t1: Edit the guide. Files: {}. Verify: read it.\n\n## Risks\n\n- None.\n\n## Proof\n\nRead it.\n",
+        task.join(", ")
+    )
+}
+
+/// The pull request of a change of documents: the base has the guide and
+/// `base_extra`, the branch adds the plan in one commit and `edits` in the next.
+fn docs_flow(
+    files: &[&str],
+    spec: &str,
+    base_extra: &[(&str, &str)],
+    edits: &[(&str, &str)],
+) -> Repo {
+    let r = Repo::with_config(&config("standard", ""));
+    base_files(&r);
+    r.write(GUIDE, GUIDE_OLD);
+    for (p, t) in base_extra {
+        r.write(p, t);
+    }
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write(INTENT, INTENT_TEXT);
+    r.write(SPEC, spec);
+    r.write(PLAN, &docs_plan(files));
+    r.commit("plan");
+    for (p, t) in edits {
+        r.write(p, t);
+    }
+    r.commit("the work");
+    r
+}
+
+fn docs_only() -> Repo {
+    docs_flow(&[GUIDE], NO_DELTA_SPEC, &[], &[(GUIDE, GUIDE_NEW)])
+}
+
+fn no_record_code(out: &str) {
+    for code in ["SD927", "SD928", "SD929", "SD935"] {
+        assert!(!has(out, code), "{code}: {out}");
+    }
+}
+
+#[test]
+fn a_change_of_documents_passes_check_finish_and_the_check_after_finish() {
+    let r = docs_only();
+    commit_record(&r, &["acceptor"], "accepted");
+    let (_, out, err) = run(&r, &["check"]);
+    no_record_code(&format!("{out}{err}"));
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains(&format!("wrote {ARCHIVE}")), "{out}");
+    assert!(r.read(ARCHIVE).contains(&format!("paths = [\"{GUIDE}\"]")));
+    r.commit("finish");
+    let (_, out, err) = run(&r, &["check"]);
+    no_record_code(&format!("{out}{err}"));
+}
+
+#[test]
+fn an_edit_of_the_listed_document_after_the_record_gives_sd929_before_and_after_finish() {
+    // Before `finish`: the record is in the folder.
+    let r = docs_only();
+    commit_record(&r, &["acceptor"], "accepted");
+    r.write(GUIDE, &format!("{GUIDE_NEW}- Test the alarm.\n"));
+    r.commit("edit the listed document");
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(has(&out, "SD929"), "{out}");
+    // After `finish`: the record is the archive file.
+    let r = docs_only();
+    commit_record(&r, &["acceptor"], "accepted");
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("finish");
+    r.write(GUIDE, &format!("{GUIDE_NEW}- Test the alarm.\n"));
+    r.commit("edit the listed document");
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        out.lines()
+            .any(|l| l.contains(" SD929 ") && l.contains(ARCHIVE)),
+        "{out}"
+    );
+}
+
+#[test]
+fn the_documents_that_finish_writes_leave_the_record_fresh_in_accept_finish_and_check() {
+    // The glob of `Files` matches the requirements document that a line `ADD`
+    // edits, a new requirements document, and a generated index. The branch
+    // edits the first and the index by hand. `finish` writes the 3 files again.
+    let spec = NO_DELTA_SPEC.replace(
+        "None.\n\n## Interfaces",
+        "- ADD requirements/valves#sensor-timeout: When a sensor gives no value for 60 seconds, the controller SHALL close the valve of its bed.\n- ADD requirements/zones#zone-count: The controller SHALL support 8 zones.\n\n## Interfaces",
+    );
+    let tags = format!(
+        "{TEST_NEW}\n# covers: requirements/zones#zone-count\ndef test_zone_count():\n    ...\n"
+    );
+    let r = docs_flow(
+        &[GUIDE, "docs/requirements/**"],
+        &spec,
+        &[(INDEX, INDEX_TEXT), (TEST, &tags)],
+        &[
+            (GUIDE, GUIDE_NEW),
+            (REQ, &format!("{VALVES}\nA note.\n")),
+            (INDEX, &format!("{INDEX_TEXT}\nA hand-kept note.\n")),
+        ],
+    );
+    commit_record(&r, &["acceptor"], "accepted");
+    assert!(r.read(RECORD).contains(&format!("paths = [\"{GUIDE}\"]")));
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains(&format!("wrote {REQ}")), "{out}");
+    assert!(out.contains(&format!("wrote {INDEX}")), "{out}");
+    r.commit("finish");
+    let (_, out, err) = run(&r, &["check"]);
+    no_record_code(&format!("{out}{err}"));
+}
+
+#[test]
+fn guard_a_document_that_paths_does_not_list_makes_no_record_stale() {
+    let r = docs_flow(
+        &[GUIDE, "docs/other/**"],
+        NO_DELTA_SPEC,
+        &[],
+        &[(GUIDE, GUIDE_NEW)],
+    );
+    commit_record(&r, &["acceptor"], "accepted");
+    r.write("docs/other/extra.md", "# Extra\n");
+    r.commit("a new document in scope, not listed");
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!has(&out, "SD929"), "{out}");
+}
+
+#[test]
+fn guard_a_code_path_that_the_diff_gets_after_a_record_of_documents_gives_sd929() {
+    let r = docs_flow(
+        &[GUIDE, "src/**"],
+        NO_DELTA_SPEC,
+        &[],
+        &[(GUIDE, GUIDE_NEW)],
+    );
+    commit_record(&r, &["acceptor"], "accepted");
+    assert!(r.read(RECORD).contains(&format!("paths = [\"{GUIDE}\"]")));
+    r.write("src/extra.py", "z = 1\n");
+    r.commit("a code path in scope");
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(has(&out, "SD929"), "{out}");
+    assert!(out.contains("src/extra.py"), "{out}");
+}
