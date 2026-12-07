@@ -1720,3 +1720,77 @@ fn guard_classify_shows_the_row_watch_for_a_copy_with_no_key() {
     assert!(json.contains("\"row\":\"watch\""), "{json}");
     assert!(json.contains("\"glob\":\".agents/**\""), "{json}");
 }
+
+// The change of the branch (spec `class-proposal-noise`, rules 1 to 7)
+
+const WARD_INTENT: &str = "docs/intent/ward/intent.md";
+const WARD_PLAN: &str = "docs/intent/ward/plan.md";
+
+/// The intent of a started `routine` change `ward`.
+fn ward_intent() -> String {
+    "---\nstatus: accepted\nclass: routine\n---\n# Ward\n\n## Intent\n\nThe ward is too cold.\n"
+        .to_string()
+}
+
+/// The plan of `ward` with the items `files`. `open` is true for an open task.
+fn ward_plan(files: &[&str], open: bool) -> String {
+    let items: Vec<String> = files.iter().map(|f| format!("- `{f}`")).collect();
+    let mark = if open { " " } else { "x" };
+    format!(
+        "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n{}\n\n## Order\n\n- [{mark}] t1: Edit the code. Files: `src/payments/pay.py`. Verify: a test.\n\n## Risks\n\n- None.\n\n## Proof\n\n- A test.\n",
+        items.join("\n")
+    )
+}
+
+/// Puts the started change `ward` in the base, with its plan.
+fn with_ward(files: &'static [&'static str], open: bool) -> impl Fn(&Repo) {
+    move |r: &Repo| {
+        r.write(WARD_INTENT, &ward_intent());
+        r.write(WARD_PLAN, &ward_plan(files, open));
+    }
+}
+
+/// Puts the folder of `dose` in the diff, with an edit of its plan.
+fn touch_plan(r: &Repo) {
+    let text = r.read(PLAN);
+    r.write(
+        PLAN,
+        &text.replace("- None.\n", "- None.\n- One more risk.\n"),
+    );
+}
+
+/// The guard of rule 4. The branch touches the folder of `dose`, and its code
+/// edit is also a path of the plan of the started change `ward`. The keys
+/// `watch-paths` and `large-change` are set, and no path of the diff matches
+/// them, so no row `watch` or `size` can apply by either rule. SD917 for `ward`
+/// has the message of 0.8.2, `dose` has none, and SD905, SD913 and SD910 stay
+/// silent. This test passes on the base binary.
+#[test]
+fn guard_0_8_2_a_neighbour_keeps_the_message_and_the_checks_of_0_8_2() {
+    let change = "high-risk-paths = [\"src/payments/**\"]\nwatch-paths = [\"deploy/**\"]\nlarge-change = { files = 100, lines = 10000 }\n";
+    let r = project(change, "", &with_ward(&["src/payments/pay.py"], true));
+    touch_plan(&r);
+    r.write("src/payments/pay.py", "z = 2\n");
+    let out = run_check(&r);
+    let found = lines(&out, "SD917");
+    assert_eq!(found.len(), 1, "{out}");
+    assert_eq!(
+        found[0],
+        format!(
+            "{WARD_INTENT}:1: warning SD917 class-too-low: the class of the change `ward` is `routine`, and `src/payments/pay.py` matches `src/payments/**` of `high-risk-paths`; set `class: higher-risk`"
+        ),
+        "{out}"
+    );
+    let json = run_json(&r);
+    assert_eq!(
+        json_field(&json, "SD917", "fix").as_deref(),
+        Some(FIX_0_8_2)
+    );
+    assert_eq!(
+        json_field(&json, "SD917", "target").as_deref(),
+        Some("src/payments/**")
+    );
+    for code in ["SD905", "SD910", "SD913"] {
+        assert!(!has(&out, code), "{code}: {out}");
+    }
+}
