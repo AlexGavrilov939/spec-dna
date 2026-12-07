@@ -3211,6 +3211,31 @@ fn the_detected_list_names_each_root_test_gate_and_rule_file() {
 }
 
 #[test]
+fn non_interactive_lists_a_runner_file_in_a_folder_a_nested_rule_file_and_a_rule_folder() {
+    let r = repo();
+    r.write("packages/web/jest.config.ts", "export default {};\n");
+    r.write("tests/fixtures/x/jest.config.js", "module.exports = {};\n");
+    r.write(".cursor/rules/a.mdc", "A rule.\n");
+    r.write(".cursor/rules/b.mdc", "A rule.\n");
+    r.write("sub/AGENTS.md", "# Rules\n");
+    r.write("vendor/p/AGENTS.md", "# Rules\n");
+    r.write("sub/lefthook.yml", "x\n");
+    r.commit("the project");
+    let (code, out, err) = run(&r, &["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // Sorted. Not in the list: the fixture, the vendored file, and the hook
+    // file in a folder.
+    assert_eq!(
+        watch_paths(&r),
+        Some(vec![
+            ".cursor/rules/**".to_string(),
+            "packages/web/jest.config.ts".to_string(),
+            "sub/AGENTS.md".to_string(),
+        ])
+    );
+}
+
+#[test]
 fn an_answers_key_replaces_the_detected_values() {
     let r = repo_with_gates();
     let (code, out, err) = init_with(
