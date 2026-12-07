@@ -897,7 +897,7 @@ With `--json`, the field `proposal` comes before `notes`. It is `null` when the 
 
 `base` is a SHA, or `null`. `class` is `null` if the intent has no valid class, and with the policy `none`. `next_task` is `null` outside the `build` stage, and it is `null` if the plan has no open task. A draft plan can have one. `next` is the text of the last item. An item of a person has `"person":true`; the other items have no such field. `notes` lists the notes, for example the note for no base. `next` warns on a pin mismatch, as `status` does.
 
-Exit codes: 0 done; 2 usage; 3 configuration, or a `--base` that is not a commit; 4 git; 5 no folder for the slug.
+Exit codes: 0 done; 2 usage; 3 configuration, a different version pin, or a `--base` that is not a commit; 4 git; 5 no folder for the slug.
 
 ## skill
 
@@ -919,7 +919,7 @@ debug       event -      off off
 
 - The state comes from `[harness] skills` of `spec-dna.toml`: `on` if the list has the name, else `off`. A project with a `spec-dna.toml` and no `[harness]` table has each skill `off`. With no `spec-dna.toml`, the state is `-`.
 - The default follows the rule of [ADR 0023](adr/0023-default-skills-from-the-release-table.md): it reads the 7 skills of the design (D2), the verdict of the skill in the table of the release, and a constant of the release. With the constant `true`, the default is `on` only for a skill with the verdict `on`. With `false`, it is also `on` for a skill of the 7 whose verdict is not `off`. `init`, `upgrade` and SD507 use the same default.
-- A configuration error gives exit code 3. A pin of another version gives the warning of `next` on stderr.
+- A configuration error gives exit code 3. A pin of another version gives the warning of [The binary of the pin](#the-binary-of-the-pin) on stderr.
 
 `skill show <name>` prints the body of one skill, with no front matter and no marker. It is the text that `init` writes into `.claude/skills/spec-dna-<name>/SKILL.md`: in a project of the profile `lite`, it is the text of 0.7.1 ([harness.md](harness.md#the-workflow-pack-and-reviewmd)). It works for a skill that is off, and with no `spec-dna.toml`, so an agent with no skill folder can read the text of the step that `next` names. The 11 names are the only names. The adapter skill `spec-dna`, a folder name such as `spec-dna-review`, the name `accept` of the first build of 0.8.0 (it is part of `review`) and the names `intent`, `spec` and `plan` of 0.6 give exit code 2.
 
@@ -1097,7 +1097,7 @@ The base and the policy `none` work as for [next](#next). The output has `notes`
 
 A status is `null` if the file is absent. `class` is `null` if the intent has no valid class, and the text shows the token `none`. `approved_in` gives the source of the approval of each artifact: `"base"` (the base tree has the same status), `"branch <short sha>"` (the approval commit that set the status, with `[change] approval = "branch"`) or `null` (the status is not `accepted` or `approved`, the file is absent, or no approval counts). The short sha has 12 characters. With `approval = "branch"`, the text adds `(base)` or `(branch <short sha>)` after each `accepted` or `approved` status. With `approval = "base"`, the text does not change. Each item of `follow_ups` has `"skill":"post-mortem"`. `max_started` is `null` if the layer has no limit. `areas` lists the areas of the intent, then the areas of the delta targets. `tasks.done` counts the tasks with `- [x]` and no reason in `Skip:`, `tasks.skipped` counts the skipped tasks, and `tasks.finish` counts the open tasks that close with `finish` (a number). `tasks.next_task` is the next open task whatever the stage is, and it is `null` if the plan has none.
 
-Exit codes: 0 done; 2 usage, or an unknown group; 3 configuration, or a `--base` that is not a commit; 4 git.
+Exit codes: 0 done; 2 usage, or an unknown group; 3 configuration, a different version pin, or a `--base` that is not a commit; 4 git.
 
 ## classify
 
@@ -1961,12 +1961,12 @@ An unknown layout stops with exit code 3 and writes nothing: `.specify/` or `spe
 
 ### The binary of the pin
 
-Each command that reads the pin of `spec-dna.toml` runs the installed binary of the pin, when the pin is an older pin of the minor line of this binary. An older pin has the first 2 numbers of this binary and a lower third number. The binary is the file `<versions>/<pin>/bin/spec-dna`. [Keep 2 versions](quickstart.md#keep-2-versions) gives the folder `<versions>` and the install steps.
+Each command that reads the pin of `spec-dna.toml` runs the installed binary of the pin, when 3 facts are true. The pin and this binary are 3 numbers. The pin is 0.8.0 or later. The pin is older than this binary. For example, the binary 0.9.0 runs the binary of the pin 0.8.0, 0.8.1 or 0.8.2. The binary of the pin is the file `<versions>/<pin>/bin/spec-dna`. [Keep 2 versions](quickstart.md#keep-2-versions) gives the folder `<versions>` and the install steps.
 
 | Command | Binary of the pin installed | Not installed |
 | --- | --- | --- |
-| `check`, `classify`, `finish`, `approve`, `accept`, `evidence`, `refresh`, `init`, `import`, `eval run` | Runs the binary of the pin | Exit code 3. If the file is not in the folder, the message has one more line: `Or install it in <versions>/<pin>/bin/, and spec-dna runs it for this tree` |
-| `new`, `mv`, `layer`, `index`, `history`, `context`, `show`, `next`, `status`, `log`, `stats`, `skill list`, `transcript`, `eval pack`, `eval verdict` | Runs the binary of the pin | A warning on stderr, then the rules of this binary |
+| `check`, `classify`, `finish`, `approve`, `accept`, `evidence`, `refresh`, `init`, `import`, `eval run`, `status`, `next` | Runs the binary of the pin | Exit code 3 and the message below. `status` and `next` print nothing on stdout, also with `--json` |
+| `new`, `mv`, `layer`, `index`, `history`, `context`, `show`, `log`, `stats`, `skill list`, `transcript`, `eval pack`, `eval verdict` | Runs the binary of the pin | A warning on stderr, then the rules of this binary |
 | `upgrade` | Moves the pin, and runs no other binary | Moves the pin |
 | `hook`, `outline`, `skill show`, `eval records` | No change: they read no pin | No change |
 
@@ -1974,9 +1974,21 @@ The command prints one line on stderr: `spec-dna: spec-dna.toml pins <pin>, and 
 
 The command reads the key `spec-dna` as TOML reads it, so a key in quotes (`"spec-dna" = "<pin>"`) also selects the binary of the pin. A text that is not TOML gets a scan of its lines for the key with no quotes. Other reads of the pin line read a key with no quotes only. These are the message of a configuration that does not parse, SD503, `upgrade` and the acceptance record.
 
-A newer pin, a pin of another minor line, a pin that is not 3 numbers and a tree binary run no other binary. They keep the exit code 3 or the warning below. If the file exists and cannot start, the command exits with code 4 and names the file. It does the same for a file that is empty, or that starts with no script line or program header.
+A newer pin, a pin before 0.8.0, a pin that is not 3 numbers and a tree binary run no other binary. They keep the exit code 3 or the warning below. A command of the first row stops in each profile, also in `lite`. If the file exists and cannot start, the command exits with code 4 and names the file. It does the same for a file that is empty, or that starts with no script line or program header.
 
-A tree binary is the exception: it reads no file of the folder of the versions. A file there that is no program gives exit code 3 for a command of the first row of the table. It gives the warning below for a command of the second row. The message of exit code 3 then has no line "Or install it in", because the file exists.
+A tree binary is the exception: it reads no file of the folder of the versions. A file there that is no program gives exit code 3 for a command of the first row of the table. It gives the warning below for a command of the second row. The message of exit code 3 then has the same text as with no file.
+
+The message of exit code 3 for a pin from 0.8.0 that is older than this binary names the install in the folder of the versions. It names no command that writes on `PATH`, such as `cargo install --force`. After its first line, it has this text, with the real folder where spec-dna knows it, else the text `<versions>`:
+
+```text
+  To use <pin>, install it as <versions>/<pin>/bin/spec-dna, and spec-dna runs it for this tree, unless this tree builds the binary of its own version (docs/quickstart.md#keep-2-versions). Download it and compare its SHA-256 with spec-dna.toml:
+    <source>/releases/download/v<pin>/<asset>
+    SHA-256: <sum>
+  Or build it from source:
+    cargo install --locked --git <source> --tag v<pin> --root "<versions>/<pin>" spec-dna
+```
+
+If `[spec-dna-sha256]` has no sum for the asset of this binary, or `install-source` is not the default source, the message has only the line of `cargo install`, and the first line ends with a colon. The last sentence gives the steps to move the project to this binary. A newer pin, a pin before 0.8.0 and a pin that is not 3 numbers keep the message of 0.9.0.
 
 A command of the second row that runs no binary of the pin prints 2 lines on stderr, when the pin differs from this binary:
 
@@ -1992,8 +2004,8 @@ The second line starts with 2 spaces. It gives the next step, by the first case 
 | This binary is a tree binary | `this is a tree binary; it runs no binary of the pin` |
 | The pin is not 3 numbers | `the pin <pin> is not a version; run spec-dna upgrade` |
 | The pin is newer | `install spec-dna <pin> on PATH` |
-| The pin is an older pin of the minor line | `install <pin> for its rules: <versions>/<pin>/bin/spec-dna`, with the real folder where spec-dna knows it |
-| The pin is older, of another minor line | `run spec-dna upgrade to move the pin to <version>` |
+| The pin is 0.8.0 or later, and older than this binary | `install <pin> for its rules: <versions>/<pin>/bin/spec-dna`, with the real folder where spec-dna knows it |
+| The pin is older than 0.8.0 | `run spec-dna upgrade to move the pin to <version>` |
 
 The stdout and the exit code do not change.
 
