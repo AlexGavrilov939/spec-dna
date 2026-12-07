@@ -1,0 +1,86 @@
+format = 2
+change = "dispatch-any-pin"
+scope = ["0.8.0", "0.8.2", "CHANGELOG.md", "docs/adr/0036-limits-of-0-8-1.md", "docs/commands.md", "docs/config.md", "docs/glossary.md", "docs/quickstart.md", "docs/troubleshooting.md", "src/config.rs", "src/main.rs", "tests/lifecycle_commands.rs", "tests/pin_dispatch.rs"]
+paths = ["src/config.rs", "src/main.rs", "tests/lifecycle_commands.rs", "tests/pin_dispatch.rs"]
+tree = "0c8d9fdcb874c097"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "6adc406f847e5105"
+session = "099e5603-e12f-48a4-b395-e0bf9d55006d"
+agent = "unknown"
+model = "opus"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo test --bin spec-dna config:: (154 passed), cargo test --test pin_dispatch --test lifecycle_commands (62 and 27 passed), cargo fmt --check, cargo clippy --all-targets -- -D warnings and the full cargo test pass (96 test groups, 4393 tests, 0 failed). pre-commit run --all-files passes on a copy of HEAD, except check-added-large-files, which fails there only because each file is new in the copy; in the checkout that hook passes. The diff against origin/master (386d083a) touches only paths of scope and the folder of the change. [evidence] has no reports key, so no stamp ran."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Lab steps 3 and 4 on the branch binary, in a scratch repository with SPEC_DNA_VERSIONS set to a scratch folder that holds the real binaries of 0.8.2 and 0.8.1. Pin 0.8.2: check, check --json, status, next a and context a print one stderr line `spec-dna: spec-dna.toml pins 0.8.2, and this binary is 0.9.0; it runs <versions>/0.8.2/bin/spec-dna`, and give the same stdout and exit code as the binary of 0.8.2 alone. Pin 0.8.1: check, status and context a run the binary of 0.8.1 with the same result. No binary of 0.8.0 was built; the CLI test of the floor uses a script."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Lab step 5: no folder of 0.8.2. check, classify, status, status --json, next a and next a --json exit with code 3 and print nothing on stdout. The message names <versions>/0.8.2/bin/spec-dna and `cargo install --locked --git <source> --tag v0.8.2 --root \"<versions>/0.8.2\" spec-dna`, has no --force and no line `Or install it in`, and ends with the sentence of upgrade. context a prints the warning `install 0.8.2 for its rules: <versions>/0.8.2/bin/spec-dna` and exits with code 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4, release form: [spec-dna-sha256] with the sum of spec-dna-0.8.2-aarch64-apple-darwin. check and next a --json give the exact text of the spec: `install it as <file> ... (docs/quickstart.md#keep-2-versions). Download it and compare its SHA-256 with spec-dna.toml:`, the link, the sum, `Or build it from source:` and the line with --root, then the --pin-file sentence. A relative SPEC_DNA_VERSIONS gives no folder: the message and the warning show the literal text <versions>/0.8.2."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Guards of rule 1: pins 0.7.9 and 0.9.1, each with a binary installed in its folder, and pin 1.0.0. No binary runs. status, status --json and next a exit with code 3 with the message of 0.9.0 (`cargo install --locked --force`, no --root). context a on 0.7.9 warns with `run spec-dna upgrade to move the pin to 0.9.0`. status --help and next --help on a tree with another pin exit with 0 and name `3 pin, base or configuration`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Loop guard: a copy of the branch binary in <versions>/0.8.2/bin. One stderr line of the dispatch, then the copy finds its own path in SPEC_DNA_DISPATCHED and runs no other binary: status and check exit with code 3 with the text of rule 4, and context warns. No loop. A binary of 0.8.1 in the folder of 0.8.2 answers by its own rules (exit code 3 for check, a warning for status), as the amendment of ADR 0036 says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Producers of the message: a spec-dna.toml with pin 0.8.2 and an unknown key, and one that is not TOML. status, status --json and next a --json go through pin_mismatch_of_text, exit with code 3, print nothing on stdout and give the text of rule 4. import uses pin_mismatch_message, which calls the same function."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Contract 5 of the amendment: each option of the help of the binaries of 0.8.1 and 0.8.2, and each command line of the help of 0.8.2, is also in the help of the branch binary."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Docs: grep of `minor line` in docs/commands.md, config.md, glossary.md, quickstart.md and troubleshooting.md finds nothing. No reference page still says that next or log warns `as status does`. The count of 12 commands in CHANGELOG.md equals the first row of the table in docs/commands.md. The examples use the pin 0.8.2 with the binary 0.9.0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Bad input: SPEC_DNA_VERSIONS with a double quote in its path. status prints `--root \"<path with \">/0.8.2\"`, so the shell line of cargo install has unbalanced quotes and does not run as printed. The plan names this risk, and no reference page states it."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/config.rs"
+line = 1233
+text = "The line `cargo install ... --root \"{root}\"` puts the folder in double quotes with no escape. A versions folder with `\"`, `$` or a backtick gives a shell line that breaks or expands. The risk is in the plan, and the default folders do not have these characters, but docs/troubleshooting.md and docs/quickstart.md do not state the limit. The folder comes from the environment of the person, not from the repository, so this is no security hole."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 1288
+text = "The comment says that SPEC_DNA_DISPATCHED holds `the canonical path of the binary that started this one`. Line 1326 sets it to the canonical path of the file that runs, as rule 2 and contract 2 of the amendment say. The text is older than this change, but task t3 edited the comments of dispatch_to_pin and kept it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/dispatch-any-pin/plan.md"
+line = 11
+text = "The item of tests/pin_dispatch.rs in `Files` names the pins `0.8.0` and `0.8.2` in backticks, so the scope of this record has the 2 entries \"0.8.0\" and \"0.8.2\", which are no paths. They make the scope wider only, and they match no file."

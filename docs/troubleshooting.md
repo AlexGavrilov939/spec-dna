@@ -47,38 +47,34 @@ spec-dna reads the documents through git. Run it in a git repository, or run `gi
 ### The pin and the binary have different versions
 
 ```text
-spec-dna: spec-dna.toml pins version 0.6.0, but this binary is 0.6.1.
-  To use 0.6.0, install it:
-    cargo install --locked --force --git https://github.com/AlexGavrilov939/spec-dna --tag v0.6.0 spec-dna
-  To move the project to 0.6.1, run `spec-dna upgrade`.
+spec-dna: spec-dna.toml pins version 0.8.2, but this binary is 0.9.0.
+  To use 0.8.2, install it as <versions>/0.8.2/bin/spec-dna, and spec-dna runs it for this tree, unless this tree builds the binary of its own version (docs/quickstart.md#keep-2-versions):
+    cargo install --locked --git https://github.com/AlexGavrilov939/spec-dna --tag v0.8.2 --root "<versions>/0.8.2" spec-dna
+  To move the project to 0.9.0, run `spec-dna upgrade`.
 ```
+
+The message shows the real folder of the versions where spec-dna knows it, else the text `<versions>`. If `spec-dna.toml` has the sum of the asset of this binary, the message also gives the download link and the sum.
 
 Each project pins one version in `spec-dna.toml`, so each person and CI get the same result. The message gives 2 fixes:
 
-- Install the pinned version with the command of the message.
+- Install the pinned version in the folder of the message ([Keep 2 versions](quickstart.md#keep-2-versions)). Then each command in that work tree runs the binary of the pin, and no upgrade is needed. The `cargo install` line has `--root`, so it does not write the binary on `PATH`.
 - Move the project to the version of the binary with `spec-dna upgrade`. Commit the result as a change of its own ([Upgrade](quickstart.md#upgrade)).
 
-The exit code is 3.
+The exit code is 3. `check`, `classify`, `status`, `next`, `finish`, `init` and the other commands of [the first row](commands.md#the-binary-of-the-pin) stop in this way, also in the profile `lite`. `status` and `next` print nothing on stdout, also with `--json`. A newer pin, a pin before 0.8.0 and a pin that is not 3 numbers have the message of 0.9.0, with `cargo install --locked --force` and no `--root`.
 
-If the pin is an older pin of the minor line of the binary, the message has one more line:
+Use these checks when the command still stops or runs the wrong binary:
 
-```text
-  Or install it in <versions>/0.6.0/bin/, and spec-dna runs it for this tree (docs/quickstart.md#keep-2-versions), unless this tree builds the binary of its own version
-```
-
-Install the pinned version in that folder ([Keep 2 versions](quickstart.md#keep-2-versions)). Then each command in that work tree runs the binary of the pin, and no upgrade is needed. Use these checks when the command still stops or runs the wrong binary:
-
-- The pin has 3 numbers, and its first 2 numbers are the first 2 numbers of the binary. A newer pin and a pin of another minor line keep the exit code 3.
-- The file is `<versions>/<pin>/bin/spec-dna`, and it has the execute mode. If it exists and cannot start, the exit code is 4, and the message names the file. The exit code is also 4 for a file that is empty, or that starts with no script line (`#!`) or program header. When the file exists, the message has no line to install it.
+- The pin has 3 numbers, is 0.8.0 or later, and is older than the binary. A newer pin and a pin before 0.8.0 keep the exit code 3.
+- The file is `<versions>/<pin>/bin/spec-dna`, and it has the execute mode. If it exists and cannot start, the exit code is 4, and the message names the file. The exit code is also 4 for a file that is empty, or that starts with no script line (`#!`) or program header.
 - `SPEC_DNA_VERSIONS` is an absolute path, or it is not set. A relative path gives no folder. `XDG_DATA_HOME`, `HOME` and `LOCALAPPDATA` must be absolute paths too.
-- The binary of the checkout of spec-dna itself (a tree binary) runs no other binary. It also reads no file of the folder of the versions. A file there that is no program gives the exit code 3 for `check`, not 4, and the warning below for a read command.
+- The binary of the checkout of spec-dna itself (a tree binary) runs no other binary. It also reads no file of the folder of the versions. A file there that is no program gives the exit code 3 for `check`, `status` and `next`, not 4. A read command such as `context` gives the warning below. The message has the same text as with no file.
 - The binary that you started is not the file in the folder. A binary that finds its own canonical path in `SPEC_DNA_DISPATCHED` runs no other binary, and it stops with the message above.
 
-A read command (`status`, `next`, `context` and the others of [the second row](commands.md#the-binary-of-the-pin)) does not stop on a different pin. It prints a warning of 2 lines on stderr and runs the rules of this binary:
+A read command, such as `context`, does not stop on a different pin. [The second row](commands.md#the-binary-of-the-pin) lists the others. It prints a warning of 2 lines on stderr and runs the rules of this binary:
 
 ```text
-spec-dna: warning: spec-dna.toml pins 0.9.1, this binary is 0.9.3; this output follows the rules of 0.9.3
-  install 0.9.1 for its rules: <versions>/0.9.1/bin/spec-dna
+spec-dna: warning: spec-dna.toml pins 0.8.2, this binary is 0.9.0; this output follows the rules of 0.9.0
+  install 0.8.2 for its rules: <versions>/0.8.2/bin/spec-dna
 ```
 
 The first line names the rules that answered. The second line gives the next step:
@@ -86,10 +82,10 @@ The first line names the rules that answered. The second line gives the next ste
 - A tree binary: `this is a tree binary; it runs no binary of the pin`.
 - A pin that is not 3 numbers: run `spec-dna upgrade`.
 - A newer pin: install that version on `PATH`.
-- An older pin of the minor line: install the pin in `<versions>/<pin>/bin/`. Then the command runs the binary of the pin.
-- An older pin of another minor line: run `spec-dna upgrade`.
+- A pin of 0.8.0 or later, older than the binary: install the pin in `<versions>/<pin>/bin/`. Then the command runs the binary of the pin.
+- A pin before 0.8.0: run `spec-dna upgrade`.
 
-The stdout and the exit code are those of this binary. A pin key in quotes (`"spec-dna" = "0.9.1"`) selects the binary of the pin as a key with no quotes does.
+The stdout and the exit code are those of this binary. A pin key in quotes (`"spec-dna" = "0.8.2"`) selects the binary of the pin as a key with no quotes does.
 
 ## check
 

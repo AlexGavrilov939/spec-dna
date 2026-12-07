@@ -1594,15 +1594,19 @@ fn the_exit_codes() {
 }
 
 #[test]
-fn a_pin_mismatch_is_a_warning() {
+fn a_pin_mismatch_stops_next_and_status() {
+    // Rule 3 of the change `dispatch-any-pin`: exit code 3 and no stdout, as
+    // `check` does.
     let r = start();
     stage(&r, &[(INTENT, &intent("draft", "routine", ""))]);
     let cfg = r.read("spec-dna.toml").replacen(VERSION, "0.0.1", 1);
     r.write("spec-dna.toml", &cfg);
-    for args in [&["next", "dose"][..], &["status"]] {
+    for args in [&["next", "dose"][..], &["status"], &["status", "--json"]] {
         let (code, out, err) = r.run(args);
-        assert_eq!(code, 0, "{out}{err}");
-        assert!(err.contains("warning: spec-dna.toml pins 0.0.1"), "{err}");
+        assert_eq!(code, 3, "{args:?}: {out}{err}");
+        assert_eq!(out, "", "{args:?}");
+        assert!(err.contains("spec-dna.toml pins version 0.0.1"), "{err}");
+        assert!(!err.contains("warning:"), "{err}");
     }
 }
 
@@ -1618,12 +1622,14 @@ fn the_help_of_the_commands_names_the_skills_and_the_exit_codes() {
     for s in SKILLS {
         assert!(out.contains(s), "`{s}` is not in the help of `next`");
     }
+    assert!(out.contains("3 pin, base or configuration"), "{out}");
     let (code, out, _) = r.run(&["status", "--help"]);
     assert_eq!(code, 0);
     assert!(
         out.starts_with("usage: spec-dna status [--group <name>] [--base <rev>]\n"),
         "{out}"
     );
+    assert!(out.contains("3 pin, base or configuration"), "{out}");
 }
 
 // A paragraph under `Files` (design 0.7.0, D28)

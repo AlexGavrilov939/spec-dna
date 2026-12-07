@@ -784,6 +784,10 @@ pub const PIN_OLDEST: &str = "0.4.0";
 /// first (ADR 0003, "Pin first").
 pub const PIN_FIRST_STEP: &str = "0.4.2";
 
+/// The oldest pin whose binary a newer binary runs (ADR 0036, the amendment of
+/// 2026-12-07). A pin before it runs no other binary.
+pub const DISPATCH_OLDEST: &str = "0.8.0";
+
 /// A release version: 3 numbers with dots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version(pub u64, pub u64, pub u64);
@@ -847,16 +851,17 @@ pub fn pin_class(pin: &str, binary: &str) -> PinClass {
 }
 
 /// True if a binary of version `binary` runs the installed binary of the pin
-/// `pin` (D104): the pin is 3 numbers, it has the first 2 numbers of the binary
-/// and a lower third number. A newer pin, a pin of another minor line and a
-/// pin that is not 3 numbers give `false`.
+/// `pin` (D104, ADR 0036): the pin and the binary are 3 numbers, the pin is
+/// `DISPATCH_OLDEST` or later, and the pin is older than the binary. The same
+/// pin, a newer pin, a pin before `DISPATCH_OLDEST` and a pin that is not 3
+/// numbers give `false`. The dispatch, the message of exit code 3 and the
+/// warning of a read command call this function, so they follow one condition.
 pub fn dispatch_pin(pin: &str, binary: &str) -> bool {
-    let (Some(Version(p_major, p_minor, p_patch)), Some(Version(b_major, b_minor, b_patch))) =
-        (Version::parse(pin), Version::parse(binary))
-    else {
+    let (Some(p), Some(b)) = (Version::parse(pin), Version::parse(binary)) else {
         return false;
     };
-    (p_major, p_minor) == (b_major, b_minor) && p_patch < b_patch
+    let floor = Version::parse(DISPATCH_OLDEST).expect("a constant is a version");
+    floor <= p && p < b
 }
 
 /// The folder of the installed versions (D104), from the environment `get`.
@@ -917,34 +922,6 @@ pub fn looks_like_program(head: &[u8]) -> bool {
         || head.get(..4).is_some_and(|h| MAGIC.iter().any(|m| m == h))
 }
 
-/// The line of the message of exit code 3 that names the folder of the binary
-/// of the pin (D104). `None` if `pin` is not an older pin of the minor line of
-/// `binary`, or if the file of the pin is in the folder already: then the
-/// install step is not what is missing. `dir` is the folder of the versions, or
-/// `None` if no folder is known. The line ends with the case of a tree binary,
-/// because the message does not know the repository.
-pub fn install_hint(pin: &str, binary: &str, dir: Option<&std::path::Path>) -> Option<String> {
-    if !dispatch_pin(pin, binary) {
-        return None;
-    }
-    let place = match dir {
-        Some(dir) => {
-            if dir.join(pin).join("bin").join(program_name()).is_file() {
-                return None;
-            }
-            format!(
-                "{}{}",
-                dir.join(pin).join("bin").display(),
-                std::path::MAIN_SEPARATOR
-            )
-        }
-        None => format!("<versions>/{pin}/bin/"),
-    };
-    Some(format!(
-        "  Or install it in {place}, and spec-dna runs it for this tree (docs/quickstart.md#keep-2-versions), unless this tree builds the binary of its own version\n"
-    ))
-}
-
 /// The 2 lines of the warning of a read command on a tree whose pin differs
 /// from the binary (D134). The first line names the rules that answered. The
 /// second names the next step, by the first case that matches. `binary` is the
@@ -962,6 +939,7 @@ pub fn pin_warning(
         match pin_class(pin, binary) {
             PinClass::Invalid => format!("the pin {pin} is not a version; run spec-dna upgrade"),
             PinClass::AfterBinary => format!("install spec-dna {pin} on PATH"),
+            // An older pin from 0.8.0: a binary of that pin can run it.
             _ if dispatch_pin(pin, binary) => {
                 let place = match versions {
                     Some(dir) => dir
@@ -974,6 +952,7 @@ pub fn pin_warning(
                 };
                 format!("install {pin} for its rules: {place}")
             }
+            // An older pin before 0.8.0: no binary runs it.
             _ => format!("run spec-dna upgrade to move the pin to {binary}"),
         }
     };
@@ -1208,34 +1187,65 @@ pub fn is_tree_manifest(text: &str, version: &str) -> bool {
 
 /// The message of a pin mismatch (ADR 0003). `sums` is `[spec-dna-sha256]`,
 /// if the file has the table. The release form needs the public install
-/// source and the sum of the asset of this binary. The last sentence follows
-/// the class of the pin (D134): `upgrade` moves a project that pins 0.4.0 or
+/// source and the sum of the asset of this binary. For a pin that a binary
+/// runs (`dispatch_pin`), the message names the install as
+/// `<versions>/<pin>/bin/spec-dna`, and `cargo install` with `--root`, and no
+/// command that writes the binary on `PATH`. The last sentence follows the
+/// class of the pin (D134): `upgrade` moves a project that pins 0.4.0 or
 /// later, and a project that pins an earlier version moves to 0.4.2 first.
 pub fn pin_mismatch_message(pin: &str, source: &str, sums: Option<&[(String, String)]>) -> String {
-    mismatch_message(pin, source, sums, VERSION)
+    mismatch_message(pin, source, sums, VERSION, versions_dir().as_deref())
 }
 
-/// `pin_mismatch_message` for a given version of the binary, so a test can
-/// reach each class of the pin.
+/// `pin_mismatch_message` for a given version of the binary and a given folder
+/// of the versions, so a test can reach each class of the pin. `dir` is the
+/// folder of the versions, or `None` if no folder is known.
 fn mismatch_message(
     pin: &str,
     source: &str,
     sums: Option<&[(String, String)]>,
     binary: &str,
+    dir: Option<&std::path::Path>,
 ) -> String {
     let release = release::own_asset(pin)
         .filter(|_| source == DEFAULT_INSTALL_SOURCE)
         .and_then(|a| sums.and_then(|s| s.iter().find(|(k, _)| *k == a).cloned()));
-    let build = format!("cargo install --locked --force --git {source} --tag v{pin} spec-dna");
     let mut m = format!("spec-dna.toml pins version {pin}, but this binary is {binary}.\n");
-    match release {
-        Some((asset, sum)) => m.push_str(&format!(
-            "  To use {pin}, download it and compare its SHA-256 with spec-dna.toml:\n    {source}/releases/download/v{pin}/{asset}\n    SHA-256: {sum}\n  Or build it from source:\n    {build}\n"
-        )),
-        None => m.push_str(&format!("  To use {pin}, install it:\n    {build}\n")),
-    }
-    if let Some(line) = install_hint(pin, binary, versions_dir().as_deref()) {
-        m.push_str(&line);
+    if dispatch_pin(pin, binary) {
+        // The binary of the pin goes in its own folder, and the text is the same
+        // when the file exists. No line writes the binary on `PATH`: without
+        // `--root`, `cargo install` writes in the folder of the binary on `PATH`.
+        let (root, file) = match dir {
+            Some(dir) => {
+                let root = dir.join(pin);
+                let file = root.join("bin").join(program_name());
+                (root.display().to_string(), file.display().to_string())
+            }
+            None => (
+                format!("<versions>/{pin}"),
+                format!("<versions>/{pin}/bin/{}", program_name()),
+            ),
+        };
+        let place = format!(
+            "install it as {file}, and spec-dna runs it for this tree, unless this tree builds the binary of its own version (docs/quickstart.md#keep-2-versions)"
+        );
+        let build = format!(
+            "cargo install --locked --git {source} --tag v{pin} --root \"{root}\" spec-dna"
+        );
+        match release {
+            Some((asset, sum)) => m.push_str(&format!(
+                "  To use {pin}, {place}. Download it and compare its SHA-256 with spec-dna.toml:\n    {source}/releases/download/v{pin}/{asset}\n    SHA-256: {sum}\n  Or build it from source:\n    {build}\n"
+            )),
+            None => m.push_str(&format!("  To use {pin}, {place}:\n    {build}\n")),
+        }
+    } else {
+        let build = format!("cargo install --locked --force --git {source} --tag v{pin} spec-dna");
+        match release {
+            Some((asset, sum)) => m.push_str(&format!(
+                "  To use {pin}, download it and compare its SHA-256 with spec-dna.toml:\n    {source}/releases/download/v{pin}/{asset}\n    SHA-256: {sum}\n  Or build it from source:\n    {build}\n"
+            )),
+            None => m.push_str(&format!("  To use {pin}, install it:\n    {build}\n")),
+        }
     }
     match pin_class(pin, binary) {
         PinClass::BeforeOldest => m.push_str(&format!(
@@ -3376,6 +3386,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
     }
 
     const SUM: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const KEEP_2: &str = "docs/quickstart.md#keep-2-versions";
 
     fn with_table(pin: &str, table: &str) -> Result<Config, String> {
         Config::parse(&format!(
@@ -3762,7 +3773,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         let src = DEFAULT_INSTALL_SOURCE;
         let sums: &[(String, String)] = &[];
         let last = |pin: &str, table: bool, binary: &str| {
-            let m = mismatch_message(pin, src, table.then_some(sums), binary);
+            let m = mismatch_message(pin, src, table.then_some(sums), binary, None);
             m.lines().last().unwrap().to_string()
         };
         // Before 0.4.0: first to 0.4.2, with or without the table.
@@ -3786,7 +3797,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         }
         // After the binary: no sentence to move the project.
         for table in [false, true] {
-            let m = mismatch_message("0.7.0", src, table.then_some(sums), "0.6.3");
+            let m = mismatch_message("0.7.0", src, table.then_some(sums), "0.6.3", None);
             assert!(!m.contains("To move the project"), "{m}");
             assert!(!m.contains("spec-dna upgrade"), "{m}");
             assert!(m.contains("To use 0.7.0, install it:"), "{m}");
@@ -3842,16 +3853,30 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
                     head("0.9.4", binary)
                 )
             );
-            // An older pin of another minor line.
+            // An older pin before 0.8.0.
+            assert_eq!(
+                w("0.7.9", binary, false, Some("/v")),
+                format!(
+                    "{}  run spec-dna upgrade to move the pin to {binary}\n",
+                    head("0.7.9", binary)
+                )
+            );
+            // An older pin from 0.8.0, also of an earlier minor line.
+            let file = std::path::Path::new("/v")
+                .join("0.8.2")
+                .join("bin")
+                .join(program_name())
+                .display()
+                .to_string();
             assert_eq!(
                 w("0.8.2", binary, false, Some("/v")),
                 format!(
-                    "{}  run spec-dna upgrade to move the pin to {binary}\n",
+                    "{}  install 0.8.2 for its rules: {file}\n",
                     head("0.8.2", binary)
                 )
             );
         }
-        // An older pin of the minor line needs a third number above 0.
+        // An older pin of the same minor line.
         let file = |dir: &str| {
             std::path::Path::new(dir)
                 .join("0.9.1")
@@ -3877,7 +3902,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
                 program_name()
             )
         );
-        // At a version `0.9.0` no pin is an older pin of the minor line.
+        // At a version `0.9.0` the pin `0.9.1` is a newer pin.
         assert_eq!(
             w("0.9.1", "0.9.0", false, Some("/v")),
             format!(
@@ -3888,19 +3913,29 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
     }
 
     #[test]
-    fn a_binary_runs_the_binary_of_an_older_pin_of_its_minor_line() {
-        // The rule of D104 with explicit versions.
+    fn the_dispatch_floor_is_0_8_0() {
+        assert_eq!(DISPATCH_OLDEST, "0.8.0");
+        assert!(Version::parse(DISPATCH_OLDEST).is_some());
+    }
+
+    #[test]
+    fn a_binary_runs_the_binary_of_each_older_pin_from_0_8_0() {
+        // Rule 1 of the change `dispatch-any-pin`, with explicit versions.
+        assert!(dispatch_pin("0.8.2", "0.9.0"));
+        assert!(dispatch_pin("0.8.0", "0.8.1"));
+        assert!(dispatch_pin("0.8.1", "1.8.2"));
+        assert!(dispatch_pin("0.9.1", "0.9.3"));
         assert!(dispatch_pin("0.8.1", "0.8.2"));
-        assert!(dispatch_pin("0.8.0", "0.8.2"));
+        assert!(dispatch_pin("0.8.0", "0.9.0"));
         assert!(dispatch_pin("10.20.1", "10.20.30"));
         // The same pin, and a newer pin.
-        assert!(!dispatch_pin("0.8.2", "0.8.2"));
+        assert!(!dispatch_pin("0.9.0", "0.9.0"));
+        assert!(!dispatch_pin("0.9.1", "0.9.0"));
         assert!(!dispatch_pin("0.8.3", "0.8.2"));
-        // Another minor line or another major line, older or newer.
+        assert!(!dispatch_pin("1.0.0", "0.9.0"));
+        // A pin before 0.8.0 runs no other binary, also in another line.
+        assert!(!dispatch_pin("0.7.9", "0.9.0"));
         assert!(!dispatch_pin("0.7.9", "0.8.2"));
-        assert!(!dispatch_pin("0.9.0", "0.8.2"));
-        assert!(!dispatch_pin("1.8.1", "0.8.2"));
-        assert!(!dispatch_pin("0.8.1", "1.8.2"));
         // A pin that is not 3 numbers names no path.
         for bad in [
             "",
@@ -3912,11 +3947,11 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             "0.8.01",
             "/0.8.1",
         ] {
-            assert!(!dispatch_pin(bad, "0.8.2"), "{bad:?}");
+            assert!(!dispatch_pin(bad, "0.9.0"), "{bad:?}");
         }
         // A binary that is not 3 numbers runs no other binary.
         assert!(!dispatch_pin("0.8.1", "0.8"));
-        // The first release of a minor line has no older pin in its line.
+        // The first release has no older pin.
         assert!(!dispatch_pin("0.8.0", "0.8.0"));
     }
 
@@ -4002,46 +4037,111 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         assert_eq!(versions_dir_from(&env_of(&[("HOME", &h)]), true), None);
     }
 
-    #[test]
-    fn the_message_names_the_folder_of_the_binary_of_an_older_pin() {
-        let dir = std::path::PathBuf::from(abs("v"));
-        let dir = dir.as_path();
-        let sep = std::path::MAIN_SEPARATOR;
-        let line = install_hint("0.8.1", "0.8.2", Some(dir)).expect("an older pin");
-        let want_dir = format!("{}{sep}", dir.join("0.8.1").join("bin").display());
-        assert_eq!(
-            line,
+    /// The folder `<dir>/<pin>` and the file in it, as rule 4 writes them.
+    fn root_and_file(dir: &str, pin: &str) -> (String, String) {
+        let root = std::path::Path::new(dir).join(pin);
+        let file = root.join("bin").join(program_name());
+        (root.display().to_string(), file.display().to_string())
+    }
+
+    /// The last sentence of the message for a pin of the class `Model06`.
+    fn move_sentence(binary: &str, table: bool) -> String {
+        if table {
             format!(
-                "  Or install it in {want_dir}, and spec-dna runs it for this tree (docs/quickstart.md#keep-2-versions), unless this tree builds the binary of its own version\n"
+                "  To move the project to {binary}, download {DEFAULT_INSTALL_SOURCE}/releases/download/v{binary}/spec-dna-pin.toml to a place outside the repository, for example the folder above it, verify it with `gh attestation verify`, and run `spec-dna upgrade --pin-file ../spec-dna-pin.toml` in the root folder of the repository."
             )
-        );
-        // No folder is known: the text names the place by its role.
-        let line = install_hint("0.8.1", "0.8.2", None).expect("an older pin");
-        assert!(
-            line.contains("install it in <versions>/0.8.1/bin/,"),
-            "{line}"
-        );
-        // Each other pin gets no line.
-        for pin in ["0.8.2", "0.8.3", "0.7.9", "0.5", "../x"] {
-            assert_eq!(install_hint(pin, "0.8.2", Some(dir)), None, "{pin}");
+        } else {
+            format!("  To move the project to {binary}, run `spec-dna upgrade`.")
         }
     }
 
     #[test]
-    fn the_message_has_no_line_when_the_file_of_the_pin_exists() {
+    fn the_message_of_an_older_pin_from_0_8_0_names_the_install_in_the_folder() {
+        let src = DEFAULT_INSTALL_SOURCE;
+        let dir = std::path::Path::new("/v");
+        let (root, file) = root_and_file("/v", "0.8.2");
+        let install = format!(
+            "install it as {file}, and spec-dna runs it for this tree, unless this tree builds the binary of its own version ({KEEP_2})"
+        );
+        let cargo =
+            format!("cargo install --locked --git {src} --tag v0.8.2 --root \"{root}\" spec-dna");
+        let head = "spec-dna.toml pins version 0.8.2, but this binary is 0.9.0.\n";
+        // The release form: the sum of the asset of this binary, the default
+        // source.
+        if let Some(own) = release::own_asset("0.8.2") {
+            let sums = [(own.clone(), SUM.to_string())];
+            let m = mismatch_message("0.8.2", src, Some(&sums), "0.9.0", Some(dir));
+            let want = format!(
+                "{head}  To use 0.8.2, {install}. Download it and compare its SHA-256 with spec-dna.toml:\n    {src}/releases/download/v0.8.2/{own}\n    SHA-256: {SUM}\n  Or build it from source:\n    {cargo}\n{}",
+                move_sentence("0.9.0", true)
+            );
+            assert_eq!(m, want);
+            // No folder is known: the text names the place by its role.
+            let m = mismatch_message("0.8.2", src, Some(&sums), "0.9.0", None);
+            assert!(
+                m.contains(&format!(
+                    "install it as <versions>/0.8.2/bin/{}, and spec-dna runs it",
+                    program_name()
+                )),
+                "{m}"
+            );
+            assert!(m.contains("--root \"<versions>/0.8.2\" spec-dna"), "{m}");
+            assert!(!m.contains("--force"), "{m}");
+        }
+        // The build form: no table, no sum of this binary, or another source.
+        let own = release::own_asset("0.8.2").unwrap_or_default();
+        let other = [(format!("{own}x"), SUM.to_string())];
+        for sums in [None, Some(&other[..]), Some(&[][..])] {
+            let m = mismatch_message("0.8.2", src, sums, "0.9.0", Some(dir));
+            let last = move_sentence("0.9.0", sums.is_some());
+            let want = format!("{head}  To use 0.8.2, {install}:\n    {cargo}\n{last}");
+            assert_eq!(m, want, "{sums:?}");
+        }
+        let m = mismatch_message("0.8.2", "file:///srv/x", None, "0.9.0", None);
+        let want = format!(
+            "{head}  To use 0.8.2, install it as <versions>/0.8.2/bin/{}, and spec-dna runs it for this tree, unless this tree builds the binary of its own version ({KEEP_2}):\n    cargo install --locked --git file:///srv/x --tag v0.8.2 --root \"<versions>/0.8.2\" spec-dna\n{}",
+            program_name(),
+            move_sentence("0.9.0", false)
+        );
+        assert_eq!(m, want);
+        // The pin 0.8.0 is the floor: it gets the same text.
+        let m = mismatch_message("0.8.0", src, None, "0.9.0", Some(dir));
+        assert!(m.contains("--tag v0.8.0 --root \"/v/0.8.0\""), "{m}");
+        assert!(!m.contains("--force"), "{m}");
+        assert!(!m.contains("Or install it in"), "{m}");
+    }
+
+    #[test]
+    fn the_message_of_the_other_pins_keeps_the_text_of_0_9_0() {
+        let src = DEFAULT_INSTALL_SOURCE;
+        let dir = std::path::Path::new("/v");
+        // A pin before 0.8.0, a newer pin and a pin that is not 3 numbers.
+        for pin in ["0.7.9", "0.9.1", "9.9.9", "0.8"] {
+            let m = mismatch_message(pin, src, None, "0.9.0", Some(dir));
+            let build = format!("cargo install --locked --force --git {src} --tag v{pin} spec-dna");
+            assert!(
+                m.contains(&format!("To use {pin}, install it:\n    {build}")),
+                "{pin}: {m}"
+            );
+            assert!(!m.contains("--root"), "{pin}: {m}");
+            assert!(!m.contains("install it as"), "{pin}: {m}");
+            assert!(!m.contains("Or install it in"), "{pin}: {m}");
+        }
+    }
+
+    #[test]
+    fn the_message_is_the_same_when_the_file_of_the_pin_exists() {
         let dir = std::env::temp_dir().join(format!("spec-dna-hint-{}", std::process::id()));
         let bin = dir.join("0.8.1").join("bin");
         std::fs::create_dir_all(&bin).unwrap();
-        let name = if cfg!(windows) {
-            "spec-dna.exe"
-        } else {
-            "spec-dna"
-        };
-        // The folder exists and the file does not: the line stays.
-        assert!(install_hint("0.8.1", "0.8.2", Some(&dir)).is_some());
-        std::fs::write(bin.join(name), b"#!").unwrap();
-        assert_eq!(install_hint("0.8.1", "0.8.2", Some(&dir)), None);
+        let src = DEFAULT_INSTALL_SOURCE;
+        let before = mismatch_message("0.8.1", src, None, "0.9.0", Some(&dir));
+        std::fs::write(bin.join(program_name()), b"#!").unwrap();
+        let after = mismatch_message("0.8.1", src, None, "0.9.0", Some(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(before, after);
+        assert!(before.contains("install it as "), "{before}");
+        assert!(!before.contains("Or install it in"), "{before}");
     }
 
     #[test]
@@ -4080,12 +4180,12 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
     }
 
     #[test]
-    fn the_hint_of_the_older_pin_comes_before_the_last_sentence() {
+    fn the_install_of_the_older_pin_comes_before_the_last_sentence() {
         let src = DEFAULT_INSTALL_SOURCE;
-        let m = mismatch_message("0.6.2", src, None, "0.6.3");
-        let hint = m.find("Or install it in ").expect("the line of D104");
+        let m = mismatch_message("0.8.2", src, None, "0.9.0", None);
+        let hint = m.find("install it as ").expect("the text of rule 4");
         let last = m
-            .find("To move the project to 0.6.3")
+            .find("To move the project to 0.9.0")
             .expect("the last sentence");
         assert!(hint < last, "{m}");
         assert!(
@@ -4095,9 +4195,9 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
                 .starts_with("  To move the project"),
             "{m}"
         );
-        // Another minor line has no line.
-        let m = mismatch_message("0.5.0", src, None, "0.6.3");
-        assert!(!m.contains("Or install it in "), "{m}");
+        // A pin before 0.8.0 has no such text.
+        let m = mismatch_message("0.5.0", src, None, "0.9.0", None);
+        assert!(!m.contains("install it as "), "{m}");
     }
 
     #[test]

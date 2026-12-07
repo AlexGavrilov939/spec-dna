@@ -445,7 +445,7 @@ verify or finish. The names are fixed, and `spec-dna skill show <name>`
 prints the text of a skill. The output has at most 12 lines, and the note of the roll-up is one more. The base is the merge base of --base (default:
 origin/HEAD, then [change] base) and HEAD. Without a base, the stage stops at
 build, and the output has a note. With the policy none, it says that the change process is
-off. Exit codes: 2 usage, 3 base or configuration, 4 git, 5 no folder.",
+off. A pin that differs from this binary stops it with exit code 3 and no output on stdout, as `check` does. Exit codes: 2 usage, 3 pin, base or configuration, 4 git, 5 no folder.",
     ),
     (
         "status",
@@ -459,8 +459,9 @@ changes that have an area of the group, in the areas of the intent or in the
 folder of a delta target; an unknown group is a usage error. The base is the
 merge base of --base (default: origin/HEAD, then [change] base) and HEAD,
 and a note says when there is none. With the policy none, it says that the change process is off
-and lists nothing. Exit codes: 2 usage or unknown group, 3 base or configuration,
-4 git.",
+and lists nothing. A pin that differs from this binary stops it with exit code 3
+and no output on stdout, as `check` does. Exit codes: 2 usage or unknown group,
+3 pin, base or configuration, 4 git.",
     ),
     (
         "classify",
@@ -1254,10 +1255,10 @@ fn command_reads_pin(a: &Args) -> bool {
 }
 
 /// The dispatch to the binary of the pin (D104). If the pin of `spec-dna.toml`
-/// is an older pin of the minor line of this binary, and the binary of that pin
-/// is installed, it runs that binary with the same arguments and returns its
-/// exit code. On Unix it replaces this process, so it returns only on an
-/// error. `Ok(None)`: no dispatch, and the command goes on as in 0.8.1.
+/// is 0.8.0 or later and older than this binary (`config::dispatch_pin`), and
+/// the binary of that pin is installed, it runs that binary with the same
+/// arguments and returns its exit code. On Unix it replaces this process, so it
+/// returns only on an error. `Ok(None)`: no dispatch, and the command goes on as in 0.8.1.
 fn dispatch_to_pin(a: &Args, cwd: &std::path::Path) -> Result<Option<u8>, Fatal> {
     if !command_reads_pin(a) {
         return Ok(None);
@@ -4320,7 +4321,11 @@ fn next(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         ));
     }
     let cfg = repo.load_config()?;
-    warn_pin(repo, &cfg);
+    // A pin that is not this version stops the command, as in `check` (rule 3 of
+    // the change `dispatch-any-pin`): the stage of another version can differ.
+    if cfg.pin != VERSION {
+        return Err(pin_mismatch(&cfg));
+    }
     stage::next(repo, &cfg, slug, a.base.as_deref(), a.json, !a.no_cache)
 }
 
@@ -4383,7 +4388,11 @@ fn group_areas<'a>(cfg: &'a config::Config, name: &str) -> Result<&'a [String], 
 fn status(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     expect_args(a, 0, 0)?;
     let cfg = repo.load_config()?;
-    warn_pin(repo, &cfg);
+    // A pin that is not this version stops the command, as in `check` (rule 3 of
+    // the change `dispatch-any-pin`): the stage of another version can differ.
+    if cfg.pin != VERSION {
+        return Err(pin_mismatch(&cfg));
+    }
     let areas = a
         .group
         .as_deref()
