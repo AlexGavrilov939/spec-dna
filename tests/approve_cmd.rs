@@ -363,7 +363,7 @@ fn approve_refuses_an_intent_with_no_class() {
 }
 
 #[test]
-fn approve_is_a_no_op_for_an_approved_artifact() {
+fn approve_refuses_an_approved_artifact_and_makes_no_commit() {
     let r = start_branch();
     step(
         &r,
@@ -372,17 +372,194 @@ fn approve_is_a_no_op_for_an_approved_artifact() {
         &[(INTENT, &intent("accepted", "higher-risk"))],
     );
     let before = head(&r);
+    for json in [false, true] {
+        let mut args = vec!["valve-timeout", "intent"];
+        if json {
+            args.push("--json");
+        }
+        let (code, out, err) = approve(&r, APPROVER, &args);
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(out.is_empty(), "{out}");
+        for part in [
+            "no approval commit was made",
+            "already has the status `accepted`",
+            "branch `feature`",
+            "spec-dna next valve-timeout",
+            "SD910",
+            "status: draft",
+        ] {
+            assert!(err.contains(part), "{part}: {err}");
+        }
+    }
+    assert_eq!(head(&r), before, "no commit");
+}
+
+#[test]
+fn approve_refuses_a_detached_head_before_any_write() {
+    let r = with_draft_intent();
+    r.git(&["checkout", "-q", "--detach"]);
+    let before = head(&r);
+    for slug in ["valve-timeout", "no-such-change"] {
+        let (code, out, err) = approve(&r, APPROVER, &[slug, "intent"]);
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(err.contains("HEAD is detached"), "{err}");
+        assert!(err.contains("git switch"), "{err}");
+    }
+    assert_eq!(head(&r), before);
+    assert_eq!(r.read(INTENT), intent("draft", "higher-risk"));
+}
+
+#[test]
+fn approve_names_the_checkout_when_the_change_is_not_there() {
+    let r = start_branch();
+    for slug in ["no-such-change", "valve-timeout"] {
+        let (code, out, err) = approve(&r, APPROVER, &[slug, "intent"]);
+        assert_eq!(code, 5, "{out}{err}");
+        assert!(err.contains("branch `feature`"), "{err}");
+        assert!(err.contains("checkout"), "{err}");
+    }
+}
+
+#[test]
+fn approve_names_the_branch_of_its_commit() {
+    let r = with_draft_intent();
+    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("on branch `feature`"), "{out}");
+}
+
+#[test]
+fn approve_takes_no_base_for_an_artifact() {
+    let r = with_draft_intent();
+    let before = head(&r);
+    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent", "--base", "main"]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert_eq!(head(&r), before);
+}
+
+/// Writes the hook `name` of the repository with the body `body`.
+#[cfg(unix)]
+fn hook(r: &Repo, name: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = r.dir.join(".git/hooks").join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn approve_shows_the_output_of_a_hook() {
+    let r = with_draft_intent();
+    hook(
+        &r,
+        "pre-commit",
+        "echo QUESTION-OF-THE-HOOK\necho NOTE-OF-THE-HOOK >&2",
+    );
     let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(
-        out.contains(&format!("`{INTENT}` is already `accepted`")),
-        "{out}"
+        err.contains(&format!("spec-dna: committing `{INTENT}`")),
+        "{err}"
     );
-    assert_eq!(head(&r), before, "no commit");
-    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent", "--json"]);
+    assert!(err.contains("waits for input"), "{err}");
+    assert!(err.contains("QUESTION-OF-THE-HOOK"), "{err}");
+    assert!(err.contains("NOTE-OF-THE-HOOK"), "{err}");
+    assert!(!out.contains("OF-THE-HOOK"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn approve_says_why_when_a_hook_fails_with_no_text() {
+    let r = with_draft_intent();
+    hook(&r, "pre-commit", "exit 1");
+    let before = head(&r);
+    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
+    assert_eq!(code, 4, "{out}{err}");
+    for part in [
+        "no approval commit was made",
+        "git commit failed (exit status: 1)",
+        "hooks",
+    ] {
+        assert!(err.contains(part), "{part}: {err}");
+    }
+    assert!(!err.contains("commit.gpgsign"), "{err}");
+    assert_eq!(head(&r), before);
+    assert_eq!(r.read(INTENT), intent("draft", "higher-risk"));
+    assert!(r.git_out(&["status", "--porcelain"]).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn approve_names_the_signing_when_the_commit_fails_with_signing_on() {
+    let r = with_draft_intent();
+    r.git(&["config", "commit.gpgsign", "true"]);
+    r.git(&["config", "gpg.program", "false"]);
+    let before = head(&r);
+    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(err.contains("commit.gpgsign"), "{err}");
+    assert!(err.contains("GPG_TTY"), "{err}");
+    assert_eq!(head(&r), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn approve_refuses_a_commit_that_a_hook_changed() {
+    let r = with_draft_intent();
+    hook(
+        &r,
+        "pre-commit",
+        &format!("echo 'added by the hook' >> {INTENT}\ngit add {INTENT}"),
+    );
+    let before = head(&r);
+    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    for part in [
+        "gives no approval",
+        "a commit hook changed it",
+        "git reset --soft HEAD~1",
+        "git restore --staged --worktree --source=HEAD",
+    ] {
+        assert!(err.contains(part), "{part}: {err}");
+    }
+    assert_ne!(head(&r), before, "the commit stays for the person to read");
+}
+
+#[test]
+fn approve_starts_again_after_a_run_that_was_ended() {
+    // An ended run leaves its edit in the working tree, with no commit.
+    let r = with_draft_intent();
+    r.write(INTENT, &intent("accepted", "higher-risk"));
+    let before = head(&r);
+    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
     assert_eq!(code, 0, "{out}{err}");
-    assert!(out.contains("\"commit\":null"), "{out}");
-    assert!(out.contains("\"status\":\"accepted\""), "{out}");
+    assert!(
+        err.contains("an earlier `approve` that made no commit"),
+        "{err}"
+    );
+    assert_ne!(head(&r), before);
+    assert_eq!(last_paths(&r), [INTENT]);
+    assert!(r.git_out(&["status", "--porcelain"]).is_empty());
+    // Guard: one more edit is no leftover.
+    let r = with_draft_intent();
+    r.write(
+        INTENT,
+        &format!("{}\nAn extra line.\n", intent("accepted", "higher-risk")),
+    );
+    let before = head(&r);
+    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("commit the text of"), "{err}");
+    assert_eq!(head(&r), before);
+    // Guard: the same edit in the index is no leftover.
+    let r = with_draft_intent();
+    r.write(INTENT, &intent("accepted", "higher-risk"));
+    r.git(&["add", INTENT]);
+    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("commit the text of"), "{err}");
 }
 
 #[cfg(unix)]
