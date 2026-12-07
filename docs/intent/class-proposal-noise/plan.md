@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Less noise from the class proposal: plan
 
