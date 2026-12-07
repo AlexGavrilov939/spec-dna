@@ -44,12 +44,6 @@ fn newer_pin() -> String {
     format!("{a}.{b}.{}", c + 1)
 }
 
-/// A pin of the earlier minor line. `None` at a version `x.0.z`.
-fn other_minor_pin() -> Option<String> {
-    let (a, b, _) = parts();
-    b.checked_sub(1).map(|b| format!("{a}.{b}.9"))
-}
-
 /// The folders of 1 test: the versions folder, and the place of the marker
 /// that a script writes. Both are removed on drop.
 struct Lab {
@@ -121,8 +115,8 @@ const KEEP_2: &str = "docs/quickstart.md#keep-2-versions";
 fn a_command_on_an_older_pin_runs_the_binary_of_the_pin() {
     let pin = PIN;
     let lab = Lab::new();
-    let script = lab.install(&pin);
-    let r = pinned(&pin);
+    let script = lab.install(pin);
+    let r = pinned(pin);
     let (code, out, err) = lab.run(&r, &["check", "--json"]);
     assert_eq!(code, 7, "{out}{err}");
     assert!(lab.ran());
@@ -146,8 +140,8 @@ fn classify_runs_the_binary_of_the_pin() {
     // `classify` is a read command (rule 14 of the spec `class-floor`).
     let pin = PIN;
     let lab = Lab::new();
-    let script = lab.install(&pin);
-    let r = pinned(&pin);
+    let script = lab.install(pin);
+    let r = pinned(pin);
     let (code, out, err) = lab.run(&r, &["classify", "--json"]);
     assert_eq!(code, 7, "{out}{err}");
     assert!(lab.ran(), "{out}{err}");
@@ -224,10 +218,10 @@ fn the_pin_0_8_0_runs_the_binary_of_the_pin() {
 fn check_staged_runs_the_binary_of_the_pin_of_the_index() {
     let pin = PIN;
     let lab = Lab::new();
-    lab.install(&pin);
+    lab.install(pin);
     // The index pins the older pin, and the working tree pins this binary.
     let r = pinned(VERSION);
-    r.write("spec-dna.toml", &config(&pin));
+    r.write("spec-dna.toml", &config(pin));
     r.git(&["add", "spec-dna.toml"]);
     r.write("spec-dna.toml", &config(VERSION));
     let (code, out, err) = lab.run(&r, &["check", "--staged"]);
@@ -240,9 +234,9 @@ fn check_staged_runs_no_script_when_the_index_pins_this_binary() {
     // Guard: the working tree pins the older pin, and the index pins this binary.
     let pin = PIN;
     let lab = Lab::new();
-    lab.install(&pin);
+    lab.install(pin);
     let r = pinned(VERSION);
-    r.write("spec-dna.toml", &config(&pin));
+    r.write("spec-dna.toml", &config(pin));
     let (code, out, err) = lab.run(&r, &["check", "--staged"]);
     assert!(!lab.ran(), "{out}{err}");
     assert_ne!(code, 7, "{out}{err}");
@@ -254,8 +248,8 @@ fn upgrade_runs_no_script() {
     // dry run is a plan with exit code 0 and the move of the pin in its text.
     let pin = PIN;
     let lab = Lab::new();
-    lab.install(&pin);
-    let r = pinned(&pin);
+    lab.install(pin);
+    let r = pinned(pin);
     let (code, out, err) = lab.run(&r, &["upgrade", "--dry-run"]);
     assert!(!lab.ran(), "{out}{err}");
     assert_eq!(code, 0, "{out}{err}");
@@ -301,9 +295,9 @@ fn a_tree_binary_runs_no_script() {
     // the version of this binary, so `check` still stops.
     let pin = PIN;
     let lab = Lab::new();
-    lab.install(&pin);
+    lab.install(pin);
     let r = Repo::new();
-    r.write("spec-dna.toml", &config(&pin));
+    r.write("spec-dna.toml", &config(pin));
     r.write(
         "Cargo.toml",
         &format!("[package]\nname = \"spec-dna\"\nversion = \"{VERSION}\"\nedition = \"2024\"\n"),
@@ -349,8 +343,8 @@ fn a_binary_that_sees_its_own_path_runs_no_script() {
     // Guard of the loop: the variable is the canonical path of this binary.
     let pin = PIN;
     let lab = Lab::new();
-    lab.install(&pin);
-    let r = pinned(&pin);
+    lab.install(pin);
+    let r = pinned(pin);
     let own = canonical(Path::new(BIN));
     let dir = lab.dir();
     let (code, out, err) = r.run_env(
@@ -378,8 +372,8 @@ fn a_path_in_the_variable_that_is_not_this_binary_lets_the_script_run() {
     // another binary, and the binary on `PATH` still runs the binary of the pin.
     let pin = PIN;
     let lab = Lab::new();
-    let script = lab.install(&pin);
-    let r = pinned(&pin);
+    let script = lab.install(pin);
+    let r = pinned(pin);
     let dir = lab.dir();
     let (code, out, err) = r.run_env(
         &["check"],
@@ -403,7 +397,7 @@ fn no_file_gives_exit_3_with_the_install_in_the_folder() {
     // line that writes the binary on `PATH`.
     let pin = PIN;
     let lab = Lab::new();
-    let r = pinned(&pin);
+    let r = pinned(pin);
     let (code, out, err) = lab.run(&r, &["check"]);
     assert_eq!(code, 3, "{out}{err}");
     assert!(!lab.ran(), "{out}{err}");
@@ -432,10 +426,10 @@ fn a_file_that_cannot_run_stops_with_exit_4() {
     // back to the rules of this binary, and the message names the file.
     let pin = PIN;
     let lab = Lab::new();
-    let dir = lab.dir().join(&pin).join("bin");
+    let dir = lab.dir().join(pin).join("bin");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("spec-dna"), "#!/bin/sh\nexit 7\n").unwrap();
-    let r = pinned(&pin);
+    let r = pinned(pin);
     let (code, out, err) = lab.run(&r, &["check"]);
     assert_eq!(code, 4, "{out}{err}");
     assert!(
@@ -450,8 +444,8 @@ fn a_command_that_reads_no_pin_runs_no_script() {
     // read no pin.
     let pin = PIN;
     let lab = Lab::new();
-    lab.install(&pin);
-    let r = pinned(&pin);
+    lab.install(pin);
+    let r = pinned(pin);
     r.write("empty.jsonl", "");
     for args in [
         vec!["--version"],
@@ -472,7 +466,7 @@ fn a_pin_equal_to_this_binary_runs_no_script() {
     // Guard: no cost and no dispatch where the pin is the version of the binary.
     let pin = PIN;
     let lab = Lab::new();
-    lab.install(&pin);
+    lab.install(pin);
     let r = pinned(VERSION);
     let (code, out, err) = lab.run(&r, &["check"]);
     assert_eq!(code, 0, "{out}{err}");
@@ -488,12 +482,12 @@ fn a_file_that_is_no_program_stops_with_exit_4() {
     let pin = PIN;
     for (name, bytes) in [("empty", &b""[..]), ("text", &b"hello\nexit 0\n"[..])] {
         let lab = Lab::new();
-        let dir = lab.dir().join(&pin).join("bin");
+        let dir = lab.dir().join(pin).join("bin");
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("spec-dna");
         std::fs::write(&file, bytes).unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let r = pinned(&pin);
+        let r = pinned(pin);
         let (code, out, err) = lab.run(&r, &["check"]);
         assert_eq!(code, 4, "{name}: {out}{err}");
         assert!(err.contains(&file.display().to_string()), "{name}: {err}");
@@ -521,7 +515,7 @@ fn a_pin_key_in_quotes_runs_the_binary_of_the_pin() {
     let pin = PIN;
     for key in ["\"spec-dna\"", "'spec-dna'"] {
         let lab = Lab::new();
-        lab.install(&pin);
+        lab.install(pin);
         let r = Repo::new();
         r.write(
             "spec-dna.toml",
@@ -541,7 +535,7 @@ fn a_configuration_that_is_no_toml_keeps_the_line_scan_of_the_pin() {
     // the pin still runs, as in 0.8.2.
     let pin = PIN;
     let lab = Lab::new();
-    lab.install(&pin);
+    lab.install(pin);
     let r = Repo::new();
     r.write("spec-dna.toml", &format!("spec-dna = \"{pin}\"\n[broken\n"));
     r.write("docs/a.md", "# A\n\nA text.\n");
@@ -593,8 +587,8 @@ fn another_binary_keeps_exit_4_for_a_file_that_is_no_program() {
     // binary.
     let pin = PIN;
     let lab = Lab::new();
-    install_empty(&lab, &pin);
-    let r = pinned_lite(&pin);
+    install_empty(&lab, pin);
+    let r = pinned_lite(pin);
     let (code, out, err) = lab.run(&r, &["check"]);
     assert_eq!(code, 4, "{out}{err}");
     assert!(err.contains("not a program"), "{err}");
@@ -635,10 +629,9 @@ fn a_read_on_another_pin_names_the_next_step_of_its_class() {
             "the pin 0.8 is not a version; run spec-dna upgrade".to_string(),
         ),
     ];
-    if let Some(pin) = other_minor_pin() {
-        let step = format!("run spec-dna upgrade to move the pin to {VERSION}");
-        cases.push((pin, step));
-    }
+    // A pin before 0.8.0 runs no other binary.
+    let step = format!("run spec-dna upgrade to move the pin to {VERSION}");
+    cases.push(("0.7.9".to_string(), step));
     for (pin, step) in cases {
         let r = pinned_lite(&pin);
         let (code, out, err) = lab.run(&r, &["status"]);

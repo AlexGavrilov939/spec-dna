@@ -1254,10 +1254,10 @@ fn command_reads_pin(a: &Args) -> bool {
 }
 
 /// The dispatch to the binary of the pin (D104). If the pin of `spec-dna.toml`
-/// is an older pin of the minor line of this binary, and the binary of that pin
-/// is installed, it runs that binary with the same arguments and returns its
-/// exit code. On Unix it replaces this process, so it returns only on an
-/// error. `Ok(None)`: no dispatch, and the command goes on as in 0.8.1.
+/// is 0.8.0 or later and older than this binary (`config::dispatch_pin`), and
+/// the binary of that pin is installed, it runs that binary with the same
+/// arguments and returns its exit code. On Unix it replaces this process, so it
+/// returns only on an error. `Ok(None)`: no dispatch, and the command goes on as in 0.8.1.
 fn dispatch_to_pin(a: &Args, cwd: &std::path::Path) -> Result<Option<u8>, Fatal> {
     if !command_reads_pin(a) {
         return Ok(None);
