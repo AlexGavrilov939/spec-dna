@@ -850,6 +850,81 @@ fn the_help_text_names_classify() {
     }
 }
 
+// The note of a replaced base (rule 11 of the change `class-proposal-noise`)
+
+/// The note of `check` for an older `--base`, as the 4 commands print it.
+fn raised(rev: &str, sha12: &str) -> String {
+    format!(
+        "`--base {rev}` is older than the merge base of HEAD and origin/HEAD ({sha12}), so the change checks use that merge base: the commits between them are merged pull requests, and a squash merge keeps no approval commit"
+    )
+}
+
+/// A project whose `main` has one more commit after the tag `v0`, and whose
+/// `origin/HEAD` names the tip of `main`. The branch `feature` starts there and
+/// edits `src/dose.py`. `--base v0` is older than the merge base of `origin/HEAD`.
+fn raised_project() -> Repo {
+    let r = project("watch-paths = [\"ci/**\"]\n", &nothing);
+    r.git(&["tag", "v0"]);
+    r.git(&["checkout", "-q", "main"]);
+    r.write("src/other.py", "y = 2\n");
+    r.commit("second");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-B", "feature", "main"]);
+    touch(&r);
+    r
+}
+
+fn short_of(r: &Repo, rev: &str) -> String {
+    r.git_out(&["rev-parse", rev])[..12].to_string()
+}
+
+#[test]
+fn classify_prints_the_note_of_a_replaced_base() {
+    let r = raised_project();
+    let note = raised("v0", &short_of(&r, "origin/HEAD"));
+    let out = classify(&r, &["--base", "v0"]);
+    assert!(out.starts_with(&format!("note: {note}\n")), "{out}");
+    assert_eq!(out.matches("is older than").count(), 1, "{out}");
+    let json = classify(&r, &["--base", "v0", "--json"]);
+    assert!(json.contains(&format!("\"notes\":[\"{note}\"]")), "{json}");
+    // The base that it reads is the later merge base.
+    let full = r.git_out(&["rev-parse", "origin/HEAD"]);
+    assert!(json.contains(&format!("\"base\":\"{full}\"")), "{json}");
+}
+
+#[test]
+fn classify_prints_no_note_for_a_base_that_stays() {
+    // The guard: no `--base`, and a base at the merge base with `origin/HEAD`.
+    let r = raised_project();
+    assert!(!classify(&r, &[]).contains("is older than"));
+    let out = classify(&r, &["--base", "origin/HEAD"]);
+    assert!(!out.contains("is older than"), "{out}");
+    let json = classify(&r, &["--base", "origin/HEAD", "--json"]);
+    assert!(json.contains("\"notes\":[]"), "{json}");
+}
+
+#[test]
+fn next_prints_the_note_of_a_replaced_base() {
+    let r = raised_project();
+    let note = raised("v0", &short_of(&r, "origin/HEAD"));
+    let out = next(&r, &["--base", "v0"]);
+    assert_eq!(out.matches(&format!("note: {note}\n")).count(), 1, "{out}");
+    let json = next(&r, &["--base", "v0", "--json"]);
+    assert!(json.contains(&format!("\"notes\":[\"{note}\"")), "{json}");
+    assert!(!next(&r, &[]).contains("is older than"));
+}
+
+#[test]
+fn status_prints_the_note_of_a_replaced_base() {
+    let r = raised_project();
+    let note = raised("v0", &short_of(&r, "origin/HEAD"));
+    let out = status(&r, &["--base", "v0"]);
+    assert_eq!(out.matches(&format!("note: {note}\n")).count(), 1, "{out}");
+    let json = status(&r, &["--base", "v0", "--json"]);
+    assert!(json.contains(&format!("\"notes\":[\"{note}\"]")), "{json}");
+    assert!(!status(&r, &[]).contains("is older than"));
+}
+
 // `implements:` in `classify`
 
 /// A project with the row `watch` and a field `implements` that names `value`.

@@ -200,6 +200,22 @@ pub fn raised_base_note(rev: &str, base: &str) -> String {
     )
 }
 
+/// The note of [`raised_base_note`] for `classify`, `next` and `status`, or
+/// `None`. `base_arg` is `--base`, and `used` is the lifecycle base that
+/// [`change_base`] gave. The note applies when `--base` is set and the base that
+/// the commands use differs from the merge base of `--base` and `HEAD`, which is
+/// the base that `check` also compares.
+pub fn raised_note(git: &Git, base_arg: Option<&str>, used: Option<&str>) -> Option<String> {
+    let rev = base_arg?;
+    let used = used?;
+    let given = git.commit(rev)?;
+    let older = match git.commit("HEAD") {
+        Some(h) => git.merge_base(&given, &h).unwrap_or(given),
+        None => given,
+    };
+    (older != used).then(|| raised_base_note(rev, used))
+}
+
 /// SD923 and SD924 skip an `approved` plan that a commit added when
 /// `spec-dna.toml` pinned a version before 0.7.0 (design 0.7.1, B5). The
 /// templates of 0.6 already had `Files:` and `Verify:`, so only the history

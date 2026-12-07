@@ -305,6 +305,9 @@ fn load_view(
     if base_rev.is_none() {
         notes.push(lifecycle::no_base_note(cfg, &repo.git, base));
     }
+    // A later merge base with `origin/HEAD` replaces an older `--base`: `check`
+    // prints a note, and so do these commands (rule 11).
+    notes.extend(lifecycle::raised_note(&repo.git, base, base_rev.as_deref()));
     let (accept, old_plan, accept_tasks) = if records {
         let (accept, old_plan) = accept_items(
             repo,
@@ -1811,7 +1814,14 @@ pub fn next(
             item_tail(i)
         );
     }
-    for note in &notes[view.notes.len()..] {
+    // The notes of the view are the reason of a missing base, which the line
+    // `base none` prints, or the note of a replaced base, which is no such reason.
+    let printed = if view.base_rev.is_none() {
+        view.notes.len()
+    } else {
+        0
+    };
+    for note in &notes[printed..] {
         println!("note: {note}");
     }
     Ok(0)
