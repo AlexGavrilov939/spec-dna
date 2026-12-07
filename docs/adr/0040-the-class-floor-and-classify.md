@@ -98,3 +98,32 @@ ADR 0006 and ADR 0032 are accepted and locked, so this ADR does not edit them. W
 ADR 0001 keeps its text: its change-risk classes R0 to R2 grade a document change, not the class of a change.
 
 ## Amendments
+
+### 2026-12-07: the change of the branch, and `classify --head`
+
+A real project (trial A) set `watch-paths` to about 10 globs: runner configurations, rule files, a task file and CI files. On its latest merged changes, most findings of SD917 were false. The owner found these causes:
+
+- The rows `watch` and `size` read each change whose `Files` match a path of the diff, also a change whose code merged before and that only waits for `finish`.
+- The row `watch` read an item of `Files` that the diff did not touch.
+- A merged change of about 120 files got no row `size`: the configuration had no key `large-change`, and `classify` replaced an older `--base` with the merge base of `origin/HEAD` with no note, so the diff was empty.
+- `init` found the test gates and the rule files at the root only.
+
+A run on this repository found one more cause: with the key, another change of the diff cut the count of a change to the paths of its `Files`.
+
+These rules apply in place of the named text:
+
+- The change of the branch. The rows `watch` and `size` apply only to a change of the branch. These are, in this order: each change with a path of its folder in the diff, or that a commit of the branch added; else each started change whose slug is a whole word in the subject of a commit of the branch; else the only started change with an open task whose `Files` match a path of the diff; else no change. Another change gets neither row, in SD917, `classify`, `next` and `status`. With one change of the branch, each path of the diff belongs to it. With more, a path belongs to each one whose folder or `Files` hold it. The moment reads the same paths. The block `diff` of `classify` holds the paths that no change of the branch holds, and SD917 does not read its rows `watch` and `size` (Q26). For these 2 rows, this rule replaces "a path belongs to a change when it is the only change of the diff, or when its `Files` match the path". The 3 rows of 0.8.2 and the class for the acceptance keep that rule.
+- The row `watch`. At the moment `code`, it reads only the paths of the diff of the change. At the moment `plan`, it reads the items of `Files`, so a person can raise the class before the approval of the plan: with `approval = "branch"`, a later raise needs a new change (SD910). This replaces the items of `Files` in "The moments" for this row at the moment `code`. The row `path` reads both, as in 0.8.2.
+- The row `size`. Its reason says what it counts: ``the diff of the change has <n> files and <m> lines without the files of the tool, more than `large-change` (<files> files or <lines> lines)``. The files are the paths of the change by the first rule. A move is 2 paths. With no key, the row does not apply, and `init` writes the key only in a new configuration.
+- `classify --head <rev>`. This replaces the form in "The outputs": `spec-dna classify [<slug>] [--base <rev>] [--head <rev>] [--json]`. With `--head`, `classify` reads the tree, the diff and the commits of the branch at the commit `<rev>`, not the working tree and `HEAD`, with the configuration of the working tree. It needs `--base`. The base is the merge base of `--base` and `<rev>`, and no later merge base replaces it. Thus `--base <merge>^1 --head <merge>` reads a merged pull request with the keys of today, and `--base <commit>^` serves for a squash commit. Other commands get no such option.
+- The note of the base. When a later merge base with `origin/HEAD` replaces an older `--base`, `classify`, `next` and `status` print the note of `check`.
+- The search of `init` (Q10). The list also holds a runner configuration of the list in a folder; `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` in a folder; the files `.cursorrules`, `.windsurfrules`, `.clinerules` and `.github/copilot-instructions.md`; and one glob `<folder>/**` for each rule folder `.claude/rules`, `.cursor/rules`, `.windsurf/rules`, `.github/instructions` and `.clinerules` with a tracked file. A path under a folder of vendored, generated or fixture files does not count. A hook file counts at the root only. `init` writes the list only in a new configuration, so a current project sets the key by hand.
+
+Consequences:
+
+- Good: a change that waits for `finish` gets no row `watch` or `size` from another branch, unless it is the only matching change with an open task.
+- Good: a person can read the proposal of a merged pull request with the keys of today.
+- Bad: a branch that matches 2 started changes with open tasks, and names neither, gets no row `watch` or `size` from SD917. `classify` shows them in the block `diff`.
+- Bad: a slug that is a common word can match a subject by chance.
+- Bad: `classify` has one more option.
+- Neutral: the counts of the history test change. The change `class-proposal-noise` records them.
