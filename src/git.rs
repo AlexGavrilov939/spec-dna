@@ -3404,6 +3404,7 @@ mod tests {
     /// `a.txt`, adds `b.txt` and `link`, and renames `old.txt`. The commit after
     /// `rev` adds `d.txt`. The working tree edits `a.txt` again and holds the
     /// untracked file `u.txt`. It returns the ids of the base and of `rev`.
+    #[cfg(unix)]
     fn commit_head_fixture(t: &Tmp) -> (String, String) {
         t.write("a.txt", "1\n");
         t.write("old.txt", "one\ntwo\nthree\nfour\nfive\nsix\n");
@@ -3421,6 +3422,7 @@ mod tests {
         (base, rev)
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_git_with_a_commit_as_head_reads_the_diff_of_that_commit() {
         let t = Tmp::new();
@@ -3456,6 +3458,7 @@ mod tests {
         assert_eq!(g.renamed_paths(&base).unwrap(), ["moved.txt"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_git_with_a_commit_as_head_reads_the_files_of_that_commit() {
         let t = Tmp::new();
@@ -3480,6 +3483,7 @@ mod tests {
         assert!(!g.head_is_symlink("d.txt"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_git_with_a_commit_as_head_has_the_branch_of_that_commit() {
         let t = Tmp::new();

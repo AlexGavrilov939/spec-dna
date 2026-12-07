@@ -660,6 +660,12 @@ fn a_change_that_the_diff_does_not_hold_gets_no_row_watch_or_size() {
     let (code, json, err) = r.run(&["next", "ward", "--json"]);
     assert_eq!(code, 0, "{json}{err}");
     assert!(json.contains("\"proposal\":null"), "{json}");
+    // `status` shows no proposal for it either.
+    let all = status(&r, &["--json"]);
+    let at = all.find("\"slug\":\"ward\"").expect("ward is listed");
+    let ward = &all[at..];
+    let end = ward[1..].find("\"slug\":").map_or(ward.len(), |e| e + 1);
+    assert!(ward[..end].contains("\"proposal\":null"), "{all}");
     // The control: `dose` holds the plan that names the path, and it is a change
     // of the branch at the moment `plan`.
     let r = project("watch-paths = [\"ci/**\"]\n", &with_ward(&["src/other.py"]));

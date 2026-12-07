@@ -2940,12 +2940,14 @@ fn branch_changes(ctx: &Ctx, diff: &[DiffChange]) -> Vec<String> {
         }
     }
     let mut open = started.into_iter().filter(|c| {
-        c.tasks(ctx.head).iter().any(|t| !t.done)
-            && ctx
-                .diff
-                .files
-                .iter()
-                .any(|(p, _)| change::in_scope(&c.files(ctx.head), p))
+        if !c.tasks(ctx.head).iter().any(|t| !t.done) {
+            return false;
+        }
+        let files = c.files(ctx.head);
+        ctx.diff
+            .files
+            .iter()
+            .any(|(p, _)| change::in_scope(&files, p))
     });
     match (open.next(), open.next()) {
         (Some(only), None) => vec![only.dir],
