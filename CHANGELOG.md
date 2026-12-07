@@ -86,7 +86,7 @@ Run the upgrade:
 - If `init` rewrites the adapter line of an older release than 0.7.0, the file counts once for these rows.
 - A started change that waits for `finish` with an open task can be the change of the branch of another branch (step 3). This happens when it is the only started change whose `Files` match the diff of that branch. Tick the tasks, or run `finish`.
 - Step 2 names a change by a whole word of the slug in the subject of a commit. A slug that is a common word can name a change by chance. Only a started change is named, and only the subject is read.
-- `classify <slug>`, `next` and `status` show no row `watch` or `size` for a change that the diff does not hold, also at the moment `plan`.
+- `classify <slug>`, `next` and `status` show no row `watch` or `size` for a change that is not a change of the branch, also at the moment `plan`. With no key `watch-paths` and no key `large-change`, no command reads the subjects of the commits, and the moment reads the changes of the diff.
 - A merged change that waits for `finish` has no path in the diff of the default branch, so these rows read nothing for it there. Only `classify --head` reads the size of its pull request. A rebase merge needs the first and the last commit by hand.
 - `classify --head` reads the configuration and the pin of the working tree, so a key that the pull request did not have can apply. A pull request that deleted the folder of its change has no folder at `<rev>`: run `classify` with no slug, because a slug gives exit code 5.
 - The row `size` counts a move as 2 files with the lines of both paths, because it reads `git diff --numstat` with no detection of renames. An untracked file adds its lines, and a binary file adds 0.
