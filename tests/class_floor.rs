@@ -1936,3 +1936,154 @@ fn two_matching_changes_with_open_tasks_give_no_change_of_the_branch() {
     let line = one_sd917(&out);
     assert!(line.starts_with(&format!("{INTENT}:")), "{out}");
 }
+
+// The subject of a commit names the change (rule 1, step 2)
+
+/// Puts a started change in the base: `slug` with the intent status `status`, the
+/// items `files`, and an open task when `open` is true.
+fn named(
+    slug: &'static str,
+    status: &'static str,
+    files: &'static [&'static str],
+    open: bool,
+) -> impl Fn(&Repo) {
+    move |r: &Repo| {
+        let intent = ward_intent().replace("status: accepted", &format!("status: {status}"));
+        r.write(&format!("docs/intent/{slug}/intent.md"), &intent);
+        r.write(
+            &format!("docs/intent/{slug}/plan.md"),
+            &ward_plan(files, open),
+        );
+    }
+}
+
+const LIMIT_INTENT: &str = "docs/intent/dose-limit/intent.md";
+
+/// A branch that edits the code of `dose` and the code of `dose-limit`, which
+/// both name `src/dose.py`, in one commit with the subject `subject`. The branch
+/// does not touch the folder of any change.
+fn subject_project(subject: &str) -> Repo {
+    let r = project(
+        "watch-paths = [\"src/**\"]\n",
+        "",
+        &named("dose-limit", "accepted", &["src/dose.py"], true),
+    );
+    touch(&r);
+    r.commit(subject);
+    r
+}
+
+#[test]
+fn a_subject_that_names_a_started_change_makes_it_the_change_of_the_branch() {
+    // 2 changes with open tasks match, so step 3 gives none. The subject names
+    // `dose-limit`, and `dose` is no whole word in it.
+    let out = run_check(&subject_project("feat: build dose-limit"));
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{LIMIT_INTENT}:")), "{out}");
+    assert!(line.contains("the change `dose-limit` "), "{out}");
+    // The slug `dose` is a whole word here, and `dose-limit` is not.
+    let out = run_check(&subject_project("feat: build dose and its tests"));
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{INTENT}:")), "{out}");
+    // The slug may sit in brackets.
+    let out = run_check(&subject_project("fix(dose): more"));
+    assert!(one_sd917(&out).starts_with(&format!("{INTENT}:")), "{out}");
+}
+
+#[test]
+fn a_subject_with_a_longer_word_names_no_change() {
+    for subject in [
+        "feat: build dose-limits",
+        "feat: build dose-limit-2",
+        "feat: build my_dose-limit",
+        "feat: build dose_limit",
+        "feat: build overdose",
+        "feat: build dosed",
+        "feat: build dose2",
+        "feat: build dose-",
+    ] {
+        let out = run_check(&subject_project(subject));
+        assert!(!has(&out, "SD917"), "{subject}: {out}");
+    }
+}
+
+#[test]
+fn two_named_changes_each_hold_their_files() {
+    // `dose` holds `src/dose.py` and `dose-limit` holds `src/limit.py`. The path
+    // `src/other.py` belongs to none of them.
+    let r = project("watch-paths = [\"src/**\"]\n", "", &|r: &Repo| {
+        named("dose-limit", "accepted", &["src/limit.py"], true)(r);
+        r.write("src/limit.py", "l = 1\n");
+    });
+    touch(&r);
+    r.write("src/limit.py", "l = 2\n");
+    r.write("src/other.py", "y = 2\n");
+    r.commit("feat: build dose and dose-limit");
+    let out = run_check(&r);
+    let found = lines(&out, "SD917");
+    assert_eq!(found.len(), 2, "{out}");
+    let dose = found.iter().find(|l| l.starts_with(INTENT)).expect("dose");
+    let limit = found
+        .iter()
+        .find(|l| l.starts_with(LIMIT_INTENT))
+        .expect("dose-limit");
+    assert!(dose.contains("`src/dose.py` matches"), "{out}");
+    assert!(!dose.contains("src/limit.py"), "{out}");
+    assert!(limit.contains("`src/limit.py` matches"), "{out}");
+    assert!(!limit.contains("src/dose.py"), "{out}");
+    assert!(!out.contains("src/other.py"), "{out}");
+}
+
+#[test]
+fn a_named_change_that_the_diff_does_not_hold_still_gets_the_rows() {
+    // The `Files` of `dose-limit` match no path of the diff, and its folder is
+    // not in the diff. The subject names it, so it holds each path of the diff.
+    let r = project("watch-paths = [\"ci/**\"]\n", "", &|r: &Repo| {
+        named("dose-limit", "accepted", &["src/limit.py"], true)(r);
+        r.write("ci/test.yml", "name: test\n");
+    });
+    r.write("ci/test.yml", "name: test again\n");
+    r.commit("feat: build dose-limit");
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{LIMIT_INTENT}:")), "{out}");
+    assert!(
+        line.ends_with(&below(&watch("ci/test.yml", "ci/**")).replace("`dose`", "`dose-limit`")),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_draft_intent_is_never_named() {
+    // `dose` has no open task, and the subject names the draft `dose-limit`.
+    let r = project("watch-paths = [\"src/**\"]\n", "", &|r: &Repo| {
+        r.write(
+            PLAN,
+            &plan(&["src/dose.py"]).replace("- [ ] t1", "- [x] t1"),
+        );
+        named("dose-limit", "draft", &["src/dose.py"], true)(r);
+    });
+    touch(&r);
+    r.commit("feat: build dose-limit");
+    let out = run_check(&r);
+    assert!(!out.contains("the change `dose-limit` "), "{out}");
+    assert!(!has(&out, "SD917"), "{out}");
+}
+
+#[test]
+fn a_change_with_a_path_of_its_folder_in_the_diff_turns_the_subject_off() {
+    // The diff touches the folder of `dose`: step 1. The subject names
+    // `dose-limit`, which step 2 does not read.
+    let r = project(
+        "watch-paths = [\"src/**\"]\n",
+        "",
+        &named("dose-limit", "accepted", &["src/dose.py"], true),
+    );
+    touch_plan(&r);
+    touch(&r);
+    r.commit("feat: build dose-limit");
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{INTENT}:")), "{out}");
+    assert!(!out.contains("`dose-limit`"), "{out}");
+}

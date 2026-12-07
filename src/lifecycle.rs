@@ -2850,13 +2850,17 @@ impl<'a> Keyed<'a> {
 ///
 /// 1. Each change of `diff` that the diff touches or that a commit of the branch
 ///    added: the changes with an origin other than `FilesMatch`.
-/// 2. Else the only started change with an open task whose `Files` match a path
+/// 2. Else each started change whose slug is a whole word in the subject of a
+///    commit of the branch ([`names_slug`]).
+/// 3. Else the only started change with an open task whose `Files` match a path
 ///    of the diff.
-/// 3. Else none.
+/// 4. Else none.
 ///
-/// `diff` is the list of the changes of the diff. Step 3 reads the head tree. An
-/// open task is a line `- [ ]`, so the rule reads the box and not
-/// `PlanTask::is_open`, which also skips the tasks that `finish` closes.
+/// `diff` is the list of the changes of the diff. Steps 2 and 3 read the head
+/// tree, and step 2 reads one `git log` of the branch. A started change has an
+/// intent with the status `accepted`. An open task is a line `- [ ]`, so step 3
+/// reads the box and not `PlanTask::is_open`, which also skips the tasks that
+/// `finish` closes.
 fn branch_changes(ctx: &Ctx, diff: &[DiffChange]) -> Vec<String> {
     let first: Vec<String> = diff
         .iter()
@@ -2866,9 +2870,25 @@ fn branch_changes(ctx: &Ctx, diff: &[DiffChange]) -> Vec<String> {
     if !first.is_empty() {
         return first;
     }
-    let mut open = change::collect(ctx.head).into_iter().filter(|c| {
-        c.intent_status() == "accepted"
-            && c.tasks(ctx.head).iter().any(|t| !t.done)
+    let started: Vec<Change> = change::collect(ctx.head)
+        .into_iter()
+        .filter(|c| c.intent_status() == "accepted")
+        .collect();
+    if !ctx.base_rev.is_empty()
+        && !started.is_empty()
+        && let Ok(subjects) = ctx.git.branch_subjects(ctx.base_rev)
+    {
+        let named: Vec<String> = started
+            .iter()
+            .filter(|c| subjects.iter().any(|s| names_slug(s, &c.slug)))
+            .map(|c| c.dir.clone())
+            .collect();
+        if !named.is_empty() {
+            return named;
+        }
+    }
+    let mut open = started.into_iter().filter(|c| {
+        c.tasks(ctx.head).iter().any(|t| !t.done)
             && ctx
                 .diff
                 .files
@@ -2879,6 +2899,18 @@ fn branch_changes(ctx: &Ctx, diff: &[DiffChange]) -> Vec<String> {
         (Some(only), None) => vec![only.dir],
         _ => Vec::new(),
     }
+}
+
+/// True if `slug` is a whole word in `subject`: no letter, digit, `-` or `_`
+/// stands just before it and just after it. Thus `feat: build dose-limit` names
+/// `dose-limit`, and `dose-limits` and `dose-limit-2` do not.
+fn names_slug(subject: &str, slug: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    !slug.is_empty()
+        && subject.match_indices(slug).any(|(at, m)| {
+            !subject[..at].chars().next_back().is_some_and(word)
+                && !subject[at + m.len()..].chars().next().is_some_and(word)
+        })
 }
 
 /// The changes of the branch that are not in `diff`, as changes of the head
@@ -4295,6 +4327,35 @@ mod tests {
 
     fn all(_: &Doc) -> bool {
         true
+    }
+
+    #[test]
+    fn a_slug_is_named_only_as_a_whole_word() {
+        let yes = [
+            ("feat: build dose-limit", "dose-limit"),
+            ("dose-limit", "dose-limit"),
+            ("fix(dose): more", "dose"),
+            ("feat: dose, then more", "dose"),
+            ("feat: build dose-limits and dose-limit", "dose-limit"),
+            ("feat: build [dose-limit] (#12)", "dose-limit"),
+        ];
+        for (subject, slug) in yes {
+            assert!(names_slug(subject, slug), "{subject}: {slug}");
+        }
+        let no = [
+            ("feat: build dose-limits", "dose-limit"),
+            ("feat: build dose-limit-2", "dose-limit"),
+            ("feat: build dose-limit", "dose"),
+            ("feat: build my_dose", "dose"),
+            ("feat: build dose_x", "dose"),
+            ("feat: build overdose", "dose"),
+            ("feat: build dose2", "dose"),
+            ("feat: build Dose", "dose"),
+            ("feat: build it", ""),
+        ];
+        for (subject, slug) in no {
+            assert!(!names_slug(subject, slug), "{subject}: {slug}");
+        }
     }
 
     #[test]
