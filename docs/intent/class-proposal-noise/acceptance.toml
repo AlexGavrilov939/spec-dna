@@ -103,5 +103,5 @@ text = "The Proof says that the tests of 0.9.0 pass with no edit except the text
 [[finding]]
 acceptor = 1
 severity = "note"
-path = "/private/var/www/spec-dna-lab/session-45/classify-history.md"
-text = "t21 asks for a run of each of the 61 rows of `tests/fixtures/classify/history.json`. The report runs the 30 latest merged pull requests instead. 53 rows are not run, and the 8 rows among the 30 commits are not compared row by row. The binary of the report is older than the last 6 commits of the branch, which change `src/lifecycle.rs` and `src/detect.rs`. The report gives the counts of the 4 configurations next to those of rule 14, the cause of each difference, and 0 SD917 on the 5 latest commits, so rule 15 is met for these parts."
+path = "docs/intent/class-proposal-noise/plan.md"
+text = "t21 asks for a run of each of the 61 rows of `tests/fixtures/classify/history.json`. The t21 history report outside the repository runs the 30 latest merged pull requests instead. 53 rows are not run, and the 8 rows among the 30 commits are not compared row by row. The binary of the report is older than the last 6 commits of the branch, which change `src/lifecycle.rs` and `src/detect.rs`. The report gives the counts of the 4 configurations next to those of rule 14, the cause of each difference, and 0 SD917 on the 5 latest commits, so rule 15 is met for these parts."
