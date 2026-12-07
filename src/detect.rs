@@ -360,14 +360,22 @@ fn is_md(path: &str) -> bool {
     p.ends_with(".md") || p.ends_with(".markdown")
 }
 
+/// Returns true if a folder of a path is a vendored, generated or fixture
+/// folder, or `.git`. The file name does not count.
+fn in_skipped_folder(path: &str) -> bool {
+    let segs = segments(path);
+    let dirs = &segs[..segs.len().saturating_sub(1)];
+    dirs.iter().any(|s| {
+        VENDORED.contains(s) || GENERATED.contains(s) || FIXTURES.contains(s) || *s == ".git"
+    })
+}
+
 /// Returns true if a path is in a vendored or generated directory, or in a
 /// hidden directory that holds no project knowledge.
 fn skipped(path: &str) -> bool {
     let segs = segments(path);
     let dirs = &segs[..segs.len().saturating_sub(1)];
-    if dirs.iter().any(|s| {
-        VENDORED.contains(s) || GENERATED.contains(s) || FIXTURES.contains(s) || *s == ".git"
-    }) {
+    if in_skipped_folder(path) {
         return true;
     }
     if dirs.iter().any(|s| s.starts_with('.')) {
@@ -1891,18 +1899,23 @@ pub fn test_hooks_without_stamp(pre_commit: &str) -> Vec<String> {
         .collect()
 }
 
-/// The test gates that have one fixed path at the root of the repository
-/// (ADR 0040, rule 21).
-const GATE_PATHS: [&str; 6] = [
-    "pytest.ini",
-    "tox.ini",
-    ".config/nextest.toml",
+/// The names of the runner configurations that are one file name, in the root
+/// or in a folder (ADR 0040, rule 21, and the amendment of 2026-12-07).
+const RUNNER_NAMES: [&str; 2] = ["pytest.ini", "tox.ini"];
+
+/// The runner configuration that is one path below a folder: the file
+/// `nextest.toml` in a folder `.config`.
+const RUNNER_NEXTEST: &str = ".config/nextest.toml";
+
+/// The test gates that are hook files. They count at the root only.
+const HOOK_PATHS: [&str; 3] = [
     ".pre-commit-config.yaml",
     ".husky/pre-commit",
     "lefthook.yml",
 ];
 
-/// The test gates whose file name at the root starts with this text.
+/// The runner configurations whose file name starts with this text, in the
+/// root or in a folder.
 const GATE_PREFIXES: [&str; 6] = [
     "jest.config.",
     "vitest.config.",
@@ -1912,16 +1925,32 @@ const GATE_PREFIXES: [&str; 6] = [
     ".mocharc.",
 ];
 
-/// The project rule files, at fixed paths.
-const RULE_PATHS: [&str; 8] = [
-    "AGENTS.md",
-    "CLAUDE.md",
+/// The project rule files, at fixed paths of the root.
+const RULE_PATHS: [&str; 10] = [
     "CONTRIBUTING.md",
     "CODEOWNERS",
     ".github/CODEOWNERS",
     "_typos.toml",
     "typos.toml",
     ".typos.toml",
+    ".cursorrules",
+    ".windsurfrules",
+    ".clinerules",
+    ".github/copilot-instructions.md",
+];
+
+/// The rule files of agent tools whose file name counts in the root and in a
+/// folder.
+const AGENT_RULE_FILES: [&str; 3] = ["AGENTS.md", "CLAUDE.md", "GEMINI.md"];
+
+/// The rule folders of agent tools, at the root. A folder with a tracked file
+/// gives one glob `<folder>/**`.
+const RULE_FOLDERS: [&str; 5] = [
+    ".claude/rules",
+    ".cursor/rules",
+    ".windsurf/rules",
+    ".github/instructions",
+    ".clinerules",
 ];
 
 /// The folder of the workflow files of GitHub Actions.
@@ -1957,33 +1986,52 @@ fn ci_line_runs_tests(line: &str) -> bool {
 }
 
 /// The list that `init` writes in `[change] watch-paths` for a new
-/// configuration (ADR 0040, rule 21, and design 0.9.0, D122): each path that
-/// git tracks, from the root of the repository, that is a test gate or a
-/// project rule file. A file in a folder, `pyproject.toml` and `package.json`
-/// are not in the list. A workflow file of GitHub Actions and `.gitlab-ci.yml`
-/// are in the list only with a line that runs the tests. The list is sorted.
+/// configuration (ADR 0040, rule 21, the amendment of 2026-12-07, and design
+/// 0.9.0, D122): each path that git tracks that is a test gate or a project
+/// rule file.
+///
+/// - A runner configuration counts at the root and in a folder.
+/// - `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` count at the root and in a folder.
+/// - A rule folder of an agent tool at the root, such as `.cursor/rules`, with a
+///   tracked file gives one glob `<folder>/**`.
+/// - A hook file, `CONTRIBUTING.md`, `CODEOWNERS`, the `typos` files and the other
+///   rule files count at the root only.
+/// - A path in a vendored, generated or fixture folder does not count.
+/// - A workflow file of GitHub Actions and `.gitlab-ci.yml` count only with a
+///   line that runs the tests.
+///
+/// `pyproject.toml` and `package.json` are not in the list. The list is sorted.
 /// `tracked` holds the tracked paths, and `read` gives the text of a file.
 pub fn watch_paths(tracked: &[String], read: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
     let runs = |path: &str| read(path).is_some_and(|text| text.lines().any(ci_line_runs_tests));
-    let mut out: Vec<String> = tracked
-        .iter()
-        .filter(|p| {
-            let p = p.as_str();
-            if GATE_PATHS.contains(&p) || RULE_PATHS.contains(&p) {
-                return true;
-            }
-            if !p.contains('/') && GATE_PREFIXES.iter().any(|f| p.starts_with(f)) {
-                return true;
-            }
-            if p == ".gitlab-ci.yml" {
-                return runs(p);
-            }
-            p.strip_prefix(WORKFLOWS)
-                .is_some_and(|name| !name.is_empty() && !name.contains('/'))
-                && runs(p)
-        })
-        .cloned()
-        .collect();
+    let mut out: Vec<String> = Vec::new();
+    for p in tracked.iter().map(String::as_str) {
+        if let Some(folder) = RULE_FOLDERS
+            .iter()
+            .find(|f| p.strip_prefix(*f).is_some_and(|r| r.starts_with('/')))
+        {
+            out.push(format!("{folder}/**"));
+            continue;
+        }
+        if in_skipped_folder(p) {
+            continue;
+        }
+        let name = p.rsplit('/').next().unwrap_or(p);
+        let keep = HOOK_PATHS.contains(&p)
+            || RULE_PATHS.contains(&p)
+            || AGENT_RULE_FILES.contains(&name)
+            || RUNNER_NAMES.contains(&name)
+            || (p == RUNNER_NEXTEST || p.ends_with(&format!("/{RUNNER_NEXTEST}")))
+            || GATE_PREFIXES.iter().any(|f| name.starts_with(f))
+            || (p == ".gitlab-ci.yml" && runs(p))
+            || (p
+                .strip_prefix(WORKFLOWS)
+                .is_some_and(|n| !n.is_empty() && !n.contains('/'))
+                && runs(p));
+        if keep {
+            out.push(p.to_string());
+        }
+    }
     out.sort();
     out.dedup();
     out
@@ -2005,19 +2053,113 @@ mod watch_paths_tests {
     }
 
     #[test]
-    fn a_runner_file_in_a_folder_gives_an_empty_list() {
-        // The fixture `tests/fixtures/runners/jest/project/jest.config.js` of this
-        // repository: no file of rule 21 at the root.
-        assert!(list(&[("tests/fixtures/runners/jest/project/jest.config.js", "")]).is_empty());
+    fn a_runner_file_in_a_folder_is_in_the_list_unless_a_skipped_folder_holds_it() {
+        // Rule 12: a runner file, a nested rule file and a rule folder of an
+        // agent tool are in the list.
+        assert_eq!(
+            list(&[
+                ("packages/web/jest.config.ts", ""),
+                ("sub/AGENTS.md", ""),
+                ("sub/deep/CLAUDE.md", ""),
+                ("sub/GEMINI.md", ""),
+                ("api/pytest.ini", ""),
+                ("api/tox.ini", ""),
+                ("rs/.config/nextest.toml", ""),
+                ("web/vitest.config.mts", ""),
+                ("web/playwright.config.ts", ""),
+                ("php/phpunit.xml.dist", ""),
+                ("web/karma.conf.js", ""),
+                ("web/.mocharc.yml", ""),
+                (".cursor/rules/a.mdc", ""),
+                (".cursor/rules/b.mdc", ""),
+            ]),
+            [
+                ".cursor/rules/**",
+                "api/pytest.ini",
+                "api/tox.ini",
+                "packages/web/jest.config.ts",
+                "php/phpunit.xml.dist",
+                "rs/.config/nextest.toml",
+                "sub/AGENTS.md",
+                "sub/GEMINI.md",
+                "sub/deep/CLAUDE.md",
+                "web/.mocharc.yml",
+                "web/karma.conf.js",
+                "web/playwright.config.ts",
+                "web/vitest.config.mts",
+            ]
+        );
+        // The same names under a folder of fixtures, vendored or generated
+        // files are not in the list.
         assert!(
             list(&[
-                ("sub/AGENTS.md", ""),
-                ("sub/pytest.ini", ""),
-                ("docs/CONTRIBUTING.md", ""),
-                ("sub/.github/workflows/t.yml", "- run: pytest\n"),
+                ("tests/fixtures/runners/jest/project/jest.config.js", ""),
+                ("tests/fixtures/x/AGENTS.md", ""),
+                ("vendor/lib/jest.config.js", ""),
+                ("node_modules/p/CLAUDE.md", ""),
+                ("dist/web/vitest.config.ts", ""),
+                ("build/GEMINI.md", ""),
+                ("web/__fixtures__/pytest.ini", ""),
+                ("testdata/rs/.config/nextest.toml", ""),
+                ("tests/golden/AGENTS.md", ""),
             ])
             .is_empty()
         );
+    }
+
+    #[test]
+    fn a_hook_file_in_a_folder_and_a_file_that_is_near_a_name_are_not_in_the_list() {
+        assert!(
+            list(&[
+                ("sub/.pre-commit-config.yaml", ""),
+                ("sub/.husky/pre-commit", ""),
+                ("sub/lefthook.yml", ""),
+                ("docs/CONTRIBUTING.md", ""),
+                ("sub/CODEOWNERS", ""),
+                ("sub/typos.toml", ""),
+                (
+                    "sub/.github/workflows/t.yml",
+                    "- run: pytest
+"
+                ),
+                ("sub/jest.config", ""),
+                ("sub/.cursor/rules/a.mdc", ""),
+                ("sub/.cursorrules", ""),
+                ("sub/pytest.ini.bak", ""),
+            ])
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn the_rule_files_and_folders_of_agent_tools_are_in_the_list() {
+        assert_eq!(
+            list(&[
+                (".cursorrules", ""),
+                (".windsurfrules", ""),
+                (".clinerules", ""),
+                (".github/copilot-instructions.md", ""),
+                (".claude/rules/a.md", ""),
+                (".claude/rules/sub/b.md", ""),
+                (".windsurf/rules/w.md", ""),
+                (".github/instructions/i.instructions.md", ""),
+                ("GEMINI.md", ""),
+            ]),
+            [
+                ".claude/rules/**",
+                ".clinerules",
+                ".cursorrules",
+                ".github/copilot-instructions.md",
+                ".github/instructions/**",
+                ".windsurf/rules/**",
+                ".windsurfrules",
+                "GEMINI.md",
+            ]
+        );
+        // A folder `.clinerules` gives one glob, and a folder with no tracked
+        // file gives none.
+        assert_eq!(list(&[(".clinerules/a.md", "")]), [".clinerules/**"]);
+        assert!(list(&[(".cursor/rules", "")]).is_empty());
     }
 
     #[test]
