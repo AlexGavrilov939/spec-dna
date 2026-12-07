@@ -1794,3 +1794,122 @@ fn guard_0_8_2_a_neighbour_keeps_the_message_and_the_checks_of_0_8_2() {
         assert!(!has(&out, code), "{code}: {out}");
     }
 }
+
+/// Puts the folder of `ward` in the diff, with an edit of its plan.
+fn touch_ward_plan(r: &Repo) {
+    let text = r.read(WARD_PLAN);
+    r.write(
+        WARD_PLAN,
+        &text.replace("- None.\n", "- None.\n- One more risk.\n"),
+    );
+}
+
+/// Puts the intent of `ward` in the diff.
+fn touch_ward_intent(r: &Repo) {
+    let text = r.read(WARD_INTENT);
+    r.write(WARD_INTENT, &format!("{text}\nMore text.\n"));
+}
+
+#[test]
+fn a_neighbour_that_its_files_bring_into_the_diff_gets_no_sd917() {
+    // Rules 1 and 2. `dose` is the change of the branch: the diff touches its
+    // folder. `ward` has the item `Makefile` in `Files` and an open task, so its
+    // `Files` bring the watched path into the diff. Only the change of the branch
+    // gets the row, and with one change of the branch it holds each path.
+    let change = "watch-paths = [\"Makefile\"]\n";
+    let prep = |r: &Repo| {
+        with_ward(&["Makefile"], true)(r);
+        r.write("Makefile", "all:\n");
+    };
+    let r = project(change, "", &prep);
+    touch_plan(&r);
+    r.write("Makefile", "all:\n\ttrue\n");
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{INTENT}:")), "{out}");
+    assert!(
+        line.ends_with(&below(&watch("Makefile", "Makefile"))),
+        "{out}"
+    );
+    assert!(!out.contains("`ward`"), "{out}");
+}
+
+#[test]
+fn a_change_of_the_branch_with_a_neighbour_counts_each_path_of_the_diff() {
+    // Rule 3. The plan of `dose` names `src/dose.py` only. The diff has its plan,
+    // its code and 2 paths outside its `Files`: 4 files. `ward` names
+    // `src/other.py` and is a neighbour.
+    let change = "large-change = { files = 3, lines = 1000 }\n";
+    let r = project(change, "", &with_ward(&["src/other.py"], true));
+    touch_plan(&r);
+    touch(&r);
+    r.write("src/other.py", "y = 2\n");
+    r.write("src/third.py", "w = 2\n");
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{INTENT}:")), "{out}");
+    assert!(line.contains("the diff "), "{out}");
+    assert!(line.contains(" has 4 files and "), "{out}");
+    assert!(!out.contains("`ward`"), "{out}");
+}
+
+#[test]
+fn two_changes_of_the_branch_each_count_their_folder_and_their_files() {
+    // Rule 3. Each of `dose` and `ward` has a path of its folder in the diff.
+    // `ward` holds its plan, its intent and `src/payments/pay.py`: 3 files. The
+    // path `src/other.py` belongs to none of them.
+    let change = "large-change = { files = 2, lines = 1000 }\n";
+    let r = project(change, "", &with_ward(&["src/payments/pay.py"], true));
+    touch_plan(&r);
+    touch_ward_plan(&r);
+    touch_ward_intent(&r);
+    r.write("src/payments/pay.py", "z = 2\n");
+    r.write("src/other.py", "y = 2\n");
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{WARD_INTENT}:")), "{out}");
+    assert!(line.contains("`ward`"), "{out}");
+    assert!(line.contains(" has 3 files and "), "{out}");
+}
+
+#[test]
+fn a_matching_change_with_no_open_task_gets_no_row() {
+    // Rule 1, step 3. The task of `dose` is done, so no change is the change of
+    // the branch. The diff has the watched path, and SD917 stays silent.
+    let change = "watch-paths = [\"ci/**\"]\n";
+    let done = |r: &Repo| {
+        r.write(
+            PLAN,
+            &plan(&["src/dose.py"]).replace("- [ ] t1", "- [x] t1"),
+        );
+        r.write("ci/test.yml", "name: test\n");
+    };
+    let r = project(change, "", &done);
+    touch(&r);
+    r.write("ci/test.yml", "name: test again\n");
+    let out = run_check(&r);
+    assert!(!has(&out, "SD917"), "{out}");
+    // The control: with an open task, `dose` is the change of the branch.
+    let open = |r: &Repo| r.write("ci/test.yml", "name: test\n");
+    let r = project(change, "", &open);
+    touch(&r);
+    r.write("ci/test.yml", "name: test again\n");
+    assert!(has(&run_check(&r), "SD917"));
+}
+
+#[test]
+fn two_matching_changes_with_open_tasks_give_no_change_of_the_branch() {
+    // Rule 1, step 3. `dose` and `ward` both name `src/dose.py` and both have an
+    // open task.
+    let change = "watch-paths = [\"src/**\"]\n";
+    let r = project(change, "", &with_ward(&["src/dose.py"], true));
+    touch(&r);
+    let out = run_check(&r);
+    assert!(!has(&out, "SD917"), "{out}");
+    // The control: when the task of `ward` is done, `dose` is the only one.
+    let r = project(change, "", &with_ward(&["src/dose.py"], false));
+    touch(&r);
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(line.starts_with(&format!("{INTENT}:")), "{out}");
+}

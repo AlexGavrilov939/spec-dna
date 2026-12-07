@@ -587,12 +587,14 @@ fn a_path_that_no_change_holds_goes_into_the_diff_when_2_changes_are_in_it() {
     r.write("src/other.py", "y = 2\n");
     r.write("src/payments/pay.py", "z = 2\n");
     let out = classify(&r, &[]);
+    // Both changes match and both have an open task, so neither is a change of
+    // the branch (rule 1, step 3), and the moment of each reads no path (rule 3).
     assert!(
-        out.contains("change dose: class routine, proposal routine (moment code)\n"),
+        out.contains("change dose: class routine, proposal routine (moment plan)\n"),
         "{out}"
     );
     assert!(
-        out.contains("change flow: class routine, proposal routine (moment code)\n"),
+        out.contains("change flow: class routine, proposal routine (moment plan)\n"),
         "{out}"
     );
     assert!(
@@ -618,6 +620,76 @@ fn a_path_that_no_change_holds_goes_into_the_diff_when_2_changes_are_in_it() {
         "{out}"
     );
     assert!(classify(&r, &["--json"]).contains("\"diff\":null"));
+}
+
+/// The started change `ward`, with an open task and the paths `files`.
+fn with_ward(files: &'static [&'static str]) -> impl Fn(&Repo) {
+    move |r: &Repo| {
+        r.write(
+            "docs/intent/ward/intent.md",
+            &intent_text(Some("routine"), None),
+        );
+        r.write("docs/intent/ward/plan.md", &plan_text(files));
+        r.write("ci/test.yml", "name: test\n");
+    }
+}
+
+/// Puts the folder of `dose` in the diff, with an edit of its plan.
+fn touch_plan(r: &Repo) {
+    let text = r.read(PLAN);
+    r.write(
+        PLAN,
+        &text.replace("- None.\n", "- None.\n- One more risk.\n"),
+    );
+}
+
+#[test]
+fn a_change_that_the_diff_does_not_hold_gets_no_row_watch_or_size() {
+    // Rule 2. The diff touches the folder of `dose`. The plan of `ward` names the
+    // watched path `ci/test.yml`, and the diff does not hold `ward`.
+    let r = project("watch-paths = [\"ci/**\"]\n", &with_ward(&["ci/test.yml"]));
+    touch_plan(&r);
+    let json = classify(&r, &["ward", "--json"]);
+    assert!(json.contains("\"slug\":\"ward\""), "{json}");
+    assert!(json.contains("\"moment\":\"plan\""), "{json}");
+    assert!(json.contains("\"rows\":[]"), "{json}");
+    assert!(!json.contains("\"row\":\"watch\""), "{json}");
+    let out = classify(&r, &["ward"]);
+    assert!(!out.contains("matches `ci/**`"), "{out}");
+    // `next` shows no proposal for it.
+    let (code, json, err) = r.run(&["next", "ward", "--json"]);
+    assert_eq!(code, 0, "{json}{err}");
+    assert!(json.contains("\"proposal\":null"), "{json}");
+    // The control: `dose` holds the plan that names the path, and it is a change
+    // of the branch at the moment `plan`.
+    let r = project("watch-paths = [\"ci/**\"]\n", &with_ward(&["src/other.py"]));
+    r.write(
+        PLAN,
+        &plan_text(&["src/dose.py", "ci/test.yml"]).replace("- None.\n", "- None.\n- One.\n"),
+    );
+    let json = classify(&r, &["dose", "--json"]);
+    assert!(json.contains("\"row\":\"watch\""), "{json}");
+}
+
+#[test]
+fn a_diff_with_no_change_of_the_branch_shows_the_row_watch_in_the_block_diff() {
+    // Rule 5. `dose` and `ward` both name `src/dose.py` and both have an open
+    // task. The watched path belongs to no change of the branch.
+    let r = project("watch-paths = [\"src/**\"]\n", &with_ward(&["src/dose.py"]));
+    touch(&r);
+    let json = classify(&r, &["--json"]);
+    assert!(
+        json.contains("\"diff\":{\"proposal\":\"higher-risk\",\"moment\":\"code\",\"rows\":[{\"row\":\"watch\""),
+        "{json}"
+    );
+    assert!(!json.contains("\"diff\":null"), "{json}");
+    // Each change has no row.
+    assert_eq!(json.matches("\"row\":\"watch\"").count(), 1, "{json}");
+    let out = classify(&r, &[]);
+    assert!(
+        out.contains("diff: proposal higher-risk (moment code)\n  higher-risk: `src/dose.py` matches `src/**` of `watch-paths`\n"),
+        "{out}"
+    );
 }
 
 #[test]

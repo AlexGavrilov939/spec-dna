@@ -2715,6 +2715,18 @@ fn class_too_low(ctx: &Ctx, changes: &[DiffChange]) -> Result<Vec<Diag>, String>
     let risky = facts.risky();
     let layer_of_path = |path: &str| -> String { facts.layer_of_path(path) };
     let mut out = Vec::new();
+    // The changes of the branch (rule 1) read the keys of the rows `watch` and
+    // `size`. With no key, no row applies, and no commit is read.
+    let on = !config.watch_paths.is_empty() || config.large_change.is_some();
+    let branch = if on {
+        branch_changes(ctx, changes)
+    } else {
+        Vec::new()
+    };
+    // A change of the branch that the diff does not hold gets the rows `watch`
+    // and `size` only. It is no change of the diff, so `sole` and the rows of
+    // 0.8.2 do not read it.
+    let extra = branch_extras(ctx, changes, &branch);
     if changes.is_empty() {
         for (id, list) in by_document(&risky) {
             let first = list[0];
@@ -2744,18 +2756,20 @@ fn class_too_low(ctx: &Ctx, changes: &[DiffChange]) -> Result<Vec<Diag>, String>
                 ));
             }
         }
-        return Ok(out);
+        if extra.is_empty() {
+            return Ok(out);
+        }
     }
-    let sole = changes.len() == 1;
     let keyed = Keyed::read(ctx)?;
-    for ch in changes {
+    for (i, ch) in changes.iter().chain(&extra).enumerate() {
+        let sole = changes.len() == 1 && i == 0;
         let Some(intent) = &ch.change.intent else {
             continue;
         };
         if ch.change.class != Class::Routine {
             continue;
         }
-        let rows = change_rows(ctx, &facts, &risky, &keyed, ch, sole);
+        let rows = change_rows(ctx, &facts, &risky, &keyed, ch, sole, &branch);
         let implements = if rows.iter().any(|r| r.id.is_new()) {
             implements_state(ctx, ch)
         } else {
@@ -2831,9 +2845,89 @@ impl<'a> Keyed<'a> {
     }
 }
 
+/// The changes of the branch (ADR 0040, amendment of 2026-12-07, rule 1), as
+/// the folders of the changes, in this order of steps:
+///
+/// 1. Each change of `diff` that the diff touches or that a commit of the branch
+///    added: the changes with an origin other than `FilesMatch`.
+/// 2. Else the only started change with an open task whose `Files` match a path
+///    of the diff.
+/// 3. Else none.
+///
+/// `diff` is the list of the changes of the diff. Step 3 reads the head tree. An
+/// open task is a line `- [ ]`, so the rule reads the box and not
+/// `PlanTask::is_open`, which also skips the tasks that `finish` closes.
+fn branch_changes(ctx: &Ctx, diff: &[DiffChange]) -> Vec<String> {
+    let first: Vec<String> = diff
+        .iter()
+        .filter(|c| c.origin != Origin::FilesMatch)
+        .map(|c| c.change.dir.clone())
+        .collect();
+    if !first.is_empty() {
+        return first;
+    }
+    let mut open = change::collect(ctx.head).into_iter().filter(|c| {
+        c.intent_status() == "accepted"
+            && c.tasks(ctx.head).iter().any(|t| !t.done)
+            && ctx
+                .diff
+                .files
+                .iter()
+                .any(|(p, _)| change::in_scope(&c.files(ctx.head), p))
+    });
+    match (open.next(), open.next()) {
+        (Some(only), None) => vec![only.dir],
+        _ => Vec::new(),
+    }
+}
+
+/// The changes of the branch that are not in `diff`, as changes of the head
+/// tree. They get the rows `watch` and `size` only.
+fn branch_extras(ctx: &Ctx, diff: &[DiffChange], branch: &[String]) -> Vec<DiffChange> {
+    let missing: Vec<&String> = branch
+        .iter()
+        .filter(|d| !diff.iter().any(|c| c.change.dir == **d))
+        .collect();
+    if missing.is_empty() {
+        return Vec::new();
+    }
+    change::collect(ctx.head)
+        .into_iter()
+        .filter(|c| missing.contains(&&c.dir))
+        .map(|c| make(ctx, c, Origin::FilesMatch, Side::Head))
+        .collect()
+}
+
+/// The paths of the diff that belong to `ch` for the rows `watch` and `size`
+/// and for its moment (rule 3), or `None` when `ch` is no change of the branch.
+/// With one change of the branch, each path of the diff belongs to it. With more,
+/// a path belongs to each change whose folder or `Files` hold it.
+fn branch_paths<'a>(ctx: &'a Ctx, branch: &[String], ch: &DiffChange) -> Option<Vec<&'a str>> {
+    if !branch.contains(&ch.change.dir) {
+        return None;
+    }
+    let all = ctx.diff.files.iter().map(|(p, _)| p.as_str());
+    if branch.len() == 1 {
+        return Some(all.collect());
+    }
+    let folder = format!("{}/", ch.change.dir);
+    Some(
+        all.filter(|p| p.starts_with(&folder) || change::in_scope(&ch.files, p))
+            .collect(),
+    )
+}
+
+/// The moment of a change: it reads the paths of rule 3, so a change that is not
+/// a change of the branch has the moment `plan` or `none`.
+fn moment_of(ctx: &Ctx, branch: &[String], ch: &DiffChange) -> floor::Moment {
+    let own = branch_paths(ctx, branch, ch).unwrap_or_default();
+    floor::moment(&ch.change.dir, own, ch.change.plan.is_some())
+}
+
 /// The rows of one change, in the order of the table: the 3 rows of 0.8.2, then
 /// `watch` and `size` when a key is on. `sole` is true when no other change
-/// touches the diff, so each path of the diff is a path of this change.
+/// touches the diff, so each path of the diff is a path of this change. The rows
+/// `watch` and `size` read `branch`, the changes of the branch (rule 2).
 fn change_rows(
     ctx: &Ctx,
     facts: &MinimumFacts,
@@ -2841,6 +2935,7 @@ fn change_rows(
     keyed: &Keyed,
     ch: &DiffChange,
     sole: bool,
+    branch: &[String],
 ) -> Vec<floor::Row> {
     let mine = |path: &str| sole || change::in_scope(&ch.files, path);
     let mut rows = facts.rows(
@@ -2852,7 +2947,7 @@ fn change_rows(
         &mine,
     );
     if keyed.on {
-        rows.extend(new_rows(ctx, ch, keyed, &mine));
+        rows.extend(new_rows(ctx, ch, keyed, branch));
     }
     rows
 }
@@ -2905,21 +3000,13 @@ fn diff_lines(ctx: &Ctx) -> Result<HashMap<String, u64>, String> {
         .collect())
 }
 
-/// The rows `watch` and `size` of one change. A path counts when it belongs to
-/// the change and rule 6 counts it. An item of `Files` counts as its text.
-fn new_rows(
-    ctx: &Ctx,
-    ch: &DiffChange,
-    keyed: &Keyed,
-    mine: &dyn Fn(&str) -> bool,
-) -> Vec<floor::Row> {
-    let own: Vec<&str> = ctx
-        .diff
-        .files
-        .iter()
-        .map(|(p, _)| p.as_str())
-        .filter(|p| mine(p))
-        .collect();
+/// The rows `watch` and `size` of one change. Only a change of the branch gets
+/// them (rule 2). A path counts when it belongs to the change (rule 3) and rule 6
+/// of the class floor counts it. An item of `Files` counts as its text.
+fn new_rows(ctx: &Ctx, ch: &DiffChange, keyed: &Keyed, branch: &[String]) -> Vec<floor::Row> {
+    let Some(own) = branch_paths(ctx, branch, ch) else {
+        return Vec::new();
+    };
     let moment = floor::moment(
         &ch.change.dir,
         own.iter().copied(),
@@ -3126,7 +3213,14 @@ pub fn floors(
         Vec::new()
     };
     let in_diff = all.len();
-    if !matches!(which, Which::Diff) {
+    // The changes of the branch (rule 1) come from the changes of the diff, and
+    // before the other changes of the head tree join the list.
+    let branch = branch_changes(&ctx, &all);
+    if matches!(which, Which::Diff) {
+        // A change of the branch that the diff does not hold has its own block.
+        let extra = branch_extras(&ctx, &all, &branch);
+        all.extend(extra);
+    } else {
         let seen: HashSet<String> = all.iter().map(|c| c.change.dir.clone()).collect();
         for ch in change::collect(head) {
             let wanted = match which {
@@ -3149,17 +3243,8 @@ pub fn floors(
             continue;
         }
         let sole = in_diff == 1 && i == 0;
-        let rows = change_rows(&ctx, &facts, &risky, &keyed, ch, sole);
-        let mine = |p: &str| sole || change::in_scope(&ch.files, p);
-        let moment = floor::moment(
-            &ch.change.dir,
-            ctx.diff
-                .files
-                .iter()
-                .map(|(p, _)| p.as_str())
-                .filter(|p| mine(p)),
-            ch.change.plan.is_some(),
-        );
+        let rows = change_rows(&ctx, &facts, &risky, &keyed, ch, sole, &branch);
+        let moment = moment_of(&ctx, &branch, ch);
         let implements = match ch.change.implements {
             None => floor::Implements::None,
             Some(_) => match implements_state(&ctx, ch) {
@@ -3186,49 +3271,62 @@ pub fn floors(
     }
     out.changes.sort_by(|a, b| a.slug.cmp(&b.slug));
     if matches!(which, Which::Diff) {
-        out.diff = unheld_floor(&ctx, &facts, &risky, &keyed, &all[..in_diff]);
+        out.diff = unheld_floor(&ctx, &facts, &risky, &keyed, (&all, in_diff), &branch);
     }
     Ok(out)
 }
 
-/// The proposal of the paths of the diff that no change of `changes` holds. A
-/// change holds the paths of its folder and of its `Files`, or each path when it
-/// is the only change of the diff (rule 8). The row `owner` applies only when the
-/// diff has no change (rule 5).
+/// The proposal of the paths of the diff that no change holds. It reads 2 sets of
+/// paths (rule 5). The rows of 0.8.2 read the paths that no change of the diff
+/// holds: a change holds the paths of its folder and of its `Files`, or each path
+/// when it is the only change of the diff. The rows `watch` and `size` read the
+/// paths that no change of the branch holds (rule 3). The row `owner` applies
+/// only when the diff has no change. `all` is the list of the changes of the
+/// diff, the first `in_diff` of them, then the changes of the branch that the
+/// diff does not hold. The block is `None` when both sets are empty.
 fn unheld_floor(
     ctx: &Ctx,
     facts: &MinimumFacts,
     risky: &[ReqChange],
     keyed: &Keyed,
-    changes: &[DiffChange],
+    (all, in_diff): (&[DiffChange], usize),
+    branch: &[String],
 ) -> Option<DiffFloor> {
-    if changes.len() == 1 {
-        return None;
-    }
-    let folders: Vec<String> = changes
-        .iter()
-        .map(|c| format!("{}/", c.change.dir))
-        .collect();
-    let held = |p: &str| {
-        changes
-            .iter()
-            .zip(&folders)
-            .any(|(c, f)| change::in_scope(&c.files, p) || p.starts_with(f.as_str()))
+    let changes = &all[..in_diff];
+    let holds = |c: &DiffChange, p: &str| {
+        change::in_scope(&c.files, p) || p.starts_with(&format!("{}/", c.change.dir))
     };
-    let free: Vec<&str> = ctx
-        .diff
-        .files
-        .iter()
-        .map(|(p, _)| p.as_str())
-        .filter(|p| !held(p))
-        .collect();
-    if free.is_empty() {
+    let paths = || ctx.diff.files.iter().map(|(p, _)| p.as_str());
+    let free: Vec<&str> = if changes.len() == 1 {
+        Vec::new()
+    } else {
+        paths()
+            .filter(|p| !changes.iter().any(|c| holds(c, p)))
+            .collect()
+    };
+    let free_keyed: Vec<&str> = if keyed.on && branch.len() != 1 {
+        paths()
+            .filter(|p| {
+                !all.iter()
+                    .any(|c| branch.contains(&c.change.dir) && holds(c, p))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if free.is_empty() && free_keyed.is_empty() {
         return None;
     }
     let mine = |p: &str| free.contains(&p);
     let mut rows = facts.rows(risky, &[], &[], 0, false, &mine);
-    if keyed.on {
-        rows.extend(keyed_rows(ctx, keyed, &free, &[], floor::Moment::Code));
+    if !free_keyed.is_empty() {
+        rows.extend(keyed_rows(
+            ctx,
+            keyed,
+            &free_keyed,
+            &[],
+            floor::Moment::Code,
+        ));
     }
     if changes.is_empty() {
         for p in &free {
