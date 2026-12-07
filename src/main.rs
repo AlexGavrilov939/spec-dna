@@ -371,7 +371,7 @@ roll-up document), 3 pin, base or configuration, 4 write error, 5 no folder.",
     ),
     (
         "approve",
-        "approve <slug> intent|spec|plan|acceptance [--json]",
+        "approve <slug> intent|spec|plan|acceptance [--base <rev>] [--json]",
         "Sets the status line of one artifact of the change <slug> and commits
 that file alone: intent to accepted, spec or plan to approved. It is for a
 person: run it in a terminal of your own. The file must be tracked and have
@@ -381,12 +381,15 @@ change, and an accepted intent for a routine change. With approval = branch,
 the author of the commit (git user.email, or GIT_AUTHOR_EMAIL) must be in
 [change] approvers. The commit message is `docs: approve the <artifact> of
 <slug>`. The command passes no --no-verify and no --no-gpg-sign. If git
-fails to commit, the file gets its old text back. An artifact that already
-has the approval status needs no commit. With the artifact acceptance and
-approval = branch, it adds the e-mail of the author to acknowledged-by in
-acceptance.toml and commits that file alone; it first removes in a commit of
-its own each entry that no longer counts. Exit codes: 1 a refusal, 2 usage, 3
-pin or configuration, 4 git or write error, 5 no folder or no file.",
+fails to commit, the file gets its old text back. git writes to the screen, so
+a prompt of a hook or of the signing shows. A detached HEAD is refused. With
+the artifact acceptance and approval = branch, it adds the e-mail of the author
+to acknowledged-by in acceptance.toml and commits that file alone; it first
+removes in a commit of its own each entry that no longer counts. --base is for
+the artifact acceptance. A run that makes no commit says why and what to do,
+also when the artifact has the approval already. Exit codes: 0 a commit, 1 a
+refusal or a commit that gives no approval, 2 usage, 3 pin or configuration, 4
+git or write error, 5 no folder or no file.",
     ),
     (
         "accept",
@@ -4357,7 +4360,13 @@ fn next(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
 /// (`approve.rs`).
 fn approve(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     expect_args(a, 2, 2)?;
-    approve::run(repo, &a.positional[0], &a.positional[1], a.json)
+    approve::run(
+        repo,
+        &a.positional[0],
+        &a.positional[1],
+        a.base.as_deref(),
+        a.json,
+    )
 }
 
 /// `accept <slug> [--role <name>] [--session <id>]` and `accept <slug> --brief

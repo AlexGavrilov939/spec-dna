@@ -6,6 +6,10 @@
 //! e-mail of its author to `acknowledged-by` of the acceptance record and commits
 //! that file alone (`approve_acceptance`).
 //!
+//! A run that gives no approval says why and ends with a code that is not 0
+//! (0.9.1): git writes to the screen of the person, a detached `HEAD` is
+//! refused, and a commit that a hook changed is no success.
+//!
 //! The command makes no check of the person: an agent can run it too. The
 //! hook `protect-approvals` of the harness denies a call of an agent, and the
 //! code host stays the control (ADR 0018).
@@ -30,17 +34,45 @@ fn approval_value(artifact: &str) -> Option<&'static str> {
     ARTIFACTS.iter().find(|a| a.0 == artifact).map(|a| a.1)
 }
 
-/// Runs `approve`. Exit codes: 0 committed or already approved, 1 a refusal,
-/// 2 usage, 3 configuration, 4 git or file error, 5 no folder or no file.
-pub fn run(repo: &Repo, slug: &str, artifact: &str, json: bool) -> Result<u8, Fatal> {
-    if artifact == "acceptance" {
-        return approve_acceptance(repo, slug, json);
-    }
-    let Some(approved) = approval_value(artifact) else {
-        return Err(Fatal::Usage(format!(
-            "`{artifact}` is not an artifact; use intent, spec, plan or acceptance"
-        )));
+/// Runs `approve`. Exit codes: 0 the command made a commit, 1 a refusal or a
+/// commit that gives no approval, 2 usage, 3 configuration, 4 git or file error,
+/// 5 no folder or no file. Each other end says that no approval commit was made,
+/// why, and what to do: a person must never read a failure as an approval.
+pub fn run(
+    repo: &Repo,
+    slug: &str,
+    artifact: &str,
+    base: Option<&str>,
+    json: bool,
+) -> Result<u8, Fatal> {
+    let done = if artifact == "acceptance" {
+        approve_acceptance(repo, slug, base, json)
+    } else {
+        approve_artifact(repo, slug, artifact, base, json)
     };
+    done.map_err(no_commit)
+}
+
+/// The error with the words that no approval was made.
+fn no_commit(f: Fatal) -> Fatal {
+    let say = |m: String| format!("no approval commit was made: {m}");
+    match f {
+        Fatal::Usage(m) => Fatal::Usage(m),
+        Fatal::Config(m) => Fatal::Config(say(m)),
+        Fatal::Io(m) => Fatal::Io(say(m)),
+        Fatal::NotFound(m) => Fatal::NotFound(say(m)),
+        Fatal::Refused(m) => Fatal::Refused(say(m)),
+    }
+}
+
+/// The checkout where the command runs, for a message.
+fn checkout(repo: &Repo, branch: &str) -> String {
+    format!("branch `{branch}`, {}", repo::shown(&repo.root))
+}
+
+/// Step 1 and the branch: the configuration, and the branch of `HEAD`. A commit
+/// on a detached `HEAD` is on no branch, so the command refuses there.
+fn open(repo: &Repo, slug: &str) -> Result<(Config, String), Fatal> {
     if !crate::finish::valid_slug(slug) {
         return Err(Fatal::Usage(format!(
             "`{slug}` is not the name of a change; give the folder name of the change, with no `/`"
@@ -55,21 +87,172 @@ pub fn run(repo: &Repo, slug: &str, artifact: &str, json: bool) -> Result<u8, Fa
             "spec-dna.toml has no layer of the type `intent`, so there is no change to approve; see `spec-dna layer add`".into(),
         ));
     }
-    let change = find_change(repo, &cfg, slug)?;
+    let Some(branch) = repo.git.current_branch() else {
+        return Err(Fatal::Refused(format!(
+            "HEAD is detached in {}, so a commit here is on no branch; switch to the branch of the change (`git switch <branch>`), or end the rebase first, then run the command again",
+            repo::shown(&repo.root)
+        )));
+    };
+    Ok((cfg, branch))
+}
+
+/// The message of an absent folder or file, with the checkout.
+fn elsewhere(repo: &Repo, branch: &str, what: String) -> Fatal {
+    Fatal::NotFound(format!(
+        "{what}; this is the checkout of {}: run the command in the checkout of the branch that has the change",
+        checkout(repo, branch)
+    ))
+}
+
+/// The text in `HEAD` and in the working tree of a file whose index is the file
+/// of `HEAD` and whose working tree differs. A run that a signal ended leaves
+/// such a file: it wrote its edit, and git made no commit.
+fn unstaged_edit(repo: &Repo, path: &str) -> Result<Option<(String, String)>, Fatal> {
+    if !repo.git.index_is_head(path).map_err(Fatal::Io)? {
+        return Ok(None);
+    }
+    let head = repo
+        .git
+        .read_at(&[("HEAD".to_string(), path.to_string())])
+        .map_err(Fatal::Io)?
+        .into_iter()
+        .next()
+        .flatten();
+    let work = std::fs::read(repo.root.join(path)).ok();
+    let (Some(head), Some(work)) = (head, work) else {
+        return Ok(None);
+    };
+    if same_text(&head, &work) {
+        return Ok(None);
+    }
+    Ok(String::from_utf8(head)
+        .ok()
+        .zip(String::from_utf8(work).ok()))
+}
+
+/// True if the 2 texts are the same, with CRLF and LF as one line end.
+fn same_text(a: &[u8], b: &[u8]) -> bool {
+    crate::record::to_lf(a) == crate::record::to_lf(b)
+}
+
+/// Writes the text of `HEAD` back over the edit of an ended run, and says so.
+fn start_again(repo: &Repo, path: &str, head: &str) -> Result<(), Fatal> {
+    eprintln!(
+        "note: `{path}` held the edit of an earlier `approve` that made no commit; the command starts again from the text of HEAD"
+    );
+    std::fs::write(repo.root.join(path), head).map_err(|e| Fatal::Io(format!("{path}: {e}")))
+}
+
+/// Writes `new` to `path` and commits the file alone. A failure puts `old` back.
+/// A commit that is not exactly this one file with this text gives no approval,
+/// so the command does not report it as one. It returns the id of the commit.
+fn commit_one(
+    repo: &Repo,
+    path: &str,
+    new: &str,
+    old: &str,
+    message: &str,
+) -> Result<String, Fatal> {
+    let (before, _) = repo.git.head_and_parents().map_err(Fatal::Io)?;
+    let full = repo.root.join(path);
+    std::fs::write(&full, new).map_err(|e| Fatal::Io(format!("{path}: {e}")))?;
+    eprintln!(
+        "spec-dna: committing `{path}`; if nothing more appears, a commit hook or the signing of git waits for input"
+    );
+    if let Err(status) = repo.git.commit_file(message, path) {
+        let _ = std::fs::write(&full, old);
+        let hooks = repo.git.hooks_dir().unwrap_or_else(|| ".git/hooks".into());
+        let mut m = format!(
+            "git commit failed ({status}). Read the output of git above; if there is none, a commit hook ended with no text: see the hooks in `{hooks}`"
+        );
+        if repo.git.signs_commits() {
+            m.push_str(". git signs each commit here (`commit.gpgsign`), so a signing key that has no terminal fails: run the command in a terminal of your own, or set `GPG_TTY=$(tty)`");
+        }
+        return Err(Fatal::Io(m));
+    }
+    let (id, parents) = repo.git.head_and_parents().map_err(Fatal::Io)?;
+    let short = id.get(..12).unwrap_or(&id);
+    if id == before {
+        let _ = std::fs::write(&full, old);
+        return Err(Fatal::Refused(
+            "git ended with success and made no commit; see the hooks of this repository".into(),
+        ));
+    }
+    if parents != [before.clone()] {
+        return Err(Fatal::Refused(format!(
+            "`HEAD` is not one commit on the old `HEAD` ({}), so a commit hook made another commit; read the commits with `git log {}..HEAD`",
+            short,
+            before.get(..12).unwrap_or(&before)
+        )));
+    }
+    let committed = repo
+        .git
+        .read_at(&[("HEAD".to_string(), path.to_string())])
+        .map_err(Fatal::Io)?
+        .into_iter()
+        .next()
+        .flatten();
+    let why = if repo.git.head_paths().map_err(Fatal::Io)? != [path] {
+        Some("it changes more than that file")
+    } else if !committed.is_some_and(|b| same_text(&b, new.as_bytes())) {
+        Some("its file is not the text that the command wrote")
+    } else {
+        None
+    };
+    if let Some(why) = why {
+        return Err(Fatal::Refused(format!(
+            "the commit {short} gives no approval: a commit hook changed it ({why}). Read it with `git show {short}`, undo it with `git reset --soft HEAD~1` and then `git restore --staged --worktree --source=HEAD -- {path}`, fix the hook, and run the command again"
+        )));
+    }
+    Ok(id)
+}
+
+fn approve_artifact(
+    repo: &Repo,
+    slug: &str,
+    artifact: &str,
+    base: Option<&str>,
+    json: bool,
+) -> Result<u8, Fatal> {
+    let Some(approved) = approval_value(artifact) else {
+        return Err(Fatal::Usage(format!(
+            "`{artifact}` is not an artifact; use intent, spec, plan or acceptance"
+        )));
+    };
+    if base.is_some() {
+        return Err(Fatal::Usage(
+            "`--base` is an option of `approve <slug> acceptance`".into(),
+        ));
+    }
+    let (cfg, branch) = open(repo, slug)?;
+    let change = find_change(repo, &cfg, slug, &branch)?;
     let ty = match artifact {
         "intent" => change.intent.as_ref(),
         "spec" => change.spec.as_ref(),
         _ => change.plan.as_ref(),
     };
-    let (path, status) = match ty {
+    let (path, mut status) = match ty {
         Some(a) => (a.path.clone(), a.status.clone()),
         None => {
-            return Err(Fatal::NotFound(format!(
-                "the change `{slug}` has no `{artifact}.md` in `{}`",
-                change.dir
-            )));
+            return Err(elsewhere(
+                repo,
+                &branch,
+                format!(
+                    "the change `{slug}` has no `{artifact}.md` in `{}`",
+                    change.dir
+                ),
+            ));
         }
     };
+    // An ended run: the status line alone, from `draft` to the approval value.
+    if let Some((head, work)) = unstaged_edit(repo, &path)?
+        && frontmatter::set_field(&head, "status", "draft").as_deref() == Some(head.as_str())
+        && frontmatter::set_field(&head, "status", approved)
+            .is_some_and(|t| same_text(t.as_bytes(), work.as_bytes()))
+    {
+        start_again(repo, &path, &head)?;
+        status = "draft".to_string();
+    }
     // Step 3: the file is tracked and has the text of HEAD.
     let clean = repo.git.is_clean_in_head(&path).map_err(Fatal::Io)?;
     if !clean {
@@ -80,16 +263,16 @@ pub fn run(repo: &Repo, slug: &str, artifact: &str, json: bool) -> Result<u8, Fa
     let author = repo.git.author_email().map_err(Fatal::Io)?;
     // Step 4: the status.
     if status == approved {
-        let line = format!("`{path}` is already `{status}`");
-        if json {
-            println!(
-                "{}",
-                result_json(slug, artifact, &path, approved, None, &author)
-            );
-        } else {
-            println!("{line}");
+        let mut m = format!(
+            "`{path}` already has the status `{status}` ({}). Run `spec-dna next {slug}` for the next step",
+            checkout(repo, &branch)
+        );
+        if cfg.change_approval == Approval::Branch {
+            m.push_str(&format!(
+                ". If `spec-dna check` reports SD910 for this file, no approval commit of an approver set the status: commit `status: draft` of the file alone (skip the commit hook for that commit only, and name the skip in its body), then run `spec-dna approve {slug} {artifact}` again"
+            ));
         }
-        return Ok(0);
+        return Err(Fatal::Refused(m));
     }
     if status != "draft" {
         return Err(Fatal::Refused(format!(
@@ -124,24 +307,17 @@ pub fn run(repo: &Repo, slug: &str, artifact: &str, json: bool) -> Result<u8, Fa
             "`{path}` has no `status` line in its front matter that the command can edit"
         ))
     })?;
-    std::fs::write(&full, &new).map_err(|e| Fatal::Io(format!("{path}: {e}")))?;
     // Step 9 and 10: the commit. A failure puts the old text back.
     let message = format!("docs: approve the {artifact} of {slug}");
-    let commit = match repo.git.commit_only(&message, &path) {
-        Ok(c) => c,
-        Err(e) => {
-            let _ = std::fs::write(&full, &old);
-            return Err(Fatal::Io(format!("git commit failed: {e}")));
-        }
-    };
+    let commit = commit_one(repo, &path, &new, &old, &message)?;
     if json {
         println!(
             "{}",
-            result_json(slug, artifact, &path, approved, Some(&commit), &author)
+            result_json(slug, artifact, &path, approved, &commit, &author)
         );
     } else {
         println!(
-            "approved {path} in {} (author {author})",
+            "approved {path} in {} (author {author}) on branch `{branch}`",
             commit.get(..12).unwrap_or(&commit)
         );
     }
@@ -156,24 +332,16 @@ pub fn run(repo: &Repo, slug: &str, artifact: &str, json: bool) -> Result<u8, Fa
 /// (SD932, SD934). The walk of the commits finds the entries that no longer count: the
 /// command removes them in a commit of its own first, so the approver acknowledges
 /// the new text. With the author already counted, no commit is made.
-fn approve_acceptance(repo: &Repo, slug: &str, json: bool) -> Result<u8, Fatal> {
-    if !crate::finish::valid_slug(slug) {
-        return Err(Fatal::Usage(format!(
-            "`{slug}` is not the name of a change; give the folder name of the change, with no `/`"
-        )));
-    }
-    let cfg = repo.load_config()?;
-    if cfg.pin != VERSION {
-        return Err(crate::pin_mismatch(&cfg));
-    }
-    if lifecycle::intent_dirs(&cfg).is_empty() {
-        return Err(Fatal::Config(
-            "spec-dna.toml has no layer of the type `intent`, so there is no change to approve; see `spec-dna layer add`".into(),
-        ));
-    }
+fn approve_acceptance(
+    repo: &Repo,
+    slug: &str,
+    base: Option<&str>,
+    json: bool,
+) -> Result<u8, Fatal> {
+    let (cfg, branch) = open(repo, slug)?;
     // The mode is the stricter value of the head and the base tree (D70 item 6), the
     // value that SD934 reads: a branch cannot lower `approval` to skip the entry.
-    let base_rev = lifecycle::merge_base_of(&repo.git, None, cfg.change_base.as_deref())
+    let base_rev = lifecycle::merge_base_of(&repo.git, base, cfg.change_base.as_deref())
         .map_err(Fatal::Config)?;
     let nc = match base_rev.as_deref() {
         Some(r) => crate::acceptance::need_config(&cfg, &repo.git, r).map_err(Fatal::Io)?,
@@ -184,22 +352,40 @@ fn approve_acceptance(repo: &Repo, slug: &str, json: bool) -> Result<u8, Fatal> 
             "`approve <slug> acceptance` is a command of `[change] approval = \"branch\"`: with `base`, the merge of the pull request acknowledges the record".into(),
         ));
     }
-    let change = find_change(repo, &cfg, slug)?;
+    let change = find_change(repo, &cfg, slug, &branch)?;
     let path = format!("{}/{}", change.dir, crate::record::FILE_NAME);
     let full = repo.root.join(&path);
     if !full.is_file() {
-        return Err(Fatal::NotFound(format!(
-            "the change `{slug}` has no `{}` in `{}`",
-            crate::record::FILE_NAME,
-            change.dir
-        )));
+        return Err(elsewhere(
+            repo,
+            &branch,
+            format!(
+                "the change `{slug}` has no `{}` in `{}`",
+                crate::record::FILE_NAME,
+                change.dir
+            ),
+        ));
+    }
+    let author = repo.git.author_email().map_err(Fatal::Io)?;
+    // An ended run: the list alone, with no entry but those of `HEAD` and the
+    // address of the author.
+    if let Some((head, work)) = unstaged_edit(repo, &path)? {
+        let known = crate::record::ack_entries(&head);
+        let list = crate::record::ack_entries(&work);
+        if list
+            .iter()
+            .all(|e| known.contains(e) || e.eq_ignore_ascii_case(&author))
+            && crate::record::set_acknowledged_by(&head, &list)
+                .is_some_and(|t| same_text(t.as_bytes(), work.as_bytes()))
+        {
+            start_again(repo, &path, &head)?;
+        }
     }
     if !repo.git.is_clean_in_head(&path).map_err(Fatal::Io)? {
         return Err(Fatal::Refused(format!(
             "commit the text of `{path}` first; an approval commit changes the `acknowledged-by` line alone"
         )));
     }
-    let author = repo.git.author_email().map_err(Fatal::Io)?;
     if !nc
         .approvers(&cfg)
         .iter()
@@ -216,6 +402,11 @@ fn approve_acceptance(repo: &Repo, slug: &str, json: bool) -> Result<u8, Fatal> 
         )));
     }
     let listed = crate::record::ack_entries(&old);
+    if base_rev.is_none() && listed.iter().any(|e| e.eq_ignore_ascii_case(&author)) {
+        return Err(Fatal::Refused(format!(
+            "`{author}` is in `acknowledged-by` of `{path}`, and with no base the command cannot tell whether that entry counts; pass `--base <rev>` (the default branch), or run `git remote set-head origin <branch>`, or set `[change] base`"
+        )));
+    }
     // The entries that count, from the walk of the commits. With no base, the
     // walk cannot run, and each entry stays as it is.
     let counted: Option<Vec<String>> = match base_rev {
@@ -225,7 +416,7 @@ fn approve_acceptance(repo: &Repo, slug: &str, json: bool) -> Result<u8, Fatal> 
             // commit then: the entry would not count, and SD932 would report it.
             if let Some(f) = &walk.stop {
                 return Err(Fatal::Refused(format!(
-                    "the walk of the commits cannot run, so the command cannot tell which entries of `{path}` count ({}); fetch the full history (`fetch-depth: 0`), then run it again",
+                    "the walk of the commits cannot run, so the command cannot tell which entries of `{path}` count ({})",
                     f.sentence()
                 )));
             }
@@ -244,29 +435,20 @@ fn approve_acceptance(repo: &Repo, slug: &str, json: bool) -> Result<u8, Fatal> 
     };
     let author_counts = listed.iter().any(is_author) && !stale.iter().any(is_author);
     if author_counts && stale.is_empty() {
-        let line = format!("`{path}` is already acknowledged by `{author}`");
-        if json {
-            println!(
-                "{}",
-                result_json(slug, "acceptance", &path, "acknowledged", None, &author)
-            );
-        } else {
-            println!("{line}");
-        }
-        return Ok(0);
+        return Err(Fatal::Refused(format!(
+            "`{path}` is already acknowledged by `{author}` ({}), and that entry counts. Run `spec-dna next {slug}` for the next step",
+            checkout(repo, &branch)
+        )));
     }
     let mut text = old.clone();
     let mut commit: Option<String> = None;
-    // A failure puts back the text of the last commit, so a failure of the second
-    // commit keeps the first.
-    let commit_file = |text: &str, before: &str, message: &str| -> Result<String, Fatal> {
-        std::fs::write(&full, text).map_err(|e| Fatal::Io(format!("{path}: {e}")))?;
-        repo.git.commit_only(message, &path).map_err(|e| {
-            let _ = std::fs::write(&full, before);
-            Fatal::Io(format!("git commit failed: {e}"))
-        })
+    let one_line = || {
+        Fatal::Refused(format!(
+            "`{path}` has no `acknowledged-by` list on one line that the command can edit; write the list on one line, and commit it"
+        ))
     };
     // Step 1: remove each entry that no longer counts, in a commit of its own.
+    // A failure of the next commit keeps this one.
     if !stale.is_empty() {
         let kept: Vec<String> = listed
             .iter()
@@ -274,12 +456,10 @@ fn approve_acceptance(repo: &Repo, slug: &str, json: bool) -> Result<u8, Fatal> 
             .cloned()
             .collect();
         let before = std::mem::take(&mut text);
-        text = crate::record::set_acknowledged_by(&before, &kept).ok_or_else(|| {
-            Fatal::Refused(format!(
-                "`{path}` has no `acknowledged-by` list on one line that the command can edit"
-            ))
-        })?;
-        commit = Some(commit_file(
+        text = crate::record::set_acknowledged_by(&before, &kept).ok_or_else(one_line)?;
+        commit = Some(commit_one(
+            repo,
+            &path,
             &text,
             &before,
             &format!("docs: clear the stale acknowledgements of the record of {slug}"),
@@ -290,35 +470,28 @@ fn approve_acceptance(repo: &Repo, slug: &str, json: bool) -> Result<u8, Fatal> 
         let mut list: Vec<String> = crate::record::ack_entries(&text);
         list.push(author.clone());
         let before = std::mem::take(&mut text);
-        text = crate::record::set_acknowledged_by(&before, &list).ok_or_else(|| {
-            Fatal::Refused(format!(
-                "`{path}` has no `acknowledged-by` list on one line that the command can edit"
-            ))
-        })?;
-        commit = Some(commit_file(
+        text = crate::record::set_acknowledged_by(&before, &list).ok_or_else(one_line)?;
+        commit = Some(commit_one(
+            repo,
+            &path,
             &text,
             &before,
             &format!("docs: acknowledge the acceptance record of {slug}"),
         )?);
     }
     let commit = commit.expect("a commit was made");
+    let short = commit.get(..12).unwrap_or(&commit);
     if json {
         println!(
             "{}",
-            result_json(
-                slug,
-                "acceptance",
-                &path,
-                "acknowledged",
-                Some(&commit),
-                &author
-            )
+            result_json(slug, "acceptance", &path, "acknowledged", &commit, &author)
+        );
+    } else if author_counts {
+        println!(
+            "removed the stale acknowledgements of {path} in {short}; `{author}` already counts, on branch `{branch}`"
         );
     } else {
-        println!(
-            "acknowledged {path} in {} (author {author})",
-            commit.get(..12).unwrap_or(&commit)
-        );
+        println!("acknowledged {path} in {short} (author {author}) on branch `{branch}`");
     }
     Ok(0)
 }
@@ -329,7 +502,7 @@ fn result_json(
     artifact: &str,
     path: &str,
     status: &str,
-    commit: Option<&str>,
+    commit: &str,
     author: &str,
 ) -> String {
     Obj::new()
@@ -337,13 +510,13 @@ fn result_json(
         .str("artifact", artifact)
         .str("path", path)
         .str("status", status)
-        .opt_str("commit", commit)
+        .str("commit", commit)
         .str("author", author)
         .end()
 }
 
 /// The change `slug` in the working tree.
-fn find_change(repo: &Repo, cfg: &Config, slug: &str) -> Result<FoundChange, Fatal> {
+fn find_change(repo: &Repo, cfg: &Config, slug: &str, branch: &str) -> Result<FoundChange, Fatal> {
     let snap = Snapshot::worktree(repo, &repo::root_paths(cfg), true)?;
     let mut loaded = repo::load(repo, cfg, &[&snap], true, false)?;
     let corpus = loaded.corpora.remove(0);
@@ -351,9 +524,11 @@ fn find_change(repo: &Repo, cfg: &Config, slug: &str) -> Result<FoundChange, Fat
         .into_iter()
         .find(|c| c.slug == slug)
         .ok_or_else(|| {
-            Fatal::NotFound(format!(
-                "no folder `<intent folder>/{slug}` for the change `{slug}`"
-            ))
+            elsewhere(
+                repo,
+                branch,
+                format!("no folder `<intent folder>/{slug}` for the change `{slug}`"),
+            )
         })?;
     let located = |a: &Option<Artifact>| {
         a.as_ref().map(|a| ArtifactPath {
