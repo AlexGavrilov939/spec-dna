@@ -143,7 +143,7 @@ The detected list holds each path that git tracks and that is one of these:
 - A rule folder of an agent tool, at the root, as one glob: `.claude/rules/**`, `.cursor/rules/**`, `.windsurf/rules/**`, `.github/instructions/**` and `.clinerules/**`. A folder gives its glob when it holds a tracked file.
 - Another rule file, at the root only: `CONTRIBUTING.md`, `CODEOWNERS`, `.github/CODEOWNERS`, `_typos.toml`, `typos.toml` and `.typos.toml`.
 
-The list is sorted. A path under a folder of vendored, generated or fixture files does not count. Such folders are `node_modules`, `vendor`, `dist`, `build`, `fixtures` and `testdata`. Thus `tests/fixtures/x/jest.config.js` is not in the list. `pyproject.toml` and `package.json` are not in it either.
+The list is sorted. A path under a folder of vendored, generated or fixture files does not count. Such folders are `node_modules`, `vendor`, `dist`, `build`, `fixtures` and `testdata`. Thus `tests/fixtures/x/jest.config.js` is not in the list. A runner configuration or a rule file for agents in a hidden folder does not count either, so `.foo/AGENTS.md` is not in the list. The exceptions are the hidden folders `.claude`, `.cursor` and `.windsurf` at the root, the folder `.config` of `nextest.toml`, and the paths that this list names. `pyproject.toml` and `package.json` are not in it either.
 
 `init` writes the list only in a new configuration. A project that has a configuration sets `watch-paths` by hand. `init --reconfigure` and `upgrade` add no key. List in the key each kind of file whose edit must raise the class of a change:
 

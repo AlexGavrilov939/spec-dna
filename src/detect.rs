@@ -1996,7 +1996,10 @@ fn ci_line_runs_tests(line: &str) -> bool {
 ///   tracked file gives one glob `<folder>/**`.
 /// - A hook file, `CONTRIBUTING.md`, `CODEOWNERS`, the `typos` files and the other
 ///   rule files count at the root only.
-/// - A path in a vendored, generated or fixture folder does not count.
+/// - A path in a vendored, generated or fixture folder does not count. A runner
+///   configuration and `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` in a folder that
+///   [`skipped`] skips do not count either, so a hidden folder counts only if it
+///   can hold project knowledge, such as `.claude` at the root.
 /// - A workflow file of GitHub Actions and `.gitlab-ci.yml` count only with a
 ///   line that runs the tests.
 ///
@@ -2017,18 +2020,29 @@ pub fn watch_paths(tracked: &[String], read: &dyn Fn(&str) -> Option<String>) ->
             continue;
         }
         let name = p.rsplit('/').next().unwrap_or(p);
-        let keep = HOOK_PATHS.contains(&p)
+        // The listed paths: they are exact, also in a hidden folder.
+        let listed = HOOK_PATHS.contains(&p)
             || RULE_PATHS.contains(&p)
-            || AGENT_RULE_FILES.contains(&name)
-            || RUNNER_NAMES.contains(&name)
-            || (p == RUNNER_NEXTEST || p.ends_with(&format!("/{RUNNER_NEXTEST}")))
-            || GATE_PREFIXES.iter().any(|f| name.starts_with(f))
             || (p == ".gitlab-ci.yml" && runs(p))
             || (p
                 .strip_prefix(WORKFLOWS)
                 .is_some_and(|n| !n.is_empty() && !n.contains('/'))
                 && runs(p));
-        if keep {
+        // A name that counts in a folder: `skipped` judges that folder. The folder
+        // `.config` of `nextest.toml` is part of the name, so it is not judged.
+        let nextest = p
+            .strip_suffix(RUNNER_NEXTEST)
+            .filter(|f| f.is_empty() || f.ends_with('/'));
+        let in_folder = match nextest {
+            Some(folder) => !skipped(&format!("{folder}{name}")),
+            None => {
+                (AGENT_RULE_FILES.contains(&name)
+                    || RUNNER_NAMES.contains(&name)
+                    || GATE_PREFIXES.iter().any(|f| name.starts_with(f)))
+                    && !skipped(p)
+            }
+        };
+        if listed || in_folder {
             out.push(p.to_string());
         }
     }
@@ -2104,6 +2118,57 @@ mod watch_paths_tests {
                 ("tests/golden/AGENTS.md", ""),
             ])
             .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_name_in_a_hidden_folder_with_no_project_knowledge_is_not_in_the_list() {
+        // Rule 12: a folder that `skipped` skips does not count, also a hidden one.
+        assert!(
+            list(&[
+                (".foo/AGENTS.md", ""),
+                (".github/AGENTS.md", ""),
+                ("sub/.cache/jest.config.js", ""),
+                ("sub/.claude/CLAUDE.md", ""),
+                (".tmp/web/vitest.config.ts", ""),
+                (".x/.config/nextest.toml", ""),
+                (".config/pytest.ini", ""),
+            ])
+            .is_empty()
+        );
+        // The hidden folders of agent tools at the root, the folder `.config` of
+        // `nextest.toml`, a hidden file name and the listed paths stay.
+        assert_eq!(
+            list(&[
+                (".claude/CLAUDE.md", ""),
+                (".claude/rules/a.md", ""),
+                (".clinerules/a.md", ""),
+                (".config/nextest.toml", ""),
+                (".cursor/rules/a.mdc", ""),
+                (".github/copilot-instructions.md", ""),
+                (".github/instructions/i.instructions.md", ""),
+                (".github/CODEOWNERS", ""),
+                (".github/workflows/t.yml", "- run: pytest\n"),
+                (".husky/pre-commit", ""),
+                (".windsurf/rules/w.md", ""),
+                ("rs/.config/nextest.toml", ""),
+                ("web/.mocharc.yml", ""),
+            ]),
+            [
+                ".claude/CLAUDE.md",
+                ".claude/rules/**",
+                ".clinerules/**",
+                ".config/nextest.toml",
+                ".cursor/rules/**",
+                ".github/CODEOWNERS",
+                ".github/copilot-instructions.md",
+                ".github/instructions/**",
+                ".github/workflows/t.yml",
+                ".husky/pre-commit",
+                ".windsurf/rules/**",
+                "rs/.config/nextest.toml",
+                "web/.mocharc.yml",
+            ]
         );
     }
 
