@@ -89,3 +89,15 @@ Since the amendment of 2026-11-24 of [ADR 0004](0004-harness.md), a new project 
 
 - "`lite`": in the team page of a `lite` team with no advisor, the section "Check after a restart" has no step on the advisor, as in `standard`. 0.7.1 wrote the steps `/advisor` and `Advising` for each team. The other text of each generated file of `lite` keeps the bytes of 0.7.1, and a `lite` team with the advisor keeps the team page of 0.7.1.
 - ADR 0004, "`.claude/settings.json` is a merge": when `init --reconfigure` turns the role `advisor` off (the model `none`, or the level `none`), it removes `advisorModel` if the value is the advisor model of the old configuration. The preview shows the removal. Another value stays, with its `kept` line. With the key, Claude Code keeps an advisor that the configuration and the model-team line no longer name.
+
+### 2026-12-07: the record of a change of documents only
+
+Status: accepted by the owner on 2026-12-07, before the build of the change trial-leftovers.
+
+A real project (trial A) found that a change that edits only documents cannot get a valid record. The code tree leaves out each path of `[evidence] tree-exclude` (`**/*.md` by default), so `accept` gives `paths = []`. SD928 then reports "`paths` is empty, and a task of the plan has `Files:` with a path". The only way out was `Files: none` in each task, which hides the files of the plan. When the owner accepts this amendment, these rules apply in place of the named text. The `accept` section of `docs/commands.md` and the rows of SD928 and SD929 of `docs/diagnostics.md` give the detail.
+
+- ADR 0025, "The tree of the record", item 1, "`paths` holds the code paths": when the diff and the paths since the commit that added the plan give no code path in `scope`, `accept` runs the same 2 steps with document paths. A document path is a path that the code tree leaves out only by `tree-exclude`. The 2 steps leave out each kind of document that `finish` writes: the document of a delta line, a roll-up document and a generated index. `paths` holds code paths only, or document paths only. `tree` is the hash of `paths` in the form of 0.8.0, and a document gets its entry from the reader of the code tree with no filter. A record of code paths keeps its bytes and its hash, and the format stays 2.
+- ADR 0025, "The tree of the record", item 2, and item 3, "a Markdown edit changes nothing": an edit of a document that `paths` lists makes the record stale (SD929), also a base commit in the test merge. A document that `paths` does not list makes no record stale.
+- Design 0.8.0, D3, the rules of a valid record (SD928), "`paths` ... holds code paths that `scope` matches": `paths` holds code paths only, or document paths only, that `scope` matches.
+
+The code tree of [ADR 0024](0024-test-report-as-evidence.md) does not change, so a test report keeps its hash.
