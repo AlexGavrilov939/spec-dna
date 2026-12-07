@@ -197,7 +197,7 @@ These rules apply to the lifecycle base:
   ```
 
   The commits between the 2 bases are merged pull requests. A squash merge keeps no approval commit, so an older base gave SD910 (reason 4) for work that was approved. The document checks and the choice of the new diagnostics keep `--base`. `next`, `status` and `finish` follow the same rule, with no note. Only `origin/HEAD` starts this rule, not `[change] base`. A repository with no `origin/HEAD` keeps the older base.
-- If SD935 reports an archive file that the diff adds, and the base and the commits of the branch have no folder record of it (the message has the words "so no `finish` moved it"), the text output prints one note on stderr. It comes after the summary line and after the other notes:
+- If SD935 reports an archive file that the diff adds, and the base and the commits of the branch have no folder record of it (the message has the words "so no `finish` moved it"), `check` prints one note on stderr, also with `--json` (the JSON text on stdout does not change). It comes after the summary line and after the other notes:
 
   ```text
   note: 1 archive file(s) that the diff adds have no folder record in the base or in the commits of the branch, as after a squash merge or a merge commit; if their changes merged before, the base 3f2a9c1b7e0d is older than the default branch: pass --base <the tip of the default branch>, or run git remote set-head origin <branch>

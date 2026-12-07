@@ -68,6 +68,7 @@ Run the upgrade:
 - The binaries of 0.8.0 and 0.8.1 have no dispatch of their own, so they run no other binary. The contracts of the [amendment of ADR 0036](docs/adr/0036-limits-of-0-8-1.md) bind each later release: a release that removes an option of 0.8.0 breaks the dispatch for it.
 - The hooks of Claude Code (`spec-dna hook`) read no pin, so they run the binary on `PATH`, also on a tree with an older pin.
 - The guard of the loop compares the path of the file that runs. A script in the versions folder that starts another binary of spec-dna makes a loop that does not end. Put the real binary in the folder, not a wrapper.
+- A change whose only document is the target of a delta line, or a document that `finish` writes, still has `paths = []`. SD928 then stops `finish` as in 0.8.2, because `paths` leaves out the documents that `finish` writes. Such a change needs `Files: none` in its plan.
 - A project that used an untyped `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` as a document, through `default-type` or a root of one type, adds `type` to its front matter.
 - The agent files of the project in `.claude/agents/` stay documents in a root `.`.
 - A byte order mark before the front matter hides the front matter, so a typed `AGENTS.md`, `CLAUDE.md` or `REVIEW.md` with a mark counts as untyped. In a root `.`, `check` then leaves the file out with no message. Remove the mark.

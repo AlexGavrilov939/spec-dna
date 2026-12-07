@@ -178,7 +178,7 @@ note: 1 archive file(s) that the diff adds have no folder record in the base or 
 
 The note names the base that `check` used. Do one of these steps:
 
-- Pass the tip of the default branch: `spec-dna check --base origin/<branch>`.
+- Pass a base that holds the merged work, such as a branch of the source checkout that is current: `spec-dna check --base origin/<branch>`. The default branch of the clone does not help when it is the old base itself.
 - Run `git remote set-head origin <branch>`, then run `check` again.
 
 Do not run `git remote set-head origin --auto`. It reads the default branch of the source checkout, so the base stays old. A plain clone of a current checkout gives no such error. If the changes did not merge before, the errors are right: [SD935](diagnostics.md#the-acceptance-record-sd927-to-sd935) gives the fix.
