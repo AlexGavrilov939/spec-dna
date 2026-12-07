@@ -60,7 +60,7 @@ Each project pins one version in `spec-dna.toml`, so each person and CI get the 
 - Install the pinned version in the folder of the message ([Keep 2 versions](quickstart.md#keep-2-versions)). Then each command in that work tree runs the binary of the pin, and no upgrade is needed. The `cargo install` line has `--root`, so it does not write the binary on `PATH`.
 - Move the project to the version of the binary with `spec-dna upgrade`. Commit the result as a change of its own ([Upgrade](quickstart.md#upgrade)).
 
-The exit code is 3. `check`, `classify`, `status`, `next`, `finish`, `init` and the other commands of [the first row](commands.md#the-binary-of-the-pin) stop in this way, also in the profile `lite`. `status` and `next` print nothing on stdout, also with `--json`. A newer pin, a pin before 0.8.0 and a pin that is not 3 numbers have the message of 0.9.0, with `cargo install --locked --force` and no `--root`.
+The exit code is 3. `check`, `classify`, `status`, `next`, `finish`, `init` and the other commands of [the first row](commands.md#the-binary-of-the-pin) stop in this way, also in the profile `lite`. `status` and `next` print nothing on stdout, also with `--json`. A newer pin, a pin before 0.8.0 and a pin that is not 3 numbers have the message of 0.8.2, with `cargo install --locked --force` and no `--root`.
 
 Use these checks when the command still stops or runs the wrong binary:
 

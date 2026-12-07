@@ -741,7 +741,9 @@ text = "The constant TIMEOUT has no unit in its name."
 
   A document path is a path that the code tree leaves out only because a glob of `[evidence] tree-exclude` matches it. A path under `.spec-dna/`, a path in a folder of the `intent` layer, a tool file and a test report are no document paths. Steps 3 and 4 also leave out each document that `finish` writes: the document of each line of the delta of the spec, each roll-up document and each generated index. Thus the record is not stale after `finish`. A delta line whose document is not in the tree yet leaves out no path, because such a document is not in the diff before `finish`.
 
-  `paths` holds code paths only, or document paths only. A change with code and documents lists the code. A record of step 1 or 2 has the same bytes as in 0.9.0.
+  A change with no code path can thus have `paths = []`: its only documents are documents that `finish` writes, or tool files such as `AGENTS.md`, `CLAUDE.md`, `REVIEW.md` and `.claude/settings.json`. When a task of its plan has `Files:` with a path, such a record gives SD928. Write `Files: none` in each task of the plan. When only the row `watch` proposes `higher-risk`, the field `implements` can lift SD917, and the class can stay `routine` ([types.md](types.md#fields-of-an-intent)).
+
+  `paths` holds code paths only, or document paths only. A change with code and documents lists the code. A record of step 1 or 2 has the same bytes as in 0.8.2.
 - `tree` is the hash of the content of `paths` only: one line `<mode> <object id>\t<path>` for each path, or `absent\t<path>` for a path that the tree does not have. A document path gets its entry from the same reader as a code path: the git index, and the object id of the file on disk where it differs from the index (`check --staged` reads the index alone). The filter of the code tree does not apply to a document path. An edit of a path of `paths` changes the hash. A Markdown edit that `paths` does not list, and a change to another path, change nothing.
 - `[[proof]]` lists the requirements that the change adds or changes (the requirements of SD916), with their proof state ([config.md](config.md#proof-levels-and-the-proof-debt)). A requirement that is not in the tree yet, such as the target of an `ADD` line, has the state of its `covers:` tags. A change with no delta lists the requirements whose hash differs from the base.
 - `[[invariant]]` and `[[deviation]]` start with the value `pending`. The `id` of an invariant is the item of the spec, with its hash. The `text` of a deviation is the text of the plan item with each run of white space as one space. SD938 reports an item that the record does not answer, with the same pin or the same text. An answer `violated` or a verdict `rejected` with `result = "accepted"` is SD928. A second run adds no second entry for an item.
@@ -754,7 +756,7 @@ A valid record has these rules (SD928):
 - The file is TOML with `format = 2`, no unknown key and at most 16,384 bytes. If the skeleton would be longer, `accept` refuses and names the largest part with its size (`paths`, the invariants or the deviations), and the fix for that part.
 - `change` is the slug, and `tree` has 16 hexadecimal digits.
 - `scope` is not empty when the plan has a path in `Files`.
-- `paths` is sorted, has no duplicate, and holds paths that `scope` matches: code paths only, or document paths only. A record with both gives the message ``"`paths` mixes code paths and document paths: `<code path>` and `<document path>`"``, with the first path of each kind. A path that is neither keeps the message "`paths` lists `<path>`, which is not a code path". `paths` is not empty when a task of the plan has `Files:` with a path. A record of 0.9.0 with `paths = []` and `Files: none` in each task stays valid.
+- `paths` is sorted, has no duplicate, and holds paths that `scope` matches: code paths only, or document paths only. A record with both gives the message ``"`paths` mixes code paths and document paths: `<code path>` and `<document path>`"``, with the first path of each kind. A path that is neither keeps the message "`paths` lists `<path>`, which is not a code path". `paths` is not empty when a task of the plan has `Files:` with a path. A record of 0.8.2 with `paths = []` and `Files: none` in each task stays valid.
 - No value is `pending`.
 - Each `[[invariant]]` has its own `id`, and each `[[deviation]]` has its own `id`. The message names a repeated id.
 - Each `[[acceptor]]` has `brief`, `session`, `agent` and `roles`: a sorted list of 1 or more role names, with no duplicate.
@@ -2040,7 +2042,7 @@ The message of exit code 3 for a pin from 0.8.0 that is older than this binary n
     cargo install --locked --git <source> --tag v<pin> --root "<versions>/<pin>" spec-dna
 ```
 
-If `[spec-dna-sha256]` has no sum for the asset of this binary, or `install-source` is not the default source, the message has only the line of `cargo install`, and the first line ends with a colon. The last sentence gives the steps to move the project to this binary. A newer pin, a pin before 0.8.0 and a pin that is not 3 numbers keep the message of 0.9.0.
+If `[spec-dna-sha256]` has no sum for the asset of this binary, or `install-source` is not the default source, the message has only the line of `cargo install`, and the first line ends with a colon. The last sentence gives the steps to move the project to this binary. A newer pin, a pin before 0.8.0 and a pin that is not 3 numbers keep the message of 0.8.2.
 
 A command of the second row that runs no binary of the pin prints 2 lines on stderr, when the pin differs from this binary:
 
