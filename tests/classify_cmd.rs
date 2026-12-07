@@ -587,14 +587,14 @@ fn a_path_that_no_change_holds_goes_into_the_diff_when_2_changes_are_in_it() {
     r.write("src/other.py", "y = 2\n");
     r.write("src/payments/pay.py", "z = 2\n");
     let out = classify(&r, &[]);
-    // Both changes match and both have an open task, so neither is a change of
-    // the branch (rule 1, step 3), and the moment of each reads no path (rule 3).
+    // With no key `watch-paths` and `large-change`, the moment keeps the rule of
+    // 0.9.0.
     assert!(
-        out.contains("change dose: class routine, proposal routine (moment plan)\n"),
+        out.contains("change dose: class routine, proposal routine (moment code)\n"),
         "{out}"
     );
     assert!(
-        out.contains("change flow: class routine, proposal routine (moment plan)\n"),
+        out.contains("change flow: class routine, proposal routine (moment code)\n"),
         "{out}"
     );
     assert!(

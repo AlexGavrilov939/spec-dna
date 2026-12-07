@@ -225,3 +225,84 @@ fn a_routine_change_on_a_watched_path_still_shows_the_proposal() {
     );
     assert!(on > off, "git calls of `status`: SD917 on {on}, off {off}");
 }
+
+/// A key that makes a row of 0.8.2, and none of `watch-paths` and
+/// `large-change`.
+const PATHS: &str = "high-risk-paths = [\"ci/**\"]\n";
+
+/// The base has the change `held` with the intent status `status` and an open
+/// task. The branch edits its code and does not touch its folder, and the subject
+/// of the commit names it.
+fn held_project(keys: &str, status: &str) -> Repo {
+    let r = Repo::with_config(&config_with(keys));
+    r.write("src/dose.py", "x = 1\n");
+    r.write(
+        "docs/intent/held/intent.md",
+        &intent("Held", "routine").replace("status: draft", &format!("status: {status}")),
+    );
+    r.write(
+        "docs/intent/held/plan.md",
+        &plan().replace("status: draft", "status: approved"),
+    );
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write("src/dose.py", "x = 2\n");
+    r.commit("feat: build held");
+    r
+}
+
+/// The arguments of each git call of `args`, one call on each line.
+fn git_args(r: &Repo, args: &[&str]) -> Vec<String> {
+    let stubs = Repo::empty();
+    let log = stubs.dir.join("calls");
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+        log.display(),
+        real_git().display()
+    );
+    let bin = stubs.dir.join("bin");
+    stub_bin(&bin, "git", &script);
+    let mut full: Vec<&str> = args.to_vec();
+    full.push("--no-cache");
+    let (code, out, err) = r.run_env(&full, &[("PATH", &path_with(&bin))], &[]);
+    assert!(code == 0 || code == 1, "{args:?} exit {code}\n{out}{err}");
+    fs::read_to_string(&log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// The read of the subjects of the commits of the branch.
+fn reads_subjects(calls: &[String]) -> bool {
+    calls.iter().any(|c| c.contains("log --format=%B"))
+}
+
+/// With no `watch-paths` and no `large-change`, no row can use the change of the
+/// branch, so no command reads the subjects of the commits.
+#[test]
+fn with_no_key_of_the_rows_watch_and_size_no_command_reads_the_subjects() {
+    for keys in ["", PATHS] {
+        for args in [
+            vec!["status"],
+            vec!["next", "held"],
+            vec!["classify", "held"],
+            vec!["classify"],
+            vec!["check"],
+        ] {
+            let calls = git_args(&held_project(keys, "accepted"), &args);
+            assert!(!reads_subjects(&calls), "{keys:?} {args:?}: {calls:#?}");
+        }
+        // `classify` reads no record, so a `draft` intent, which no step of the
+        // rule reads, gives the count of the base.
+        for args in [vec!["classify", "held"], vec!["classify"]] {
+            let (_, started) = counted(&held_project(keys, "accepted"), &args);
+            let (_, draft) = counted(&held_project(keys, "draft"), &args);
+            assert_eq!(started, draft, "git calls of {args:?} with {keys:?}");
+        }
+    }
+    // The control: with a key, `classify` reads them.
+    let calls = git_args(&held_project(WATCH, "accepted"), &["classify", "held"]);
+    assert!(reads_subjects(&calls), "{calls:#?}");
+}

@@ -3004,8 +3004,9 @@ fn branch_paths<'a>(ctx: &'a Ctx, branch: &[String], ch: &DiffChange) -> Option<
     )
 }
 
-/// The moment of a change: it reads the paths of rule 3, so a change that is not
-/// a change of the branch has the moment `plan` or `none`.
+/// The moment of a change when a key of the rows `watch` and `size` is set: it
+/// reads the paths of rule 3, so a change that is not a change of the branch has
+/// the moment `plan` or `none`.
 fn moment_of(ctx: &Ctx, branch: &[String], ch: &DiffChange) -> floor::Moment {
     let own = branch_paths(ctx, branch, ch).unwrap_or_default();
     floor::moment(&ch.change.dir, own, ch.change.plan.is_some())
@@ -3314,8 +3315,14 @@ pub fn floors(
     };
     let in_diff = all.len();
     // The changes of the branch (rule 1) come from the changes of the diff, and
-    // before the other changes of the head tree join the list.
-    let branch = branch_changes(&ctx, &all);
+    // before the other changes of the head tree join the list. Only the rows
+    // `watch` and `size` use them, so with no key of these rows no commit subject
+    // is read, and the output is the output of 0.9.0.
+    let branch = if keyed.on {
+        branch_changes(&ctx, &all)
+    } else {
+        Vec::new()
+    };
     if matches!(which, Which::Diff) {
         // A change of the branch that the diff does not hold has its own block.
         let extra = branch_extras(&ctx, &all, &branch);
@@ -3348,7 +3355,19 @@ pub fn floors(
         let extra = matches!(which, Which::Diff) && i >= in_diff;
         let sole = (!extra).then_some(in_diff == 1 && i == 0);
         let rows = change_rows(&ctx, &facts, &risky, &keyed, ch, sole, &branch);
-        let moment = moment_of(&ctx, &branch, ch);
+        let moment = if keyed.on {
+            moment_of(&ctx, &branch, ch)
+        } else {
+            // The rule of 0.9.0: a path belongs to a change when it is the only
+            // change of the diff, or when its `Files` match the path.
+            let mine = ctx
+                .diff
+                .files
+                .iter()
+                .map(|(p, _)| p.as_str())
+                .filter(|p| sole == Some(true) || change::in_scope(&ch.files, p));
+            floor::moment(&ch.change.dir, mine, ch.change.plan.is_some())
+        };
         let implements = match ch.change.implements {
             None => floor::Implements::None,
             Some(_) => match implements_state(&ctx, ch) {

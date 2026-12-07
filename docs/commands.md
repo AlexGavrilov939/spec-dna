@@ -1125,7 +1125,7 @@ spec-dna classify [<slug>] [--base <rev>] [--head <rev>] [--json]
 
 `classify` prints the proposal of the class of a change: `small-fix`, `routine` or `higher-risk`. It also prints the moment of the change and the reasons of the proposal. It reads files and git, and it uses no model and no network. It writes nothing: a person changes the `class` of the intent. It runs in each profile, also in `lite`, where SD917 is off.
 
-With a slug, `classify` reads that change, also when the diff does not touch it. With no slug, it reads each change of the diff that has an intent, each change of the branch that the diff does not hold, and the paths of the diff that no change holds. The base is the merge base of `--base` (default: `origin/HEAD`, then `[change] base`) and `HEAD`. With no base, a note says so, the rows read the head tree only, and `implements:` never counts. A change that the diff deletes gets the facts of its base tree. A finished change has no folder, so it has no proposal.
+With a slug, `classify` reads that change, also when the diff does not touch it. With no slug, it reads each change of the diff that has an intent, each change of the branch that the diff does not hold (only with a key `watch-paths` or `large-change`), and the paths of the diff that no change holds. The base is the merge base of `--base` (default: `origin/HEAD`, then `[change] base`) and `HEAD`. With no base, a note says so, the rows read the head tree only, and `implements:` never counts. A change that the diff deletes gets the facts of its base tree. A finished change has no folder, so it has no proposal.
 
 ### The rows
 
@@ -1155,11 +1155,11 @@ The rows `watch` and `size` read only a change of the branch: the change that th
 
 Thus a diff with no change of the branch gives no row `watch` or `size`, also when 2 started changes match with open tasks. `classify` shows the rows in the block `diff`, and SD917 does not read them. A `classify <slug>` for a change that is not a change of the branch gives no row `watch` or `size`.
 
-With one change of the branch, each path of the diff belongs to it. With more, a path belongs to each change of the branch whose folder or `Files` hold the path. The rows `layer-delta`, `layer-diff` and `path` keep the rule of 0.8.2. A path belongs to a change when the change is the only change of the diff, or when its `Files` match the path.
+With one change of the branch, each path of the diff belongs to it. With more, a path belongs to each change of the branch whose folder or `Files` hold the path. The rows `layer-delta`, `layer-diff` and `path` keep the rule of 0.8.2. A path belongs to a change when the change is the only change of the diff, or when its `Files` match the path. With no slug, a change of the branch that the diff does not hold gets none of these 3 rows.
 
 ### The moment
 
-The moment is `code` when a path of the diff outside the folder of the change and outside `.spec-dna/` belongs to the change. Else it is `plan` when the change has a plan. Else it is `none`. A path belongs to a change by the rule of [The change of the branch](#the-change-of-the-branch). Thus a change that is not a change of the branch has the moment `plan` or `none`. At the moment `code`, the row `watch` reads the paths of the diff only. At the moment `plan`, it reads the items of `Files`, so a person can raise the class before the approval of the plan.
+The moment is `code` when a path of the diff outside the folder of the change and outside `.spec-dna/` belongs to the change. Else it is `plan` when the change has a plan. Else it is `none`. With a key `watch-paths` or `large-change`, a path belongs to a change by the rule of [The change of the branch](#the-change-of-the-branch). Thus a change that is not a change of the branch has the moment `plan` or `none`. With neither key, a path belongs to a change by the rule of the rows `layer-delta`, `layer-diff` and `path`. At the moment `code`, the row `watch` reads the paths of the diff only. At the moment `plan`, it reads the items of `Files`, so a person can raise the class before the approval of the plan.
 
 Each row reads each fact that exists at the moment. For example, the row `layer-delta` reads the delta lines of a spec also at the moment `none`.
 
