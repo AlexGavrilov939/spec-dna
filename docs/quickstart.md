@@ -266,7 +266,7 @@ For the evals skeleton, `init` writes a second workflow, `.github/workflows/agen
 
 A project with no table `[spec-dna-sha256]` needs no `--pin-file`. With the flag, `upgrade` adds the table.
 
-If the pin and the binary have different versions, `check` and `init` stop with exit code 3. The message gives the steps to install the pinned version. It also gives the steps to move the project to the version of the binary. To return to the old version, install it and revert the upgrade commit. To keep a branch on its older pin until its change ends, see [Keep 2 versions](#keep-2-versions).
+If the pin and the binary have different versions, `check`, `init`, `status` and `next` stop with exit code 3. The message gives the steps to install the pinned version. It also gives the steps to move the project to the version of the binary. To return to the old version, install it and revert the upgrade commit. To keep a branch on its older pin until its change ends, see [Keep 2 versions](#keep-2-versions).
 
 To upgrade a project of 0.5 to 0.6, use `spec-dna upgrade`. It moves the pin, the types, the statuses and the harness names. The [upgrade guide](guides/upgrade-0.5.md) gives the steps.
 
@@ -282,27 +282,27 @@ You install one global binary, but each branch of a project can pin another vers
 
 spec-dna runs the binary of the pin when all of these conditions are true:
 
-- The pin in `spec-dna.toml` is 3 numbers, for example `0.8.1`.
-- The pin has the first 2 numbers of your binary and a lower third number. For the binary 0.8.2, the pin 0.8.1 qualifies. The pins 0.8.3, 0.7.9 and 1.8.1 do not.
+- The pin in `spec-dna.toml` is 3 numbers, for example `0.8.2`.
+- The pin is 0.8.0 or later, and older than your binary. For the binary 0.9.0, the pins 0.8.0, 0.8.1 and 0.8.2 qualify. The pins 0.7.9, 0.9.1 and 1.0.0 do not.
 - The file `<versions>/<pin>/bin/spec-dna` exists. On Windows, the file is `spec-dna.exe`.
 - Your binary is not the build of the checkout of spec-dna itself (a tree binary).
 
-If one condition is false, the command works as before: exit code 3, or a warning. `upgrade`, `hook` and `outline` never run another binary.
+If one condition is false, no other binary runs. Then `check`, `classify`, `status`, `next`, `finish` and `init` stop with exit code 3. A read command, such as `context`, prints a warning and runs the rules of your binary. For a pin from 0.8.0 that is older than your binary, the message of exit code 3 names the file `<versions>/<pin>/bin/spec-dna`, and `cargo install` with `--root`. It names no command that writes the binary on `PATH`. `upgrade`, `hook` and `outline` never run another binary.
 
 The folder `<versions>` is the value of the variable `SPEC_DNA_VERSIONS`, when it is set and not empty. The value must be an absolute path. A relative path gives no folder, because a repository must not choose the file that runs. If the variable is not set, the folder is `$XDG_DATA_HOME/spec-dna/versions`, or `$HOME/.local/share/spec-dna/versions` if `XDG_DATA_HOME` is not set. On Windows it is `%LOCALAPPDATA%\spec-dna\versions`. A repository cannot set this variable.
 
 The command prints one line on stderr, then runs the older binary with the same arguments, the same folder and the same streams. The output, the `--json` text and the exit code are those of the older binary:
 
 ```text
-spec-dna: spec-dna.toml pins 0.8.1, and this binary is 0.8.2; it runs /home/you/.local/share/spec-dna/versions/0.8.1/bin/spec-dna
+spec-dna: spec-dna.toml pins 0.8.2, and this binary is 0.9.0; it runs /home/you/.local/share/spec-dna/versions/0.8.2/bin/spec-dna
 ```
 
-The older binary has no rule of the newer one. For example, a binary of 0.8.1 does not know `evidence run`, so it exits with code 2 for that command.
+The older binary has no rule of the newer one. For example, a binary of 0.8.2 does not know `classify`, so it exits with code 2 for that command.
 
 To install the version of the pin, use the steps for your platform. On macOS and Linux, download the binary and compare its sum:
 
 ```sh
-v=0.8.1 t=aarch64-apple-darwin
+v=0.8.2 t=aarch64-apple-darwin
 d="${SPEC_DNA_VERSIONS:-${XDG_DATA_HOME:-$HOME/.local/share}/spec-dna/versions}/$v/bin"
 base=https://github.com/AlexGavrilov939/spec-dna/releases/download/v$v
 curl -fsSLO "$base/spec-dna-$v-$t" -fsSLO "$base/SHA256SUMS"
@@ -312,14 +312,14 @@ shasum -a 256 -c --ignore-missing SHA256SUMS && mkdir -p "$d" && install -m 755 
 To build from source, use the folder `<versions>/<pin>` as the root of `cargo install`:
 
 ```sh
-v=0.8.1
+v=0.8.2
 cargo install --locked --git https://github.com/AlexGavrilov939/spec-dna --tag "v$v" --root "${SPEC_DNA_VERSIONS:-${XDG_DATA_HOME:-$HOME/.local/share}/spec-dna/versions}/$v" spec-dna
 ```
 
 On Windows, use these commands in PowerShell:
 
 ```powershell
-$v = "0.8.1"; $t = "x86_64-pc-windows-gnu"
+$v = "0.8.2"; $t = "x86_64-pc-windows-gnu"
 $d = "$env:LOCALAPPDATA\spec-dna\versions\$v\bin"
 $tmp = Join-Path $env:TEMP "spec-dna-$v-$t.exe"
 Invoke-WebRequest "https://github.com/AlexGavrilov939/spec-dna/releases/download/v$v/spec-dna-$v-$t.exe" -OutFile $tmp
@@ -335,7 +335,7 @@ Move-Item $tmp "$d\spec-dna.exe"
 
 The `sh` commands install the file only if its sum is in `SHA256SUMS`. You can also compare it with the line of your target in `[spec-dna-sha256]` of the `spec-dna.toml` of the branch. spec-dna does not compute this sum. A program in the folder runs with your rights, as each program on your `PATH` does, so compare the sum before you use the file. spec-dna refuses a file that is empty, or that starts with no script line or program header.
 
-A hook that runs `spec-dna check --staged` also gets the rules of the older version. The hooks of Claude Code (`spec-dna hook`) read no pin, so they run the binary on your `PATH`. To stop the dispatch for a version, delete its folder. [Troubleshooting](troubleshooting.md#the-pin-and-the-binary-have-different-versions) gives the cases.
+A hook that runs `spec-dna check --staged` also gets the rules of the older version. While the pin differs and no binary of the pin is installed, the hook refuses each commit. Install the binary of the pin, or make the upgrade the first commit of the branch. The hooks of Claude Code (`spec-dna hook`) read no pin, so they run the binary on your `PATH`. To stop the dispatch for a version, delete its folder. [Troubleshooting](troubleshooting.md#the-pin-and-the-binary-have-different-versions) gives the cases.
 
 ## Uninstall
 
