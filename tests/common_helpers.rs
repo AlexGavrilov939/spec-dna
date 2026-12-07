@@ -80,31 +80,6 @@ fn shallow_clone_has_less_history() {
     );
 }
 
-#[test]
-fn full_clone_has_the_whole_history_and_every_branch_as_a_remote_branch() {
-    let repo = base();
-    for n in 0..3 {
-        repo.write("f.txt", &format!("{n}\n"));
-        repo.commit(&format!("c{n}"));
-    }
-    repo.git(&["branch", "side"]);
-    let dst = Repo::empty();
-    full_clone(&repo.dir, &dst.dir);
-    assert_eq!(
-        git_out(&dst.dir, &["rev-parse", "--is-shallow-repository"]),
-        "false"
-    );
-    assert_eq!(git_out(&dst.dir, &["rev-list", "--count", "HEAD"]), "4");
-    assert_eq!(
-        git_out(&dst.dir, &["rev-parse", "origin/side"]),
-        repo.git_out(&["rev-parse", "side"])
-    );
-    assert_eq!(
-        git_out(&dst.dir, &["symbolic-ref", "refs/remotes/origin/HEAD"]),
-        "refs/remotes/origin/main"
-    );
-}
-
 /// The facts of a merge on `main`: the tree, the count of commits, the count
 /// of first-parent commits and the count of merge commits.
 fn shape(repo: &Repo) -> (String, usize, usize, usize) {

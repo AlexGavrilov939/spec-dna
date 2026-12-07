@@ -2610,6 +2610,31 @@ fn trial_clone(src: &Repo) -> Repo {
     dst
 }
 
+#[test]
+fn full_clone_has_the_whole_history_and_every_branch_as_a_remote_branch() {
+    let (src, first) = trial_source(Merge::Squash);
+    let dst = Repo::empty();
+    full_clone(&src.dir, &dst.dir);
+    assert_eq!(
+        git_out(&dst.dir, &["rev-parse", "--is-shallow-repository"]),
+        "false"
+    );
+    assert_eq!(
+        git_out(&dst.dir, &["rev-parse", "origin/rc"]),
+        src.git_out(&["rev-parse", "rc"])
+    );
+    // The clone has the whole history of `rc`: the base is an ancestor of it.
+    git(
+        &dst.dir,
+        &["merge-base", "--is-ancestor", &first, "origin/rc"],
+    );
+    assert_eq!(
+        git_out(&dst.dir, &["symbolic-ref", "refs/remotes/origin/HEAD"]),
+        "refs/remotes/origin/main"
+    );
+    assert_eq!(git_out(&dst.dir, &["rev-parse", "origin/main"]), first);
+}
+
 fn archive_line(out: &str, code: &str) -> bool {
     out.lines()
         .any(|l| l.contains(&format!(" {code} ")) && l.starts_with(ARCHIVE))

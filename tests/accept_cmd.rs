@@ -1828,6 +1828,19 @@ fn the_skeleton_of_a_change_of_documents_has_the_same_paths_and_tree() {
 }
 
 #[test]
+fn after_the_documents_merged_the_paths_are_the_documents_since_the_commit_of_the_plan() {
+    // Step 4 of `paths`: the base is the head now, so the diff is empty, and the
+    // document comes from the commits since the plan.
+    let r = docs_only();
+    origin_head(&r.dir, "HEAD");
+    let t = write_record(&r);
+    assert!(t.contains(&format!("paths = [\"{GUIDE}\"]\n")), "{t}");
+    let oid = r.git_out(&["rev-parse", &format!("HEAD:{GUIDE}")]);
+    let text = format!("spec-dna-tree 1\n100644 {oid}\t{GUIDE}\n");
+    assert_eq!(field(&t, "tree"), sha16(text.as_bytes()));
+}
+
+#[test]
 fn accept_refuses_an_uncommitted_edit_of_a_listed_document_in_both_forms() {
     type Edit = fn(&Repo);
     let edits: [(&str, Edit); 3] = [
