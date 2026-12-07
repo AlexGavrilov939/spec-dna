@@ -2552,6 +2552,153 @@ fn the_documents_that_finish_writes_leave_the_record_fresh_in_accept_finish_and_
     no_record_code(&format!("{out}{err}"));
 }
 
+// A clone whose `origin/HEAD` is old (rule 8 of the change `trial-leftovers`).
+
+#[derive(Clone, Copy)]
+enum Merge {
+    Squash,
+    Commit,
+}
+
+/// The source repository of a trial clone, with 4 commits on `main`: (1) the
+/// base, (2) the squash commit of the pull request of the plan, (3) the work as
+/// a squash commit or a merge commit, from a side branch where the acceptor
+/// commits the record and `finish` adds the archive file, (4) an edit of the code.
+/// The branch `rc` is at (4), `main` is back at (1), and `HEAD` is on `main`.
+/// It returns the source and the commit (1).
+fn trial_source(merge: Merge) -> (Repo, String) {
+    let r = Repo::with_config(&config("standard", ""));
+    base_files(&r);
+    r.commit("base");
+    let first = r.git_out(&["rev-parse", "HEAD"]);
+    change_files(&r, INTENT_TEXT);
+    r.commit("plan");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "work"]);
+    add_code(&r);
+    commit_record(&r, &["acceptor"], "accepted");
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("finish");
+    r.git(&["checkout", "-q", "main"]);
+    match merge {
+        Merge::Squash => {
+            r.git(&["merge", "-q", "--squash", "work"]);
+            r.git(&["commit", "-q", "-m", "the work"]);
+        }
+        Merge::Commit => {
+            // A second commit on `main` makes a real merge commit.
+            r.write("main-side.txt", "m\n");
+            r.commit("main side");
+            r.git(&["merge", "-q", "--no-ff", "-m", "the work", "work"]);
+        }
+    }
+    r.write(CODE, &format!("{CODE_NEW}\n\ndef more():\n    pass\n"));
+    r.commit("edit the code");
+    r.git(&["branch", "rc"]);
+    r.git(&["reset", "-q", "--hard", &first]);
+    // The remote refs of the source do not reach a clone.
+    (r, first)
+}
+
+/// A clone of the source through a plain path, with `rc` checked out detached.
+fn trial_clone(src: &Repo) -> Repo {
+    let dst = Repo::empty();
+    full_clone(&src.dir, &dst.dir);
+    dst.git(&["checkout", "-q", "--detach", "origin/rc"]);
+    dst
+}
+
+fn archive_line(out: &str, code: &str) -> bool {
+    out.lines()
+        .any(|l| l.contains(&format!(" {code} ")) && l.starts_with(ARCHIVE))
+}
+
+fn the_note(base: &str, n: usize) -> String {
+    format!(
+        "note: {n} archive file(s) that the diff adds have no folder record in the base or in the commits of the branch, as after a squash merge or a merge commit; if their changes merged before, the base {} is older than the default branch: pass --base <the tip of the default branch>, or run git remote set-head origin <branch>",
+        &base[..12]
+    )
+}
+
+#[test]
+fn a_clone_with_an_old_origin_head_gives_the_note_after_a_squash_merge() {
+    let (src, first) = trial_source(Merge::Squash);
+    let clone = trial_clone(&src);
+    let (code, out, err) = run(&clone, &["check"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(archive_line(&out, "SD929"), "{out}");
+    assert!(archive_line(&out, "SD935"), "{out}");
+    assert!(err.contains(&the_note(&first, 1)), "{err}");
+}
+
+#[test]
+fn a_clone_with_an_old_origin_head_gives_the_note_after_a_merge_commit() {
+    let (src, first) = trial_source(Merge::Commit);
+    let clone = trial_clone(&src);
+    let (code, out, err) = run(&clone, &["check"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(archive_line(&out, "SD935"), "{out}");
+    assert!(err.contains(&the_note(&first, 1)), "{err}");
+}
+
+#[test]
+fn guard_the_right_base_gives_no_error_on_the_archive_file_and_no_note() {
+    let (src, _) = trial_source(Merge::Squash);
+    let clone = trial_clone(&src);
+    let (code, out, err) = run(&clone, &["check", "--base", "origin/rc"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!has(&out, "SD929") && !has(&out, "SD935"), "{out}");
+    assert!(!err.contains("archive file(s)"), "{err}");
+    // The fix of the note: `origin/HEAD` names the branch of the work.
+    clone.git(&["remote", "set-head", "origin", "rc"]);
+    let (code, out, err) = run(&clone, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!has(&out, "SD929") && !has(&out, "SD935"), "{out}");
+    assert!(!err.contains("archive file(s)"), "{err}");
+}
+
+#[test]
+fn guard_a_plain_clone_of_a_current_checkout_makes_no_record_stale() {
+    let (src, _) = trial_source(Merge::Squash);
+    // `main` of the source is at the commit (4) now, so a clone has the right base.
+    src.git(&["reset", "-q", "--hard", "rc"]);
+    let clone = Repo::empty();
+    full_clone(&src.dir, &clone.dir);
+    let (code, out, err) = run(&clone, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!has(&out, "SD929") && !has(&out, "SD935"), "{out}");
+    assert!(!err.contains("archive file(s)"), "{err}");
+}
+
+#[test]
+fn guard_an_archive_file_that_a_branch_writes_by_hand_gives_sd935() {
+    // The branch writes the archive file and deletes the folder in one commit: the
+    // note cannot tell this from a squash merge, and the finding stays.
+    let r = base_flow();
+    let t = record_text(&r, &["acceptor"], "accepted");
+    finished_by_hand(&r, Some(&t));
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(archive_line(&out, "SD935"), "{out}");
+}
+
+#[test]
+fn guard_a_branch_that_finishes_its_change_and_edits_a_listed_path_gets_sd929_and_no_note() {
+    let r = base_flow();
+    commit_record(&r, &["acceptor"], "accepted");
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("finish");
+    r.write(CODE, &format!("{CODE_NEW}\n\ndef more():\n    pass\n"));
+    r.commit("edit the code");
+    let (code, out, err) = run(&r, &["check"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(archive_line(&out, "SD929"), "{out}");
+    assert!(!has(&out, "SD935"), "{out}");
+    assert!(!err.contains("archive file(s)"), "{err}");
+}
+
 #[test]
 fn guard_a_document_that_paths_does_not_list_makes_no_record_stale() {
     let r = docs_flow(
