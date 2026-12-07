@@ -228,7 +228,9 @@ enum How {
     Unapproved(Fail),
 }
 
-/// The commits of `base..HEAD` and the changes of the status of each artifact.
+/// The commits of `base..HEAD` (or of `base..<commit>` for a `Git` with a commit
+/// as its head, [`Git::at_commit`]) and the changes of the status of each
+/// artifact.
 pub struct Branch {
     /// Set if the branch gives no approval (D13).
     stop: Option<Fail>,
@@ -247,9 +249,10 @@ pub struct Branch {
 }
 
 impl Branch {
-    /// Walks `base_rev..HEAD`. `base` is the lifecycle tree, and `head` the
-    /// tree of the working tree (or of the index). It never fails: a history
-    /// that git cannot read stops the rule (D13).
+    /// Walks `base_rev..HEAD`, or `base_rev..<commit>` for a `Git` with a commit
+    /// as its head. `base` is the lifecycle tree, and `head` the tree of the
+    /// working tree (or of the index, or of that commit). It never fails: a
+    /// history that git cannot read stops the rule (D13).
     pub fn read(
         config: &Config,
         git: &Git,
@@ -266,7 +269,7 @@ impl Branch {
             base: statuses(base),
             head: statuses(head),
         };
-        let walk = match git.branch_walk(base_rev, "HEAD") {
+        let walk = match git.branch_walk(base_rev, git.head_rev()) {
             Ok(w) => w,
             Err(_) => {
                 b.stop = Some(Fail::new(Reason::Shallow));
@@ -390,9 +393,15 @@ impl Branch {
             }
         }
         // The working tree is one more commit, after the last. It has no
-        // author, so it never approves.
+        // author, so it never approves. With a commit as the head of the `Git`
+        // (`classify --head`), no edit that no commit holds counts.
         let n = b.n;
-        for (p, k) in git.diff_paths("HEAD", true).unwrap_or_default() {
+        let tree = if git.head_is_commit() {
+            Vec::new()
+        } else {
+            git.diff_paths("HEAD", true).unwrap_or_default()
+        };
+        for (p, k) in tree {
             b.touches.entry(p.clone()).or_default().push(n);
             let Some(kind) = kind_of(&dirs, &p) else {
                 continue;
@@ -1138,5 +1147,94 @@ mod tests {
                     .starts_with(&format!("reason {}:", i + 1))
             );
         }
+    }
+
+    // ---- The walk with a commit as the head of the `Git` ----
+
+    const INTENT: &str = "docs/intent/dose/intent.md";
+    const APPROVER: &str = "approver@example.test";
+
+    fn intent_text(status: &str) -> String {
+        format!("---\nstatus: {status}\nclass: routine\n---\n# Dose\n\n## Intent\n\nText.\n")
+    }
+
+    fn config() -> Config {
+        Config::parse(&format!(
+            "spec-dna = \"0.1.0\"\n[change]\npolicy = \"three-class\"\napproval = \"branch\"\napprovers = [\"{APPROVER}\"]\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n[layers.decisions]\ntypes = [\"decision\"]\ndir = \"adr\"\n[layers.intent]\ntypes = [\"intent\", \"spec\", \"plan\"]\nmoves-to = [\"decisions\"]\nkeep = \"until-finished\"\n"
+        ))
+        .unwrap()
+    }
+
+    fn corpus_of(cfg: &Config, status: &str) -> Corpus {
+        let docs = vec![(INTENT.to_string(), Arc::new(parse(&intent_text(status))))];
+        Corpus::build(cfg, vec![INTENT.to_string()], docs)
+    }
+
+    fn run_git(dir: &std::path::Path, email: &str, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "commit.gpgsign=false", "-c", "user.name=Test"])
+            .args(["-c", &format!("user.email={email}")])
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    /// The walk of a branch that reads a commit as the head of the `Git`, not
+    /// `HEAD` and the working tree: the approval commit is the second commit of
+    /// 3, and the working tree has an edit that no commit holds.
+    #[test]
+    fn the_walk_reads_the_commit_that_is_the_head_of_the_git() {
+        let dir = std::env::temp_dir().join(format!("spec-dna-approval-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("docs/intent/dose")).unwrap();
+        let w = |p: &str, t: &str| std::fs::write(dir.join(p), t).unwrap();
+        let git = |email: &str, args: &[&str]| run_git(&dir, email, args);
+        git("a@example.test", &["init", "-q", "-b", "main"]);
+        w("tracked.txt", "one\n");
+        w(INTENT, &intent_text("draft"));
+        git("a@example.test", &["add", "-A"]);
+        git("a@example.test", &["commit", "-q", "-m", "base"]);
+        let base = git("a@example.test", &["rev-parse", "HEAD"]);
+        git("a@example.test", &["checkout", "-q", "-b", "feature"]);
+        // The approval commit changes the status line alone, by an approver.
+        w(INTENT, &intent_text("accepted"));
+        git(
+            APPROVER,
+            &["commit", "-q", "-a", "-m", "approve the intent"],
+        );
+        let approval = git("a@example.test", &["rev-parse", "HEAD"]);
+        w("other.txt", "other\n");
+        git("a@example.test", &["add", "-A"]);
+        git("a@example.test", &["commit", "-q", "-m", "a later commit"]);
+        let later = git("a@example.test", &["rev-parse", "HEAD"]);
+        // An edit that no commit holds.
+        w("tracked.txt", "two\n");
+        let cfg = config();
+        let base_corpus = corpus_of(&cfg, "draft");
+        let head_corpus = corpus_of(&cfg, "accepted");
+        let plain = Git::new(&dir);
+        let at = plain.at_commit(&approval);
+        let from_head = Branch::read(&cfg, &plain, &base, &base_corpus, &head_corpus);
+        let from_commit = Branch::read(&cfg, &at, &base, &base_corpus, &head_corpus);
+        // `HEAD` has 2 commits of the branch and the edit of the working tree.
+        assert_eq!(from_head.commits, [approval.clone(), later.clone()]);
+        assert!(from_head.touches.contains_key("tracked.txt"));
+        // The commit has 1 commit of the branch, no later commit, and no edit.
+        assert_eq!(from_commit.commits, [approval.clone()]);
+        assert_eq!(from_commit.position(&later), None);
+        assert!(!from_commit.touches.contains_key("tracked.txt"));
+        assert!(!from_commit.touches.contains_key("other.txt"));
+        // The approval commit holds the status `accepted`.
+        let a = match from_commit.intent_approval(INTENT) {
+            Ok(Source::Branch(a)) => a,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(a.commit, approval);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
