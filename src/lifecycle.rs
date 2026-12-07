@@ -2814,7 +2814,8 @@ fn class_too_low(ctx: &Ctx, changes: &[DiffChange]) -> Result<Vec<Diag>, String>
     }
     let keyed = Keyed::read(ctx)?;
     for (i, ch) in changes.iter().chain(&extra).enumerate() {
-        let sole = changes.len() == 1 && i == 0;
+        // `None` for a change of `extra`: the diff does not hold it.
+        let sole = (i < changes.len()).then_some(changes.len() == 1);
         let Some(intent) = &ch.change.intent else {
             continue;
         };
@@ -3011,27 +3012,34 @@ fn moment_of(ctx: &Ctx, branch: &[String], ch: &DiffChange) -> floor::Moment {
 }
 
 /// The rows of one change, in the order of the table: the 3 rows of 0.8.2, then
-/// `watch` and `size` when a key is on. `sole` is true when no other change
-/// touches the diff, so each path of the diff is a path of this change. The rows
-/// `watch` and `size` read `branch`, the changes of the branch (rule 2).
+/// `watch` and `size` when a key is on. `sole` is `None` for a change of the
+/// branch that the diff does not hold: it gets no row of 0.8.2, which apply as
+/// before to the changes of the diff (rule 4). Else `sole` is true when no other
+/// change touches the diff, so each path of the diff is a path of this change.
+/// The rows `watch` and `size` read `branch`, the changes of the branch (rule 2).
 fn change_rows(
     ctx: &Ctx,
     facts: &MinimumFacts,
     risky: &[ReqChange],
     keyed: &Keyed,
     ch: &DiffChange,
-    sole: bool,
+    sole: Option<bool>,
     branch: &[String],
 ) -> Vec<floor::Row> {
-    let mine = |path: &str| sole || change::in_scope(&ch.files, path);
-    let mut rows = facts.rows(
-        risky,
-        &ch.files,
-        &ch.targets,
-        ch.delta_count,
-        matches!(ch.side, Side::Base),
-        &mine,
-    );
+    let mut rows = match sole {
+        Some(sole) => {
+            let mine = |path: &str| sole || change::in_scope(&ch.files, path);
+            facts.rows(
+                risky,
+                &ch.files,
+                &ch.targets,
+                ch.delta_count,
+                matches!(ch.side, Side::Base),
+                &mine,
+            )
+        }
+        None => Vec::new(),
+    };
     if keyed.on {
         rows.extend(new_rows(ctx, ch, keyed, branch));
     }
@@ -3334,7 +3342,11 @@ pub fn floors(
         if !wanted {
             continue;
         }
-        let sole = in_diff == 1 && i == 0;
+        // `classify` with no slug appends the changes of the branch that the diff
+        // does not hold after the `in_diff` changes. The other 2 forms of `which`
+        // append the changes that they read, which keep the rows of 0.8.2.
+        let extra = matches!(which, Which::Diff) && i >= in_diff;
+        let sole = (!extra).then_some(in_diff == 1 && i == 0);
         let rows = change_rows(&ctx, &facts, &risky, &keyed, ch, sole, &branch);
         let moment = moment_of(&ctx, &branch, ch);
         let implements = match ch.change.implements {

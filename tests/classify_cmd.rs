@@ -699,6 +699,26 @@ fn a_diff_with_no_change_of_the_branch_shows_the_row_watch_in_the_block_diff() {
 }
 
 #[test]
+fn a_change_that_only_a_subject_names_gets_no_row_layer_delta() {
+    // Rule 4. The delta of `dose` targets a requirement of a high-risk layer. The
+    // diff does not hold `dose`: it has a path that no `Files` item names, and
+    // only the subject names the change.
+    let change = "high-risk-layers = [\"requirements\"]\nwatch-paths = [\"ci/**\"]\n";
+    let r = project(change, &|r: &Repo| r.write(SPEC, SPEC_TEXT));
+    r.write("src/third.py", "w = 2\n");
+    r.commit("fix: tune dose");
+    let (code, out, err) = r.run(&["check"]);
+    assert!(code == 0 || code == 1, "{out}{err}");
+    assert!(!out.contains("SD917"), "{out}");
+    let json = classify(&r, &["--json"]);
+    assert!(json.contains("\"slug\":\"dose\""), "{json}");
+    assert!(!json.contains("\"row\":\"layer-delta\""), "{json}");
+    // The control: `classify <slug>` reads the delta as before.
+    let json = classify(&r, &["dose", "--json"]);
+    assert!(json.contains("\"row\":\"layer-delta\""), "{json}");
+}
+
+#[test]
 fn a_change_that_the_diff_deletes_has_the_facts_of_the_base() {
     let r = project(PATHS, &|r: &Repo| {
         r.write(PLAN, &plan_text(&["src/payments/pay.py"]));

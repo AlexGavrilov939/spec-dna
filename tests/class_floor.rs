@@ -2053,6 +2053,51 @@ fn a_named_change_that_the_diff_does_not_hold_still_gets_the_rows() {
     );
 }
 
+/// Rule 4. The diff does not hold `dose`: its `Files` name a path of
+/// `high-risk-paths` that the branch does not edit. Only the subject names it, so
+/// it gets the rows `watch` and `size` and no row of 0.8.2.
+fn contract_project() -> Repo {
+    let change = "high-risk-paths = [\"src/contract/**\"]\nwatch-paths = [\"Makefile\"]\n";
+    let r = project_with(
+        &config("standard", change, ""),
+        &intent("accepted", None),
+        &["src/contract/api.py"],
+        &|r: &Repo| {
+            r.write("src/contract/api.py", "a = 1\n");
+            r.write("Makefile", "all:\n");
+        },
+    );
+    r.write("src/other.py", "y = 2\n");
+    r.commit("fix: tune dose");
+    r
+}
+
+#[test]
+fn a_change_that_only_a_subject_names_gets_no_row_path() {
+    let r = contract_project();
+    let out = run_check(&r);
+    assert!(!has(&out, "SD917"), "{out}");
+    let (code, out, err) = r.run(&["classify"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("change dose: class routine, proposal routine (moment code)\n"),
+        "{out}"
+    );
+    assert!(!out.contains("high-risk-paths"), "{out}");
+    assert!(
+        out.contains("diff: proposal small-fix (moment code)\n"),
+        "{out}"
+    );
+    // The control: the same change gets the row `watch` for a watched path.
+    r.write("Makefile", "all:\n\ttrue\n");
+    let out = run_check(&r);
+    let line = one_sd917(&out);
+    assert!(
+        line.ends_with(&below(&watch("Makefile", "Makefile"))),
+        "{out}"
+    );
+}
+
 #[test]
 fn a_draft_intent_is_never_named() {
     // `dose` has no open task, and the subject names the draft `dose-limit`.
