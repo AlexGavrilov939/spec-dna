@@ -895,7 +895,7 @@ The note names the class, the proposal, the moment and the first reason. The not
 
 With `--json`, the field `proposal` comes before `notes`. It is `null` when the class is at or above the proposal, or when no row applies. Else it is the object `{"class","proposal","moment","reasons","implements"}`. `reasons` holds the texts of at most 3 rows, in the order of the table. `implements` is the id of a field that counts, else `null`. The note is not in `notes`. Where SD917 is off, `next` has no field `proposal`.
 
-`base` is a SHA, or `null`. `class` is `null` if the intent has no valid class, and with the policy `none`. `next_task` is `null` outside the `build` stage, and it is `null` if the plan has no open task. A draft plan can have one. `next` is the text of the last item. An item of a person has `"person":true`; the other items have no such field. `notes` lists the notes, for example the note for no base. `next` warns on a pin mismatch, as `status` does.
+`base` is a SHA, or `null`. `class` is `null` if the intent has no valid class, and with the policy `none`. `next_task` is `null` outside the `build` stage, and it is `null` if the plan has no open task. A draft plan can have one. `next` is the text of the last item. An item of a person has `"person":true`; the other items have no such field. `notes` lists the notes, for example the note for no base.
 
 Exit codes: 0 done; 2 usage; 3 configuration, a different version pin, or a `--base` that is not a commit; 4 git; 5 no folder for the slug.
 
@@ -1206,7 +1206,7 @@ A plain `git mv` of `intent.md` is `R100`, so it is a move. A `git mv` of a whol
 
 2 cases stay as they were in 0.6.1, and both read as a move. In both, the folder holds only `intent.md`, so the commit has no other record of the folder and `log` gives no entry for that change. The first case is a commit of `finish` that adds a near copy with the old id in its `aliases`. The second case is a `git mv` of the whole folder out of the `intent` folder. A move that changes more than half of the text is no rename for git, so it ends the change.
 
-In a shallow clone, `log` can miss the changes that the clone does not have. It prints the note `this is a shallow clone; older changes may be missing`. With `--json`, the field `shallow` is `true`. With `[change] policy = "none"`, `log` says that the change process is off and lists nothing. It warns on a pin mismatch, as `status` does.
+In a shallow clone, `log` can miss the changes that the clone does not have. It prints the note `this is a shallow clone; older changes may be missing`. With `--json`, the field `shallow` is `true`. With `[change] policy = "none"`, `log` says that the change process is off and lists nothing. It warns on a pin mismatch, as `context` does.
 
 With `--json`, the output is one object:
 
