@@ -189,6 +189,17 @@ pub fn newer_merge_base(git: &Git, older: &str) -> Option<String> {
     (newer != older && git.is_ancestor(older, &newer)).then_some(newer)
 }
 
+/// The note that `check`, `classify`, `next` and `status` print when a later
+/// merge base with `origin/HEAD` replaces an older `--base` (design 0.7.1, B10).
+/// `rev` is the text of `--base`, and `base` is the merge base that replaces it.
+/// The 4 commands use this one text.
+pub fn raised_base_note(rev: &str, base: &str) -> String {
+    format!(
+        "`--base {rev}` is older than the merge base of HEAD and origin/HEAD ({}), so the change checks use that merge base: the commits between them are merged pull requests, and a squash merge keeps no approval commit",
+        &base[..base.len().min(12)]
+    )
+}
+
 /// SD923 and SD924 skip an `approved` plan that a commit added when
 /// `spec-dna.toml` pinned a version before 0.7.0 (design 0.7.1, B5). The
 /// templates of 0.6 already had `Files:` and `Verify:`, so only the history

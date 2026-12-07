@@ -1908,10 +1908,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         }
     }
     let raised_note = match (&change_base, &a.base) {
-        (Some(c), Some(rev)) if raised => Some(format!(
-            "`--base {rev}` is older than the merge base of HEAD and origin/HEAD ({}), so the change checks use that merge base: the commits between them are merged pull requests, and a squash merge keeps no approval commit",
-            &c[..c.len().min(12)]
-        )),
+        (Some(c), Some(rev)) if raised => Some(lifecycle::raised_base_note(rev, c)),
         _ => None,
     };
     repo::trace("resolve base", &mut t);
