@@ -1090,6 +1090,16 @@ fn load_reports(repo: &Repo, files: &[String], tracked: &[String]) -> Result<Vec
     Ok(loaded)
 }
 
+/// The message of exit code 3 for `evidence <name>` with no `[evidence] reports`
+/// (rule 9 of the change `trial-leftovers`). A project that runs its tests in a
+/// wrapper, such as a CI step or a `make` target, needs the guard until the key is
+/// set: the guard text is the one of the change guide.
+fn no_reports_key(name: &str) -> String {
+    format!(
+        "`evidence {name}` needs `[evidence] reports` in spec-dna.toml: set it to the globs of the report files. Until the key is set, a wrapper such as a CI step or a `make` target runs the test command alone, with the guard `grep -q '^reports *= *\\[ *\"' spec-dna.toml` (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)"
+    )
+}
+
 /// `spec-dna evidence stamp`: reads each report, and writes `<report>.stamp`
 /// with the tree hash and the hash of the report bytes, as a stamp of the kind
 /// `plain`. It adds the line `reused` where it finds evidence that the report is
@@ -1099,9 +1109,7 @@ fn load_reports(repo: &Repo, files: &[String], tracked: &[String]) -> Result<Vec
 /// or an unreadable file, exit code 1) and `Fatal::Io` (exit code 4).
 pub fn stamp(repo: &Repo, config: &Config) -> Result<Stamped, Fatal> {
     if config.evidence_reports.is_empty() {
-        return Err(Fatal::Config(
-            "`evidence stamp` needs `[evidence] reports` in spec-dna.toml: set it to the globs of the report files".to_string(),
-        ));
+        return Err(Fatal::Config(no_reports_key("stamp")));
     }
     let files = find(&repo.root, &config.evidence_reports).map_err(Fatal::Io)?;
     if files.is_empty() {
@@ -1205,9 +1213,7 @@ pub fn run(repo: &Repo, config: &Config, program: &[String]) -> Result<Ran, Fata
         ));
     };
     if config.evidence_reports.is_empty() {
-        return Err(Fatal::Config(
-            "`evidence run` needs `[evidence] reports` in spec-dna.toml: set it to the globs of the report files".to_string(),
-        ));
+        return Err(Fatal::Config(no_reports_key("run")));
     }
     let tracked = tree::tracked_reports(repo, config).map_err(Fatal::Io)?;
     if !tracked.is_empty() {

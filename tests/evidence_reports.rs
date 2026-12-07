@@ -7060,6 +7060,23 @@ fn evidence_run_refuses_a_bad_command_line_or_a_bad_start() {
 }
 
 #[test]
+fn with_no_reports_key_evidence_run_and_stamp_name_the_guard_of_a_wrapper() {
+    let r = Repo::with_config("[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n");
+    r.commit("base");
+    for (name, args) in [
+        ("run", vec!["evidence", "run", "--", "true"]),
+        ("stamp", vec!["evidence", "stamp"]),
+    ] {
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 3, "{name}: {out}{err}");
+        let want = format!(
+            "`evidence {name}` needs `[evidence] reports` in spec-dna.toml: set it to the globs of the report files. Until the key is set, a wrapper such as a CI step or a `make` target runs the test command alone, with the guard `grep -q '^reports *= *\\[ *\"' spec-dna.toml` (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)"
+        );
+        assert!(err.contains(&want), "{name}: {err}");
+    }
+}
+
+#[test]
 fn evidence_run_refuses_a_report_that_git_tracks_before_it_starts_the_program() {
     let r = pr(
         "standard",
