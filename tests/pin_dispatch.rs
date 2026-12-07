@@ -1,6 +1,8 @@
-//! Tests of the dispatch to the binary of the pin (D104, ADR 0036). A command
-//! on a tree whose pin has the first 2 numbers of this binary and a lower third
-//! number runs the file `<versions>/<pin>/bin/spec-dna` when it exists.
+//! Tests of the dispatch to the binary of the pin (D104, ADR 0036 and its
+//! amendment of 2026-12-07). A command on a tree whose pin is 0.8.0 or later and
+//! older than this binary runs the file `<versions>/<pin>/bin/spec-dna` when it
+//! exists. The tests use the fixed pins 0.8.0 and 0.8.2, so they run at each
+//! version of the binary after 0.8.2.
 //!
 //! Each test sets `SPEC_DNA_VERSIONS` to a temporary folder, so no test reads
 //! the data folder of the person. Each test also sets or removes
@@ -22,8 +24,15 @@ fn parts() -> (u64, u64, u64) {
     (n.next().unwrap(), n.next().unwrap(), n.next().unwrap())
 }
 
+/// A pin from 0.8.0 that is older than each binary after 0.8.2 (rule 1 of the
+/// change `dispatch-any-pin`). The tests run at each version of the binary.
+const PIN: &str = "0.8.2";
+
+/// The oldest pin that the dispatch serves.
+const FLOOR_PIN: &str = "0.8.0";
+
 /// The older pin of the minor line: the third number minus 1. `None` at a
-/// version `x.y.0`: the unit test of the rule covers that case.
+/// version `x.y.0`. Only the tests of the warning use it.
 fn older_pin() -> Option<String> {
     let (a, b, c) = parts();
     c.checked_sub(1).map(|c| format!("{a}.{b}.{c}"))
@@ -110,7 +119,7 @@ const KEEP_2: &str = "docs/quickstart.md#keep-2-versions";
 
 #[test]
 fn a_command_on_an_older_pin_runs_the_binary_of_the_pin() {
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     let lab = Lab::new();
     let script = lab.install(&pin);
     let r = pinned(&pin);
@@ -134,9 +143,8 @@ fn a_command_on_an_older_pin_runs_the_binary_of_the_pin() {
 
 #[test]
 fn classify_runs_the_binary_of_the_pin() {
-    // `classify` is a read command (rule 14 of the spec `class-floor`). The test
-    // has no effect at a version `x.y.0`, which has no older pin.
-    let Some(pin) = older_pin() else { return };
+    // `classify` is a read command (rule 14 of the spec `class-floor`).
+    let pin = PIN;
     let lab = Lab::new();
     let script = lab.install(&pin);
     let r = pinned(&pin);
@@ -158,20 +166,63 @@ fn classify_runs_the_binary_of_the_pin() {
 }
 
 #[test]
-fn a_command_that_only_warns_runs_the_binary_of_the_pin() {
-    // `status` read the pin and warned in 0.8.1.
-    let Some(pin) = older_pin() else { return };
+fn each_read_command_on_the_pin_0_8_2_runs_the_binary_of_the_pin() {
+    // Rules 1 and 2: the commands that read the pin, also those that only
+    // warned in 0.8.1. The binary of 0.9.0 and later runs the binary of 0.8.2.
     let lab = Lab::new();
-    lab.install(&pin);
-    let r = pinned(&pin);
-    let (code, out, err) = lab.run(&r, &["status"]);
+    let script = lab.install(PIN);
+    let r = pinned(PIN);
+    for args in [
+        &["check", "--json"][..],
+        &["status"],
+        &["next", "a"],
+        &["classify"],
+        &["context", "a"],
+    ] {
+        let (code, out, err) = lab.run(&r, args);
+        assert_eq!(code, 7, "{args:?}: {out}{err}");
+        // The arguments are the same, and the variable is the canonical path.
+        assert!(
+            out.contains(&format!("args: {}\n", args.join(" "))),
+            "{args:?}: {out}"
+        );
+        assert!(
+            out.contains(&format!("dispatched: {}\n", canonical(&script))),
+            "{args:?}: {out}"
+        );
+        // One line on stderr.
+        let line = format!(
+            "spec-dna: spec-dna.toml pins {PIN}, and this binary is {VERSION}; it runs {}\n",
+            script.display()
+        );
+        assert!(err.contains(&line), "{args:?}: {err}");
+        assert_eq!(err.matches("it runs").count(), 1, "{args:?}: {err}");
+    }
+}
+
+#[test]
+fn the_pin_0_8_0_runs_the_binary_of_the_pin() {
+    // 0.8.0 is the floor of the dispatch.
+    let lab = Lab::new();
+    let script = lab.install(FLOOR_PIN);
+    let r = pinned(FLOOR_PIN);
+    let (code, out, err) = lab.run(&r, &["check"]);
     assert_eq!(code, 7, "{out}{err}");
-    assert!(out.contains("args: status\n"), "{out}");
+    assert!(lab.ran(), "{out}{err}");
+    assert!(
+        out.contains(&format!("dispatched: {}\n", canonical(&script))),
+        "{out}"
+    );
+    let line = format!(
+        "spec-dna: spec-dna.toml pins {FLOOR_PIN}, and this binary is {VERSION}; it runs {}\n",
+        script.display()
+    );
+    assert!(err.contains(&line), "{err}");
 }
 
 #[test]
 fn check_staged_runs_the_binary_of_the_pin_of_the_index() {
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     let lab = Lab::new();
     lab.install(&pin);
     // The index pins the older pin, and the working tree pins this binary.
@@ -187,7 +238,7 @@ fn check_staged_runs_the_binary_of_the_pin_of_the_index() {
 #[test]
 fn check_staged_runs_no_script_when_the_index_pins_this_binary() {
     // Guard: the working tree pins the older pin, and the index pins this binary.
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     let lab = Lab::new();
     lab.install(&pin);
     let r = pinned(VERSION);
@@ -201,7 +252,7 @@ fn check_staged_runs_no_script_when_the_index_pins_this_binary() {
 fn upgrade_runs_no_script() {
     // Guard: `upgrade` moves the pin to this binary, so it ran itself: the
     // dry run is a plan with exit code 0 and the move of the pin in its text.
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     let lab = Lab::new();
     lab.install(&pin);
     let r = pinned(&pin);
@@ -223,26 +274,32 @@ fn a_newer_pin_runs_no_script() {
     assert_eq!(code, 3, "{out}{err}");
     assert!(!lab.ran(), "{out}{err}");
     assert!(!err.contains(KEEP_2), "{err}");
+    // The message of 0.9.0 stays: the newer binary on `PATH` runs this pin.
+    assert!(err.contains("--locked --force --git"), "{err}");
+    assert!(!err.contains("--root"), "{err}");
 }
 
 #[test]
-fn a_pin_of_another_minor_line_runs_no_script() {
-    // Guard of Q8.
-    let Some(pin) = other_minor_pin() else { return };
+fn a_pin_before_0_8_0_runs_no_script() {
+    // Guard: 0.8.0 is the floor, also if the file is installed.
+    let pin = "0.7.9";
     let lab = Lab::new();
-    lab.install(&pin);
-    let r = pinned(&pin);
+    lab.install(pin);
+    let r = pinned(pin);
     let (code, out, err) = lab.run(&r, &["check"]);
     assert_eq!(code, 3, "{out}{err}");
     assert!(!lab.ran(), "{out}{err}");
     assert!(!err.contains(KEEP_2), "{err}");
+    // The message of 0.9.0 stays.
+    assert!(err.contains("--locked --force --git"), "{err}");
+    assert!(!err.contains("--root"), "{err}");
 }
 
 #[test]
 fn a_tree_binary_runs_no_script() {
     // Guard of the gap of F8: the `Cargo.toml` of the package `spec-dna` has
     // the version of this binary, so `check` still stops.
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     let lab = Lab::new();
     lab.install(&pin);
     let r = Repo::new();
@@ -256,8 +313,15 @@ fn a_tree_binary_runs_no_script() {
     let (code, out, err) = lab.run(&r, &["check"]);
     assert_eq!(code, 3, "{out}{err}");
     assert!(!lab.ran(), "{out}{err}");
-    // The file is there, so the message does not ask for an install.
+    // The text of rule 4 is the same when the file exists, and no line names
+    // `--force`.
+    let file = lab.dir().join(pin).join("bin").join("spec-dna");
+    assert!(
+        err.contains(&format!("install it as {}", file.display())),
+        "{err}"
+    );
     assert!(!err.contains("Or install it in"), "{err}");
+    assert!(!err.contains("--force"), "{err}");
 }
 
 #[test]
@@ -283,7 +347,7 @@ fn a_pin_that_is_not_3_numbers_runs_no_script() {
 #[test]
 fn a_binary_that_sees_its_own_path_runs_no_script() {
     // Guard of the loop: the variable is the canonical path of this binary.
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     let lab = Lab::new();
     lab.install(&pin);
     let r = pinned(&pin);
@@ -299,13 +363,20 @@ fn a_binary_that_sees_its_own_path_runs_no_script() {
     );
     assert_eq!(code, 3, "{out}{err}");
     assert!(!lab.ran(), "{out}{err}");
+    // The file exists, and the text of rule 4 is the same.
+    let file = lab.dir().join(pin).join("bin").join("spec-dna");
+    assert!(
+        err.contains(&format!("install it as {}", file.display())),
+        "{err}"
+    );
+    assert!(!err.contains("--force"), "{err}");
 }
 
 #[test]
 fn a_path_in_the_variable_that_is_not_this_binary_lets_the_script_run() {
     // Guard of a child process: a hook of `git commit` inherits the variable of
     // another binary, and the binary on `PATH` still runs the binary of the pin.
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     let lab = Lab::new();
     let script = lab.install(&pin);
     let r = pinned(&pin);
@@ -327,18 +398,26 @@ fn a_path_in_the_variable_that_is_not_this_binary_lets_the_script_run() {
 }
 
 #[test]
-fn no_file_gives_exit_3_with_the_line_of_the_folder() {
-    let Some(pin) = older_pin() else { return };
+fn no_file_gives_exit_3_with_the_install_in_the_folder() {
+    // Rule 4: the message names the file and `cargo install --root`, and no
+    // line that writes the binary on `PATH`.
+    let pin = PIN;
     let lab = Lab::new();
     let r = pinned(&pin);
     let (code, out, err) = lab.run(&r, &["check"]);
     assert_eq!(code, 3, "{out}{err}");
     assert!(!lab.ran(), "{out}{err}");
+    let root = lab.dir().join(pin);
     let want = format!(
-        "Or install it in {}/{pin}/bin/, and spec-dna runs it for this tree ({KEEP_2}), unless this tree builds the binary of its own version",
-        lab.dir().display()
+        "To use {pin}, install it as {}, and spec-dna runs it for this tree, unless this tree builds the binary of its own version ({KEEP_2})",
+        root.join("bin").join("spec-dna").display()
     );
     assert!(err.contains(&want), "{err}");
+    let want = format!("--tag v{pin} --root \"{}\" spec-dna", root.display());
+    assert!(err.contains(&want), "{err}");
+    assert!(err.contains("cargo install --locked --git "), "{err}");
+    assert!(!err.contains("--force"), "{err}");
+    assert!(!err.contains("Or install it in"), "{err}");
     assert!(
         err.contains(&format!(
             "spec-dna.toml pins version {pin}, but this binary is {VERSION}."
@@ -351,7 +430,7 @@ fn no_file_gives_exit_3_with_the_line_of_the_folder() {
 fn a_file_that_cannot_run_stops_with_exit_4() {
     // The file exists, but it has no execute mode: the command does not fall
     // back to the rules of this binary, and the message names the file.
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     let lab = Lab::new();
     let dir = lab.dir().join(&pin).join("bin");
     std::fs::create_dir_all(&dir).unwrap();
@@ -369,7 +448,7 @@ fn a_file_that_cannot_run_stops_with_exit_4() {
 fn a_command_that_reads_no_pin_runs_no_script() {
     // Guard: `--version`, `hook`, `outline`, `skill show` and `eval records`
     // read no pin.
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     let lab = Lab::new();
     lab.install(&pin);
     let r = pinned(&pin);
@@ -391,7 +470,7 @@ fn a_command_that_reads_no_pin_runs_no_script() {
 #[test]
 fn a_pin_equal_to_this_binary_runs_no_script() {
     // Guard: no cost and no dispatch where the pin is the version of the binary.
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     let lab = Lab::new();
     lab.install(&pin);
     let r = pinned(VERSION);
@@ -406,7 +485,7 @@ fn a_file_that_is_no_program_stops_with_exit_4() {
     // An executable file of 0 bytes, or of text, would start `/bin/sh`, and a
     // check would pass in silence. Each such file stops the command.
     use std::os::unix::fs::PermissionsExt;
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     for (name, bytes) in [("empty", &b""[..]), ("text", &b"hello\nexit 0\n"[..])] {
         let lab = Lab::new();
         let dir = lab.dir().join(&pin).join("bin");
@@ -439,7 +518,7 @@ fn pinned_lite(pin: &str) -> Repo {
 #[test]
 fn a_pin_key_in_quotes_runs_the_binary_of_the_pin() {
     // Rule 8: the key is read as TOML reads it, so the 2 spellings are 1 key.
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     for key in ["\"spec-dna\"", "'spec-dna'"] {
         let lab = Lab::new();
         lab.install(&pin);
@@ -460,7 +539,7 @@ fn a_pin_key_in_quotes_runs_the_binary_of_the_pin() {
 fn a_configuration_that_is_no_toml_keeps_the_line_scan_of_the_pin() {
     // Guard: the text does not parse, and the key has no quotes. The binary of
     // the pin still runs, as in 0.8.2.
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     let lab = Lab::new();
     lab.install(&pin);
     let r = Repo::new();
@@ -512,7 +591,7 @@ fn a_tree_binary_reads_no_file_of_the_folder_of_the_versions() {
 fn another_binary_keeps_exit_4_for_a_file_that_is_no_program() {
     // Guard of rule 9: the same file in a repository that is no tree of this
     // binary.
-    let Some(pin) = older_pin() else { return };
+    let pin = PIN;
     let lab = Lab::new();
     install_empty(&lab, &pin);
     let r = pinned_lite(&pin);
