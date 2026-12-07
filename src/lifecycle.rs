@@ -3012,12 +3012,18 @@ fn new_rows(ctx: &Ctx, ch: &DiffChange, keyed: &Keyed, branch: &[String]) -> Vec
         own.iter().copied(),
         ch.change.plan.is_some(),
     );
-    let items: Vec<&str> = ch
-        .files
-        .iter()
-        .map(String::as_str)
-        .filter(|i| keyed.tools.item_counts(i))
-        .collect();
+    // At the moment `code`, the row `watch` reads the paths of the diff only
+    // (rule 6). At the moment `plan`, it also reads the items of `Files`, so a
+    // person can raise the class before the approval of the plan.
+    let items: Vec<&str> = if moment == floor::Moment::Code {
+        Vec::new()
+    } else {
+        ch.files
+            .iter()
+            .map(String::as_str)
+            .filter(|i| keyed.tools.item_counts(i))
+            .collect()
+    };
     keyed_rows(ctx, keyed, &own, &items, moment)
 }
 

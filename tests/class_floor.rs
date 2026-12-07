@@ -271,8 +271,31 @@ fn an_item_of_files_that_matches_a_watch_glob_gives_sd917() {
         &["src/dose.py", "ci/test.yml"],
         &|r: &Repo| r.write("ci/test.yml", "name: test\n"),
     );
-    // The diff has no path of `ci/`: only the item of `Files` does.
+    // The diff has no path of `ci/`: only the item of `Files` does. The diff
+    // holds the plan alone, so the moment is `plan` and the item counts (rule 6
+    // of the change `class-proposal-noise`).
+    touch_plan(&r);
+    let out = run_check(&r);
+    assert!(
+        one_sd917(&out).ends_with(&below(&watch("ci/test.yml", "ci/**"))),
+        "{out}"
+    );
+}
+
+#[test]
+fn at_the_moment_code_an_item_of_files_that_the_diff_does_not_touch_gives_no_row() {
+    // Rule 6. The same plan, and the diff holds the code: the moment is `code`.
+    let r = project_with(
+        &config("standard", "watch-paths = [\"ci/**\"]\n", ""),
+        &intent("accepted", None),
+        &["src/dose.py", "ci/test.yml"],
+        &|r: &Repo| r.write("ci/test.yml", "name: test\n"),
+    );
     touch(&r);
+    let out = run_check(&r);
+    assert!(!has(&out, "SD917"), "{out}");
+    // The control: the diff touches the watched path.
+    r.write("ci/test.yml", "name: test again\n");
     let out = run_check(&r);
     assert!(
         one_sd917(&out).ends_with(&below(&watch("ci/test.yml", "ci/**"))),
@@ -1032,7 +1055,7 @@ fn an_item_of_files_that_names_a_file_of_the_tool_does_not_count() {
             r.write(".claude/agents/acceptor.md", "old\n");
         },
     );
-    touch(&r);
+    touch_plan(&r);
     let out = run_check(&r);
     assert!(!has(&out, "SD917"), "{out}");
     // The control: an item of another path counts.
@@ -1042,7 +1065,7 @@ fn an_item_of_files_that_names_a_file_of_the_tool_does_not_count() {
         &["src/dose.py", "ci/test.yml"],
         &|r: &Repo| r.write("ci/test.yml", "name: test\n"),
     );
-    touch(&r);
+    touch_plan(&r);
     let out = run_check(&r);
     assert!(
         one_sd917(&out).ends_with(&below(&watch("ci/test.yml", "ci/**"))),
@@ -1650,7 +1673,7 @@ fn item_names_a_copy(key: Option<bool>) -> Repo {
         &["src/dose.py", ADAPTER_COPY],
         &one_copy_in_the_base,
     );
-    touch(&r);
+    touch_plan(&r);
     r
 }
 
