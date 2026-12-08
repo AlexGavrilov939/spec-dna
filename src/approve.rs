@@ -45,19 +45,30 @@ pub fn run(
     base: Option<&str>,
     json: bool,
 ) -> Result<u8, Fatal> {
-    let done = if artifact == "acceptance" {
+    if artifact == "acceptance" {
         approve_acceptance(repo, slug, base, json)
     } else {
         approve_artifact(repo, slug, artifact, base, json)
-    };
-    done.map_err(no_commit)
+    }
 }
 
-/// The error with the words that no approval was made.
-fn no_commit(f: Fatal) -> Fatal {
-    let say = |m: String| format!("no approval commit was made: {m}");
+/// The start of the message when `HEAD` holds commits that the command did not
+/// make alone: it cannot say that no approval commit exists.
+const NOT_CONFIRMED: &str = "the approval is not confirmed";
+
+/// The error of a run of `approve` with the words that no approval was made.
+/// `main` calls it for each error of the command, also for one that comes before
+/// [`run`], so no path leaves the words out.
+pub fn no_commit(f: Fatal) -> Fatal {
+    let say = |m: String| {
+        if m.starts_with(NOT_CONFIRMED) {
+            m
+        } else {
+            format!("no approval commit was made: {m}")
+        }
+    };
     match f {
-        Fatal::Usage(m) => Fatal::Usage(m),
+        Fatal::Usage(m) => Fatal::Usage(say(m)),
         Fatal::Config(m) => Fatal::Config(say(m)),
         Fatal::Io(m) => Fatal::Io(say(m)),
         Fatal::NotFound(m) => Fatal::NotFound(say(m)),
@@ -189,7 +200,7 @@ fn commit_one(
     }
     if parents != [before.clone()] {
         return Err(Fatal::Refused(format!(
-            "`HEAD` ({}) is not one commit on the old `HEAD`, so a commit hook made another commit; read the commits with `git log {}..HEAD`, see with `spec-dna check` whether the approval stands, and fix the hook",
+            "{NOT_CONFIRMED}: `HEAD` ({}) is not one commit on the old `HEAD`, so a commit hook made another commit; read the commits with `git log {}..HEAD`, see with `spec-dna check` whether the approval stands, and fix the hook",
             short,
             before.get(..12).unwrap_or(&before)
         )));
