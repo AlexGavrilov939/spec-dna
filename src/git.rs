@@ -849,6 +849,48 @@ impl Git {
             .success())
     }
 
+    /// The object id that git would store for `bytes` at the literal path: the
+    /// line ends and the clean filters of the path apply, as for `git add`.
+    pub fn stored_id(&self, path: &str, bytes: &[u8]) -> Result<String, String> {
+        let arg = format!("--path={path}");
+        let mut child = self
+            .cmd(&["hash-object", &arg, "--stdin"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("cannot run git: {e}"))?;
+        let mut stdin = child.stdin.take().ok_or("git has no standard input")?;
+        let write = std::thread::scope(|s| {
+            let write = s.spawn(move || stdin.write_all(bytes));
+            let out = child.wait_with_output();
+            (write.join(), out)
+        });
+        let (Ok(Ok(())), Ok(out)) = write else {
+            return Err("git hash-object failed".to_string());
+        };
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
+    /// The object id of the literal path in `HEAD`, or `None`.
+    pub fn id_in_head(&self, path: &str) -> Option<String> {
+        let spec = format!("HEAD:{path}");
+        let out = self
+            .run(&["rev-parse", "--verify", "--quiet", &spec])
+            .ok()?;
+        Some(String::from_utf8_lossy(&out).trim().to_string())
+    }
+
+    /// Writes the file of the index back to the working tree, with the line
+    /// ends and the filters of the path.
+    pub fn restore_from_index(&self, path: &str) -> Result<(), String> {
+        let spec = format!(":(literal){path}");
+        self.run(&["checkout", "--quiet", "--", &spec]).map(|_| ())
+    }
+
     /// The folder of the hooks, as git names it.
     pub fn hooks_dir(&self) -> Option<String> {
         let out = self.run(&["rev-parse", "--git-path", "hooks"]).ok()?;

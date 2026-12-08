@@ -135,12 +135,21 @@ fn same_text(a: &[u8], b: &[u8]) -> bool {
     crate::record::to_lf(a) == crate::record::to_lf(b)
 }
 
-/// Writes the text of `HEAD` back over the edit of an ended run, and says so.
-fn start_again(repo: &Repo, path: &str, head: &str) -> Result<(), Fatal> {
+/// True if git would store the 2 texts as one file at the path: the line ends
+/// and the clean filters of the path apply.
+fn stored_as_one(repo: &Repo, path: &str, a: &str, b: &str) -> Result<bool, Fatal> {
+    let id = |t: &str| repo.git.stored_id(path, t.as_bytes()).map_err(Fatal::Io);
+    Ok(a == b || id(a)? == id(b)?)
+}
+
+/// Writes the file of `HEAD` back over the edit of an ended run, and says so.
+/// The caller has passed each check that can refuse, so no edit of a person is
+/// lost with no commit.
+fn start_again(repo: &Repo, path: &str) -> Result<(), Fatal> {
     eprintln!(
         "note: `{path}` held the edit of an earlier `approve` that made no commit; the command starts again from the text of HEAD"
     );
-    std::fs::write(repo.root.join(path), head).map_err(|e| Fatal::Io(format!("{path}: {e}")))
+    repo.git.restore_from_index(path).map_err(Fatal::Io)
 }
 
 /// Writes `new` to `path` and commits the file alone. A failure puts `old` back.
@@ -180,7 +189,7 @@ fn commit_one(
     }
     if parents != [before.clone()] {
         return Err(Fatal::Refused(format!(
-            "`HEAD` is not one commit on the old `HEAD` ({}), so a commit hook made another commit; read the commits with `git log {}..HEAD`",
+            "`HEAD` ({}) is not one commit on the old `HEAD`, so a commit hook made another commit; read the commits with `git log {}..HEAD`, see with `spec-dna check` whether the approval stands, and fix the hook",
             short,
             before.get(..12).unwrap_or(&before)
         )));
@@ -194,10 +203,19 @@ fn commit_one(
         .flatten();
     let why = if repo.git.head_paths().map_err(Fatal::Io)? != [path] {
         Some("it changes more than that file")
-    } else if !committed.is_some_and(|b| same_text(&b, new.as_bytes())) {
-        Some("its file is not the text that the command wrote")
-    } else {
+    } else if committed.is_some_and(|b| same_text(&b, new.as_bytes()))
+        || repo.git.id_in_head(path)
+            == Some(
+                repo.git
+                    .stored_id(path, new.as_bytes())
+                    .map_err(Fatal::Io)?,
+            )
+    {
+        // A clean filter of the path can store other bytes than the command
+        // wrote: the id that git gives for those bytes then matches.
         None
+    } else {
+        Some("its file is not the text that the command wrote")
     };
     if let Some(why) = why {
         return Err(Fatal::Refused(format!(
@@ -245,16 +263,17 @@ fn approve_artifact(
         }
     };
     // An ended run: the status line alone, from `draft` to the approval value.
+    let mut ended = false;
     if let Some((head, work)) = unstaged_edit(repo, &path)?
         && frontmatter::set_field(&head, "status", "draft").as_deref() == Some(head.as_str())
-        && frontmatter::set_field(&head, "status", approved)
-            .is_some_and(|t| same_text(t.as_bytes(), work.as_bytes()))
+        && let Some(written) = frontmatter::set_field(&head, "status", approved)
+        && stored_as_one(repo, &path, &written, &work)?
     {
-        start_again(repo, &path, &head)?;
+        ended = true;
         status = "draft".to_string();
     }
     // Step 3: the file is tracked and has the text of HEAD.
-    let clean = repo.git.is_clean_in_head(&path).map_err(Fatal::Io)?;
+    let clean = ended || repo.git.is_clean_in_head(&path).map_err(Fatal::Io)?;
     if !clean {
         return Err(Fatal::Refused(format!(
             "commit the text of `{path}` first; an approval commit changes the `status` line alone"
@@ -300,6 +319,9 @@ fn approve_artifact(
         )));
     }
     // Step 8: the new text. Only the value of the `status` line changes.
+    if ended {
+        start_again(repo, &path)?;
+    }
     let full = repo.root.join(&path);
     let old = std::fs::read_to_string(&full).map_err(|e| Fatal::Io(format!("{path}: {e}")))?;
     let new = frontmatter::set_field(&old, "status", approved).ok_or_else(|| {
@@ -368,20 +390,21 @@ fn approve_acceptance(
     }
     let author = repo.git.author_email().map_err(Fatal::Io)?;
     // An ended run: the list alone, with no entry but those of `HEAD` and the
-    // address of the author.
+    // address of the author. `ended` holds the text of `HEAD`.
+    let mut ended: Option<String> = None;
     if let Some((head, work)) = unstaged_edit(repo, &path)? {
         let known = crate::record::ack_entries(&head);
         let list = crate::record::ack_entries(&work);
         if list
             .iter()
             .all(|e| known.contains(e) || e.eq_ignore_ascii_case(&author))
-            && crate::record::set_acknowledged_by(&head, &list)
-                .is_some_and(|t| same_text(t.as_bytes(), work.as_bytes()))
+            && let Some(written) = crate::record::set_acknowledged_by(&head, &list)
+            && stored_as_one(repo, &path, &written, &work)?
         {
-            start_again(repo, &path, &head)?;
+            ended = Some(head);
         }
     }
-    if !repo.git.is_clean_in_head(&path).map_err(Fatal::Io)? {
+    if ended.is_none() && !repo.git.is_clean_in_head(&path).map_err(Fatal::Io)? {
         return Err(Fatal::Refused(format!(
             "commit the text of `{path}` first; an approval commit changes the `acknowledged-by` line alone"
         )));
@@ -395,7 +418,10 @@ fn approve_acceptance(
             "`{author}` is not in `[change] approvers`, so the commit gives no approval; set `user.email` or `GIT_AUTHOR_EMAIL` to an approver"
         )));
     }
-    let old = std::fs::read_to_string(&full).map_err(|e| Fatal::Io(format!("{path}: {e}")))?;
+    let mut old = match &ended {
+        Some(head) => head.clone(),
+        None => std::fs::read_to_string(&full).map_err(|e| Fatal::Io(format!("{path}: {e}")))?,
+    };
     if let Err(e) = crate::record::Record::parse(&old) {
         return Err(Fatal::Refused(format!(
             "`{path}` is not a record that `approve` can read: {e}"
@@ -439,6 +465,11 @@ fn approve_acceptance(
             "`{path}` is already acknowledged by `{author}` ({}), and that entry counts. Run `spec-dna next {slug}` for the next step",
             checkout(repo, &branch)
         )));
+    }
+    if ended.is_some() {
+        start_again(repo, &path)?;
+        // The working tree can have other line ends than the file of `HEAD`.
+        old = std::fs::read_to_string(&full).map_err(|e| Fatal::Io(format!("{path}: {e}")))?;
     }
     let mut text = old.clone();
     let mut commit: Option<String> = None;
