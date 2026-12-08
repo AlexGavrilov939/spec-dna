@@ -31,7 +31,7 @@ The rules are the rules of [the spec](spec.md). Each test fails on the base `739
 - [x] t5: Write the test of rule 6 and then the code. R: `core-engineer`. Files: `tests/classify_cmd.rs`, `src/stage.rs`. Verify: `cargo test --test classify_cmd` passes.
 - [x] t6: Write the test of rule 7 and then the code. R: `diagnostics-engineer`. Files: `tests/evidence_reports.rs`, `src/main.rs`. Verify: `cargo test --test evidence_reports` passes.
 - [x] t7: Write rules 1 to 7 in the reference pages and the guide. R: `docs-editor`. Files: `docs/commands.md`, `docs/test-report.md`, `docs/guides/change.md`. Verify: `pre-commit run --all-files` passes.
-- [ ] t8: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open blocker.
+- [x] t8: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open blocker.
 - [ ] t9: Run the acceptance pass: `spec-dna next wrapper-and-notes` prints the prompt of the agent `acceptor`. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 - [ ] t10: Run `spec-dna finish wrapper-and-notes --dry-run`, read the diff, then run `spec-dna finish wrapper-and-notes`. R: the main session. Files: none: `finish` deletes the folder of the change. Verify: `spec-dna finish wrapper-and-notes --dry-run` passes.
 
