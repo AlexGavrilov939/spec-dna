@@ -14,7 +14,7 @@ A real project finishes changes whose code merged long before. This costs too mu
 - `next` blames an uncommitted file that has no part in it for a stale record. The cause was commits of the base.
 - After a stale record is deleted and staged, `next` says that the record "has an edit".
 
-After this change, a base commit outside the lines that the record checked does not make the record stale ([ADR 0032, amendment of 2026-12-08](../../adr/0032-acceptance-in-one-pass.md#2026-12-08-the-record-of-merged-work)). `next` names the right step and the real cause.
+After this change, a base commit that only adds lines to a listed file does not make the record stale, unless it brings back a line that the work removed ([ADR 0032, amendment of 2026-12-08](../../adr/0032-acceptance-in-one-pass.md#2026-12-08-the-record-of-merged-work)). `next` names the right step and the real cause.
 
 The class is `higher-risk`, because the change sets when a record is stale (SD929).
 
@@ -24,7 +24,7 @@ Each open `finish` of a real project pays this cost again with each commit of th
 
 ## Out of scope
 
-- The carry-over of an acknowledgement to a new record: a record that the base changed only outside the lines that it checked keeps its text and its entries. A record that is stale gets a new acknowledgement.
+- The carry-over of an acknowledgement to a new record: a record whose files the base changed only by added lines keeps its text and its entries. A record that is stale gets a new acknowledgement.
 - A record of work that is not merged: an edit of a listed path makes it stale, as in 0.9.0.
 - The `paths` that `accept` composes.
 - A tag, a version or a release: the release pull request sets the version and `CHANGELOG.md`.

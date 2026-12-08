@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The finish of work that merged long ago: plan
 
@@ -23,9 +23,9 @@ status: approved
 The rules are the rules of [the spec](spec.md). Each test fails on the base `739024b1`, unless it says "guard". The tests are committed first, in a commit of their own, and then the code. `R:` names the responsible agent of each task.
 
 - [x] t1: Write the fixture and the tests of rules 9, 10 and 11: a branch after the recipe of SD929 shows `finish`, the proof item is optional for merged work, and a deleted record is named as deleted. R: `test-engineer`. Files: `tests/accept_next.rs`. Verify: `cargo test --test accept_next` fails in the new tests only.
-- [x] t2: Write the tests of rules 1 to 8. A base edit outside the work lines leaves the record fresh after `finish` on a test merge, and the acknowledgement counts. A base edit of a work line, a revert of the work, a re-insert of deleted lines, a branch edit, open work, a rebase and a moved anchor give SD929. `next` names the base and its commits when an unrelated file is uncommitted. R: `diagnostics-engineer`. Files: `tests/merged_work.rs`. Verify: `cargo test --test merged_work` fails in the new tests, and its guards pass.
-- [x] t3: Add the anchor of rule 1, the walk of rule 2 and the hunks of rule 4, with unit tests of the header reader. R: `core-engineer`. Files: `src/git.rs`. Verify: `cargo test --bin spec-dna git::` passes.
-- [x] t4: Write the work lines and the check of rules 3, 4 and 6, with unit tests of the moved spans and of the conflicts. R: `diagnostics-engineer`. Files: `src/acceptance.rs`, `src/lifecycle.rs`. Verify: `cargo test --bin spec-dna acceptance::` passes.
+- [x] t2: Write the tests of rules 1 to 8. A base commit that only adds lines leaves the record fresh after `finish` on a test merge, and the acknowledgement counts. A base commit that removes or changes a line, a revert of the work, a re-insert of deleted lines, a branch edit, open work, a rebase and a moved anchor give SD929. `next` names the base and its commits when an unrelated file is uncommitted. R: `diagnostics-engineer`. Files: `tests/merged_work.rs`. Verify: `cargo test --test merged_work` fails in the new tests, and its guards pass.
+- [x] t3: Add the anchor of rule 1 and the walk of rule 2, with their unit tests. R: `core-engineer`. Files: `src/git.rs`. Verify: `cargo test --bin spec-dna git::` passes.
+- [x] t4: Write the check of rules 3, 4 and 6, with unit tests of rule 4. R: `diagnostics-engineer`. Files: `src/acceptance.rs`, `src/lifecycle.rs`. Verify: `cargo test --bin spec-dna acceptance::` passes.
 - [x] t5: Write rules 1 and 5 in `accept`. R: `core-engineer`. Files: `src/accept.rs`. Verify: `cargo test --test accept_cmd --test accept_followup --test accept_stop` passes.
 - [x] t6: Write rules 7, 9, 10 and 11 in `next`. R: `core-engineer`. Files: `src/stage.rs`. Verify: `cargo test --test accept_next --test merged_work` passes in these tests.
 - [x] t7: Write the notes of rule 8. R: `diagnostics-engineer`. Files: `src/finish.rs`, `src/main.rs`, `src/lifecycle.rs`. Verify: `cargo test --test merged_work --test acceptance_checks --test finish` passes.

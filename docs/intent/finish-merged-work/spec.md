@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The finish of work that merged long ago: spec
 
@@ -19,13 +19,13 @@ Condition c1: a diff of the branch against the base exists, P is not in it, and 
 
 Condition c2: P is a text file at R and in the checked tree, with the mode 100644 or 100755, the same on both.
 
-Condition c3: the work lines of P have no change (rule 4). With no R, each differing path is stale.
+Condition c3: rule 4 holds for P. With no R, each differing path is stale.
 
-Rule 4: The work lines come from 3 diffs with `-U0` and fixed options that the git config of the user does not change: B to E (B is the first parent of A, or the empty tree), E to R, and R to the checked tree. Each runs once for all paths. A path that one of them adds or deletes, or shows as binary, is stale. The spans of B to E are its lines on the side of E; a pure deletion gives a gap. A span has margin 0 when its hunk deletes nothing, else margin 1. The spans move to R through E to R: a line that such a hunk changes leaves the work, and a line below a hunk shifts by its size change. A path with no span left is stale. Then each span grows, in both directions, over each next line of R whose text is one of the lines that its hunk of B to E added or removed, because a diff can place a change at any line of such a run. A span of lines `[c, d]` with margin m guards `[c-m, d+m]`; a gap after line c guards `[c+1-m, c+m]`. A hunk of R to the checked tree conflicts when its lines on the side of R overlap a guarded range, or when it inserts between 2 guarded lines of one range. A conflict makes P stale.
+Rule 4: Condition c3 reads P as lists of lines, split at `\n`, and runs no diff: at B (the first parent of A; with none, or with no file there, an empty list), at E, at R and in the checked tree. P keeps its record only when both of these hold. First, each line of P at R is in the checked file, in the same order: the base only added lines. Second, no line text that occurs more often at B than at E, or more often at E than at R, occurs more often in the checked file than at R. The files come from one batch read. A path that R or the checked tree does not have is stale.
 
 Rule 5: `accept` keeps its exact compare: a second entry needs the `tree` and the `paths` that the repository gives now. When only rule 3 keeps a record fresh, the refusal of a second `accept` says that the record is fresh for `finish`, and that a new entry needs a new record.
 
-Rule 6: The cause in SD929. When no differing path is in the diff of the branch, and each one has another entry at the base than at M, the message says ``the base changed `<P>` after the acceptance (<commit>, <commit> and <n> more)``, with the reason of the path: the lines that the record checked changed, or why rule 3 gives no relief. The commits come from one `git log --no-merges R..HEAD -- <paths>`, at most 4. With no R, it says that no commit of the branch holds the tree of the record (a rebase, or a record that the base has): merge the base, do not rebase. Else the message and the cause of 0.9.0 stay, also when the branch changed a path and set it back to the text of the base.
+Rule 6: The cause in SD929. When no differing path is in the diff of the branch, and each one has another entry at the base than at M, the message says ``the base changed `<P>` after the acceptance (<commit>, <commit> and <n> more)``, with the reason of the path: the base removed or changed a line of the file, the base brought back a removed line, or why rule 3 gives no relief. The commits come from one `git log --no-merges R..HEAD -- <paths>`, at most 4. With no R, it says that no commit of the branch holds the tree of the record (a rebase, or a record that the base has): merge the base, do not rebase. Else the message and the cause of 0.9.0 stay, also when the branch changed a path and set it back to the text of the base.
 
 Rule 7: For a cause of the base, the record item of `next` says ``the record `<path>` is stale, because the base changed `<P>` after the acceptance (<commits>): delete it, commit, and start <who> with the prompt `<line>` again``. It never offers a follow-up. An uncommitted edit that `accept` refuses is one more clause at the end: ``; first commit <paths>: `accept` refuses an uncommitted edit``. It does not replace the cause.
 
@@ -49,15 +49,15 @@ Rule 11: When `HEAD` holds the record and the working tree or the index deleted 
 
 ## Concerns
 
-- [x] A base commit can undo the work, and a 3-way merge of 2 equal changes is clean. Resolved: rule 4 compares line ranges, so a revert of a work line is a conflict. Task t2 tests it.
-- [x] A diff can place a change at any line of a run of equal lines. A base commit that undid the work and edited a line next to the run passed the first form of rule 4. Resolved: a span grows over the run.
-- [x] A line that the work deleted can come back away from its place, and the record stays fresh. Resolved: a stated limit. It is one of the base edits of other lines.
+- [x] A base commit can undo the work, and a 3-way merge of 2 equal changes is clean. Resolved: rule 4 needs each line of R in the checked file, so no line can be taken away, and a removed line cannot come back. Task t2 tests it.
+- [x] A rule that compared the places of diff hunks failed 2 times: a diff can place a change at any of several equal lines. Resolved: rule 4 reads no diff.
+- [x] The relief is small: a base commit that changes or removes any line of a listed file makes the record stale. Resolved: a stated limit. The report of 0.9.1 asks the owner whether the real base commits only added lines.
 - [x] A branch can delete and add `plan.md` again to move the anchor. Resolved by rule 1: the anchor comes from the base.
-- [x] A base edit of other lines can change what the work means. Resolved: a stated limit of the amendment.
-- [x] A commit of the work after E that does not change the folder counts as a base commit. Resolved: a stated limit of the amendment.
-- [x] A work that changed no line of a listed file gives that file no work line, so each base edit of it stays stale. Resolved: the strict side. The report of 0.9.1 asks the owner about it.
+- [x] An added line can change what the work means: it can sit between the lines of the work, override one or make one dead. Resolved: a stated limit of the amendment.
+- [x] A commit of the work after E that does not change the folder is in the file at R. Resolved: rule 4 keeps each line of R, and its second part reads the texts that left between E and R.
+- [x] A file that the work did not change gets the same relief. Resolved: the base only added lines to what the acceptor read.
 - [x] The new git processes can slow `status` and `next`. Resolved: they run only when a hash differs (rule 3), and for the note only when the tip is not the base. The benchmark of the release measures it.
 
 ## Open questions
 
-- [x] Q1: does an acknowledgement carry over to a new record when the deviation texts did not change? Answer: no in 0.9.1. With rule 3 the record that the base changed elsewhere stays, with its entries. A carry-over would let an entry outlive the text that it acknowledged.
+- [x] Q1: does an acknowledgement carry over to a new record when the deviation texts did not change? Answer: no in 0.9.1. With rule 3 the record whose files the base changed only by added lines stays, with its entries. A carry-over would let an entry outlive the text that it acknowledged.
