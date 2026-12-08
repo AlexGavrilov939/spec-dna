@@ -482,7 +482,7 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
             let listed = tree::entries_for(&repo.git, &r.paths).map_err(Fatal::Io)?;
             if !tree::matches(r.last_tree(), &record::tree_hash(&listed, &r.paths)) {
                 return Err(Fatal::Refused(format!(
-                    "`{record_path}` is fresh for `finish`: the base changed a path that it lists outside the lines that it checked. Its `tree` is not the tree of the repository now, so a new entry needs a new record: delete the record and accept again"
+                    "`{record_path}` is fresh for `finish`: the base only added lines to a path that it lists. Its `tree` is not the tree of the repository now, so a new entry needs a new record: delete the record and accept again"
                 )));
             }
         }
