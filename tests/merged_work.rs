@@ -534,9 +534,11 @@ fn a_record_that_the_base_has_gets_no_relief() {
     );
 }
 
-/// Guard: the branch merges a base edit of a work line, then writes the same
+/// The branch merges a base edit of a work line, then writes the same
 /// record again over the old text of the line and puts the base text back. R is
-/// then a commit whose version of the file the base does not have.
+/// then a commit whose version of the file the base does not have, so there is no
+/// relief. The base did not change the path after M, so the cause is the cause of
+/// 0.9.0 (rule 6).
 #[test]
 fn a_record_written_again_over_an_old_version_gets_no_relief() {
     let r = merged("");
@@ -553,11 +555,51 @@ fn a_record_written_again_over_an_old_version_gets_no_relief() {
     r.commit("the line of the base");
     let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
     assert_eq!(code, 1, "{out}{err}");
-    assert!(has(&format!("{out}{err}"), "SD929"), "{out}{err}");
+    let all = format!("{out}{err}");
+    assert!(has(&all, "SD929"), "{all}");
     assert!(
-        format!("{out}{err}").contains("a version of it that the base does not have"),
-        "{out}{err}"
+        all.contains("the hash of the code that `paths` lists"),
+        "{all}"
     );
+    assert!(!all.contains("the base changed"), "{all}");
+}
+
+/// Rule 6: the branch changes a path after the acceptance and sets it back to
+/// the text of the base. The path is not in the diff of the branch, and the base
+/// did not change it: the cause is the cause of 0.9.0, with the follow-up.
+#[test]
+fn a_path_that_the_branch_sets_back_keeps_the_cause_of_0_9_0_and_the_follow_up() {
+    let r = start("");
+    r.write(INTENT, INTENT_TEXT);
+    r.write(PLAN, &plan(&[CFG, "extra.cfg"], false));
+    r.commit("the intent and the plan");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    set_key(&r, 3, "2");
+    r.write("extra.cfg", "a = 1\n");
+    r.write(PLAN, &plan(&[CFG, "extra.cfg"], true));
+    r.commit("the work");
+    accept(&r);
+    let note = "\n[[finding]]\nacceptor = 1\nseverity = \"note\"\npath = \"build.cfg\"\ntext = \"The limit is not needed.\"\n";
+    r.write(RECORD, &format!("{}{note}", r.read(RECORD)));
+    r.commit_as("a note", AGENT);
+    set_key(&r, 3, "1");
+    r.commit("set the line back");
+    let out = next(&r);
+    let item = record_item(&out);
+    assert!(
+        item.contains("the record is stale after a fix of an open note"),
+        "{out}"
+    );
+    assert!(item.contains("--follow-up --brief"), "{out}");
+    let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+    let all = format!("{out}{err}");
+    assert!(
+        all.contains("the hash of the code that `paths` lists"),
+        "{all}"
+    );
+    assert!(!all.contains("the base changed"), "{all}");
 }
 
 // Rule 1: the anchor comes from the base.
@@ -655,9 +697,15 @@ fn next_finish_and_check_print_the_note_of_the_local_tip() {
     assert!(err.contains(&format!("note: {note}")), "{err}");
     assert!(!out.contains(&note), "{out}");
     finish(&r);
+    // `finish` deleted the folder, so `next` has no change to name.
+    let note = note.replace(
+        &format!("merge the base, then run `spec-dna next {SLUG}`"),
+        "the fix of SD929 applies after the merge of the base",
+    );
     let (code, out, err) = check(&r);
     assert_eq!(code, 0, "{out}{err}");
     assert!(err.contains(&format!("note: {note}")), "{err}");
+    assert!(!err.contains("spec-dna next"), "{err}");
     assert!(!out.contains(&note), "{out}");
     assert_eq!(err.matches(&note).count(), 1, "{err}");
 }
