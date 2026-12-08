@@ -562,6 +562,81 @@ fn approve_starts_again_after_a_run_that_was_ended() {
     assert!(err.contains("commit the text of"), "{err}");
 }
 
+/// Checks the file out again, so that it has the line ends and the filters of
+/// the configuration of now.
+fn check_out_again(r: &Repo, path: &str) {
+    std::fs::remove_file(r.dir.join(path)).unwrap();
+    r.git(&["checkout", "-q", "--", path]);
+}
+
+#[test]
+fn approve_starts_again_when_git_converts_the_line_ends() {
+    let r = with_draft_intent();
+    r.git(&["config", "core.autocrlf", "true"]);
+    check_out_again(&r, INTENT);
+    assert!(r.read(INTENT).contains("\r\n"));
+    r.write(
+        INTENT,
+        &r.read(INTENT)
+            .replacen("status: draft", "status: accepted", 1),
+    );
+    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(r.git_out(&["status", "--porcelain"]).is_empty(), "{err}");
+}
+
+#[test]
+fn approve_accepts_its_commit_of_a_file_with_a_git_filter() {
+    let r = start_branch();
+    let text = format!("{}\n<!-- $Id$ -->\n", intent("draft", "higher-risk"));
+    step(
+        &r,
+        AGENT,
+        "intent draft",
+        &[(".gitattributes", "*.md ident\n"), (INTENT, &text)],
+    );
+    check_out_again(&r, INTENT);
+    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(last_paths(&r), [INTENT]);
+}
+
+#[test]
+fn approve_keeps_an_edit_of_a_person_when_it_refuses() {
+    // The edit looks like the leftover, but the author is no approver.
+    let r = with_draft_intent();
+    r.write(INTENT, &intent("accepted", "higher-risk"));
+    let (code, out, err) = approve(&r, STRANGER, &["valve-timeout", "intent"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert_eq!(r.read(INTENT), intent("accepted", "higher-risk"));
+    // New line ends are an edit of their own, not the leftover.
+    let r = with_draft_intent();
+    r.git(&["config", "core.autocrlf", "false"]);
+    let crlf = intent("accepted", "higher-risk").replace('\n', "\r\n");
+    r.write(INTENT, &crlf);
+    let before = head(&r);
+    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("commit the text of"), "{err}");
+    assert_eq!(r.read(INTENT), crlf);
+    assert_eq!(head(&r), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn approve_says_what_to_do_when_a_hook_adds_a_commit() {
+    let r = with_draft_intent();
+    hook(
+        &r,
+        "post-commit",
+        "git -c core.hooksPath=/dev/null commit -q --allow-empty -m extra",
+    );
+    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("spec-dna check"), "{err}");
+    assert!(err.contains("fix the hook"), "{err}");
+}
+
 #[cfg(unix)]
 #[test]
 fn approve_restores_the_file_when_the_commit_fails() {
