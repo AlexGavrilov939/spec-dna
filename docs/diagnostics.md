@@ -361,7 +361,7 @@ Each listed path that differs from R makes the record stale, unless all 4 condit
 1. The tree of the base has the plan. A and E exist, and each is M or an ancestor of M.
 2. The diff of the branch against the base does not have the path. The path has the same entry at R and at M.
 3. The path is a text file at R and now (no NUL byte), with the mode 100644 or 100755, the same at both.
-4. The base only added lines to the path, and no removed line came back.
+4. The base only added lines to the path, and no line text that the work made rarer came back.
 
 Condition 4 reads no diff, because a diff can place a change at any of several equal lines. It reads the file as a list of lines in 4 versions: at the first parent of A, at E, at R and in the tree that the check reads. A version with no file, or an A with no parent, gives an empty list. A line ends at a line feed, so a carriage return is a part of its text. A last line with no line feed is equal to the same line with one. Both of these must be true:
 
@@ -380,7 +380,7 @@ The cause in the message depends on who changed the path:
 
 Limits:
 
-- The rule proves that each line of the file at R is there, in order, and that no removed line came back. An added line can change what the others mean: it can sit between the lines of the work, override one or make one dead.
+- The rule proves that each line of the file at R is there, in order, and that no line text that the work made rarer came back. An added line can change what the others mean: it can sit between the lines of the work, override one or make one dead. A removed line can come back where the work only moved it or renamed its file, or where another commit added the same text between the plan and the work.
 - A change or a removal of any line of a listed file makes the record stale, also far from the work.
 - Condition 4 compares texts only. Thus an added empty line or `}` makes the record stale if such a line left the file before the record.
 - A rebase, and a record that the base has, get no relief. Merge the base.

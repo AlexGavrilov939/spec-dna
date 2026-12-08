@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The finish of work that merged long ago: spec
 
@@ -21,7 +21,7 @@ Condition c2: P is a text file at R and in the checked tree, with the mode 10064
 
 Condition c3: rule 4 holds for P. With no R, each differing path is stale.
 
-Rule 4: Condition c3 reads P as lists of lines, split at `\n`, and runs no diff: at B (the first parent of A; with none, or with no file there, an empty list), at E, at R and in the checked tree. P keeps its record only when both of these hold. First, each line of P at R is in the checked file, in the same order: the base only added lines. Second, no line text that occurs more often at B than at E, or more often at E than at R, occurs more often in the checked file than at R. The files come from one batch read. A path that R or the checked tree does not have is stale, and so is a path whose file at B or at E git has in the tree and cannot read, as in a partial clone.
+Rule 4: Condition c3 reads P as lists of lines, split at `\n` (a last line with a line feed and without one are the same), and runs no diff: at B (the first parent of A; with none, or with no file there, an empty list), at E, at R and in the checked tree. P keeps its record only when both of these hold. First, each line of P at R is in the checked file, in the same order: the base only added lines. Second, no line text that occurs more often at B than at E, or more often at E than at R, occurs more often in the checked file than at R. The files come from one batch read. A path that R or the checked tree does not have is stale, and so is a path whose file at B or at E git has in the tree and cannot read, as in a partial clone.
 
 Rule 5: `accept` keeps its exact compare: a second entry needs the `tree` and the `paths` that the repository gives now. When only rule 3 keeps a record fresh, the refusal of a second `accept` says that the record is fresh for `finish`, and that a new entry needs a new record.
 
@@ -49,7 +49,8 @@ Rule 11: When `HEAD` holds the record and the working tree or the index deleted 
 
 ## Concerns
 
-- [x] A base commit can undo the work, and a 3-way merge of 2 equal changes is clean. Resolved: rule 4 needs each line of R in the checked file, so no line can be taken away, and a removed line cannot come back. Task t2 tests it.
+- [x] A base commit can undo the work, and a 3-way merge of 2 equal changes is clean. Resolved: rule 4 needs each line of R in the checked file, so no line can be taken away. A removed line cannot come back where the work made its text rarer. Task t2 tests it.
+- [x] A removed line can come back where the work only moved it or renamed its file, or where another commit added the same text between the plan and the work. Resolved: a stated limit. For rule 4 it is an added line.
 - [x] A rule that compared the places of diff hunks failed 2 times: a diff can place a change at any of several equal lines. Resolved: rule 4 reads no diff.
 - [x] The relief is small: a base commit that changes or removes any line of a listed file makes the record stale. Resolved: a stated limit. The report of 0.9.1 asks the owner whether the real base commits only added lines.
 - [x] A branch can delete and add `plan.md` again to move the anchor. Resolved by rule 1: the anchor comes from the base.
