@@ -30,8 +30,8 @@ The rules are the rules of [the spec](spec.md). Each test fails on the base `739
 - [x] t6: Write rules 7, 9, 10 and 11 in `next`. R: `core-engineer`. Files: `src/stage.rs`. Verify: `cargo test --test accept_next --test merged_work` passes in these tests.
 - [x] t7: Write the notes of rule 8. R: `diagnostics-engineer`. Files: `src/finish.rs`, `src/main.rs`, `src/lifecycle.rs`. Verify: `cargo test --test merged_work --test acceptance_checks --test finish` passes.
 - [x] t8: Write SD929 and the 4 sections of the commands. R: `docs-editor`. Files: `docs/diagnostics.md`, `docs/commands.md`. Verify: `pre-commit run --all-files` passes.
-- [ ] t9: Measure `check`, `status` and `next` against 0.9.0 on a repository with a stale record and one with fresh records. R: `test-engineer`. Files: none: the run edits no file. Verify: each ratio is at most 1.10 for fresh records.
-- [ ] t10: Run the independent check of the finished work with `checker`, with the attacks of the design. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open blocker.
+- [x] t9: Measure `check`, `status` and `next` against 0.9.0 on a repository with a stale record and one with fresh records. R: `test-engineer`. Files: none: the run edits no file. Verify: each ratio is at most 1.10 for fresh records.
+- [x] t10: Run the independent check of the finished work with `checker`, with the attacks of the design. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open blocker.
 - [ ] t11: Run the acceptance pass: `spec-dna next finish-merged-work` prints the prompt of the agent `acceptor`. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 - [ ] t12: Run `spec-dna finish finish-merged-work --dry-run`, read the diff, then run `spec-dna finish finish-merged-work`. R: the main session. Files: none: `finish` deletes the folder of the change. Verify: `spec-dna finish finish-merged-work --dry-run` passes.
 
