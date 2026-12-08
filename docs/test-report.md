@@ -16,6 +16,8 @@ Make 3 steps in the job that runs the tests ([the change guide](guides/change.md
 
 `check --reports` and `finish` read the reports from the disk, also when git ignores them. A report counts when it is readable, git does not track it, it has a stamp, and the stamp names the current code tree and the bytes of the report. A report with a plain stamp that says that it is older than the code tree still counts, and SD622 warns. Add the reports to `.gitignore`.
 
+While `reports` is absent or empty, `spec-dna evidence run` runs its program, stamps nothing, warns and exits with the code of the program ([evidence run](commands.md#evidence-run)). `spec-dna evidence stamp` runs no program, and it exits with code 3.
+
 A glob of `reports` is a path from the repository root: an absolute path, a drive letter and a `..` segment are errors of the configuration (exit code 3). A folder that does not exist has no report (SD613). A folder that exists and cannot be read is an input error (exit code 4), because it must not look like a project with no report.
 
 With no fresh report, each full tag is unbound, so SD616 or SD617 still tell that the requirement is unproven, also when a setting makes SD613 to SD615 a warning or turns them off. A report that is in no root (its path is below no `[[roots]]` path) takes the severity of the project for SD613 to SD615, but the requirement keeps the severity of its own root.
