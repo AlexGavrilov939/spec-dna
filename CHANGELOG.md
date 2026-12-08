@@ -4,7 +4,7 @@ This file lists the changes of each version. The project uses [Semantic Versioni
 
 ## 0.9.1 - 2026-12-08
 
-0.9.1 fixes the friction that a real project found on 0.9.0. `approve` says why it made no commit. A record of merged work stays fresh when the base only adds lines to its files. `next` and `status` name the right step and the real cause. `evidence run` no longer fails a build while the key `[evidence] reports` is empty.
+0.9.1 fixes the friction that a real project found on 0.9.0. `approve` says why it made no commit. A record of merged work stays fresh when the base only adds lines to its files. `next` names the real cause of a stale record, and `status` names the step of the record that `next` shows, not `finish`. `evidence run` no longer fails a build while the key `[evidence] reports` is empty.
 
 ### Upgrade from 0.9.0
 
@@ -22,6 +22,7 @@ Check these contract changes in your scripts:
 - The line of success of `approve` ends with ``on branch `<branch>` ``. A run that only removes stale entries of a record prints a line of its own that starts with `removed the stale acknowledgements`. `--json` keeps its field names.
 - With an absent or empty `[evidence] reports`, `evidence run` runs the program, stamps nothing, warns and ends with the exit code of the program. In 0.9.0 it ended with 3 and did not start the program. `evidence stamp` still ends with 3. In this case, `tree` of `evidence run --json` is `null` (amendment of ADR 0036).
 - SD929 no longer reports a record of merged work when the base only added lines to its files and brought back no line that the work removed (amendment of ADR 0032).
+- While the record item of a change in the stage `deploy` is open, the field `next` of `status --json` and of `next --json` gives the text of that item. In 0.9.0 it gave the line of `finish`.
 
 ### Added
 
@@ -44,6 +45,7 @@ Check these contract changes in your scripts:
 - After the recipe of SD929 (revert `finish`, delete the record, commit, merge the base, accept again), `next` and `status` name `finish` again.
 - `next` no longer blames an uncommitted file for a record that base commits made stale.
 - `next` says that a record is deleted, not that it "has an edit".
+- `status` no longer names `finish` while the acceptance record is open, for example when a base commit made it stale and `finish` stops. Its line `next:` gives the record item, with `[person]` for an item of a person.
 
 ### Known limits of 0.9.1
 
