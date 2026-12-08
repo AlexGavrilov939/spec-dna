@@ -651,9 +651,9 @@ The output is ``approved <path> in <12 characters of the commit> (author <e-mail
 
 **`approve <slug> acceptance`** is the acknowledgement of the acceptance record with `approval = "branch"`. It adds the e-mail of its author to `acknowledged-by` of `<folder>/acceptance.toml`. It commits that file alone, with the message `docs: acknowledge the acceptance record of <slug>`. A record that has a deviation needs this acknowledgement (SD934), and SD932 checks the commit. The steps, in this order. A refusal gives exit code 1, and nothing changes:
 
-1. The pin is the version of the binary, and the project has a layer of the type `intent`. Else exit code 3.
+1. The pin is the version of the binary, and the project has a layer of the type `intent`. Else exit code 3. `HEAD` is on a branch, as for an artifact.
 2. `approval` is `branch`. With `base`, the command refuses, because the merge of the pull request acknowledges the record there.
-3. The folder `<intent folder>/<slug>/` and the file `acceptance.toml` exist. Else exit code 5.
+3. The folder `<intent folder>/<slug>/` and the file `acceptance.toml` exist. Else exit code 5, and the message names the branch and the root of the working tree.
 4. The record is tracked, and it has the same text in `HEAD`, in the index and in the working tree. Commit the text first. The leftover of an ended run is no obstacle, as for an artifact: only the list `acknowledged-by` differs, with no entry but those of `HEAD` and the e-mail of the author.
 5. The e-mail of the author is in `[change] approvers`. The compare ignores case.
 6. The record reads. A record that does not read is a refusal. A record whose `acknowledged-by` list is not on one line is also a refusal.

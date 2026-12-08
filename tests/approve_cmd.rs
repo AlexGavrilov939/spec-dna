@@ -757,10 +757,12 @@ fn each_error_of_approve_says_that_no_approval_was_made() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(code != 0, "{err}");
     assert!(err.contains("no approval commit was made"), "{err}");
-    // Another command does not say it.
-    let (code, err) = raw(&r.dir, &["next", "--nope"]);
-    assert_eq!(code, 2, "{err}");
-    assert!(!err.contains("approval commit"), "{err}");
+    // Another command does not say it, also with the word as its argument.
+    for args in [&["next", "--nope"][..], &["show", "approve", "--nope"][..]] {
+        let (code, err) = raw(&r.dir, args);
+        assert_eq!(code, 2, "{err}");
+        assert!(!err.contains("approval commit"), "{args:?}: {err}");
+    }
 }
 
 #[test]
