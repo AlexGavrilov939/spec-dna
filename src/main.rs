@@ -1067,13 +1067,22 @@ fn main() -> ExitCode {
         hook::run(&argv[1..]);
         return ExitCode::SUCCESS;
     }
+    // A run of `approve` that ends in an error made no approval. The command
+    // says it for its other errors, and a usage error must say it too.
+    let approve = argv.first().is_some_and(|c| c == "approve");
+    let end = |e: Fatal| match e {
+        Fatal::Usage(m) if approve => {
+            fail(&Fatal::Usage(format!("no approval commit was made: {m}")))
+        }
+        e => fail(&e),
+    };
     let args = match parse_args(argv) {
         Ok(a) => a,
-        Err(e) => return fail(&e),
+        Err(e) => return end(e),
     };
     match run(args) {
         Ok(code) => ExitCode::from(code),
-        Err(e) => fail(&e),
+        Err(e) => end(e),
     }
 }
 
