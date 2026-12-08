@@ -3882,3 +3882,25 @@ fn finish_gives_no_warning_where_no_line_names_the_folder() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(!err.contains("name the folder"), "{err}");
 }
+
+/// Guard: a document of the corpus and a file of the folder itself can name the
+/// folder in plain text, and neither gives a warning.
+#[test]
+fn a_document_and_a_file_of_the_folder_give_no_warning() {
+    let r = Fx {
+        delta: &[ADD_FLUSH],
+        extra: &[
+            (
+                "docs/decisions/timer.md",
+                "---\nstatus: accepted\n---\n# Use a timer\n\n## Decision Outcome\n\nThe plan was in docs/intent/dose at that time.\n",
+            ),
+            ("docs/intent/dose/data.txt", "docs/intent/dose\n"),
+        ],
+        ..Fx::default()
+    }
+    .start();
+    r.write("tests/test_valves.py", COVERS_CLOSE_FLUSH);
+    let (code, out, err) = fin(&r, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!err.contains("name the folder"), "{err}");
+}
