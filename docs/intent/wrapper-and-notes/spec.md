@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A wrapper that does not break, and notes that name each fact: spec
 
