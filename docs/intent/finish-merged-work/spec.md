@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The finish of work that merged long ago: spec
 
@@ -21,7 +21,7 @@ Condition c2: P is a text file at R and in the checked tree, with the mode 10064
 
 Condition c3: the work lines of P have no change (rule 4). With no R, each differing path is stale.
 
-Rule 4: The work lines come from 3 diffs with `-U0` and fixed options that the git config of the user does not change: B to E (B is the first parent of A, or the empty tree), E to R, and R to the checked tree. Each runs once for all paths. A path that one of them adds or deletes, or shows as binary, is stale. The spans of B to E are its lines on the side of E; a pure deletion gives a gap. A span has margin 0 when its hunk deletes nothing, else margin 1. The spans move to R through E to R: a line that such a hunk changes leaves the work, and a line below a hunk shifts by its size change. A path with no span left is stale. A span of lines `[c, d]` with margin m guards `[c-m, d+m]`; a gap after line c guards `[c+1-m, c+m]`. A hunk of R to the checked tree conflicts when its lines on the side of R overlap a guarded range, or when it inserts between 2 guarded lines of one range. A conflict makes P stale.
+Rule 4: The work lines come from 3 diffs with `-U0` and fixed options that the git config of the user does not change: B to E (B is the first parent of A, or the empty tree), E to R, and R to the checked tree. Each runs once for all paths. A path that one of them adds or deletes, or shows as binary, is stale. The spans of B to E are its lines on the side of E; a pure deletion gives a gap. A span has margin 0 when its hunk deletes nothing, else margin 1. The spans move to R through E to R: a line that such a hunk changes leaves the work, and a line below a hunk shifts by its size change. A path with no span left is stale. Then each span grows, in both directions, over each next line of R whose text is one of the lines that its hunk of B to E added or removed, because a diff can place a change at any line of such a run. A span of lines `[c, d]` with margin m guards `[c-m, d+m]`; a gap after line c guards `[c+1-m, c+m]`. A hunk of R to the checked tree conflicts when its lines on the side of R overlap a guarded range, or when it inserts between 2 guarded lines of one range. A conflict makes P stale.
 
 Rule 5: `accept` keeps its exact compare: a second entry needs the `tree` and the `paths` that the repository gives now. When only rule 3 keeps a record fresh, the refusal of a second `accept` says that the record is fresh for `finish`, and that a new entry needs a new record.
 
@@ -50,6 +50,8 @@ Rule 11: When `HEAD` holds the record and the working tree or the index deleted 
 ## Concerns
 
 - [x] A base commit can undo the work, and a 3-way merge of 2 equal changes is clean. Resolved: rule 4 compares line ranges, so a revert of a work line is a conflict. Task t2 tests it.
+- [x] A diff can place a change at any line of a run of equal lines. A base commit that undid the work and edited a line next to the run passed the first form of rule 4. Resolved: a span grows over the run.
+- [x] A line that the work deleted can come back away from its place, and the record stays fresh. Resolved: a stated limit. It is one of the base edits of other lines.
 - [x] A branch can delete and add `plan.md` again to move the anchor. Resolved by rule 1: the anchor comes from the base.
 - [x] A base edit of other lines can change what the work means. Resolved: a stated limit of the amendment.
 - [x] A commit of the work after E that does not change the folder counts as a base commit. Resolved: a stated limit of the amendment.
