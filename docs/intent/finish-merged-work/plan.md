@@ -1,11 +1,11 @@
 ---
-status: approved
+status: draft
 ---
 # The finish of work that merged long ago: plan
 
 ## Files
 
-- `src/git.rs` The anchor of rule 1, the walk of rule 2, and the hunks of rule 4.
+- `src/git.rs` The anchor of rule 1, the walk of rule 2 and the reads of rule 4.
 - `src/acceptance.rs` Rules 3, 4, 6 and 8.
 - `src/accept.rs` Rules 1 and 5.
 - `src/stage.rs` Rules 2, 7, 8, 9, 10 and 11.

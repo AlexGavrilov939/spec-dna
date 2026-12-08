@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The finish of work that merged long ago: spec
 
@@ -21,7 +21,7 @@ Condition c2: P is a text file at R and in the checked tree, with the mode 10064
 
 Condition c3: rule 4 holds for P. With no R, each differing path is stale.
 
-Rule 4: Condition c3 reads P as lists of lines, split at `\n`, and runs no diff: at B (the first parent of A; with none, or with no file there, an empty list), at E, at R and in the checked tree. P keeps its record only when both of these hold. First, each line of P at R is in the checked file, in the same order: the base only added lines. Second, no line text that occurs more often at B than at E, or more often at E than at R, occurs more often in the checked file than at R. The files come from one batch read. A path that R or the checked tree does not have is stale.
+Rule 4: Condition c3 reads P as lists of lines, split at `\n`, and runs no diff: at B (the first parent of A; with none, or with no file there, an empty list), at E, at R and in the checked tree. P keeps its record only when both of these hold. First, each line of P at R is in the checked file, in the same order: the base only added lines. Second, no line text that occurs more often at B than at E, or more often at E than at R, occurs more often in the checked file than at R. The files come from one batch read. A path that R or the checked tree does not have is stale, and so is a path whose file at B or at E git has in the tree and cannot read, as in a partial clone.
 
 Rule 5: `accept` keeps its exact compare: a second entry needs the `tree` and the `paths` that the repository gives now. When only rule 3 keeps a record fresh, the refusal of a second `accept` says that the record is fresh for `finish`, and that a new entry needs a new record.
 
