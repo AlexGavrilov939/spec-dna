@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # `approve` says why it made no commit: plan
 
