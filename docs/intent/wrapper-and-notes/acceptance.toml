@@ -1,0 +1,70 @@
+format = 2
+change = "wrapper-and-notes"
+scope = ["docs/adr/0036-limits-of-0-8-1.md", "docs/commands.md", "docs/guides/change.md", "docs/test-report.md", "src/detect.rs", "src/finish.rs", "src/main.rs", "src/report.rs", "src/stage.rs", "src/upgrade.rs", "tests/classify_cmd.rs", "tests/evidence_reports.rs", "tests/finish.rs", "tests/upgrade_cli.rs"]
+paths = ["src/detect.rs", "src/finish.rs", "src/main.rs", "src/report.rs", "src/stage.rs", "src/upgrade.rs", "tests/classify_cmd.rs", "tests/evidence_reports.rs", "tests/finish.rs", "tests/upgrade_cli.rs"]
+tree = "767434660a295a9a"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "0830ff729330cc47"
+session = "a66cf5a0-8596-4a17-ade9-93d6ffc904da"
+agent = "acceptor"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `cargo test --test evidence_reports --test upgrade_cli --test finish --test classify_cmd` passed (72, 218, 111 and 103 tests, 0 failed). `pre-commit run --all-files`, `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` passed. I did not run the full `cargo test` again: a log of a full run on the same code tree (the commits after 29b01762 change no file under src/ or tests/) gives 4497 passed and 0 failed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, in a new project with `reports = []`: `evidence run -- sh -c 'echo out; echo err >&2; exit 7'` printed `out` on stdout, `err` and the warning with the exact text of the spec on stderr, exited 7, and wrote no `.stamp` file. Exit 255 gave 255. Stdin went to the program (`echo piped | evidence run -- cat`)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, limits: a signal (`sh -c 'kill -TERM $$'`) gave exit 1 with the warning, and with `--json` no object (the docs state this, and the path with a key also gives no object for a signal). A program that cannot start gave exit 4 and no warning. `evidence run --` and `evidence run` with no program gave exit 2. `--json` with exit 3 gave the last line `{\"stamped\":0,\"tree\":null,\"exit\":3,\"pass\":0,\"fail\":0,\"skip\":0,\"reports\":[],\"kept\":[]}` after a blank line, as with the key."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2: `evidence stamp` with `reports = []` exited 3 with the message that names the guard and the section of the change guide."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3: a project at pin 0.8.2 with an empty key, `upgrade --dry-run`. The note named `Makefile` (a recipe line) and `ci/b.py` (a string with a tab between the words, as the concern of the spec accepts). It did not name a `//` comment, a `#` comment line, `evidence runner`, a Markdown file or an untracked file. The search uses `git grep -F`, so the word is literal."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5: with AGENTS.md and pytest.ini in the root and in folders and pkg/a/jest.config.js, the note said `7 files` and proposed `**/AGENTS.md, **/CLAUDE.md, **/jest.config.js, **/pytest.ini`: each text once, and the count counts files. Then I wrote these 4 globs into `watch-paths`: the note was gone, so `**/<name>` of the glob engine also matches a file in the root. Read of `detect::proposed_glob`: hook paths, root rule paths, `.gitlab-ci.yml`, workflow files and rule folders stay as they are, and `<dir>/.config/nextest.toml` gives `**/.config/nextest.toml`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4: a dropped change `foo` (intent `closed`) with the path `docs/intent/foo` in a tracked source file, an untracked file, a text file, `.spec-dna/`, an ignored file, and as `docs/intent/foo-bar` and `xdocs/intent/foo_y`. `finish foo --dry-run` and `finish foo` printed on stderr `warning: 4 line(s) ...` with `NOTES.txt:1`, `src/a.rs:1`, `src/a.rs:4` and `src/untracked.py:1`, sorted, and exited 0. The `-bar`, `_y`, `.spec-dna/` and ignored lines did not show. The JSON of `--dry-run --json` has no new field. A run from the subfolder `src/` gave the same paths, relative to the root."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4, order: in `main.rs` the search runs after each step check and before `finish::write_plan`, so the folder still exists when the warning names it, and a run that stops at a step gives no warning (the intent `draft` stopped at step 1 with no warning)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6: `row_lines` in `stage.rs` now maps each row to one line; the test requires 5 lines for 5 paths and no `and` line. `floor::MAX_REASONS` stays in `floor.rs` and in the other use of `stage.rs`, so SD917, `next` and `status` keep their limit."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 7: `drafts_without_key` needs `--reports`, an empty key and `evidence::draft_count_on` (a code of the group `proof` or `reports` on). The tests cover the JSON field `draft_covered`, a run with only the `reports` codes on, no field without `--reports`, and no note in `lite` or with the codes off."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Scope: the diff against origin/master touches only paths of `Files` and the plan of the change. The amendment of ADR 0036 for rule 1 is already on origin/master (#208). The docs of `evidence run`, `finish`, `classify`, `upgrade`, `check`, the table of exit codes and the change guide state rules 1 to 7, and the guide drops the guard for `evidence run` but keeps it for `evidence stamp`."
+outcome = "held"
