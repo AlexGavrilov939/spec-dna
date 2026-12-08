@@ -2102,6 +2102,30 @@ fn approve_when_the_entry_already_counts_is_a_refusal() {
 }
 
 #[test]
+fn approve_that_only_removes_a_stale_entry_says_that_the_author_counts() {
+    let r = ack_repo(&[APPROVER, SECOND]);
+    record_commit(&r);
+    let (code, out, err) = approve_acceptance(&r, APPROVER);
+    assert_eq!(code, 0, "{out}{err}");
+    // An agent adds the address of the second approver, with no approval.
+    let t = r.read(RECORD).replace(
+        &format!("[\"{APPROVER}\"]"),
+        &format!("[\"{APPROVER}\", \"{SECOND}\"]"),
+    );
+    r.write(RECORD, &t);
+    r.commit_as("forged second entry", AGENT);
+    let head = r.git_out(&["rev-parse", "HEAD"]);
+    let (code, out, err) = approve_acceptance(&r, APPROVER);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("already counts"), "{out}");
+    assert_eq!(
+        r.git_out(&["rev-list", "--count", &format!("{head}..HEAD")]),
+        "1"
+    );
+    assert!(!r.read(RECORD).contains(SECOND));
+}
+
+#[test]
 fn approve_with_no_base_and_a_listed_entry_asks_for_a_base() {
     let r = ack_repo(&[APPROVER]);
     record_commit(&r);
