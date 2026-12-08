@@ -24,7 +24,7 @@ Each [release](https://github.com/AlexGavrilov939/spec-dna/releases) has these a
 On macOS and Linux, use these commands. They download the binary of your target, compare its sum with `SHA256SUMS`, and install it to `~/.local/bin`. They make the folder if it does not exist. Make sure that `~/.local/bin` is on your `PATH`:
 
 ```sh
-v=0.9.0 t=aarch64-apple-darwin
+v=0.9.1 t=aarch64-apple-darwin
 base=https://github.com/AlexGavrilov939/spec-dna/releases/download/v$v
 curl -fsSLO "$base/spec-dna-$v-$t" -fsSLO "$base/SHA256SUMS"
 shasum -a 256 -c --ignore-missing SHA256SUMS     # Linux: sha256sum -c --ignore-missing SHA256SUMS
@@ -37,7 +37,7 @@ Apple does not notarize the macOS binaries. `curl` does not set the quarantine a
 On Windows, use these commands in PowerShell:
 
 ```powershell
-$v = "0.9.0"; $t = "x86_64-pc-windows-gnu"
+$v = "0.9.1"; $t = "x86_64-pc-windows-gnu"
 $base = "https://github.com/AlexGavrilov939/spec-dna/releases/download/v$v"
 Invoke-WebRequest "$base/spec-dna-$v-$t.exe" -OutFile spec-dna.exe
 Invoke-WebRequest "$base/SHA256SUMS" -OutFile SHA256SUMS
@@ -60,14 +60,14 @@ The command prints nothing when its output goes to a file or a pipe, so check it
 On another platform, or if your policy does not allow downloaded binaries, build the version from its tag. You need Rust 1.88 or later. For v0.4.2 and later, the command needs no package name. For v0.4.1 and earlier, add `spec-dna` at the end, because those tags have other packages with binaries.
 
 ```sh
-cargo install --locked --git https://github.com/AlexGavrilov939/spec-dna --tag v0.9.0
+cargo install --locked --git https://github.com/AlexGavrilov939/spec-dna --tag v0.9.1
 ```
 
 A team can also build from a local or a private clone. Give its git URL to `--git`. A path without `file://` does not work.
 
 ```sh
-cargo install --locked --git file:///srv/git/spec-dna --tag v0.9.0            # a local clone
-cargo install --locked --git ssh://git@git.example.org/tools/spec-dna.git --tag v0.9.0  # a private host
+cargo install --locked --git file:///srv/git/spec-dna --tag v0.9.1            # a local clone
+cargo install --locked --git ssh://git@git.example.org/tools/spec-dna.git --tag v0.9.1  # a private host
 ```
 
 Put the same URL into `spec-dna.toml` as `install-source = "<url>"`. Then the message of a version mismatch shows your source. The CI job below also builds from it.
@@ -283,7 +283,7 @@ You install one global binary, but each branch of a project can pin another vers
 spec-dna runs the binary of the pin when all of these conditions are true:
 
 - The pin in `spec-dna.toml` is 3 numbers, for example `0.8.2`.
-- The pin is 0.8.0 or later, and older than your binary. For the binary 0.9.0, the pins 0.8.0, 0.8.1 and 0.8.2 qualify. The pins 0.7.9, 0.9.1 and 1.0.0 do not.
+- The pin is 0.8.0 or later, and older than your binary. For the binary 0.9.1, the pins 0.8.0, 0.8.1, 0.8.2 and 0.9.0 qualify. The pins 0.7.9, 0.9.2 and 1.0.0 do not.
 - The file `<versions>/<pin>/bin/spec-dna` exists. On Windows, the file is `spec-dna.exe`.
 - Your binary is not the build of the checkout of spec-dna itself (a tree binary).
 
@@ -294,7 +294,7 @@ The folder `<versions>` is the value of the variable `SPEC_DNA_VERSIONS`, when i
 The command prints one line on stderr, then runs the older binary with the same arguments, the same folder and the same streams. The output, the `--json` text and the exit code are those of the older binary:
 
 ```text
-spec-dna: spec-dna.toml pins 0.8.2, and this binary is 0.9.0; it runs /home/you/.local/share/spec-dna/versions/0.8.2/bin/spec-dna
+spec-dna: spec-dna.toml pins 0.8.2, and this binary is 0.9.1; it runs /home/you/.local/share/spec-dna/versions/0.8.2/bin/spec-dna
 ```
 
 The older binary has no rule of the newer one. For example, a binary of 0.8.2 does not know `classify`, so it exits with code 2 for that command.

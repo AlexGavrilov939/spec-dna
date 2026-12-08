@@ -2,6 +2,62 @@
 
 This file lists the changes of each version. The project uses [Semantic Versioning](https://semver.org). Diagnostic codes are in [docs/diagnostics.md](docs/diagnostics.md).
 
+## 0.9.1 - 2026-12-08
+
+0.9.1 fixes the friction that a real project found on 0.9.0. `approve` says why it made no commit. A record of merged work stays fresh when the base only adds lines to its files. `next` and `status` name the right step and the real cause. `evidence run` no longer fails a build while the key `[evidence] reports` is empty.
+
+### Upgrade from 0.9.0
+
+Run the upgrade:
+
+- Install the 0.9.1 binary. Then run `spec-dna upgrade --pin-file <spec-dna-pin.toml>` on a clean tree, and commit the paths that it prints in one commit.
+- The pin stays exact. The binary of 0.9.1 runs the installed binary of each older pin from 0.8.0, so a branch that still pins 0.9.0 keeps the rules of 0.9.0 after one more install ([Keep 2 versions](docs/quickstart.md#keep-2-versions)).
+- `upgrade` adds no key. It changes the pin line of `spec-dna.toml` and the version in the marker of each generated file. A second run changes nothing.
+- With an empty `[evidence] reports`, `upgrade` names each tracked file that calls `evidence run` or `evidence stamp`.
+
+Check these contract changes in your scripts:
+
+- `approve` ends with exit code 0 only when it made a commit (and for `--help` and `--version`). In 0.9.0, an artifact or a record that had the approval already gave 0. Now it gives 1. `commit` in `approve --json` is never `null`.
+- `approve` refuses on a detached `HEAD`, and `approve <slug> acceptance` takes `--base <rev>`.
+- With an absent or empty `[evidence] reports`, `evidence run` runs the program, stamps nothing, warns and ends with the exit code of the program. In 0.9.0 it ended with 3 and did not start the program. `evidence stamp` still ends with 3. In this case, `tree` of `evidence run --json` is `null` (amendment of ADR 0036).
+- SD929 no longer reports a record of merged work when the base only added lines to its files and brought back no line that the work removed (amendment of ADR 0032).
+
+### Added
+
+- `upgrade` prints a note that names each tracked file that calls `evidence run` or `evidence stamp` while `[evidence] reports` is empty.
+- `finish` and `finish --dry-run` list each line of a file that is no document and that names the folder of the change, before `finish` deletes the folder.
+- `next`, `finish`, and `check` after `finish` print a note when the local tip of the base would make a record stale in the test merge.
+
+### Changed
+
+- A listed path of a record that differs from the accepted tree no longer makes the record stale when all of this holds: the work merged before the acceptance, the branch does not change the path, each line of the accepted file is still there in the same order, and no removed line came back.
+- SD929 names the base and its commits when the base changed the path.
+- For work that merged earlier, `next` shows the commands of `Proof` as optional.
+- The note of `upgrade` on test gates proposes `**/<file name>` for a runner file or a rule file, so a new folder of an open branch matches too.
+- `classify` prints each reason.
+- `check --reports` gives the count of covered requirements in draft documents also with an empty `[evidence] reports`. `status` gave it already.
+
+### Fixed
+
+- `approve` no longer fails in silence. git writes to the screen, so a prompt of a hook or of the signing shows. A commit that a hook changed is no success. The edit that Ctrl-C left no longer blocks the next run. A failed commit names the hooks folder and the signing. Each error says that no approval commit was made.
+- After the recipe of SD929 (revert `finish`, merge the base), `next` and `status` name `finish` again.
+- `next` no longer blames an uncommitted file for a record that base commits made stale.
+- `next` says that a record is deleted, not that it "has an edit".
+
+### Known limits of 0.9.1
+
+- A base commit that changes or removes any line of a listed file still makes the record stale. Only added lines get the relief.
+- An added line can change what the others mean: it can sit between the lines of the work, override one or make one dead. SD929 does not see it.
+- The relief needs one commit of the base that changes a path of `Files` and the folder of the change. Without one, the record is stale as in 0.9.0.
+- A rebase, or a record that the base already has, gets no relief: merge the base.
+- A removed line can come back where the work only moved it or renamed its file, or where another commit added the same text between the plan and the work.
+- A file with CRLF and no final newline gets no relief for a line that the base appends, because its old last line changes.
+- While a merge of the base is not committed, `check --staged` can report SD929 for a record that is fresh after the merge commit.
+- Where a listed file differs from the accepted tree, the relief costs more git processes: `check` after `finish` took about 1.36 times as long as in 0.9.0 (about 200 to 250 ms more at a load of about 17). A record whose files did not change costs 1 more process. A file of 3 million lines costs about 3 seconds.
+- An acknowledgement does not move to a new record.
+- `finish` finds only the full path of the folder in code, not a relative link.
+- `init` still writes literal paths into `watch-paths`.
+
 ## 0.9.0 - 2026-12-07
 
 0.9.0 adds a proposal of the class of a change, a neutral form of the skills for agents other than Claude Code, and the fixes that 0.8.2 left open. `classify` and the new rows `watch` and `size` of SD917 give the proposal, and `[harness] agents-skills` writes the skills also into `.agents/skills/`. It adds 1 subcommand, 3 configuration keys and 1 field of an intent, and no diagnostic code, and a project of 0.8.2 moves with `spec-dna upgrade`.
