@@ -19,14 +19,14 @@ use crate::approval::Branch;
 use crate::change::{self, Change};
 use crate::config::{self, AcceptanceFor, Config, Version};
 use crate::diag::{Code, Diag};
-use crate::git::{Anchor, Git, Hunk, Limited, LineDiff, read_limited};
+use crate::git::{Anchor, Git, Limited, read_limited};
 use crate::lifecycle::Diff;
 use crate::model::{Class, Corpus};
 use crate::parse::{ParsedDoc, parse};
 use crate::record::{self, Acceptor, Expect, Record};
 use crate::repo::{Fatal, Repo};
 use crate::tree;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// The folder of the archive files (design 0.8.0, D3 item 3).
@@ -547,7 +547,7 @@ pub fn change_roles(nc: &NeedConfig, i: &RoleInput) -> Result<Vec<String>, Strin
 
 /// The revision that a diff of "the paths since the commit that added the plan"
 /// starts at: the first parent of that commit, or the empty tree for a root
-/// commit. `accept`, the roles of `[owners]` and the work lines use it, so a
+/// commit. `accept`, the roles of `[owners]` and merged work use it, so a
 /// squash commit and a root commit that hold the plan and the code give their
 /// code paths. The id of the empty tree comes from git ([`Git::empty_tree`]),
 /// because it differs between the object formats SHA-1 and SHA-256.
@@ -1522,244 +1522,6 @@ pub fn merge_of_work(
         .map(|(id, _)| id))
 }
 
-/// A part of the work lines of a file (rule 4), in the line numbers of one
-/// commit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Span {
-    /// The lines `lo` to `hi`. `before` and `after` are the margins of the 2
-    /// ends: 1 where the work deleted lines there, else 0.
-    Lines {
-        lo: u64,
-        hi: u64,
-        before: u64,
-        after: u64,
-    },
-    /// The work deleted lines between the lines `at - 1` and `at`.
-    Gap { at: u64 },
-}
-
-impl Span {
-    /// The first and the last line that the span guards.
-    fn guarded(self) -> (u64, u64) {
-        match self {
-            Span::Lines {
-                lo,
-                hi,
-                before,
-                after,
-            } => (lo.saturating_sub(before), hi + after),
-            Span::Gap { at } => (at.saturating_sub(1), at),
-        }
-    }
-}
-
-/// The spans of the work in the new side of its diff, each with the texts of the
-/// lines that its hunk removed or added.
-fn work_spans(hunks: &[Hunk]) -> Vec<(Span, HashSet<&str>)> {
-    hunks
-        .iter()
-        .filter_map(|h| {
-            let texts = h.texts.iter().map(String::as_str).collect();
-            if h.new_len == 0 {
-                return (h.old_len > 0).then(|| (Span::Gap { at: h.new_first() }, texts));
-            }
-            let margin = u64::from(h.old_len > 0);
-            let span = Span::Lines {
-                lo: h.new_first(),
-                hi: h.new_first() + h.new_len - 1,
-                before: margin,
-                after: margin,
-            };
-            Some((span, texts))
-        })
-        .collect()
-}
-
-/// The line number of the new side for the line `line` of the old side, where no
-/// hunk changes that line. An insert before the line moves it down.
-fn moved(line: u64, hunks: &[Hunk]) -> u64 {
-    let before = hunks.iter().filter(|h| h.old_first() + h.old_len <= line);
-    let (plus, minus) = before.fold((0, 0), |(p, m), h| (p + h.new_len, m + h.old_len));
-    line + plus - minus
-}
-
-/// The parts of a span after the changes of `hunks`, which are in the order of
-/// the lines. A line that a hunk changes leaves the work, and a line below a
-/// hunk moves. A gap leaves the work when a hunk inserts at it or changes both
-/// of its sides.
-fn move_span(span: Span, hunks: &[Hunk]) -> Vec<Span> {
-    let mut out: Vec<Span> = Vec::new();
-    match span {
-        Span::Gap { at } => {
-            let gone = hunks.iter().any(|h| {
-                let (first, len) = (h.old_first(), h.old_len);
-                if len == 0 {
-                    first == at
-                } else {
-                    first < at && at < first + len
-                }
-            });
-            if !gone {
-                out.push(Span::Gap {
-                    at: moved(at, hunks),
-                });
-            }
-        }
-        Span::Lines {
-            lo,
-            hi,
-            before,
-            after,
-        } => {
-            let mut piece = |from: u64, to: u64| {
-                out.push(Span::Lines {
-                    lo: moved(from, hunks),
-                    hi: moved(to, hunks),
-                    before,
-                    after,
-                });
-            };
-            let mut next = lo;
-            for h in hunks {
-                let (first, end) = (h.old_first(), h.old_first() + h.old_len);
-                // The hunk is before `next`, or it starts after the span.
-                if end <= next {
-                    continue;
-                }
-                if first > hi {
-                    break;
-                }
-                if first > next {
-                    piece(next, first - 1);
-                }
-                next = next.max(end);
-            }
-            if next <= hi {
-                piece(next, hi);
-            }
-        }
-    }
-    out
-}
-
-/// The span over the run of lines around it whose text is in `texts`. A diff can
-/// place a change at any line of a run of equal lines, so the work guards the
-/// whole run. `lines` are the lines of the file at R. A gap with such a line
-/// becomes a span of those lines, with the margin 1 at both ends.
-fn grow(span: Span, texts: &HashSet<&str>, lines: &[&str]) -> Span {
-    let in_run = |n: u64| {
-        n.checked_sub(1)
-            .and_then(|i| lines.get(i as usize))
-            .is_some_and(|l| texts.contains(l))
-    };
-    let up = |mut lo: u64| {
-        while in_run(lo - 1) {
-            lo -= 1;
-        }
-        lo
-    };
-    // The first line from `next` that is not in the run.
-    let down = |mut next: u64| {
-        while in_run(next) {
-            next += 1;
-        }
-        next
-    };
-    match span {
-        Span::Lines {
-            lo,
-            hi,
-            before,
-            after,
-        } => Span::Lines {
-            lo: up(lo),
-            hi: down(hi + 1) - 1,
-            before,
-            after,
-        },
-        Span::Gap { at } => {
-            let (lo, next) = (up(at), down(at));
-            if lo == next {
-                return span;
-            }
-            Span::Lines {
-                lo,
-                hi: next - 1,
-                before: 1,
-                after: 1,
-            }
-        }
-    }
-}
-
-/// Joins the spans of lines that touch or overlap. The joined span guards each
-/// line that one of its parts guards. The gaps come after the spans of lines.
-fn join(mut spans: Vec<Span>) -> Vec<Span> {
-    spans.sort_by_key(|s| match *s {
-        Span::Lines { lo, .. } => (0, lo),
-        Span::Gap { at } => (1, at),
-    });
-    let mut out: Vec<Span> = Vec::new();
-    for span in spans {
-        if let (
-            Some(Span::Lines {
-                lo: first,
-                hi: end,
-                before: first_margin,
-                after: end_margin,
-            }),
-            Span::Lines {
-                lo,
-                hi,
-                before,
-                after,
-            },
-        ) = (out.last_mut(), span)
-            && *end + 1 >= lo
-        {
-            let from = first
-                .saturating_sub(*first_margin)
-                .min(lo.saturating_sub(before));
-            let to = (*end + *end_margin).max(hi + after);
-            *end = (*end).max(hi);
-            *end_margin = to - *end;
-            *first_margin = *first - from;
-            continue;
-        }
-        out.push(span);
-    }
-    out
-}
-
-/// The work of the diff `work` (from before the plan to E) as R has it: each span
-/// moves through `before_record` (E to R), grows over its run in `lines` (the
-/// file at R), and the spans that touch are joined.
-fn work_at_record(work: &[Hunk], before_record: &[Hunk], lines: &[&str]) -> Vec<Span> {
-    let mut out = Vec::new();
-    for (span, texts) in work_spans(work) {
-        for part in move_span(span, before_record) {
-            out.push(grow(part, &texts, lines));
-        }
-    }
-    join(out)
-}
-
-/// True if a hunk of `hunks` changes a guarded line of a span, or inserts
-/// between 2 guarded lines of one span.
-fn conflicts(spans: &[Span], hunks: &[Hunk]) -> bool {
-    spans.iter().any(|span| {
-        let (lo, hi) = span.guarded();
-        hunks.iter().any(|h| {
-            let first = h.old_first();
-            if h.old_len == 0 {
-                lo < first && first <= hi
-            } else {
-                first <= hi && first + h.old_len > lo
-            }
-        })
-    })
-}
-
 /// The mode and the object id of `path` in `entries`.
 fn entry_of<'a>(entries: &'a [tree::Entry], path: &str) -> Option<(&'a str, &'a str)> {
     entries
@@ -1768,54 +1530,116 @@ fn entry_of<'a>(entries: &'a [tree::Entry], path: &str) -> Option<(&'a str, &'a 
         .map(|e| (e.0.as_str(), e.1.as_str()))
 }
 
-const LINES_CHANGED: &str = "the lines that the record checked changed";
 const ADDED_OR_DELETED: &str = "a commit added or deleted it";
 const BINARY: &str = "it is a binary file";
-const NO_HUNK: &str = "git gives no line diff of it";
+const REMOVED_OR_CHANGED: &str = "the base removed or changed a line of the file";
+const BROUGHT_BACK: &str = "the base brought back a removed line";
+const UNREADABLE: &str = "git cannot read an earlier version of it";
 
-/// Why one path gets no relief from the diffs of rule 4, or `None`. `at_record`
-/// is the content of the file at R.
-fn work_lines_changed(
-    work: Option<&LineDiff>,
-    before_record: Option<&LineDiff>,
-    after_record: Option<&LineDiff>,
-    at_record: &[u8],
-) -> Option<&'static str> {
-    let diffs = [work, before_record, after_record];
-    for (diff, why) in [
-        (LineDiff::AddedOrDeleted, ADDED_OR_DELETED),
-        (LineDiff::Binary, BINARY),
-        (LineDiff::Unnamed, NO_HUNK),
-    ] {
-        if diffs.contains(&Some(&diff)) {
-            return Some(why);
-        }
+/// The lines of a file (rule 4): split at the line feed only, so a line keeps its
+/// `\r`. A last line with no line feed is equal to the same line with one.
+fn lines_of(bytes: &[u8]) -> Vec<&[u8]> {
+    let mut lines: Vec<&[u8]> = bytes.split(|b| *b == b'\n').collect();
+    if lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
     }
-    let hunks = |d: Option<&LineDiff>| match d {
-        Some(LineDiff::Lines(h)) => h.clone(),
-        _ => Vec::new(),
-    };
-    let work = hunks(work);
-    if work_spans(&work).is_empty() {
-        return Some("the work changed no line of it");
+    lines
+}
+
+/// The number of times that each line text occurs.
+fn line_counts<'a>(lines: &[&'a [u8]]) -> HashMap<&'a [u8], usize> {
+    let mut out = HashMap::new();
+    for line in lines {
+        *out.entry(*line).or_insert(0) += 1;
     }
-    // The lines as a diff has them: split at the line feed only.
-    let text = String::from_utf8_lossy(at_record);
-    let lines: Vec<&str> = text
-        .strip_suffix('\n')
-        .unwrap_or(&text)
-        .split('\n')
+    out
+}
+
+/// Rule 4: why the lines of a file give no relief, or `None`. `before` is the file
+/// before the commit that added the plan, `work` the file at E, `record` at R
+/// and `now` in the checked tree. The rule reads texts and their order, and no
+/// diff: a diff can place a change at any of several equal lines.
+fn lines_reason(before: &[u8], work: &[u8], record: &[u8], now: &[u8]) -> Option<&'static str> {
+    let (record, now) = (lines_of(record), lines_of(now));
+    // Each line of R is in the checked file, in the same order.
+    let mut rest = now.iter();
+    if !record.iter().all(|line| rest.any(|l| l == line)) {
+        return Some(REMOVED_OR_CHANGED);
+    }
+    // No text that left the file before the record occurs more often now.
+    let before = line_counts(&lines_of(before));
+    let work = line_counts(&lines_of(work));
+    let (record, now) = (line_counts(&record), line_counts(&now));
+    let of = |counts: &HashMap<&[u8], usize>, t| counts.get(t).copied().unwrap_or(0);
+    before
+        .keys()
+        .chain(work.keys())
+        .any(|t| {
+            (of(&before, t) > of(&work, t) || of(&work, t) > of(&record, t))
+                && of(&now, t) > of(&record, t)
+        })
+        .then_some(BROUGHT_BACK)
+}
+
+/// c2 (no NUL byte at R and in the checked tree) and c3 for `paths`, each with
+/// its reason. The 4 revisions are B (before the plan), E, R and `base`, which
+/// has the content of the checked tree. One command reads each version of each
+/// path. A path with no file at B or E has no line there. A version that the
+/// tree has and git cannot read, as in a partial clone, is not an empty file.
+fn changed_lines(
+    git: &Git,
+    revs: [&str; 4],
+    paths: Vec<String>,
+) -> Result<Vec<(String, &'static str)>, String> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let specs: Vec<(String, String)> = paths
+        .iter()
+        .flat_map(|p| revs.map(|rev| (rev.to_string(), p.clone())))
         .collect();
-    let spans = work_at_record(&work, &hunks(before_record), &lines);
-    if spans.is_empty() {
-        return Some("a later commit changed each line of the work before the record");
+    let files = git.read_at(&specs)?;
+    let versions: Vec<&[Option<Vec<u8>>]> = files.chunks(revs.len()).collect();
+    // A path with no file at B or E must have no entry there.
+    let mut unread: HashSet<&str> = HashSet::new();
+    for (i, rev) in revs.iter().enumerate().take(2) {
+        let absent: Vec<String> = paths
+            .iter()
+            .zip(&versions)
+            .filter(|(_, v)| v[i].is_none())
+            .map(|(p, _)| p.clone())
+            .collect();
+        if absent.is_empty() {
+            continue;
+        }
+        let entries = git.tree_entries_at(rev, &absent)?;
+        unread.extend(
+            paths
+                .iter()
+                .filter(|p| absent.contains(p) && entry_of(&entries, p).is_some())
+                .map(String::as_str),
+        );
     }
-    // The entries differ, so a diff with no hunk is not an answer.
-    let after = hunks(after_record);
-    if after.is_empty() {
-        return Some(NO_HUNK);
-    }
-    conflicts(&spans, &after).then_some(LINES_CHANGED)
+    Ok(paths
+        .iter()
+        .zip(&versions)
+        .filter_map(|(p, v)| {
+            let why = match (&v[2], &v[3]) {
+                _ if unread.contains(p.as_str()) => Some(UNREADABLE),
+                (Some(record), Some(now)) if record.contains(&0) || now.contains(&0) => {
+                    Some(BINARY)
+                }
+                (Some(record), Some(now)) => lines_reason(
+                    v[0].as_deref().unwrap_or_default(),
+                    v[1].as_deref().unwrap_or_default(),
+                    record,
+                    now,
+                ),
+                _ => Some(UNREADABLE),
+            };
+            why.map(|why| (p.clone(), why))
+        })
+        .collect())
 }
 
 /// M of rule 3, the merge base of R and the base, and the entries of `paths`
@@ -1841,9 +1665,9 @@ fn fork_of(
 /// The paths of `paths` that rule 3 does not relieve, each with its reason. R is
 /// the commit `r`, and `at_r` has its entries. `fork` is M with its entries
 /// ([`fork_of`]). Each path must have the same entry in the tree that the check
-/// reads as in `base` (`at_base`), so the diff from R to `base` is the diff from
-/// R to that tree. Conditions c0 to c3. The number of git commands does not
-/// depend on the number of paths or commits.
+/// reads as in `base` (`at_base`), so `base` has the content of the checked
+/// file. Conditions c0 to c3. The number of git commands does not depend on the
+/// number of commits.
 fn no_relief(
     git: &Git,
     plan: &PlanScope,
@@ -1874,7 +1698,7 @@ fn no_relief(
     let Some((_, at_fork)) = fork.filter(|(m, _)| *m == work || git.is_ancestor(&work, m)) else {
         return all("the record is older than the merge of the work");
     };
-    // c1 and c2.
+    // c1, and the modes of c2.
     let mut out: Vec<(String, &'static str)> = Vec::new();
     let mut rest: Vec<String> = Vec::new();
     for p in paths {
@@ -1896,30 +1720,9 @@ fn no_relief(
             None => rest.push(p.clone()),
         }
     }
-    // c3: the 3 diffs of rule 4, each once for all paths.
     if !rest.is_empty() {
         let from = before_anchor(git, &anchor)?;
-        let in_work = git.line_diffs(&from, &work, &rest)?;
-        let before_record = git.line_diffs(&work, r, &rest)?;
-        let after_record = git.line_diffs(r, base, &rest)?;
-        // One command reads the files at R.
-        let specs: Vec<(String, String)> =
-            rest.iter().map(|p| (r.to_string(), p.clone())).collect();
-        let files = git.read_at(&specs)?;
-        for (p, file) in rest.into_iter().zip(files) {
-            let why = match file {
-                Some(file) => work_lines_changed(
-                    in_work.get(&p),
-                    before_record.get(&p),
-                    after_record.get(&p),
-                    &file,
-                ),
-                None => Some(NO_HUNK),
-            };
-            if let Some(why) = why {
-                out.push((p, why));
-            }
-        }
+        out.extend(changed_lines(git, [&from, &work, r, base], rest)?);
     }
     out.sort();
     Ok(out)
@@ -3773,184 +3576,73 @@ mod tests {
         Record::parse(&text).unwrap()
     }
 
-    fn hunk(old_start: u64, old_len: u64, new_start: u64, new_len: u64) -> Hunk {
-        Hunk {
-            old_start,
-            old_len,
-            new_start,
-            new_len,
-            texts: Vec::new(),
+    /// The reason of rule 4 for the file before the plan, at E, at R and now.
+    fn reason(v: [&str; 4]) -> Option<&'static str> {
+        let [before, work, record, now] = v.map(str::as_bytes);
+        lines_reason(before, work, record, now)
+    }
+
+    #[test]
+    fn the_lines_split_at_the_line_feed_and_keep_the_carriage_return() {
+        let lines = |t: &'static str| lines_of(t.as_bytes());
+        assert_eq!(lines(""), Vec::<&[u8]>::new());
+        assert_eq!(lines("\n"), [b""]);
+        assert_eq!(lines("a\nb"), lines("a\nb\n"));
+        assert_eq!(lines("a\r\nb\n"), [&b"a\r"[..], b"b"]);
+        assert_eq!(lines("a\n\n"), [&b"a"[..], b""]);
+    }
+
+    #[test]
+    fn each_line_of_the_record_stays_in_its_order() {
+        let r = "a\nb\nc\n";
+        for now in [r, "x\na\nb\nc\n", "a\nx\nb\ny\nc\nz\n", "a\nb\nc"] {
+            assert_eq!(reason([r, r, r, now]), None, "{now:?}");
+        }
+        for now in ["a\nc\n", "b\na\nc\n", "a\nB\nc\n", "a\r\nb\nc\n", ""] {
+            assert_eq!(reason([r, r, r, now]), Some(REMOVED_OR_CHANGED), "{now:?}");
         }
     }
 
-    fn texts(mut h: Hunk, lines: &[&str]) -> Hunk {
-        h.texts = lines.iter().map(|l| l.to_string()).collect();
-        h
-    }
-
-    fn span(lo: u64, hi: u64, margin: u64) -> Span {
-        Span::Lines {
-            lo,
-            hi,
-            before: margin,
-            after: margin,
+    #[test]
+    fn a_text_that_left_the_file_before_the_record_does_not_come_back() {
+        // The work removed `b` (B to E), or a later commit did (E to R).
+        for v in [
+            ["a\nb\n", "a\n", "a\n", "a\nx\nb\n"],
+            ["a\n", "a\nb\n", "a\n", "b\na\n"],
+            ["t\nt\n", "t\n", "t\n", "t\nt\n"],
+        ] {
+            assert_eq!(reason(v), Some(BROUGHT_BACK), "{v:?}");
         }
-    }
-
-    /// Rule 4: an addition has the margin 0, a replacement the margin 1, and a
-    /// pure deletion gives a gap.
-    #[test]
-    fn the_work_spans_follow_the_kind_of_each_hunk() {
-        let hunks = [
-            hunk(2, 0, 3, 2),
-            hunk(7, 1, 9, 1),
-            hunk(12, 2, 13, 0),
-            hunk(20, 1, 19, 3),
-        ];
-        let got: Vec<Span> = work_spans(&hunks).into_iter().map(|(s, _)| s).collect();
-        let want = [
-            span(3, 4, 0),
-            span(9, 9, 1),
-            Span::Gap { at: 14 },
-            span(19, 21, 1),
-        ];
-        assert_eq!(got, want);
-        assert_eq!(want[1].guarded(), (8, 10));
-        assert_eq!(want[2].guarded(), (13, 14));
+        // A text that no commit removed can be added again.
+        assert_eq!(reason(["a\n", "a\nb\n", "a\nb\n", "a\nb\na\nb\n"]), None);
+        // The work created the file.
+        assert_eq!(reason(["", "a\n", "a\n", "a\na\n"]), None);
     }
 
     #[test]
-    fn a_hunk_conflicts_when_it_touches_a_guarded_line_or_inserts_between_2() {
-        // A replacement of the line 5 guards the lines 4 to 6.
-        let spans = [span(5, 5, 1)];
-        let change = |line| [hunk(line, 1, line, 1)];
-        assert!(!conflicts(&spans, &change(3)));
-        assert!(conflicts(&spans, &change(4)));
-        assert!(conflicts(&spans, &change(6)));
-        assert!(!conflicts(&spans, &change(7)));
-        // An insert after the line `a` is between `a` and `a + 1`.
-        let insert = |a| [hunk(a, 0, a + 1, 1)];
-        assert!(!conflicts(&spans, &insert(3)));
-        assert!(conflicts(&spans, &insert(4)));
-        assert!(conflicts(&spans, &insert(5)));
-        assert!(!conflicts(&spans, &insert(6)));
-        // An addition guards its own lines: an insert beside it is no conflict.
-        let added = [span(5, 6, 0)];
-        assert!(!conflicts(&added, &insert(4)));
-        assert!(conflicts(&added, &insert(5)));
-        assert!(!conflicts(&added, &insert(6)));
-        assert!(!conflicts(&added, &change(4)));
-        assert!(conflicts(&added, &change(6)));
-        assert!(!conflicts(&added, &change(7)));
-        // A gap guards its 2 neighbours, so a re-insert at it conflicts, also at
-        // the start of the file.
-        let gap = [Span::Gap { at: 5 }];
-        assert!(conflicts(&gap, &insert(4)));
-        assert!(conflicts(&gap, &change(4)));
-        assert!(conflicts(&gap, &change(5)));
-        assert!(!conflicts(&gap, &change(6)));
-        assert!(!conflicts(&gap, &insert(3)));
-        assert!(!conflicts(&gap, &insert(5)));
-        assert!(conflicts(&[Span::Gap { at: 1 }], &insert(0)));
-    }
-
-    /// The parts of each span after `hunks`, joined.
-    fn move_spans(spans: &[Span], hunks: &[Hunk]) -> Vec<Span> {
-        join(spans.iter().flat_map(|s| move_span(*s, hunks)).collect())
-    }
-
-    #[test]
-    fn the_spans_move_with_the_lines_and_a_changed_line_leaves() {
-        let work = [span(5, 8, 0)];
-        // An insert of 2 lines before moves the span.
-        assert_eq!(move_spans(&work, &[hunk(1, 0, 2, 2)]), [span(7, 10, 0)]);
-        // An insert after the last line changes nothing.
-        assert_eq!(move_spans(&work, &[hunk(8, 0, 9, 2)]), [span(5, 8, 0)]);
-        // An insert between 2 work lines splits the span.
+    fn a_revert_of_a_repeated_line_leaves_no_relief() {
+        let test = "- run: test";
+        let before = format!("steps:\n- run: check\n{test}\nend\n");
+        let work = format!("steps:\n- run: check\n{test}\n{test}\nend\n");
+        let now = format!("steps:\n- run: lint\n{test}\nend\n");
         assert_eq!(
-            move_spans(&work, &[hunk(6, 0, 7, 1)]),
-            [span(5, 6, 0), span(8, 9, 0)]
+            reason([&before, &work, &work, &now]),
+            Some(REMOVED_OR_CHANGED)
         );
-        // A changed line leaves the work.
-        assert_eq!(
-            move_spans(&work, &[hunk(6, 1, 6, 1)]),
-            [span(5, 5, 0), span(7, 8, 0)]
-        );
-        // After a deleted line, the 2 parts touch, so they are 1 span again.
-        assert_eq!(move_spans(&work, &[hunk(6, 1, 5, 0)]), [span(5, 7, 0)]);
-        // Each line changed: no span is left.
-        assert_eq!(move_spans(&work, &[hunk(4, 6, 4, 1)]), []);
-    }
-
-    #[test]
-    fn a_gap_moves_and_leaves_when_a_hunk_inserts_at_it_or_covers_it() {
-        let gap = [Span::Gap { at: 5 }];
-        let at = |n| [Span::Gap { at: n }];
-        assert_eq!(move_spans(&gap, &[hunk(1, 0, 2, 3)]), at(8));
-        assert_eq!(move_spans(&gap, &[hunk(8, 1, 8, 4)]), at(5));
-        // The line before the gap, or after it, changes: the gap stays.
-        assert_eq!(move_spans(&gap, &[hunk(4, 1, 4, 3)]), at(7));
-        assert_eq!(move_spans(&gap, &[hunk(5, 1, 5, 3)]), at(5));
-        // An insert at the gap, and a hunk over both sides.
-        assert_eq!(move_spans(&gap, &[hunk(4, 0, 5, 1)]), []);
-        assert_eq!(move_spans(&gap, &[hunk(4, 2, 4, 1)]), []);
-    }
-
-    /// Rule 4: a span grows over the run of lines that its hunk added or removed,
-    /// also to the first and the last line of the file.
-    #[test]
-    fn a_span_grows_over_its_run_and_stops_at_the_ends_of_the_file() {
-        let lines = ["t", "t", "a", "t", "t"];
-        let t: HashSet<&str> = ["t"].into();
-        assert_eq!(grow(span(2, 2, 0), &t, &lines), span(1, 2, 0));
-        assert_eq!(grow(span(4, 4, 1), &t, &lines), span(4, 5, 1));
-        // A text of another hunk does not count.
-        assert_eq!(grow(span(3, 3, 0), &HashSet::new(), &lines), span(3, 3, 0));
-        // A gap takes the run on one side or on both.
-        let gap = |at| grow(Span::Gap { at }, &t, &lines);
-        assert_eq!(gap(1), span(1, 2, 1));
-        assert_eq!(gap(3), span(1, 2, 1));
-        assert_eq!(gap(5), span(4, 5, 1));
-        assert_eq!(gap(6), span(4, 5, 1));
-        let none = HashSet::new();
-        assert_eq!(
-            grow(Span::Gap { at: 6 }, &none, &lines),
-            Span::Gap { at: 6 }
-        );
-        assert_eq!(grow(Span::Gap { at: 1 }, &t, &[]), Span::Gap { at: 1 });
-    }
-
-    #[test]
-    fn joined_spans_guard_each_line_that_a_part_guards() {
-        let guarded = |spans: Vec<Span>| -> Vec<(u64, u64)> {
-            join(spans).into_iter().map(Span::guarded).collect()
-        };
-        // A part with a margin inside a longer part with no margin.
-        assert_eq!(guarded(vec![span(3, 3, 1), span(3, 6, 0)]), [(2, 6)]);
-        assert_eq!(guarded(vec![span(2, 5, 0), span(5, 5, 1)]), [(2, 6)]);
-        assert_eq!(guarded(vec![span(4, 5, 0), span(2, 3, 1)]), [(1, 5)]);
-        assert_eq!(guarded(vec![span(2, 8, 0), span(4, 4, 1)]), [(2, 8)]);
-        // 2 parts that do not touch stay 2, also when their guards overlap.
-        assert_eq!(
-            guarded(vec![span(2, 2, 1), span(4, 4, 1)]),
-            [(1, 3), (3, 5)]
-        );
-    }
-
-    /// The runs of 2 hunks that meet are 1 span, and each keeps its own texts.
-    #[test]
-    fn the_work_at_the_record_joins_the_runs_that_meet() {
-        let work = [
-            texts(hunk(1, 0, 2, 1), &["a"]),
-            texts(hunk(3, 0, 5, 1), &["b"]),
-        ];
-        let lines = ["a", "a", "b", "b", "b", "c"];
-        assert_eq!(work_at_record(&work, &[], &lines), [span(1, 5, 0)]);
+        let before = format!("{test}\n\n{test}\n");
+        let work = format!("{test}\n\n{test}\n{test}\n");
+        for now in [format!("\n{test}\n{test}\n"), format!("{test}\n{test}\n")] {
+            assert_eq!(
+                reason([&before, &work, &work, &now]),
+                Some(REMOVED_OR_CHANGED),
+                "{now:?}"
+            );
+        }
     }
 
     #[test]
     fn the_cause_of_the_base_is_the_path_and_its_commits() {
-        let message = "the record of the change `x` is stale: the base changed `a(1).txt` after the acceptance (abc, def and 2 more): the lines that the record checked changed; delete the record";
+        let message = "the record of the change `x` is stale: the base changed `a(1).txt` after the acceptance (abc, def and 2 more): the base removed or changed a line of the file; delete the record";
         assert!(of_the_base(message));
         assert_eq!(
             stale_cause(message),
