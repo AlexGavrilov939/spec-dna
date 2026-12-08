@@ -5233,6 +5233,17 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 .join(", ")
         )));
     }
+    // Before any write: the folder is still there for the person to read.
+    let names = finish::folder_names(&repo.git, &head, &folder).map_err(Fatal::Io)?;
+    if !names.is_empty() {
+        eprintln!(
+            "warning: {} line(s) in files that are no documents name the folder `{folder}`, which `finish` deletes; edit each one:",
+            names.len()
+        );
+        for (path, line) in &names {
+            eprintln!("  {path}:{line}");
+        }
+    }
     if !a.dry_run {
         finish::write_plan(&repo.root, &repo.git, &plan).map_err(|e| Fatal::Io(e.message))?;
     }
