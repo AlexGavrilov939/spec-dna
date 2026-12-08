@@ -14,7 +14,7 @@
 //! never give an entry that the full repository does not have.
 
 use std::collections::{HashMap, HashSet};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -777,21 +777,130 @@ impl Git {
     /// Commits the file `path` alone (`git commit --only`). Other staged
     /// changes stay staged and out of the commit. The command passes no
     /// `--no-verify` and no `--no-gpg-sign`, so the hooks and the signing of
-    /// the person apply. It returns the id of the new commit, or the output of
-    /// git.
-    pub fn commit_only(&self, message: &str, path: &str) -> Result<String, String> {
+    /// the person apply.
+    ///
+    /// The command is the act of a person, so a prompt must show: git gets the
+    /// standard error of this process for its output and its errors, and the
+    /// standard input when that is a terminal. The error is the exit status of
+    /// git, whose own text is already on the screen.
+    pub fn commit_file(&self, message: &str, path: &str) -> Result<(), String> {
         let spec = format!(":(literal){path}");
-        let out = self
-            .cmd(&["commit", "--only", "-m", message, "--", &spec])
-            .output()
-            .map_err(|e| format!("cannot run git: {e}"))?;
-        if !out.status.success() {
-            let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-            text.push_str(&String::from_utf8_lossy(&out.stderr));
-            return Err(text.trim().to_string());
+        let mut c = self.cmd(&["commit", "--only", "--quiet", "-m", message, "--", &spec]);
+        if std::io::stdin().is_terminal() {
+            c.stdin(Stdio::inherit());
         }
-        let id = self.run(&["rev-parse", "HEAD"])?;
-        Ok(String::from_utf8_lossy(&id).trim().to_string())
+        let status = c
+            .stdout(Stdio::from(std::io::stderr()))
+            .stderr(Stdio::inherit())
+            .status()
+            .map_err(|e| format!("cannot run git: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(status.to_string())
+        }
+    }
+
+    /// The short name of the branch of `HEAD`, or `None` for a detached `HEAD`.
+    pub fn current_branch(&self) -> Option<String> {
+        let out = self
+            .run(&["symbolic-ref", "--quiet", "--short", "HEAD"])
+            .ok()?;
+        let name = String::from_utf8_lossy(&out).trim().to_string();
+        (!name.is_empty()).then_some(name)
+    }
+
+    /// The id of `HEAD` and the ids of its parents.
+    pub fn head_and_parents(&self) -> Result<(String, Vec<String>), String> {
+        let out = self.run(&["rev-list", "--parents", "-n", "1", "HEAD"])?;
+        let line = String::from_utf8_lossy(&out);
+        let mut ids = line.split_whitespace().map(str::to_string);
+        let head = ids.next().ok_or("git gave no commit for HEAD")?;
+        Ok((head, ids.collect()))
+    }
+
+    /// The paths that `HEAD` changes against its parent.
+    pub fn head_paths(&self) -> Result<Vec<String>, String> {
+        let out = self.run(&[
+            "diff-tree",
+            "--no-commit-id",
+            "--name-only",
+            "--no-renames",
+            "-r",
+            "-z",
+            "HEAD",
+        ])?;
+        Ok(out
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect())
+    }
+
+    /// True if the index has the file of `HEAD` for the literal path.
+    pub fn index_is_head(&self, path: &str) -> Result<bool, String> {
+        let spec = format!(":(literal){path}");
+        Ok(self
+            .cmd(&["diff", "--cached", "--quiet", "--", &spec])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| format!("cannot run git: {e}"))?
+            .success())
+    }
+
+    /// The object id that git would store for `bytes` at the literal path: the
+    /// line ends and the clean filters of the path apply, as for `git add`.
+    pub fn stored_id(&self, path: &str, bytes: &[u8]) -> Result<String, String> {
+        let arg = format!("--path={path}");
+        let mut child = self
+            .cmd(&["hash-object", &arg, "--stdin"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("cannot run git: {e}"))?;
+        let mut stdin = child.stdin.take().ok_or("git has no standard input")?;
+        let write = std::thread::scope(|s| {
+            let write = s.spawn(move || stdin.write_all(bytes));
+            let out = child.wait_with_output();
+            (write.join(), out)
+        });
+        let (Ok(Ok(())), Ok(out)) = write else {
+            return Err("git hash-object failed".to_string());
+        };
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
+    /// The object id of the literal path in `HEAD`, or `None`.
+    pub fn id_in_head(&self, path: &str) -> Option<String> {
+        let spec = format!("HEAD:{path}");
+        let out = self
+            .run(&["rev-parse", "--verify", "--quiet", &spec])
+            .ok()?;
+        Some(String::from_utf8_lossy(&out).trim().to_string())
+    }
+
+    /// Writes the file of the index back to the working tree, with the line
+    /// ends and the filters of the path.
+    pub fn restore_from_index(&self, path: &str) -> Result<(), String> {
+        let spec = format!(":(literal){path}");
+        self.run(&["checkout", "--quiet", "--", &spec]).map(|_| ())
+    }
+
+    /// The folder of the hooks, as git names it.
+    pub fn hooks_dir(&self) -> Option<String> {
+        let out = self.run(&["rev-parse", "--git-path", "hooks"]).ok()?;
+        Some(String::from_utf8_lossy(&out).trim().to_string())
+    }
+
+    /// True if `commit.gpgsign` is on: git signs each commit.
+    pub fn signs_commits(&self) -> bool {
+        self.run(&["config", "--type=bool", "commit.gpgsign"])
+            .is_ok_and(|v| v.starts_with(b"true"))
     }
 
     /// Returns true if `ancestor` is `descendant` or one of its ancestors. An

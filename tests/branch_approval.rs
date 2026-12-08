@@ -2081,16 +2081,147 @@ fn a_commit_that_keeps_an_entry_gives_sd932_and_approve_again_clears_it() {
 }
 
 #[test]
-fn approve_when_the_entry_already_counts_makes_no_commit() {
+fn approve_when_the_entry_already_counts_is_a_refusal() {
     let r = ack_repo(&[APPROVER]);
     record_commit(&r);
     let (code, _, err) = approve_acceptance(&r, APPROVER);
     assert_eq!(code, 0, "{err}");
     let head = r.git_out(&["rev-parse", "HEAD"]);
     let (code, out, err) = approve_acceptance(&r, APPROVER);
-    assert_eq!(code, 0, "{out}{err}");
-    assert!(out.contains("already"), "{out}");
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    for part in [
+        "no approval commit was made",
+        "already acknowledged",
+        "branch `feature`",
+        "spec-dna next valve-timeout",
+    ] {
+        assert!(err.contains(part), "{part}: {err}");
+    }
     assert_eq!(r.git_out(&["rev-parse", "HEAD"]), head, "no new commit");
+}
+
+#[test]
+fn approve_with_no_base_and_a_listed_entry_asks_for_a_base() {
+    let r = ack_repo(&[APPROVER]);
+    record_commit(&r);
+    // An agent writes the e-mail of the approver into the record.
+    let t = r.read(RECORD).replace(
+        "acknowledged-by = []",
+        &format!("acknowledged-by = [\"{APPROVER}\"]"),
+    );
+    r.write(RECORD, &t);
+    r.commit_as("forged acknowledgement", AGENT);
+    r.git(&["symbolic-ref", "-d", "refs/remotes/origin/HEAD"]);
+    let head = r.git_out(&["rev-parse", "HEAD"]);
+    let (code, out, err) = approve_acceptance(&r, APPROVER);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("--base"), "{err}");
+    assert_eq!(r.git_out(&["rev-parse", "HEAD"]), head, "no commit");
+    // With the base, the walk runs: the stale entry goes, and the approval counts.
+    let (code, out, err) = as_person(
+        &r,
+        APPROVER,
+        &["approve", "valve-timeout", "acceptance", "--base", "main"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert_ne!(r.git_out(&["rev-parse", "HEAD"]), head);
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn approve_of_the_record_on_a_detached_head_makes_no_commit() {
+    let r = ack_repo(&[APPROVER]);
+    record_commit(&r);
+    r.git(&["checkout", "-q", "--detach"]);
+    let head = r.git_out(&["rev-parse", "HEAD"]);
+    let (code, out, err) = approve_acceptance(&r, APPROVER);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("HEAD is detached"), "{err}");
+    assert_eq!(r.git_out(&["rev-parse", "HEAD"]), head);
+}
+
+/// Writes the pre-commit hook of the repository with the body `body`.
+#[cfg(unix)]
+fn pre_commit(r: &Repo, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = r.dir.join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn approve_of_the_record_says_why_a_hook_stopped_it_or_changed_it() {
+    let r = ack_repo(&[APPROVER]);
+    record_commit(&r);
+    pre_commit(&r, "exit 1");
+    let head = r.git_out(&["rev-parse", "HEAD"]);
+    let (code, out, err) = approve_acceptance(&r, APPROVER);
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(err.contains("no approval commit was made"), "{err}");
+    assert_eq!(r.git_out(&["rev-parse", "HEAD"]), head);
+    assert!(
+        r.git_out(&["status", "--porcelain", "--", RECORD])
+            .is_empty()
+    );
+    pre_commit(
+        &r,
+        &format!("echo '# by the hook' >> {RECORD}\ngit add {RECORD}"),
+    );
+    let (code, out, err) = approve_acceptance(&r, APPROVER);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("gives no approval"), "{err}");
+    assert!(!out.contains("acknowledged "), "{out}");
+}
+
+#[test]
+fn approve_of_the_record_starts_again_after_a_run_that_was_ended() {
+    let r = ack_repo(&[APPROVER]);
+    record_commit(&r);
+    let left = r.read(RECORD).replace(
+        "acknowledged-by = []",
+        &format!("acknowledged-by = [\"{APPROVER}\"]"),
+    );
+    r.write(RECORD, &left);
+    let (code, out, err) = approve_acceptance(&r, APPROVER);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        err.contains("an earlier `approve` that made no commit"),
+        "{err}"
+    );
+    let (code, out) = check_base(&r);
+    assert_eq!(code, 0, "{out}");
+    // Guard: an entry of another address is no leftover.
+    let r = ack_repo(&[APPROVER]);
+    record_commit(&r);
+    let t = r.read(RECORD).replace(
+        "acknowledged-by = []",
+        "acknowledged-by = [\"other@example.com\"]",
+    );
+    r.write(RECORD, &t);
+    let head = r.git_out(&["rev-parse", "HEAD"]);
+    let (code, out, err) = approve_acceptance(&r, APPROVER);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("commit the text of"), "{err}");
+    assert_eq!(r.git_out(&["rev-parse", "HEAD"]), head);
+}
+
+#[test]
+fn approve_after_a_merge_of_another_branch_gives_its_reason_only() {
+    let r = ack_repo(&[APPROVER]);
+    record_commit(&r);
+    r.git(&["checkout", "-q", "-b", "side", "main"]);
+    r.write("src/side.py", "x = 1\n");
+    r.commit("side");
+    r.git(&["checkout", "-q", "feature"]);
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+    let (code, out, err) = approve_acceptance(&r, APPROVER);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("merges another branch"), "{err}");
+    assert!(!err.contains("fetch"), "{err}");
 }
 
 #[test]

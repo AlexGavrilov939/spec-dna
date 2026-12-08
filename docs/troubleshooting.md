@@ -185,6 +185,20 @@ Do not run `git remote set-head origin --auto`. It reads the default branch of t
 
 ## Changes
 
+### approve made no commit
+
+```text
+spec-dna: no approval commit was made: ...
+```
+
+`spec-dna approve` ends with exit code 0 only when it made a commit ([approve](commands.md#approve)). The text after the colon gives the cause. Run the command in a terminal of your own, on the branch of the change.
+
+- `HEAD is detached`: switch to the branch, or end the rebase.
+- `already has the status` or `already acknowledged`: nothing is left to approve here. Check the branch in the message: another checkout can have the change that you mean.
+- `git commit failed`: read the output of git above the message. A hook or the signing stopped the commit. For `gpg failed to sign the data` with no terminal, run `export GPG_TTY=$(tty)` and try again.
+- ``committing `<path>` `` and nothing more: a hook or the signing waits for input, for example in a window of a pinentry. Answer it, or press Ctrl-C and run the command again.
+- `gives no approval: a commit hook changed it`: follow the 2 git commands of the message, then fix the hook.
+
 ### No root takes an intent
 
 ```text

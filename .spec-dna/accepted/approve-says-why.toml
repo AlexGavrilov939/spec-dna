@@ -1,0 +1,113 @@
+format = 2
+change = "approve-says-why"
+scope = ["docs/commands.md", "docs/troubleshooting.md", "src/approve.rs", "src/git.rs", "src/main.rs", "tests/approve_cmd.rs", "tests/branch_approval.rs", "tests/cli.rs"]
+paths = ["src/approve.rs", "src/git.rs", "src/main.rs", "tests/approve_cmd.rs", "tests/branch_approval.rs", "tests/cli.rs"]
+tree = "84f332417d660775"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "01c7baf0f4e5999c"
+session = "a66cf5a0-8596-4a17-ade9-93d6ffc904da"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `cargo test --test approve_cmd --test branch_approval` passes (29 and 115 tests). `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `pre-commit run --all-files` pass and leave the tree clean. The full `cargo test` was not run again: the log of a run on this HEAD (f80390cd) gives 96 test binaries, 4485 passed, 0 failed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: the lab script of 60 cases with the base binary (built from origin/master 9465cc5e, no change in src/ since 739024b1) and with the new binary. Base: 10 cases end with exit code 0 and no commit (a01, i02b, x01, x04 to x08, x11, p02). New: only k01 to k03 (the hook answer) and p02 (stand-in binary of an older pin) end with 0 and no commit, as t6 allows."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, 31 forms: no argument, 1 argument, 3 arguments, a bad artifact, a bad slug (`../x`, empty), `-`, `--`, an unknown option before and after `approve`, `--json` before and after, `--base` with no value, `--base=x` with intent, `--since`, `--brief`, `--role`, `--budget abc`, an unknown `--base` rev, a folder that is not in git, a git repository with no spec-dna.toml, a spec-dna.toml that does not parse, a subfolder, an absent change. Each ends with an exit code that is not 0, writes `no approval commit was made:` to stderr, and prints nothing on stdout. `--help`, `-h`, `--version` and `help approve` print text and end with 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2 and rule 3: a second run on an approved intent and on a counted record gives exit code 1 with the path, the status or the e-mail, the branch, the root and `spec-dna next <slug>`; with approval = branch the intent message has the SD910 text (x07, a01, i02b)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3, second branch, by hand (no test of the repository covers it): a hand entry of a non-approver, then an approval commit of the approver that adds itself. `approve acceptance --base main` makes one commit that clears the stale entry, prints `...; approver@example.com already counts, on branch feature` and ends with 0. `check --base main` then has 0 errors (SD932 before), so the entry of the author still counts, and a next run refuses with exit code 1."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4: `--base` with intent gives exit code 2; with no base and a listed author the record gives exit code 1 and names `--base <rev>`, `git remote set-head origin <branch>` and `[change] base` (x01, x08); `--base main` makes the entry count (x11); `[change] base` works (x10)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5: a detached HEAD gives exit code 1 for intent and for acceptance, also with a slug that does not exist (the detached refusal comes before exit code 5), and during a rebase (b01, g04). The pin check comes first (p01, exit code 3)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6: a checkout of main with no folder of the change gives exit code 5 and names the branch and the root (b03)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 7 and 8: the line `spec-dna: committing <path>; if nothing more appears...` comes before git; the output of a hook and of gpg shows on stderr; a hook that reads stdin with no terminal gets the null device; a silent failing hook, a failed signing, index.lock, a merge and a cherry-pick in progress give exit code 4 with the exit status of git and the hooks folder, plus the `commit.gpgsign` text when signing is on (h01 to h03, h07, s03 to s05, g01 to g03)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 9, 6 hooks on an intent: a post-commit that adds a second commit gives exit code 1 with `spec-dna: the approval is not confirmed:` and `git log <old>..HEAD`; an amend that adds a file and a pre-commit that rewrites the file give exit code 1 with the undo commands; a clean filter that changes the stored bytes is a success; an amend of the message alone is a success (the spec checks no message); a post-commit `git reset --soft HEAD~1` gives exit code 1 and `no approval commit was made`. Each end keeps its commits."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 10: the leftover of an ended run (Ctrl-C in a hook or in gpg) gets a commit with the note on the second run for the record and for an intent (i01b, i03b, i04b); a CRLF leftover with core.autocrlf=true gets a commit; a leftover plus another edit is refused (d03, own case i); a leftover whose run then refuses for the author keeps the file as it was."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 11 and 12: a walk that stops on a merge of another branch gives exit code 1 with reason 6 and its fix, and no advice to fetch (g06). Each success line ends with `on branch <branch>`, also the line of rule 3."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Security and scope: the commit passes no --no-verify and no --no-gpg-sign; stdin goes to git only from a terminal; no secret or new dependency; the diff changes only the paths of `Files` and the folder of the change."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 1072
+text = "The parse error branch looks for the word `approve` anywhere in the arguments, so a parse error of another command says `no approval commit was made`: `spec-dna show approve --bogus` gives `spec-dna: no approval commit was made: unknown option --bogus`."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "tests/branch_approval.rs"
+text = "No test covers the second branch of rule 3 (the author counts and another entry is stale: one commit, exit code 0, `already counts`). A run by hand shows that it holds, but a regression would not fail a test."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/approve.rs"
+line = 195
+text = "A post-commit hook that runs `git reset --soft HEAD~1` leaves the approval text staged while the command writes the old text to the working tree. The message says only to see the hooks, and the next run refuses with `commit the text first` and does not name the staged text."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 637
+text = "The steps of `approve <slug> acceptance` do not name the refusal of a detached HEAD (rule 5) or the branch and root in the message of exit code 5 (rule 6). The steps of the artifacts name both."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+text = "Rule 1 asks each error to say what to do. 2 errors before the change is read give the cause and no explicit action: `<dir> is not inside a git working tree; spec-dna reads documents through git` and a TOML parse error of spec-dna.toml. The cause names the fix, so this is a note."
