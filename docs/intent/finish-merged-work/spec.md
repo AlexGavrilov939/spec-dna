@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # The finish of work that merged long ago: spec
 
