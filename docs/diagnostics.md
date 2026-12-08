@@ -367,18 +367,17 @@ The work lines come from 3 diffs with no context line and with fixed options: fr
 
 The cause in the message depends on who changed the path:
 
-- No path that differs is in the diff of the branch: ``the base changed `<path>` after the acceptance (<commit>, <commit>): <reason>``. The commits are those of `R..HEAD`, with no merge commit, that change a stale path: at most 4, then `and <n> more`. Each other stale path follows as ``; also `<path>`: <reason>``. The reason is "the lines that the record checked changed", or the reason that the path gets no relief.
+- No path that differs is in the diff of the branch, and each one has another entry at the base than at M: ``the base changed `<path>` after the acceptance (<commit>, <commit>): <reason>``. The commits are those of `R..HEAD`, with no merge commit, that change a stale path: at most 4, then `and <n> more`. Each other stale path follows as ``; also `<path>`: <reason>``. The reason is "the lines that the record checked changed", or the reason that the path gets no relief.
 - There is no R, and no listed path is in the diff of the branch: `no commit of the branch holds the tree of the record (a rebase, or a record that the base has): merge the base, do not rebase`.
-- Else the message names the hash, as in 0.9.0.
+- Else the message names the hash, as in 0.9.0, also when the branch changed a path and set it back to the text of the base. `next` then offers the follow-up of an open note, as in 0.9.0.
 
-`finish`, `check` where the diff deletes the folder, and `next` also look at the local tip of the base: `--base` as given, else `origin/HEAD`, else the branch of `[change] base`. They fetch nothing. If the tip is not the lifecycle base, changes a listed path, and the rule makes the record stale in the test merge with that tip, they print 1 note: ``the base `<ref>` (local tip <12 characters>, no fetch) changes `<path>` after the merge base, and the test merge makes the record of `<slug>` stale; merge the base, then run `spec-dna next <slug>` ``. The note changes no diagnostic and no exit code.
+`finish`, `check` where the diff deletes the folder, and `next` also look at the local tip of the base: `--base` as given, else `origin/HEAD`, else the branch of `[change] base`. They fetch nothing. If the tip is not the lifecycle base, changes a listed path, and the rule makes the record stale in the test merge with that tip, they print 1 note: ``the base `<ref>` (local tip <12 characters>, no fetch) changes `<path>` after the merge base, and the test merge makes the record of `<slug>` stale; merge the base, then run `spec-dna next <slug>` ``. In `check`, where `finish` deleted the folder, the note ends with `the fix of SD929 applies after the merge of the base` in place of the last 2 steps. The note changes no diagnostic and no exit code.
 
 Limits:
 
 - The rule proves that the work lines have no change, and that the base made each other change of the file. A base edit of other lines can change what the work means.
 - A commit of the work after E that does not change the folder of the change counts as a base commit.
 - A rebase, and a record that the base has, get no relief. Merge the base.
-- A path that the branch changed and then set back to the text of the base is not in the diff of the branch. The message then names the base for it.
 - `accept` does not use this rule: a new entry binds the tree that it reads ([accept](commands.md#accept)).
 
 ### The stop rule
