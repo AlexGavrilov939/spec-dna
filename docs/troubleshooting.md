@@ -47,10 +47,10 @@ spec-dna reads the documents through git. Run it in a git repository, or run `gi
 ### The pin and the binary have different versions
 
 ```text
-spec-dna: spec-dna.toml pins version 0.8.2, but this binary is 0.9.0.
+spec-dna: spec-dna.toml pins version 0.8.2, but this binary is 0.9.1.
   To use 0.8.2, install it as <versions>/0.8.2/bin/spec-dna, and spec-dna runs it for this tree, unless this tree builds the binary of its own version (docs/quickstart.md#keep-2-versions):
     cargo install --locked --git https://github.com/AlexGavrilov939/spec-dna --tag v0.8.2 --root "<versions>/0.8.2" spec-dna
-  To move the project to 0.9.0, run `spec-dna upgrade`.
+  To move the project to 0.9.1, run `spec-dna upgrade`.
 ```
 
 The message shows the real folder of the versions where spec-dna knows it, else the text `<versions>`. If `spec-dna.toml` has the sum of the asset of this binary, the message also gives the download link and the sum.
@@ -73,7 +73,7 @@ Use these checks when the command still stops or runs the wrong binary:
 A read command, such as `context`, does not stop on a different pin. [The second row](commands.md#the-binary-of-the-pin) lists the others. It prints a warning of 2 lines on stderr and runs the rules of this binary:
 
 ```text
-spec-dna: warning: spec-dna.toml pins 0.8.2, this binary is 0.9.0; this output follows the rules of 0.9.0
+spec-dna: warning: spec-dna.toml pins 0.8.2, this binary is 0.9.1; this output follows the rules of 0.9.1
   install 0.8.2 for its rules: <versions>/0.8.2/bin/spec-dna
 ```
 
