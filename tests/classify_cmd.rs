@@ -449,7 +449,7 @@ fn classify_shows_the_row_watch_and_its_reason() {
 }
 
 #[test]
-fn classify_prints_3_lines_of_a_row_and_counts_the_rest() {
+fn classify_prints_one_line_for_each_row_that_applies() {
     let r = project(PATHS, &|r: &Repo| {
         for n in 1..=5 {
             r.write(&format!("src/payments/p{n}.py"), "a = 1\n");
@@ -464,14 +464,15 @@ fn classify_prints_3_lines_of_a_row_and_counts_the_rest() {
         .lines()
         .filter(|l| l.contains("of `high-risk-paths`"))
         .count();
-    assert_eq!(reasons, 3, "{out}");
-    let counted = out.lines().filter(|l| l.trim() == "and 2 more").count();
-    assert_eq!(counted, 1, "{out}");
-    // The line `and <n> more` comes before the last line.
+    assert_eq!(reasons, 5, "{out}");
+    for n in 1..=5 {
+        assert!(out.contains(&format!("src/payments/p{n}.py")), "{out}");
+    }
+    // No line counts the rest (rule 6 of the change `wrapper-and-notes`).
+    assert!(!out.lines().any(|l| l.trim().starts_with("and ")), "{out}");
     let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(lines[lines.len() - 2].trim(), "and 2 more", "{out}");
     assert!(lines[lines.len() - 1].starts_with("  question: "), "{out}");
-    // `rows` lists each row, with no limit.
+    // `rows` lists each row too.
     let json = classify(&r, &["--json"]);
     assert_eq!(json.matches("\"row\":\"path\"").count(), 5, "{json}");
 }
