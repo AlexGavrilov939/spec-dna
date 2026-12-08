@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # `status` names the record step, not `finish`: spec
 
