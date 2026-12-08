@@ -7422,7 +7422,18 @@ const DRAFT_NOTE: &str =
 /// 2 requirements: `close` has 2 tags. With `partial`, the tests have one
 /// partial tag for `open` and no full tag.
 fn drafts(profile: &str, status: &str, partial: bool) -> Repo {
-    let r = Repo::with_config(&config(profile, REPORTS));
+    let r = draft_project(&config(profile, REPORTS), status, partial);
+    r.write(
+        "reports/junit.xml",
+        &junit("pytest", &[("tests.test_valves", "test_closes", "")]),
+    );
+    stamp(&r);
+    r
+}
+
+/// The project of `drafts` with the configuration `config`, and no report.
+fn draft_project(config: &str, status: &str, partial: bool) -> Repo {
+    let r = Repo::with_config(config);
     r.write(".gitignore", "reports/\n");
     r.write(
         "docs/requirements/valves.md",
@@ -7439,11 +7450,6 @@ fn drafts(profile: &str, status: &str, partial: bool) -> Repo {
     };
     r.write("tests/test_valves.py", tags);
     r.commit_base_of_0_7_1("base");
-    r.write(
-        "reports/junit.xml",
-        &junit("pytest", &[("tests.test_valves", "test_closes", "")]),
-    );
-    stamp(&r);
     r
 }
 
@@ -7491,4 +7497,53 @@ fn check_with_reports_gives_no_draft_note_for_the_guards() {
     assert!(!err.contains("draft documents"), "{out}{err}");
     let (_, out, err) = r.run(&["check", "--reports", "--all", "--json"]);
     assert!(!out.contains("draft_covered"), "{out}{err}");
+}
+
+// With no key, no report can check a requirement of a draft document, so the
+// note stays (rule 7 of the change `wrapper-and-notes`).
+
+#[test]
+fn check_with_reports_and_no_key_counts_the_covered_requirements_of_drafts() {
+    // The last case: only the codes of the group `reports` are on, so no other
+    // check reads the `covers:` tags.
+    for (profile, rules) in [
+        ("standard", ""),
+        ("strict", ""),
+        ("standard", "evidence = \"off\"\nproof = \"off\"\n"),
+        ("standard", "reports = \"off\"\n"),
+    ] {
+        for evidence in ["", "reports = []\n"] {
+            let config = config_with(profile, rules, evidence);
+            let r = draft_project(&config, "draft", false);
+            let what = format!("{profile} {rules:?} {evidence:?}");
+            let (_, out, err) = r.run(&["check", "--reports", "--all"]);
+            let notes: Vec<&str> = err
+                .lines()
+                .filter(|l| l.contains("draft documents"))
+                .collect();
+            assert_eq!(notes, [DRAFT_NOTE], "{what}: {out}{err}");
+            let (_, out, err) = r.run(&["check", "--reports", "--all", "--json"]);
+            assert!(out.contains("\"draft_covered\":2"), "{what}: {out}{err}");
+            assert!(!out.contains("\"binds\""), "{what}: {out}");
+            // `check` with no `--reports` does not change.
+            let (_, out, err) = r.run(&["check", "--all"]);
+            assert!(!err.contains("draft documents"), "{what}: {out}{err}");
+            let (_, out, err) = r.run(&["check", "--all", "--json"]);
+            assert!(!out.contains("draft_covered"), "{what}: {out}{err}");
+        }
+    }
+}
+
+#[test]
+fn check_with_reports_and_no_key_gives_no_draft_note_where_the_codes_are_off() {
+    for (profile, rules) in [
+        ("lite", ""),
+        ("standard", "reports = \"off\"\nproof = \"off\"\n"),
+    ] {
+        let r = draft_project(&config_with(profile, rules, ""), "draft", false);
+        let (_, out, err) = r.run(&["check", "--reports", "--all"]);
+        assert!(!err.contains("draft documents"), "{profile}: {out}{err}");
+        let (_, out, err) = r.run(&["check", "--reports", "--all", "--json"]);
+        assert!(!out.contains("draft_covered"), "{profile}: {out}{err}");
+    }
 }
