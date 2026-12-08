@@ -3798,3 +3798,109 @@ fn a_finish_in_strict_stops_on_sd621_only_where_a_setting_fixes_the_weak_bind() 
     assert!(out.contains("SD621"), "{out}");
     assert!(r.dir.join(FOLDER).exists());
 }
+
+// The names of the folder in files that are no documents (rule 4 of the change
+// `wrapper-and-notes`)
+
+/// The lines of `src/dose.py`: lines 1, 3, 4 and 8 name the folder. The other
+/// lines name a longer slug or only the slug.
+const NAMES: &str = "# See docs/intent/dose/spec.md\n# docs/intent/dose-2/spec.md docs/intent/dose_old docs/intent/doses docs/intent/dose2\n# (docs/intent/dose)\n# docs/intent/dose-2 and docs/intent/dose, and again docs/intent/dose.\n# intent/dose and dose\nx = 1\n\nPLAN = \"docs/intent/dose\n";
+
+fn warning(places: &[&str]) -> String {
+    let mut out = format!(
+        "warning: {} line(s) in files that are no documents name the folder `{FOLDER}`, which `finish` deletes; edit each one:\n",
+        places.len()
+    );
+    for p in places {
+        out.push_str(&format!("  {p}\n"));
+    }
+    out
+}
+
+/// `ready`, with files that name the folder: tracked, untracked and ignored.
+fn ready_with_names() -> Repo {
+    let r = Fx {
+        delta: &[ADD_FLUSH],
+        extra: &[
+            (".gitignore", "build/\n"),
+            ("src/dose.py", NAMES),
+            (
+                "README.md",
+                "# Pumps\n\nSee docs/intent/dose for the plan.\n",
+            ),
+            (".spec-dna/local.txt", "docs/intent/dose\n"),
+        ],
+        ..Fx::default()
+    }
+    .start();
+    r.write("tests/test_valves.py", COVERS_CLOSE_FLUSH);
+    r.write("scripts/new.sh", "#!/bin/sh\n# docs/intent/dose/plan.md\n");
+    r.write("build/out.txt", "docs/intent/dose\n");
+    r
+}
+
+const PLACES: &[&str] = &[
+    "README.md:3",
+    "scripts/new.sh:2",
+    "src/dose.py:1",
+    "src/dose.py:3",
+    "src/dose.py:4",
+    "src/dose.py:8",
+];
+
+#[test]
+fn finish_warns_of_each_line_that_names_the_folder_and_does_not_stop() {
+    let r = ready_with_names();
+    let before = tree(&r);
+    let (code, out, err) = fin(&r, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.starts_with(&warning(PLACES)), "{err}");
+    assert!(!out.contains("warning:"), "{out}");
+    assert_eq!(before, tree(&r));
+    let (code, out, err) = fin(&r, &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.starts_with(&warning(PLACES)), "{err}");
+    assert!(!r.dir.join(FOLDER).exists(), "the folder stays");
+}
+
+#[test]
+fn the_warning_changes_no_json() {
+    let r = ready("standard");
+    r.write("notes.txt", "docs/intent/dose\n");
+    let (code, out, err) = fin(&r, &["--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(out, format!("{JSON_OF_A_SUCCESS}\n"));
+    assert_eq!(err, warning(&["notes.txt:1"]));
+}
+
+/// Guard: a longer slug and the documents of the corpus give no warning.
+#[test]
+fn finish_gives_no_warning_where_no_line_names_the_folder() {
+    let r = ready("standard");
+    r.write("notes.txt", "docs/intent/dose-2 docs/intent/doses\n");
+    let (code, out, err) = fin(&r, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!err.contains("name the folder"), "{err}");
+}
+
+/// Guard: a document of the corpus and a file of the folder itself can name the
+/// folder in plain text, and neither gives a warning.
+#[test]
+fn a_document_and_a_file_of_the_folder_give_no_warning() {
+    let r = Fx {
+        delta: &[ADD_FLUSH],
+        extra: &[
+            (
+                "docs/decisions/timer.md",
+                "---\nstatus: accepted\n---\n# Use a timer\n\n## Decision Outcome\n\nThe plan was in docs/intent/dose at that time.\n",
+            ),
+            ("docs/intent/dose/data.txt", "docs/intent/dose\n"),
+        ],
+        ..Fx::default()
+    }
+    .start();
+    r.write("tests/test_valves.py", COVERS_CLOSE_FLUSH);
+    let (code, out, err) = fin(&r, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!err.contains("name the folder"), "{err}");
+}

@@ -230,30 +230,35 @@ Pull request 1 holds the tags and the seam, with the reports off:
 3. Use the CI step below. It runs the test command, and the command writes the report.
 
 ```sh
-if grep -q '^reports *= *\[ *"' spec-dna.toml; then   # the key is set (pull request 2)
-  spec-dna evidence run -- <test command that writes the report>
-else
-  <test command that writes the report>
-fi
+spec-dna evidence run -- <test command that writes the report>
 ```
 
-`evidence run` and `evidence stamp` stop with exit code 3 where `[evidence] reports` is absent or empty, so the step cannot call them before pull request 2. The message names this guard and links to this section. The `grep` reads a list on one line, with double quotes. Another form runs the plain command, and the check of pull request 2 then reports SD613 to SD615.
+While `[evidence] reports` is absent or empty, `evidence run` runs the test command, stamps nothing, warns and exits with the code of the command ([evidence run](../commands.md#evidence-run)). Thus the step needs no guard, and pull request 2 does not edit it.
+
+`evidence stamp` runs no program, so it stops with exit code 3 while the key is absent or empty. Its message names a guard and links to this section. A step that uses `evidence stamp` needs the guard until pull request 2:
+
+```sh
+<test command that writes the report>
+if grep -q '^reports *= *\[ *"' spec-dna.toml; then spec-dna evidence stamp; fi
+```
+
+The `grep` reads a list on one line, with double quotes. With another form, the step makes no stamp, and the check of pull request 2 then reports SD613 to SD615.
 
 Pull request 1 proves 2 facts. `check` passes with the tags, and the CI job writes the report. It does not prove the bind of the tags: `check --reports` changes nothing while the key is absent. To test the bind before pull request 2, add the key to `spec-dna.toml` on your machine, run the step, and run `spec-dna check --reports`. Do not commit the key.
 
 Pull request 2 holds the key and nothing else. Set `reports` to the globs of the report files, for example `reports = ["reports/*.xml"]`. The CI job of pull request 2 runs the step of pull request 1 with the key on, then `spec-dna check --reports --base origin/HEAD`. `check` reads the base with the configuration of the base, so each finding of the reports is new ([commands](../commands.md#check)). The pull request fails for a missing report (SD613), a tag with no passed case (SD616 or SD617) and a failed case (SD624). It proves that the tags, the seam and the key work together. If it fails, revert the one line of the key.
 
-SD503 does not count some paths, for example `.pre-commit-config.yaml` ([Files that SD503 counts](../diagnostics.md#files-that-sd503-counts)). Pull request 2 can hold such a file. A hook that runs `evidence run` can then come with the key, and not in pull request 1.
+SD503 does not count some paths, for example `.pre-commit-config.yaml` ([Files that SD503 counts](../diagnostics.md#files-that-sd503-counts)). Pull request 2 can hold such a file. A hook that runs `evidence run` can come in either pull request.
 
 #### A project whose reports are on the machine of a person
 
-Some projects run no tests in CI. The tests run on the machine of a person, and the report is there. In this case, CI runs `spec-dna check` with no `--reports`, because CI has no report. The guard goes into the wrapper of the tests, for example a `make` target. `make` runs each line of a recipe in its own shell, so put the whole guard on one line of the recipe:
+Some projects run no tests in CI. The tests run on the machine of a person, and the report is there. In this case, CI runs `spec-dna check` with no `--reports`, because CI has no report. The call goes into the wrapper of the tests, for example a `make` target. The line of the recipe needs no guard:
 
 ```sh
-if grep -q '^reports *= *\[ *"' spec-dna.toml; then spec-dna evidence run -- <test command that writes the report>; else <test command that writes the report>; fi
+spec-dna evidence run -- <test command that writes the report>
 ```
 
-1. Pull request 1 holds the tags, the folder of the reports in `.gitignore` and the target with the guard. While the key is absent, `make test` runs the test command alone, and `check` passes with no `--reports`. A call of `spec-dna evidence run` or `spec-dna evidence stamp` gives exit code 3.
+1. Pull request 1 holds the tags, the folder of the reports in `.gitignore` and the target. While the key is absent, `make test` runs the test command, warns and keeps its exit code, and `check` passes with no `--reports`.
 2. Pull request 2 holds the key alone. CI still passes: its `check` has no `--reports`, and it needs no report. From now on, `make test` runs the test command with `spec-dna evidence run`, so the report gets its stamp.
 3. Before you merge pull request 2, run `make test` on your machine with the key set. Then run `spec-dna check --reports --base origin/HEAD`. Without `make test`, the check gives SD613, because the report of a plain run has no stamp.
 

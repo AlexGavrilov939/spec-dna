@@ -43,6 +43,45 @@ pub fn lessons_note(profile: Profile) -> Option<&'static str> {
     (profile != Profile::Lite).then_some(LESSONS_NOTE)
 }
 
+/// True if `line` has the path `folder`, and then the end of the line or a
+/// character that is no letter, digit, `-` or `_`. So a longer slug with the
+/// same start is no match.
+fn names_folder(line: &str, folder: &str) -> bool {
+    line.match_indices(folder).any(|(at, found)| {
+        !line[at + found.len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '_')
+    })
+}
+
+/// Each line that names the folder of a change in a file that is no document of
+/// `head` (rule 4 of the change `wrapper-and-notes`), as (path, line), sorted.
+/// The search reads the tracked files and the untracked files that git does not
+/// ignore. It skips the folder itself and `.spec-dna/`. Step 0 finds the links of
+/// documents, so a comment in code is the case that this search is for. It does
+/// not find a relative link.
+pub fn folder_names(
+    git: &crate::git::Git,
+    head: &Corpus,
+    folder: &str,
+) -> Result<Vec<(String, u32)>, String> {
+    let inside = format!("{folder}/");
+    let mut out: Vec<(String, u32)> = git
+        .grep_lines(folder, None, true, &[])?
+        .into_iter()
+        .filter(|(path, _, line)| {
+            !head.by_path.contains_key(path)
+                && !path.starts_with(&inside)
+                && !path.starts_with(".spec-dna/")
+                && names_folder(line, folder)
+        })
+        .map(|(path, line, _)| (path, line))
+        .collect();
+    out.sort();
+    Ok(out)
+}
+
 /// The input of `plan`.
 pub struct Ctx<'a> {
     pub config: &'a Config,

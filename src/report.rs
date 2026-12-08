@@ -1090,15 +1090,11 @@ fn load_reports(repo: &Repo, files: &[String], tracked: &[String]) -> Result<Vec
     Ok(loaded)
 }
 
-/// The message of exit code 3 for `evidence <name>` with no `[evidence] reports`
+/// The message of exit code 3 for `evidence stamp` with no `[evidence] reports`
 /// (rule 9 of the change `trial-leftovers`). A project that runs its tests in a
-/// wrapper, such as a CI step or a `make` target, needs the guard until the key is
-/// set: the guard text is the one of the change guide.
-fn no_reports_key(name: &str) -> String {
-    format!(
-        "`evidence {name}` needs `[evidence] reports` in spec-dna.toml: set it to the globs of the report files. Until the key is set, a wrapper such as a CI step or a `make` target runs the test command alone, with the guard `grep -q '^reports *= *\\[ *\"' spec-dna.toml` (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)"
-    )
-}
+/// wrapper, such as a CI step or a `make` target, can use the guard until the key
+/// is set: the guard text is the one of the change guide.
+const NO_REPORTS_KEY: &str = "`evidence stamp` needs `[evidence] reports` in spec-dna.toml: set it to the globs of the report files. Until the key is set, a wrapper such as a CI step or a `make` target runs the test command alone, with the guard `grep -q '^reports *= *\\[ *\"' spec-dna.toml` (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)";
 
 /// `spec-dna evidence stamp`: reads each report, and writes `<report>.stamp`
 /// with the tree hash and the hash of the report bytes, as a stamp of the kind
@@ -1109,7 +1105,7 @@ fn no_reports_key(name: &str) -> String {
 /// or an unreadable file, exit code 1) and `Fatal::Io` (exit code 4).
 pub fn stamp(repo: &Repo, config: &Config) -> Result<Stamped, Fatal> {
     if config.evidence_reports.is_empty() {
-        return Err(Fatal::Config(no_reports_key("stamp")));
+        return Err(Fatal::Config(NO_REPORTS_KEY.to_string()));
     }
     let files = find(&repo.root, &config.evidence_reports).map_err(Fatal::Io)?;
     if files.is_empty() {
@@ -1197,24 +1193,44 @@ pub struct Ran {
     pub kept: Vec<String>,
 }
 
+/// The program and its arguments.
+fn split_program(program: &[String]) -> Result<(&String, &[String]), Fatal> {
+    program
+        .split_first()
+        .ok_or_else(|| Fatal::Usage("`evidence run` needs a program after `--`".to_string()))
+}
+
+/// Starts the program with no shell and with the standard streams of the caller,
+/// and waits for its end.
+fn start(name: &str, args: &[String]) -> Result<std::process::ExitStatus, Fatal> {
+    std::process::Command::new(name)
+        .args(args)
+        .status()
+        .map_err(|e| Fatal::Io(format!("cannot start `{name}`: {e}")))
+}
+
+/// `spec-dna evidence run` with an absent or empty `[evidence] reports` (rule 1
+/// of the change `wrapper-and-notes`): it runs the program, reads no report and
+/// writes no stamp, so a wrapper of the tests keeps its result. It gives the exit
+/// code of the program, or `None` where a signal ended the program. A program
+/// that cannot start gives `Fatal::Io`.
+pub fn run_unstamped(program: &[String]) -> Result<Option<i32>, Fatal> {
+    let (name, args) = split_program(program)?;
+    Ok(start(name, args)?.code())
+}
+
 /// `spec-dna evidence run -- <program> [<arg>...]` (design 0.8.2, D102). It runs
 /// the program with no shell and stamps each report that the run wrote, with the
 /// kind `run`. A report of the run is a new file, or a file whose bytes or
-/// modification time changed. The errors are `Fatal::Config` (no `reports` key,
-/// exit code 3), `Fatal::Refused` (exit code 1: git tracks a report, the code
-/// tree changed during the run, a signal ended the program, no report of the
-/// run, or an unreadable report; nothing gets a stamp) and `Fatal::Io` (the
-/// program cannot start, or a file error, exit code 4). A program that exits
-/// with a code that is not 0 still gives `Ok`: the caller reads `exit`.
+/// modification time changed. The caller gives a `reports` key that is not
+/// empty, and else it calls `run_unstamped`. The errors are `Fatal::Refused`
+/// (exit code 1: git tracks a report, the code tree changed during the run, a
+/// signal ended the program, no report of the run, or an unreadable report;
+/// nothing gets a stamp) and `Fatal::Io` (the program cannot start, or a file
+/// error, exit code 4). A program that exits with a code that is not 0 still
+/// gives `Ok`: the caller reads `exit`.
 pub fn run(repo: &Repo, config: &Config, program: &[String]) -> Result<Ran, Fatal> {
-    let Some((name, args)) = program.split_first() else {
-        return Err(Fatal::Usage(
-            "`evidence run` needs a program after `--`".to_string(),
-        ));
-    };
-    if config.evidence_reports.is_empty() {
-        return Err(Fatal::Config(no_reports_key("run")));
-    }
+    let (name, args) = split_program(program)?;
     let tracked = tree::tracked_reports(repo, config).map_err(Fatal::Io)?;
     if !tracked.is_empty() {
         let list = tracked
@@ -1228,10 +1244,7 @@ pub fn run(repo: &Repo, config: &Config, program: &[String]) -> Result<Ran, Fata
     }
     let (before_tree, _) = tree::compute(repo, config).map_err(Fatal::Io)?;
     let before = snapshot(&repo.root, &config.evidence_reports)?;
-    let status = std::process::Command::new(name)
-        .args(args)
-        .status()
-        .map_err(|e| Fatal::Io(format!("cannot start `{name}`: {e}")))?;
+    let status = start(name, args)?;
     let (after_tree, _) = tree::compute(repo, config).map_err(Fatal::Io)?;
     if !tree::matches(&before_tree, &after_tree) {
         return Err(Fatal::Refused(format!(
