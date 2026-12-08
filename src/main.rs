@@ -1070,8 +1070,11 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     // Each error of `approve` says that no approval was made. A parse error
-    // has no command yet, so the word in the arguments decides there.
-    let named = argv.iter().any(|w| w == "approve");
+    // has no command yet, so the first argument that names a command decides.
+    let named = argv
+        .iter()
+        .find(|w| command_usage(w).is_some())
+        .is_some_and(|w| w == "approve");
     let args = match parse_args(argv) {
         Ok(a) => a,
         Err(e) if named => return fail(&approve::no_commit(e)),
