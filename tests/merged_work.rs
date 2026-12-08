@@ -534,6 +534,32 @@ fn a_record_that_the_base_has_gets_no_relief() {
     );
 }
 
+/// Guard: the branch merges a base edit of a work line, then writes the same
+/// record again over the old text of the line and puts the base text back. R is
+/// then a commit whose version of the file the base does not have.
+#[test]
+fn a_record_written_again_over_an_old_version_gets_no_relief() {
+    let r = merged("");
+    accept(&r);
+    let record = r.read(RECORD);
+    on_main(&r, |r| set_key(r, 3, "7"));
+    merge_main(&r);
+    set_key(&r, 3, "2");
+    r.git(&["rm", "-q", RECORD]);
+    r.commit("the old line, with no record");
+    r.write(RECORD, &record);
+    r.commit_as("the record again", AGENT);
+    set_key(&r, 3, "7");
+    r.commit("the line of the base");
+    let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(has(&format!("{out}{err}"), "SD929"), "{out}{err}");
+    assert!(
+        format!("{out}{err}").contains("a version of it that the base does not have"),
+        "{out}{err}"
+    );
+}
+
 // Rule 1: the anchor comes from the base.
 
 #[test]
