@@ -2914,7 +2914,7 @@ fn upgrade_names_the_test_gates_and_rule_files_that_no_glob_matches() {
         let (code, out, err) = upgrade(&repo, &["--dry-run"]);
         assert_eq!(code, 0, "{profile}: {out}{err}");
         let want = format!(
-            "note: 3 files of test gates and rules match no glob of `[change] watch-paths` or `high-risk-paths`: .pre-commit-config.yaml, AGENTS.md, CLAUDE.md{GATES_TAIL}"
+            "note: 3 files of test gates and rules match no glob of `[change] watch-paths` or `high-risk-paths`: .pre-commit-config.yaml, **/AGENTS.md, **/CLAUDE.md{GATES_TAIL}"
         );
         assert_eq!(gates_notes(&out), [want.as_str()], "{profile}: {out}");
         // The real run prints it too, and adds no key.
@@ -2969,6 +2969,9 @@ fn the_note_names_at_most_8_paths_then_and_n_more() {
         "lefthook.yml",
         "CONTRIBUTING.md",
         "CODEOWNERS",
+        // 2 files that add no proposed text.
+        "sub/AGENTS.md",
+        "sub/pytest.ini",
     ] {
         repo.write(name, "x\n");
     }
@@ -2976,7 +2979,7 @@ fn the_note_names_at_most_8_paths_then_and_n_more() {
     let (code, out, err) = upgrade(&repo, &["--dry-run"]);
     assert_eq!(code, 0, "{out}{err}");
     let want = format!(
-        "note: 10 files of test gates and rules match no glob of `[change] watch-paths` or `high-risk-paths`: .pre-commit-config.yaml, AGENTS.md, CLAUDE.md, CODEOWNERS, CONTRIBUTING.md, jest.config.js, lefthook.yml, pytest.ini, and 2 more{GATES_TAIL}"
+        "note: 12 files of test gates and rules match no glob of `[change] watch-paths` or `high-risk-paths`: .pre-commit-config.yaml, **/AGENTS.md, **/CLAUDE.md, CODEOWNERS, CONTRIBUTING.md, **/jest.config.js, lefthook.yml, **/pytest.ini, and 2 more{GATES_TAIL}"
     );
     assert_eq!(gates_notes(&out), [want.as_str()], "{out}");
 }
@@ -2998,11 +3001,43 @@ fn the_note_names_a_runner_file_a_rule_file_and_a_rule_folder_below_the_root() {
     repo.commit("files for the note");
     let (code, out, err) = upgrade(&repo, &["--dry-run"]);
     assert_eq!(code, 0, "{out}{err}");
-    // The 3 files of the fixture, 2 files below the root and one glob.
+    // The 3 files of the fixture, 2 files below the root and one glob. A file
+    // that counts by its name shows as `**/<file name>`, once for each name.
     let want = format!(
-        "note: 6 files of test gates and rules match no glob of `[change] watch-paths` or `high-risk-paths`: .cursor/rules/**, .pre-commit-config.yaml, AGENTS.md, CLAUDE.md, packages/web/jest.config.ts, sub/AGENTS.md{GATES_TAIL}"
+        "note: 6 files of test gates and rules match no glob of `[change] watch-paths` or `high-risk-paths`: .cursor/rules/**, .pre-commit-config.yaml, **/AGENTS.md, **/CLAUDE.md, **/jest.config.ts{GATES_TAIL}"
     );
     assert_eq!(gates_notes(&out), [want.as_str()], "{out}");
+}
+
+#[test]
+fn the_note_proposes_a_glob_for_a_file_that_counts_by_its_name() {
+    let repo = Repo::from_fixture("v071", &[]);
+    repo.write(".config/nextest.toml", "x\n");
+    repo.write("rs/.config/nextest.toml", "x\n");
+    repo.write("api/tox.ini", "x\n");
+    // These count by their full path.
+    repo.write(".github/workflows/ci.yml", "steps:\n  - run: cargo test\n");
+    repo.write(".cursorrules", "x\n");
+    repo.commit("gates");
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let proposed = "**/.config/nextest.toml, .cursorrules, .github/workflows/ci.yml, .pre-commit-config.yaml, **/AGENTS.md, **/CLAUDE.md, **/tox.ini";
+    let want = format!(
+        "note: 8 files of test gates and rules match no glob of `[change] watch-paths` or `high-risk-paths`: {proposed}{GATES_TAIL}"
+    );
+    assert_eq!(gates_notes(&out), [want.as_str()], "{out}");
+    // The proposed texts, as globs of `watch-paths`, match each file.
+    let globs: Vec<String> = proposed.split(", ").map(|g| format!("\"{g}\"")).collect();
+    let text = repo.read("spec-dna.toml").replacen(
+        "high-risk-paths = []",
+        &format!("high-risk-paths = []\nwatch-paths = [{}]", globs.join(", ")),
+        1,
+    );
+    repo.write("spec-dna.toml", &text);
+    repo.commit("list them");
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(gates_notes(&out).is_empty(), "{out}");
 }
 
 #[test]
@@ -3057,4 +3092,95 @@ fn lite_and_the_policy_none_get_no_note_on_the_test_gates() {
     let (code, out, err) = upgrade(&repo, &["--dry-run"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(gates_notes(&out).is_empty(), "{out}");
+}
+
+// --- the note on the calls of `evidence` with no key (rule 3 of the change
+// `wrapper-and-notes`) ---
+
+fn call_notes(out: &str) -> Vec<&str> {
+    out.lines()
+        .filter(|l| l.contains("these files call `evidence run` or `evidence stamp`"))
+        .collect()
+}
+
+fn call_note(files: &str) -> String {
+    format!(
+        "note: `[evidence] reports` is empty, and these files call `evidence run` or `evidence stamp`: {files}; `evidence run` runs its program and stamps nothing, and `evidence stamp` exits with code 3 (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)"
+    )
+}
+
+/// The fixture of 0.7.1 with files that call `evidence` and files that only
+/// look as if they do. `reports` is the line of the key in `[evidence]`.
+fn with_calls(reports: &str) -> Repo {
+    let repo = Repo::from_fixture("v071", &[]);
+    // The calls: spaces or tabs between the 2 words, and any text around them.
+    repo.write(
+        "Makefile",
+        "test:\n\tspec-dna evidence run -- cargo test\n\tspec-dna evidence run -- cargo test --doc\n",
+    );
+    repo.write("ci/stamp.sh", "sh -c \"spec-dna evidence \t stamp\"\n");
+    repo.write(
+        ".github/workflows/ci.yml",
+        "steps:\n  - run: $SPEC_DNA evidence  run -- make\n",
+    );
+    // No call: comment lines, other words and another order.
+    repo.write(
+        "ci/comments.sh",
+        "# spec-dna evidence run -- x\n  # evidence stamp\n\t# evidence run\n// evidence run\n\t// evidence stamp\n",
+    );
+    repo.write(
+        "ci/words.sh",
+        "evidence runner\nevidences run\nmy_evidence run\nevidence run_all\nevidence-run\nevidence, run\n[\"evidence\", \"run\"]\nrun evidence\nevidence\nrun\n",
+    );
+    // No call: Markdown, the configuration and the folder of spec-dna.
+    repo.write("notes.md", "spec-dna evidence run -- x\n");
+    repo.write("notes.MARKDOWN", "spec-dna evidence stamp\n");
+    repo.write(".spec-dna/local.sh", "spec-dna evidence run -- x\n");
+    // No call: git ignores the file.
+    repo.write(".gitignore", "ignored.sh\n");
+    repo.write("ignored.sh", "spec-dna evidence stamp\n");
+    let text = repo.read("spec-dna.toml");
+    let tests = "tests = [\"**/tests/**\", \"**/*_test.*\"]";
+    assert!(text.contains(tests), "{text}");
+    repo.write(
+        "spec-dna.toml",
+        &text.replacen(tests, &format!("{reports} # for evidence run\n{tests}"), 1),
+    );
+    repo.commit("calls");
+    repo
+}
+
+#[test]
+fn upgrade_names_each_file_that_calls_evidence_while_the_key_is_empty() {
+    let want = call_note(".github/workflows/ci.yml, Makefile, ci/stamp.sh");
+    for reports in ["", "reports = []"] {
+        let repo = with_calls(reports);
+        let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert_eq!(call_notes(&out), [want.as_str()], "{reports}: {out}");
+        let (code, out, err) = upgrade(&repo, &["--json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(
+            out.contains("these files call `evidence run` or `evidence stamp`"),
+            "{out}"
+        );
+        // An empty plan: no note.
+        repo.commit("upgrade");
+        let (code, out, err) = upgrade(&repo, &[]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(out.contains("nothing to change"), "{out}");
+        assert!(call_notes(&out).is_empty(), "{out}");
+    }
+}
+
+#[test]
+fn upgrade_gives_no_note_on_calls_with_the_key_or_with_no_call() {
+    let repo = with_calls("reports = [\"reports/*\"]");
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(call_notes(&out).is_empty(), "{out}");
+    let repo = Repo::from_fixture("v071", &[]);
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(call_notes(&out).is_empty(), "{out}");
 }
