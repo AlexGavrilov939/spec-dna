@@ -212,14 +212,25 @@ pub struct Report {
     /// The checklist to the next gate, at most `MAX_ITEMS` items. The last
     /// item is the edit or the command that ends the stage.
     pub items: Vec<Item>,
+    /// The open record item of the stage `deploy`. `finish` stops on it, so it
+    /// is the next step in place of the last item (change
+    /// `status-record-step`). The report keeps it on its own, because the limit
+    /// of the checklist can remove it from `items`.
+    record: Option<Item>,
     /// The next open task of the plan, in the Build stage.
     pub next_task: Option<PlanTask>,
 }
 
 impl Report {
-    /// The text of the last item: the next gate.
+    /// The item that `status` and the field `next` name: the open record item,
+    /// else the last item.
+    pub fn step(&self) -> Option<&Item> {
+        self.record.as_ref().or_else(|| self.items.last())
+    }
+
+    /// The text of [`Report::step`]: the next gate.
     pub fn next(&self) -> &str {
-        self.items.last().map_or("", |i| i.text.as_str())
+        self.step().map_or("", |i| i.text.as_str())
     }
 }
 
@@ -1049,6 +1060,7 @@ impl<'a> Ctx<'a> {
         let report = |stage, items: Vec<Item>, next_task| Report {
             stage,
             items: limit(items),
+            record: None,
             next_task,
         };
         if intent == "closed" {
@@ -1371,15 +1383,20 @@ impl<'a> Ctx<'a> {
         // One item `review` (design 0.8.0, D71 item 2). For a change that needs a
         // record, it is the record item: the agent that reviews the change writes
         // the record. For another change, it is the item of 0.7.1.
-        items.push(match self.view.accept.get(slug) {
-            Some(a) if a.person => person_item(Step::Review, a.text.clone()),
-            Some(a) => item(a.done, Step::Review, a.text.clone()),
-            None => item(
+        let record = self.view.accept.get(slug).map(|a| {
+            if a.person {
+                person_item(Step::Review, a.text.clone())
+            } else {
+                item(a.done, Step::Review, a.text.clone())
+            }
+        });
+        items.push(record.clone().unwrap_or_else(|| {
+            item(
                 false,
                 Step::Review,
                 format!("review the diff against {dir}/plan.md"),
-            ),
-        });
+            )
+        }));
         items.push(item(
             false,
             Step::Finish,
@@ -1387,7 +1404,10 @@ impl<'a> Ctx<'a> {
                 "run `spec-dna finish {slug} --dry-run`, read the diff, then run `spec-dna finish {slug}` and commit the result in the pull request of the code or in a pull request of its own"
             ),
         ));
-        report(Stage::Deploy, items, None)
+        Report {
+            record: record.filter(|i| !i.done),
+            ..report(Stage::Deploy, items, None)
+        }
     }
 }
 
@@ -2484,7 +2504,7 @@ pub fn status(
             line.push_str(" stale");
         }
         println!("{line}");
-        let person = r.report.items.last().is_some_and(|i| i.person);
+        let person = r.report.step().is_some_and(|i| i.person);
         println!(
             "  next: {}{}",
             r.report.next(),
