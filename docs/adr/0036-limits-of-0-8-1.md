@@ -103,3 +103,15 @@ Consequences:
 - Good: on a tree with another pin, `check`, `classify`, `status` and `next` give one behaviour: the rules of the pin, or exit code 3.
 - Bad: with no binary of the pin, `status` and `next` give no answer until an install or an upgrade, also in `lite`. A person with an older binary on a branch with a newer pin also loses them.
 - Bad: each later release keeps the 7 contracts above. A break needs a new floor in an amendment.
+
+### 2026-12-08: `evidence run` with no key `reports`
+
+Status: accepted by the owner on 2026-12-08, in chat, for 0.9.1.
+
+A real project had a build target that called `evidence run` while `[evidence] reports` was empty. The command ended with code 3 before the program started, so the build failed.
+
+- With an absent or empty `[evidence] reports`, steps 2 to 7 of D102 of [the design of 0.8.2](../design/0.8.2.md) do not apply, and neither does the sentence of "The stamp" about a run that wrote no report. `evidence run` runs the program, stamps nothing, warns, and ends with the exit code of the program. A signal that ends the program gives 1, and a program that cannot start gives 4.
+- `evidence stamp` does not change: with no key it ends with code 3.
+- Contract 4 of the amendment of 2026-12-07: in this one case, the codes 0 to 5 are the codes of the program.
+
+Consequences: a wrapper keeps the result of its tests before the key is set. A project that never sets the key gets no stamp, and only the warning tells it.
