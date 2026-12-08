@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone)]
 pub struct Git {
@@ -29,7 +30,22 @@ pub struct Git {
     /// readers of the head tree read this commit and not the working tree, and
     /// `HEAD` is no part of the reads (see [`Git::at_commit`]).
     head: Option<String>,
+    /// The reads of [`Git::plan_anchor`] and [`Git::base_line_from`] on a base
+    /// commit. The history of a commit does not change, so the clones of one
+    /// repository share them.
+    memo: Arc<Mutex<Memo>>,
 }
+
+#[derive(Default)]
+struct Memo {
+    /// The anchor of a plan on the base line, by base commit and plan path.
+    anchors: HashMap<(String, String), Anchor>,
+    /// The base line from an anchor, by anchor commit and base commit.
+    lines: HashMap<(String, String), PathLog>,
+}
+
+/// Each commit with the paths that it changes.
+type PathLog = Vec<(String, Vec<String>)>;
 
 /// A tree entry: path, object id, and whether it is a submodule.
 pub type Entry = (String, String, bool);
@@ -47,12 +63,14 @@ pub struct Anchor {
 
 /// One hunk of a diff with no context line: `@@ -a,b +c,d @@`. For a side with
 /// 0 lines, git gives the line before the place of the change.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hunk {
     pub old_start: u64,
     pub old_len: u64,
     pub new_start: u64,
     pub new_len: u64,
+    /// The lines that the hunk removes and adds, with no `-` or `+`.
+    pub texts: Vec<String>,
 }
 
 impl Hunk {
@@ -111,6 +129,7 @@ fn hunk_header(line: &str) -> Option<Hunk> {
         old_len,
         new_start,
         new_len,
+        texts: Vec::new(),
     })
 }
 
@@ -149,12 +168,17 @@ fn read_line_diffs(text: &str, paths: &[String]) -> HashMap<String, LineDiff> {
             if *entry != LineDiff::AddedOrDeleted {
                 *entry = LineDiff::Binary;
             }
-        } else if line.starts_with("@@ ")
-            && let LineDiff::Lines(hunks) = entry
-        {
-            match hunk_header(line) {
-                Some(h) => hunks.push(h),
-                None => *entry = LineDiff::Unnamed,
+        } else if let LineDiff::Lines(hunks) = entry {
+            if line.starts_with("@@ ") {
+                match hunk_header(line) {
+                    Some(h) => hunks.push(h),
+                    None => *entry = LineDiff::Unnamed,
+                }
+            } else if let Some(h) = hunks.last_mut()
+                && let Some(text) = line.strip_prefix(['-', '+'])
+            {
+                // The lines `---` and `+++` come before the first hunk.
+                h.texts.push(text.to_string());
             }
         }
     }
@@ -318,6 +342,7 @@ impl Git {
             root: root.to_path_buf(),
             staged: false,
             head: None,
+            memo: Arc::default(),
         }
     }
 
@@ -327,6 +352,7 @@ impl Git {
             root: self.root.clone(),
             staged: true,
             head: None,
+            memo: self.memo.clone(),
         }
     }
 
@@ -356,6 +382,7 @@ impl Git {
             root: self.root.clone(),
             staged: false,
             head: Some(rev.to_string()),
+            memo: self.memo.clone(),
         }
     }
 
@@ -1348,12 +1375,20 @@ impl Git {
     /// is the newest commit of the first-parent line of `base` that adds it, so
     /// no commit of the branch moves it. Else it is the newest commit of the head
     /// that adds it. `None` if no commit adds the path, and in a shallow clone,
-    /// where the boundary commit shows each file as added.
+    /// where the boundary commit shows each file as added. `base` is a commit
+    /// id: a second call for the same base and path runs no git command.
     pub fn plan_anchor(
         &self,
         base: Option<&str>,
         plan_path: &str,
     ) -> Result<Option<Anchor>, String> {
+        let key = base.map(|b| (b.to_string(), plan_path.to_string()));
+        if let Some(key) = &key
+            && let Ok(memo) = self.memo.lock()
+            && let Some(found) = memo.anchors.get(key)
+        {
+            return Ok(Some(found.clone()));
+        }
         if self.is_shallow() {
             return Ok(None);
         }
@@ -1378,11 +1413,18 @@ impl Git {
         let out = self.run(&args)?;
         let line = String::from_utf8_lossy(&out).trim().to_string();
         let mut ids = line.split_whitespace().map(str::to_string);
-        Ok(ids.next().map(|commit| Anchor {
+        let found = ids.next().map(|commit| Anchor {
             commit,
             parent: ids.next(),
             on_base: on_base.is_some(),
-        }))
+        });
+        // Only the anchor of the base line: the other one depends on the head.
+        if let (Some(key), Some(anchor), Ok(mut memo)) =
+            (key, found.as_ref().filter(|a| a.on_base), self.memo.lock())
+        {
+            memo.anchors.insert(key, anchor.clone());
+        }
+        Ok(found)
     }
 
     /// The commits of the first-parent line of `base` from the commit of
@@ -1396,6 +1438,12 @@ impl Git {
         anchor: &Anchor,
         base: &str,
     ) -> Result<Vec<(String, Vec<String>)>, String> {
+        let key = (anchor.commit.clone(), base.to_string());
+        if let Ok(memo) = self.memo.lock()
+            && let Some(found) = memo.lines.get(&key)
+        {
+            return Ok(found.clone());
+        }
         let mut args = vec![
             "-c",
             "log.showRoot=true",
@@ -1413,7 +1461,11 @@ impl Git {
         if let Some(parent) = &anchor.parent {
             args.extend(["--not", parent]);
         }
-        Ok(parse_path_log(&self.run(&args)?))
+        let found = parse_path_log(&self.run(&args)?);
+        if let Ok(mut memo) = self.memo.lock() {
+            memo.lines.insert(key, found.clone());
+        }
+        Ok(found)
     }
 
     /// The commits of `from..<head>`, with no merge commit, that change one of
@@ -3011,6 +3063,7 @@ mod tests {
                 old_len: b,
                 new_start: c,
                 new_len: d,
+                texts: Vec::new(),
             })
         };
         assert_eq!(hunk_header("@@ -3 +3 @@"), h(3, 1, 3, 1));
@@ -3036,6 +3089,7 @@ mod tests {
             old_len: 1,
             new_start: 1,
             new_len: 1,
+            texts: vec!["x".to_string(), "diff --git a/same b/same".to_string()],
         };
         assert_eq!(got.get("a b.txt"), Some(&LineDiff::Lines(vec![one])));
         assert_eq!(got.get("new"), Some(&LineDiff::AddedOrDeleted));

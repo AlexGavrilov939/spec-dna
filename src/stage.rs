@@ -268,7 +268,19 @@ pub struct AcceptItem {
 /// is exit code 3, and a git error is exit code 4. A change process that is off
 /// (policy `none`) reads no second tree.
 pub fn load(repo: &Repo, cfg: &Config, base: Option<&str>, use_cache: bool) -> Result<View, Fatal> {
-    load_view(repo, cfg, At::tree(base), use_cache, true)
+    load_view(repo, cfg, At::tree(base), use_cache, Records::All)
+}
+
+/// The acceptance records that a command reads.
+#[derive(Clone, Copy)]
+enum Records<'a> {
+    /// None: `classify` needs the trees and the diff only.
+    None,
+    /// Each change: `status` shows them all.
+    All,
+    /// One change by its slug: `next` shows no other record, so it pays for no
+    /// check of another one.
+    Of(&'a str),
 }
 
 /// The revisions that a read command takes from its options: `--base`, and
@@ -294,8 +306,7 @@ fn head_missing(rev: &str) -> Fatal {
     ))
 }
 
-/// [`load`]. With `records` false, it reads no acceptance record: `classify`
-/// needs the trees and the diff only. With a head commit, `repo.git` must read
+/// [`load`], with the acceptance records of `records`. With a head commit, `repo.git` must read
 /// that commit ([`Git::at_commit`]): the head tree is its tree, and the base is the
 /// merge base of `--base` and the commit, with no later merge base.
 fn load_view(
@@ -303,7 +314,7 @@ fn load_view(
     cfg: &Config,
     at: At,
     use_cache: bool,
-    records: bool,
+    records: Records,
 ) -> Result<View, Fatal> {
     let base = at.base;
     let base_rev = match at.head {
@@ -347,7 +358,11 @@ fn load_view(
     if at.head.is_none() {
         notes.extend(lifecycle::raised_note(&repo.git, base, base_rev.as_deref()));
     }
-    let (accept, old_plan, accept_tasks) = if records {
+    let (accept, old_plan, accept_tasks) = if !matches!(records, Records::None) {
+        let only = match records {
+            Records::Of(slug) => Some(slug),
+            _ => None,
+        };
         let (accept, old_plan) = accept_items(
             repo,
             cfg,
@@ -355,6 +370,7 @@ fn load_view(
             base_corpus.as_ref(),
             base_rev.as_deref(),
             diff.as_ref(),
+            only,
         )?;
         let on = acceptance::need_on(cfg, &repo.git, base_rev.as_deref()).map_err(Fatal::Io)?;
         (accept, old_plan, on)
@@ -391,6 +407,7 @@ fn accept_items(
     base: Option<&Corpus>,
     base_rev: Option<&str>,
     diff: Option<&Diff>,
+    only: Option<&str>,
 ) -> Result<AcceptMaps, Fatal> {
     let mut out = HashMap::new();
     let mut notes = HashMap::new();
@@ -400,6 +417,9 @@ fn accept_items(
         None => acceptance::need_config_of_head(cfg),
     };
     for ch in change::collect(head) {
+        if only.is_some_and(|slug| slug != ch.slug) {
+            continue;
+        }
         let approved = ch.plan.as_ref().is_some_and(|p| p.status == "approved");
         if !approved || ch.intent_status() != "accepted" {
             continue;
@@ -1638,7 +1658,7 @@ pub fn classify(
         base: at.base,
         head: commit.as_deref(),
     };
-    let view = load_view(repo, cfg, at, use_cache, false)?;
+    let view = load_view(repo, cfg, at, use_cache, Records::None)?;
     if let Some(slug) = slug
         && !change::collect(&view.head).iter().any(|c| c.slug == slug)
     {
@@ -1843,7 +1863,7 @@ pub fn next(
         }
         return Ok(0);
     }
-    let view = load(repo, cfg, base, use_cache)?;
+    let view = load_view(repo, cfg, At::tree(base), use_cache, Records::Of(slug))?;
     let cx = Ctx::new(&view);
     let ch = cx.changes.iter().find(|c| c.slug == slug).ok_or_else(|| {
         Fatal::NotFound(format!(
