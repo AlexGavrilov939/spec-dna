@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # `approve` says why it made no commit: spec
 
@@ -23,9 +23,9 @@ Rule 7: The command prints on stderr, before git starts the commit: ``spec-dna: 
 
 Rule 8: A commit that fails gives exit code 4, as before, and the old text back. A failure of the approval commit keeps a commit that cleared stale entries. The message says that no approval commit was made, gives the exit status of git, says to read the output above, and names the folder of the hooks. With `commit.gpgsign`, it also says that git signs each commit, so a signing key with no terminal fails: run the command in a terminal of your own, or set `GPG_TTY`.
 
-Rule 9: After a commit, the command checks that `HEAD` has one parent, the old `HEAD`, that the commit changes the one file only, and that the file in `HEAD` is the text that the command wrote (CRLF and LF count the same). Else it gives exit code 1: the message names the commit, says that a hook changed it, so it gives no approval. It says to read the commit, to undo it with `git reset --soft HEAD~1` and then `git restore --staged --worktree --source=HEAD -- <path>`, to fix the hook and to run the command again. This exit code 1 leaves a commit.
+Rule 9: After a commit, the command checks that `HEAD` has one parent, the old `HEAD`, that the commit changes the one file only, and that the file in `HEAD` is the text that the command wrote. CRLF and LF count the same, and so do the bytes that git stores for that text at that path, with a clean filter. Else it gives exit code 1: the message names the commit, says that a hook changed it, so it gives no approval. It says to read the commit, to undo it with `git reset --soft HEAD~1` and then `git restore --staged --worktree --source=HEAD -- <path>`, to fix the hook and to run the command again. This exit code 1 leaves a commit.
 
-Rule 10: A file whose index is the file of `HEAD`, and whose working tree differs from `HEAD` only as `approve` writes it, is the leftover of a run that a signal ended. For an artifact, the one difference is the `status` value, from `draft` to the approval value. For the record, it is the list `acknowledged-by`, with no entry that is neither in the list of `HEAD` nor the e-mail of the author. The command says so in a note on stderr, writes the text of `HEAD` back, and goes on with its steps. Another difference is the refusal of 0.9.0.
+Rule 10: A file whose index is the file of `HEAD`, and whose working tree differs from `HEAD` only as `approve` writes it, is the leftover of a run that a signal ended. For an artifact, the one difference is the `status` value, from `draft` to the approval value. For the record, it is the list `acknowledged-by`, with no entry that is neither in the list of `HEAD` nor the e-mail of the author. 2 texts are the same when git would store them as one file. The command then goes on with its steps from the text of `HEAD`. Only when no step refuses, it says so in a note on stderr and checks the file out again before it writes. Another difference is the refusal of 0.9.0.
 
 Rule 11: A refusal for a walk of the commits that cannot run keeps the reason and its fix, and it no longer adds the advice to fetch the full history to each reason.
 
