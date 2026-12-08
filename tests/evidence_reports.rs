@@ -7052,27 +7052,91 @@ fn evidence_run_refuses_a_bad_command_line_or_a_bad_start() {
     let (code, out, err) = run_sh(&r, &script);
     assert_eq!(code, 1, "{out}{err}");
     assert!(!r.dir.join("reports/r.txt.stamp").exists());
-    // No `[evidence] reports`: exit code 3.
-    let r = Repo::with_config("[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n");
-    r.commit("base");
-    let (code, out, err) = run_sh(&r, ":");
-    assert_eq!(code, 3, "{out}{err}");
+}
+
+// `evidence run` with no key (rules 1 and 2 of the change `wrapper-and-notes`):
+// a wrapper keeps its exit code, and nothing gets a stamp.
+
+const NOTHING_STAMPED: &str = "spec-dna: warning: `evidence run` stamped nothing: `[evidence] reports` in spec-dna.toml is absent or empty; set it to the globs of the report files (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)";
+
+/// A project with an absent key, and one with an empty list. Each has a report
+/// file that no run may stamp.
+fn no_key_projects() -> [Repo; 2] {
+    ["", "[evidence]\nreports = []\n\n"].map(|evidence| {
+        let r = Repo::with_config(&format!(
+            "{evidence}[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
+        ));
+        r.write(".gitignore", "reports/\n");
+        r.commit("base");
+        r.write("reports/r.txt", LINE_REPORT);
+        r
+    })
 }
 
 #[test]
-fn with_no_reports_key_evidence_run_and_stamp_name_the_guard_of_a_wrapper() {
-    let r = Repo::with_config("[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n");
-    r.commit("base");
-    for (name, args) in [
-        ("run", vec!["evidence", "run", "--", "true"]),
-        ("stamp", vec!["evidence", "stamp"]),
-    ] {
-        let (code, out, err) = r.run(&args);
-        assert_eq!(code, 3, "{name}: {out}{err}");
-        let want = format!(
-            "`evidence {name}` needs `[evidence] reports` in spec-dna.toml: set it to the globs of the report files. Until the key is set, a wrapper such as a CI step or a `make` target runs the test command alone, with the guard `grep -q '^reports *= *\\[ *\"' spec-dna.toml` (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)"
+fn with_no_reports_key_evidence_run_runs_the_program_and_stamps_nothing() {
+    for r in no_key_projects() {
+        for exit in [0, 7, 255] {
+            let (code, out, err) = run_sh(&r, &format!("echo out; echo bad >&2; exit {exit}"));
+            assert_eq!(code, exit, "{out}{err}");
+            assert_eq!(out, "out\n", "{err}");
+            // The warning comes after the program ends.
+            assert_eq!(err, format!("bad\n{NOTHING_STAMPED}\n"));
+        }
+        // No shell: the program gets each argument as it is.
+        let (code, out, err) = r.run(&["evidence", "run", "--", "echo", "$HOME *", "--json"]);
+        assert_eq!((code, out.as_str()), (0, "$HOME * --json\n"), "{err}");
+        assert!(!r.dir.join("reports/r.txt.stamp").exists());
+        // The program may change the code tree: no tree is computed.
+        let (code, out, err) = run_sh(&r, "touch made-by-the-run");
+        assert_eq!(code, 0, "{out}{err}");
+    }
+}
+
+#[test]
+fn with_no_reports_key_evidence_run_json_has_no_tree() {
+    for r in no_key_projects() {
+        let (code, out, err) = r.run(&[
+            "evidence",
+            "run",
+            "--json",
+            "--",
+            "sh",
+            "-c",
+            "printf out; exit 7",
+        ]);
+        assert_eq!(code, 7, "{out}{err}");
+        assert_eq!(
+            out,
+            "out\n{\"stamped\":0,\"tree\":null,\"exit\":7,\"pass\":0,\"fail\":0,\"skip\":0,\"reports\":[],\"kept\":[]}\n"
         );
-        assert!(err.contains(&want), "{name}: {err}");
+        assert_eq!(err, format!("{NOTHING_STAMPED}\n"));
+    }
+}
+
+#[test]
+fn with_no_reports_key_evidence_run_keeps_the_codes_of_a_signal_and_of_a_bad_start() {
+    let [r, _] = no_key_projects();
+    // A signal: exit code 1, with the warning, and no object.
+    let (code, out, err) = r.run(&["evidence", "run", "--json", "--", "sh", "-c", "kill -9 $$"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert_eq!(out, "", "{err}");
+    assert!(err.contains(NOTHING_STAMPED), "{err}");
+    // A program that cannot start: exit code 4, and no warning.
+    let (code, out, err) = r.run(&["evidence", "run", "--", "/nonexistent/program"]);
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(!err.contains("stamped nothing"), "{err}");
+}
+
+/// Guard: `stamp` runs no program, so it keeps exit code 3 and its message.
+#[test]
+fn with_no_reports_key_evidence_stamp_names_the_guard_of_a_wrapper() {
+    for r in no_key_projects() {
+        let (code, out, err) = r.run(&["evidence", "stamp"]);
+        assert_eq!(code, 3, "{out}{err}");
+        let want = "`evidence stamp` needs `[evidence] reports` in spec-dna.toml: set it to the globs of the report files. Until the key is set, a wrapper such as a CI step or a `make` target runs the test command alone, with the guard `grep -q '^reports *= *\\[ *\"' spec-dna.toml` (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)";
+        assert!(err.contains(want), "{err}");
+        assert!(!r.dir.join("reports/r.txt.stamp").exists());
     }
 }
 
