@@ -19,6 +19,7 @@ Check these contract changes in your scripts:
 
 - `approve` ends with exit code 0 only when it made a commit (and for `--help` and `--version`). In 0.9.0, an artifact or a record that had the approval already gave 0. Now it gives 1. `commit` in `approve --json` is never `null`.
 - `approve` refuses on a detached `HEAD`, and `approve <slug> acceptance` takes `--base <rev>`.
+- The line of success of `approve` ends with ``on branch `<branch>` ``. A run that only removes stale entries of a record prints a line of its own that starts with `removed the stale acknowledgements`. `--json` keeps its field names.
 - With an absent or empty `[evidence] reports`, `evidence run` runs the program, stamps nothing, warns and ends with the exit code of the program. In 0.9.0 it ended with 3 and did not start the program. `evidence stamp` still ends with 3. In this case, `tree` of `evidence run --json` is `null` (amendment of ADR 0036).
 - SD929 no longer reports a record of merged work when the base only added lines to its files and brought back no line that the work removed (amendment of ADR 0032).
 
@@ -31,7 +32,7 @@ Check these contract changes in your scripts:
 ### Changed
 
 - A listed path of a record that differs from the accepted tree no longer makes the record stale when all of this holds: the work merged before the acceptance, the branch does not change the path, each line of the accepted file is still there in the same order, and no removed line came back.
-- SD929 names the base and its commits when the base changed the path.
+- SD929 names the base and its commits when the base changed the path. When no commit of the branch holds the accepted tree, it says so and says to merge the base, not to rebase.
 - For work that merged earlier, `next` shows the commands of `Proof` as optional.
 - The note of `upgrade` on test gates proposes `**/<file name>` for a runner file or a rule file, so a new folder of an open branch matches too.
 - `classify` prints each reason.
@@ -40,7 +41,7 @@ Check these contract changes in your scripts:
 ### Fixed
 
 - `approve` no longer fails in silence. git writes to the screen, so a prompt of a hook or of the signing shows. A commit that a hook changed is no success. The edit that Ctrl-C left no longer blocks the next run. A failed commit names the hooks folder and the signing. Each error says that no approval commit was made.
-- After the recipe of SD929 (revert `finish`, merge the base), `next` and `status` name `finish` again.
+- After the recipe of SD929 (revert `finish`, delete the record, commit, merge the base, accept again), `next` and `status` name `finish` again.
 - `next` no longer blames an uncommitted file for a record that base commits made stale.
 - `next` says that a record is deleted, not that it "has an edit".
 
@@ -55,6 +56,8 @@ Check these contract changes in your scripts:
 - While a merge of the base is not committed, `check --staged` can report SD929 for a record that is fresh after the merge commit.
 - Where a listed file differs from the accepted tree, the relief costs more git processes: `check` after `finish` took about 1.36 times as long as in 0.9.0 (about 200 to 250 ms more at a load of about 17). A record whose files did not change costs 1 more process. A file of 3 million lines costs about 3 seconds.
 - An acknowledgement does not move to a new record.
+- On a branch that merged an added line of the base before `finish`, SD929 and `next` during that recipe can say that no commit of the branch holds the tree (a rebase), though the base changed a line. The steps that they name are still right.
+- The skill `verify` still says to run each command of `Proof`, also for merged work, where `next` shows them as optional.
 - `finish` finds only the full path of the folder in code, not a relative link.
 - `init` still writes literal paths into `watch-paths`.
 
