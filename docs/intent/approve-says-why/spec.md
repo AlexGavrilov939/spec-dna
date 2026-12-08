@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # `approve` says why it made no commit: spec
 
@@ -7,7 +7,7 @@ status: approved
 
 None. This repository has no layer of requirements. The change sets these rules for `spec-dna approve`. Each rule applies to the 4 artifacts, unless it names one.
 
-Rule 1: A run that makes no commit ends with an exit code that is not 0. Its message says that no approval commit was made, why, and what to do. This holds for each error of the command: also a usage error, an error before the command reads a change, and a form with a global option before `approve`. The message goes to stderr, and `--json` then prints no object. `--help` prints the help and ends with 0.
+Rule 1: A run that makes no commit ends with an exit code that is not 0. Its message says that no approval commit was made, why, and what to do. This holds for each error of the command: also a usage error, an error before the command reads a change, and a form with a global option before `approve`. The message goes to stderr, and `--json` then prints no object. A call with `--help` or `--version` asks for text and does not run the command: it prints that text and ends with 0, as for each command.
 
 Rule 2: An artifact that already has its approval status is a refusal (exit code 1). The message names the path, the status, the branch and the root of the working tree, and the command `spec-dna next <slug>`. With `approval = "branch"`, it also says: if `check` reports SD910 for the file, no approval commit of an approver set the status; commit `status: draft` of the file alone (skip the commit hook for that commit only, and name the skip in its body), then run `spec-dna approve <slug> <artifact>` again.
 
