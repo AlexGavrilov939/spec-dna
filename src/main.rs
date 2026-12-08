@@ -1988,8 +1988,13 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     // The test reports (design 0.8.0, D1): only with `--reports`, a key that is
     // not empty, and a report code that is on.
     let want_reports = reports_wanted(&cfg, a.reports);
+    // With `--reports` and no key, no report checks anything, and `check` still
+    // counts the covered requirements of draft documents (rule 7 of the change
+    // `wrapper-and-notes`).
+    let drafts_without_key =
+        a.reports && cfg.evidence_reports.is_empty() && evidence::draft_count_on(&cfg);
     // The `covers:` tags of the test files, for the evidence checks.
-    if want_reports || evidence_codes_on(&cfg) {
+    if want_reports || drafts_without_key || evidence_codes_on(&cfg) {
         // The working tree and the base, in parallel. The snapshots do not
         // tell whether a test file outside the document roots changed, so the
         // command reads both trees.
@@ -2438,9 +2443,9 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         Vec::new()
     };
     // The requirements of draft documents that a full tag names: the reports
-    // do not check them (design 0.9.0, D129). It needs the reports.
+    // do not check them (design 0.9.0, D129).
     let tags = evidence::Evidence::build(head).0;
-    let draft_covered = if reads.is_some() {
+    let draft_covered = if reads.is_some() || drafts_without_key {
         tags.draft_covered(head)
     } else {
         0
