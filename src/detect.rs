@@ -355,7 +355,7 @@ fn dir_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(d, _)| d)
 }
 
-fn is_md(path: &str) -> bool {
+pub(crate) fn is_md(path: &str) -> bool {
     let p = path.to_ascii_lowercase();
     p.ends_with(".md") || p.ends_with(".markdown")
 }
@@ -1983,6 +1983,35 @@ fn ci_line_runs_tests(line: &str) -> bool {
         })
         .is_some();
     !key && runs_tests(command)
+}
+
+/// The text that the note of `upgrade` proposes for an item of `watch_paths`
+/// (rule 5 of the change `wrapper-and-notes`). A file that the list takes by its
+/// name gives `**/<file name>`, so a new folder with such a file also matches.
+/// The nextest file keeps its folder `.config`. Each other item stays as it is:
+/// a path that the list takes by its full path, and the glob of a rule folder.
+pub fn proposed_glob(item: &str) -> String {
+    if HOOK_PATHS.contains(&item)
+        || RULE_PATHS.contains(&item)
+        || item == ".gitlab-ci.yml"
+        || item.starts_with(WORKFLOWS)
+    {
+        return item.to_string();
+    }
+    let name = item.rsplit('/').next().unwrap_or(item);
+    if item
+        .strip_suffix(RUNNER_NEXTEST)
+        .is_some_and(|f| f.is_empty() || f.ends_with('/'))
+    {
+        format!("**/{RUNNER_NEXTEST}")
+    } else if AGENT_RULE_FILES.contains(&name)
+        || RUNNER_NAMES.contains(&name)
+        || GATE_PREFIXES.iter().any(|f| name.starts_with(f))
+    {
+        format!("**/{name}")
+    } else {
+        item.to_string()
+    }
 }
 
 /// The list that `init` writes in `[change] watch-paths` for a new

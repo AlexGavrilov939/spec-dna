@@ -1258,7 +1258,7 @@ fn agents_skills_note(fin: &Config) -> Option<String> {
     })
 }
 
-/// The most paths that the note on the test gates and rule files names.
+/// The most texts that the note on the test gates and rule files proposes.
 const MAX_GATE_PATHS: usize = 8;
 
 /// The note on the test gates and the rule files that no glob of
@@ -1266,7 +1266,8 @@ const MAX_GATE_PATHS: usize = 8;
 /// `None`. The files are the detected list of `init` (`detect::watch_paths`), and
 /// `tracked` holds the paths that git tracks. An item of the list can be a glob
 /// of a rule folder, such as `.cursor/rules/**`. The note names it, and it reads
-/// the glob as a path: a glob of the configuration must match this text. A project
+/// the glob as a path: a glob of the configuration must match this text. For each
+/// file, the note proposes the text of `detect::proposed_glob`, once. A project
 /// of `lite`, a project with the policy `none` and a configuration that does not
 /// parse get no note.
 /// `upgrade` adds no key: the note only names the files.
@@ -1289,14 +1290,22 @@ fn gates_note(
     if open.is_empty() {
         return None;
     }
-    let mut names = open
+    // Each text once, in the order of the first file that gives it. The count
+    // below is the count of the files.
+    let mut seen = BTreeSet::new();
+    let proposed: Vec<String> = open
+        .iter()
+        .map(|p| crate::detect::proposed_glob(p))
+        .filter(|g| seen.insert(g.clone()))
+        .collect();
+    let mut names = proposed
         .iter()
         .take(MAX_GATE_PATHS)
         .cloned()
         .collect::<Vec<_>>()
         .join(", ");
-    if open.len() > MAX_GATE_PATHS {
-        names.push_str(&format!(", and {} more", open.len() - MAX_GATE_PATHS));
+    if proposed.len() > MAX_GATE_PATHS {
+        names.push_str(&format!(", and {} more", proposed.len() - MAX_GATE_PATHS));
     }
     // One file: "1 file", "matches" and "it". Else "<n> files", "match" and "them".
     let (count, verb, pronoun) = if open.len() == 1 {
@@ -1307,6 +1316,58 @@ fn gates_note(
     Some(format!(
         "{count} of test gates and rules {verb} no glob of `[change] watch-paths` or `high-risk-paths`: {names}; list {pronoun} in `watch-paths` to get a proposal for a change that edits {pronoun} (docs/config.md#the-table-change)"
     ))
+}
+
+/// True if `line` calls `evidence run` or `evidence stamp`: the 2 words with only
+/// spaces or tabs between them. A word ends at a character that is no letter,
+/// digit, `-` or `_`. A line whose first text is `#` or `//` is a comment.
+fn calls_evidence(line: &str) -> bool {
+    let text = line.trim_start();
+    if text.starts_with('#') || text.starts_with("//") {
+        return false;
+    }
+    let in_word = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    text.match_indices("evidence").any(|(at, word)| {
+        if text[..at].chars().next_back().is_some_and(in_word) {
+            return false;
+        }
+        let after = &text[at + word.len()..];
+        let rest = after.trim_start_matches([' ', '\t']);
+        rest.len() < after.len()
+            && ["run", "stamp"].iter().any(|sub| {
+                rest.strip_prefix(sub)
+                    .is_some_and(|r| !r.chars().next().is_some_and(in_word))
+            })
+    })
+}
+
+/// The note on the files that call `evidence` while the configuration that
+/// `upgrade` leaves (`fin`) has no `[evidence] reports` (rule 3 of the change
+/// `wrapper-and-notes`), or `None`. It searches the files that git tracks.
+/// Markdown files, `spec-dna.toml` and the folder `.spec-dna/` do not count.
+fn evidence_calls_note(git: &Git, fin: &Config) -> Result<Option<String>, Fatal> {
+    if !fin.evidence_reports.is_empty() {
+        return Ok(None);
+    }
+    let files: BTreeSet<String> = git
+        .grep_lines("evidence", None, false, &[])
+        .map_err(Fatal::Io)?
+        .into_iter()
+        .filter(|(path, _, line)| {
+            !crate::detect::is_md(path)
+                && path != config::FILE_NAME
+                && !path.starts_with(".spec-dna/")
+                && calls_evidence(line)
+        })
+        .map(|(path, _, _)| path)
+        .collect();
+    if files.is_empty() {
+        return Ok(None);
+    }
+    let files = files.into_iter().collect::<Vec<_>>().join(", ");
+    Ok(Some(format!(
+        "`[evidence] reports` is empty, and these files call `evidence run` or `evidence stamp`: {files}; `evidence run` runs its program and stamps nothing, and `evidence stamp` exits with code 3 (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)"
+    )))
 }
 
 /// The first release that gives SD624, the error for a failed bound test case.
@@ -1989,6 +2050,9 @@ pub fn run(repo: &Repo, o: &RunOpts) -> Result<u8, Fatal> {
         // No commit follows an empty plan, so a second run is silent.
         if !plan.is_empty() {
             report.notes.extend(agents_skills_note(&plan.fin));
+            report
+                .notes
+                .extend(evidence_calls_note(&repo.git, &plan.fin)?);
         }
         let files = if plan.is_empty() {
             Vec::new()
