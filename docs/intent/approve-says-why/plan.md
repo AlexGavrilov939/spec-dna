@@ -24,7 +24,7 @@ The rules are the rules of [the spec](spec.md). Each test fails on the base `739
 - [x] t4: Write rules 1 to 6 and 8 to 12. R: `core-engineer`. Files: `src/approve.rs`, `src/main.rs`, `tests/cli.rs`. Verify: `cargo test --test approve_cmd --test branch_approval --test hook_approvals --test cli` passes.
 - [x] t5: Write the section `approve` and the entry of the troubleshooting page. R: `docs-editor`. Files: `docs/commands.md`, `docs/troubleshooting.md`. Verify: `pre-commit run --all-files` passes.
 - [x] t6: Run the cases of the lab against the new binary, then the independent check with `checker`. R: `checker`. Files: none: the check edits no file. Verify: no case other than the answer of the hook (k01 to k03) and the stand-in binary of an older pin (p02) gives exit code 0 with no commit, and the report of `checker` has no open blocker.
-- [ ] t7: Run the acceptance pass: `spec-dna next approve-says-why` prints the prompt of the agent `acceptor`. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
+- [x] t7: Run the acceptance pass: `spec-dna next approve-says-why` prints the prompt of the agent `acceptor`. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 - [ ] t8: Run `spec-dna finish approve-says-why --dry-run`, read the diff, then run `spec-dna finish approve-says-why`. R: the main session. Files: none: `finish` deletes the folder of the change. Verify: `spec-dna finish approve-says-why --dry-run` passes.
 
 ## Risks
