@@ -1,0 +1,69 @@
+format = 2
+change = "approve-says-why"
+scope = ["docs/commands.md", "docs/troubleshooting.md", "src/approve.rs", "src/git.rs", "src/main.rs", "tests/approve_cmd.rs", "tests/branch_approval.rs", "tests/cli.rs"]
+paths = ["src/approve.rs", "src/git.rs", "src/main.rs", "tests/approve_cmd.rs", "tests/branch_approval.rs", "tests/cli.rs"]
+tree = "50de84ab51a3f88e"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "1dab7679aa5da81d"
+session = "a66cf5a0-8596-4a17-ade9-93d6ffc904da"
+agent = "acceptor"
+model = "claude-opus-5-5"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `cargo test --test approve_cmd --test branch_approval` passed (28 and 115 tests). `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `pre-commit run --all-files` passed. I did not run the full `cargo test` again: the log of the run after the last code change (commit 0ff24157) has 4484 passed and 0 failed, and `git diff 0ff24157 HEAD -- src tests` is empty (the 2 later commits change docs only)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: the 60 cases of the lab script, with the 0.9.0 binary and with the new binary. With 0.9.0, 10 cases end with exit code 0 and no commit (a01, i02b, p02, x01, x04 to x08, x11). With the new binary, only p02 (the stub binary of an older pin) does; k01 to k03 are answers of the hook. Each other case that makes no commit says `no approval commit was made` or shows the output of git after the line `spec-dna: committing`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1 with a usage error when an option comes before the command: `spec-dna --json approve foo bogus` and `spec-dna --base x approve foo intent` give exit code 2 with `` `bogus` is not an artifact ...`` and `` `--base` is an option of ... `` and no `no approval commit was made`. `parse_args` takes the first word that is not an option as the command, so this form is valid. The guard in `main` checks only `argv.first() == \"approve\"`."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1 outside a git working tree: `spec-dna approve foo intent` gives exit code 3 with `... is not inside a git working tree ...` and no `no approval commit was made`. `Repo::discover` fails before `approve::run`, and `end` in `main` wraps only a usage error."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1 with usage errors in the form `approve ...` (missing artifact, bad artifact, bad slug, unknown option, `--base` with intent, `--json` after the command), and with no spec-dna.toml: each says `no approval commit was made`. A refusal with `--json` prints nothing on stdout."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 9 with a post-commit hook that makes a second, empty commit: exit code 1, and the message names `git log <old>..HEAD` and `spec-dna check`. The approval commit itself is correct and `check` reports no error, but the message starts with `no approval commit was made`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 8 with a pre-commit hook under `core.hooksPath` that exits 1 with no text: exit code 4, the file has its old text, and the message names the folder of `core.hooksPath` (not `.git/hooks`). Rule 4 with `--base nosuchrev`: exit code 3 with the prefix."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Code read of `src/approve.rs` and `src/git.rs` against rules 2 to 12: the ended-run checks (rule 10) run before each refusal and restore the file only after the last refusal; the rule-9 checks compare parents, paths and the stored id; the stale-entry commit stays when the approval commit fails; the success lines end with the branch; the walk refusal no longer adds the fetch advice (rule 11). The docs in `docs/commands.md` and `docs/troubleshooting.md` agree with the code, except the sentence of rule 1 (see the finding)."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/main.rs"
+line = 1072
+text = "Rule 1 and docs/commands.md (\"Each other end, a usage error too, writes `no approval commit was made:`\") are not met in 2 forms. (1) A usage error when a global option comes before the command: `spec-dna --json approve foo bogus` and `spec-dna --base x approve foo intent` print no `no approval commit was made`, because the guard reads `argv.first() == \"approve\"` and not the parsed command. (2) A run outside a git working tree: `Repo::discover` fails with exit code 3 before `approve::run`, and `end` wraps only `Fatal::Usage`. Decide the guard from the parsed command (`a.command`) and wrap each `Fatal` of `approve`, or narrow rule 1 and the docs. The test `a_usage_error_of_approve_says_that_no_approval_was_made` covers only the form with `approve` first."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/approve.rs"
+line = 191
+text = "When a hook makes one more commit after the approval commit, the message starts with `no approval commit was made` (from `no_commit`), but the approval commit exists and can count; the same message then says to see with `spec-dna check` whether the approval stands. The 2 statements contradict each other. docs/commands.md step 11 documents this text, so it is no breach of the docs."
