@@ -211,6 +211,8 @@ These rules apply to the lifecycle base:
 
 The checks of one tree are SD905 (the delta part), SD912, SD914, SD919, SD920 (the absent decision), SD922, SD923, SD924 and SD925. They need no base. SD923 and SD924 skip an `approved` plan that a commit added when `spec-dna.toml` pinned a version before 0.7.0, with a note on stderr ([SD923](diagnostics.md#checks-of-the-change-lifecycle)). SD914 is an error only for a spec that the diff touches against the lifecycle base. Without that base, it is a warning.
 
+Where the diff deletes the folder of a change, `check` can print 1 note on stderr about the local tip of the base: the test merge with that tip makes the record stale ([the record of merged work](diagnostics.md#the-record-of-merged-work)). It fetches nothing. The note changes no diagnostic, no exit code and no field of `--json`.
+
 A change can remove or rename a path or an identifier that a document cites. Then `check` gives a warning that names the document (SD606, SD607). In an accepted decision, an amendment section that cites the new path or identifier clears these warnings.
 
 The text output gives the errors first, then SD606 and SD607, then the other warnings. Each prose lint code (SD801 to SD805) gets one line with a count. Another warning code with more than 10 diagnostics also gets one line with a count. At the end, the output gives the fix of each listed code once.
@@ -753,7 +755,7 @@ text = "The constant TIMEOUT has no unit in its name."
 - `scope` is the paths and globs of the plan (the items of `Files` and the `Files:` of the tasks, as SD913 reads them) and the globs of `[change] shared-paths`, sorted. A code span of the plan is in `scope` only if it has no white space and contains a `/`, a `.` or a `*`. A word in a code span, such as `next`, is not a path. A bare name with none of these characters, such as `Makefile` or `LICENSE`, is not in `scope`: `scope` is a function of the plan text alone, and no file on the disk changes it. To put such a file in `scope`, write it in `Files` with a `/` (the form `./Makefile` works), or add it to `[change] shared-paths`. `accept` refuses (exit code 1) when the plan lists only such names, so `scope` would be empty, or when a changed code file is in `Files` only as such a name. The message names the 2 ways out.
 - `paths` is the list of the paths of the change that `scope` matches, sorted, with no duplicate. `accept` makes it in 4 steps, and it stops at the first step that gives a path:
   1. The code paths of the diff of the change against the base. A code path is a path of the code tree ([config.md](config.md#test-reports)). A deleted code path stays in the list. Another open change does not change the list, because only the paths of `scope` count. The base is the merge base of `--base` (default: `origin/HEAD`, then `[change] base`) and `HEAD`.
-  2. When the diff has no such path, as in a pull request after the code merged, the code paths that changed since the first parent of the commit that added the plan (the empty tree, for a root commit). Thus a squash commit or a root commit that holds the plan and the code gives its code.
+  2. When the diff has no such path, as in a pull request after the code merged, the code paths that changed since the first parent of the commit that added the plan (the empty tree, for a root commit). Thus a squash commit or a root commit that holds the plan and the code gives its code. When the tree of the base has `plan.md`, that commit is the newest commit of the first-parent line of the base that adds it ([the record of merged work](diagnostics.md#the-record-of-merged-work)).
   3. When these 2 steps give no path, the document paths of the diff.
   4. When step 3 gives no path, the document paths that changed since the same commit as in step 2.
 
@@ -768,6 +770,7 @@ text = "The constant TIMEOUT has no unit in its name."
 - With `--session`, `session` is the value. Without it, or with an empty value, it is `unknown`. `agent` is always `unknown`, also in a follow-up entry: no tool gives a subagent its agent id, so the command has no `--agent` option. `transcript --cost` ties an acceptor entry and a follow-up entry to the change by their `session` ([transcript.md](transcript.md#changes)).
 - A second run adds one `[[acceptor]]` entry, with the same roles or others, and keeps each other byte of the file. A record of format 1 gets no new entry: the command refuses, and the message says to delete the record and accept again. It prints `acceptor: <n>`: write this number as `acceptor` in each of your attempts and findings.
 - If the code changed since the record (the `scope`, the `paths` or the `tree` differ), the command refuses: delete the record and accept again. An uncommitted `acceptance.toml` alone is no refusal.
+- The compare of `accept` is exact. A record of [merged work](diagnostics.md#the-record-of-merged-work) can be fresh for `finish` after a base commit changed a listed path. `accept` then still refuses a second entry. The message says that the record is fresh for `finish`, and that a new entry needs a new record.
 
 A valid record has these rules (SD928):
 
@@ -839,12 +842,14 @@ A change has no stage field. The stage is the first row of this table that match
   - A fix of a path of an open note makes the record stale. If `accept --follow-up` does not refuse, the item says ``the record is stale after a fix of an open note: start one agent `acceptor` with the prompt `cd '<root>' && spec-dna accept <slug> --follow-up --brief`, and add no word; it writes and commits the follow-up``.
   - With an item of `Invariants` or `Deviations` that is not valid (SD936, SD937, SD939, SD940 or SD942, for a code that is on), the item names the builder before the acceptor: ``the plan of the change `<slug>` has an item that is not valid (<code> at <path>:<line>: <message>); the builder fixes it and commits, and then starts the acceptor``. The word is `spec` for an item of the spec.
   - With an edit that `HEAD` does not have, the item says to commit the work, names the paths, then says to run `next` again. It reads the same refusal as `accept` (the folder of the change, `spec-dna.toml`, and a code path in `scope`), also when the folder has no record, and it prints no prompt line before the commit. After another code edit, it names a full run.
+- A record can be stale because of the base ([the record of merged work](diagnostics.md#the-record-of-merged-work)). The item then says ``the record `<record>` is stale, because the base changed `<path>` after the acceptance (<commits>): delete it, commit, and start <who> with the prompt `<line>` again``. With no commit that holds the tree of the record, the cause is `no commit of the branch holds the tree of the record (a rebase, or a record that the base has; merge the base, do not rebase)`. The item never offers a follow-up. An uncommitted edit that `accept` refuses does not replace the cause. It is 1 more clause at the end: ``; first commit <paths>: `accept` refuses an uncommitted edit``.
+- When `HEAD` has the record, and the working tree or the index deleted it, the item says ``the record `<record>` is deleted: commit the deletion, then start <who> with the prompt `<line>` ``.
 - A record can have an edit that `HEAD` does not have. A rule can refuse the commit of such a record, so `next` names the problem first:
   - With an item of `Invariants` or `Deviations` that is not valid (the codes above), the item starts with ``the plan of the change `<slug>` has an item that is not valid (<code> at <path>:<line>: <message>)``. The word is `spec` for an item of the spec. The rest of the text depends on `HEAD`:
     - For a record that `HEAD` does not have, staged or not, it says ``; delete the uncommitted record `<record>`, and take it out of the index with `git rm --cached --force --ignore-unmatch -- '<record>'`; the builder fixes the item and commits, and then starts the acceptor``. A commit that a rule refused leaves the record in the index, and the next commit would take that copy.
     - For a record that `HEAD` has, it says ``; restore the committed record with `git restore --staged --worktree -- '<record>'`; the builder fixes the item and commits; then run `spec-dna next <slug>` again``. The command drops only the edit. The committed record can hold the acknowledgement of a person, so this item does not ask to delete it.
   - With SD928 on and a record that breaks a rule of a valid record, it says ``the record `<record>` has an edit that `HEAD` does not have, and it is not valid (SD928: <first problem>); fix the record, then commit it alone``.
-  - In each other case, also when the record is not on the disk, it says ``the record `<record>` has an edit that `HEAD` does not have: commit the record alone, then run `spec-dna finish <slug>` ``.
+  - In each other case, it says ``the record `<record>` has an edit that `HEAD` does not have: commit the record alone, then run `spec-dna finish <slug>` ``.
 - The record item is done (`[x]`) when the record is valid, fresh and `accepted`. It is open again when the code changed after the acceptance, when the record says `rejected`, and when the record is not valid.
 - With a check of the record off, the done item says only that the checks that are on passed. A change that needs no record has the lines of 0.7.1, byte for byte, and the note of an old plan when its plan is old.
 - After 2 rejected records of the branch since the last approval of the plan, the record item is an item of a person until the record of the head is valid, fresh and `accepted`. Its text is ``wait for the owner: 2 acceptance records of <slug> say `rejected` (<commit>, <commit>); a third run needs the word of the owner``.
@@ -868,10 +873,11 @@ A change has no stage field. The stage is the first row of this table that match
   - Each task of `Order` is closed.
   - The base is known.
   - No file of `Files` differs from the base.
-  - A commit of the first-parent line of `HEAD` holds the work.
-  - The commit is in the base. It is the commit that adds `plan.md` of the change, or a later commit of that line. A commit that is not in the base does not count. Its diff against its first parent changes a file of `Files` outside the folder of the change, as the stage reads `Files`. The same diff changes a file of the folder of the change. A squash commit or a merge commit can be such a commit.
+  - A commit of the first-parent line of the base holds the work. The tree of the base has `plan.md`.
+  - The commit is the newest commit of that line that adds `plan.md`, or a later one ([the record of merged work](diagnostics.md#the-record-of-merged-work)). A commit that is not in the base does not count. Its diff against its first parent changes a file of `Files` outside the folder of the change, as the stage reads `Files`. The same diff changes a file of the folder of the change. A squash commit or a merge commit can be such a commit.
   - The line of the step is ``[x] the files of `Files` are in the base already (since <12 characters>) [skill: execute]``. The commit is the newest commit that holds the work.
   - The next stages are the stages above, so the stage `deploy` ends with the line of `finish`. `status` shows the same stage.
+  - The item of the proof is done for such a change. It says ``optional: the commands of `Proof` of <plan>: the code merged earlier (since <12 characters>), and a command can be old or can act on a shared environment; read each command before you run it``.
   - With no such commit, the lines of 0.8.2 stay. A merge by rebase gives no such commit, because it puts the code and the folder in 2 commits. A shallow clone gives none. Then `next` does not name `finish` for a change whose code merged earlier.
 - A change that has a delta uses its `ADD` and `CHANGE` lines as the requirements to prove. A `REMOVE` line needs no evidence. A change with no delta line uses the requirements whose hash differs from the base. If the diff has a changed file of another change, only the documents that `Files` lists count. This is the rule of step 5 of `finish`.
 - A requirement has evidence in the cases of [evidence](config.md#evidence). A `covers:` tag can name a requirement of an `ADD` line before `finish` writes it.
@@ -918,6 +924,8 @@ note: `docs/intent/dose-limit/plan.md` was added when spec-dna.toml pinned 0.7.1
 ```
 
 The root is the absolute root of the repository, in single quotes as in the record item. Where the harness writes no agent `acceptor`, the text says `one agent that did not build the change`. The note repeats in each `next` until `finish`. To opt in, start the acceptor with the prompt: its record in the folder ends the exemption, and `next` then shows the record item. With `--json`, the note is an entry of `notes`, before the note of the roll-up. A change in `lite`, and a change that would need no record, have no note.
+
+When the test merge with the local tip of the base makes the record of the change stale, `next` prints 1 note after the checklist ([the record of merged work](diagnostics.md#the-record-of-merged-work)). With `--json`, it is an entry of `notes`, before the notes below. `next` fetches nothing, and `status` prints no such note.
 
 When the delta makes a roll-up document due ([finish](#finish)), `next` prints one note after the checklist. The note reads ``note: the delta makes summaries/valves due at finish; edit the text of a summary whose meaning changes, and name each other one in `spec-dna finish <slug> --holds <id>` ``. It names each due document, and `<slug>` is the slug of the change. It has no done state, asks for no edit and changes no stage. With `--json`, it is the last entry of `notes`. A closed change, a change with no delta and a project with no roll-up document have no note.
 
@@ -1002,7 +1010,7 @@ spec-dna finish <slug> [--holds <id>]... [--dry-run] [--base <rev>] [--json]
 
     - SD927: no record.
     - SD928: the record is not valid, or the `brief` of an entry is not the brief of its adding commit.
-    - SD929: the code or the documents that the record lists changed.
+    - SD929: the code or the documents that the record lists changed. For merged work, a base commit outside the lines that the record checked is no change ([the record of merged work](diagnostics.md#the-record-of-merged-work)).
     - SD930: the result is `rejected`.
     - SD931: 2 acceptors have one session and one agent.
     - SD932: with `approval = "branch"`, a commit of the record also changes another path, or an entry of `acknowledged-by` does not count.
@@ -1014,6 +1022,8 @@ spec-dna finish <slug> [--holds <id>]... [--dry-run] [--base <rev>] [--json]
     - SD939: an item of `Deviations` is not valid.
     - SD940: a `spec` deviation names no line of the delta and no change folder.
     - SD934: with `approval = "branch"`, a deviation has no acknowledgement of an approver (part 5.3 of step 5: a stop prints `step 5`).
+
+    When `finish` reads the record, it can print 1 note on stderr about the local tip of the base, also with `--dry-run` and before a stop: the test merge with that tip makes the record stale ([the record of merged work](diagnostics.md#the-record-of-merged-work)). It fetches nothing. The note changes no exit code and no field of `--json`.
 
     After step 5.2, `finish` prints the line `Acceptance runs: <n>, <r> rejected` when the branch has 2 or more acceptance records (`n`), and `r` of them say `rejected`, in each mode and also with `--dry-run`. It is the count of D74: a record is one life of `acceptance.toml` in the commits of the branch ([the stop rule](diagnostics.md#the-stop-rule)). The line comes with a second line that tells the author to add it to the commit message of the change. The merge of the pull request acknowledges the runs, as it acknowledges a deviation. With `--json`, the object has the key `acceptance_runs` with `{"runs", "rejected"}` in the same case.
 
