@@ -1870,7 +1870,8 @@ fn tree_reason(
     base_rev: Option<&str>,
     (entries, now): (&[tree::Entry], &str),
 ) -> Result<Option<String>, String> {
-    // The message of 0.9.0: an edit of the branch, or no way to read R.
+    // The message of 0.9.0: an edit of the branch, a path that the base did not
+    // change, or no way to read R.
     let of_the_branch = || {
         Ok(Some(format!(
             "{} that `paths` lists is {now}, and the record has {}",
@@ -1904,7 +1905,8 @@ fn tree_reason(
     }
     let at_base = git.tree_entries_at(base_rev, &differing)?;
     let (same, other): (Vec<String>, Vec<String>) = differing
-        .into_iter()
+        .iter()
+        .cloned()
         .partition(|p| entry_of(entries, p) == entry_of(&at_base, p));
     let mut stale = no_relief(git, plan, base_rev, (&r, &at_r), &at_base, &same)?;
     stale.extend(
@@ -1916,6 +1918,18 @@ fn tree_reason(
     let Some((first, why)) = stale.first() else {
         return Ok(None);
     };
+    // Rule 6 names the base only when it changed each differing path after M. A
+    // path that the branch changed and set back has the same entry at both.
+    let Some(fork) = git.merge_base(&r, base_rev) else {
+        return of_the_branch();
+    };
+    let at_fork = git.tree_entries_at(&fork, &differing)?;
+    if differing
+        .iter()
+        .any(|p| entry_of(&at_base, p) == entry_of(&at_fork, p))
+    {
+        return of_the_branch();
+    }
     let paths: Vec<String> = stale.iter().map(|(p, _)| p.clone()).collect();
     let commits = commit_list(&git.commits_changing(&r, &paths)?);
     let mut text = format!("{BASE_MARK}{first}{BASE_COMMITS}{commits}): {why}");
@@ -1934,13 +1948,16 @@ pub struct Tip {
 
 /// The note of rule 8: the local tip of the base changes a listed path after the
 /// merge base, and the test merge of the branch with it makes the record stale.
-/// With the tip at the base, it runs no git command. It reads no remote.
+/// With `after_finish`, the folder is gone, so `next` has no change to name, and
+/// the note points to the fix of SD929. With the tip at the base, it runs no git
+/// command. It reads no remote.
 pub fn tip_note(
     git: &Git,
     rec: &Record,
     plan: &PlanScope,
     base_rev: &str,
     tip: &Tip,
+    after_finish: bool,
 ) -> Result<Option<String>, String> {
     if tip.commit == base_rev {
         return Ok(None);
@@ -1978,9 +1995,14 @@ pub fn tip_note(
     }
     stale.sort();
     let slug = &rec.change;
+    let end = if after_finish {
+        "the fix of SD929 applies after the merge of the base".to_string()
+    } else {
+        format!("merge the base, then run `spec-dna next {slug}`")
+    };
     Ok(stale.first().map(|p| {
         format!(
-            "the base `{}` (local tip {}, no fetch) changes `{p}` after the merge base, and the test merge makes the record of `{slug}` stale; merge the base, then run `spec-dna next {slug}`",
+            "the base `{}` (local tip {}, no fetch) changes `{p}` after the merge base, and the test merge makes the record of `{slug}` stale; {end}",
             tip.name,
             tip.commit.get(..12).unwrap_or(&tip.commit)
         )
@@ -3477,7 +3499,8 @@ pub fn finish_tip_note(
     let Some(tip) = crate::lifecycle::base_tip(&repo.git, base, branch, base_rev) else {
         return Ok(None);
     };
-    tip_note(&repo.git, &rec, &PlanScope::of(ch, head), base_rev, &tip)
+    let plan = PlanScope::of(ch, head);
+    tip_note(&repo.git, &rec, &plan, base_rev, &tip, false)
 }
 
 /// Computes the facts for the change `ch` of the folder. It returns `None` when

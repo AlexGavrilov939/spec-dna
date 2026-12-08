@@ -1811,7 +1811,7 @@ fn record_tip_note(
         return Ok(None);
     }
     let plan = acceptance::PlanScope::of(ch, &view.head);
-    acceptance::tip_note(&repo.git, &rec, &plan, base_rev, &tip).map_err(Fatal::Io)
+    acceptance::tip_note(&repo.git, &rec, &plan, base_rev, &tip, false).map_err(Fatal::Io)
 }
 
 /// `spec-dna next <slug>`: the checklist to the next gate of a change.

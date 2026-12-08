@@ -225,8 +225,9 @@ pub fn tip_notes(
         return Ok(out);
     };
     for r in records {
+        // An archive record: `finish` deleted the folder of its change.
         out.extend(crate::acceptance::tip_note(
-            git, &r.record, &r.plan, base_rev, &tip,
+            git, &r.record, &r.plan, base_rev, &tip, true,
         )?);
     }
     Ok(out)
