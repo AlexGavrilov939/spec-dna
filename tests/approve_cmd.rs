@@ -635,6 +635,9 @@ fn approve_says_what_to_do_when_a_hook_adds_a_commit() {
     assert_eq!(code, 1, "{out}{err}");
     assert!(err.contains("spec-dna check"), "{err}");
     assert!(err.contains("fix the hook"), "{err}");
+    // A commit exists, so the message does not say that none was made.
+    assert!(err.contains("the approval is not confirmed"), "{err}");
+    assert!(!err.contains("no approval commit was made"), "{err}");
 }
 
 #[cfg(unix)]
@@ -703,6 +706,61 @@ fn a_usage_error_of_approve_says_that_no_approval_was_made() {
         );
     }
     assert_eq!(head(&r), before);
+}
+
+/// Runs the binary with `args` as they are: no word is added in front.
+fn raw(dir: &std::path::Path, args: &[&str]) -> (i32, String) {
+    let out = std::process::Command::new(BIN)
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CEILING_DIRECTORIES", dir.parent().unwrap())
+        .output()
+        .unwrap();
+    (
+        out.status.code().unwrap(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn each_error_of_approve_says_that_no_approval_was_made() {
+    let r = with_draft_intent();
+    let before = head(&r);
+    // A global option can stand before the command.
+    for args in [
+        &["--json", "approve", "valve-timeout", "wheel"][..],
+        &["--base", "main", "approve", "valve-timeout", "intent"][..],
+        &["--nope", "approve", "valve-timeout", "intent"][..],
+        &[
+            "--base",
+            "nosuchrev",
+            "approve",
+            "valve-timeout",
+            "acceptance",
+        ][..],
+    ] {
+        let (code, err) = raw(&r.dir, args);
+        assert!(code != 0, "{args:?}: {err}");
+        assert_eq!(
+            err.matches("no approval commit was made").count(),
+            1,
+            "{args:?}: {err}"
+        );
+    }
+    assert_eq!(head(&r), before);
+    // Outside a git working tree, the command ends before it reads a change.
+    let dir = std::env::temp_dir().join(format!("spec-dna-no-tree-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (code, err) = raw(&dir, &["approve", "valve-timeout", "intent"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(code != 0, "{err}");
+    assert!(err.contains("no approval commit was made"), "{err}");
+    // Another command does not say it.
+    let (code, err) = raw(&r.dir, &["next", "--nope"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(!err.contains("approval commit"), "{err}");
 }
 
 #[test]
