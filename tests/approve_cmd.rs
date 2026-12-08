@@ -685,6 +685,27 @@ fn approve_unknown_artifact_exits_2() {
 }
 
 #[test]
+fn a_usage_error_of_approve_says_that_no_approval_was_made() {
+    let r = with_draft_intent();
+    let before = head(&r);
+    for args in [
+        vec!["valve-timeout"],
+        vec!["valve-timeout", "wheel"],
+        vec!["a/b", "intent"],
+        vec!["valve-timeout", "intent", "--nope"],
+        vec!["valve-timeout", "intent", "--base", "main"],
+    ] {
+        let (code, out, err) = approve(&r, APPROVER, &args);
+        assert_eq!(code, 2, "{args:?}: {out}{err}");
+        assert!(
+            err.contains("no approval commit was made"),
+            "{args:?}: {err}"
+        );
+    }
+    assert_eq!(head(&r), before);
+}
+
+#[test]
 fn approve_json_shape() {
     let r = with_draft_intent();
     let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent", "--json"]);
