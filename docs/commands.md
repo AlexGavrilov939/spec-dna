@@ -1010,7 +1010,7 @@ spec-dna finish <slug> [--holds <id>]... [--dry-run] [--base <rev>] [--json]
 
     - SD927: no record.
     - SD928: the record is not valid, or the `brief` of an entry is not the brief of its adding commit.
-    - SD929: the code or the documents that the record lists changed. For merged work, a base commit outside the lines that the record checked is no change ([the record of merged work](diagnostics.md#the-record-of-merged-work)).
+    - SD929: the code or the documents that the record lists changed. For merged work, a base commit that only adds lines and brings back no removed line is no change ([the record of merged work](diagnostics.md#the-record-of-merged-work)).
     - SD930: the result is `rejected`.
     - SD931: 2 acceptors have one session and one agent.
     - SD932: with `approval = "branch"`, a commit of the record also changes another path, or an entry of `acknowledged-by` does not count.

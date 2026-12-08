@@ -349,7 +349,7 @@ When the entries of an old text are stale, `approve` first removes them in a com
 
 ### The record of merged work
 
-Work can merge into the base before a branch accepts the change. A later base commit to a listed path then makes the record stale only if it changes the lines that the record checked ([ADR 0032, amendment of 2026-12-08](adr/0032-acceptance-in-one-pass.md#2026-12-08-the-record-of-merged-work)). The rule runs only when the hash of `paths` is not the `tree` of the last link. "The base" is the lifecycle base.
+Work can merge into the base before a branch accepts the change. A later base commit that only adds lines to a listed file, and brings back no removed line, then leaves the record fresh ([ADR 0032, amendment of 2026-12-08](adr/0032-acceptance-in-one-pass.md#2026-12-08-the-record-of-merged-work)). The rule runs only when the hash of `paths` is not the `tree` of the last link. "The base" is the lifecycle base.
 
 - A, the commit that added the plan: when the tree of the base has `plan.md`, A is the newest commit of the first-parent line of the base that adds it. Thus a branch cannot move A. Else A is the newest commit of `HEAD` that adds it. A shallow clone has no A. Steps 2 and 4 of `paths` of [accept](commands.md#accept), the roles of `[owners]` since the plan and the walk of [next](commands.md#next) for merged work use A too.
 - E, the merge of the work: the newest commit of that line, from A, whose diff against its first parent changes a path of `Files` outside the folder of the change and a path in that folder.
@@ -360,14 +360,19 @@ Each listed path that differs from R makes the record stale, unless all 4 condit
 
 1. The tree of the base has the plan. A and E exist, and each is M or an ancestor of M.
 2. The diff of the branch against the base does not have the path. The path has the same entry at R and at M.
-3. The path is a text file at R and now, with the mode 100644 or 100755, the same at both.
-4. No work line of the path changed.
+3. The path is a text file at R and now (no NUL byte), with the mode 100644 or 100755, the same at both.
+4. The base only added lines to the path, and no removed line came back.
 
-The work lines come from 3 diffs with no context line and with fixed options: from the first parent of A (or the empty tree) to E, from E to R, and from R to the tree that the check reads. The first diff gives the lines of the work. A line that a commit changed between E and R leaves the work. Then each part of the work grows over each next line of R, before and after it, whose text is one of the lines that its change added or removed: a diff can place a change at any line of such a run of lines. An addition guards its own lines. A replacement guards its lines and 1 line before and after them. A deletion guards the line before and the line after the place. A change after R is a conflict if it changes a guarded line, or if it inserts between 2 guarded lines of one part of the work. A path is also stale if it has no work line, if one of the 3 diffs adds or deletes it or shows it as binary, or if git writes its name in quotes.
+Condition 4 reads no diff, because a diff can place a change at any of several equal lines. It reads the file as a list of lines in 4 versions: at the first parent of A, at E, at R and in the tree that the check reads. A version with no file, or an A with no parent, gives an empty list. A line ends at a line feed, so a carriage return is a part of its text. A last line with no line feed is equal to the same line with one. Both of these must be true:
+
+- Each line of the file at R is in the checked file, in the same order.
+- No line text that left the file before the record occurs more often in the checked file than at R. A text left the file if it occurs more often before A than at E, or more often at E than at R.
+
+A path is also stale if git cannot read one of these versions, as in a partial clone: the check fetches nothing. 1 `git cat-file --batch` process reads the versions of all paths.
 
 The cause in the message depends on who changed the path:
 
-- No path that differs is in the diff of the branch, and each one has another entry at the base than at M: ``the base changed `<path>` after the acceptance (<commit>, <commit>): <reason>``. The commits are those of `R..HEAD`, with no merge commit, that change a stale path: at most 4, then `and <n> more`. Each other stale path follows as ``; also `<path>`: <reason>``. The reason is "the lines that the record checked changed", or the reason that the path gets no relief.
+- No path that differs is in the diff of the branch, and each one has another entry at the base than at M: ``the base changed `<path>` after the acceptance (<commit>, <commit>): <reason>``. The commits are those of `R..HEAD`, with no merge commit, that change a stale path: at most 4, then `and <n> more`. Each other stale path follows as ``; also `<path>`: <reason>``. The reason is "the base removed or changed a line of the file", "the base brought back a removed line", or why the path gets no relief.
 - There is no R, and no listed path is in the diff of the branch: `no commit of the branch holds the tree of the record (a rebase, or a record that the base has): merge the base, do not rebase`.
 - Else the message names the hash, as in 0.9.0, also when the branch changed a path and set it back to the text of the base. `next` then offers the follow-up of an open note, as in 0.9.0.
 
@@ -375,8 +380,9 @@ The cause in the message depends on who changed the path:
 
 Limits:
 
-- The rule proves that the work lines have no change, and that the base made each other change of the file. A base edit of other lines can change what the work means.
-- A commit of the work after E that does not change the folder of the change counts as a base commit.
+- The rule proves that each line of the file at R is there, in order, and that no removed line came back. An added line can change what the others mean: it can sit between the lines of the work, override one or make one dead.
+- A change or a removal of any line of a listed file makes the record stale, also far from the work.
+- Condition 4 compares texts only. Thus an added empty line or `}` makes the record stale if such a line left the file before the record.
 - A rebase, and a record that the base has, get no relief. Merge the base.
 - `accept` does not use this rule: a new entry binds the tree that it reads ([accept](commands.md#accept)).
 
@@ -408,7 +414,7 @@ Where each code is raised:
 - After a merge by rebase or a fast-forward merge, the folder record stays on the first-parent line. An old `origin/HEAD` then gives a false SD929 and no note.
 - A document that the diff adds or edits after the acceptance, and that `paths` does not list, makes no record stale.
 - A glob of `[owners]` for documents can name a role in the block `=== roles ===` of the brief of a change of documents only. The need of a role (SD933) reads the code paths of the diff, as in 0.8.2.
-- A document that many changes edit, such as a CHANGELOG, makes an open record of documents stale when a base commit edits it. Accept again. For [merged work](#the-record-of-merged-work), only an edit of a work line does so.
+- A document that many changes edit, such as a CHANGELOG, makes an open record of documents stale when a base commit edits it. Accept again. For [merged work](#the-record-of-merged-work), a base commit that only adds lines, and brings back no removed line, does not.
 - An octopus merge has `HEAD` as its tip, so a test merge with more than 2 parents is read as a merge of the main branch into the branch.
 - The compare of the brief (SD928) reads `spec-dna.toml` of the adding commit for the key `[change] invariants`. Thus a key that a later commit sets does not change the brief of an older entry. If that file does not read, the compare uses the configuration of `HEAD`. The table `[owners]` follows the same rule. The block `=== roles ===` of the brief lists the roles that the table of that commit matches for `paths` of the record. The first line of the brief holds the roles of the entry, and the record keeps them.
 
