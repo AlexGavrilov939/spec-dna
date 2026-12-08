@@ -1,8 +1,8 @@
 //! Tests of the acceptance record of work that merged earlier (change
 //! `finish-merged-work`, rules 1 to 8; ADR 0032, amendment of 2026-12-08). The
 //! base holds the plan and the commit that merged the work. A branch accepts the
-//! change. A later base commit makes the record stale only when it changes the
-//! lines that the record checked.
+//! change. A later base commit leaves the record fresh only when it only added
+//! lines to a listed file, and brought back no removed line.
 //!
 //! The listed file is `build.cfg`, with 12 lines `k<n> = 1`. The fixtures use
 //! example names only. A test with "guard" in its comment passes on 0.9.0 too.
@@ -67,8 +67,21 @@ fn set_key(r: &Repo, n: usize, value: &str) {
     r.write(CFG, &new);
 }
 
-/// Commits an edit of the key `k<n>` on `main` and moves `origin/HEAD`. The
-/// current branch is `feature` before and after.
+/// Inserts the line `new` after the first line `after` of `build.cfg`.
+fn insert_after(r: &Repo, after: &str, new: &str) {
+    let now = r.read(CFG);
+    let edited = now.replacen(&format!("{after}\n"), &format!("{after}\n{new}\n"), 1);
+    assert_ne!(now, edited, "no line {after}");
+    r.write(CFG, &edited);
+}
+
+/// An edit that only adds a line, far from the work.
+fn add_far(r: &Repo) {
+    insert_after(r, "k10 = 1", "extra = 1");
+}
+
+/// Commits an edit on `main` and moves `origin/HEAD`. The current branch is
+/// `feature` before and after.
 fn on_main(r: &Repo, edit: impl FnOnce(&Repo)) -> String {
     r.git(&["checkout", "-q", "main"]);
     edit(r);
@@ -115,7 +128,7 @@ fn merged_with(change: &str, files: &[&str], work: impl FnOnce(&Repo)) -> Repo {
     r
 }
 
-/// The work replaces the value of `k3`, so the record guards the lines 2 to 4.
+/// The work replaces the value of `k3`, so it removes the line `k3 = 1`.
 fn merged(change: &str) -> Repo {
     merged_with(change, &[CFG], |r| set_key(r, 3, "2"))
 }
@@ -212,18 +225,36 @@ fn stale_after_finish(r: &Repo, base: impl FnOnce(&Repo)) -> (String, String) {
     (sd929(&out).to_string(), id)
 }
 
-fn assert_lines_changed(line: &str, id: &str) {
+/// A name and an edit of a base commit.
+type BaseEdit = (&'static str, fn(&Repo));
+
+const REMOVED_OR_CHANGED: &str = "the base removed or changed a line of the file";
+const BROUGHT_BACK: &str = "the base brought back a removed line";
+
+fn assert_stale_for(line: &str, id: &str, why: &str) {
     let want = format!(
-        "the base changed `{CFG}` after the acceptance ({}): the lines that the record checked changed",
+        "the base changed `{CFG}` after the acceptance ({}): {why}",
         short(id)
     );
     assert!(line.contains(&want), "{line}");
 }
 
+/// The record stays fresh for `next` and `finish` after `base` edits `main` and
+/// the branch merges it.
+fn assert_fresh_after(r: &Repo, name: &str, base: impl FnOnce(&Repo)) {
+    accept(r);
+    on_main(r, base);
+    merge_main(r);
+    let out = next(r);
+    assert!(record_item(&out).starts_with("[x] "), "{name}: {out}");
+    let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+    assert_eq!(code, 0, "{name}: {out}{err}");
+}
+
 // Rules 3 and 4: the record that stays fresh.
 
 #[test]
-fn a_base_edit_outside_the_work_lines_leaves_the_record_fresh_after_finish() {
+fn a_base_insert_leaves_the_record_fresh_after_finish() {
     let r = merged(&branch_rule());
     accept_with(&r, true);
     let (code, out, err) = r.run_env(
@@ -238,7 +269,7 @@ fn a_base_edit_outside_the_work_lines_leaves_the_record_fresh_after_finish() {
     );
     assert_eq!(code, 0, "{out}{err}");
     finish(&r);
-    on_main(&r, |r| set_key(r, 10, "9"));
+    on_main(&r, add_far);
     test_merge(&r);
     let (code, out, err) = check(&r);
     assert_eq!(code, 0, "{out}{err}");
@@ -249,22 +280,55 @@ fn a_base_edit_outside_the_work_lines_leaves_the_record_fresh_after_finish() {
 }
 
 #[test]
-fn next_and_finish_keep_a_record_that_the_base_changed_elsewhere() {
-    // A line next to the guarded range, and a new line far from it.
-    let edits: [fn(&Repo); 3] = [
-        |r| set_key(r, 5, "9"),
-        |r| set_key(r, 1, "9"),
-        |r| r.write(CFG, &format!("{}k13 = 1\n", r.read(CFG))),
+fn a_base_that_only_adds_lines_leaves_the_record_fresh() {
+    let edits: [BaseEdit; 5] = [
+        ("another change appends its own block", |r| {
+            r.write(CFG, &format!("{}\n[fan]\nspeed = 5\n", r.read(CFG)))
+        }),
+        ("a line far from the work", add_far),
+        ("a line before the first line", |r| {
+            r.write(CFG, &format!("extra = 1\n{}", r.read(CFG)))
+        }),
+        ("a line next to the work", |r| {
+            insert_after(r, "k3 = 2", "extra = 1")
+        }),
+        ("a copy of a line that the work did not touch", |r| {
+            insert_after(r, "k10 = 1", "k5 = 1")
+        }),
     ];
-    for edit in edits {
-        let r = merged("");
-        accept(&r);
-        on_main(&r, edit);
-        merge_main(&r);
-        let out = next(&r);
-        assert!(record_item(&out).starts_with("[x] "), "{out}");
-        let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
-        assert_eq!(code, 0, "{out}{err}");
+    for (name, edit) in edits {
+        assert_fresh_after(&merged(""), name, edit);
+    }
+}
+
+/// The stated limit of the amendment: an added line can sit between the lines of
+/// the work.
+#[test]
+fn an_added_line_between_the_lines_of_the_work_leaves_the_record_fresh() {
+    let r = merged_with("", &[CFG], |r| {
+        insert_after(r, "k6 = 1", "low = 1\nhigh = 9")
+    });
+    assert_fresh_after(&r, "between 2 work lines", |r| {
+        insert_after(r, "low = 1", "mid = 5")
+    });
+}
+
+#[test]
+fn a_final_line_with_no_newline_equals_the_same_line_with_one() {
+    let edits: [BaseEdit; 2] = [
+        ("the base appends a line", |r| {
+            r.write(CFG, &format!("{}\nk13 = 1\n", r.read(CFG)))
+        }),
+        ("the base adds the final newline", |r| {
+            r.write(CFG, &format!("{}\n", r.read(CFG)))
+        }),
+    ];
+    for (name, edit) in edits {
+        let r = merged_with("", &[CFG], |r| {
+            set_key(r, 3, "2");
+            r.write(CFG, r.read(CFG).trim_end_matches('\n'));
+        });
+        assert_fresh_after(&r, name, edit);
     }
 }
 
@@ -296,79 +360,21 @@ fn a_document_path_of_the_record_follows_the_same_rule() {
     accept(&r);
     assert_eq!(paths_line(&r), "paths = [\"notes.md\"]");
     on_main(&r, |r| {
-        r.write(doc, &r.read(doc).replace("k10 = 1", "k10 = 9"))
+        r.write(
+            doc,
+            &r.read(doc).replace("k10 = 1\n", "k10 = 1\nextra = 1\n"),
+        )
     });
     merge_main(&r);
     let out = next(&r);
     assert!(record_item(&out).starts_with("[x] "), "{out}");
 }
 
-// Rules 3, 4 and 6: the record that the base makes stale.
-
+/// The work creates `limits.cfg`. It lists `other.cfg` and does not change it.
+/// Both follow the rule of each listed file.
 #[test]
-fn a_base_edit_of_a_work_line_or_next_to_it_gives_sd929_with_the_base_cause() {
-    for key in [2, 3, 4] {
-        let r = merged("");
-        let (line, id) = stale_after_finish(&r, |r| set_key(r, key, "7"));
-        assert_lines_changed(&line, &id);
-        assert!(!line.contains("the hash of the code"), "{line}");
-    }
-}
-
-#[test]
-fn a_base_revert_of_the_work_gives_sd929() {
-    let r = merged("");
-    let (line, id) = stale_after_finish(&r, |r| set_key(r, 3, "1"));
-    assert_lines_changed(&line, &id);
-}
-
-#[test]
-fn a_base_re_insert_of_the_deleted_lines_gives_sd929() {
-    let r = merged_with("", &[CFG], |r| {
-        r.write(CFG, &r.read(CFG).replace("k7 = 1\n", ""));
-    });
-    let (line, id) = stale_after_finish(&r, |r| {
-        r.write(CFG, &r.read(CFG).replace("k6 = 1\n", "k6 = 1\nk7 = 1\n"));
-    });
-    assert_lines_changed(&line, &id);
-}
-
-#[test]
-fn a_base_insert_between_2_added_lines_gives_sd929_and_one_beside_them_does_not() {
-    let add = |r: &Repo| {
-        r.write(
-            CFG,
-            &r.read(CFG)
-                .replace("k6 = 1\n", "k6 = 1\nlow = 1\nhigh = 9\n"),
-        );
-    };
-    let r = merged_with("", &[CFG], add);
-    let (line, id) = stale_after_finish(&r, |r| {
-        r.write(CFG, &r.read(CFG).replace("low = 1\n", "low = 1\nmid = 5\n"));
-    });
-    assert_lines_changed(&line, &id);
-    // A pure addition guards its own lines only: an insert after the last one.
-    let r = merged_with("", &[CFG], add);
-    accept(&r);
-    on_main(&r, |r| {
-        r.write(
-            CFG,
-            &r.read(CFG).replace("high = 9\n", "high = 9\nmid = 5\n"),
-        );
-    });
-    merge_main(&r);
-    let out = next(&r);
-    assert!(record_item(&out).starts_with("[x] "), "{out}");
-}
-
-#[test]
-fn a_file_that_the_work_created_or_did_not_change_gets_no_relief() {
-    // The work creates `limits.cfg` and lists `other.cfg`, which it did not
-    // change: neither has a work line.
-    for (path, why) in [
-        ("limits.cfg", "a commit added or deleted it"),
-        ("other.cfg", "the work changed no line of it"),
-    ] {
+fn a_file_that_the_work_created_or_did_not_change_follows_the_same_rule() {
+    let setup = |path: &str| {
         let r = start("");
         r.write("other.cfg", &text(&lines()));
         r.commit("other");
@@ -393,6 +399,13 @@ fn a_file_that_the_work_created_or_did_not_change_gets_no_relief() {
             });
             merge_main(&r);
         }
+        r
+    };
+    for path in ["limits.cfg", "other.cfg"] {
+        assert_fresh_after(&setup(path), path, |r| {
+            r.write(path, &format!("{}k13 = 1\n", r.read(path)));
+        });
+        let r = setup(path);
         accept(&r);
         let id = on_main(&r, |r| {
             r.write(path, &r.read(path).replace("k10 = 1", "k10 = 9"));
@@ -407,27 +420,124 @@ fn a_file_that_the_work_created_or_did_not_change_gets_no_relief() {
         assert!(item.contains(&want), "{item}");
         let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
         assert_eq!(code, 1, "{out}{err}");
-        assert!(format!("{out}{err}").contains(why), "{out}{err}");
+        assert!(
+            format!("{out}{err}").contains(REMOVED_OR_CHANGED),
+            "{out}{err}"
+        );
     }
 }
 
+// Rules 3, 4 and 6: the record that the base makes stale.
+
 #[test]
-fn a_binary_file_or_a_new_mode_gets_no_relief() {
+fn a_base_commit_that_changes_or_removes_any_line_gives_sd929() {
+    let edits: [BaseEdit; 8] = [
+        ("the line before the work line", |r| set_key(r, 2, "7")),
+        ("the work line", |r| set_key(r, 3, "7")),
+        ("a line far from the work", |r| set_key(r, 10, "9")),
+        ("a revert of the work", |r| set_key(r, 3, "1")),
+        ("the first line is removed", |r| {
+            r.write(CFG, &r.read(CFG).replace("k1 = 1\n", ""))
+        }),
+        ("a line far from the work is removed", |r| {
+            r.write(CFG, &r.read(CFG).replace("k10 = 1\n", ""))
+        }),
+        ("2 lines change their order", |r| {
+            r.write(
+                CFG,
+                &r.read(CFG)
+                    .replace("k10 = 1\nk11 = 1\n", "k11 = 1\nk10 = 1\n"),
+            )
+        }),
+        ("a line gets a CRLF end", |r| {
+            r.write(CFG, &r.read(CFG).replace("k10 = 1\n", "k10 = 1\r\n"))
+        }),
+    ];
+    for (name, edit) in edits {
+        let r = merged("");
+        let (line, id) = stale_after_finish(&r, edit);
+        assert!(line.contains(REMOVED_OR_CHANGED), "{name}: {line}");
+        assert_stale_for(&line, &id, REMOVED_OR_CHANGED);
+        assert!(!line.contains("the hash of the code"), "{line}");
+    }
+}
+
+/// Each base commit only adds a line, and that line is one that left the file:
+/// in the work, or in a commit after the work and before the record.
+#[test]
+fn a_base_commit_that_brings_back_a_removed_line_gives_sd929() {
+    let delete = |r: &Repo| r.write(CFG, &r.read(CFG).replace("k7 = 1\n", ""));
+    let r = merged_with("", &[CFG], delete);
+    let (line, id) = stale_after_finish(&r, |r| insert_after(r, "k6 = 1", "k7 = 1"));
+    assert_stale_for(&line, &id, BROUGHT_BACK);
+    let r = merged_with("", &[CFG], delete);
+    let (line, id) = stale_after_finish(&r, |r| insert_after(r, "k12 = 1", "k7 = 1"));
+    assert_stale_for(&line, &id, BROUGHT_BACK);
+    // The line that the work replaced.
     let r = merged("");
-    let (line, _) = stale_after_finish(&r, |r| {
-        r.write(CFG, &r.read(CFG).replace("k10 = 1", "k10 = \0"));
-    });
-    assert!(line.contains("the base changed `build.cfg`"), "{line}");
-    assert!(line.contains("it is a binary file"), "{line}");
+    let (line, id) = stale_after_finish(&r, |r| insert_after(r, "k10 = 1", "k3 = 1"));
+    assert_stale_for(&line, &id, BROUGHT_BACK);
+    // One of 2 equal lines that the work removed.
+    let r = merged_lines(&["x", "t", "t", "y"], &["x", "t", "y"]);
+    let (line, id) = stale_after_finish(&r, |r| insert_after(r, "x", "t"));
+    assert_stale_for(&line, &id, BROUGHT_BACK);
+    // A commit after the work, with no change of the folder, removed the line.
     let r = merged("");
-    let (line, _) = stale_after_finish(&r, |r| {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = fs::Permissions::from_mode(0o755);
-        fs::set_permissions(r.dir.join(CFG), mode).unwrap();
-    });
+    on_main(&r, |r| r.write(CFG, &r.read(CFG).replace("k8 = 1\n", "")));
+    merge_main(&r);
+    let (line, id) = stale_after_finish(&r, |r| insert_after(r, "k12 = 1", "k8 = 1"));
+    assert_stale_for(&line, &id, BROUGHT_BACK);
+}
+
+#[test]
+fn a_binary_file_a_deleted_file_or_a_new_mode_gets_no_relief() {
+    let edits: [BaseEdit; 4] = [
+        ("it is a binary file", |r| {
+            r.write(CFG, &format!("{}k13 = \0\n", r.read(CFG)))
+        }),
+        // A NUL byte far from the start of the file counts too.
+        ("it is a binary file", |r| {
+            let long = "x".repeat(9000);
+            r.write(CFG, &format!("{}{long}\n\0\n", r.read(CFG)))
+        }),
+        ("a commit added or deleted it", |r| {
+            fs::remove_file(r.dir.join(CFG)).unwrap();
+        }),
+        ("not a regular file with the same mode", |r| {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::Permissions::from_mode(0o755);
+            fs::set_permissions(r.dir.join(CFG), mode).unwrap();
+        }),
+    ];
+    for (why, edit) in edits {
+        let r = merged("");
+        let (line, _) = stale_after_finish(&r, edit);
+        assert!(line.contains("the base changed `build.cfg`"), "{line}");
+        assert!(line.contains(why), "{why}: {line}");
+    }
+}
+
+/// A version before the record that git cannot read, as in a partial clone, is
+/// no empty file: it would hide a line that comes back.
+#[test]
+fn an_old_version_that_git_cannot_read_gets_no_relief() {
+    let r = merged("");
+    accept(&r);
+    on_main(&r, |r| insert_after(r, "k10 = 1", "k3 = 1"));
+    merge_main(&r);
+    // The file before the plan.
+    let id = r.git_out(&["rev-parse", &format!("origin/main~3:{CFG}")]);
+    assert_eq!(
+        r.git_out(&["cat-file", "-p", &id]),
+        text(&lines()).trim_end()
+    );
+    let object = r.dir.join(".git/objects").join(&id[..2]).join(&id[2..]);
+    fs::remove_file(object).unwrap();
+    let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
     assert!(
-        line.contains("not a regular file with the same mode"),
-        "{line}"
+        format!("{out}{err}").contains("git cannot read an earlier version of it"),
+        "{out}{err}"
     );
 }
 
@@ -487,7 +597,7 @@ fn a_base_edit_of_open_work_gives_sd929() {
     r.write(PLAN, &plan(&[CFG], true));
     r.commit("the work");
     accept(&r);
-    on_main(&r, |r| set_key(r, 10, "9"));
+    on_main(&r, add_far);
     merge_main(&r);
     let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
     assert_eq!(code, 1, "{out}{err}");
@@ -498,7 +608,7 @@ fn a_base_edit_of_open_work_gives_sd929() {
 fn a_rebase_gives_no_relief_and_says_to_merge_the_base() {
     let r = merged("");
     accept(&r);
-    on_main(&r, |r| set_key(r, 10, "9"));
+    on_main(&r, add_far);
     r.git(&["rebase", "-q", "main"]);
     let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
     assert_eq!(code, 1, "{out}{err}");
@@ -524,7 +634,7 @@ fn a_record_that_the_base_has_gets_no_relief() {
     r.git(&["merge", "-q", "--ff-only", "feature"]);
     origin_head(&r.dir, "main");
     r.git(&["checkout", "-q", "feature"]);
-    on_main(&r, |r| set_key(r, 10, "9"));
+    on_main(&r, add_far);
     merge_main(&r);
     let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
     assert_eq!(code, 1, "{out}{err}");
@@ -534,8 +644,8 @@ fn a_record_that_the_base_has_gets_no_relief() {
     );
 }
 
-/// The branch merges a base edit of a work line, then writes the same
-/// record again over the old text of the line and puts the base text back. R is
+/// The branch merges a base commit that adds a line, then writes the same
+/// record again over the file with no such line and puts the line back. R is
 /// then a commit whose version of the file the base does not have, so there is no
 /// relief. The base did not change the path after M, so the cause is the cause of
 /// 0.9.0 (rule 6).
@@ -544,15 +654,15 @@ fn a_record_written_again_over_an_old_version_gets_no_relief() {
     let r = merged("");
     accept(&r);
     let record = r.read(RECORD);
-    on_main(&r, |r| set_key(r, 3, "7"));
+    on_main(&r, add_far);
     merge_main(&r);
-    set_key(&r, 3, "2");
+    r.write(CFG, &r.read(CFG).replace("extra = 1\n", ""));
     r.git(&["rm", "-q", RECORD]);
-    r.commit("the old line, with no record");
+    r.commit("the old file, with no record");
     r.write(RECORD, &record);
     r.commit_as("the record again", AGENT);
-    set_key(&r, 3, "7");
-    r.commit("the line of the base");
+    add_far(&r);
+    r.commit("the file of the base");
     let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
     assert_eq!(code, 1, "{out}{err}");
     let all = format!("{out}{err}");
@@ -602,7 +712,7 @@ fn a_path_that_the_branch_sets_back_keeps_the_cause_of_0_9_0_and_the_follow_up()
     assert!(!all.contains("the base changed"), "{all}");
 }
 
-// Rule 4: a diff can place a change at any line of a run of equal lines.
+// Rule 4: equal lines. No diff places a change in a run of them.
 
 /// `main` has `build.cfg` with the lines `before`, then the plan, then the work
 /// that gives it the lines `work`.
@@ -623,11 +733,11 @@ fn merged_lines(before: &[&str], work: &[&str]) -> Repo {
 }
 
 /// Each case is the file before the work, after the work, and after a base commit
-/// that takes the work back and edits a line next to the run.
+/// that takes the work back and edits or removes another line.
 #[test]
 fn a_base_revert_of_work_in_a_run_of_equal_lines_gives_sd929() {
     type Case<'a> = (&'a str, &'a [&'a str], &'a [&'a str], &'a [&'a str]);
-    let cases: [Case; 6] = [
+    let cases: [Case; 7] = [
         (
             "a second equal line, and the line before the run changes",
             &["steps:", "  - run: check", "  - run: test", "end"],
@@ -639,6 +749,12 @@ fn a_base_revert_of_work_in_a_run_of_equal_lines_gives_sd929() {
                 "end",
             ],
             &["steps:", "  - run: lint", "  - run: test", "end"],
+        ),
+        (
+            "a third equal line, and the base leaves 2 adjacent ones",
+            &["- run: test", "", "- run: test"],
+            &["- run: test", "", "- run: test", "- run: test"],
+            &["", "- run: test", "- run: test"],
         ),
         (
             "one of 2 equal lines deleted, and a line before them changes",
@@ -679,7 +795,7 @@ fn a_base_revert_of_work_in_a_run_of_equal_lines_gives_sd929() {
         on_main(&r, |r| r.write(CFG, &text));
         merge_main(&r);
         let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
-        let stale = format!("{out}{err}").contains("the lines that the record checked changed");
+        let stale = format!("{out}{err}").contains(REMOVED_OR_CHANGED);
         if code != 1 || !stale {
             passed.push(name);
         }
@@ -687,9 +803,8 @@ fn a_base_revert_of_work_in_a_run_of_equal_lines_gives_sd929() {
     assert_eq!(passed, Vec::<&str>::new(), "these reverts gave no SD929");
 }
 
-/// Guard: an edit far from the run leaves the record fresh.
 #[test]
-fn a_base_edit_far_from_a_run_of_equal_lines_leaves_the_record_fresh() {
+fn a_base_insert_far_from_a_run_of_equal_lines_leaves_the_record_fresh() {
     let before = ["steps:", "  - run: test", "one", "two", "three", "four"];
     let work = [
         "steps:",
@@ -700,27 +815,29 @@ fn a_base_edit_far_from_a_run_of_equal_lines_leaves_the_record_fresh() {
         "three",
         "four",
     ];
-    let r = merged_lines(&before, &work);
-    accept(&r);
-    on_main(&r, |r| r.write(CFG, &r.read(CFG).replace("three", "3")));
-    merge_main(&r);
-    let out = next(&r);
-    assert!(record_item(&out).starts_with("[x] "), "{out}");
+    assert_fresh_after(&merged_lines(&before, &work), "an insert", |r| {
+        insert_after(r, "three", "3")
+    });
 }
 
 // Rule 1: the anchor comes from the base.
 
 #[test]
 fn a_plan_that_the_branch_deletes_and_adds_again_does_not_move_the_anchor() {
-    let r = merged("");
-    r.git(&["rm", "-q", PLAN]);
-    r.commit("delete the plan");
-    r.write(PLAN, &plan(&[CFG], true));
-    r.commit("add the plan again");
+    let moved = || {
+        let r = merged("");
+        r.git(&["rm", "-q", PLAN]);
+        r.commit("delete the plan");
+        r.write(PLAN, &plan(&[CFG], true));
+        r.commit("add the plan again");
+        r
+    };
+    let r = moved();
     accept(&r);
     assert_eq!(paths_line(&r), "paths = [\"build.cfg\"]");
-    // The work lines come from the base too: a work line stays guarded.
-    let id = on_main(&r, |r| set_key(r, 3, "7"));
+    // The file before the plan comes from the base too: the line that the work
+    // removed cannot come back.
+    let id = on_main(&r, |r| insert_after(r, "k10 = 1", "k3 = 1"));
     merge_main(&r);
     let out = next(&r);
     let want = format!(
@@ -728,6 +845,11 @@ fn a_plan_that_the_branch_deletes_and_adds_again_does_not_move_the_anchor() {
         short(&id)
     );
     assert!(record_item(&out).contains(&want), "{out}");
+    let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(format!("{out}{err}").contains(BROUGHT_BACK), "{out}{err}");
+    // And an insert keeps the record: the anchor is the one of the base.
+    assert_fresh_after(&moved(), "an insert", add_far);
 }
 
 // Rule 5: a second entry needs the exact tree.
@@ -736,7 +858,7 @@ fn a_plan_that_the_branch_deletes_and_adds_again_does_not_move_the_anchor() {
 fn a_second_accept_on_a_record_that_only_rule_3_keeps_fresh_is_refused() {
     let r = merged("");
     accept(&r);
-    on_main(&r, |r| set_key(r, 10, "9"));
+    on_main(&r, add_far);
     merge_main(&r);
     let before = r.read(RECORD);
     let (code, out, err) = r.run(&["accept", SLUG, "--session", "s2"]);
@@ -816,13 +938,12 @@ fn next_finish_and_check_print_the_note_of_the_local_tip() {
     assert_eq!(err.matches(&note).count(), 1, "{err}");
 }
 
-/// Guard: no note when the tip changes only other lines or other files.
+/// Guard: no note when the tip only adds lines, or changes other files.
 #[test]
 fn a_tip_that_does_not_make_the_record_stale_gives_no_note() {
-    let edits: [fn(&Repo); 2] = [
-        |r| set_key(r, 10, "9"),
-        |r| r.write("README.md", "# Project, on the base\n"),
-    ];
+    let edits: [fn(&Repo); 2] = [add_far, |r| {
+        r.write("README.md", "# Project, on the base\n")
+    }];
     for edit in edits {
         let r = merged("");
         accept(&r);
@@ -896,17 +1017,25 @@ fn count(log: &Path) -> usize {
 /// 1 and for 5 base commits.
 #[test]
 fn the_git_calls_do_not_grow_with_the_commits() {
-    for key in [3, 10] {
+    for stale in [true, false] {
         let calls = |commits: usize| {
             let r = merged("");
             accept(&r);
             for n in 0..commits {
-                on_main(&r, |r| set_key(r, key, &format!("{}", n + 3)));
+                on_main(&r, |r| {
+                    if stale {
+                        set_key(r, 3, &format!("{}", n + 3));
+                    } else {
+                        r.write(CFG, &format!("{}extra{n} = 1\n", r.read(CFG)));
+                    }
+                });
                 merge_main(&r);
             }
+            let out = next(&r);
+            assert_eq!(record_item(&out).starts_with("[x] "), !stale, "{out}");
             git_calls(&r)
         };
-        assert_eq!(calls(1), calls(5), "the key k{key}");
+        assert_eq!(calls(1), calls(5), "stale: {stale}");
     }
 }
 
