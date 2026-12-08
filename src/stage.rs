@@ -1479,23 +1479,13 @@ fn floors_of(
     lifecycle::floors(cfg, &repo.git, &view.head, base, which).map_err(Fatal::Io)
 }
 
-/// The lines of a block of `classify` for the rows that apply: a row that
-/// applies more than `MAX_REASONS` times has that many lines, then the line
-/// `and <n> more` (rule 15).
+/// The lines of a block of `classify`: one line for each row that applies (rule 6
+/// of the change `wrapper-and-notes`). The person who reads the block needs each
+/// path. The messages of SD917, `next` and `status` keep `MAX_REASONS`.
 fn row_lines(rows: &[floor::Row]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < rows.len() {
-        let group = rows[i..].iter().take_while(|r| r.id == rows[i].id).count();
-        for r in &rows[i..i + group.min(floor::MAX_REASONS)] {
-            out.push(format!("  {}: {}", r.floor().name(), r.text));
-        }
-        if group > floor::MAX_REASONS {
-            out.push(format!("  and {} more", group - floor::MAX_REASONS));
-        }
-        i += group;
-    }
-    out
+    rows.iter()
+        .map(|r| format!("  {}: {}", r.floor().name(), r.text))
+        .collect()
 }
 
 /// The text of the block of one change of `classify` (rule 15).
