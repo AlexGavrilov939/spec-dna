@@ -19,7 +19,7 @@ use crate::approval::Branch;
 use crate::change::{self, Change};
 use crate::config::{self, AcceptanceFor, Config, Version};
 use crate::diag::{Code, Diag};
-use crate::git::{Git, Limited, read_limited};
+use crate::git::{Anchor, Git, Hunk, Limited, LineDiff, read_limited};
 use crate::lifecycle::Diff;
 use crate::model::{Class, Corpus};
 use crate::parse::{ParsedDoc, parse};
@@ -503,6 +503,8 @@ pub struct RoleInput<'a> {
     pub other_scopes: &'a [Vec<String>],
     /// The path of the plan, for the paths since the commit that added it.
     pub plan_path: &'a str,
+    /// The lifecycle base, if git names it ([`Git::plan_anchor`]).
+    pub base_rev: Option<&'a str>,
 }
 
 /// The roles of `[owners]` that one change needs (D70 item 7 and D77): the roles
@@ -531,9 +533,9 @@ pub fn change_roles(nc: &NeedConfig, i: &RoleInput) -> Result<Vec<String>, Strin
     // has no parent: the diff then starts at the empty tree ([`before_commit`]).
     let mut since: Vec<String> = Vec::new();
     if !diff_code.iter().any(|p| change::in_scope(i.scope, p))
-        && let Some(added) = i.git.added_by(i.plan_path)?
+        && let Some(added) = i.git.plan_anchor(i.base_rev, i.plan_path)?
     {
-        since = Diff::read(i.git, &before_commit(i.git, &added)?, false)?
+        since = Diff::read(i.git, &before_anchor(i.git, &added)?, false)?
             .files
             .into_iter()
             .map(|f| f.0)
@@ -543,15 +545,15 @@ pub fn change_roles(nc: &NeedConfig, i: &RoleInput) -> Result<Vec<String>, Strin
     Ok(nc.matched_roles(i.cfg, &role_paths(&diff_code, i.scope, &others, &since)))
 }
 
-/// The revision that a diff of "the paths since the commit `commit`" starts at:
-/// the first parent of `commit`, or the empty tree for a root commit. `accept` and
-/// the roles of `[owners]` both use it, so a squash commit and a root commit that
-/// hold the plan and the code give their code paths. The id of the empty tree
-/// comes from git ([`Git::empty_tree`]), because it differs between the object
-/// formats SHA-1 and SHA-256.
-pub fn before_commit(git: &Git, commit: &str) -> Result<String, String> {
-    match git.commit(&format!("{commit}^")) {
-        Some(parent) => Ok(parent),
+/// The revision that a diff of "the paths since the commit that added the plan"
+/// starts at: the first parent of that commit, or the empty tree for a root
+/// commit. `accept`, the roles of `[owners]` and the work lines use it, so a
+/// squash commit and a root commit that hold the plan and the code give their
+/// code paths. The id of the empty tree comes from git ([`Git::empty_tree`]),
+/// because it differs between the object formats SHA-1 and SHA-256.
+pub fn before_anchor(git: &Git, anchor: &Anchor) -> Result<String, String> {
+    match &anchor.parent {
+        Some(parent) => Ok(parent.clone()),
         None => git.empty_tree(),
     }
 }
@@ -1366,6 +1368,10 @@ pub struct PlanScope {
     pub patterns: Vec<String>,
     /// Every code span of `Files` ([`Change::files`]): the view of SD913.
     pub files: Vec<String>,
+    /// The folder of the change.
+    pub folder: String,
+    /// The path of `plan.md`, if the change has one.
+    pub plan_path: Option<String>,
 }
 
 impl PlanScope {
@@ -1376,6 +1382,11 @@ impl PlanScope {
         PlanScope {
             patterns,
             files: ch.files(corpus),
+            folder: ch.dir.clone(),
+            plan_path: ch
+                .plan
+                .as_ref()
+                .map(|p| corpus.docs[p.doc as usize].path.clone()),
         }
     }
 }
@@ -1400,12 +1411,41 @@ const SHARED_ADDED_MARK: &str = "shared-paths changed after the acceptance";
 /// The words of a SD929 message for code that changed after the acceptance.
 const CODE_MARKS: [&str; 2] = ["the hash of the code", "the diff has the code path"];
 
+/// The start of the cause of a SD929 message for a path that only the base
+/// changed (change `finish-merged-work`, rule 6).
+const BASE_MARK: &str = "the base changed `";
+
+/// The words between the path and the commits of that cause.
+const BASE_COMMITS: &str = "` after the acceptance (";
+
+/// The words of the cause of a SD929 message with no commit of the branch that
+/// holds the tree of the record.
+const NO_COMMIT_MARK: &str = "no commit of the branch holds the tree of the record";
+
+/// The cause of `next` and `finish` for that case.
+const NO_COMMIT_CAUSE: &str = "no commit of the branch holds the tree of the record (a rebase, or a record that the base has; merge the base, do not rebase)";
+
+/// True if a SD929 message of [`stale`] names a cause of the base. `next` then
+/// offers no follow-up (rule 7).
+pub fn of_the_base(message: &str) -> bool {
+    message.contains(BASE_MARK) || message.contains(NO_COMMIT_MARK)
+}
+
+/// The part ``the base changed `<P>` after the acceptance (<commits>)`` of a
+/// message.
+fn base_cause(message: &str) -> Option<&str> {
+    let rest = &message[message.find(BASE_MARK)?..];
+    let commits = rest.find(BASE_COMMITS)? + BASE_COMMITS.len();
+    let end = commits + rest[commits..].find(')')?;
+    Some(&rest[..=end])
+}
+
 /// What changed after the acceptance, for the text of `next` and `finish`. It
 /// reads a SD929 message of [`stale`]. It gives one phrase for each kind of
 /// reason in the message: the scope of the plan, a pattern that the record has
 /// and no source has, a name that `Files` has and a record cannot hold, a new
-/// glob of `shared-paths`, and the code. The text says what changed, so the user
-/// fixes the right thing.
+/// glob of `shared-paths`, the base, and the code. The text says what changed, so
+/// the user fixes the right thing.
 pub fn stale_cause(message: &str) -> String {
     let mut phrases: Vec<&str> = Vec::new();
     if message.contains(SCOPE_MARK) {
@@ -1420,6 +1460,12 @@ pub fn stale_cause(message: &str) -> String {
     }
     if message.contains(SHARED_ADDED_MARK) {
         phrases.push("shared-paths changed after the acceptance");
+    }
+    if let Some(cause) = base_cause(message) {
+        phrases.push(cause);
+    }
+    if message.contains(NO_COMMIT_MARK) {
+        phrases.push(NO_COMMIT_CAUSE);
     }
     if CODE_MARKS.iter().any(|m| message.contains(m)) {
         phrases.push("the code changed after the acceptance");
@@ -1443,6 +1489,504 @@ pub fn base_shared_paths(git: &Git, base_rev: &str) -> Result<Option<Vec<String>
         .map(|c| c.shared_paths))
 }
 
+// Merged work (change `finish-merged-work`; ADR 0032, amendment of 2026-12-08).
+
+/// True if `path` is a file of `files` (the `Files` of a change) outside the
+/// folder `dir` of the change.
+pub fn is_work_path(dir: &str, files: &[String], path: &str) -> bool {
+    !path.strip_prefix(dir).is_some_and(|r| r.starts_with('/')) && change::in_scope(files, path)
+}
+
+/// The merge of the work (rule 2): the newest commit of the first-parent line of
+/// `base`, from the commit of `anchor`, whose diff against its first parent
+/// changes a path of `Files` outside the folder and a path in the folder `dir`.
+/// `None` if no such commit exists, or the anchor is no commit of that line.
+pub fn merge_of_work(
+    git: &Git,
+    anchor: &Anchor,
+    base: &str,
+    dir: &str,
+    files: &[String],
+) -> Result<Option<String>, String> {
+    if !anchor.on_base {
+        return Ok(None);
+    }
+    let prefix = format!("{dir}/");
+    Ok(git
+        .base_line_from(anchor, base)?
+        .into_iter()
+        .find(|(_, paths)| {
+            paths.iter().any(|p| p.starts_with(&prefix))
+                && paths.iter().any(|p| is_work_path(dir, files, p))
+        })
+        .map(|(id, _)| id))
+}
+
+/// A part of the work lines of a file (rule 4), in the line numbers of one
+/// commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Span {
+    /// The lines `lo` to `hi`. `before` and `after` are the margins of the 2
+    /// ends: 1 where the work deleted lines there, else 0.
+    Lines {
+        lo: u64,
+        hi: u64,
+        before: u64,
+        after: u64,
+    },
+    /// The work deleted lines between the lines `at - 1` and `at`.
+    Gap { at: u64 },
+}
+
+impl Span {
+    /// The first and the last line that the span guards.
+    fn guarded(self) -> (u64, u64) {
+        match self {
+            Span::Lines {
+                lo,
+                hi,
+                before,
+                after,
+            } => (lo.saturating_sub(before), hi + after),
+            Span::Gap { at } => (at.saturating_sub(1), at),
+        }
+    }
+}
+
+/// The spans of the work in the new side of its diff.
+fn work_spans(hunks: &[Hunk]) -> Vec<Span> {
+    hunks
+        .iter()
+        .filter_map(|h| {
+            if h.new_len == 0 {
+                return (h.old_len > 0).then(|| Span::Gap { at: h.new_first() });
+            }
+            let margin = u64::from(h.old_len > 0);
+            Some(Span::Lines {
+                lo: h.new_first(),
+                hi: h.new_first() + h.new_len - 1,
+                before: margin,
+                after: margin,
+            })
+        })
+        .collect()
+}
+
+/// The line number of the new side for the line `line` of the old side, where no
+/// hunk changes that line. An insert before the line moves it down.
+fn moved(line: u64, hunks: &[Hunk]) -> u64 {
+    let before = hunks.iter().filter(|h| h.old_first() + h.old_len <= line);
+    let (plus, minus) = before.fold((0, 0), |(p, m), h| (p + h.new_len, m + h.old_len));
+    line + plus - minus
+}
+
+/// The spans after the changes of `hunks`, which are in the order of the lines.
+/// A line that a hunk changes leaves the work, and a line below a hunk moves. A
+/// gap leaves the work when a hunk inserts at it or changes both of its sides.
+/// Lines of the work that touch after the move are one span.
+fn move_spans(spans: &[Span], hunks: &[Hunk]) -> Vec<Span> {
+    let mut out: Vec<Span> = Vec::new();
+    let mut push = |span: Span| {
+        if let (
+            Some(Span::Lines {
+                hi: end,
+                after: end_margin,
+                ..
+            }),
+            Span::Lines { lo, hi, after, .. },
+        ) = (out.last_mut(), span)
+            && *end + 1 >= lo
+        {
+            *end = hi;
+            *end_margin = after;
+            return;
+        }
+        out.push(span);
+    };
+    for span in spans {
+        match *span {
+            Span::Gap { at } => {
+                let gone = hunks.iter().any(|h| {
+                    let (first, len) = (h.old_first(), h.old_len);
+                    if len == 0 {
+                        first == at
+                    } else {
+                        first < at && at < first + len
+                    }
+                });
+                if !gone {
+                    push(Span::Gap {
+                        at: moved(at, hunks),
+                    });
+                }
+            }
+            Span::Lines {
+                lo,
+                hi,
+                before,
+                after,
+            } => {
+                let mut piece = |from: u64, to: u64| {
+                    let (a, b) = (moved(from, hunks), moved(to, hunks));
+                    push(Span::Lines {
+                        lo: a,
+                        hi: b,
+                        before,
+                        after,
+                    });
+                };
+                let mut next = lo;
+                for h in hunks {
+                    let (first, end) = (h.old_first(), h.old_first() + h.old_len);
+                    // The hunk is before `next`, or it starts after the span.
+                    if end <= next {
+                        continue;
+                    }
+                    if first > hi {
+                        break;
+                    }
+                    if first > next {
+                        piece(next, first - 1);
+                    }
+                    next = next.max(end);
+                }
+                if next <= hi {
+                    piece(next, hi);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// True if a hunk of `hunks` changes a guarded line of a span, or inserts
+/// between 2 guarded lines of one span.
+fn conflicts(spans: &[Span], hunks: &[Hunk]) -> bool {
+    spans.iter().any(|span| {
+        let (lo, hi) = span.guarded();
+        hunks.iter().any(|h| {
+            let first = h.old_first();
+            if h.old_len == 0 {
+                lo < first && first <= hi
+            } else {
+                first <= hi && first + h.old_len > lo
+            }
+        })
+    })
+}
+
+/// The mode and the object id of `path` in `entries`.
+fn entry_of<'a>(entries: &'a [tree::Entry], path: &str) -> Option<(&'a str, &'a str)> {
+    entries
+        .iter()
+        .find(|e| e.2 == path.as_bytes())
+        .map(|e| (e.0.as_str(), e.1.as_str()))
+}
+
+const LINES_CHANGED: &str = "the lines that the record checked changed";
+const ADDED_OR_DELETED: &str = "a commit added or deleted it";
+const BINARY: &str = "it is a binary file";
+const NO_HUNK: &str = "git gives no line diff of it";
+
+/// Why one path gets no relief from the diffs of rule 4, or `None`.
+fn work_lines_changed(
+    work: Option<&LineDiff>,
+    before_record: Option<&LineDiff>,
+    after_record: Option<&LineDiff>,
+) -> Option<&'static str> {
+    let diffs = [work, before_record, after_record];
+    for (diff, why) in [
+        (LineDiff::AddedOrDeleted, ADDED_OR_DELETED),
+        (LineDiff::Binary, BINARY),
+        (LineDiff::Unnamed, NO_HUNK),
+    ] {
+        if diffs.contains(&Some(&diff)) {
+            return Some(why);
+        }
+    }
+    let hunks = |d: Option<&LineDiff>| match d {
+        Some(LineDiff::Lines(h)) => h.clone(),
+        _ => Vec::new(),
+    };
+    let spans = work_spans(&hunks(work));
+    if spans.is_empty() {
+        return Some("the work changed no line of it");
+    }
+    let spans = move_spans(&spans, &hunks(before_record));
+    if spans.is_empty() {
+        return Some("a later commit changed each line of the work before the record");
+    }
+    // The entries differ, so a diff with no hunk is not an answer.
+    let after = hunks(after_record);
+    if after.is_empty() {
+        return Some(NO_HUNK);
+    }
+    conflicts(&spans, &after).then_some(LINES_CHANGED)
+}
+
+/// The paths of `paths` that rule 3 does not relieve, each with its reason. R is
+/// the commit `r`, and `at_r` has its entries. Each path must have the same
+/// entry in the tree that the check reads as in `base` (`at_base`), so the diff
+/// from R to `base` is the diff from R to that tree. Conditions c0 to c3. The
+/// number of git commands does not depend on the number of paths or commits.
+fn no_relief(
+    git: &Git,
+    plan: &PlanScope,
+    base: &str,
+    (r, at_r): (&str, &[tree::Entry]),
+    at_base: &[tree::Entry],
+    paths: &[String],
+) -> Result<Vec<(String, &'static str)>, String> {
+    let all = |why: &'static str| Ok(paths.iter().map(|p| (p.clone(), why)).collect());
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    // c0: the plan and the merge of the work are in the history that R has from
+    // the base.
+    let anchor = match &plan.plan_path {
+        Some(path) => git.plan_anchor(Some(base), path)?,
+        None => None,
+    };
+    let Some(anchor) = anchor.filter(|a| a.on_base) else {
+        return all("the base has no commit that added `plan.md` of the change");
+    };
+    let Some(work) = merge_of_work(git, &anchor, base, &plan.folder, &plan.files)? else {
+        return all("no commit of the base holds the work of the change");
+    };
+    // The merge of the work comes after the anchor on one line, so the anchor is
+    // in the history of each commit that has the merge.
+    let Some(fork) = git
+        .merge_base(r, base)
+        .filter(|m| git.is_ancestor(&work, m))
+    else {
+        return all("the record is older than the merge of the work");
+    };
+    // c1 and c2.
+    let at_fork = git.tree_entries_at(&fork, paths)?;
+    let mut out: Vec<(String, &'static str)> = Vec::new();
+    let mut rest: Vec<String> = Vec::new();
+    for p in paths {
+        let checked = entry_of(at_r, p);
+        let now = entry_of(at_base, p);
+        let why = if checked != entry_of(&at_fork, p) {
+            Some("the record checked a version of it that the base does not have")
+        } else {
+            match (checked, now) {
+                (Some((a, _)), Some((b, _))) if a == b && matches!(a, "100644" | "100755") => None,
+                (Some(_), Some(_)) => {
+                    Some("it is not a regular file with the same mode in the record and now")
+                }
+                _ => Some(ADDED_OR_DELETED),
+            }
+        };
+        match why {
+            Some(why) => out.push((p.clone(), why)),
+            None => rest.push(p.clone()),
+        }
+    }
+    // c3: the 3 diffs of rule 4, each once for all paths.
+    if !rest.is_empty() {
+        let from = before_anchor(git, &anchor)?;
+        let in_work = git.line_diffs(&from, &work, &rest)?;
+        let before_record = git.line_diffs(&work, r, &rest)?;
+        let after_record = git.line_diffs(r, base, &rest)?;
+        for p in rest {
+            if let Some(why) =
+                work_lines_changed(in_work.get(&p), before_record.get(&p), after_record.get(&p))
+            {
+                out.push((p, why));
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// R of rule 3: among the first-parent commits of the branch, the oldest commit
+/// of the newest unbroken run whose folder record has the last `tree` of `rec`,
+/// with the entries of `paths` there. `None` if the record of the base has that
+/// `tree`, if no commit of the branch holds it, or if the hash of `paths` in
+/// that commit is not it. It runs no git command for a single commit.
+fn record_commit(
+    git: &Git,
+    folder: &str,
+    base_rev: &str,
+    rec: &Record,
+) -> Result<Option<(String, Vec<tree::Entry>)>, String> {
+    let path = format!("{folder}/{}", record::FILE_NAME);
+    let commits = git.first_parent_commits(base_rev)?;
+    let mut specs: Vec<(String, String)> = vec![(base_rev.to_string(), path.clone())];
+    specs.extend(commits.iter().map(|c| (c.clone(), path.clone())));
+    let has: Vec<bool> = git
+        .read_at(&specs)?
+        .into_iter()
+        .map(|text| {
+            text.and_then(|b| Record::parse(&String::from_utf8_lossy(&b)).ok())
+                .is_some_and(|r| tree::matches(r.last_tree(), rec.last_tree()))
+        })
+        .collect();
+    if has.first() == Some(&true) {
+        return Ok(None);
+    }
+    let has = &has[1.min(has.len())..];
+    // The run does not need to reach the tip: `finish` deletes the record.
+    let Some(start) = (0..has.len())
+        .rev()
+        .find(|&i| has[i] && (i == 0 || !has[i - 1]))
+    else {
+        return Ok(None);
+    };
+    let entries = git.tree_entries_at(&commits[start], &rec.paths)?;
+    let hash = record::tree_hash(&entries, &rec.paths);
+    Ok(tree::matches(rec.last_tree(), &hash).then(|| (commits[start].clone(), entries)))
+}
+
+/// The commits of a cause of the base: at most 4, then the number of the others.
+fn commit_list(commits: &[String]) -> String {
+    const SHOWN: usize = 4;
+    if commits.is_empty() {
+        return "a merge commit".to_string();
+    }
+    let mut list = commits
+        .iter()
+        .take(SHOWN)
+        .map(|c| c.get(..12).unwrap_or(c))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if commits.len() > SHOWN {
+        list.push_str(&format!(" and {} more", commits.len() - SHOWN));
+    }
+    list
+}
+
+/// The reason of a SD929 message for a hash of `paths` that is not the `tree` of
+/// the last link (rules 3 and 6), or `None` if rule 3 keeps the record fresh.
+/// `now` and `entries` are the hash and the entries that the check reads.
+fn tree_reason(
+    git: &Git,
+    rec: &Record,
+    diff: Option<&Diff>,
+    plan: &PlanScope,
+    base_rev: Option<&str>,
+    (entries, now): (&[tree::Entry], &str),
+) -> Result<Option<String>, String> {
+    // The message of 0.9.0: an edit of the branch, or no way to read R.
+    let of_the_branch = || {
+        Ok(Some(format!(
+            "{} that `paths` lists is {now}, and the record has {}",
+            CODE_MARKS[0],
+            rec.last_tree()
+        )))
+    };
+    let (Some(diff), Some(base_rev)) = (diff, base_rev) else {
+        return of_the_branch();
+    };
+    if git.range_is_cut(base_rev) {
+        return of_the_branch();
+    }
+    let in_diff = |p: &String| diff.files.iter().any(|(f, _)| f == p);
+    let Some((r, at_r)) = record_commit(git, &plan.folder, base_rev, rec)? else {
+        if rec.paths.iter().any(in_diff) {
+            return of_the_branch();
+        }
+        return Ok(Some(format!(
+            "{NO_COMMIT_MARK} (a rebase, or a record that the base has): merge the base, do not rebase"
+        )));
+    };
+    let differing: Vec<String> = rec
+        .paths
+        .iter()
+        .filter(|p| entry_of(entries, p) != entry_of(&at_r, p))
+        .cloned()
+        .collect();
+    if differing.is_empty() || differing.iter().any(in_diff) {
+        return of_the_branch();
+    }
+    let at_base = git.tree_entries_at(base_rev, &differing)?;
+    let (same, other): (Vec<String>, Vec<String>) = differing
+        .into_iter()
+        .partition(|p| entry_of(entries, p) == entry_of(&at_base, p));
+    let mut stale = no_relief(git, plan, base_rev, (&r, &at_r), &at_base, &same)?;
+    stale.extend(
+        other
+            .into_iter()
+            .map(|p| (p, "the checked tree does not have the version of the base")),
+    );
+    stale.sort();
+    let Some((first, why)) = stale.first() else {
+        return Ok(None);
+    };
+    let paths: Vec<String> = stale.iter().map(|(p, _)| p.clone()).collect();
+    let commits = commit_list(&git.commits_changing(&r, &paths)?);
+    let mut text = format!("{BASE_MARK}{first}{BASE_COMMITS}{commits}): {why}");
+    for (p, why) in &stale[1..] {
+        text.push_str(&format!("; also `{p}`: {why}"));
+    }
+    Ok(Some(text))
+}
+
+/// The local tip of the base, as the note of rule 8 names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tip {
+    pub name: String,
+    pub commit: String,
+}
+
+/// The note of rule 8: the local tip of the base changes a listed path after the
+/// merge base, and the test merge of the branch with it makes the record stale.
+/// With the tip at the base, it runs no git command. It reads no remote.
+pub fn tip_note(
+    git: &Git,
+    rec: &Record,
+    plan: &PlanScope,
+    base_rev: &str,
+    tip: &Tip,
+) -> Result<Option<String>, String> {
+    if tip.commit == base_rev {
+        return Ok(None);
+    }
+    let at_base = git.tree_entries_at(base_rev, &rec.paths)?;
+    let at_tip = git.tree_entries_at(&tip.commit, &rec.paths)?;
+    let moved: Vec<&String> = rec
+        .paths
+        .iter()
+        .filter(|p| entry_of(&at_tip, p) != entry_of(&at_base, p))
+        .collect();
+    if moved.is_empty() {
+        return Ok(None);
+    }
+    let now = tree::entries_for(git, &rec.paths)?;
+    let found = record_commit(git, &plan.folder, base_rev, rec)?;
+    let mut stale: Vec<String> = Vec::new();
+    let mut judged: Vec<String> = Vec::new();
+    for p in moved {
+        let (head, tip_entry) = (entry_of(&now, p), entry_of(&at_tip, p));
+        if tip_entry == head {
+            continue;
+        }
+        match &found {
+            // The branch changes the path too: the test merge joins both.
+            _ if head != entry_of(&at_base, p) => stale.push(p.clone()),
+            Some((_, at_r)) if entry_of(at_r, p) == tip_entry => {}
+            Some(_) => judged.push(p.clone()),
+            None => stale.push(p.clone()),
+        }
+    }
+    if let Some((r, at_r)) = &found {
+        let found = no_relief(git, plan, &tip.commit, (r, at_r), &at_tip, &judged)?;
+        stale.extend(found.into_iter().map(|(p, _)| p));
+    }
+    stale.sort();
+    let slug = &rec.change;
+    Ok(stale.first().map(|p| {
+        format!(
+            "the base `{}` (local tip {}, no fetch) changes `{p}` after the merge base, and the test merge makes the record of `{slug}` stale; merge the base, then run `spec-dna next {slug}`",
+            tip.name,
+            tip.commit.get(..12).unwrap_or(&tip.commit)
+        )
+    }))
+}
+
 /// Why a record is stale: one text for each reason, empty if the record is
 /// fresh. One function decides it for `accept` (the refusal of a second
 /// acceptor), SD929 in `check`, `next` and `finish` step 5.2, so no 2 places use
@@ -1460,7 +2004,8 @@ pub fn base_shared_paths(git: &Git, base_rev: &str) -> Result<Option<Vec<String>
 ///   `scope` nor `[change] shared-paths` covers it
 ///   ([`crate::accept::uncovered_path`]),
 /// - the hash of `paths` differs from the code that `git` reads (the working
-///   tree, or the index for a `staged` `Git`), or
+///   tree, or the index for a `staged` `Git`), and rule 3 of merged work does
+///   not relieve each path that differs ([`tree_reason`]), or
 /// - the diff has a code path that `scope` matches and `paths` does not list.
 pub fn stale_reasons(
     cfg: &Config,
@@ -1510,11 +2055,14 @@ pub fn stale_reasons(
     let now = record::tree_hash(&entries, &rec.paths);
     // The record is fresh against the tree of the last link of its chain (D73 item 6).
     if !tree::matches(rec.last_tree(), &now) {
-        why.push(format!(
-            "{} that `paths` lists is {now}, and the record has {}",
-            CODE_MARKS[0],
-            rec.last_tree()
-        ));
+        why.extend(tree_reason(
+            git,
+            rec,
+            diff,
+            plan,
+            base_rev,
+            (&entries, &now),
+        )?);
     }
     if let Some(diff) = diff {
         let intent_dirs = crate::lifecycle::intent_dirs(cfg);
@@ -2867,6 +3415,7 @@ pub fn need_for_change(
                 scope: &scope,
                 other_scopes: &other_scopes,
                 plan_path,
+                base_rev: Some(base_rev),
             },
         )
         .map_err(Fatal::Io)?
@@ -2901,6 +3450,34 @@ pub fn need_for_change(
         ));
     }
     Ok(Some(decision))
+}
+
+/// The note of the local tip of the base for the record that the facts of
+/// `finish` hold ([`tip_note`]). `None` for a change that needs no record, a
+/// record that does not read, and SD929 off. `base` is `--base` as given, and
+/// `base_rev` is the lifecycle base.
+pub fn finish_tip_note(
+    repo: &Repo,
+    cfg: &Config,
+    facts: &FinishFacts,
+    ch: &Change,
+    head: &Corpus,
+    (base, base_rev): (Option<&str>, &str),
+) -> Result<Option<String>, String> {
+    let (Need::Yes { .. }, RecordFile::Text(text)) = (&facts.need, &facts.record) else {
+        return Ok(None);
+    };
+    if facts.gate.is_off(Code::AcceptanceStale) {
+        return Ok(None);
+    }
+    let Ok(rec) = Record::parse(text) else {
+        return Ok(None);
+    };
+    let branch = cfg.change_base.as_deref();
+    let Some(tip) = crate::lifecycle::base_tip(&repo.git, base, branch, base_rev) else {
+        return Ok(None);
+    };
+    tip_note(&repo.git, &rec, &PlanScope::of(ch, head), base_rev, &tip)
 }
 
 /// Computes the facts for the change `ch` of the folder. It returns `None` when
@@ -3023,6 +3600,132 @@ mod tests {
             ));
         }
         Record::parse(&text).unwrap()
+    }
+
+    fn hunk(old_start: u64, old_len: u64, new_start: u64, new_len: u64) -> Hunk {
+        Hunk {
+            old_start,
+            old_len,
+            new_start,
+            new_len,
+        }
+    }
+
+    fn span(lo: u64, hi: u64, margin: u64) -> Span {
+        Span::Lines {
+            lo,
+            hi,
+            before: margin,
+            after: margin,
+        }
+    }
+
+    /// Rule 4: an addition has the margin 0, a replacement the margin 1, and a
+    /// pure deletion gives a gap.
+    #[test]
+    fn the_work_spans_follow_the_kind_of_each_hunk() {
+        let got = work_spans(&[
+            hunk(2, 0, 3, 2),
+            hunk(7, 1, 9, 1),
+            hunk(12, 2, 13, 0),
+            hunk(20, 1, 19, 3),
+        ]);
+        let want = [
+            span(3, 4, 0),
+            span(9, 9, 1),
+            Span::Gap { at: 14 },
+            span(19, 21, 1),
+        ];
+        assert_eq!(got, want);
+        assert_eq!(want[1].guarded(), (8, 10));
+        assert_eq!(want[2].guarded(), (13, 14));
+    }
+
+    #[test]
+    fn a_hunk_conflicts_when_it_touches_a_guarded_line_or_inserts_between_2() {
+        // A replacement of the line 5 guards the lines 4 to 6.
+        let spans = [span(5, 5, 1)];
+        let change = |line| [hunk(line, 1, line, 1)];
+        assert!(!conflicts(&spans, &change(3)));
+        assert!(conflicts(&spans, &change(4)));
+        assert!(conflicts(&spans, &change(6)));
+        assert!(!conflicts(&spans, &change(7)));
+        // An insert after the line `a` is between `a` and `a + 1`.
+        let insert = |a| [hunk(a, 0, a + 1, 1)];
+        assert!(!conflicts(&spans, &insert(3)));
+        assert!(conflicts(&spans, &insert(4)));
+        assert!(conflicts(&spans, &insert(5)));
+        assert!(!conflicts(&spans, &insert(6)));
+        // An addition guards its own lines: an insert beside it is no conflict.
+        let added = [span(5, 6, 0)];
+        assert!(!conflicts(&added, &insert(4)));
+        assert!(conflicts(&added, &insert(5)));
+        assert!(!conflicts(&added, &insert(6)));
+        assert!(!conflicts(&added, &change(4)));
+        assert!(conflicts(&added, &change(6)));
+        assert!(!conflicts(&added, &change(7)));
+        // A gap guards its 2 neighbours, so a re-insert at it conflicts, also at
+        // the start of the file.
+        let gap = [Span::Gap { at: 5 }];
+        assert!(conflicts(&gap, &insert(4)));
+        assert!(conflicts(&gap, &change(4)));
+        assert!(conflicts(&gap, &change(5)));
+        assert!(!conflicts(&gap, &change(6)));
+        assert!(!conflicts(&gap, &insert(3)));
+        assert!(!conflicts(&gap, &insert(5)));
+        assert!(conflicts(&[Span::Gap { at: 1 }], &insert(0)));
+    }
+
+    #[test]
+    fn the_spans_move_with_the_lines_and_a_changed_line_leaves() {
+        let work = [span(5, 8, 0)];
+        // An insert of 2 lines before moves the span.
+        assert_eq!(move_spans(&work, &[hunk(1, 0, 2, 2)]), [span(7, 10, 0)]);
+        // An insert after the last line changes nothing.
+        assert_eq!(move_spans(&work, &[hunk(8, 0, 9, 2)]), [span(5, 8, 0)]);
+        // An insert between 2 work lines splits the span.
+        assert_eq!(
+            move_spans(&work, &[hunk(6, 0, 7, 1)]),
+            [span(5, 6, 0), span(8, 9, 0)]
+        );
+        // A changed line leaves the work.
+        assert_eq!(
+            move_spans(&work, &[hunk(6, 1, 6, 1)]),
+            [span(5, 5, 0), span(7, 8, 0)]
+        );
+        // After a deleted line, the 2 parts touch, so they are 1 span again.
+        assert_eq!(move_spans(&work, &[hunk(6, 1, 5, 0)]), [span(5, 7, 0)]);
+        // Each line changed: no span is left.
+        assert_eq!(move_spans(&work, &[hunk(4, 6, 4, 1)]), []);
+    }
+
+    #[test]
+    fn a_gap_moves_and_leaves_when_a_hunk_inserts_at_it_or_covers_it() {
+        let gap = [Span::Gap { at: 5 }];
+        let at = |n| [Span::Gap { at: n }];
+        assert_eq!(move_spans(&gap, &[hunk(1, 0, 2, 3)]), at(8));
+        assert_eq!(move_spans(&gap, &[hunk(8, 1, 8, 4)]), at(5));
+        // The line before the gap, or after it, changes: the gap stays.
+        assert_eq!(move_spans(&gap, &[hunk(4, 1, 4, 3)]), at(7));
+        assert_eq!(move_spans(&gap, &[hunk(5, 1, 5, 3)]), at(5));
+        // An insert at the gap, and a hunk over both sides.
+        assert_eq!(move_spans(&gap, &[hunk(4, 0, 5, 1)]), []);
+        assert_eq!(move_spans(&gap, &[hunk(4, 2, 4, 1)]), []);
+    }
+
+    #[test]
+    fn the_cause_of_the_base_is_the_path_and_its_commits() {
+        let message = "the record of the change `x` is stale: the base changed `a(1).txt` after the acceptance (abc, def and 2 more): the lines that the record checked changed; delete the record";
+        assert!(of_the_base(message));
+        assert_eq!(
+            stale_cause(message),
+            "the base changed `a(1).txt` after the acceptance (abc, def and 2 more)"
+        );
+        let commits: Vec<String> = (0..6).map(|n| format!("{n}").repeat(40)).collect();
+        assert_eq!(
+            commit_list(&commits),
+            "000000000000, 111111111111, 222222222222, 333333333333 and 2 more"
+        );
     }
 
     #[test]

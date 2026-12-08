@@ -34,6 +34,133 @@ pub struct Git {
 /// A tree entry: path, object id, and whether it is a submodule.
 pub type Entry = (String, String, bool);
 
+/// The commit that added a plan ([`Git::plan_anchor`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Anchor {
+    pub commit: String,
+    /// Its first parent, or `None` for a root commit.
+    pub parent: Option<String>,
+    /// True if the commit is a commit of the first-parent line of the base,
+    /// because the tree of the base has the plan.
+    pub on_base: bool,
+}
+
+/// One hunk of a diff with no context line: `@@ -a,b +c,d @@`. For a side with
+/// 0 lines, git gives the line before the place of the change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hunk {
+    pub old_start: u64,
+    pub old_len: u64,
+    pub new_start: u64,
+    pub new_len: u64,
+}
+
+impl Hunk {
+    /// The first line of the old side that the hunk changes, or, for an insert,
+    /// the line before which it inserts. The hunk takes the place of the
+    /// `old_len` lines from this line.
+    pub fn old_first(&self) -> u64 {
+        self.old_start + u64::from(self.old_len == 0)
+    }
+
+    /// The same for the new side.
+    pub fn new_first(&self) -> u64 {
+        self.new_start + u64::from(self.new_len == 0)
+    }
+}
+
+/// The diff of one path between 2 commits ([`Git::line_diffs`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LineDiff {
+    /// A text file that both sides have, with its hunks. A change of the mode
+    /// alone gives no hunk.
+    Lines(Vec<Hunk>),
+    /// One side has no file at the path, or the type of the file changed.
+    AddedOrDeleted,
+    Binary,
+    /// No hunk of the path reads: git writes its name in quotes, or a header
+    /// has a form that this module does not know.
+    Unnamed,
+}
+
+/// True if git writes `path` as it is in the header of a diff, with
+/// `core.quotePath` off.
+fn plain_name(path: &str) -> bool {
+    !path
+        .bytes()
+        .any(|b| b < 0x20 || b == 0x7f || b == b'"' || b == b'\\')
+}
+
+/// The range `a[,b]` of one side of a hunk header. With no `,b`, b is 1.
+fn hunk_side(text: &str) -> Option<(u64, u64)> {
+    match text.split_once(',') {
+        Some((a, b)) => Some((a.parse().ok()?, b.parse().ok()?)),
+        None => Some((text.parse().ok()?, 1)),
+    }
+}
+
+/// The hunk of a header line `@@ -a,b +c,d @@ <text>`.
+fn hunk_header(line: &str) -> Option<Hunk> {
+    let rest = line.strip_prefix("@@ -")?;
+    let (old, rest) = rest.split_once(" +")?;
+    let (new, _) = rest.split_once(" @@")?;
+    let (old_start, old_len) = hunk_side(old)?;
+    let (new_start, new_len) = hunk_side(new)?;
+    Some(Hunk {
+        old_start,
+        old_len,
+        new_start,
+        new_len,
+    })
+}
+
+/// Reads the output of `git diff -U0 --no-renames` for `paths`. A path that the
+/// output does not name has no entry. A section of another path is skipped. A
+/// line of the content starts with `+`, `-` or `\`, so it is no header.
+fn read_line_diffs(text: &str, paths: &[String]) -> HashMap<String, LineDiff> {
+    // Git adds a tab after a name with a space in the `---` and `+++` lines
+    // only, not in the `diff --git` line.
+    let headers: HashMap<String, &String> = paths
+        .iter()
+        .map(|p| (format!("diff --git a/{p} b/{p}"), p))
+        .collect();
+    let mut out: HashMap<String, LineDiff> = HashMap::new();
+    let mut at: Option<&String> = None;
+    for line in text.split('\n') {
+        if line.starts_with("diff --git ") {
+            at = headers.get(line).copied();
+            if let Some(p) = at {
+                // 2 sections of one path: the type of the file changed.
+                match out.get_mut(p) {
+                    Some(entry) => *entry = LineDiff::AddedOrDeleted,
+                    None => {
+                        out.insert(p.clone(), LineDiff::Lines(Vec::new()));
+                    }
+                }
+            }
+            continue;
+        }
+        let Some(entry) = at.and_then(|p| out.get_mut(p)) else {
+            continue;
+        };
+        if line.starts_with("new file mode ") || line.starts_with("deleted file mode ") {
+            *entry = LineDiff::AddedOrDeleted;
+        } else if line.starts_with("Binary files ") {
+            if *entry != LineDiff::AddedOrDeleted {
+                *entry = LineDiff::Binary;
+            }
+        } else if line.starts_with("@@ ")
+            && let LineDiff::Lines(hunks) = entry
+        {
+            match hunk_header(line) {
+                Some(h) => hunks.push(h),
+                None => *entry = LineDiff::Unnamed,
+            }
+        }
+    }
+    out
+}
+
 /// The kind of a change of one path in a diff.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PathChange {
@@ -214,8 +341,8 @@ impl Git {
     ///   [`Git::head_is_symlink`]);
     /// - the tip of the branch and the lists of its commits ([`Git::branch_tip`],
     ///   [`Git::branch_subjects`], [`Git::first_parent_commits`]), and the history
-    ///   readers that start at `HEAD` ([`Git::added_by`],
-    ///   [`Git::commits_from_added`], [`Git::deleted_intents`],
+    ///   readers that start at `HEAD` ([`Git::plan_anchor`] with no plan in the
+    ///   base, [`Git::commits_changing`], [`Git::deleted_intents`],
     ///   [`Git::artifact_touches`]).
     ///
     /// The readers of the floor that name a revision or a range read it as given:
@@ -1181,19 +1308,11 @@ impl Git {
         Ok(added)
     }
 
-    /// Returns the newest commit of `HEAD` that added the literal path, or
-    /// `None` if no commit did (a path that is not committed). A shallow clone
-    /// gives `None`: its boundary commit shows each file as added, and the
-    /// commit is not the true add. The lookup is one `git log`.
-    pub fn added_by(&self, path: &str) -> Result<Option<String>, String> {
-        self.added_at(self.head_rev(), path)
-    }
-
-    /// Like `added_by`, for the history of `rev`: the newest commit that is an
-    /// ancestor of `rev` (or `rev` itself) and added the literal path
-    /// (`git log -1 --diff-filter=A <rev> -- <path>`). `None` if no such commit
-    /// exists, or in a shallow clone. A path that a later commit deleted and a
-    /// commit added again gives the newest add.
+    /// Returns the newest commit that is an ancestor of `rev` (or `rev` itself)
+    /// and added the literal path (`git log -1 --diff-filter=A <rev> --
+    /// <path>`). `None` if no such commit exists, or in a shallow clone. A path
+    /// that a later commit deleted and a commit added again gives the newest
+    /// add.
     pub fn added_at(&self, rev: &str, path: &str) -> Result<Option<String>, String> {
         if self.is_shallow() {
             return Ok(None);
@@ -1215,55 +1334,73 @@ impl Git {
         Ok((!id.is_empty()).then_some(id))
     }
 
-    /// The commits of the first-parent line of `HEAD` that are in `base`, from the
-    /// commit that adds the literal path `plan_path` to `HEAD`, newest first. Each
-    /// has the paths that it changes against its first parent. A merge commit
-    /// shows the whole diff of its branch, so a squash commit and a merge commit
-    /// of one pull request each hold the folder and the code. A commit that is
-    /// not in `base` is not in the list. The list is empty if no commit of the
-    /// line adds the path, if the commit that adds it is not in `base`, and in a
-    /// shallow clone, where no commit is the true add (design 0.9.0, D132).
-    ///
-    /// The commits of the line that are not in `base` are the newest ones, so the
-    /// log skips them by their count. It runs 3 git commands, and 1 more that
-    /// reads the flag of a shallow clone.
-    pub fn commits_from_added(
+    /// True if the tree of the commit `rev` has the file `path`.
+    fn has_file(&self, rev: &str, path: &str) -> bool {
+        self.cmd(&["cat-file", "-e", &format!("{rev}:{path}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    /// The commit that added the plan at the literal path `plan_path` (change
+    /// `finish-merged-work`, rule 1). When the tree of `base` has the plan, it
+    /// is the newest commit of the first-parent line of `base` that adds it, so
+    /// no commit of the branch moves it. Else it is the newest commit of the head
+    /// that adds it. `None` if no commit adds the path, and in a shallow clone,
+    /// where the boundary commit shows each file as added.
+    pub fn plan_anchor(
         &self,
+        base: Option<&str>,
         plan_path: &str,
-        base: &str,
-    ) -> Result<Vec<(String, Vec<String>)>, String> {
+    ) -> Result<Option<Anchor>, String> {
         if self.is_shallow() {
-            return Ok(Vec::new());
+            return Ok(None);
         }
+        let on_base = base.filter(|b| self.has_file(b, plan_path));
         let spec = format!(":(literal){plan_path}");
-        let head = self.head_rev();
-        let out = self.run(&[
-            "-c",
-            "log.showRoot=true",
-            "log",
-            "-1",
-            "-m",
-            "--first-parent",
-            "--no-renames",
-            "--diff-filter=A",
-            "--format=%H %P",
-            head,
-            "--",
-            &spec,
-        ])?;
-        let line = String::from_utf8_lossy(&out).trim().to_string();
-        let mut ids = line.split_whitespace();
-        let Some(added) = ids.next() else {
-            return Ok(Vec::new());
-        };
-        let has_parent = ids.next().is_some();
-        let out = self.run(&["rev-list", "--first-parent", "--count", head, "--not", base])?;
-        let outside = String::from_utf8_lossy(&out).trim().to_string();
-        let skip = format!("--skip={outside}");
-        let before = format!("{added}^");
         let mut args = vec![
             "-c",
             "log.showRoot=true",
+            "-c",
+            "log.diffMerges=separate",
+            "log",
+            "-1",
+            "--no-renames",
+            "--diff-filter=A",
+            "--format=%H %P",
+        ];
+        match on_base {
+            Some(b) => args.extend(["-m", "--first-parent", b]),
+            None => args.push(self.head_rev()),
+        }
+        args.extend(["--", &spec]);
+        let out = self.run(&args)?;
+        let line = String::from_utf8_lossy(&out).trim().to_string();
+        let mut ids = line.split_whitespace().map(str::to_string);
+        Ok(ids.next().map(|commit| Anchor {
+            commit,
+            parent: ids.next(),
+            on_base: on_base.is_some(),
+        }))
+    }
+
+    /// The commits of the first-parent line of `base` from the commit of
+    /// `anchor` to `base`, newest first. Each has the paths that it changes
+    /// against its first parent, so a squash commit and a merge commit of one
+    /// pull request each hold the whole diff of the pull request. It runs one
+    /// git command. `anchor` must be a commit of that line
+    /// ([`Anchor::on_base`]).
+    pub fn base_line_from(
+        &self,
+        anchor: &Anchor,
+        base: &str,
+    ) -> Result<Vec<(String, Vec<String>)>, String> {
+        let mut args = vec![
+            "-c",
+            "log.showRoot=true",
+            "-c",
+            "log.diffMerges=separate",
             "log",
             "-m",
             "--first-parent",
@@ -1271,13 +1408,103 @@ impl Git {
             "--name-only",
             "--format=%x01%H",
             "-z",
-            &skip,
-            head,
+            base,
         ];
-        if has_parent {
-            args.extend(["--not", &before]);
+        if let Some(parent) = &anchor.parent {
+            args.extend(["--not", parent]);
         }
         Ok(parse_path_log(&self.run(&args)?))
+    }
+
+    /// The commits of `from..<head>`, with no merge commit, that change one of
+    /// the literal paths, newest first. It runs one git command.
+    pub fn commits_changing(&self, from: &str, paths: &[String]) -> Result<Vec<String>, String> {
+        let range = format!("{from}..{}", self.head_rev());
+        let specs: Vec<String> = paths.iter().map(|p| format!(":(literal){p}")).collect();
+        let mut args = vec!["log", "--no-merges", "--format=%H", &range, "--"];
+        args.extend(specs.iter().map(String::as_str));
+        Ok(String::from_utf8_lossy(&self.run(&args)?)
+            .lines()
+            .map(str::to_string)
+            .collect())
+    }
+
+    /// The diff of each of `paths` between the commits `from` and `to`, with no
+    /// context line (change `finish-merged-work`, rule 4). Each option that can
+    /// change a hunk is set on the command line, so the git config of the user
+    /// does not change the result. The user config itself stays in force,
+    /// because it can hold `safe.directory`. One git command reads all paths. A
+    /// path that does not differ has no entry.
+    pub fn line_diffs(
+        &self,
+        from: &str,
+        to: &str,
+        paths: &[String],
+    ) -> Result<HashMap<String, LineDiff>, String> {
+        let (plain, quoted): (Vec<String>, Vec<String>) =
+            paths.iter().cloned().partition(|p| plain_name(p));
+        let mut out: HashMap<String, LineDiff> =
+            quoted.into_iter().map(|p| (p, LineDiff::Unnamed)).collect();
+        if plain.is_empty() {
+            return Ok(out);
+        }
+        let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        let attributes = format!("core.attributesFile={null}");
+        let order = format!("-O{null}");
+        let mut args: Vec<&str> = vec![
+            "-c",
+            "core.quotePath=false",
+            "-c",
+            &attributes,
+            "-c",
+            "core.whitespace=",
+            "-c",
+            "diff.noprefix=false",
+            "-c",
+            "diff.mnemonicPrefix=false",
+            "-c",
+            "diff.relative=false",
+            "-c",
+            "diff.suppressBlankEmpty=false",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--color-moved=no",
+            "--no-renames",
+            "--diff-algorithm=myers",
+            "--indent-heuristic",
+            "--inter-hunk-context=0",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "--submodule=short",
+            "--ignore-submodules=none",
+            "-U0",
+            &order,
+            from,
+            to,
+            "--",
+        ];
+        let specs: Vec<String> = plain.iter().map(|p| format!(":(literal){p}")).collect();
+        args.extend(specs.iter().map(String::as_str));
+        let done = self
+            .cmd(&args)
+            .env_remove("GIT_DIFF_OPTS")
+            .env_remove("GIT_EXTERNAL_DIFF")
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|e| format!("cannot run git: {e}"))?;
+        if !done.status.success() {
+            return Err(format!(
+                "git diff failed: {}",
+                String::from_utf8_lossy(&done.stderr).trim()
+            ));
+        }
+        out.extend(read_line_diffs(
+            &String::from_utf8_lossy(&done.stdout),
+            &plain,
+        ));
+        Ok(out)
     }
 
     /// The tip of the branch that the lifecycle base `base` starts (design 0.8.0,
@@ -2774,6 +3001,79 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
+    }
+
+    #[test]
+    fn a_hunk_header_gives_the_2_ranges_and_an_absent_count_is_1() {
+        let h = |a, b, c, d| {
+            Some(Hunk {
+                old_start: a,
+                old_len: b,
+                new_start: c,
+                new_len: d,
+            })
+        };
+        assert_eq!(hunk_header("@@ -3 +3 @@"), h(3, 1, 3, 1));
+        assert_eq!(hunk_header("@@ -6,0 +7,2 @@ k6 = 1"), h(6, 0, 7, 2));
+        assert_eq!(hunk_header("@@ -7,2 +6,0 @@ @@ text"), h(7, 2, 6, 0));
+        assert_eq!(hunk_header("@@ -a +1 @@"), None);
+        // For a side with no line, git gives the line before the place.
+        let insert = h(6, 0, 7, 2).unwrap();
+        assert_eq!((insert.old_first(), insert.new_first()), (7, 7));
+        let delete = h(7, 2, 6, 0).unwrap();
+        assert_eq!((delete.old_first(), delete.new_first()), (7, 7));
+    }
+
+    #[test]
+    fn the_header_reader_gives_the_kind_of_each_path() {
+        let paths: Vec<String> = ["a b.txt", "new", "bin", "mode", "type", "same"]
+            .map(str::to_string)
+            .to_vec();
+        let text = "diff --git a/a b.txt b/a b.txt\nindex 1..2 100644\n--- a/a b.txt\t\n+++ b/a b.txt\t\n@@ -1 +1 @@\n-x\n+diff --git a/same b/same\ndiff --git a/new b/new\nnew file mode 100644\n@@ -0,0 +1 @@\n+x\ndiff --git a/bin b/bin\nBinary files a/bin and b/bin differ\ndiff --git a/mode b/mode\nold mode 100644\nnew mode 100755\ndiff --git a/type b/type\ndeleted file mode 100644\ndiff --git a/type b/type\nnew file mode 120000\n";
+        let got = read_line_diffs(text, &paths);
+        let one = Hunk {
+            old_start: 1,
+            old_len: 1,
+            new_start: 1,
+            new_len: 1,
+        };
+        assert_eq!(got.get("a b.txt"), Some(&LineDiff::Lines(vec![one])));
+        assert_eq!(got.get("new"), Some(&LineDiff::AddedOrDeleted));
+        assert_eq!(got.get("bin"), Some(&LineDiff::Binary));
+        assert_eq!(got.get("mode"), Some(&LineDiff::Lines(Vec::new())));
+        assert_eq!(got.get("type"), Some(&LineDiff::AddedOrDeleted));
+        // A line of the content that looks like a header starts with `+`.
+        assert_eq!(got.get("same"), None);
+        assert!(plain_name("a b/ü.txt"));
+        assert!(!plain_name("a\"b") && !plain_name("a\\b") && !plain_name("a\nb"));
+    }
+
+    /// The config of the repository does not change the hunks.
+    #[test]
+    fn the_line_diffs_ignore_the_diff_config() {
+        let t = Tmp::new();
+        t.write("a b.txt", "1\n2\n3\n4\n5\n6\n7\n8\n");
+        t.write("ü.txt", "1\n");
+        let from = t.commit("test@example.org", "one");
+        t.write("a b.txt", "1\nx\n3\n4\n5\n6\ny\n8\n");
+        t.write("ü.txt", "2\n");
+        let to = t.commit("test@example.org", "two");
+        for (key, value) in [
+            ("diff.context", "7"),
+            ("diff.interHunkContext", "9"),
+            ("diff.noprefix", "true"),
+            ("diff.algorithm", "histogram"),
+        ] {
+            t.git(&["config", key, value]);
+        }
+        let paths = vec!["a b.txt".to_string(), "ü.txt".to_string()];
+        let got = Git::new(&t.dir).line_diffs(&from, &to, &paths).unwrap();
+        let Some(LineDiff::Lines(a)) = got.get("a b.txt") else {
+            panic!("{got:?}");
+        };
+        let ranges: Vec<(u64, u64)> = a.iter().map(|h| (h.old_start, h.old_len)).collect();
+        assert_eq!(ranges, [(2, 1), (7, 1)]);
+        assert!(matches!(got.get("ü.txt"), Some(LineDiff::Lines(h)) if h.len() == 1));
     }
 
     fn lines_of(v: &[(String, PathLines)], path: &str) -> Option<(u64, u64)> {
