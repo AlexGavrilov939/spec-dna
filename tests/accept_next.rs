@@ -949,18 +949,184 @@ fn next_restores_a_committed_record_with_an_edit_and_a_section_finding() {
     }
 }
 
-/// Guard: a valid record that `HEAD` does not have, and a committed record that
-/// is gone from the disk, keep the item of 0.8.0.
+/// Guard: a valid record that `HEAD` does not have keeps the item of 0.8.0.
 #[test]
-fn next_keeps_the_commit_item_for_a_valid_uncommitted_record_and_a_deleted_one() {
+fn next_keeps_the_commit_item_for_a_valid_uncommitted_record() {
     const KEPT: &str = "[ ] the record `docs/intent/valve-timeout/acceptance.toml` has an edit that `HEAD` does not have: commit the record alone, then run `spec-dna finish valve-timeout` [skill: review]";
     let r = built("standard");
     commit_record(&r, "accepted");
     let text = r.read(RECORD);
     r.write(RECORD, &format!("{text}\n# A note of the acceptor.\n"));
     assert_eq!(record_item(&r), KEPT);
-    std::fs::remove_file(r.dir.join(RECORD)).unwrap();
-    assert_eq!(record_item(&r), KEPT);
+}
+
+// Rule 11 of the change `finish-merged-work`: a record that `HEAD` has and that
+// the working tree or the index deleted.
+
+fn deleted_item(r: &Repo) -> String {
+    format!(
+        "[ ] the record `{RECORD}` is deleted: commit the deletion, then start one agent that did not build the change with the prompt `cd '{}' && spec-dna accept {SLUG} --brief` [skill: review]",
+        root_of(r)
+    )
+}
+
+#[test]
+fn next_names_a_deleted_record_as_deleted() {
+    // The working tree only, the working tree and the index, the index only.
+    let ways: [&[&str]; 3] = [
+        &[],
+        &["rm", "-q", RECORD],
+        &["rm", "-q", "--cached", RECORD],
+    ];
+    for git in ways {
+        let r = built("standard");
+        commit_record(&r, "accepted");
+        if git.is_empty() {
+            std::fs::remove_file(r.dir.join(RECORD)).unwrap();
+        } else {
+            r.git(git);
+        }
+        assert_eq!(record_item(&r), deleted_item(&r), "{git:?}");
+    }
+}
+
+/// A stale record that the user deleted and staged: the item says that it is
+/// deleted, not that it has an edit.
+#[test]
+fn next_names_a_staged_deletion_of_a_stale_record() {
+    let r = built("standard");
+    commit_record(&r, "accepted");
+    r.write(CODE, &format!("{CODE_NEW}\n\ndef more():\n    pass\n"));
+    r.commit("fix");
+    assert!(record_item(&r).contains("is stale"));
+    r.git(&["rm", "-q", RECORD]);
+    assert_eq!(record_item(&r), deleted_item(&r));
+}
+
+// Rules 9 and 10 of the change `finish-merged-work`: merged work.
+
+const BUILD_CFG: &str = "build.cfg";
+const CFG_1: &str = "a = 1\nb = 1\nc = 1\nd = 1\ne = 1\nf = 1\ng = 1\nh = 1\n";
+
+fn merged_plan(done: bool) -> String {
+    let tick = if done { "x" } else { " " };
+    PLAN_TEXT
+        .replace(
+            "- `src/valves.py`\n- `tests/test_valves.py`\n",
+            "- `build.cfg`\n",
+        )
+        .replace(
+            "- [x] t1: Close the valve. Files: `src/valves.py`. Verify: the test passes.",
+            &format!("- [{tick}] t1: Set the value. Files: `build.cfg`. Verify: read the file."),
+        )
+}
+
+fn replace_in(r: &Repo, path: &str, old: &str, new: &str) {
+    let text = r.read(path);
+    assert!(text.contains(old), "{text}");
+    r.write(path, &text.replace(old, new));
+}
+
+/// The life cycle of a change whose slug was used before. `main` has: c0 the
+/// base, c1 adds a plan and c2 deletes the folder (an earlier change of the
+/// slug), c3 adds the plan again, c4 changes a line of `build.cfg` and ticks
+/// the task (the merge of the work), and c5 is another change of another line.
+/// The branch `feature` starts at c5. It returns the repository and c4.
+fn merged_life() -> (Repo, String) {
+    let r = Repo::with_config(&config("standard"));
+    r.write(BUILD_CFG, CFG_1);
+    r.write("README.md", "# Project\n");
+    r.commit("c0");
+    r.write(INTENT, INTENT_TEXT);
+    r.write(PLAN, &merged_plan(false));
+    r.commit("c1: an earlier change of the slug");
+    r.git(&["rm", "-q", "-r", "docs/intent/valve-timeout"]);
+    r.commit("c2: its finish");
+    r.write(INTENT, INTENT_TEXT);
+    r.write(PLAN, &merged_plan(false));
+    r.commit("c3: the plan");
+    replace_in(&r, BUILD_CFG, "b = 1", "b = 2");
+    r.write(PLAN, &merged_plan(true));
+    r.commit("c4: the work");
+    let work = r.git_out(&["rev-parse", "HEAD"]);
+    replace_in(&r, BUILD_CFG, "e = 1", "e = 2");
+    r.commit("c5: another change");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    (r, work)
+}
+
+/// The branch accepts and finishes, `main` edits a third line, and the branch
+/// follows the recipe of SD929: revert the `finish`, delete the record, commit,
+/// and merge the base.
+fn after_the_recipe() -> (Repo, String) {
+    let (r, work) = merged_life();
+    commit_record(&r, "accepted");
+    let (code, out, err) = r.run(&["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("finish");
+    let finished = r.git_out(&["rev-parse", "HEAD"]);
+    r.git(&["checkout", "-q", "main"]);
+    replace_in(&r, BUILD_CFG, "h = 1", "h = 2");
+    r.commit("c6: a third line");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "feature"]);
+    r.git(&["revert", "--no-commit", &finished]);
+    r.git(&["rm", "-q", "--force", RECORD]);
+    r.commit("revert the finish and delete the record");
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge main", "main"]);
+    (r, work)
+}
+
+fn merged_since(work: &str) -> String {
+    format!(
+        "[x] the files of `Files` are in the base already (since {}) [skill: execute]",
+        &work[..12]
+    )
+}
+
+#[test]
+fn next_shows_finish_for_merged_work_after_the_recipe_of_sd929() {
+    let (r, work) = after_the_recipe();
+    let out = next_text(&r);
+    assert!(
+        out.starts_with("change valve-timeout (routine), stage deploy\n"),
+        "{out}"
+    );
+    assert!(items(&out).contains(&merged_since(&work).as_str()), "{out}");
+    assert!(!out.contains("none differs from the base"), "{out}");
+    assert!(
+        items(&out).last().unwrap().ends_with("[skill: finish]"),
+        "{out}"
+    );
+    let (code, status, err) = r.run(&["status"]);
+    assert_eq!(code, 0, "{status}{err}");
+    assert!(status.contains("deploy"), "{status}");
+    // A new record and a new `finish` work.
+    commit_record(&r, "accepted");
+    let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn the_proof_of_merged_work_is_optional() {
+    let (r, work) = merged_life();
+    let want = format!(
+        "[x] optional: the commands of `Proof` of {PLAN}: the code merged earlier (since {}), and a command can be old or can act on a shared environment; read each command before you run it [skill: verify]",
+        &work[..12]
+    );
+    let out = next_text(&r);
+    assert!(items(&out).contains(&want.as_str()), "{out}");
+    assert!(!out.contains("run the proof of"), "{out}");
+}
+
+/// Guard: work that the branch holds keeps the item of the proof.
+#[test]
+fn the_proof_of_open_work_stays_a_step() {
+    let out = next_text(&built("standard"));
+    let want =
+        format!("[ ] run the proof of {PLAN}: the commands of its `Proof` section [skill: verify]");
+    assert!(items(&out).contains(&want.as_str()), "{out}");
 }
 
 /// A plan of 0.7.1 on the base needs no record. Its SD942 is in the base too, so

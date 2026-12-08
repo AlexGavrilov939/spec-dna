@@ -1,0 +1,72 @@
+format = 2
+change = "finish-merged-work"
+scope = ["docs/adr/0032-acceptance-in-one-pass.md", "docs/commands.md", "docs/diagnostics.md", "src/accept.rs", "src/acceptance.rs", "src/finish.rs", "src/git.rs", "src/lifecycle.rs", "src/main.rs", "src/stage.rs", "tests/accept_next.rs", "tests/merged_work.rs"]
+paths = ["src/accept.rs", "src/acceptance.rs", "src/git.rs", "src/lifecycle.rs", "src/main.rs", "src/stage.rs", "tests/accept_next.rs", "tests/merged_work.rs"]
+tree = "50354c2f203ed8a4"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "d33996ae229239fc"
+session = "a66cf5a0-8596-4a17-ade9-93d6ffc904da"
+agent = "acceptor"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo test --test merged_work --test accept_next --test acceptance_checks passed (43, 111 and 28 tests). cargo fmt --check, cargo clippy --all-targets -- -D warnings and pre-commit run --all-files passed. The full cargo test was not run again: the log of the code of this tree (7aa6dcb7; the only later commit ticks tasks of plan.md) has 4536 passed and 0 failed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, t9: own paired benchmark, 15 runs, of this tree against the master binary of 0.9.0 on a merged change. Fresh record: check 1.000, status 0.984, next 1.026 (limit 1.10). Stale record: check 0.988, status 1.151, next 1.165 (no limit). The benchmark of checker-b2 gives fresh check 1.016 and 1.032."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1 and rule 2 with git 2.50.1: a merge of an old side branch on the base line after the plan. With log.diffMerges=separate, -m and --first-parent, git diffs a merge against its first parent only, so the merge is not A and its paths are only the paths of the side branch. E is not moved."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "True merges: the plan merges in one pull request (A is a merge commit), the work in a second pull request of 2 commits (E is a merge commit). The base then appends a line through a merged side branch, and the branch merges the base. next shows the record [x] and finish --dry-run exits 0. After finish, a merged base change of a line gives SD929 in the test merge with the base cause, the reason and the commits of R..HEAD."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4 on the same history: a revert of the work merge (git revert -m 1), a removed line that a merged side branch adds again, a work line moved to the end, and a later E (a follow-up pull request that changes the code and the folder) followed by a re-add of a removed line each make the record stale. A copy of the whole file appended, and a prepend and an append in 2 merged pull requests, keep it fresh. Each result agrees with rule 4."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5: a second accept on a record that only rule 3 keeps fresh exits 1 with the text that the record is fresh for finish and that a new entry needs a new record."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 10 and 11: next shows the proof item [x] with the optional text and the commit of the merge. A record deleted with git rm --cached, and a record deleted from the working tree only, each give the item that the record is deleted, with the prompt line."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 8: after finish, with origin/HEAD ahead and a base change of a line, check on the branch exits 0 and prints the note on stderr that ends with the fix of SD929 after the merge of the base."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 3, 6 and 7 after the recipe of SD929 on a branch that merged an appended line of the base before finish: revert the finish, merge the base. The record is stale, as it must be, and next offers no follow-up. But the cause is that no commit of the branch holds the tree of the record (a rebase): see the finding."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Compliance: each sentence of the amendment of 2026-12-08 of ADR 0032 against the code. The anchor from the base line, E, R with no R in the base, conditions 1 to 4, the cause of SD929, the exact compare of accept and the note of the tip agree with src/git.rs, src/acceptance.rs, src/accept.rs, src/stage.rs, src/lifecycle.rs and src/main.rs. Each changed file is in Files. Rules 1 to 11 of the spec agree with the code, except the cause text of the finding."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/acceptance.rs"
+line = 1759
+text = "After the recipe of SD929 on a branch that merged an append of the base before finish, the revert of finish starts the newest run of the record, and its hash is not the tree, so there is no R. SD929 and next then give the cause 'no commit of the branch holds the tree of the record (a rebase, or a record that the base has; merge the base, do not rebase)', though the branch merged the base and the base changed a line. This agrees with rules 3 and 6 as the spec writes them, and the step (delete, accept again) is correct. The amendment of ADR 0032 says R is 'the commit of the branch that added the last link', which can also mean the first commit of the record. Repro: /private/var/www/spec-dna-lab/session-46/acceptor-b/scripts/a1.py."

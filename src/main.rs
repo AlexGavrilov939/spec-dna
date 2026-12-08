@@ -2601,6 +2601,15 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     for (_, _, text) in &add_notes {
         eprintln!("note: {text}");
     }
+    // The local tip of the base can make an archive record stale in the test
+    // merge (change `finish-merged-work`, rule 8). The note changes no result.
+    if let Some(rev) = change_base.as_deref() {
+        for text in lifecycle::tip_notes(&cfg, &repo.git, a.base.as_deref(), rev, &report.records)
+            .map_err(Fatal::Io)?
+        {
+            eprintln!("note: {text}");
+        }
+    }
     if let Some(base) = change_base.as_deref().or(base_commit.as_deref())
         && let Some(text) = acceptance::no_folder_note(
             outcome
@@ -5171,6 +5180,16 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         )?,
         None => None,
     };
+    // The note of the local tip of the base (change `finish-merged-work`, rule 8).
+    // It stops nothing, so it comes before each result of the plan.
+    if let (Some(f), Some(rev)) = (&facts, base_rev.as_deref())
+        && let Some(ch) = change::collect(&head).iter().find(|c| c.dir == folder)
+        && let Some(note) =
+            acceptance::finish_tip_note(repo, &cfg, f, ch, &head, (a.base.as_deref(), rev))
+                .map_err(Fatal::Io)?
+    {
+        eprintln!("note: {note}");
+    }
     let accept_on = acceptance::need_on(&cfg, &repo.git, base_rev.as_deref()).map_err(Fatal::Io)?;
     // The roll-up compares with the tree before the commit that added the plan
     // (design 0.8.0, D54). A project with no roll-up document reads no such tree.

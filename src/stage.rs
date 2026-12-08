@@ -268,7 +268,19 @@ pub struct AcceptItem {
 /// is exit code 3, and a git error is exit code 4. A change process that is off
 /// (policy `none`) reads no second tree.
 pub fn load(repo: &Repo, cfg: &Config, base: Option<&str>, use_cache: bool) -> Result<View, Fatal> {
-    load_view(repo, cfg, At::tree(base), use_cache, true)
+    load_view(repo, cfg, At::tree(base), use_cache, Records::All)
+}
+
+/// The acceptance records that a command reads.
+#[derive(Clone, Copy)]
+enum Records<'a> {
+    /// None: `classify` needs the trees and the diff only.
+    None,
+    /// Each change: `status` shows them all.
+    All,
+    /// One change by its slug: `next` shows no other record, so it pays for no
+    /// check of another one.
+    Of(&'a str),
 }
 
 /// The revisions that a read command takes from its options: `--base`, and
@@ -294,8 +306,7 @@ fn head_missing(rev: &str) -> Fatal {
     ))
 }
 
-/// [`load`]. With `records` false, it reads no acceptance record: `classify`
-/// needs the trees and the diff only. With a head commit, `repo.git` must read
+/// [`load`], with the acceptance records of `records`. With a head commit, `repo.git` must read
 /// that commit ([`Git::at_commit`]): the head tree is its tree, and the base is the
 /// merge base of `--base` and the commit, with no later merge base.
 fn load_view(
@@ -303,7 +314,7 @@ fn load_view(
     cfg: &Config,
     at: At,
     use_cache: bool,
-    records: bool,
+    records: Records,
 ) -> Result<View, Fatal> {
     let base = at.base;
     let base_rev = match at.head {
@@ -347,7 +358,11 @@ fn load_view(
     if at.head.is_none() {
         notes.extend(lifecycle::raised_note(&repo.git, base, base_rev.as_deref()));
     }
-    let (accept, old_plan, accept_tasks) = if records {
+    let (accept, old_plan, accept_tasks) = if !matches!(records, Records::None) {
+        let only = match records {
+            Records::Of(slug) => Some(slug),
+            _ => None,
+        };
         let (accept, old_plan) = accept_items(
             repo,
             cfg,
@@ -355,6 +370,7 @@ fn load_view(
             base_corpus.as_ref(),
             base_rev.as_deref(),
             diff.as_ref(),
+            only,
         )?;
         let on = acceptance::need_on(cfg, &repo.git, base_rev.as_deref()).map_err(Fatal::Io)?;
         (accept, old_plan, on)
@@ -391,6 +407,7 @@ fn accept_items(
     base: Option<&Corpus>,
     base_rev: Option<&str>,
     diff: Option<&Diff>,
+    only: Option<&str>,
 ) -> Result<AcceptMaps, Fatal> {
     let mut out = HashMap::new();
     let mut notes = HashMap::new();
@@ -400,6 +417,9 @@ fn accept_items(
         None => acceptance::need_config_of_head(cfg),
     };
     for ch in change::collect(head) {
+        if only.is_some_and(|slug| slug != ch.slug) {
+            continue;
+        }
         let approved = ch.plan.as_ref().is_some_and(|p| p.status == "approved");
         if !approved || ch.intent_status() != "accepted" {
             continue;
@@ -563,14 +583,20 @@ fn accept_item_of_record(
     let on = |c: Code| !cfg.is_off(c);
     // `finish` reads the record of `HEAD`, and its step 0 refuses an uncommitted
     // record. The item is done only for a committed record.
-    let committed = repo
+    // One command reads the record of `HEAD` and of the index.
+    let mut stored = repo
         .git
-        .read_at(&[("HEAD".to_string(), path.clone())])
+        .read_at(&[
+            ("HEAD".to_string(), path.clone()),
+            (String::new(), path.clone()),
+        ])
         .map_err(Fatal::Io)?
-        .into_iter()
+        .into_iter();
+    let committed = stored
         .next()
         .flatten()
         .map(|b| String::from_utf8_lossy(&b).into_owned());
+    let in_index = stored.next().flatten().is_some();
     // A link or a file over the limit is not read: it is no record.
     let on_disk = match crate::git::read_limited(&repo.root.join(&path), acceptance::READ_LIMIT) {
         crate::git::Limited::Bytes(b) => Some(String::from_utf8_lossy(&b).into_owned()),
@@ -583,6 +609,20 @@ fn accept_item_of_record(
         }
     };
     let tracked = committed.is_some();
+    // A record that `HEAD` has and that the working tree or the index deleted
+    // (change `finish-merged-work`, rule 11). A file on disk with another text
+    // keeps the items of an edit.
+    if let Some(c) = &committed
+        && on_disk
+            .as_ref()
+            .is_none_or(|d| !in_index && record::to_lf(c.as_bytes()) == record::to_lf(d.as_bytes()))
+    {
+        return Ok(open(format!(
+            "the record `{path}` is deleted: commit the deletion, then start {} with the prompt `{}`",
+            acceptor_phrase(head_cfg),
+            prompt_line(&repo.root, slug, false)
+        )));
+    }
     let text = match (committed, on_disk) {
         (None, None) => {
             // `accept` refuses while the work has an edit that `HEAD` does not have
@@ -617,8 +657,7 @@ fn accept_item_of_record(
         (Some(c), Some(d)) if record::to_lf(c.as_bytes()) == record::to_lf(d.as_bytes()) => c,
         (_, on_disk) => {
             // The commit of a record that a rule refuses fails, so the item
-            // names the problem before it asks for the commit. A record that is
-            // gone from the disk has no text to read.
+            // names the problem before it asks for the commit.
             if let Some(text) = on_disk {
                 let sections = acceptance::sections_of(cfg, &repo.git, Some(base_rev), ch, head)
                     .map_err(Fatal::Io)?;
@@ -742,7 +781,8 @@ fn accept_item_of_record(
             format!("the record `{path}` is not valid ({first}); the acceptor fixes it")
         }
         Code::AcceptanceStale => {
-            let cause = acceptance::stale_cause(messages.first().map_or("", String::as_str));
+            let message = messages.first().map_or("", String::as_str);
+            let cause = acceptance::stale_cause(message);
             let who = acceptor_phrase(head_cfg);
             let intent_dirs = lifecycle::intent_dirs(head_cfg);
             let is_code = |p: &str| crate::tree::is_code_path(head_cfg, p, &intent_dirs);
@@ -750,9 +790,23 @@ fn accept_item_of_record(
             // `accept` refuses while the work has an edit that `HEAD` does not have,
             // so each form of the item asks for the commit first (D80 item 4).
             let edited = crate::accept::refused_paths(repo, &ch.dir, &scope, &is_code)?;
+            // A cause of the base stays the cause, with no follow-up: an
+            // uncommitted edit is one more clause (change `finish-merged-work`,
+            // rule 7).
+            let of_the_base = acceptance::of_the_base(message);
+            let clause = if of_the_base && !edited.is_empty() {
+                format!(
+                    "; first commit {}: `accept` refuses an uncommitted edit",
+                    quote_paths(&edited)
+                )
+            } else {
+                String::new()
+            };
             // A fix of a note after the record needs no full run (D73 item 10). The
             // item names the follow-up only when `accept --follow-up` does not refuse.
-            let follow = if !edited.is_empty() {
+            let follow = if of_the_base {
+                crate::accept::FollowCheck::Refused(String::new())
+            } else if !edited.is_empty() {
                 crate::accept::FollowCheck::Uncommitted(edited)
             } else if cause == "the code changed after the acceptance" {
                 let changed: Vec<String> = diff
@@ -781,7 +835,7 @@ fn accept_item_of_record(
                     quote_paths(&paths)
                 ),
                 crate::accept::FollowCheck::Refused(_) => format!(
-                    "the record `{path}` is stale, because {cause}: delete it, commit, and start {who} with the prompt `{}` again",
+                    "the record `{path}` is stale, because {cause}: delete it, commit, and start {who} with the prompt `{}` again{clause}",
                     prompt_line(&repo.root, slug, false)
                 ),
             }
@@ -836,28 +890,25 @@ impl<'a> Ctx<'a> {
     fn files_changed(&self, ch: &Change) -> Option<bool> {
         let diff = self.view.diff.as_ref()?;
         let files = ch.files(&self.view.head);
-        Some(diff.files.iter().any(|(p, _)| is_work_path(ch, &files, p)))
+        Some(
+            diff.files
+                .iter()
+                .any(|(p, _)| acceptance::is_work_path(&ch.dir, &files, p)),
+        )
     }
 
-    /// The newest commit of the first-parent line of `HEAD` that holds the work
-    /// of a change whose files the base has already (design 0.9.0, D132): the
-    /// commit that adds `plan.md`, or a later one, that is in the base. Its diff
-    /// against its first parent changes a file of `Files` and a file of the
-    /// folder of the change.
-    /// `None` if no such commit exists, in a shallow clone, and on a git error.
+    /// The merge of the work of a change whose files the base has already
+    /// (design 0.9.0, D132; change `finish-merged-work`, rules 2 and 9): the
+    /// newest commit of the first-parent line of the base, from the commit that
+    /// added `plan.md`, whose diff against its first parent changes a file of
+    /// `Files` and a file of the folder of the change. `None` if no such commit
+    /// exists, if the base has no plan, in a shallow clone, and on a git error.
     fn merged_in(&self, ch: &Change) -> Option<String> {
         let files = ch.files(&self.view.head);
-        let prefix = format!("{}/", ch.dir);
         let plan = &self.view.head.docs[ch.plan.as_ref()?.doc as usize].path;
         let base = self.view.base_rev.as_deref()?;
-        let commits = self.view.git.commits_from_added(plan, base).ok()?;
-        commits
-            .into_iter()
-            .find(|(_, paths)| {
-                paths.iter().any(|p| p.starts_with(&prefix))
-                    && paths.iter().any(|p| is_work_path(ch, &files, p))
-            })
-            .map(|(id, _)| id)
+        let anchor = self.view.git.plan_anchor(Some(base), plan).ok()??;
+        acceptance::merge_of_work(&self.view.git, &anchor, base, &ch.dir, &files).ok()?
     }
 
     /// The same rule as the check of the evidence in `finish`: a delta gives the
@@ -1300,11 +1351,23 @@ impl<'a> Ctx<'a> {
                 )
             },
         ));
-        items.push(item(
-            false,
-            Step::Verify,
-            format!("run the proof of {dir}/plan.md: the commands of its `Proof` section"),
-        ));
+        // For merged work the proof is a choice (change `finish-merged-work`,
+        // rule 10).
+        items.push(match &merged {
+            Some(id) => item(
+                true,
+                Step::Verify,
+                format!(
+                    "optional: the commands of `Proof` of {dir}/plan.md: the code merged earlier (since {}), and a command can be old or can act on a shared environment; read each command before you run it",
+                    short(id)
+                ),
+            ),
+            None => item(
+                false,
+                Step::Verify,
+                format!("run the proof of {dir}/plan.md: the commands of its `Proof` section"),
+            ),
+        });
         // One item `review` (design 0.8.0, D71 item 2). For a change that needs a
         // record, it is the record item: the agent that reviews the change writes
         // the record. For another change, it is the item of 0.7.1.
@@ -1326,14 +1389,6 @@ impl<'a> Ctx<'a> {
         ));
         report(Stage::Deploy, items, None)
     }
-}
-
-/// True if the path is a file of `Files` of the change outside its folder.
-fn is_work_path(ch: &Change, files: &[String], path: &str) -> bool {
-    !path
-        .strip_prefix(ch.dir.as_str())
-        .is_some_and(|r| r.starts_with('/'))
-        && change::in_scope(files, path)
 }
 
 /// True if each open task of the plan is a task of a person. A task that
@@ -1603,7 +1658,7 @@ pub fn classify(
         base: at.base,
         head: commit.as_deref(),
     };
-    let view = load_view(repo, cfg, at, use_cache, false)?;
+    let view = load_view(repo, cfg, at, use_cache, Records::None)?;
     if let Some(slug) = slug
         && !change::collect(&view.head).iter().any(|c| c.slug == slug)
     {
@@ -1738,6 +1793,47 @@ fn proposal_json(f: &lifecycle::ChangeFloor) -> String {
         .end()
 }
 
+/// The note of the local tip of the base for the committed record of `ch`, if
+/// the change needs a record and SD929 is on. With the tip at the base, it reads
+/// no record. Only `next` calls it, so `status` pays nothing.
+fn record_tip_note(
+    repo: &Repo,
+    cfg: &Config,
+    view: &View,
+    ch: &Change,
+    base: Option<&str>,
+) -> Result<Option<String>, Fatal> {
+    let Some(base_rev) = view.base_rev.as_deref() else {
+        return Ok(None);
+    };
+    if !view.accept.contains_key(&ch.slug) {
+        return Ok(None);
+    }
+    let branch = cfg.change_base.as_deref();
+    let Some(tip) =
+        lifecycle::base_tip(&repo.git, base, branch, base_rev).filter(|t| t.commit != base_rev)
+    else {
+        return Ok(None);
+    };
+    let path = format!("{}/{}", ch.dir, record::FILE_NAME);
+    let committed = repo
+        .git
+        .read_at(&[("HEAD".to_string(), path)])
+        .map_err(Fatal::Io)?
+        .into_iter()
+        .next()
+        .flatten();
+    let Some(rec) = committed.and_then(|b| Record::parse(&String::from_utf8_lossy(&b)).ok()) else {
+        return Ok(None);
+    };
+    let nc = acceptance::need_config(cfg, &repo.git, base_rev).map_err(Fatal::Io)?;
+    if nc.gate().is_off(Code::AcceptanceStale) {
+        return Ok(None);
+    }
+    let plan = acceptance::PlanScope::of(ch, &view.head);
+    acceptance::tip_note(&repo.git, &rec, &plan, base_rev, &tip, false).map_err(Fatal::Io)
+}
+
 /// `spec-dna next <slug>`: the checklist to the next gate of a change.
 pub fn next(
     repo: &Repo,
@@ -1767,7 +1863,7 @@ pub fn next(
         }
         return Ok(0);
     }
-    let view = load(repo, cfg, base, use_cache)?;
+    let view = load_view(repo, cfg, At::tree(base), use_cache, Records::Of(slug))?;
     let cx = Ctx::new(&view);
     let ch = cx.changes.iter().find(|c| c.slug == slug).ok_or_else(|| {
         Fatal::NotFound(format!(
@@ -1786,6 +1882,8 @@ pub fn next(
     // The note of the roll-up (design 0.8.0, D54). It comes after the notes of
     // the base, which the text prints as the reason of the missing base.
     let mut notes = view.notes.clone();
+    // The note of the local tip of the base (change `finish-merged-work`, rule 8).
+    notes.extend(record_tip_note(repo, cfg, &view, ch, base)?);
     // The note of an old plan comes before the note of the roll-up (D86).
     notes.extend(view.old_plan.get(slug).cloned());
     notes.extend(rollup_note(cfg, &view.head, ch, r.stage));

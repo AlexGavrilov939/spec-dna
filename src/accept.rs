@@ -279,9 +279,14 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
         // changed since the commit that added the plan. The diff starts at the
         // first parent of that commit, so a squash commit that holds the plan
         // and the code gives its code (Q8). A root commit has no parent: the
-        // diff then starts at the empty tree.
-        if let Some(added) = repo.git.added_by(&plan_path).map_err(Fatal::Io)? {
-            let from = crate::acceptance::before_commit(&repo.git, &added).map_err(Fatal::Io)?;
+        // diff then starts at the empty tree. With the plan in the base, the
+        // commit comes from the base (change `finish-merged-work`, rule 1).
+        if let Some(added) = repo
+            .git
+            .plan_anchor(base_rev.as_deref(), &plan_path)
+            .map_err(Fatal::Io)?
+        {
+            let from = crate::acceptance::before_anchor(&repo.git, &added).map_err(Fatal::Io)?;
             let since = Diff::read(&repo.git, &from, false).map_err(Fatal::Io)?;
             changed = since.files.iter().map(|f| f.0.clone()).collect();
             paths = record::select_paths(&scope, &changed, &is_code);
@@ -349,6 +354,7 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
                 scope: &scope,
                 other_scopes: &other_scopes,
                 plan_path: &plan_path,
+                base_rev: base_rev.as_deref(),
             },
         )
         .map_err(Fatal::Io)?
@@ -469,6 +475,17 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
             base_rev.as_deref(),
         )
         .map_err(Fatal::Io)?;
+        // Rule 5 of the change `finish-merged-work`: a new entry binds the exact
+        // tree. A record that only the relief of merged work keeps fresh is
+        // good for `finish`, and gets no new entry.
+        if why.is_empty() {
+            let listed = tree::entries_for(&repo.git, &r.paths).map_err(Fatal::Io)?;
+            if !tree::matches(r.last_tree(), &record::tree_hash(&listed, &r.paths)) {
+                return Err(Fatal::Refused(format!(
+                    "`{record_path}` is fresh for `finish`: the base only added lines to a path that it lists. Its `tree` is not the tree of the repository now, so a new entry needs a new record: delete the record and accept again"
+                )));
+            }
+        }
         if !why.is_empty() || r.paths != paths {
             let why = if why.is_empty() {
                 "its `scope`, `paths` or `tree` differ from the repository now".to_string()

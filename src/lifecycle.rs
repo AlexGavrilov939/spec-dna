@@ -174,6 +174,65 @@ pub fn merge_base_of(
     Ok(found)
 }
 
+/// The local tip of the base that gave the merge base `base_rev`, with the name
+/// that the note of a record gives it (change `finish-merged-work`, rule 8):
+/// `--base` as given, else `origin/HEAD`, else the branch of `[change] base`. A
+/// later merge base with `origin/HEAD` can replace an older `--base`
+/// ([`newer_merge_base`]); the tip is then `origin/HEAD`. It reads local refs
+/// only.
+pub fn base_tip(
+    git: &Git,
+    base: Option<&str>,
+    branch: Option<&str>,
+    base_rev: &str,
+) -> Option<crate::acceptance::Tip> {
+    let tip = |name: &str, commit: String| crate::acceptance::Tip {
+        name: name.to_string(),
+        commit,
+    };
+    let origin = || git.remote_head().map(|c| tip("origin/HEAD", c));
+    match base {
+        Some(rev) => {
+            let commit = git.commit(rev)?;
+            if commit == base_rev || git.is_ancestor(base_rev, &commit) {
+                Some(tip(rev, commit))
+            } else {
+                origin()
+            }
+        }
+        None => origin().or_else(|| {
+            let name = branch?;
+            git.local_branch(name).map(|c| tip(name, c))
+        }),
+    }
+}
+
+/// The notes of rule 8 for the records that `check` read where the diff deletes
+/// the folder of their change ([`BaseReport::records`]). With no record, it runs
+/// no git command.
+pub fn tip_notes(
+    config: &Config,
+    git: &Git,
+    base: Option<&str>,
+    base_rev: &str,
+    records: &[ReadRecord],
+) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    if records.is_empty() {
+        return Ok(out);
+    }
+    let Some(tip) = base_tip(git, base, config.change_base.as_deref(), base_rev) else {
+        return Ok(out);
+    };
+    for r in records {
+        // An archive record: `finish` deleted the folder of its change.
+        out.extend(crate::acceptance::tip_note(
+            git, &r.record, &r.plan, base_rev, &tip, true,
+        )?);
+    }
+    Ok(out)
+}
+
 /// The merge base of `refs/remotes/origin/HEAD` and `HEAD`, if it is a strict
 /// descendant of `older` (the merge base of `--base` and `HEAD`). The commits
 /// between them are merged pull requests, and a squash merge keeps no approval
@@ -1561,6 +1620,15 @@ pub struct BaseReport {
     /// `approvals`), in the order of the walk. It is empty with
     /// `approval = "base"`.
     pub approvals: Vec<Approval>,
+    /// The archive records that SD929 compared, for the note of the local tip
+    /// of the base ([`tip_notes`]).
+    pub records: Vec<ReadRecord>,
+}
+
+/// An archive record that `check` read, with the plan of its change.
+pub struct ReadRecord {
+    pub record: crate::record::Record,
+    pub plan: crate::acceptance::PlanScope,
 }
 
 /// How a change came into the diff.
@@ -1813,7 +1881,8 @@ pub fn base_checks(
         out.extend(routine_fan_out(&ctx, &changes));
     }
     out.extend(finished_checks(&ctx, &changes, &nc)?);
-    out.extend(record_checks(&ctx, &changes, &nc)?);
+    let mut records = Vec::new();
+    out.extend(record_checks(&ctx, &changes, &nc, &mut records)?);
     if on(Code::IncidentEvalMissing) {
         out.extend(incident_eval_missing(&ctx)?);
     }
@@ -1841,6 +1910,7 @@ pub fn base_checks(
         exempt,
         born: changes.iter().any(|c| c.origin == Origin::Born),
         approvals,
+        records,
     })
 }
 
@@ -3638,6 +3708,7 @@ fn record_checks(
     ctx: &Ctx,
     changes: &[DiffChange],
     nc: &crate::acceptance::NeedConfig,
+    records: &mut Vec<ReadRecord>,
 ) -> Result<Vec<Diag>, String> {
     use crate::acceptance as acc;
     // The head configuration reads the paths and the layers; the codes follow the
@@ -3807,6 +3878,7 @@ fn record_checks(
                     scope: &scope_of(&plan),
                     other_scopes: &others,
                     plan_path,
+                    base_rev: Some(ctx.base_rev),
                 },
             )?
         } else {
@@ -3926,8 +3998,8 @@ fn record_checks(
             // SD928 reports a record that does not read.
             continue;
         };
-        if on(Code::AcceptanceStale)
-            && let Some(m) = acc::stale(
+        if on(Code::AcceptanceStale) {
+            if let Some(m) = acc::stale(
                 cfg,
                 ctx.git,
                 &rec,
@@ -3935,9 +4007,13 @@ fn record_checks(
                 &plan,
                 Some(ctx.base_rev),
                 true,
-            )?
-        {
-            out.push(path_diag(&archive, Code::AcceptanceStale, &c.slug, m));
+            )? {
+                out.push(path_diag(&archive, Code::AcceptanceStale, &c.slug, m));
+            }
+            records.push(ReadRecord {
+                record: rec.clone(),
+                plan: plan.clone(),
+            });
         }
         if on(Code::AcceptanceRejected)
             && let Some(m) = acc::rejected(&rec)

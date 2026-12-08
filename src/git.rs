@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone)]
 pub struct Git {
@@ -29,10 +30,36 @@ pub struct Git {
     /// readers of the head tree read this commit and not the working tree, and
     /// `HEAD` is no part of the reads (see [`Git::at_commit`]).
     head: Option<String>,
+    /// The reads of [`Git::plan_anchor`] and [`Git::base_line_from`] on a base
+    /// commit. The history of a commit does not change, so the clones of one
+    /// repository share them.
+    memo: Arc<Mutex<Memo>>,
 }
+
+#[derive(Default)]
+struct Memo {
+    /// The anchor of a plan on the base line, by base commit and plan path.
+    anchors: HashMap<(String, String), Anchor>,
+    /// The base line from an anchor, by anchor commit and base commit.
+    lines: HashMap<(String, String), PathLog>,
+}
+
+/// Each commit with the paths that it changes.
+type PathLog = Vec<(String, Vec<String>)>;
 
 /// A tree entry: path, object id, and whether it is a submodule.
 pub type Entry = (String, String, bool);
+
+/// The commit that added a plan ([`Git::plan_anchor`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Anchor {
+    pub commit: String,
+    /// Its first parent, or `None` for a root commit.
+    pub parent: Option<String>,
+    /// True if the commit is a commit of the first-parent line of the base,
+    /// because the tree of the base has the plan.
+    pub on_base: bool,
+}
 
 /// The kind of a change of one path in a diff.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,6 +218,7 @@ impl Git {
             root: root.to_path_buf(),
             staged: false,
             head: None,
+            memo: Arc::default(),
         }
     }
 
@@ -200,6 +228,7 @@ impl Git {
             root: self.root.clone(),
             staged: true,
             head: None,
+            memo: self.memo.clone(),
         }
     }
 
@@ -214,8 +243,8 @@ impl Git {
     ///   [`Git::head_is_symlink`]);
     /// - the tip of the branch and the lists of its commits ([`Git::branch_tip`],
     ///   [`Git::branch_subjects`], [`Git::first_parent_commits`]), and the history
-    ///   readers that start at `HEAD` ([`Git::added_by`],
-    ///   [`Git::commits_from_added`], [`Git::deleted_intents`],
+    ///   readers that start at `HEAD` ([`Git::plan_anchor`] with no plan in the
+    ///   base, [`Git::commits_changing`], [`Git::deleted_intents`],
     ///   [`Git::artifact_touches`]).
     ///
     /// The readers of the floor that name a revision or a range read it as given:
@@ -229,6 +258,7 @@ impl Git {
             root: self.root.clone(),
             staged: false,
             head: Some(rev.to_string()),
+            memo: self.memo.clone(),
         }
     }
 
@@ -1181,19 +1211,11 @@ impl Git {
         Ok(added)
     }
 
-    /// Returns the newest commit of `HEAD` that added the literal path, or
-    /// `None` if no commit did (a path that is not committed). A shallow clone
-    /// gives `None`: its boundary commit shows each file as added, and the
-    /// commit is not the true add. The lookup is one `git log`.
-    pub fn added_by(&self, path: &str) -> Result<Option<String>, String> {
-        self.added_at(self.head_rev(), path)
-    }
-
-    /// Like `added_by`, for the history of `rev`: the newest commit that is an
-    /// ancestor of `rev` (or `rev` itself) and added the literal path
-    /// (`git log -1 --diff-filter=A <rev> -- <path>`). `None` if no such commit
-    /// exists, or in a shallow clone. A path that a later commit deleted and a
-    /// commit added again gives the newest add.
+    /// Returns the newest commit that is an ancestor of `rev` (or `rev` itself)
+    /// and added the literal path (`git log -1 --diff-filter=A <rev> --
+    /// <path>`). `None` if no such commit exists, or in a shallow clone. A path
+    /// that a later commit deleted and a commit added again gives the newest
+    /// add.
     pub fn added_at(&self, rev: &str, path: &str) -> Result<Option<String>, String> {
         if self.is_shallow() {
             return Ok(None);
@@ -1215,55 +1237,94 @@ impl Git {
         Ok((!id.is_empty()).then_some(id))
     }
 
-    /// The commits of the first-parent line of `HEAD` that are in `base`, from the
-    /// commit that adds the literal path `plan_path` to `HEAD`, newest first. Each
-    /// has the paths that it changes against its first parent. A merge commit
-    /// shows the whole diff of its branch, so a squash commit and a merge commit
-    /// of one pull request each hold the folder and the code. A commit that is
-    /// not in `base` is not in the list. The list is empty if no commit of the
-    /// line adds the path, if the commit that adds it is not in `base`, and in a
-    /// shallow clone, where no commit is the true add (design 0.9.0, D132).
-    ///
-    /// The commits of the line that are not in `base` are the newest ones, so the
-    /// log skips them by their count. It runs 3 git commands, and 1 more that
-    /// reads the flag of a shallow clone.
-    pub fn commits_from_added(
+    /// True if the tree of the commit `rev` has the file `path`.
+    fn has_file(&self, rev: &str, path: &str) -> bool {
+        self.cmd(&["cat-file", "-e", &format!("{rev}:{path}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    /// The commit that added the plan at the literal path `plan_path` (change
+    /// `finish-merged-work`, rule 1). When the tree of `base` has the plan, it
+    /// is the newest commit of the first-parent line of `base` that adds it, so
+    /// no commit of the branch moves it. Else it is the newest commit of the head
+    /// that adds it. `None` if no commit adds the path, and in a shallow clone,
+    /// where the boundary commit shows each file as added. `base` is a commit
+    /// id: a second call for the same base and path runs no git command.
+    pub fn plan_anchor(
         &self,
+        base: Option<&str>,
         plan_path: &str,
-        base: &str,
-    ) -> Result<Vec<(String, Vec<String>)>, String> {
-        if self.is_shallow() {
-            return Ok(Vec::new());
+    ) -> Result<Option<Anchor>, String> {
+        let key = base.map(|b| (b.to_string(), plan_path.to_string()));
+        if let Some(key) = &key
+            && let Ok(memo) = self.memo.lock()
+            && let Some(found) = memo.anchors.get(key)
+        {
+            return Ok(Some(found.clone()));
         }
+        if self.is_shallow() {
+            return Ok(None);
+        }
+        let on_base = base.filter(|b| self.has_file(b, plan_path));
         let spec = format!(":(literal){plan_path}");
-        let head = self.head_rev();
-        let out = self.run(&[
-            "-c",
-            "log.showRoot=true",
-            "log",
-            "-1",
-            "-m",
-            "--first-parent",
-            "--no-renames",
-            "--diff-filter=A",
-            "--format=%H %P",
-            head,
-            "--",
-            &spec,
-        ])?;
-        let line = String::from_utf8_lossy(&out).trim().to_string();
-        let mut ids = line.split_whitespace();
-        let Some(added) = ids.next() else {
-            return Ok(Vec::new());
-        };
-        let has_parent = ids.next().is_some();
-        let out = self.run(&["rev-list", "--first-parent", "--count", head, "--not", base])?;
-        let outside = String::from_utf8_lossy(&out).trim().to_string();
-        let skip = format!("--skip={outside}");
-        let before = format!("{added}^");
         let mut args = vec![
             "-c",
             "log.showRoot=true",
+            "-c",
+            "log.diffMerges=separate",
+            "log",
+            "-1",
+            "--no-renames",
+            "--diff-filter=A",
+            "--format=%H %P",
+        ];
+        match on_base {
+            Some(b) => args.extend(["-m", "--first-parent", b]),
+            None => args.push(self.head_rev()),
+        }
+        args.extend(["--", &spec]);
+        let out = self.run(&args)?;
+        let line = String::from_utf8_lossy(&out).trim().to_string();
+        let mut ids = line.split_whitespace().map(str::to_string);
+        let found = ids.next().map(|commit| Anchor {
+            commit,
+            parent: ids.next(),
+            on_base: on_base.is_some(),
+        });
+        // Only the anchor of the base line: the other one depends on the head.
+        if let (Some(key), Some(anchor), Ok(mut memo)) =
+            (key, found.as_ref().filter(|a| a.on_base), self.memo.lock())
+        {
+            memo.anchors.insert(key, anchor.clone());
+        }
+        Ok(found)
+    }
+
+    /// The commits of the first-parent line of `base` from the commit of
+    /// `anchor` to `base`, newest first. Each has the paths that it changes
+    /// against its first parent, so a squash commit and a merge commit of one
+    /// pull request each hold the whole diff of the pull request. It runs one
+    /// git command. `anchor` must be a commit of that line
+    /// ([`Anchor::on_base`]).
+    pub fn base_line_from(
+        &self,
+        anchor: &Anchor,
+        base: &str,
+    ) -> Result<Vec<(String, Vec<String>)>, String> {
+        let key = (anchor.commit.clone(), base.to_string());
+        if let Ok(memo) = self.memo.lock()
+            && let Some(found) = memo.lines.get(&key)
+        {
+            return Ok(found.clone());
+        }
+        let mut args = vec![
+            "-c",
+            "log.showRoot=true",
+            "-c",
+            "log.diffMerges=separate",
             "log",
             "-m",
             "--first-parent",
@@ -1271,13 +1332,29 @@ impl Git {
             "--name-only",
             "--format=%x01%H",
             "-z",
-            &skip,
-            head,
+            base,
         ];
-        if has_parent {
-            args.extend(["--not", &before]);
+        if let Some(parent) = &anchor.parent {
+            args.extend(["--not", parent]);
         }
-        Ok(parse_path_log(&self.run(&args)?))
+        let found = parse_path_log(&self.run(&args)?);
+        if let Ok(mut memo) = self.memo.lock() {
+            memo.lines.insert(key, found.clone());
+        }
+        Ok(found)
+    }
+
+    /// The commits of `from..<head>`, with no merge commit, that change one of
+    /// the literal paths, newest first. It runs one git command.
+    pub fn commits_changing(&self, from: &str, paths: &[String]) -> Result<Vec<String>, String> {
+        let range = format!("{from}..{}", self.head_rev());
+        let specs: Vec<String> = paths.iter().map(|p| format!(":(literal){p}")).collect();
+        let mut args = vec!["log", "--no-merges", "--format=%H", &range, "--"];
+        args.extend(specs.iter().map(String::as_str));
+        Ok(String::from_utf8_lossy(&self.run(&args)?)
+            .lines()
+            .map(str::to_string)
+            .collect())
     }
 
     /// The tip of the branch that the lifecycle base `base` starts (design 0.8.0,

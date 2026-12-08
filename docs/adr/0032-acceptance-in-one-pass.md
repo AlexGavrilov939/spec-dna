@@ -104,7 +104,7 @@ The code tree of [ADR 0024](0024-test-report-as-evidence.md) does not change, so
 
 ### 2026-12-08: the record of merged work
 
-The owner allowed an amendment for this in the task of 0.9.1. ADR 0025 is at its hard budget, so this ADR holds it, as on 2026-11-25 for ADR 0004.
+The owner allowed it in the task of 0.9.1. ADR 0025 is full, so this ADR holds it.
 
 A real project finished a change whose code merged long before. 2 base commits to a shared build file that the record lists each cost a full acceptance and a new acknowledgement of the same deviations. These rules apply in place of the named text.
 
@@ -113,15 +113,15 @@ A real project finished a change whose code merged long before. 2 base commits t
 - ADR 0025, "The tree of the record", item 2, as ADR 0032 amends it. When the hash differs, the check reads the record against R: the commit of the branch that added the last link. The hash of `paths` in the tree of R must be the `tree` of that link. A commit of the lifecycle base is no R. A listed path P that differs from R makes the record stale, unless each condition is true:
   1. The commit that added the plan and the merge of the work are in the history of the merge base of R and the lifecycle base.
   2. P has the same entry at R and at that merge base. P has the same entry in the tree that the check reads and in the lifecycle base.
-  3. P is a text file with the same mode at R and in the tree that the check reads. No diff of condition 4 adds or deletes P.
-  4. The work lines are the lines of P that the diff from the first parent of the commit that added the plan to the merge of the work changes, and that no commit changed after the merge of the work and before R. P has a work line. No change from R to the tree that the check reads changes a work line or adds a line between 2 work lines. Where the work deleted or replaced lines, no such change touches the line before or after them.
-- ADR 0025, "The tree of the record", item 3, "a real conflict of meaning": only for a path that the branch changes, and for a base change that condition 4 finds.
+  3. P is a text file with the same mode at R and in the tree that the check reads.
+  4. The tree that the check reads holds each line of P at R, in the same order: the base only added lines. No line text that occurs more often before the commit that added the plan than at the merge of the work, or more often there than at R, occurs more often in that tree than at R. The check reads no diff: a diff can place a change at any of several equal lines.
+- ADR 0025, "The tree of the record", item 3, "a real conflict of meaning": only for a path that the branch changes, and for a base change that condition 4 does not allow.
 - ADR 0032, amendment of 2026-12-07, "also a base commit in the test merge": the same rule applies to a document path.
-- ADR 0025, "Consequences", "an edit of the code after the acceptance stops `finish`": an edit of the branch, or a base edit of a work line.
+- ADR 0025, "Consequences", "an edit of the code after the acceptance stops `finish`": an edit of the branch, or a base edit that removes or changes a line.
 - SD929 names the cause: the branch, or the base and its commits since R.
 - `accept` keeps the exact compare: a new entry binds the tree that it reads. The walk of the acknowledgement does not change.
 - `next`, `finish`, and `check` where the diff deletes the folder, print one note when the local tip of the base, with no fetch, would make the record stale in the test merge.
 
-The rule no longer proves that the acceptor read each line of a listed file in the merged tree. It proves that the work lines have no change, and that the base made each other change of the file. A base edit of other lines can change the meaning of the work. The base already had this trust for each path that `paths` does not list. A commit of the work after the merge of the work that does not change the folder of the change counts as a base commit. The result now depends on the lifecycle base and on a line diff with fixed options. A rebase, or a record that the base already has, gets no relaxation: merge the base.
+The rule no longer proves that the acceptor read each line of a listed file in the merged tree. It proves that each line that the acceptor read is there, in order, and that no line text that the work made rarer came back: a moved line can. An added line can change what the others mean: it can sit between the lines of the work, override one or make one dead. The base already had this trust for each path that `paths` does not list. A rebase, or a record that the base already has, gets no relaxation: merge the base.
 
-Good: a base commit outside the work lines costs no new acceptance and no new acknowledgement. Bad: a record whose hash differs costs a fixed number of more git processes. A follow-up after a merge of the base holds the base edits in its diff.
+Good: a base commit that only adds lines costs no new acceptance and no new acknowledgement. Bad: a base commit that changes any line of a listed file still costs both, and a record whose hash differs costs a fixed number of more git processes. A follow-up after a merge of the base holds the base edits in its diff.
