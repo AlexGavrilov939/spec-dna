@@ -602,6 +602,112 @@ fn a_path_that_the_branch_sets_back_keeps_the_cause_of_0_9_0_and_the_follow_up()
     assert!(!all.contains("the base changed"), "{all}");
 }
 
+// Rule 4: a diff can place a change at any line of a run of equal lines.
+
+/// `main` has `build.cfg` with the lines `before`, then the plan, then the work
+/// that gives it the lines `work`.
+fn merged_lines(before: &[&str], work: &[&str]) -> Repo {
+    let file = |lines: &[&str]| lines.iter().map(|l| format!("{l}\n")).collect::<String>();
+    let r = start("");
+    r.write(CFG, &file(before));
+    r.commit("the file before the work");
+    r.write(INTENT, INTENT_TEXT);
+    r.write(PLAN, &plan(&[CFG], false));
+    r.commit("the intent and the plan");
+    r.write(CFG, &file(work));
+    r.write(PLAN, &plan(&[CFG], true));
+    r.commit("the work");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r
+}
+
+/// Each case is the file before the work, after the work, and after a base commit
+/// that takes the work back and edits a line next to the run.
+#[test]
+fn a_base_revert_of_work_in_a_run_of_equal_lines_gives_sd929() {
+    type Case<'a> = (&'a str, &'a [&'a str], &'a [&'a str], &'a [&'a str]);
+    let cases: [Case; 6] = [
+        (
+            "a second equal line, and the line before the run changes",
+            &["steps:", "  - run: check", "  - run: test", "end"],
+            &[
+                "steps:",
+                "  - run: check",
+                "  - run: test",
+                "  - run: test",
+                "end",
+            ],
+            &["steps:", "  - run: lint", "  - run: test", "end"],
+        ),
+        (
+            "one of 2 equal lines deleted, and a line before them changes",
+            &["a", "a", "}", "}"],
+            &["a", "a", "}"],
+            &["a", "q", "}", "}"],
+        ),
+        (
+            "the run at the start of the file",
+            &["t", "x", "y"],
+            &["t", "t", "x", "y"],
+            &["t", "z", "y"],
+        ),
+        (
+            "the run at the end of the file",
+            &["x", "y", "t"],
+            &["x", "y", "t", "t"],
+            &["x", "z", "t"],
+        ),
+        (
+            "a deletion in a run at the end of the file",
+            &["x", "y", "t", "t", "t"],
+            &["x", "y", "t", "t"],
+            &["x", "z", "t", "t", "t"],
+        ),
+        (
+            "a run of 2 lines that repeat",
+            &["head", "a", "b", "tail"],
+            &["head", "a", "b", "a", "b", "tail"],
+            &["h2", "a", "b", "tail"],
+        ),
+    ];
+    let mut passed: Vec<&str> = Vec::new();
+    for (name, before, work, base) in cases {
+        let r = merged_lines(before, work);
+        accept(&r);
+        let text: String = base.iter().map(|l| format!("{l}\n")).collect();
+        on_main(&r, |r| r.write(CFG, &text));
+        merge_main(&r);
+        let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+        let stale = format!("{out}{err}").contains("the lines that the record checked changed");
+        if code != 1 || !stale {
+            passed.push(name);
+        }
+    }
+    assert_eq!(passed, Vec::<&str>::new(), "these reverts gave no SD929");
+}
+
+/// Guard: an edit far from the run leaves the record fresh.
+#[test]
+fn a_base_edit_far_from_a_run_of_equal_lines_leaves_the_record_fresh() {
+    let before = ["steps:", "  - run: test", "one", "two", "three", "four"];
+    let work = [
+        "steps:",
+        "  - run: test",
+        "  - run: test",
+        "one",
+        "two",
+        "three",
+        "four",
+    ];
+    let r = merged_lines(&before, &work);
+    accept(&r);
+    on_main(&r, |r| r.write(CFG, &r.read(CFG).replace("three", "3")));
+    merge_main(&r);
+    let out = next(&r);
+    assert!(record_item(&out).starts_with("[x] "), "{out}");
+}
+
 // Rule 1: the anchor comes from the base.
 
 #[test]
@@ -759,6 +865,11 @@ fn real_git() -> PathBuf {
 
 /// The number of git calls of `next`.
 fn git_calls(r: &Repo) -> usize {
+    git_calls_of(r, SLUG)
+}
+
+/// The number of git calls of `next <slug>`.
+fn git_calls_of(r: &Repo, slug: &str) -> usize {
     let stubs = Repo::empty();
     let log = stubs.dir.join("calls");
     let script = format!(
@@ -769,7 +880,7 @@ fn git_calls(r: &Repo) -> usize {
     let bin = stubs.dir.join("bin");
     stub_bin(&bin, "git", &script);
     let (code, out, err) = r.run_env(
-        &["next", SLUG, "--no-cache"],
+        &["next", slug, "--no-cache"],
         &[("PATH", &path_with(&bin))],
         &[],
     );
@@ -797,4 +908,77 @@ fn the_git_calls_do_not_grow_with_the_commits() {
         };
         assert_eq!(calls(1), calls(5), "the key k{key}");
     }
+}
+
+/// `main` has 2 merged changes, `pump-limit` with `build.cfg` and `fan-limit`
+/// with `fan.cfg`, and the branch has a record for each.
+fn two_records() -> Repo {
+    let r = start("");
+    r.write("fan.cfg", &text(&lines()));
+    r.commit("the fan file");
+    let other = |p: &str| {
+        p.replace("# Pump limit", "# Fan limit")
+            .replace(&format!("`{CFG}`"), "`fan.cfg`")
+    };
+    r.write(INTENT, INTENT_TEXT);
+    r.write(PLAN, &plan(&[CFG], false));
+    r.write("docs/intent/fan-limit/intent.md", &other(INTENT_TEXT));
+    r.write(
+        "docs/intent/fan-limit/plan.md",
+        &other(&plan(&[CFG], false)),
+    );
+    r.commit("the intents and the plans");
+    set_key(&r, 3, "2");
+    r.write("fan.cfg", &r.read("fan.cfg").replace("k3 = 1", "k3 = 2"));
+    r.write(PLAN, &plan(&[CFG], true));
+    r.write("docs/intent/fan-limit/plan.md", &other(&plan(&[CFG], true)));
+    r.commit("the work");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    accept(&r);
+    let record = "docs/intent/fan-limit/acceptance.toml";
+    let (code, out, err) = r.run(&["accept", "fan-limit", "--session", "s2"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, brief, err) = r.run(&["accept", "fan-limit", "--brief"]);
+    assert_eq!(code, 0, "{brief}{err}");
+    let hash = brief.lines().last().unwrap().replace("brief ", "");
+    let t = r
+        .read(record)
+        .replacen("brief = \"pending\"", &format!("brief = \"{hash}\""), 1)
+        .replace("result = \"pending\"", "result = \"accepted\"");
+    r.write(
+        record,
+        &format!("{t}\n[[attempt]]\nacceptor = 1\ntext = \"Set 0.\"\noutcome = \"held\"\n"),
+    );
+    r.commit_as("the fan record", AGENT);
+    r
+}
+
+/// `next <slug>` does not pay for the record of another change: its cost is the
+/// same when the base changed a listed file of that change.
+#[test]
+fn next_does_not_check_the_record_of_another_change() {
+    let calls = |path: &str| {
+        let r = two_records();
+        on_main(&r, |r| {
+            r.write(path, &format!("{}k13 = 1\n", r.read(path)));
+        });
+        merge_main(&r);
+        let out = next(&r);
+        assert!(record_item(&out).starts_with("[x] "), "{out}");
+        git_calls(&r)
+    };
+    assert_eq!(calls("fan.cfg"), calls("README.md"));
+}
+
+/// Guard: `status` still reads the record of each change.
+#[test]
+fn status_shows_the_stage_of_each_change_with_a_record() {
+    let r = two_records();
+    let (code, out, err) = r.run(&["status"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("pump-limit") && out.contains("fan-limit"),
+        "{out}"
+    );
 }
