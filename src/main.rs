@@ -203,8 +203,10 @@ signal ended the program, or the run wrote no report, nothing gets a stamp. A
 program that exits with a code that is not 0 still gives a stamp for each
 report of the run. Exit codes of evidence run: 0 the program exited with 0 and
 each report of the run has its stamp, 1 the program exited with another code,
-or a refusal, so nothing got a stamp, 2 no -- or no program, 3 configuration
-(no [evidence] reports), 4 the program cannot start, or a git or file error.
+or a refusal, so nothing got a stamp, 2 no -- or no program, 3 configuration,
+4 the program cannot start, or a git or file error. With no [evidence] reports,
+evidence run runs the program, stamps nothing, warns and exits with the code of
+the program (1 for a signal or a code outside 0 to 255).
 evidence stamp reads each test report that [evidence] reports matches, and
 writes <report>.stamp next to it, with the kind plain. The stamp holds the hash
 of the code tree and the hash of the report bytes. Run it after the tests, in
@@ -2694,6 +2696,9 @@ fn evidence_run(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     if cfg.pin != VERSION {
         return Err(pin_mismatch(&cfg));
     }
+    if cfg.evidence_reports.is_empty() {
+        return evidence_run_unstamped(a, program);
+    }
     let done = report::run(repo, &cfg, program)?;
     let (pass, fail, skip) = stamped_counts(&done.reports);
     if a.json {
@@ -2734,6 +2739,34 @@ fn evidence_run(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         return Ok(1);
     }
     Ok(0)
+}
+
+/// `evidence run` with an absent or empty `[evidence] reports` (rule 1 of the
+/// change `wrapper-and-notes`). Without `--json`, stdout holds only the output of
+/// the program. A signal gives no exit code, so it gives no object.
+fn evidence_run_unstamped(a: &Args, program: &[String]) -> Result<u8, Fatal> {
+    let exit = report::run_unstamped(program)?;
+    eprintln!(
+        "spec-dna: warning: `evidence run` stamped nothing: `[evidence] reports` in spec-dna.toml is absent or empty; set it to the globs of the report files (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)"
+    );
+    if let (true, Some(exit)) = (a.json, exit) {
+        // As with the key: the JSON is the last line.
+        println!();
+        println!(
+            "{}",
+            Obj::new()
+                .num("stamped", 0)
+                .opt_str("tree", None)
+                .num("exit", exit)
+                .num("pass", 0)
+                .num("fail", 0)
+                .num("skip", 0)
+                .raw("reports", "[]")
+                .raw("kept", "[]")
+                .end()
+        );
+    }
+    Ok(exit.and_then(|c| u8::try_from(c).ok()).unwrap_or(1))
 }
 
 /// The pin of `spec-dna.toml` in a commit. `None` if the commit has no
