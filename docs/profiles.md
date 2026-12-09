@@ -44,7 +44,7 @@ An error fails `check` when the error is new against the base. A warning never f
 | `rollup` | SD649 (a summary with no pin and an empty frontier, that no roll-up document pins) | off | warning | warning |
 | `lint` | SD801 to SD805 (BCP 14 keyword, EARS pattern, sentence length, vague terms, passive voice) | off | off | warning |
 | `layers` | SD901 (link direction), SD902 (layer limit), SD903 (history in requirements), SD904 (forbidden term) | off | warning | warning |
-| `changes` | SD905 (fan-out), SD911 (stale change), SD913 (outside the plan), SD918 (incident with no eval) | off | warning | warning |
+| `changes` | SD905 (fan-out), SD906 (a line that names a finished folder), SD911 (stale change), SD913 (outside the plan), SD918 (incident with no eval) | off | warning | warning |
 | `changes` | SD912 (started limit), SD917 (class too low), SD921 (truth changed without a change), SD923 (task incomplete), SD924 (task too large), SD925 (checkbox missing) | off | warning | error |
 | `changes` | SD926 (an agent or bot address in `approvers`) | warning | warning | warning |
 | `changes` | SD910 (gate approval missing), SD914 (delta invalid), SD915 (finish incomplete), SD916 (delta evidence missing), SD919 (concern open), SD920 (decision needed, not accepted), SD922 (question open) | warning | error | error |
@@ -79,7 +79,7 @@ The codes of the group `changes` depend on the `[change]` table:
 
 SD923, SD924, SD925 and SD926 are new in 0.7.0. SD926 is a warning in each profile. SD923 and SD924 read the tasks of an `approved` plan only, so a draft plan of 0.6.1 gives no new diagnostic. They skip an `approved` plan that a commit added when `spec-dna.toml` pinned a version before 0.7.0, in each profile ([diagnostics.md](diagnostics.md#checks-of-the-change-lifecycle)). In `standard` they are warnings, and a warning never fails `check`. In `strict` they are errors, and the gate reports only a new error. SD923 and SD924 read the head tree, as SD925 does, and one `git log` for each plan that they skip.
 
-These codes compare with the lifecycle base: SD905 for a change with no delta, SD910, SD913, SD915, SD916, SD917 and SD918. SD920 for a decision that is not `accepted` and SD921 do the same. This base is the merge base of `--base`, of `origin/HEAD` or of the branch of `[change] base`, with `HEAD`. These codes do not run if git cannot name it.
+These codes compare with the lifecycle base: SD905 for a change with no delta, SD906, SD910, SD913, SD915, SD916, SD917 and SD918. SD920 for a decision that is not `accepted` and SD921 do the same. This base is the merge base of `--base`, of `origin/HEAD` or of the branch of `[change] base`, with `HEAD`. These codes do not run if git cannot name it.
 
 SD911 reads the base and the history. It is silent without a base. SD911 is a state code: it is never new, and `check` shows it only with `--all`. The exception is an error that a change of `spec-dna.toml` raised ([the gate](diagnostics.md#the-gate)).
 
