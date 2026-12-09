@@ -1,5 +1,5 @@
 ---
-status: draft
+status: accepted
 class: routine
 ---
 # `status` and `next` run fewer git commands for a stale record
