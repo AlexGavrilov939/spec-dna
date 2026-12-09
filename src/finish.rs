@@ -43,15 +43,17 @@ pub fn lessons_note(profile: Profile) -> Option<&'static str> {
     (profile != Profile::Lite).then_some(LESSONS_NOTE)
 }
 
-/// True if `line` has the path `folder`, and then the end of the line or a
-/// character that is no letter, digit, `-` or `_`. So a longer slug with the
-/// same start is no match.
+/// True if `line` has the path `folder`, with a clear edge on each side. Before
+/// it: the start of the line, or a character that is no letter, digit, `-`,
+/// `_`, `.` or `/`. After it: the end of the line, or a character that is no
+/// letter, digit, `-` or `_`. So `other/docs/intent/dose` and a longer slug
+/// with the same start are no match.
 fn names_folder(line: &str, folder: &str) -> bool {
     line.match_indices(folder).any(|(at, found)| {
-        !line[at + found.len()..]
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '_')
+        let left = line[..at].chars().next_back();
+        let right = line[at + found.len()..].chars().next();
+        !left.is_some_and(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'))
+            && !right.is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '_')
     })
 }
 

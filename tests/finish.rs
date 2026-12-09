@@ -3883,6 +3883,35 @@ fn finish_gives_no_warning_where_no_line_names_the_folder() {
     assert!(!err.contains("name the folder"), "{err}");
 }
 
+/// Lines with the path of the folder after a character that is no part of a
+/// name: each one names the folder.
+const LEFT_HITS: &str = "docs/intent/dose\n(docs/intent/dose/plan.md)\n`docs/intent/dose`\n\"docs/intent/dose\"\nsee docs/intent/dose\nPATH=docs/intent/dose\npath:docs/intent/dose\n";
+
+/// Lines with a name before the path of the folder, or a longer path around
+/// it: no line names the folder.
+const LEFT_MISSES: &str = "xdocs/intent/dose/a\nvendor/other/docs/intent/dose.md\n../docs/intent/dose/plan.md\n1docs/intent/dose\nmy-docs/intent/dose\nmy_docs/intent/dose\nmy.docs/intent/dose\n";
+
+#[test]
+fn finish_warns_of_a_path_that_starts_after_a_character_that_is_no_part_of_a_name() {
+    let r = ready("standard");
+    r.write("notes.txt", LEFT_HITS);
+    let (code, out, err) = fin(&r, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let places: Vec<String> = (1..=7).map(|n| format!("notes.txt:{n}")).collect();
+    let places: Vec<&str> = places.iter().map(String::as_str).collect();
+    assert!(err.starts_with(&warning(&places)), "{err}");
+}
+
+/// Guard: a path that is the end of a longer path gives no warning.
+#[test]
+fn finish_gives_no_warning_for_a_path_with_a_name_before_it() {
+    let r = ready("standard");
+    r.write("notes.txt", LEFT_MISSES);
+    let (code, out, err) = fin(&r, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!err.contains("name the folder"), "{err}");
+}
+
 /// Guard: a document of the corpus and a file of the folder itself can name the
 /// folder in plain text, and neither gives a warning.
 #[test]
@@ -3981,6 +4010,15 @@ fn a_line_that_names_a_longer_slug_gives_no_sd906() {
         "",
         "# docs/intent/dose-2/plan.md docs/intent/dose_old docs/intent/doses\n",
     );
+    r.commit("finish");
+    let (_, out) = check(&r, "main");
+    assert!(sd906(&out).is_empty(), "{out}");
+}
+
+/// Guard: a path that is the end of a longer path gives no SD906.
+#[test]
+fn a_line_with_a_name_before_the_path_gives_no_sd906() {
+    let r = finished_with("standard", "", LEFT_MISSES);
     r.commit("finish");
     let (_, out) = check(&r, "main");
     assert!(sd906(&out).is_empty(), "{out}");

@@ -11,7 +11,7 @@ Rule 1 (code): SD906, `finished-folder-named`, group `changes`. The severity is 
 
 Rule 2 (where): `check` raises SD906 where the diff deletes the folder of a change: the commit of `finish`, and a change that the branch added and deleted. `check --staged` reads the index. It raises nothing where no folder is deleted.
 
-Rule 3 (what): SD906 reports each line of a tracked file that is no document, in the tree of the head, that holds the full path `<intent folder>/<slug>` of a deleted folder, followed by the end of the line or by a character that is no letter, digit, `-` or `_`. A line that names `docs/intent/dose-2` gives no finding for the folder `docs/intent/dose`. The search skips the documents of the corpus, the folder itself and `.spec-dna/`. The finding is always new, because the base has the folder.
+Rule 3 (what): SD906 reports each line of a tracked file that is no document, in the tree of the head, that holds the full path `<intent folder>/<slug>` of a deleted folder, followed by the end of the line or by a character that is no letter, digit, `-` or `_`. The path also starts at the start of the line or after a character that is no letter, digit, `-`, `_`, `.` or `/`. A line that names `docs/intent/dose-2`, `xdocs/intent/dose` or `other/docs/intent/dose` gives no finding for the folder `docs/intent/dose`. The search skips the documents of the corpus, the folder itself and `.spec-dna/`. The finding is always new, because the base has the folder.
 
 Rule 4 (message): ``the line names the folder `<folder>`, which the diff deletes (the change `<slug>` finished); name the change as plain text, or link the document that took its delta``.
 
