@@ -734,3 +734,140 @@ fn the_local_git_configuration_changes_neither_the_diff_text_nor_its_byte_count(
     assert_eq!(plain.1, configured.1);
     assert_eq!(plain.1.len(), configured.1.len());
 }
+
+// The base follow-up (change `base-follow-up`, design 0.9.2, D137 and D138, rule 3):
+// the guards of the note follow-up, and the shape of the new keys.
+
+/// The names of the parts of a brief, in the order that they come.
+fn part_names(brief: &str) -> Vec<&str> {
+    brief
+        .lines()
+        .filter_map(|l| l.strip_prefix("=== ")?.strip_suffix(" ==="))
+        .collect()
+}
+
+/// Guard: a note follow-up of 0.9.1 gives the same brief and the same entry, byte
+/// for byte. The key `kind` is not in the entry, and the brief has the 6 parts, the
+/// first line and the fixed text of 0.9.1. The hash of the fixed text pins its bytes.
+#[test]
+fn a_note_follow_up_keeps_the_brief_and_the_entry_of_0_9_1() {
+    let r = built();
+    commit_record(&r, &[(CODE, "note", NOTE_TEXT)]);
+    fix(&r, CODE, "\n# the unit is seconds\n");
+    let (code, b, err) = accept(&r, &["--follow-up", "--brief"]);
+    assert_eq!(code, 0, "{b}{err}");
+    assert_eq!(
+        b.lines().next(),
+        Some(format!("spec-dna-follow-up 2 {SLUG}").as_str()),
+        "{b}"
+    );
+    assert_eq!(
+        part_names(&b),
+        ["delta", "proof", "notes", "trees", "fix", "diff"],
+        "{b}"
+    );
+    let fixed = &b[..b.find("=== delta ===").unwrap()];
+    assert_eq!(sha16(fixed.as_bytes()), FIXED_TEXT_HASH, "{fixed}");
+    let hash = last_line(&b).strip_prefix("brief ").unwrap().to_string();
+    let pre = &b[..b.rfind("=== diff ===\n").unwrap()];
+    assert_eq!(hash, sha16(pre.as_bytes()));
+    // The tree of the entry is the tree that the brief names.
+    let tree = b
+        .lines()
+        .find_map(|l| l.strip_prefix("to "))
+        .unwrap()
+        .to_string();
+    commit_follow_up(&r, "s2", None);
+    let record = r.read(RECORD);
+    let entry = &record[record.find("[[follow-up]]").unwrap()..];
+    let want = format!(
+        "[[follow-up]]\nbrief = \"{hash}\"\nsession = \"s2\"\nagent = \"unknown\"\ntree = \"{tree}\"\ncloses = [1]\nresult = \"accepted\"\ntext = \"The name has a unit now. Proof: the test passed.\"\n"
+    );
+    assert_eq!(entry, want);
+    let (code, out, err) = run(&r, &["finish", SLUG, "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+/// Guard: a record of 0.9.1 with 2 note follow-ups is valid, and `finish` passes.
+#[test]
+fn a_record_with_2_note_follow_ups_stays_valid() {
+    let r = built();
+    commit_record(
+        &r,
+        &[(CODE, "note", NOTE_TEXT), (TEST, "note", "A test name.")],
+    );
+    fix(&r, CODE, "\n# the unit is seconds\n");
+    commit_follow_up(&r, "s2", Some("[1]"));
+    fix(&r, TEST, "\n# a test for the unit\n");
+    commit_follow_up(&r, "s3", Some("[2]"));
+    let record = r.read(RECORD);
+    assert_eq!(record.matches("[[follow-up]]").count(), 2, "{record}");
+    assert!(!record.contains("kind ="), "{record}");
+    let (code, out) = finish_code(&r);
+    assert_eq!(code, 0, "{out}");
+    assert!(!has(&out, "SD928") && !has(&out, "SD929"), "{out}");
+}
+
+/// Rule 8: a note follow-up names its kind in the JSON of `accept`.
+#[test]
+fn the_json_of_a_note_follow_up_names_the_kind_note() {
+    let r = built();
+    commit_record(&r, &[(CODE, "note", NOTE_TEXT)]);
+    fix(&r, CODE, "\n# the unit is seconds\n");
+    let (code, out, err) = accept(&r, &["--follow-up", "--brief", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.trim_end().ends_with(",\"kind\":\"note\"}"), "{out}");
+    let (code, out, err) = accept(&r, &["--follow-up", "--session", "s2", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("\"kind\":\"note\""), "{out}");
+    assert!(!out.contains("carried"), "{out}");
+}
+
+/// The first SD928 line of `finish --dry-run`, or the whole output.
+fn sd928_line(out: &str) -> String {
+    out.lines()
+        .find(|l| l.contains(" SD928 "))
+        .unwrap_or_else(|| panic!("no SD928 in\n{out}"))
+        .to_string()
+}
+
+/// D138: `kind` has the value `note` or `base`. The message names both values, so
+/// it is no message of an unknown key.
+#[test]
+fn a_kind_that_is_not_note_or_base_gives_sd928() {
+    let r = followed();
+    edit_record(&r, |t| {
+        t.replacen("[[follow-up]]\n", "[[follow-up]]\nkind = \"other\"\n", 1)
+    });
+    let (code, out) = finish_code(&r);
+    assert_eq!(code, 1, "{out}");
+    let line = sd928_line(&out);
+    assert!(
+        line.contains("kind") && line.contains("note") && line.contains("base"),
+        "{line}"
+    );
+    assert!(!line.contains("unknown key"), "{line}");
+}
+
+/// D138: a note entry has no `carried`.
+#[test]
+fn carried_on_a_note_entry_gives_sd928() {
+    let r = followed();
+    edit_record(&r, |t| {
+        t.replacen("closes = [1]\n", "closes = [1]\ncarried = []\n", 1)
+    });
+    let (code, out) = finish_code(&r);
+    assert_eq!(code, 1, "{out}");
+    let line = sd928_line(&out);
+    assert!(line.contains("carried") && line.contains("note"), "{line}");
+    assert!(!line.contains("unknown key"), "{line}");
+    // The same entry with `kind = "note"` and no `carried` is valid.
+    let r = followed();
+    edit_record(&r, |t| {
+        t.replacen("[[follow-up]]\n", "[[follow-up]]\nkind = \"note\"\n", 1)
+    });
+    let (code, out) = finish_code(&r);
+    assert_eq!(code, 0, "{out}");
+}
+
+const FIXED_TEXT_HASH: &str = "9ccb5156c45542af";
