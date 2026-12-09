@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # `init` writes the globs of the note in `watch-paths`: spec
 
