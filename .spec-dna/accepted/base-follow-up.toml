@@ -1,0 +1,94 @@
+format = 2
+change = "base-follow-up"
+scope = ["docs/commands.md", "docs/diagnostics.md", "docs/glossary.md", "docs/guides/change.md", "src/accept.rs", "src/acceptance.rs", "src/approval.rs", "src/change.rs", "src/diag.rs", "src/git.rs", "src/main.rs", "src/record.rs", "src/stage.rs", "tests/accept_followup.rs", "tests/acceptance_checks.rs", "tests/branch_approval.rs", "tests/merged_work.rs"]
+paths = ["src/accept.rs", "src/acceptance.rs", "src/approval.rs", "src/change.rs", "src/diag.rs", "src/git.rs", "src/main.rs", "src/record.rs", "src/stage.rs", "tests/accept_followup.rs", "tests/acceptance_checks.rs", "tests/branch_approval.rs", "tests/merged_work.rs"]
+tree = "c773c15ad99fa301"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "0e125c0adfdbdd97"
+session = "b0d18a6d-b25e-4ef9-a0a0-ffa05557ef8a"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof 1 at bb135307: `cargo test --test merged_work --test accept_followup --test branch_approval` passes: 56, 27 and 140 tests, 0 failed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof 2 at bb135307: `pre-commit run --all-files`, `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` exit 0; `cargo test` passes 4610 tests in 97 binaries, 0 failed, 4 ignored (TMPDIR in the scratch folder)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Scratch repo, merged work, 3 deviations, approval, base edit of `k10`, merge of the base: `next` names the base follow-up prompt and the tie `sh check.sh` (task t1); the brief has the parts delta, proof, trees, fix, diff and base in order; the entry has kind, carried = [approver]; `finish --dry-run` exits 0 and prints the carry line after the line of the approver; `check` has no SD9xx."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "C2 forgery: a branch commit changes the work line `k3`, then a hand-written base entry with carried = [approver] is committed alone. `accept --follow-up` refuses; the walk keeps the entry, but `finish --dry-run` stops with SD928 C2 for `build.cfg` (and the tree and the brief)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Fake base: a local commit on `main` changes `k3`, `origin/main` moves to it, the branch merges it and runs the base follow-up. Locally it passes, because each base-relative rule trusts the local base ref. With `origin/main` back at the true base, `check` and `finish --dry-run` stop with SD928 C2 (and SD932 for the merge of another branch)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "History shapes: the base merges the branch (it holds the record commit), then a base edit and a merge back: refusal `no commit of the branch holds the tree of the record`. A cherry-pick of the base commit in place of a merge: refusal and a full run. An evil merge (`merge --no-commit`, then an edit of `k3`): refusal. A rebase is covered by a test."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Criss-cross: the base merges a branch commit F0 from before the record while the branch merges the base edit, so HEAD and origin/HEAD have 2 merge bases. `accept --follow-up` gives a base brief, and the local `finish --dry-run` passes with the carry. `check` on a test merge before `finish` gives SD928 C2; after `finish` the test merge passes. The rule does not fail closed on the branch (finding 1)."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Base edit of the listed `src/pump.sh` plus a branch edit of the listed `build.cfg`: `accept --follow-up` refuses, `next` names a full run, and SD929 gives the hash message."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Bytes outside the entries: the carry commit also rewrites one deviation text from a basic string to a literal string with the same value. The parsed records are equal, but the walk clears the entry and SD932 stops `finish`. I also read the split by header lines: an indented header, a header with text after it, or a header inside a multi-line string changes the count or gives no split, so the carry fails closed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Approval between the pending base entry (carried = [] because nothing counted yet) and its fill: `approve` passes, then the fill clears the entry by W6 and SD932 stops `finish`. This fails closed, and the approver approves again."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Refusals of `accept --follow-up`: a binary listed file that the base changed (B5, and `next` ends with `; no base follow-up: the diff of the fix has the binary file`), a record that says `rejected` (B1), no lifecycle base, a record that the relief keeps fresh (`is fresh for finish`), a second entry over a pending one, and a hand-written base entry with an empty fix (SD928). Each gives the message of the docs. The brief form ignores a pending entry."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "JSON and texts: `--follow-up --brief --json` has the keys brief, kind (base), slug and text; `--follow-up --json` has kind and carried. The SD929 fix in `finish --dry-run` for a cause of the base starts with run `spec-dna next pump-limit`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "An approver e-mail with an upper-case letter outside ASCII (`JÖRG@example.com`): the approval never counts, also with no follow-up, so the command writes carried = [] and nothing carries. The cause is older than this change (finding 2)."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/acceptance.rs"
+line = 3107
+text = "`fork_entries` compares a link with `base_rev`, which is already the one merge base of HEAD and origin/HEAD that git picked. So `merge_bases(HEAD, base_rev)` always gives 1 commit, and the rule that 2 or more merge bases fail closed (D138 C2, docs/commands.md:846, Risks of the plan) cannot fire on the branch. In a criss-cross history `accept --follow-up` gives a base follow-up and the local `finish` carries the acknowledgement. `check` on a test merge before `finish` gives SD928 C2, and after `finish` it passes. The entries that C2 compares are still versions of the base, so no edit of the branch got in. But the result depends on where and when the check runs."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/approval.rs"
+line = 958
+text = "Older than this change (0.9.1): `ack_step` makes the added entry lower case with `to_lowercase`, then compares it with the author by `eq_ignore_ascii_case`. An approver e-mail with an upper-case letter outside ASCII never counts. The carry print in `ack_facts` (src/acceptance.rs:1097) uses the same ASCII compare."

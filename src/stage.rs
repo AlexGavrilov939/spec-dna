@@ -273,6 +273,9 @@ pub struct AcceptItem {
     /// True if the item waits for the owner (design 0.8.0, D74 item 5): 2 records
     /// of the branch say `rejected`, so an agent starts no third run.
     pub person: bool,
+    /// Set when the item names a base follow-up (D137): the tie of the paths of its
+    /// fix to the commands of the plan. The item of the proof reads it (D140).
+    pub tie: Option<change::Tie>,
 }
 
 /// Reads the working tree, the lifecycle base and the diff. An unknown `--base`
@@ -511,6 +514,7 @@ fn accept_item(
             done: false,
             person: true,
             text: acceptance::wait_text(&ch.slug, &sf.since, sf.branch),
+            tie: None,
         });
     }
     Ok(item)
@@ -588,6 +592,7 @@ fn accept_item_of_record(
         done: false,
         text,
         person: false,
+        tie: None,
     };
     // The head reads the paths; the codes follow the configuration of the need.
     let cfg = nc.gate();
@@ -782,8 +787,11 @@ fn accept_item_of_record(
             } else {
                 format!("the record `{path}` passes the checks that are on")
             },
+            tie: None,
         });
     };
+    // The tie of a base follow-up that the record item names (D140).
+    let mut tie: Option<change::Tie> = None;
     let item = open(match code {
         Code::AcceptanceInvalid if rec.is_none() => {
             format!("the record `{path}` does not read ({first}); the acceptor fixes it")
@@ -801,10 +809,11 @@ fn accept_item_of_record(
             // `accept` refuses while the work has an edit that `HEAD` does not have,
             // so each form of the item asks for the commit first (D80 item 4).
             let edited = crate::accept::refused_paths(repo, &ch.dir, &scope, &is_code)?;
-            // A cause of the base stays the cause, with no follow-up: an
+            // A cause of the base is the cause of a base follow-up (D137): an
             // uncommitted edit is one more clause (change `finish-merged-work`,
             // rule 7).
             let of_the_base = acceptance::of_the_base(message);
+            let base_changed = acceptance::base_cause(message).is_some();
             let clause = if of_the_base && !edited.is_empty() {
                 format!(
                     "; first commit {}: `accept` refuses an uncommitted edit",
@@ -813,16 +822,11 @@ fn accept_item_of_record(
             } else {
                 String::new()
             };
-            // A fix of a note after the record needs no full run (D73 item 10). The
-            // item names the follow-up only when `accept --follow-up` does not refuse.
-            let follow = if of_the_base {
-                crate::accept::FollowCheck::Refused(String::new())
-            } else if !edited.is_empty() {
-                crate::accept::FollowCheck::Uncommitted(edited)
-            } else if cause == "the code changed after the acceptance" {
-                let changed: Vec<String> = diff
-                    .map(|d| d.files.iter().map(|f| f.0.clone()).collect())
-                    .unwrap_or_default();
+            let plan_scope = acceptance::PlanScope::of(ch, head);
+            let changed: Vec<String> = diff
+                .map(|d| d.files.iter().map(|f| f.0.clone()).collect())
+                .unwrap_or_default();
+            let check = || {
                 crate::accept::follow_up_check(&crate::accept::FollowCtx {
                     repo,
                     cfg: head_cfg,
@@ -832,7 +836,29 @@ fn accept_item_of_record(
                     scope: &scope,
                     changed: &changed,
                     is_code: &is_code,
-                })?
+                    diff,
+                    plan: &plan_scope,
+                })
+            };
+            // A fix of a note after the record needs no full run (D73 item 10). The
+            // item names the follow-up only when `accept --follow-up` does not refuse.
+            // A cause of the base names a base follow-up only, and never a note
+            // follow-up.
+            let follow = if of_the_base && !edited.is_empty() {
+                crate::accept::FollowCheck::Refused(String::new())
+            } else if of_the_base && base_changed {
+                match check()? {
+                    crate::accept::FollowCheck::Callable => {
+                        crate::accept::FollowCheck::Refused(String::new())
+                    }
+                    other => other,
+                }
+            } else if of_the_base {
+                crate::accept::FollowCheck::Refused(String::new())
+            } else if !edited.is_empty() {
+                crate::accept::FollowCheck::Uncommitted(edited)
+            } else if cause == "the code changed after the acceptance" {
+                check()?
             } else {
                 crate::accept::FollowCheck::Refused(String::new())
             };
@@ -841,14 +867,30 @@ fn accept_item_of_record(
                     "the record is stale after a fix of an open note: start {who} with the prompt `{}`, and add no word; it writes and commits the follow-up",
                     prompt_line(&repo.root, slug, true)
                 ),
+                crate::accept::FollowCheck::Base(t) => {
+                    tie = Some(t);
+                    format!(
+                        "the record `{path}` is stale, because {cause}: start {who} with the prompt `{}`, and add no word; it checks the diff of the base and commits a base follow-up",
+                        prompt_line(&repo.root, slug, true)
+                    )
+                }
                 crate::accept::FollowCheck::Uncommitted(paths) => format!(
                     "the record `{path}` is stale, because {cause}; the work has an edit that `HEAD` does not have: {}: commit the work, then run `spec-dna next` again",
                     quote_paths(&paths)
                 ),
-                crate::accept::FollowCheck::Refused(_) => format!(
-                    "the record `{path}` is stale, because {cause}: delete it, commit, and start {who} with the prompt `{}` again{clause}",
-                    prompt_line(&repo.root, slug, false)
-                ),
+                crate::accept::FollowCheck::Refused(why) => {
+                    // The cause of the refusal is the first part of its message.
+                    let no_base = match why.split("; ").next() {
+                        Some(first) if base_changed && !first.is_empty() => {
+                            format!("; no base follow-up: {first}")
+                        }
+                        _ => String::new(),
+                    };
+                    format!(
+                        "the record `{path}` is stale, because {cause}: delete it, commit, and start {who} with the prompt `{}` again{clause}{no_base}",
+                        prompt_line(&repo.root, slug, false)
+                    )
+                }
             }
         }
         Code::AcceptanceRejected => format!(
@@ -864,6 +906,7 @@ fn accept_item_of_record(
     // agent does not run `approve`, so the item is an item of a person.
     Ok(AcceptItem {
         person: matches!(code, Code::AckMissing | Code::RecordCommitInvalid),
+        tie,
         ..item
     })
 }
@@ -1439,14 +1482,27 @@ impl<'a> Ctx<'a> {
         ));
         // For merged work the proof is a choice (change `finish-merged-work`,
         // rule 10).
+        // While the record item names a base follow-up, the item of the proof names
+        // the commands of its tie, or the first path with no tie (D140).
+        let tie = self.view.accept.get(slug).and_then(|a| a.tie.as_ref());
         items.push(match &merged {
             Some(id) => item(
                 true,
                 Step::Verify,
-                format!(
-                    "optional: the commands of `Proof` of {dir}/plan.md: the code merged earlier (since {}), and a command can be old or can act on a shared environment; read each command before you run it",
-                    short(id)
-                ),
+                match tie {
+                    Some(t) if t.untied.is_none() && !t.commands.is_empty() => format!(
+                        "optional for you: the base follow-up runs {}, the checks that the base commits can affect; the other commands of `Proof` of {dir}/plan.md are optional: the code merged earlier (since {})",
+                        tied_commands(&t.commands),
+                        short(id)
+                    ),
+                    _ => format!(
+                        "optional: the commands of `Proof` of {dir}/plan.md: the code merged earlier (since {}), and a command can be old or can act on a shared environment; read each command before you run it{}",
+                        short(id),
+                        tie.and_then(|t| t.untied.as_ref()).map_or(String::new(), |p| format!(
+                            "; no task ties `{p}` to a command"
+                        ))
+                    ),
+                },
             ),
             None => item(
                 false,
@@ -1504,6 +1560,20 @@ fn only_person_open(ch: &Change, head: &Corpus, accept_on: bool) -> bool {
             !t.closed() && !t.duplicate && !t.closes_with_finish_or_accept(&ch.slug, accept_on)
         })
         .all(PlanTask::by_person)
+}
+
+/// The commands of a tie, as the part `=== proof ===` of the base follow-up brief
+/// writes them (D140): `` `<command>` (task <id>: `<path>`) ``, with a comma between
+/// 2 items and "and" before the last.
+fn tied_commands(commands: &[change::TiedCommand]) -> String {
+    let items: Vec<String> = commands
+        .iter()
+        .map(|c| format!("`{}` (task {}: `{}`)", c.command, c.task, c.path))
+        .collect();
+    match items.split_last() {
+        Some((last, head)) if !head.is_empty() => format!("{} and {last}", head.join(", ")),
+        _ => items.join(", "),
+    }
 }
 
 /// The step of the files of a routine change with a plan that lists no files.

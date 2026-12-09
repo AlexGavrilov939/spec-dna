@@ -1012,6 +1012,84 @@ pub fn plan_tasks(plan: &Doc) -> Vec<PlanTask> {
     tasks_of(section_items(plan, ItemSection::Order))
 }
 
+/// One command of the tie of a fix: a code span of the `Verify:` of a task that
+/// ties a path of the fix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TiedCommand {
+    pub command: String,
+    /// The id of the task, and the first path of the fix that it ties.
+    pub task: String,
+    pub path: String,
+}
+
+/// The tie of the paths of a fix to the commands of the plan (rule T of design
+/// 0.9.2, D140).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tie {
+    /// The commands in the order of the plan, each text once. It is empty when
+    /// `untied` is set.
+    pub commands: Vec<TiedCommand>,
+    /// The first path of the fix that no task ties to a command. When it is set, the
+    /// tool cannot tell which commands the fix needs.
+    pub untied: Option<String>,
+}
+
+/// True if the code span of a `Verify:` is a command: it has white space, or it
+/// starts with `./`. A bare name, such as `pump_limit`, can be a name in a sentence.
+/// A span whose second word is `=` shows a value, such as `k3 = 2`: it is no command.
+pub fn is_command(span: &str) -> bool {
+    let assignment = span.split_whitespace().nth(1) == Some("=");
+    !assignment && (span.contains(char::is_whitespace) || span.starts_with("./"))
+}
+
+/// The commands of the `Verify:` of a task: its code spans that are commands.
+fn verify_commands(task: &PlanTask) -> Vec<String> {
+    task.verify
+        .as_deref()
+        .map(code_spans)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| is_command(c))
+        .collect()
+}
+
+/// The tie of `paths` to the commands of `tasks` (rule T of D140). A task ties a path
+/// when an item of its `Files:` matches the path ([`in_scope`]); a tie has a command
+/// when the `Verify:` of the task holds a code span that is a command
+/// ([`is_command`]). A duplicate task and a skipped task tie no path.
+pub fn proof_tie(tasks: &[PlanTask], paths: &[String]) -> Tie {
+    let live: Vec<&PlanTask> = tasks
+        .iter()
+        .filter(|t| !t.duplicate && !t.skipped())
+        .collect();
+    let tied = |t: &PlanTask, p: &String| in_scope(&t.files, p) && !verify_commands(t).is_empty();
+    if let Some(p) = paths.iter().find(|p| !live.iter().any(|t| tied(t, p))) {
+        return Tie {
+            commands: Vec::new(),
+            untied: Some(p.clone()),
+        };
+    }
+    let mut commands: Vec<TiedCommand> = Vec::new();
+    for t in live {
+        let Some(path) = paths.iter().find(|p| tied(t, p)) else {
+            continue;
+        };
+        for command in verify_commands(t) {
+            if !commands.iter().any(|c| c.command == command) {
+                commands.push(TiedCommand {
+                    command,
+                    task: t.id.clone(),
+                    path: path.clone(),
+                });
+            }
+        }
+    }
+    Tie {
+        commands,
+        untied: None,
+    }
+}
+
 /// The tasks of the items of an `Order` section (see `plan_tasks`).
 fn tasks_of<'a>(items: impl Iterator<Item = &'a ListItem>) -> Vec<PlanTask> {
     let mut seen: HashSet<String> = HashSet::new();
@@ -1848,6 +1926,61 @@ mod tests {
         assert_eq!(shown.chars().count(), 80, "{shown}");
         assert!(shown.ends_with("..."), "{shown}");
         assert!(!shown.contains('\n'));
+    }
+
+    #[test]
+    fn an_assignment_in_a_code_span_is_no_command() {
+        // A value shown in a sentence has white space, but it is no command.
+        assert!(!is_command("k3 = 2") && !is_command("pump_limit = 30"));
+        assert!(!is_command("k3 =  2"));
+        // The second word is not `=`: a command that sets a variable, or an option.
+        assert!(is_command("FOO=1 make test") && is_command("make X = 2"));
+        let t =
+            tasks(&["- [ ] t1: One. Files: `a.cfg`. Verify: the line `k3 = 2` is in the file."]);
+        let tie = proof_tie(&t, &["a.cfg".to_string()]);
+        assert_eq!(tie.untied.as_deref(), Some("a.cfg"));
+        assert!(tie.commands.is_empty());
+    }
+
+    #[test]
+    fn the_tie_of_a_path_needs_a_code_span_that_is_a_command() {
+        let t = tasks(&[
+            "- [ ] t1: One. Files: `a.cfg`. Verify: `sh check.sh`.",
+            "- [ ] t2: Two. Files: `src/`. Verify: `make test` and `./run.sh`, then `make test`.",
+            "- [ ] t3: Three. Files: `b.cfg`. Verify: `pump_limit` is in the file.",
+            "- [ ] t4: Four. Files: `c.cfg`. Verify: read the file.",
+            "- [ ] t5: Five. Files: `d.cfg`. Verify: `sh skip.sh`. Skip: not needed.",
+        ]);
+        let paths = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // A name is no command; a code span with a space, or `./`, is a command.
+        assert!(is_command("sh check.sh") && is_command("./run.sh"));
+        assert!(!is_command("pump_limit") && !is_command("scripts/check.sh"));
+        // Each path has a tie: the commands come in the order of the plan, each once.
+        let tie = proof_tie(&t, &paths(&["src/x.rs", "a.cfg"]));
+        assert_eq!(tie.untied, None);
+        let list: Vec<_> = tie
+            .commands
+            .iter()
+            .map(|c| (c.command.as_str(), c.task.as_str(), c.path.as_str()))
+            .collect();
+        assert_eq!(
+            list,
+            [
+                ("sh check.sh", "t1", "a.cfg"),
+                ("make test", "t2", "src/x.rs"),
+                ("./run.sh", "t2", "src/x.rs"),
+            ]
+        );
+        // The first path with no tie names the cause, and no command is listed.
+        for (path, why) in [
+            ("b.cfg", "a name"),
+            ("c.cfg", "a sentence"),
+            ("d.cfg", "skip"),
+        ] {
+            let tie = proof_tie(&t, &paths(&["a.cfg", path]));
+            assert_eq!(tie.untied.as_deref(), Some(path), "{why}");
+            assert!(tie.commands.is_empty(), "{why}");
+        }
     }
 
     #[test]

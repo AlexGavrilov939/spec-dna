@@ -5275,7 +5275,8 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         finish::write_plan(&repo.root, &repo.git, &plan).map_err(|e| Fatal::Io(e.message))?;
     }
     let lessons = finish::lessons_note(cfg.profile);
-    report_finish(slug, &folder, a, &plan, &cfg.pin, lessons);
+    let carried = facts.as_ref().map_or(Vec::new(), |f| f.ack.carried.clone());
+    report_finish(slug, &folder, a, &plan, &cfg.pin, lessons, &carried);
     Ok(0)
 }
 
@@ -5287,6 +5288,7 @@ fn report_finish(
     plan: &finish::Plan,
     pin: &str,
     lessons: Option<&str>,
+    carried: &[(usize, Vec<String>)],
 ) {
     let diff_of = |w: &finish::Write| init::unified_diff(&w.path, w.old.as_deref(), &w.new, false);
     if a.json {
@@ -5490,6 +5492,15 @@ fn report_finish(
             println!(
                 "an approver acknowledged the deviations in `acknowledged-by` (`spec-dna approve {slug} acceptance`)"
             );
+            // D139: a base follow-up carried the acknowledgement. The walk of the
+            // commits found each carry, and a later change of the record that took
+            // an entry away took it from the carry too.
+            for (n, list) in carried.iter().filter(|(_, l)| !l.is_empty()) {
+                println!(
+                    "follow-up {n} (base) carried the acknowledgement of {}",
+                    list.join(", ")
+                );
+            }
         } else {
             println!("the merge of the pull request acknowledges the deviations");
         }
