@@ -18,8 +18,8 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 - [x] t2: Change step 1 of `verify` and update the golden files. R: `init-engineer`. Files: `src/harness_text.rs`, `tests/golden/harness/skills/spec-dna-verify.md`. Verify: `cargo test` passes, and the golden files of `lite` do not change.
 - [x] t3: Write the rules in the reference pages. R: `docs-editor`. Files: `docs/harness.md`, `docs/evals.md`. Verify: `pre-commit run --all-files` passes.
 - [x] t4: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
-- [ ] t5: Run the acceptance pass: `spec-dna next verify-text` prints the prompt of `spec-dna accept verify-text`. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
-- [ ] t6: Run `spec-dna finish verify-text --dry-run`, read the diff, then run `spec-dna finish verify-text`. R: the main session. Files: none: `finish` deletes the folder of the change. Verify: `spec-dna finish verify-text --dry-run` passes.
+- [x] t5: Run the acceptance pass: `spec-dna next verify-text` prints the prompt of `spec-dna accept verify-text`. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
+- [x] t6: Run `spec-dna finish verify-text --dry-run`, read the diff, then run `spec-dna finish verify-text`. R: the main session. Files: none: `finish` deletes the folder of the change. Verify: `spec-dna finish verify-text --dry-run` passes.
 
 ## Risks
 
