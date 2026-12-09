@@ -197,7 +197,7 @@ spec-dna: no approval commit was made: ...
 - `already has the status` or `already acknowledged`: nothing is left to approve here. Check the branch in the message: another checkout can have the change that you mean.
 - `git commit failed`: read the output of git above the message. A hook or the signing stopped the commit. For `gpg failed to sign the data` with no terminal, run `export GPG_TTY=$(tty)` and try again.
 - ``committing `<path>` `` and nothing more: a hook or the signing waits for input, for example in a window of a pinentry. Answer it, or press Ctrl-C and run the command again.
-- `git ended with success and made no commit`: a hook took the commit away. Check the hooks of the repository, and `git status`.
+- `git ended with success and made no commit`: a hook took the commit away. Fix the hook. The index can keep the new text, so run `git restore --staged <path>` for the file of the artifact, then run `approve` again. Do not commit that text by hand: such a commit is no approval commit.
 - `gives no approval: a commit hook changed it`: follow the 2 git commands of the message, then fix the hook.
 
 ### No root takes an intent

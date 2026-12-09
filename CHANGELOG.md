@@ -58,12 +58,13 @@ Check these contract changes in your scripts:
 - A removed line can come back where the work only moved it or renamed its file, or where another commit added the same text between the plan and the work.
 - A file with CRLF and no final newline gets no relief for a line that the base appends, because its old last line changes.
 - While a merge of the base is not committed, `check --staged` can report SD929 for a record that is fresh after the merge commit.
-- Where a listed file differs from the accepted tree, the relief costs more git processes: `check` after `finish` took about 1.36 times as long as in 0.9.0, for example 765 ms against 551 ms at a load of 16 to 27. This is an accepted limit, above the usual bound of 1.10. A record whose files did not change costs 1 more process. A file of 3 million lines costs about 3 seconds.
+- Where a listed file differs from the accepted tree, the relief costs more git processes: `check` after `finish` took about 1.36 times as long as in 0.9.0 (the median of paired runs, about 200 ms more, at a load of 16 to 27). This is an accepted limit, above the usual bound of 1.10. A record whose files did not change costs 1 more process. A file of 3 million lines costs about 3 seconds.
 - An acknowledgement does not move to a new record.
 - On a branch that merged an added line of the base before `finish`, SD929 and `next` during that recipe can say that no commit of the branch holds the tree (a rebase), though the base changed a line. The steps that they name are still right.
 - The skill `verify` still says to run each command of `Proof`, also for merged work, where `next` shows them as optional.
 - `finish` finds only the full path of the folder in code, not a relative link.
 - `init` still writes literal paths into `watch-paths`.
+- When a hook takes the commit of `approve` away, the index can keep the new text. Run `git restore --staged <path>` before the next run.
 - `next` and `status` do not see work that merged earlier when the branch changes only the version marker of a generated file of `Files` ([#215](https://github.com/AlexGavrilov939/spec-dna/issues/215)).
 - For merged routine work with no record, `next` keeps the item of the review open ([#216](https://github.com/AlexGavrilov939/spec-dna/issues/216)).
 - The references that `finish` lists stay broken after it deletes the folder ([#217](https://github.com/AlexGavrilov939/spec-dna/issues/217)).
