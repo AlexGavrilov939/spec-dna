@@ -921,6 +921,14 @@ impl Git {
         self.run(&["checkout", "--quiet", "--", &spec]).map(|_| ())
     }
 
+    /// Sets the index entry of the file to the entry of `HEAD`. The working tree
+    /// stays as it is.
+    pub fn reset_index_to_head(&self, path: &str) -> Result<(), String> {
+        let spec = format!(":(literal){path}");
+        self.run(&["reset", "--quiet", "HEAD", "--", &spec])
+            .map(|_| ())
+    }
+
     /// The folder of the hooks, as git names it.
     pub fn hooks_dir(&self) -> Option<String> {
         let out = self.run(&["rev-parse", "--git-path", "hooks"]).ok()?;

@@ -462,6 +462,9 @@ fn approve_names_the_checkout_when_git_made_no_commit() {
         "made no commit",
         "branch `feature`",
         folder.as_ref(),
+        &format!(
+            "spec-dna restored `{INTENT}` in the index and in the working tree to the text of `HEAD`"
+        ),
     ] {
         assert!(err.contains(part), "{part}: {err}");
     }
