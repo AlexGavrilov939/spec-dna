@@ -1641,6 +1641,32 @@ fn status_names_the_wait_for_the_owner_as_an_item_of_a_person() {
     assert_named(&r, &step, " [person]");
 }
 
+/// Guard: a committed record that says `rejected` leaves the item open, and the
+/// 3 outputs name `rejected`.
+#[test]
+fn status_names_a_rejected_record() {
+    let r = built("standard");
+    commit_record(&r, "rejected");
+    let step = record_step(&r, " [skill: review]");
+    assert!(step.contains("says `rejected`"), "{step}");
+    assert_named(&r, &step, "");
+}
+
+/// Guard: a committed record that does not read leaves the item open, and the
+/// 3 outputs say that it does not read.
+#[test]
+fn status_names_a_record_that_is_not_valid() {
+    let r = built("standard");
+    r.write(RECORD, "this is = not a record [\n");
+    r.commit("a record that does not read");
+    let step = record_step(&r, " [skill: review]");
+    assert!(
+        step.contains("`docs/intent/valve-timeout/acceptance.toml` does not read"),
+        "{step}"
+    );
+    assert_named(&r, &step, "");
+}
+
 /// Guard: a done record, and a change that needs none, keep the line of `finish`.
 #[test]
 fn status_names_finish_with_a_done_record_and_with_no_need() {
