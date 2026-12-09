@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A base follow-up for a record that the base made stale: plan
 
