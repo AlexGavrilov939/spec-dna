@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # `next` reads merged work right after a marker edit, and ends the review item: plan
 
