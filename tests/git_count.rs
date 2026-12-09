@@ -117,6 +117,9 @@ fn a_stale_record_costs_status_and_next_no_repeated_check() {
     let (next, out) = git_calls(&r, &["next", SLUG]);
     // The state is the one with a follow-up: the check ran to its end.
     assert!(out.contains("--follow-up --brief"), "{out}");
+    // `next` names the follow-up exactly when the command does not refuse.
+    let (code, out, err) = r.run(&["accept", SLUG, "--follow-up", "--brief"]);
+    assert_eq!(code, 0, "{out}{err}");
     assert!(status <= 68, "status runs {status} git programs");
     assert!(next <= 69, "next runs {next} git programs");
 }

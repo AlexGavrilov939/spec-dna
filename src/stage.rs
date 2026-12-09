@@ -723,13 +723,14 @@ fn accept_item_of_record(
     );
     // The checks of `finish` step 5.2, by the one function that `finish` uses:
     // a check that is off stops neither of them.
-    let stale = match &rec {
+    // The reasons go on to the check for a follow-up, which would read them again.
+    let (stale, stale_why) = match &rec {
         Some(r) if on(Code::AcceptanceStale) => {
             let plan = acceptance::PlanScope::of(ch, head);
-            acceptance::stale(head_cfg, &repo.git, r, diff, &plan, Some(base_rev), false)
+            acceptance::stale_with(head_cfg, &repo.git, r, diff, &plan, Some(base_rev), false)
                 .map_err(Fatal::Io)?
         }
-        _ => None,
+        _ => (None, Vec::new()),
     };
     if on(Code::AcceptanceInvalid)
         && let Some(r) = &rec
@@ -838,6 +839,12 @@ fn accept_item_of_record(
                     is_code: &is_code,
                     diff,
                     plan: &plan_scope,
+                    // The reasons are known only when the check of SD929 ran.
+                    known_stale: rec
+                        .as_ref()
+                        .filter(|_| on(Code::AcceptanceStale))
+                        .map(|r| (r, &stale_why[..])),
+                    known_edited: Some(&edited),
                 })
             };
             // A fix of a note after the record needs no full run (D73 item 10). The
@@ -976,6 +983,17 @@ impl<'a> Ctx<'a> {
                 Ok(Some(b)) => now.push(b),
                 _ => return false,
             }
+        }
+        // A marker edit changes a line that holds a marker, so a text with no such
+        // line is work. This test reads no git data.
+        let has_marker = |b: &Vec<u8>| {
+            std::str::from_utf8(b).is_ok_and(|t| {
+                t.split('\n')
+                    .any(|l| floor::without_version(l.trim_end_matches('\r'), true).is_some())
+            })
+        };
+        if !now.iter().all(has_marker) {
+            return false;
         }
         let specs: Vec<(String, String)> = paths
             .iter()
