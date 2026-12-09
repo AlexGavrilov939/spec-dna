@@ -125,3 +125,7 @@ A real project finished a change whose code merged long before. 2 base commits t
 The rule no longer proves that the acceptor read each line of a listed file in the merged tree. It proves that each line that the acceptor read is there, in order, and that no line text that the work made rarer came back: a moved line can. An added line can change what the others mean: it can sit between the lines of the work, override one or make one dead. The base already had this trust for each path that `paths` does not list. A rebase, or a record that the base already has, gets no relaxation: merge the base.
 
 Good: a base commit that only adds lines costs no new acceptance and no new acknowledgement. Bad: a base commit that changes any line of a listed file still costs both, and a record whose hash differs costs a fixed number of more git processes. A follow-up after a merge of the base holds the base edits in its diff.
+
+### 2026-12-09: a base follow-up
+
+This ADR is at its hard budget. If the owner accepts [ADR 0044](0044-a-base-follow-up.md), it holds the rules of a base follow-up and of the carry of an acknowledgement.
