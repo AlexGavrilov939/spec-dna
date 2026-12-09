@@ -1548,3 +1548,107 @@ fn a_record_in_the_folder_of_an_old_plan_ends_the_note_and_gives_the_record_item
     let line = accept_line(&out).unwrap_or_else(|| panic!("{out}"));
     assert!(line.starts_with("[x] "), "{line}");
 }
+
+// The change `status-record-step`: `status` and the field `next` name the record
+// item while it is open.
+
+/// The open item of the record in `next`, with no box and no tail.
+fn record_step(r: &Repo, tail: &str) -> String {
+    let out = next_text(r);
+    items(&out)
+        .into_iter()
+        .find_map(|l| l.strip_prefix("[ ] ")?.strip_suffix(tail))
+        .unwrap_or_else(|| panic!("no open item with `{tail}` in\n{out}"))
+        .to_string()
+}
+
+/// The line `next:` of `status`, with no indent.
+fn status_next(r: &Repo) -> String {
+    let (code, out, err) = r.run(&["status"]);
+    assert_eq!(code, 0, "{out}{err}");
+    out.lines()
+        .find_map(|l| l.strip_prefix("  next: "))
+        .unwrap_or_else(|| panic!("no line `next:` in\n{out}"))
+        .to_string()
+}
+
+/// `status` and the 2 JSON outputs name `step`. `tail` ends the line of
+/// `status`.
+fn assert_named(r: &Repo, step: &str, tail: &str) {
+    assert_eq!(status_next(r), format!("{step}{tail}"));
+    let field = format!("\"next\":\"{step}\"");
+    let (code, status, err) = r.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{status}{err}");
+    assert!(status.contains(&field), "{field}\nnot in\n{status}");
+    let next = next_json(r);
+    assert!(next.contains(&field), "{field}\nnot in\n{next}");
+}
+
+/// The line of `finish` is the last item, and each output names it.
+fn assert_finish_named(r: &Repo) {
+    let out = next_text(r);
+    let step = items(&out)
+        .last()
+        .and_then(|l| l.strip_prefix("[ ] ")?.strip_suffix(" [skill: finish]"))
+        .unwrap_or_else(|| panic!("no line of `finish` last in\n{out}"))
+        .to_string();
+    assert!(step.contains("spec-dna finish valve-timeout"), "{step}");
+    assert_named(r, &step, "");
+}
+
+#[test]
+fn status_names_a_record_that_a_base_commit_made_stale() {
+    let (r, _) = merged_life();
+    commit_record(&r, "accepted");
+    assert_finish_named(&r);
+    r.git(&["checkout", "-q", "main"]);
+    replace_in(&r, BUILD_CFG, "b = 2", "b = 3");
+    r.commit("c6: the base edits the line of the work");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "feature"]);
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge main", "main"]);
+    let step = record_step(&r, " [skill: review]");
+    assert!(
+        step.contains("is stale, because the base changed"),
+        "{step}"
+    );
+    let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert_named(&r, &step, "");
+}
+
+#[test]
+fn status_names_the_acceptor_while_the_change_has_no_record() {
+    let r = built("standard");
+    let step = record_step(&r, " [skill: review]");
+    assert!(
+        step.contains("spec-dna accept valve-timeout --brief"),
+        "{step}"
+    );
+    assert_named(&r, &step, "");
+}
+
+#[test]
+fn status_names_the_wait_for_the_owner_as_an_item_of_a_person() {
+    let r = built("standard");
+    for _ in 0..2 {
+        commit_record(&r, "rejected");
+        r.git(&["rm", "-q", RECORD]);
+        r.commit("delete the record");
+    }
+    let step = record_step(&r, " [person]");
+    assert!(step.starts_with("wait for the owner:"), "{step}");
+    assert_named(&r, &step, " [person]");
+}
+
+/// Guard: a done record, and a change that needs none, keep the line of `finish`.
+#[test]
+fn status_names_finish_with_a_done_record_and_with_no_need() {
+    let r = built("standard");
+    commit_record(&r, "accepted");
+    assert_finish_named(&r);
+    let cfg = config("standard").replace("acceptance-for = \"all\"\n", "");
+    let r = built_with_config(&cfg);
+    assert!(next_text(&r).contains("review the diff against"));
+    assert_finish_named(&r);
+}

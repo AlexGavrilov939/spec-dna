@@ -1,0 +1,102 @@
+format = 2
+change = "status-record-step"
+scope = ["CHANGELOG.md", "docs/commands.md", "src/stage.rs", "tests/accept_next.rs"]
+paths = ["src/stage.rs", "tests/accept_next.rs"]
+tree = "7b235c3a23399395"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "1ed700c91c96a337"
+session = "bf8ae96c-b630-49bf-92bf-bd75fb1d8eb6"
+agent = "unknown"
+result = "accepted"
+model = "claude-opus-5-5"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `cargo test --test accept_next` passes (47 tests). `pre-commit run --all-files`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass (97 test binaries, 4540 passed, 0 failed)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, no record: in a test repository with the fixture of `tests/accept_next.rs`, the line `next:` of `status`, the field `next` of `status --json` and of `next --json` give the prompt of the acceptor. `finish --dry-run` stops with SD927."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, one committed `rejected` record: the 3 outputs give the item that says `rejected`. `finish --dry-run` stops with SD930."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, a committed record that is not valid TOML: the 3 outputs give the item that says the record does not read. `finish --dry-run` stops with SD928."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, a stale record after a code edit: the 3 outputs give the stale item. `finish --dry-run` stops with SD929."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, a new record that is not committed, and an uncommitted edit of a committed `accepted` record: the 3 outputs give the item that says to commit the record. `finish --dry-run` stops at step 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 1 and 2, 2 rejected records: the line `next:` gives the wait for the owner and ends with ` [person]`. The 2 JSON fields give the same text with no tail. `finish --dry-run` stops."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3, a done record or no record item: with a committed `accepted` record, in the profile `lite`, and with no `acceptance-for`, the 3 outputs give the line of `finish`, and `finish --dry-run` exits 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3, the other stages: `test` (no `covers:` tag), `build` (an open task), `closed`, and the policy `none`. The 3 outputs give the last item, the same as the old binary."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4, outputs: I built the head tree with the base `src/stage.rs` and compared it with the new binary on 14 test repositories. These are the same: the `items` of `next --json`, the text of `next`, each line of `status` but `next:`, `status --json` with no field `next`, and the field order of the 2 JSON outputs. Only `next` differs, and only where the record item is open."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4, git: with `GIT_TRACE` to a file, the old and the new binary ran the same set of git commands for `status` and `next` in each of the 14 repositories (28 pairs). Only the order differs between runs, from parallel threads."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "2 changes in one repository: one with no record, one with a committed `accepted` record. `status` gives the record item for the first change and the line of `finish` for the second. `next --json` of each change gives the same."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Plan task t1: the 4 new tests against the base `src/stage.rs`. The 3 tests of rule 1 fail, and the guard test passes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Limit: in the stage `deploy`, the checklist has at most 8 items, below `MAX_ITEMS` (10). Thus `limit` cannot remove the record item. The field `record` of `Report` is a guard only, as the plan says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "This repository: `status` gives the prompt of the acceptor for `status-record-step` while its record is absent."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Docs and scope: the sections `next` and `status` of `docs/commands.md` and the 0.9.1 notes of `CHANGELOG.md` agree with the behavior. No other doc, skill text or schema says that `next` is the last item. Each file of the diff is in `Files` or in the folder of the change. ADR 0006 and ADR 0032 do not define the field `next`."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "tests/accept_next.rs"
+line = 1552
+text = "The new tests check 3 open record items of rule 1: no record, a record that a base commit made stale, and the wait for the owner. No test checks the 3 outputs for one `rejected` record, a record that is not valid, the profile `lite`, or a stage other than `deploy` (rule 3). Manual runs give the right outputs, and each open item uses the same code path."
