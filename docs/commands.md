@@ -1294,7 +1294,7 @@ change dose: class routine, proposal higher-risk (moment code)
 With `--json`, the output is one object:
 
 ```json
-{"version":"0.9.1","base":"3f2a9c1b7e0d4a11...","changes":[{"slug":"dose","class":"routine","proposal":"higher-risk","moment":"code","below":true,"implements":null,"rows":[{"row":"watch","floor":"higher-risk","text":"`ci/test.yml` matches `ci/**` of `watch-paths`","path":"ci/test.yml","glob":"ci/**"}]}],"diff":null,"notes":[]}
+{"version":"0.9.2","base":"3f2a9c1b7e0d4a11...","changes":[{"slug":"dose","class":"routine","proposal":"higher-risk","moment":"code","below":true,"implements":null,"rows":[{"row":"watch","floor":"higher-risk","text":"`ci/test.yml` matches `ci/**` of `watch-paths`","path":"ci/test.yml","glob":"ci/**"}]}],"diff":null,"notes":[]}
 ```
 
 `base` is a commit, or `null`. `class` is a string, or `null` for an intent with no valid `class`. `below` is true when the class (`routine` when it is not set) is below the proposal. `implements` is the id of a field that counts, else `null`. `rows` lists each row that applies, with no limit. Each item has `row`, `floor` and `text`, and the fields of its row: `id` and `layer` for `layer-delta`; `id`, `layer` and `path` for `layer-diff`; `path` and `glob` for `path` and `watch`; `files`, `lines`, `max_files` and `max_lines` for `size`; `path` and `role` for `owner`. `diff` is `{"proposal","moment","rows"}` for the paths of the block `diff`, or `null` when both sets of paths are empty. `notes` holds the notes of the text output, with the same text.
@@ -2125,7 +2125,7 @@ An unknown layout stops with exit code 3 and writes nothing: `.specify/` or `spe
 
 ### The binary of the pin
 
-Each command that reads the pin of `spec-dna.toml` runs the installed binary of the pin, when 3 facts are true. The pin and this binary are 3 numbers. The pin is 0.8.0 or later. The pin is older than this binary. For example, the binary 0.9.1 runs the binary of the pin 0.8.0, 0.8.1, 0.8.2 or 0.9.0. The binary of the pin is the file `<versions>/<pin>/bin/spec-dna`. [Keep 2 versions](quickstart.md#keep-2-versions) gives the folder `<versions>` and the install steps.
+Each command that reads the pin of `spec-dna.toml` runs the installed binary of the pin, when 3 facts are true. The pin and this binary are 3 numbers. The pin is 0.8.0 or later. The pin is older than this binary. For example, the binary 0.9.2 runs the binary of the pin 0.8.0, 0.8.1, 0.8.2, 0.9.0 or 0.9.1. The binary of the pin is the file `<versions>/<pin>/bin/spec-dna`. [Keep 2 versions](quickstart.md#keep-2-versions) gives the folder `<versions>` and the install steps.
 
 | Command | Binary of the pin installed | Not installed |
 | --- | --- | --- |
