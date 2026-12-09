@@ -3808,7 +3808,7 @@ const NAMES: &str = "# See docs/intent/dose/spec.md\n# docs/intent/dose-2/spec.m
 
 fn warning(places: &[&str]) -> String {
     let mut out = format!(
-        "warning: {} line(s) in files that are no documents name the folder `{FOLDER}`, which `finish` deletes (SD906 reports each line in `standard` and `strict`); edit each one:\n",
+        "warning: {} line(s) in files that are no documents name the folder `{FOLDER}`, which `finish` deletes (`check` reports a line of a tracked file as SD906, where that code is on); edit each one:\n",
         places.len()
     );
     for p in places {

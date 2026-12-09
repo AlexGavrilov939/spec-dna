@@ -1057,12 +1057,12 @@ With `--dry-run`, the first 2 lines say `would re-pin` and `would hold`. The `<r
 If no step stops, `finish` first searches for the lines that name the folder in other files. Step 0 finds the links of documents, but not a comment in code. The search reads the tracked files, and the untracked files that git does not ignore. The check SD906 uses the same search ([diagnostics.md](diagnostics.md#checks-of-the-change-lifecycle)). It looks for the path `<intent folder>/<slug>`, and then the end of the line or a character that is no letter, digit, `-` or `_`. Before the path, it needs the start of the line or a character that is no letter, digit, `-`, `_`, `.` or `/`. It skips the documents of the corpus, the folder itself and `.spec-dna/`. For one or more lines, `finish` and `finish --dry-run` print this warning on stderr before any write, also with `--json`:
 
 ```text
-warning: 2 line(s) in files that are no documents name the folder `docs/intent/dose`, which `finish` deletes (SD906 reports each line in `standard` and `strict`); edit each one:
+warning: 2 line(s) in files that are no documents name the folder `docs/intent/dose`, which `finish` deletes (`check` reports a line of a tracked file as SD906, where that code is on); edit each one:
   src/dose.py:3
   tests/test_dose.py:12
 ```
 
-The warning stops nothing, and it changes no exit code and no JSON. A run that stops at a step prints no such warning. The search finds only the full path of the folder, not a relative link. After the commit of `finish`, `check` reports each such line of a tracked file as SD906, a warning in `standard` and `strict`, and off in `lite`.
+The warning stops nothing, and it changes no exit code and no JSON. A run that stops at a step prints no such warning. The search finds only the full path of the folder, not a relative link. After the commit of `finish`, `check` reports each such line of a tracked file as SD906, a warning in `standard` and `strict`, and off in `lite`. The list of `finish` can also hold an untracked file, which SD906 never reads.
 
 Then `finish` writes all the files in one pass. Then it deletes the tracked files of the folder and stages each path with `git add -A`. It makes no commit: the author reads the diff and commits it in the pull request of the code or in a pull request of its own.
 
