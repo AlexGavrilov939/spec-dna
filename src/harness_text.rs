@@ -1339,4 +1339,35 @@ mod tests {
             assert!(b.contains(first), "{s:?}");
         }
     }
+
+    /// Step 1 of the skill `verify` for `standard` and `strict` (rule 1 of the
+    /// spec `verify-text`, decision D146).
+    const VERIFY_STEP_1: &str = "1. Run each command of `Proof` in `plan.md` that `spec-dna next <slug>` asks for. Read the whole output of each command. Where `next` marks a command `optional`, read the command first, and do not run a command that acts on a shared environment.";
+
+    #[test]
+    fn verify_step_1_asks_only_for_the_proof_that_next_asks_for() {
+        for profile in [Profile::Standard, Profile::Strict] {
+            let b = body(Skill::Verify, profile);
+            assert!(
+                b.lines().any(|l| l == VERIFY_STEP_1),
+                "{profile:?}: step 1 of verify is not the text of D146:\n{b}"
+            );
+        }
+    }
+
+    /// The body of the golden file of 0.7.1: the text between the front matter
+    /// and the marker.
+    fn golden_body(file: &str) -> &str {
+        let rest = file.split_once("\n---\n\n").expect("front matter").1;
+        rest.split_once("\n\n<!-- spec-dna harness")
+            .expect("marker")
+            .0
+    }
+
+    #[test]
+    fn verify_of_lite_keeps_the_bytes_of_0_7_1() {
+        let golden = include_str!("../tests/golden/harness/skills-0.7.1/spec-dna-verify.md");
+        assert_eq!(body(Skill::Verify, Profile::Lite), golden_body(golden));
+        assert!(!body(Skill::Verify, Profile::Lite).contains(VERIFY_STEP_1));
+    }
 }
