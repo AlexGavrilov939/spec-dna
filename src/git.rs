@@ -1365,6 +1365,36 @@ impl Git {
             .collect())
     }
 
+    /// All merge bases of 2 revisions (`git merge-base --all`), in the order that
+    /// git prints them. One entry for a normal history. The base follow-up reads
+    /// it: 2 or more merge bases are a case that its rule cannot decide (D138).
+    pub fn merge_bases(&self, a: &str, b: &str) -> Result<Vec<String>, String> {
+        let out = self.run(&["merge-base", "--all", a, b])?;
+        Ok(String::from_utf8_lossy(&out)
+            .lines()
+            .map(str::to_string)
+            .collect())
+    }
+
+    /// The commits of `from..to`, with no merge commit, that change one of the
+    /// literal paths, newest first. It runs one git command. The base follow-up
+    /// uses it for the part `=== base ===` of its brief (D137).
+    pub fn commits_between(
+        &self,
+        from: &str,
+        to: &str,
+        paths: &[String],
+    ) -> Result<Vec<String>, String> {
+        let range = format!("{from}..{to}");
+        let specs: Vec<String> = paths.iter().map(|p| format!(":(literal){p}")).collect();
+        let mut args = vec!["rev-list", "--no-merges", &range, "--"];
+        args.extend(specs.iter().map(String::as_str));
+        Ok(String::from_utf8_lossy(&self.run(&args)?)
+            .lines()
+            .map(str::to_string)
+            .collect())
+    }
+
     /// The tip of the branch that the lifecycle base `base` starts (design 0.8.0,
     /// D3 item 8). It is `HEAD`, with one case: on the test merge that a code host
     /// makes for a pull request, `HEAD` is a merge commit with 2 parents. Its

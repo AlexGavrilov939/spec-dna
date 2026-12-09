@@ -3149,3 +3149,679 @@ fn next_gives_no_false_note_for_a_path_that_files_already_lists() {
         "{out}"
     );
 }
+
+// The carry of an acknowledgement (change `base-follow-up`, rule 5; design 0.9.2,
+// D139). The fixture is work that merged earlier: the base holds the plan and the
+// work, the branch accepts the change, then the base changes a line of a listed
+// file. The change is routine, with `acceptance-for = "all"` and
+// `approval = "branch"`. A test with "guard" in its comment passes on 0.9.1 too.
+
+const PUMP: &str = "pump-limit";
+const PUMP_INTENT: &str = "docs/intent/pump-limit/intent.md";
+const PUMP_PLAN: &str = "docs/intent/pump-limit/plan.md";
+const PUMP_RECORD: &str = "docs/intent/pump-limit/acceptance.toml";
+const CFG: &str = "build.cfg";
+const GHOST: &str = "ghost@example.com";
+
+fn pump_config() -> String {
+    format!(
+        "profile = \"standard\"\n\n[change]\npolicy = \"three-class\"\ngate = \"block\"\nacceptance-for = \"all\"\n{}\n[rules]\nSD608 = \"off\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[layers.intent]\ntypes = [\"intent\", \"spec\", \"plan\"]\nkeep = \"until-finished\"\n",
+        branch_keys(&[APPROVER])
+    )
+}
+
+fn pump_plan(done: bool) -> String {
+    let tick = if done { "x" } else { " " };
+    format!(
+        "---\nstatus: approved\n---\n# Pump limit\n\n## Files\n\n- `{CFG}`\n\n## Order\n\n- [{tick}] t1: Set the limit. Files: `{CFG}`. Verify: read the file.\n\n## Risks\n\n- A low limit.\n\n## Proof\n\nRead the file.\n"
+    )
+}
+
+/// `build.cfg` with 12 lines `k<n> = 1`, and the line `k<n>` set to `value`.
+fn pump_cfg(set: Option<(usize, &str)>) -> String {
+    (1..=12)
+        .map(|n| match set {
+            Some((k, v)) if k == n => format!("k{n} = {v}\n"),
+            _ => format!("k{n} = 1\n"),
+        })
+        .collect()
+}
+
+/// `main` has the plan and, in a later commit, the work. The branch `feature`
+/// starts at `main`.
+fn pump_repo() -> Repo {
+    pump_repo_with(&pump_config())
+}
+
+fn pump_repo_with(config: &str) -> Repo {
+    let r = Repo::with_config(config);
+    r.write(CFG, &pump_cfg(None));
+    r.write("README.md", "# Project\n");
+    r.commit("base");
+    r.write(
+        PUMP_INTENT,
+        "---\nstatus: accepted\nclass: routine\n---\n# Pump limit\n\n## Intent\n\nLimit the pump.\n\n## Why now\n\nA pump ran dry.\n\n## Out of scope\n\n- An alarm.\n",
+    );
+    r.write(PUMP_PLAN, &pump_plan(false));
+    r.commit("the intent and the plan");
+    r.write(CFG, &pump_cfg(Some((3, "2"))));
+    r.write(PUMP_PLAN, &pump_plan(true));
+    r.commit("the work");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r
+}
+
+/// The acceptor writes the record: 3 deviations, one attempt, and a note on
+/// `build.cfg` when `note` is true. The record is committed alone.
+fn pump_accept(r: &Repo, note: bool) {
+    let (code, out, err) = r.run(&["accept", PUMP, "--session", "s1"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out, err) = r.run(&["accept", PUMP, "--brief"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let hash = out.lines().last().unwrap().strip_prefix("brief ").unwrap();
+    let mut t = r
+        .read(PUMP_RECORD)
+        .replacen("brief = \"pending\"", &format!("brief = \"{hash}\""), 1)
+        .replace("result = \"pending\"", "result = \"accepted\"");
+    t.push_str("\n[[attempt]]\nacceptor = 1\ntext = \"Set the limit to 0.\"\noutcome = \"held\"\n");
+    for n in 1..=3 {
+        t.push_str(&format!(
+            "\n[[deviation]]\nid = \"d{n}\"\nkind = \"plan\"\ntext = \"The limit moved ({n}).\"\nverdict = \"accepted\"\n"
+        ));
+    }
+    if note {
+        t.push_str("\n[[finding]]\nacceptor = 1\nseverity = \"note\"\npath = \"build.cfg\"\ntext = \"The limit is not needed.\"\n");
+    }
+    r.write(PUMP_RECORD, &t);
+    r.commit_as("record", AGENT);
+}
+
+fn pump_approve(r: &Repo) -> (i32, String, String) {
+    as_person(r, APPROVER, &["approve", PUMP, "acceptance"])
+}
+
+/// A base commit changes the line `k10` after the acceptance. The branch merges
+/// the base. The record is stale because of the base.
+fn pump_base_edit(r: &Repo) {
+    r.git(&["checkout", "-q", "main"]);
+    r.write(CFG, &pump_cfg(Some((10, "9"))));
+    r.commit("main moves on");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "feature"]);
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge main", "main"]);
+}
+
+/// The record that has the 3 deviations, a note, and the entry of the approver. The
+/// base changed `build.cfg` after that.
+fn acknowledged_and_stale() -> Repo {
+    let r = pump_repo();
+    pump_accept(&r, false);
+    let (code, out, err) = pump_approve(&r);
+    assert_eq!(code, 0, "{out}{err}");
+    pump_base_edit(&r);
+    // The precondition: the acknowledgement counts, and the base made the record stale.
+    let (code, all) = pump_finish_dry_run(&r);
+    assert_eq!(code, 1, "{all}");
+    assert!(
+        all.contains("the base changed `build.cfg` after the acceptance"),
+        "{all}"
+    );
+    assert!(!has(&all, "SD932") && !has(&all, "SD934"), "{all}");
+    r
+}
+
+/// The brief and the command of a base follow-up. The record in the working tree
+/// gets the entry, with the values that the agent writes still `pending`. The result
+/// is the hash of the brief.
+fn pump_entry(r: &Repo) -> String {
+    let (code, brief, err) = r.run(&["accept", PUMP, "--follow-up", "--brief"]);
+    assert_eq!(code, 0, "{brief}{err}");
+    let hash = brief
+        .lines()
+        .last()
+        .unwrap()
+        .strip_prefix("brief ")
+        .unwrap()
+        .to_string();
+    let (code, out, err) = r.run(&["accept", PUMP, "--follow-up", "--session", "s2"]);
+    assert_eq!(code, 0, "{out}{err}");
+    hash
+}
+
+/// The values of the agent in the entry that `pump_entry` wrote. `edit` changes the
+/// text before it is written. The file is written and not committed.
+fn pump_fill(r: &Repo, hash: &str, edit: impl FnOnce(String) -> String) {
+    let t = r
+        .read(PUMP_RECORD)
+        .replacen("brief = \"pending\"", &format!("brief = \"{hash}\""), 1)
+        .replacen("result = \"pending\"", "result = \"accepted\"", 1)
+        .replacen(
+            "text = \"pending\"",
+            "text = \"The hunk changes `k10`.\"",
+            1,
+        );
+    r.write(PUMP_RECORD, &edit(t));
+}
+
+/// The base follow-up as an agent writes it: the brief, the command, the values
+/// of the agent, and the commit of the record alone. With `split`, the first
+/// commit holds the entry as the command wrote it, and the second commit holds the
+/// values of the agent. `edit` changes the text of the record before the last commit.
+fn pump_follow_up(r: &Repo, split: bool, edit: impl FnOnce(String) -> String) {
+    let hash = pump_entry(r);
+    if split {
+        r.commit_as("the entry of the follow-up", AGENT);
+    }
+    pump_fill(r, &hash, edit);
+    r.commit_as("the values of the follow-up", AGENT);
+}
+
+fn pump_finish_dry_run(r: &Repo) -> (i32, String) {
+    let (code, out, err) = r.run(&["finish", PUMP, "--dry-run"]);
+    (code, format!("{out}{err}"))
+}
+
+const CARRY_LINE: &str = "follow-up 1 (base) carried the acknowledgement of approver@example.com";
+
+/// The acknowledgement stays, and `finish` and `check` pass.
+fn assert_carried(r: &Repo) {
+    let (code, all) = pump_finish_dry_run(r);
+    assert_eq!(code, 0, "{all}");
+    for c in ["SD928", "SD929", "SD932", "SD934"] {
+        assert!(!has(&all, c), "{c}: {all}");
+    }
+    assert!(all.contains("Deviations: 3"), "{all}");
+    // Step 5.3 prints the line of the carry after the line of the approver.
+    let approver_line = all
+        .find("acknowledged the deviations in `acknowledged-by`")
+        .unwrap_or_else(|| panic!("no line of the approver in\n{all}"));
+    let carry_line = all
+        .find(CARRY_LINE)
+        .unwrap_or_else(|| panic!("no line of the carry in\n{all}"));
+    assert!(approver_line < carry_line, "{all}");
+    assert!(
+        r.read(PUMP_RECORD)
+            .contains(&format!("acknowledged-by = [\"{APPROVER}\"]"))
+    );
+    let (code, out, err) = r.run(&["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!has(&out, "SD932") && !has(&out, "SD934"), "{out}");
+}
+
+#[test]
+fn a_base_follow_up_in_a_commit_of_its_own_carries_the_acknowledgement() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, false, |t| t);
+    let t = r.read(PUMP_RECORD);
+    assert!(t.contains("kind = \"base\""), "{t}");
+    assert!(
+        t.contains(&format!("carried = [\"{APPROVER}\"]")),
+        "the entry lists what the walk counted: {t}"
+    );
+    assert_carried(&r);
+}
+
+/// Guard of W5: the entry in one commit, and the values of the agent in the next
+/// commit, keep the acknowledgement too.
+#[test]
+fn a_base_follow_up_in_2_commits_carries_the_acknowledgement() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, true, |t| t);
+    assert_carried(&r);
+}
+
+/// W6: `carried` lists an e-mail that did not count. SD932 has the new message,
+/// and the entry of the approver gives the message of 0.9.1.
+#[test]
+fn a_carried_entry_that_did_not_count_gives_the_new_message_of_sd932() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, false, |t| {
+        t.replacen(
+            &format!("carried = [\"{APPROVER}\"]"),
+            &format!("carried = [\"{APPROVER}\", \"{GHOST}\"]"),
+            1,
+        )
+    });
+    let (_, out, err) = r.run(&["check"]);
+    let head = r.git_out(&["rev-parse", "HEAD"]);
+    let want = format!(
+        "follow-up 1 lists `{GHOST}` in `carried`, and no acknowledgement of `{GHOST}` counted before its commit {}; remove the entry, and run the follow-up again",
+        &head[..12]
+    );
+    assert!(has(&out, "SD932"), "{out}{err}");
+    assert!(out.contains(&want), "{out}{err}");
+    // The commit cleared the entries, so the entry of the approver gives the
+    // message of 0.9.1 too.
+    assert!(
+        out.contains(&format!(
+            "the entry `{APPROVER}` of `acknowledged-by` does not count"
+        )),
+        "{out}{err}"
+    );
+}
+
+/// Guard of W4: a commit that adds a base entry and also changes the verdict of a
+/// deviation clears the entries. The message is the message of 0.9.1 for each
+/// entry, and it is not the message of `carried`.
+#[test]
+fn a_base_entry_that_also_changes_a_verdict_gives_the_message_of_0_9_1() {
+    let r = acknowledged_and_stale();
+    let entry = format!(
+        "\n[[follow-up]]\nkind = \"base\"\nbrief = \"0123456789abcdef\"\nsession = \"s2\"\nagent = \"unknown\"\ntree = \"0123456789abcdef\"\ncloses = []\ncarried = [\"{APPROVER}\"]\nresult = \"accepted\"\ntext = \"Checked.\"\n"
+    );
+    let t = r.read(PUMP_RECORD).replacen(
+        "id = \"d1\"\nkind = \"plan\"\ntext = \"The limit moved (1).\"\nverdict = \"accepted\"",
+        "id = \"d1\"\nkind = \"plan\"\ntext = \"The limit moved (1).\"\nverdict = \"rejected\"",
+        1,
+    );
+    assert!(t.contains("verdict = \"rejected\""), "{t}");
+    r.write(PUMP_RECORD, &format!("{t}{entry}"));
+    r.commit_as("a base entry and a verdict", AGENT);
+    let (_, out, err) = r.run(&["check"]);
+    assert!(has(&out, "SD932"), "{out}{err}");
+    assert!(
+        out.contains(&format!(
+            "the entry `{APPROVER}` of `acknowledged-by` does not count"
+        )),
+        "{out}{err}"
+    );
+    assert!(!out.contains("in `carried`"), "{out}{err}");
+}
+
+/// Guard: a note follow-up clears the line, so SD934 asks for a new
+/// acknowledgement, as in 0.9.1.
+#[test]
+fn a_note_follow_up_still_needs_a_new_acknowledgement() {
+    let r = pump_repo();
+    pump_accept(&r, true);
+    let (code, out, err) = pump_approve(&r);
+    assert_eq!(code, 0, "{out}{err}");
+    // The fix of the note: an edit of the branch.
+    r.write(CFG, &pump_cfg(Some((3, "3"))));
+    r.commit("the fix of the branch");
+    let (code, brief, err) = r.run(&["accept", PUMP, "--follow-up", "--brief"]);
+    assert_eq!(code, 0, "{brief}{err}");
+    let hash = brief
+        .lines()
+        .last()
+        .unwrap()
+        .strip_prefix("brief ")
+        .unwrap();
+    let (code, out, err) = r.run(&["accept", PUMP, "--follow-up", "--session", "s2"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let t = r
+        .read(PUMP_RECORD)
+        .replacen("brief = \"pending\"", &format!("brief = \"{hash}\""), 1)
+        .replacen("result = \"pending\"", "result = \"accepted\"", 1)
+        .replacen("text = \"pending\"", "text = \"The fix is right.\"", 1);
+    assert!(
+        t.contains("acknowledged-by = []"),
+        "the command clears: {t}"
+    );
+    r.write(PUMP_RECORD, &t);
+    r.commit_as("the follow-up of the note", AGENT);
+    let (code, all) = pump_finish_dry_run(&r);
+    assert_eq!(code, 1, "{all}");
+    assert!(has(&all, "SD934"), "{all}");
+    assert!(!all.contains("carried the acknowledgement"), "{all}");
+}
+
+/// After a carry the author counts, so `approve` has nothing to add.
+#[test]
+fn approve_after_a_carry_is_a_refusal() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, false, |t| t);
+    let head = r.git_out(&["rev-parse", "HEAD"]);
+    let (code, out, err) = pump_approve(&r);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("already acknowledged"), "{err}");
+    assert_eq!(r.git_out(&["rev-parse", "HEAD"]), head, "no new commit");
+}
+
+/// The acknowledgement is gone: `check` gives the old message of SD932, and `finish`
+/// stops and does not carry. It returns the output of `check`.
+fn assert_cleared(r: &Repo) -> String {
+    let (code, out, err) = r.run(&["check"]);
+    let all = format!("{out}{err}");
+    assert_eq!(code, 1, "{all}");
+    assert!(has(&all, "SD932"), "{all}");
+    assert!(
+        all.contains(&format!(
+            "the entry `{APPROVER}` of `acknowledged-by` does not count"
+        )),
+        "{all}"
+    );
+    assert!(!all.contains("in `carried`"), "{all}");
+    let (code, all) = pump_finish_dry_run(r);
+    assert_eq!(code, 1, "{all}");
+    assert!(!all.contains("carried the acknowledgement"), "{all}");
+    all
+}
+
+/// W1: the commit of the base entry also changes another path. The commit is no
+/// record commit, so the entries do not count (a guard: 0.9.1 gives the same).
+#[test]
+fn a_base_follow_up_that_shares_its_commit_with_another_path_does_not_carry() {
+    let r = acknowledged_and_stale();
+    let hash = pump_entry(&r);
+    pump_fill(&r, &hash, |t| t);
+    r.write("README.md", "# Project, edited\n");
+    r.commit_as("the follow-up and the readme", AGENT);
+    let all = assert_cleared(&r);
+    assert!(all.contains("and `README.md`"), "{all}");
+}
+
+/// W3: the commit of the base entry also adds an e-mail to `acknowledged-by`, and
+/// `carried` lists it. An agent cannot give itself a count: no entry counts.
+#[test]
+fn a_base_follow_up_that_adds_an_e_mail_to_acknowledged_by_carries_nothing() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, false, |t| {
+        t.replacen(
+            &format!("acknowledged-by = [\"{APPROVER}\"]"),
+            &format!("acknowledged-by = [\"{APPROVER}\", \"{GHOST}\"]"),
+            1,
+        )
+        .replacen(
+            &format!("carried = [\"{APPROVER}\"]"),
+            &format!("carried = [\"{APPROVER}\", \"{GHOST}\"]"),
+            1,
+        )
+    });
+    let all = assert_cleared(&r);
+    let (_, out, err) = r.run(&["check"]);
+    assert!(
+        format!("{out}{err}").contains(&format!(
+            "the entry `{GHOST}` of `acknowledged-by` does not count"
+        )),
+        "{out}{err}"
+    );
+    assert!(!all.contains("carried the acknowledgement"), "{all}");
+}
+
+/// W6: `carried` lists fewer entries than counted (here none). No fewer is allowed.
+#[test]
+fn a_carried_list_with_fewer_entries_than_counted_does_not_carry() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, false, |t| {
+        t.replacen(&format!("carried = [\"{APPROVER}\"]"), "carried = []", 1)
+    });
+    assert_cleared(&r);
+}
+
+/// W5: 2 new entries in one commit.
+#[test]
+fn a_commit_with_2_new_base_entries_does_not_carry() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, false, |t| {
+        let entry = t[t.find("[[follow-up]]").unwrap()..].to_string();
+        format!("{t}\n{entry}")
+    });
+    assert_cleared(&r);
+}
+
+/// W5: the last entry can change only where it was `pending`. A later commit that
+/// edits a finished entry clears the entries that the first commit carried.
+#[test]
+fn an_edit_of_a_finished_base_entry_clears_the_carried_entries() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, false, |t| t);
+    assert_carried(&r);
+    let t = r.read(PUMP_RECORD).replacen(
+        "The hunk changes `k10`.",
+        "The hunk changes `k10` and `k11`.",
+        1,
+    );
+    r.write(PUMP_RECORD, &t);
+    r.commit_as("an edit of the text of the follow-up", AGENT);
+    assert_cleared(&r);
+}
+
+/// W5: a commit that fills the values of the entry and also adds a value that was
+/// not `pending` (here `tree`, with the entry of the first commit) does not carry.
+#[test]
+fn a_fill_that_changes_another_key_of_the_entry_does_not_carry() {
+    let r = acknowledged_and_stale();
+    let hash = pump_entry(&r);
+    r.commit_as("the entry of the follow-up", AGENT);
+    pump_fill(&r, &hash, |t| {
+        let from = t.find("[[follow-up]]").unwrap();
+        let at = from + t[from..].find("tree = \"").unwrap();
+        let (head, tail) = t.split_at(at + "tree = \"".len());
+        format!("{head}0{tail}")
+    });
+    r.commit_as("the values and a tree", AGENT);
+    assert_cleared(&r);
+}
+
+/// W4 is byte-strict outside the follow-up entries: a TOML comment after the text of
+/// a deviation changes no parsed value, but it changes the text that the approver
+/// acknowledged. The entries are cleared, as in 0.9.1: SD932 names each entry, and
+/// `finish` stops.
+#[test]
+fn a_comment_after_a_deviation_text_does_not_carry() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, false, |t| {
+        let line = "text = \"The limit moved (3).\"\n";
+        assert!(t.contains(line), "{t}");
+        t.replacen(
+            line,
+            &format!("{line}# the approver also accepts removing the limit\n"),
+            1,
+        )
+    });
+    // `finish` stops at SD932 (step 5.2), before it reads SD934 (step 5.3).
+    let all = assert_cleared(&r);
+    assert!(all.contains("stopped at step 5"), "{all}");
+}
+
+/// W4: a change of the blank line before the first follow-up, or of the white space
+/// at the end of a line outside the follow-up entries, clears the entries.
+#[test]
+fn a_change_of_white_space_outside_the_follow_up_entries_does_not_carry() {
+    for edit in [
+        |t: String| t.replacen("\n\n[[follow-up]]", "\n\n\n[[follow-up]]", 1),
+        |t: String| t.replacen("verdict = \"accepted\"\n", "verdict = \"accepted\" \n", 1),
+        |t: String| t.replacen("acknowledged-by = [", "acknowledged-by =  [", 1),
+    ] {
+        let r = acknowledged_and_stale();
+        pump_follow_up(&r, false, edit);
+        let all = assert_cleared(&r);
+        assert!(all.contains("stopped at step 5"), "{all}");
+    }
+}
+
+/// W4: a comment inside the entry that the commit adds is free. The follow-up entry is
+/// not the text that the approver acknowledged.
+#[test]
+fn a_comment_inside_a_new_base_entry_still_carries() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, false, |t| {
+        t.replacen(
+            "result = \"accepted\"\ntext = ",
+            "# checked against the diff of the base\nresult = \"accepted\"\ntext = ",
+            1,
+        )
+    });
+    assert_carried(&r);
+}
+
+/// W5: the commit that fills an entry changes the values that were `pending`, and no
+/// other line. An added comment line in that entry clears the entries.
+#[test]
+fn a_comment_added_to_an_entry_in_the_fill_commit_does_not_carry() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, true, |t| {
+        t.replacen(
+            "result = \"accepted\"\ntext = ",
+            "# checked against the diff of the base\nresult = \"accepted\"\ntext = ",
+            1,
+        )
+    });
+    assert_cleared(&r);
+}
+
+/// A merge of the base after the carry brings no record change, so it is neutral
+/// and the carried entry still counts (a guard of the merge in the walk).
+#[test]
+fn a_merge_of_the_base_after_a_carry_keeps_the_entry() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, false, |t| t);
+    r.git(&["checkout", "-q", "main"]);
+    r.write("README.md", "# Project, moved\n");
+    r.commit("main moves on again");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "feature"]);
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge main again", "main"]);
+    assert_carried(&r);
+}
+
+/// The line of the carry is in the text output only.
+#[test]
+fn the_json_of_finish_has_no_line_of_the_carry() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, false, |t| t);
+    let (code, out, err) = r.run(&["finish", PUMP, "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("follow-up 1 (base)"), "{out}");
+    assert!(!out.contains("carried the acknowledgement"), "{out}");
+}
+
+/// The staged changes of `check --staged` are one more commit, with rule W.
+#[test]
+fn a_staged_base_follow_up_keeps_the_entry_for_the_hook() {
+    let r = acknowledged_and_stale();
+    let hash = pump_entry(&r);
+    pump_fill(&r, &hash, |t| t);
+    r.git(&["add", PUMP_RECORD]);
+    let (_, out, err) = as_person(&r, AGENT, &["check", "--staged"]);
+    assert!(!has(&out, "SD932") && !has(&out, "SD934"), "{out}{err}");
+    // Another staged path: no record commit.
+    r.write("README.md", "# Project, staged\n");
+    r.git(&["add", "README.md"]);
+    let (_, out, err) = as_person(&r, AGENT, &["check", "--staged"]);
+    assert!(has(&out, "SD932"), "{out}{err}");
+}
+
+/// The staged changes with an e-mail in `carried` that did not count.
+#[test]
+fn a_staged_carried_entry_that_did_not_count_gives_the_new_message() {
+    let r = acknowledged_and_stale();
+    let hash = pump_entry(&r);
+    pump_fill(&r, &hash, |t| {
+        t.replacen(
+            &format!("carried = [\"{APPROVER}\"]"),
+            &format!("carried = [\"{APPROVER}\", \"{GHOST}\"]"),
+            1,
+        )
+    });
+    r.git(&["add", PUMP_RECORD]);
+    let (_, out, err) = as_person(&r, AGENT, &["check", "--staged"]);
+    assert!(
+        out.contains(&format!(
+            "follow-up 1 lists `{GHOST}` in `carried`, and no acknowledgement of `{GHOST}` counted before the staged changes"
+        )),
+        "{out}{err}"
+    );
+}
+
+/// With `approval = "base"` the command writes `carried = []`, also for an entry
+/// that an approval commit added: the merge acknowledges, and no walk runs.
+#[test]
+fn with_approval_base_a_base_follow_up_writes_an_empty_carried() {
+    let config = pump_config().replace(&branch_keys(&[APPROVER]), "");
+    assert!(!config.contains("approvers"), "{config}");
+    let r = pump_repo_with(&config);
+    pump_accept(&r, false);
+    let t = r.read(PUMP_RECORD).replacen(
+        "acknowledged-by = []",
+        &format!("acknowledged-by = [\"{APPROVER}\"]"),
+        1,
+    );
+    r.write(PUMP_RECORD, &t);
+    r.commit_as("the entry", APPROVER);
+    pump_base_edit(&r);
+    let hash = pump_entry(&r);
+    let t = r.read(PUMP_RECORD);
+    assert!(t.contains("kind = \"base\""), "{t}");
+    assert!(t.contains("carried = []"), "{t}");
+    assert!(
+        t.contains(&format!("acknowledged-by = [\"{APPROVER}\"]")),
+        "{t}"
+    );
+    assert!(!hash.is_empty());
+}
+
+/// A merge commit that holds the base follow-up itself is no record commit of the
+/// walk: the record differs from both parents alone, and the entries do not count (a
+/// guard of W1: 0.9.1 gives the same).
+#[test]
+fn a_merge_commit_that_holds_the_base_follow_up_does_not_carry() {
+    let r = acknowledged_and_stale();
+    // A commit of the base moves on, and it merges in without a commit. The index
+    // then holds the base follow-up, so the merge commit holds it.
+    r.git(&["checkout", "-q", "main"]);
+    r.write("README.md", "# Project, moved\n");
+    r.commit("main moves on again");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "feature"]);
+    r.git(&["merge", "-q", "--no-ff", "--no-commit", "main"]);
+    let hash = pump_entry(&r);
+    pump_fill(&r, &hash, |t| t);
+    r.git(&["add", PUMP_RECORD]);
+    r.commit_as("merge main, with the follow-up", AGENT);
+    let parents = r.git_out(&["rev-list", "--parents", "-n", "1", "HEAD"]);
+    assert_eq!(parents.split_whitespace().count(), 3, "{parents}");
+    assert_cleared(&r);
+}
+
+/// D139, "approve after a carry that failed": the ghost entry clears the counted
+/// entries, `approve` makes the approval commit again, and the finish passes with
+/// no line of a carry.
+#[test]
+fn approve_after_a_carry_that_failed_acknowledges_again() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, false, |t| {
+        t.replacen(
+            &format!("carried = [\"{APPROVER}\"]"),
+            &format!("carried = [\"{APPROVER}\", \"{GHOST}\"]"),
+            1,
+        )
+    });
+    let (_, out, err) = r.run(&["check"]);
+    assert!(
+        format!("{out}{err}").contains(&format!("lists `{GHOST}` in `carried`")),
+        "{out}{err}"
+    );
+    let (code, out, err) = pump_approve(&r);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, all) = pump_finish_dry_run(&r);
+    assert_eq!(code, 0, "{all}");
+    for c in ["SD932", "SD934"] {
+        assert!(!has(&all, c), "{c}: {all}");
+    }
+    assert!(!all.contains("in `carried`"), "{all}");
+    // The approver acknowledged the text of the record again. No carry holds.
+    assert!(!all.contains("carried the acknowledgement"), "{all}");
+}
+
+/// The line of the carry names an acknowledgement that the carry holds. An edit of
+/// the finished entry clears it, and the approver acknowledges again: no line.
+#[test]
+fn the_line_of_the_carry_is_gone_after_a_new_acknowledgement() {
+    let r = acknowledged_and_stale();
+    pump_follow_up(&r, false, |t| t);
+    let t = r.read(PUMP_RECORD).replacen(
+        "The hunk changes `k10`.",
+        "The hunk changes `k10` again.",
+        1,
+    );
+    r.write(PUMP_RECORD, &t);
+    r.commit_as("an edit of the text of the follow-up", AGENT);
+    let (code, out, err) = pump_approve(&r);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, all) = pump_finish_dry_run(&r);
+    assert_eq!(code, 0, "{all}");
+    assert!(!all.contains("carried the acknowledgement"), "{all}");
+}

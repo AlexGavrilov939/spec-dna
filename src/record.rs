@@ -63,6 +63,12 @@ pub const PENDING: &str = "pending";
 /// The value of `session` and `agent` when the tool does not know them.
 pub const UNKNOWN: &str = "unknown";
 
+/// The value `note` of the key `kind` of a `[[follow-up]]` entry (D138).
+pub const KIND_NOTE: &str = "note";
+
+/// The value `base` of the key `kind` of a `[[follow-up]]` entry (D138).
+pub const KIND_BASE: &str = "base";
+
 /// The most characters of a role name.
 const MAX_ROLE: usize = 40;
 
@@ -148,9 +154,23 @@ pub struct FollowUp {
     pub tree: String,
     /// The numbers of the `[[finding]]` entries that the follow-up closes, from 1.
     pub closes: Vec<i64>,
+    /// The key `kind`: `None` when the entry has no such key (a note follow-up of
+    /// 0.9.1). [`validate`] reports a value other than `note` and `base`.
+    pub kind: Option<String>,
+    /// The key `carried`: the e-mails of `acknowledged-by` that a base follow-up
+    /// carried (D139). `None` when the entry has no such key.
+    pub carried: Option<Vec<String>>,
     /// `accepted` or `rejected`.
     pub result: String,
     pub text: String,
+}
+
+impl FollowUp {
+    /// True for a base follow-up: `kind = "base"` (D138). An entry with no `kind`
+    /// is a note follow-up.
+    pub fn is_base(&self) -> bool {
+        self.kind.as_deref() == Some(KIND_BASE)
+    }
 }
 
 /// A record as the reader gives it. A string keeps the value of the file.
@@ -231,8 +251,8 @@ const KEYS_TOP_1: [&str; 13] = [
 const KEYS_ACCEPTOR: [&str; 6] = ["roles", "brief", "session", "agent", "model", "result"];
 /// The keys of an entry `[[acceptor]]` of format 1: `role` in place of `roles`.
 const KEYS_ACCEPTOR_1: [&str; 6] = ["role", "brief", "session", "agent", "model", "result"];
-const KEYS_FOLLOW_UP: [&str; 7] = [
-    "brief", "session", "agent", "tree", "closes", "result", "text",
+const KEYS_FOLLOW_UP: [&str; 9] = [
+    "kind", "brief", "session", "agent", "tree", "closes", "carried", "result", "text",
 ];
 const KEYS_PROOF: [&str; 3] = ["requirement", "state", "cases"];
 const KEYS_INVARIANT: [&str; 3] = ["id", "answer", "reason"];
@@ -476,6 +496,11 @@ impl Record {
                     agent: text_of(t, "agent", &at)?,
                     tree: text_of(t, "tree", &at)?,
                     closes: int_list_of(t, "closes", &at)?,
+                    kind: opt_text(t, "kind", &at)?,
+                    carried: match t.contains_key("carried") {
+                        true => Some(list_of(t, "carried", &at)?),
+                        false => None,
+                    },
                     result: text_of(t, "result", &at)?,
                     text: text_of(t, "text", &at)?,
                 });
@@ -758,6 +783,27 @@ pub fn validate(r: &Record, x: &Expect) -> Vec<String> {
         }
         if u.closes.iter().any(|n| *n < 1) {
             out.push(format!("{at}: `closes` lists numbers from 1"));
+        }
+        // The kind of the entry (D138). A value that is no kind gets no more
+        // check of the shape: the first message is the cause.
+        match u.kind.as_deref() {
+            None | Some(KIND_NOTE) if u.carried.is_some() => out.push(format!(
+                "{at}: a note entry has no `carried`; only a base entry (`kind = \"{KIND_BASE}\"`) has it"
+            )),
+            Some(KIND_BASE) => {
+                if u.carried.is_none() {
+                    out.push(format!(
+                        "{at}: a base entry needs `carried`, a list of e-mails; it can be empty"
+                    ));
+                }
+                if !u.closes.is_empty() {
+                    out.push(format!("{at}: a base entry has `closes = []`"));
+                }
+            }
+            Some(k) if k != KIND_NOTE => out.push(format!(
+                "{at}: `kind` must be `{KIND_NOTE}` or `{KIND_BASE}`, not `{k}`"
+            )),
+            _ => {}
         }
         if u.text.trim().is_empty() {
             out.push(format!("{at}: `text` is empty"));
@@ -1149,6 +1195,10 @@ pub fn brief_hash(text: &str) -> Option<String> {
 /// this budget. More notes do not buy more diff.
 pub const MAX_CHAIN_DIFF: usize = 16_384;
 
+/// The most base follow-ups in one chain (D141). The value is a judgment, not a
+/// measurement.
+pub const MAX_BASE_FOLLOW_UPS: usize = 3;
+
 /// The number after `spec-dna-follow-up` in the first line of a follow-up brief.
 pub const FOLLOW_UP_FORMAT: u32 = 2;
 
@@ -1278,6 +1328,99 @@ pub fn follow_up_brief(b: &FollowUpBrief) -> String {
     out
 }
 
+/// The number after `spec-dna-base-follow-up` in the first line of a base follow-up
+/// brief (D137).
+pub const BASE_FOLLOW_UP_FORMAT: u32 = 1;
+
+/// The fixed text of the base follow-up brief. A change of one byte changes the hash
+/// of each base follow-up brief, so a change needs a new `BASE_FOLLOW_UP_FORMAT`.
+const BASE_FOLLOW_UP_TEXT: &str = "\
+You check the commits of the base that changed files of an acceptance record. You did not write them. You edit no code.
+
+Work from this text only. The diff below is the diff of the base. Read the whole diff against the delta, the invariants and the deviations below.
+
+Steps:
+
+1. Run each command of the part `=== proof ===`. Start each shell call with the `cd '<root>' &&` of your prompt. If the `cd` fails, stop. Read each command before you run it. Do not run a command that acts on a shared environment: name it in `text`.
+2. Run `spec-dna accept <slug> --follow-up --session \"<your session id>\"`. It adds a `[[follow-up]]` entry to `acceptance.toml`. Copy the hash of the last line of this text into `brief` of the entry. Do not change `kind`, `tree`, `closes` or `carried`.
+3. Read the whole diff against the delta, the invariants and the deviations. When a hunk is near the work, read the diff of the commit that `spec-dna next <slug>` names (`since <commit>`) for that file.
+4. Set `result` to `rejected` when a hunk breaks a line of the delta or an invariant, makes a deviation false, or a command of the part `=== proof ===` fails. Else set it to `accepted`, also when a hunk changes a line of the work and breaks nothing: name such a hunk in `text`.
+5. Write in `text` the commands that you ran and their results.
+6. Commit `acceptance.toml` alone. This commit is part of your task. It is no approval commit: it changes no `status` line, and it needs no go-ahead of the owner. Edit no other file.
+
+The text of the change follows. A line that starts with `=== ` names a part.
+";
+
+/// The input of [`base_follow_up_brief`]: everything that the brief is a function of,
+/// except the 2 parts that git prints.
+pub struct BaseFollowUpBrief<'a> {
+    pub slug: &'a str,
+    /// The text of the section `Delta` of the spec, or empty.
+    pub delta: &'a str,
+    pub invariants: &'a [String],
+    pub deviations: &'a [String],
+    /// The text of the part `=== proof ===` (D140).
+    pub proof: &'a str,
+    pub from_tree: &'a str,
+    pub to_tree: &'a str,
+    /// One line for each path of the diff, as in [`FollowUpBrief::fix`].
+    pub fix: &'a [String],
+    /// The output of `git diff`: it is not part of the hash.
+    pub diff: &'a str,
+    /// The commits of the base that changed a path of the fix, newest first. The part
+    /// `=== base ===` is not part of the hash.
+    pub base: &'a [String],
+}
+
+/// The most commits that the part `=== base ===` lists.
+const MAX_BASE_COMMITS: usize = 20;
+
+/// The base follow-up brief (D137): one text that is a function of `b` only. The last
+/// line is `brief <hash>`. The hash covers each byte before the line `=== diff ===`,
+/// as for a note follow-up, so the 2 parts that git prints are not in it.
+pub fn base_follow_up_brief(b: &BaseFollowUpBrief) -> String {
+    let mut out = format!(
+        "spec-dna-base-follow-up {BASE_FOLLOW_UP_FORMAT} {}\n",
+        b.slug
+    );
+    out.push_str(BASE_FOLLOW_UP_TEXT);
+    out.push_str("=== delta ===\n");
+    if b.delta.is_empty() {
+        out.push_str("none\n");
+    } else {
+        push_whole(&mut out, b.delta);
+    }
+    push_list(&mut out, "invariants", b.invariants, false);
+    push_list(&mut out, "deviations", b.deviations, false);
+    out.push_str("=== proof ===\n");
+    push_whole(&mut out, b.proof);
+    out.push_str(&format!(
+        "=== trees ===\nfrom {}\nto {}\n",
+        b.from_tree, b.to_tree
+    ));
+    out.push_str("=== fix ===\n");
+    for l in b.fix {
+        out.push_str(l);
+        out.push('\n');
+    }
+    let h = body_hash(&out);
+    out.push_str("=== diff ===\n");
+    push_whole_or_none(&mut out, b.diff);
+    out.push_str("=== base ===\n");
+    if b.base.is_empty() {
+        out.push_str("none\n");
+    }
+    for c in b.base.iter().take(MAX_BASE_COMMITS) {
+        out.push_str(c.get(..12).unwrap_or(c));
+        out.push('\n');
+    }
+    if b.base.len() > MAX_BASE_COMMITS {
+        out.push_str(&format!("and {} more\n", b.base.len() - MAX_BASE_COMMITS));
+    }
+    out.push_str(&format!("brief {h}\n"));
+    out
+}
+
 fn push_whole_or_none(out: &mut String, text: &str) {
     if !text.is_empty() {
         push_whole(out, text);
@@ -1319,6 +1462,35 @@ pub fn add_follow_up(text: &str, session: &str, tree: &str, closes: &[usize]) ->
     out.push_str(eol);
     out.push_str(&block.replace('\n', eol));
     clear_acknowledged(out)
+}
+
+/// Adds one base entry `[[follow-up]]` at the end of the text of a record (D138). The
+/// keys come in the order of D138, and `closes` is empty. `acknowledged-by` stays as
+/// it is: a base follow-up keeps it (D139), and the walk of the head decides that
+/// the entries count. The fields that the acceptor writes are `pending`. Each other
+/// byte stays, and the new entry has the line end of the file.
+pub fn add_base_follow_up(text: &str, session: &str, tree: &str, carried: &[String]) -> String {
+    let block = format!(
+        "[[follow-up]]\nkind = {}\nbrief = {}\nsession = {}\nagent = {}\ntree = {}\ncloses = []\ncarried = {}\nresult = {}\ntext = {}\n",
+        toml_string(KIND_BASE),
+        toml_string(PENDING),
+        toml_string(session),
+        toml_string(UNKNOWN),
+        toml_string(tree),
+        toml_list(carried),
+        toml_string(PENDING),
+        toml_string(PENDING)
+    );
+    let eol = if text.find('\n').is_some_and(|i| text[..i].ends_with('\r')) {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut out = text.trim_end_matches(['\r', '\n']).to_string();
+    out.push_str(eol);
+    out.push_str(eol);
+    out.push_str(&block.replace('\n', eol));
+    out
 }
 
 // The writer.
@@ -2653,6 +2825,8 @@ mod tests {
                 agent: "unknown".to_string(),
                 tree: "5d0e7c2a91b3f4e8".to_string(),
                 closes: vec![1],
+                kind: None,
+                carried: None,
                 result: "accepted".to_string(),
                 text: "TIMEOUT is TIMEOUT_MS now.".to_string(),
             }]

@@ -34,10 +34,15 @@ fn branch_rule() -> String {
 }
 
 fn plan(files: &[&str], done: bool) -> String {
+    plan_verify(files, done, "read the file.")
+}
+
+/// The plan with the text `verify` after `Verify:` in task t1.
+fn plan_verify(files: &[&str], done: bool, verify: &str) -> String {
     let list: String = files.iter().map(|f| format!("- `{f}`\n")).collect();
     let tick = if done { "x" } else { " " };
     format!(
-        "---\nstatus: approved\n---\n# Pump limit\n\n## Files\n\n{list}\n## Order\n\n- [{tick}] t1: Set the limit. Files: `{CFG}`. Verify: read the file.\n\n## Risks\n\n- A low limit.\n\n## Proof\n\nRead the file.\n"
+        "---\nstatus: approved\n---\n# Pump limit\n\n## Files\n\n{list}\n## Order\n\n- [{tick}] t1: Set the limit. Files: `{CFG}`. Verify: {verify}\n\n## Risks\n\n- A low limit.\n\n## Proof\n\nRead the file.\n"
     )
 }
 
@@ -120,16 +125,22 @@ fn start_with(config: &str) -> Repo {
 /// tick of its task. The branch `feature` starts at `main`. `work` edits the
 /// code of the work.
 fn merged_with(change: &str, files: &[&str], work: impl FnOnce(&Repo)) -> Repo {
-    merged_on(start(change), files, work)
+    merged_plan(start(change), |done| plan(files, done), work)
 }
 
 /// Like `merged_with`, for a base that the caller made.
 fn merged_on(r: Repo, files: &[&str], work: impl FnOnce(&Repo)) -> Repo {
+    merged_plan(r, |done| plan(files, done), work)
+}
+
+/// Like `merged_with`, on the repository `r` and with the plan that `make` gives
+/// (its argument is true when the task has its tick).
+fn merged_plan(r: Repo, make: impl Fn(bool) -> String, work: impl FnOnce(&Repo)) -> Repo {
     r.write(INTENT, INTENT_TEXT);
-    r.write(PLAN, &plan(files, false));
+    r.write(PLAN, &make(false));
     r.commit("the intent and the plan");
     work(&r);
-    r.write(PLAN, &plan(files, true));
+    r.write(PLAN, &make(true));
     r.commit("the work");
     origin_head(&r.dir, "main");
     r.git(&["checkout", "-q", "-b", "feature"]);
@@ -892,9 +903,21 @@ fn next_names_the_base_and_its_commits_when_an_unrelated_file_is_uncommitted() {
         short(&id),
         root.display()
     );
+    // A base follow-up is callable (design 0.9.2, D137): an unrelated file that is
+    // not committed does not refuse it, so the item names its prompt.
     let out = next(&r);
-    assert_eq!(record_item(&out), want, "{out}");
-    // An uncommitted edit that `accept` refuses is one more clause at the end.
+    let prompt = format!(
+        " with the prompt `cd '{}' && spec-dna accept {SLUG} --follow-up --brief`, and add no word; it checks the diff of the base and commits a base follow-up [skill: review]",
+        root.display()
+    );
+    let item = record_item(&out);
+    assert!(
+        item.starts_with(&want[..want.find(": delete it").unwrap()]),
+        "{out}"
+    );
+    assert!(item.ends_with(&prompt), "{out}");
+    // An uncommitted edit that `accept` refuses is one more clause at the end, and
+    // the item keeps the full run of 0.9.1: `accept` refuses until the commit.
     r.write(INTENT, &format!("{INTENT_TEXT}\nMore.\n"));
     let out = next(&r);
     let with_clause = want.replace(
@@ -1116,6 +1139,574 @@ fn status_shows_the_stage_of_each_change_with_a_record() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(
         out.contains("pump-limit") && out.contains("fan-limit"),
+        "{out}"
+    );
+}
+
+// The base follow-up (change `base-follow-up`, rules 1 to 8; design 0.9.2, D137
+// to D141; ADR 0044). A base commit changes a line of a listed file after the
+// acceptance, and the branch merges the base. A test with "guard" in its comment
+// passes on 0.9.1 too.
+
+const BASE_BRIEF: &str = "spec-dna-base-follow-up 1 pump-limit";
+
+/// The record is stale because of the base: the base commit changes the line `k10`
+/// after the acceptance, and the branch merges it. It gives the id of that commit.
+fn stale_by_base(r: &Repo) -> String {
+    accept(r);
+    let id = on_main(r, |r| set_key(r, 10, "9"));
+    merge_main(r);
+    id
+}
+
+/// The output of `accept --follow-up --brief`. The command must exit with 0.
+fn follow_up_brief(r: &Repo) -> String {
+    let (code, out, err) = r.run(&["accept", SLUG, "--follow-up", "--brief"]);
+    assert_eq!(code, 0, "{out}{err}");
+    out
+}
+
+/// The lines of the part `name` of a brief, with no header. A part ends at the next
+/// header or at the line `brief <hash>`.
+fn part(brief: &str, name: &str) -> String {
+    let header = format!("=== {name} ===");
+    let mut out = String::new();
+    for l in brief.lines().skip_while(|l| *l != header).skip(1) {
+        if l.starts_with("=== ") || l.starts_with("brief ") {
+            break;
+        }
+        out.push_str(l);
+        out.push('\n');
+    }
+    out
+}
+
+fn sha16(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The agent of a base follow-up: it asks for the brief, runs the command, fills in
+/// the entry and commits the record alone. With `result` `rejected`, the top result
+/// of the record is `rejected` too.
+fn commit_base_follow_up(r: &Repo, result: &str) {
+    let brief = follow_up_brief(r);
+    let hash = brief
+        .lines()
+        .last()
+        .unwrap()
+        .strip_prefix("brief ")
+        .unwrap()
+        .to_string();
+    let (code, out, err) = r.run(&["accept", SLUG, "--follow-up", "--session", "s2"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let mut t = r
+        .read(RECORD)
+        .replacen("brief = \"pending\"", &format!("brief = \"{hash}\""), 1)
+        .replacen("result = \"pending\"", &format!("result = \"{result}\""), 1)
+        .replacen(
+            "text = \"pending\"",
+            "text = \"Ran no command. The hunk changes `k10`.\"",
+            1,
+        );
+    if result == "rejected" {
+        t = t.replacen("result = \"accepted\"", "result = \"rejected\"", 1);
+    }
+    r.write(RECORD, &t);
+    r.commit_as("base follow-up", AGENT);
+}
+
+/// One round: the base changes `k10` to `value`, the branch merges the base, and
+/// an agent commits a base follow-up.
+fn base_round(r: &Repo, value: &str) {
+    on_main(r, |r| set_key(r, 10, value));
+    merge_main(r);
+    commit_base_follow_up(r, "accepted");
+}
+
+/// A record with 3 base follow-ups.
+fn three_base_follow_ups() -> Repo {
+    let r = merged("");
+    accept(&r);
+    for value in ["9", "8", "7"] {
+        base_round(&r, value);
+    }
+    r
+}
+
+/// The text of `finish --dry-run`: the output and the error stream together.
+fn dry_run(r: &Repo) -> (i32, String) {
+    let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+    (code, format!("{out}{err}"))
+}
+
+/// Guard: refuse, and name a full run. `--brief` and the other form both refuse
+/// and change no file.
+fn assert_full_run_refusal(r: &Repo) {
+    let before = r.read(RECORD);
+    for args in [&["--follow-up", "--brief"][..], &["--follow-up"][..]] {
+        let mut a = vec!["accept", SLUG];
+        a.extend_from_slice(args);
+        let (code, out, err) = r.run(&a);
+        assert_eq!(code, 1, "{args:?}: {out}{err}");
+        assert!(err.contains("full run"), "{args:?}: {err}");
+        assert!(!out.starts_with("spec-dna-base-follow-up"), "{out}");
+    }
+    assert_eq!(r.read(RECORD), before, "a refusal writes no entry");
+}
+
+// D137: the kind of the follow-up and its brief (rules 1 and 2).
+
+#[test]
+fn a_base_edit_of_a_listed_line_gives_a_base_follow_up_brief() {
+    let r = merged("");
+    let id = stale_by_base(&r);
+    let out = follow_up_brief(&r);
+    assert_eq!(out.lines().next(), Some(BASE_BRIEF), "{out}");
+    // The parts come in the order of rule 2. The parts `delta`, `invariants` and
+    // `deviations` depend on the text of the spec and the plan, so a fixture
+    // with no spec gives no sure answer for them. The parts below always exist.
+    let at = |h: &str| {
+        out.find(&format!("\n=== {h} ===\n"))
+            .unwrap_or_else(|| panic!("no part {h} in\n{out}"))
+    };
+    let order = ["proof", "trees", "fix", "diff", "base"].map(at);
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{out}");
+    // No part of the notes and no part of the work.
+    assert!(!out.contains("=== notes ==="), "{out}");
+    assert!(!out.contains("=== work ==="), "{out}");
+    // The trees, the fix, the diff and the base commits.
+    let trees = part(&out, "trees");
+    let tree = |l: &str, p: &str| l.strip_prefix(p).is_some_and(|t| t.len() == 16);
+    let rows: Vec<&str> = trees.lines().collect();
+    assert!(
+        rows.len() == 2 && tree(rows[0], "from ") && tree(rows[1], "to "),
+        "{out}"
+    );
+    let fix = part(&out, "fix");
+    let fields: Vec<&str> = fix.split_whitespace().collect();
+    assert_eq!(fields.len(), 5, "{out}");
+    assert_eq!(
+        (fields[0], fields[1], fields[3]),
+        (CFG, "100644", "100644"),
+        "{out}"
+    );
+    let diff = part(&out, "diff");
+    for want in ["diff --git a/build.cfg b/build.cfg", "-k10 = 1", "+k10 = 9"] {
+        assert!(diff.contains(want), "{want}: {out}");
+    }
+    assert_eq!(part(&out, "base"), format!("{}\n", short(&id)), "{out}");
+    // The last line is the hash of each byte before `=== diff ===`.
+    let hash = out.lines().last().unwrap().strip_prefix("brief ").unwrap();
+    let pre = &out[..out.rfind("=== diff ===\n").unwrap()];
+    assert_eq!(hash, sha16(pre.as_bytes()), "{out}");
+    // The same tree gives the same bytes.
+    assert_eq!(out, follow_up_brief(&r));
+}
+
+#[test]
+fn next_names_the_prompt_of_the_base_follow_up() {
+    let r = merged("");
+    let id = stale_by_base(&r);
+    let root = fs::canonicalize(&r.dir).unwrap();
+    let out = next(&r);
+    let item = record_item(&out);
+    // The words of `<who>` are not fixed by the design, so the test leaves them.
+    let start = format!(
+        "[ ] the record `{RECORD}` is stale, because the base changed `{CFG}` after the acceptance ({}): start ",
+        short(&id)
+    );
+    let end = format!(
+        " with the prompt `cd '{}' && spec-dna accept {SLUG} --follow-up --brief`, and add no word; it checks the diff of the base and commits a base follow-up [skill: review]",
+        root.display()
+    );
+    assert!(item.starts_with(&start), "{item}");
+    assert!(item.ends_with(&end), "{item}");
+    assert!(!item.contains("delete it"), "{item}");
+}
+
+/// Guard of B2: a base edit and an edit of the branch to a listed path give a
+/// full run.
+#[test]
+fn a_base_edit_and_a_branch_edit_of_the_same_path_give_a_full_run() {
+    let r = merged("");
+    stale_by_base(&r);
+    set_key(&r, 11, "5");
+    r.commit("a branch edit");
+    assert_full_run_refusal(&r);
+    let out = next(&r);
+    assert!(!record_item(&out).contains("base follow-up"), "{out}");
+}
+
+/// Guard of B2: after a rebase, no commit holds the tree of the record.
+#[test]
+fn a_rebase_gives_no_base_follow_up() {
+    let r = merged("");
+    accept(&r);
+    on_main(&r, |r| set_key(r, 10, "9"));
+    r.git(&["rebase", "-q", "main"]);
+    assert_full_run_refusal(&r);
+    let out = next(&r);
+    assert!(!record_item(&out).contains("--follow-up"), "{out}");
+}
+
+/// B7: the plan lists `other.cfg`, and the work does not change it, so `paths`
+/// does not list it. A later base commit changes `other.cfg`. The base follow-up
+/// does not refuse for it: the check of `scope` reads the diff of the branch.
+#[test]
+fn a_later_base_commit_to_a_path_of_scope_that_paths_does_not_list_does_not_refuse() {
+    let r = start("");
+    r.write("other.cfg", &text(&lines()));
+    r.commit("other");
+    let files = [CFG, "other.cfg"];
+    let r = merged_plan(r, |done| plan(&files, done), |r| set_key(r, 3, "2"));
+    accept(&r);
+    assert_eq!(paths_line(&r), "paths = [\"build.cfg\"]");
+    on_main(&r, |r| set_key(r, 10, "9"));
+    on_main(&r, |r| {
+        r.write(
+            "other.cfg",
+            &r.read("other.cfg").replace("k5 = 1", "k5 = 7"),
+        )
+    });
+    merge_main(&r);
+    let out = follow_up_brief(&r);
+    assert_eq!(out.lines().next(), Some(BASE_BRIEF), "{out}");
+    assert!(part(&out, "fix").starts_with("build.cfg "), "{out}");
+}
+
+/// B7 for a bare name: the plan lists `Makefile` only as a bare name, so a record
+/// cannot hold it. A later base commit changes it. The base follow-up reads the
+/// diff of the branch for this check too, so it does not refuse for `Makefile`.
+#[test]
+fn a_later_base_commit_to_a_bare_name_of_files_does_not_refuse() {
+    let r = start("");
+    r.write("Makefile", "all:\n");
+    r.commit("makefile");
+    let r = merged_plan(
+        r,
+        |done| plan(&[CFG, "Makefile"], done),
+        |r| set_key(r, 3, "2"),
+    );
+    accept(&r);
+    on_main(&r, |r| set_key(r, 10, "9"));
+    on_main(&r, |r| r.write("Makefile", "all:\n\techo done\n"));
+    merge_main(&r);
+    let out = follow_up_brief(&r);
+    assert_eq!(out.lines().next(), Some(BASE_BRIEF), "{out}");
+    assert!(part(&out, "fix").starts_with("build.cfg "), "{out}");
+}
+
+/// B3: the brief form ignores an entry that the agent has not finished, and the
+/// other form refuses until the agent fills it in.
+#[test]
+fn the_brief_form_ignores_a_pending_base_entry() {
+    let r = merged("");
+    stale_by_base(&r);
+    let before = follow_up_brief(&r);
+    let (code, out, err) = r.run(&["accept", SLUG, "--follow-up", "--session", "s2"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(follow_up_brief(&r), before);
+    let (code, out, err) = r.run(&["accept", SLUG, "--follow-up", "--session", "s3"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("`pending`"), "{err}");
+}
+
+// Rule 7: the other surfaces name the base follow-up.
+
+#[test]
+fn status_and_finish_name_the_base_follow_up_too() {
+    let r = merged("");
+    stale_by_base(&r);
+    let prompt = format!("spec-dna accept {SLUG} --follow-up --brief");
+    let (code, out, err) = r.run(&["status"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains(&prompt), "{out}");
+    let (code, json, err) = r.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{json}{err}");
+    assert!(json.contains(&prompt), "{json}");
+    // SD929 in `finish` names `next` first, while the folder exists.
+    let (code, all) = dry_run(&r);
+    assert_eq!(code, 1, "{all}");
+    let want = format!(
+        "run `spec-dna next {SLUG}`: it names a base follow-up when the record allows one; else"
+    );
+    assert!(sd929(&all).contains(&want), "{all}");
+}
+
+// Rule 8: the field `kind` and the field `carried`.
+
+#[test]
+fn the_json_of_accept_names_the_kind_and_the_carried_entries() {
+    let r = merged("");
+    stale_by_base(&r);
+    let (code, out, err) = r.run(&["accept", SLUG, "--follow-up", "--brief", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.starts_with(&format!("{{\"slug\":\"{SLUG}\",\"brief\":\"")),
+        "{out}"
+    );
+    assert!(out.trim_end().ends_with(",\"kind\":\"base\"}"), "{out}");
+    let (code, out, err) = r.run(&["accept", SLUG, "--follow-up", "--json", "--session", "s2"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // With `approval = "base"` the entry carries nothing.
+    assert!(out.contains("\"kind\":\"base\""), "{out}");
+    assert!(out.contains("\"carried\":[]"), "{out}");
+    assert!(out.contains("\"follow_up\":1"), "{out}");
+}
+
+// D138: the chain (SD928, rule 4).
+
+/// The record of the change has a note on `build.cfg`, and the branch fixes the
+/// file. It gives the brief of the note follow-up, which names the tree now.
+fn branch_fix_after_a_note(r: &Repo) -> (String, String) {
+    accept(r);
+    let note = "\n[[finding]]\nacceptor = 1\nseverity = \"note\"\npath = \"build.cfg\"\ntext = \"The limit is not needed.\"\n";
+    r.write(RECORD, &format!("{}{note}", r.read(RECORD)));
+    r.commit_as("a note", AGENT);
+    set_key(r, 10, "9");
+    r.commit("the fix of the branch");
+    let brief = follow_up_brief(r);
+    let hash = brief
+        .lines()
+        .last()
+        .unwrap()
+        .strip_prefix("brief ")
+        .unwrap();
+    let tree = part(&brief, "trees")
+        .lines()
+        .find_map(|l| l.strip_prefix("to ").map(str::to_string))
+        .unwrap();
+    (hash.to_string(), tree)
+}
+
+/// The text of a base entry that an agent writes by hand.
+fn hand_base_entry(brief: &str, tree: &str) -> String {
+    format!(
+        "\n[[follow-up]]\nkind = \"base\"\nbrief = \"{brief}\"\nsession = \"s2\"\nagent = \"unknown\"\ntree = \"{tree}\"\ncloses = []\ncarried = []\nresult = \"accepted\"\ntext = \"Checked.\"\n"
+    )
+}
+
+#[test]
+fn a_base_entry_with_a_fix_that_the_branch_made_gives_sd928_with_rule_c2() {
+    let r = merged("");
+    let (hash, tree) = branch_fix_after_a_note(&r);
+    r.write(
+        RECORD,
+        &format!("{}{}", r.read(RECORD), hand_base_entry(&hash, &tree)),
+    );
+    r.commit_as("a base entry for an edit of the branch", AGENT);
+    let (code, all) = dry_run(&r);
+    assert_eq!(code, 1, "{all}");
+    let want = format!(
+        "follow-up 1: `{CFG}` has at its commit another entry than the base that the commit holds, so the fix is no diff of the base; remove the entry, and accept again with a full run"
+    );
+    assert!(has(&all, "SD928"), "{all}");
+    assert!(all.contains(&want), "{all}");
+}
+
+#[test]
+fn a_fourth_base_entry_gives_sd928_with_rule_c3() {
+    let r = three_base_follow_ups();
+    // The agent cannot get a fourth entry from `accept`, so it writes one.
+    on_main(&r, |r| set_key(r, 10, "6"));
+    merge_main(&r);
+    r.write(
+        RECORD,
+        &format!(
+            "{}{}",
+            r.read(RECORD),
+            hand_base_entry("0123456789abcdef", "0123456789abcdef")
+        ),
+    );
+    r.commit_as("a fourth base entry", AGENT);
+    let (code, all) = dry_run(&r);
+    assert_eq!(code, 1, "{all}");
+    // The design says that the message names the count and a full run.
+    let line = all
+        .lines()
+        .find(|l| l.contains(" SD928 ") && l.contains("full run") && l.contains("base"))
+        .unwrap_or_else(|| panic!("no SD928 line for the count in\n{all}"));
+    assert!(line.contains('4') && line.contains('3'), "{line}");
+}
+
+// D140: the proof of a base follow-up (rule 6).
+
+const TIE: &str = "`sh check.sh`.";
+
+/// Merged work with a plan whose task t1 has the text `verify` after `Verify:`.
+fn merged_verify(verify: &'static str) -> Repo {
+    merged_plan(
+        start(""),
+        move |done| plan_verify(&[CFG], done, verify),
+        |r| set_key(r, 3, "2"),
+    )
+}
+
+#[test]
+fn the_proof_of_a_base_brief_lists_the_command_of_the_tie() {
+    let r = merged_verify(TIE);
+    stale_by_base(&r);
+    let out = follow_up_brief(&r);
+    assert_eq!(out.lines().next(), Some(BASE_BRIEF), "{out}");
+    assert_eq!(
+        part(&out, "proof"),
+        "`sh check.sh` (task t1: `build.cfg`)\n",
+        "{out}"
+    );
+}
+
+/// The fixture of 0.9.1: `Verify:` has no code span, so the tool cannot tell.
+#[test]
+fn the_proof_is_optional_where_a_verify_has_no_code_span() {
+    let r = merged("");
+    stale_by_base(&r);
+    let out = follow_up_brief(&r);
+    assert_eq!(out.lines().next(), Some(BASE_BRIEF), "{out}");
+    let proof = part(&out, "proof");
+    let want = "optional: no task of `Order` ties `build.cfg` to a command in `Verify:`; read each command of `Proof` below before you run it\n";
+    assert!(proof.starts_with(want), "{proof}");
+    assert!(proof.contains("Read the file."), "{proof}");
+}
+
+#[test]
+fn the_proof_item_of_next_names_the_same_command() {
+    let item_of = |r: &Repo| {
+        let out = next(r);
+        out.lines()
+            .find(|l| l.contains("the code merged earlier"))
+            .unwrap_or_else(|| panic!("no proof item in\n{out}"))
+            .to_string()
+    };
+    let r = merged_verify(TIE);
+    stale_by_base(&r);
+    let item = item_of(&r);
+    let head = "optional for you: the base follow-up runs `sh check.sh` (task t1: `build.cfg`), the checks that the base commits can affect; the other commands of `Proof` of ";
+    assert!(item.contains(head), "{item}");
+    assert!(
+        item.contains("are optional: the code merged earlier (since "),
+        "{item}"
+    );
+    // The command of the brief and the command of the item are one command.
+    assert!(follow_up_brief(&r).contains("`sh check.sh` (task t1:"));
+    // With no tie: the text of 0.9.1 and, at its end, the first path with no tie.
+    let r = merged("");
+    stale_by_base(&r);
+    let item = item_of(&r);
+    assert!(
+        item.trim_end_matches(" [skill: verify]")
+            .ends_with("; no task ties `build.cfg` to a command"),
+        "{item}"
+    );
+    assert!(
+        item.contains("optional: the commands of `Proof` of"),
+        "{item}"
+    );
+}
+
+/// The decision: D140 says that a tie has a command when the `Verify:` holds a code
+/// span. A code span is a command only when it has white space or starts with `./`.
+/// A bare name, such as `pump_limit`, is no command, so the part `proof` says
+/// `optional`.
+#[test]
+fn a_code_span_that_is_a_name_is_no_command_in_the_proof() {
+    let r = merged_verify("`pump_limit` is in the file.");
+    stale_by_base(&r);
+    let out = follow_up_brief(&r);
+    let proof = part(&out, "proof");
+    assert!(proof.starts_with("optional"), "{proof}");
+    assert!(!proof.contains("(task t1:"), "{proof}");
+}
+
+/// A code span with white space that shows a value, such as `k3 = 2`, is no command:
+/// its second word is `=`. The part `proof` and the item of `next` say `optional`.
+#[test]
+fn a_code_span_that_shows_an_assignment_is_no_command_in_the_proof() {
+    let r = merged_verify("the line `k3 = 2` is in the file.");
+    stale_by_base(&r);
+    let out = follow_up_brief(&r);
+    let proof = part(&out, "proof");
+    assert!(proof.starts_with("optional"), "{proof}");
+    assert!(
+        !proof.contains("k3 = 2") && !proof.contains("(task t1:"),
+        "{proof}"
+    );
+    let out = next(&r);
+    let item = out
+        .lines()
+        .find(|l| l.contains("the code merged earlier"))
+        .unwrap_or_else(|| panic!("no proof item in\n{out}"));
+    assert!(!item.contains("k3 = 2"), "{item}");
+    assert!(
+        item.contains("optional: the commands of `Proof` of"),
+        "{item}"
+    );
+}
+
+// D141: the limits (rules 4 and 6).
+
+#[test]
+fn a_fourth_base_edit_refuses_the_follow_up_and_names_the_count() {
+    let r = three_base_follow_ups();
+    let (code, all) = dry_run(&r);
+    assert_eq!(code, 0, "3 base follow-ups pass: {all}");
+    on_main(&r, |r| set_key(r, 10, "6"));
+    merge_main(&r);
+    for args in [&["--follow-up", "--brief"][..], &["--follow-up"][..]] {
+        let mut a = vec!["accept", SLUG];
+        a.extend_from_slice(args);
+        let (code, out, err) = r.run(&a);
+        assert_eq!(code, 1, "{args:?}: {out}{err}");
+        // The design does not fix the words of the message. It names the count of
+        // base follow-ups, and a full run.
+        assert!(err.contains("full run"), "{err}");
+        assert!(err.contains("base follow-up") && err.contains('3'), "{err}");
+    }
+    let out = next(&r);
+    let item = record_item(&out);
+    assert!(item.contains("; no base follow-up: "), "{item}");
+    assert!(!item.contains("--follow-up --brief"), "{item}");
+    assert!(
+        item.contains(&format!("spec-dna accept {SLUG} --brief")),
+        "{item}"
+    );
+}
+
+#[test]
+fn a_base_diff_over_the_budget_of_the_chain_names_the_budget() {
+    let r = merged("");
+    accept(&r);
+    on_main(&r, |r| {
+        let big = format!("k10 = {}\n", "x".repeat(20_000));
+        r.write(CFG, &r.read(CFG).replace("k10 = 1\n", &big));
+    });
+    merge_main(&r);
+    let (code, out, err) = r.run(&["accept", SLUG, "--follow-up", "--brief"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("16384"), "{err}");
+    assert!(err.contains("full run"), "{err}");
+}
+
+#[test]
+fn a_rejected_base_follow_up_gives_sd930_and_counts_as_a_rejected_run() {
+    let r = merged("");
+    stale_by_base(&r);
+    commit_base_follow_up(&r, "rejected");
+    // `finish` stops with SD930; `check` reports it only for an archive file.
+    let (code, all) = dry_run(&r);
+    assert_eq!(code, 1, "{all}");
+    assert!(has(&all, "SD930"), "{all}");
+    // The full run that follows: delete the record, then accept again.
+    r.git(&["rm", "-q", RECORD]);
+    r.commit("delete the record");
+    accept(&r);
+    let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.lines().any(|l| l == "Acceptance runs: 2, 1 rejected"),
         "{out}"
     );
 }

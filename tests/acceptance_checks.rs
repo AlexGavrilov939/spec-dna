@@ -584,7 +584,7 @@ fn a_record_with_an_older_tree_after_a_code_edit_stops_with_sd929() {
         .lines()
         .find(|l| l.starts_with("SD929 fix:"))
         .unwrap_or("");
-    assert!(fix.contains("Delete the record"), "{out}");
+    assert!(fix.contains("delete the record"), "{out}");
     assert!(!fix.contains("Revert"), "{out}");
     assert!(!out.contains("git revert"), "{out}");
     let (_, out, err) = run(&r, &["finish", SLUG, "--dry-run"]);
@@ -592,7 +592,7 @@ fn a_record_with_an_older_tree_after_a_code_edit_stops_with_sd929() {
         .lines()
         .find(|l| l.starts_with("SD929 fix:"))
         .unwrap_or("");
-    assert!(fix.contains("Delete the record"), "{out}{err}");
+    assert!(fix.contains("delete the record"), "{out}{err}");
     assert!(!fix.contains("Revert"), "{out}{err}");
 }
 
@@ -979,7 +979,7 @@ fn the_archive_file_of_a_finish_in_the_diff_is_read_for_sd929_sd930_and_sd933() 
             && fix.contains("delete `<folder>/acceptance.toml`"),
         "{out}"
     );
-    assert!(!fix.contains("Delete the record"), "{out}");
+    assert!(!fix.contains("delete the record"), "{out}");
     // SD930: the result is `rejected`.
     let r = base_flow();
     let t = commit_record(&r, &["acceptor"], "rejected");
