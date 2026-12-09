@@ -7,7 +7,7 @@ When to use: Before you say that the work is done, or that a task or a fix works
 
 Commands:
 
-1. Run each command of `Proof` in `plan.md`. Read the whole output of each command.
+1. Run each command of `Proof` in `plan.md` that `spec-dna next <slug>` asks for. Read the whole output of each command. Where `next` marks a command `optional`, read the command first, and do not run a command that acts on a shared environment.
 2. Run `spec-dna check --base origin/HEAD`. If git has no such ref, pass the default branch of the project as the base.
 3. In your answer, name each command that you ran and each command that you did not run.
 
@@ -19,4 +19,4 @@ If the check fails: Find the cause. Fix it, and run all the commands again. Do n
 
 Never set `accepted` or `approved`. An agent writes an approval commit only when the owner says so explicitly in the chat. An approval commit changes only the `status` line. Never add an entry to `acknowledged-by`.
 
-<!-- spec-dna harness v{VERSION} h:22a4dae62bd10363 -->
+<!-- spec-dna harness v{VERSION} h:86f422d1c7486216 -->
