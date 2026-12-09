@@ -1236,9 +1236,11 @@ fn the_golden_files_of_standard_differ_from_0_7_1_in_the_named_lines_only() {
         (
             "verify",
             &[
+                r#"1. Run each command of `Proof` in `plan.md`. Read the whole output of each command."#,
                 r#"Check: Each command ends with exit code 0, and the check gives no error. `finish` stops on SD915 (the tree lacks the result of the delta) and on SD916 (a requirement has no evidence)."#,
             ],
             &[
+                r#"1. Run each command of `Proof` in `plan.md` that `spec-dna next <slug>` asks for. Read the whole output of each command. Where `next` marks a command `optional`, read the command first, and do not run a command that acts on a shared environment."#,
                 r#"Check: Each command ends with exit code 0, and the check gives no error. `finish` stops on SD915 (the tree lacks the result of the delta) and on SD916 (a requirement has no evidence). If `[evidence] reports` is set in `spec-dna.toml`, do this before `finish`. Stage new files with `git add`. Run the tests and `spec-dna evidence stamp` in one command line. Run the check with `--reports`."#,
             ],
         ),
