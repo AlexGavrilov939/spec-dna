@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # `status` and `next` run fewer git commands for a stale record: plan
 
