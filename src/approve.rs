@@ -168,6 +168,7 @@ fn start_again(repo: &Repo, path: &str) -> Result<(), Fatal> {
 /// so the command does not report it as one. It returns the id of the commit.
 fn commit_one(
     repo: &Repo,
+    branch: &str,
     path: &str,
     new: &str,
     old: &str,
@@ -194,9 +195,10 @@ fn commit_one(
     let short = id.get(..12).unwrap_or(&id);
     if id == before {
         let _ = std::fs::write(&full, old);
-        return Err(Fatal::Refused(
-            "git ended with success and made no commit; see the hooks of this repository".into(),
-        ));
+        return Err(Fatal::Refused(format!(
+            "git ended with success and made no commit ({}); see the hooks of this repository",
+            checkout(repo, branch)
+        )));
     }
     if parents != [before.clone()] {
         return Err(Fatal::Refused(format!(
@@ -342,7 +344,7 @@ fn approve_artifact(
     })?;
     // Step 9 and 10: the commit. A failure puts the old text back.
     let message = format!("docs: approve the {artifact} of {slug}");
-    let commit = commit_one(repo, &path, &new, &old, &message)?;
+    let commit = commit_one(repo, &branch, &path, &new, &old, &message)?;
     if json {
         println!(
             "{}",
@@ -441,7 +443,8 @@ fn approve_acceptance(
     let listed = crate::record::ack_entries(&old);
     if base_rev.is_none() && listed.iter().any(|e| e.eq_ignore_ascii_case(&author)) {
         return Err(Fatal::Refused(format!(
-            "`{author}` is in `acknowledged-by` of `{path}`, and with no base the command cannot tell whether that entry counts; pass `--base <rev>` (the default branch), or run `git remote set-head origin <branch>`, or set `[change] base`"
+            "`{author}` is in `acknowledged-by` of `{path}` ({}), and with no base the command cannot tell whether that entry counts; pass `--base <rev>` (the default branch), or run `git remote set-head origin <branch>`, or set `[change] base`",
+            checkout(repo, &branch)
         )));
     }
     // The entries that count, from the walk of the commits. With no base, the
@@ -501,6 +504,7 @@ fn approve_acceptance(
         text = crate::record::set_acknowledged_by(&before, &kept).ok_or_else(one_line)?;
         commit = Some(commit_one(
             repo,
+            &branch,
             &path,
             &text,
             &before,
@@ -515,6 +519,7 @@ fn approve_acceptance(
         text = crate::record::set_acknowledged_by(&before, &list).ok_or_else(one_line)?;
         commit = Some(commit_one(
             repo,
+            &branch,
             &path,
             &text,
             &before,

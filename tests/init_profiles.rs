@@ -2805,7 +2805,7 @@ fn old_version_note(from: &str, count: usize, list: &str) -> String {
         format!("{count} files that upgrade does not write")
     };
     format!(
-        "note: the old version `{from}` is still in {files}: {list}. A tag such as `v{from}` counts. upgrade edits none of them. If a file names the version of spec-dna, change it to `{VERSION}` by hand"
+        "note: the old version `{from}` is still in {files}: {list}. A tag such as `v{from}` counts. upgrade edits none of them. A match can be the version of another tool with the same number. If a file names the version of spec-dna, change it to `{VERSION}` by hand"
     )
 }
 

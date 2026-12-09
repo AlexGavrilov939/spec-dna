@@ -1947,9 +1947,9 @@ pub fn tip_note(
     stale.sort();
     let slug = &rec.change;
     let end = if after_finish {
-        "the fix of SD929 applies after the merge of the base".to_string()
+        "fetch first; the fix of SD929 applies after the merge of the base".to_string()
     } else {
-        format!("merge the base, then run `spec-dna next {slug}`")
+        format!("fetch first, then merge the base, then run `spec-dna next {slug}`")
     };
     Ok(stale.first().map(|p| {
         format!(

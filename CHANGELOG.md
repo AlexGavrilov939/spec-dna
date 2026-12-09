@@ -2,9 +2,9 @@
 
 This file lists the changes of each version. The project uses [Semantic Versioning](https://semver.org). Diagnostic codes are in [docs/diagnostics.md](docs/diagnostics.md).
 
-## 0.9.1 - 2026-12-08
+## 0.9.1 - 2026-12-09
 
-0.9.1 fixes the friction that a real project found on 0.9.0. `approve` says why it made no commit. A record of merged work stays fresh when the base only adds lines to its files. `next` names the real cause of a stale record, and `status` names the step of the record that `next` shows, not `finish`. `evidence run` no longer fails a build while the key `[evidence] reports` is empty.
+0.9.1 fixes the friction that a real project found on 0.9.0. `approve` says why it made no commit. A record of merged work stays fresh only when the base added lines to its files: an edit of an existing line still costs a new acceptance. `next` names the real cause of a stale record, and `status` names the step of the record that `next` shows, not `finish`. `evidence run` no longer fails a build while the key `[evidence] reports` is empty.
 
 ### Upgrade from 0.9.0
 
@@ -28,20 +28,22 @@ Check these contract changes in your scripts:
 
 - `upgrade` prints a note that names each tracked file that calls `evidence run` or `evidence stamp` while `[evidence] reports` is empty.
 - `finish` and `finish --dry-run` list each line of a file that is no document and that names the folder of the change, before `finish` deletes the folder.
-- `next`, `finish`, and `check` after `finish` print a note when the local tip of the base would make a record stale in the test merge.
+- `next`, `finish`, and `check` after `finish` print a note when the local tip of the base would make a record stale in the test merge. The note reads the local ref and says to fetch first.
 
 ### Changed
 
 - A listed path of a record that differs from the accepted tree no longer makes the record stale when all of this holds: the work merged before the acceptance, the branch does not change the path, each line of the accepted file is still there in the same order, and no removed line came back.
 - SD929 names the base and its commits when the base changed the path. When no commit of the branch holds the accepted tree, it says so and says to merge the base, not to rebase.
 - For work that merged earlier, `next` shows the commands of `Proof` as optional.
+- The note of `upgrade` about the old version says that a match can be the version of another tool with the same number.
 - The note of `upgrade` on test gates proposes `**/<file name>` for a runner file or a rule file, so a new folder of an open branch matches too.
 - `classify` prints each reason.
 - `check --reports` gives the count of covered requirements in draft documents also with an empty `[evidence] reports`. `status` gave it already.
 
 ### Fixed
 
-- `approve` no longer fails in silence. git writes to the screen, so a prompt of a hook or of the signing shows. A commit that a hook changed is no success. The edit that Ctrl-C left no longer blocks the next run. A failed commit names the hooks folder and the signing. Each error says that no approval commit was made.
+- `approve` no longer ends with success when it made no commit. A failure of `approve` on 0.9.0 that was reported did not reproduce, so its cause is not established. Where 0.9.0 made no commit and ended with 0, because it read the approval as present, 0.9.1 gives an error that names the branch and the folder. So does a run whose commit a hook took away. A detached `HEAD`, which has no branch, gives an error that names the folder.
+- `approve` shows more of a failed commit. git writes to the screen, so a prompt of a hook or of the signing shows. A commit that a hook changed is no success. The edit that Ctrl-C left no longer blocks the next run. A failed commit names the hooks folder and the signing. Each error says that no approval commit was made.
 - After the recipe of SD929 (revert `finish`, delete the record, commit, merge the base, accept again), `next` and `status` name `finish` again.
 - `next` no longer blames an uncommitted file for a record that base commits made stale.
 - `next` says that a record is deleted, not that it "has an edit".
@@ -49,19 +51,22 @@ Check these contract changes in your scripts:
 
 ### Known limits of 0.9.1
 
-- A base commit that changes or removes any line of a listed file still makes the record stale. Only added lines get the relief.
+- The rule for merged work keeps a record fresh only when the base added lines to a listed file. A base commit that changes or removes any line of that file, also a line far from the work, still makes the record stale and costs a new acceptance. A file that many changes edit often gets such a commit, so the rule can give no relief there ([#214](https://github.com/AlexGavrilov939/spec-dna/issues/214)).
 - An added line can change what the others mean: it can sit between the lines of the work, override one or make one dead. SD929 does not see it.
 - The relief needs one commit of the base that changes a path of `Files` and the folder of the change. Without one, the record is stale as in 0.9.0.
 - A rebase, or a record that the base already has, gets no relief: merge the base.
 - A removed line can come back where the work only moved it or renamed its file, or where another commit added the same text between the plan and the work.
 - A file with CRLF and no final newline gets no relief for a line that the base appends, because its old last line changes.
 - While a merge of the base is not committed, `check --staged` can report SD929 for a record that is fresh after the merge commit.
-- Where a listed file differs from the accepted tree, the relief costs more git processes: `check` after `finish` took about 1.36 times as long as in 0.9.0 (about 200 to 250 ms more at a load of about 17). A record whose files did not change costs 1 more process. A file of 3 million lines costs about 3 seconds.
+- Where a listed file differs from the accepted tree, the relief costs more git processes: `check` after `finish` took about 1.36 times as long as in 0.9.0, for example 765 ms against 551 ms at a load of 16 to 27. This is an accepted limit, above the usual bound of 1.10. A record whose files did not change costs 1 more process. A file of 3 million lines costs about 3 seconds.
 - An acknowledgement does not move to a new record.
 - On a branch that merged an added line of the base before `finish`, SD929 and `next` during that recipe can say that no commit of the branch holds the tree (a rebase), though the base changed a line. The steps that they name are still right.
 - The skill `verify` still says to run each command of `Proof`, also for merged work, where `next` shows them as optional.
 - `finish` finds only the full path of the folder in code, not a relative link.
 - `init` still writes literal paths into `watch-paths`.
+- `next` and `status` do not see work that merged earlier when the branch changes only the version marker of a generated file of `Files` ([#215](https://github.com/AlexGavrilov939/spec-dna/issues/215)).
+- For merged routine work with no record, `next` keeps the item of the review open ([#216](https://github.com/AlexGavrilov939/spec-dna/issues/216)).
+- The references that `finish` lists stay broken after it deletes the folder ([#217](https://github.com/AlexGavrilov939/spec-dna/issues/217)).
 
 ## 0.9.0 - 2026-12-07
 

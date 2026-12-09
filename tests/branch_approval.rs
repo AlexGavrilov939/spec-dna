@@ -2141,6 +2141,10 @@ fn approve_with_no_base_and_a_listed_entry_asks_for_a_base() {
     let (code, out, err) = approve_acceptance(&r, APPROVER);
     assert_eq!(code, 1, "{out}{err}");
     assert!(err.contains("--base"), "{err}");
+    // The refusal names the checkout: the branch and the folder.
+    assert!(err.contains("branch `feature`"), "{err}");
+    let folder = r.dir.file_name().unwrap().to_string_lossy();
+    assert!(err.contains(folder.as_ref()), "{err}");
     assert_eq!(r.git_out(&["rev-parse", "HEAD"]), head, "no commit");
     // With the base, the walk runs: the stale entry goes, and the approval counts.
     let (code, out, err) = as_person(

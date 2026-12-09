@@ -447,6 +447,27 @@ fn hook(r: &Repo, name: &str, body: &str) {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+/// A hook can take the commit away while git ends with success.
+#[cfg(unix)]
+#[test]
+fn approve_names_the_checkout_when_git_made_no_commit() {
+    let r = with_draft_intent();
+    hook(&r, "post-commit", "git reset -q --soft HEAD~1");
+    let before = head(&r);
+    let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
+    assert_eq!(code, 1, "{out}{err}");
+    let folder = r.dir.file_name().unwrap().to_string_lossy();
+    for part in [
+        "no approval commit was made",
+        "made no commit",
+        "branch `feature`",
+        folder.as_ref(),
+    ] {
+        assert!(err.contains(part), "{part}: {err}");
+    }
+    assert_eq!(head(&r), before);
+}
+
 #[cfg(unix)]
 #[test]
 fn approve_shows_the_output_of_a_hook() {
