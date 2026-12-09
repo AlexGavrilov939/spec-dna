@@ -25,7 +25,7 @@ Rule 4 (golden): the golden files of the harness hold the new text for `standard
 
 ## Concerns
 
-- [x] The evals of `verify` measured the old text. Resolved: `verify` has no verdict `on` and is off by default, so 0.9.2 runs no new eval, and `docs/evals.md` says that the verdict is of the text of 0.9.1.
+- [x] The evals of `verify` measured the old text. Resolved: `verify` has no verdict `on` and is off by default, so 0.9.2 runs no new eval, and `docs/evals.md` says that the verdict comes from the text of 0.7.x.
 - [x] SD502 fires in each project with the skill until `upgrade`. Resolved: the notes of the release say it, and `upgrade` writes the file.
 
 ## Open questions

@@ -16,5 +16,5 @@ A note of the work on 0.9.1 named this gap. A base follow-up (0.9.2) also makes 
 
 ## Out of scope
 
-- A new eval of the skill. `verify` has no verdict `on`, and `docs/evals.md` will say that its verdict is of the text of 0.9.1.
+- A new eval of the skill. `verify` has no verdict `on`, and `docs/evals.md` says that its verdict comes from the text of 0.7.x.
 - The `watch-paths` globs of `init` (D145 waits for the owner).
