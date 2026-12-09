@@ -35,7 +35,7 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 - [x] t6: Write `carried` in the command and add the line of the carry to step 5.3 of `finish`. R: `core-engineer`. Files: `src/accept.rs`, `src/main.rs`. Verify: `cargo test --test branch_approval` passes the cases of rule 5.
 - [x] t7: Write the rules in the reference pages and in the guide, with what a base follow-up does not prove. R: `docs-editor`. Files: `docs/commands.md`, `docs/diagnostics.md`, `docs/guides/change.md`. Verify: `pre-commit run --all-files` passes.
 - [x] t8: Write the term, and name a base follow-up in the fix texts of SD929, SD932 and SD934. The notes in `CHANGELOG.md` go in the commit of the release. R: `docs-editor`. Files: `docs/glossary.md`, `src/diag.rs`, `tests/acceptance_checks.rs`. Verify: `cargo test --test acceptance_checks` passes.
-- [ ] t9: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
+- [x] t9: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
 - [ ] t10: Run the acceptance pass: `spec-dna next base-follow-up` prints the prompt of `spec-dna accept base-follow-up`. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 - [ ] t11: Run `spec-dna finish base-follow-up --dry-run`, read the diff, then run `spec-dna finish base-follow-up`. R: the main session. Files: none: `finish` deletes the folder of the change. Verify: `spec-dna finish base-follow-up --dry-run` passes.
 
