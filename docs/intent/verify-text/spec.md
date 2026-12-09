@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # The skill `verify` asks only for the proof that `next` asks for: spec
 
