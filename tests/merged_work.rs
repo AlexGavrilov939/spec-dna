@@ -105,7 +105,11 @@ fn test_merge(r: &Repo) {
 
 /// The base before the work: the configuration and `build.cfg`.
 fn start(change: &str) -> Repo {
-    let r = Repo::with_config(&config(change));
+    start_with(&config(change))
+}
+
+fn start_with(config: &str) -> Repo {
+    let r = Repo::with_config(config);
     r.write(CFG, &text(&lines()));
     r.write("README.md", "# Project\n");
     r.commit("base");
@@ -116,7 +120,11 @@ fn start(change: &str) -> Repo {
 /// tick of its task. The branch `feature` starts at `main`. `work` edits the
 /// code of the work.
 fn merged_with(change: &str, files: &[&str], work: impl FnOnce(&Repo)) -> Repo {
-    let r = start(change);
+    merged_on(start(change), files, work)
+}
+
+/// Like `merged_with`, for a base that the caller made.
+fn merged_on(r: Repo, files: &[&str], work: impl FnOnce(&Repo)) -> Repo {
     r.write(INTENT, INTENT_TEXT);
     r.write(PLAN, &plan(files, false));
     r.commit("the intent and the plan");
@@ -1108,6 +1116,231 @@ fn status_shows_the_stage_of_each_change_with_a_record() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(
         out.contains("pump-limit") && out.contains("fan-limit"),
+        "{out}"
+    );
+}
+
+// Rule M (design 0.9.2, D142): a diff that changes only the version of a marker
+// is no work.
+
+const AGENTS: &str = "AGENTS.md";
+const ADAPTER: &str = "<!-- spec-dna v0.9.0 h:0123456789abcdef -->";
+const TEAM: &str = "<!-- spec-dna harness v0.9.0 h:fedcba9876543210 -->";
+
+/// The configuration of a `standard` project that needs no record.
+fn config_plain() -> String {
+    "profile = \"standard\"\n\n[change]\npolicy = \"three-class\"\ngate = \"block\"\n\n[rules]\nSD608 = \"off\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[layers.intent]\ntypes = [\"intent\", \"spec\", \"plan\"]\nkeep = \"until-finished\"\n".to_string()
+}
+
+fn agents_text(lines: &[&str]) -> String {
+    lines.iter().map(|l| format!("{l}\n")).collect()
+}
+
+/// `main` holds the work: the file `AGENTS.md` with `before`. The branch then
+/// writes `after` to it and commits. Gives the repository and the commit of the
+/// work.
+fn marker_edit(before: &[&str], after: &[&str]) -> (Repo, String) {
+    let r = merged_on(start_with(&config_plain()), &[AGENTS], |r| {
+        r.write(AGENTS, &agents_text(before));
+    });
+    let work = r.git_out(&["rev-parse", "main"]);
+    r.write(AGENTS, &agents_text(after));
+    r.commit("upgrade");
+    (r, work)
+}
+
+/// The generated lines, and the own lines around them.
+fn before_lines() -> Vec<&'static str> {
+    vec!["# Agents", "", "Use the tool.", "", ADAPTER, TEAM]
+}
+
+fn newer(line: &str) -> String {
+    line.replace("v0.9.0", "v0.9.1")
+}
+
+fn differs_line(out: &str) -> bool {
+    out.contains("a file of `Files` differs from the base")
+}
+
+fn in_base_line(work: &str) -> String {
+    format!(
+        "[x] the files of `Files` are in the base already (since {}) [skill: execute]",
+        short(work)
+    )
+}
+
+/// The marker edit of the adapter line: the work is merged, and the proof is
+/// optional.
+#[test]
+fn a_marker_version_edit_only_is_no_work() {
+    let new_adapter = newer(ADAPTER);
+    let mut after = before_lines();
+    after[4] = &new_adapter;
+    let (r, work) = marker_edit(&before_lines(), &after);
+    let out = next(&r);
+    assert!(!differs_line(&out), "{out}");
+    assert!(out.lines().any(|l| l == in_base_line(&work)), "{out}");
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with("[x] optional: the commands of `Proof`")),
+        "{out}"
+    );
+}
+
+/// Guard: a change of the mode with the same text is work, not a marker edit.
+#[test]
+fn a_mode_change_with_the_same_text_is_work() {
+    use std::os::unix::fs::PermissionsExt;
+    let before = before_lines();
+    let r = merged_on(start_with(&config_plain()), &[AGENTS], |r| {
+        r.write(AGENTS, &agents_text(&before));
+    });
+    let path = r.dir.join(AGENTS);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    r.commit("mode");
+    let out = next(&r);
+    assert!(differs_line(&out), "{out}");
+}
+
+/// Guard: a mode change that comes with a marker edit is work.
+#[test]
+fn a_mode_change_with_a_marker_edit_is_work() {
+    use std::os::unix::fs::PermissionsExt;
+    let new_adapter = newer(ADAPTER);
+    let mut after = before_lines();
+    after[4] = &new_adapter;
+    let (r, _work) = marker_edit(&before_lines(), &after);
+    let path = r.dir.join(AGENTS);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    r.commit("mode");
+    let out = next(&r);
+    assert!(differs_line(&out), "{out}");
+}
+
+/// A marker edit in a file with CRLF line ends is no work: the carriage return
+/// is not part of the marker.
+#[test]
+fn a_marker_version_edit_in_a_crlf_file_is_no_work() {
+    let new_adapter = newer(ADAPTER);
+    let crlf = |lines: &[&str]| -> String { lines.iter().map(|l| format!("{l}\r\n")).collect() };
+    let before = before_lines();
+    let r = merged_on(start_with(&config_plain()), &[AGENTS], |r| {
+        r.write(AGENTS, &crlf(&before));
+    });
+    let work = r.git_out(&["rev-parse", "main"]);
+    let mut after = before_lines();
+    after[4] = &new_adapter;
+    r.write(AGENTS, &crlf(&after));
+    r.commit("upgrade");
+    let out = next(&r);
+    assert!(!differs_line(&out), "{out}");
+    assert!(out.lines().any(|l| l == in_base_line(&work)), "{out}");
+}
+
+/// The 2 marker forms of F13: the harness line alone, and both lines.
+#[test]
+fn a_harness_marker_version_edit_only_is_no_work() {
+    let (new_adapter, new_team) = (newer(ADAPTER), newer(TEAM));
+    let mut team_only = before_lines();
+    team_only[5] = &new_team;
+    let mut both = team_only.clone();
+    both[4] = &new_adapter;
+    for after in [team_only, both] {
+        let (r, work) = marker_edit(&before_lines(), &after);
+        let out = next(&r);
+        assert!(!differs_line(&out), "{out}");
+        assert!(out.lines().any(|l| l == in_base_line(&work)), "{out}");
+    }
+}
+
+/// Guard: a marker edit with one more changed line is work. So is a marker edit
+/// that adds or removes a line.
+#[test]
+fn a_marker_edit_with_another_change_is_work() {
+    let new_adapter = newer(ADAPTER);
+    let cases: [(&str, Vec<&str>); 3] = [
+        (
+            "one more changed line",
+            vec!["# Agents", "", "Use the tool well.", "", &new_adapter, TEAM],
+        ),
+        (
+            "one more line",
+            vec![
+                "# Agents",
+                "",
+                "Use the tool.",
+                "",
+                "More.",
+                &new_adapter,
+                TEAM,
+            ],
+        ),
+        (
+            "one line less",
+            vec!["# Agents", "", "Use the tool.", &new_adapter, TEAM],
+        ),
+    ];
+    for (name, after) in cases {
+        let (r, _) = marker_edit(&before_lines(), &after);
+        let out = next(&r);
+        assert!(differs_line(&out), "{name}\n{out}");
+        assert!(!out.contains("are in the base already"), "{name}\n{out}");
+    }
+}
+
+/// Guard: an edit of a line that is not a marker pair of the 2 forms is work: a
+/// version that is no number, and a hash that changes.
+#[test]
+fn an_edit_of_a_line_that_is_no_marker_pair_is_work() {
+    let cases = [
+        (
+            "<!-- spec-dna v0.9.x h:0123456789abcdef -->",
+            "<!-- spec-dna v0.9.1 h:0123456789abcdef -->",
+        ),
+        (
+            "<!-- spec-dna v0.9.0 h:0123456789abcdef -->",
+            "<!-- spec-dna v0.9.1 h:0123456789abcdee -->",
+        ),
+        (
+            "<!-- spec-dna v0.9.0 h:not-a-hash -->",
+            "<!-- spec-dna v0.9.1 h:not-a-hash -->",
+        ),
+    ];
+    for (old, new) in cases {
+        let (r, _) = marker_edit(&["# Agents", "", old], &["# Agents", "", new]);
+        let out = next(&r);
+        assert!(differs_line(&out), "{old}\n{out}");
+    }
+}
+
+// The review item of merged work (design 0.9.2, D143).
+
+/// A routine change of merged work, in `standard`, with no `acceptance-for`.
+#[test]
+fn the_review_item_of_merged_work_is_done_and_names_the_commit() {
+    let r = merged_on(start_with(&config_plain()), &[CFG], |r| set_key(r, 3, "2"));
+    let work = r.git_out(&["rev-parse", "main"]);
+    let id = short(&work);
+    let out = next(&r);
+    assert_eq!(
+        record_item(&out),
+        format!(
+            "[x] optional: review the commit {id} that merged the work against {PLAN} (`git show {id}`); the diff of the branch holds no work [skill: review]"
+        ),
+        "{out}"
+    );
+}
+
+/// Guard: the work is in the branch, so the item of 0.7.1 stays.
+#[test]
+fn the_review_item_of_work_in_the_branch_is_open() {
+    let r = merged_on(start_with(&config_plain()), &[CFG], |_| {});
+    set_key(&r, 3, "2");
+    r.commit("the work of the branch");
+    let out = next(&r);
+    assert_eq!(
+        record_item(&out),
+        format!("[ ] review the diff against {PLAN} [skill: review]"),
         "{out}"
     );
 }
