@@ -1649,6 +1649,11 @@ fn status_names_a_rejected_record() {
     commit_record(&r, "rejected");
     let step = record_step(&r, " [skill: review]");
     assert!(step.contains("says `rejected`"), "{step}");
+    assert!(
+        step.contains("delete the record, commit, and accept again"),
+        "{step}"
+    );
+    assert!(!step.contains("finish"), "{step}");
     assert_named(&r, &step, "");
 }
 
@@ -1664,6 +1669,8 @@ fn status_names_a_record_that_is_not_valid() {
         step.contains("`docs/intent/valve-timeout/acceptance.toml` does not read"),
         "{step}"
     );
+    assert!(step.contains("the acceptor fixes it"), "{step}");
+    assert!(!step.contains("finish"), "{step}");
     assert_named(&r, &step, "");
 }
 

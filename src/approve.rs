@@ -197,13 +197,19 @@ fn commit_one(
         // The hook took the commit away, and the index can keep the new text.
         // Step 3 proved that the index had the text of `HEAD` before the run, so
         // the reset loses no staged edit.
-        let _ = std::fs::write(&full, old);
-        let said = match repo.git.reset_index_to_head(path) {
-            Ok(()) => format!(
+        let wrote = std::fs::write(&full, old).is_ok();
+        let said = match (wrote, repo.git.reset_index_to_head(path)) {
+            (true, Ok(())) => format!(
                 "; spec-dna restored `{path}` in the index and in the working tree to the text of `HEAD`"
             ),
-            Err(e) => format!(
-                "; spec-dna restored `{path}` in the working tree, but could not restore it in the index ({e}): run `git restore --staged -- {path}`"
+            (_, Err(e)) => {
+                let first = e.lines().next().unwrap_or("");
+                format!(
+                    "; spec-dna could not restore `{path}` in the index ({first}): run `git restore --staged -- '{path}'`"
+                )
+            }
+            (false, Ok(())) => format!(
+                "; spec-dna restored `{path}` in the index, but could not write the old text to the working tree: run `git restore -- '{path}'`"
             ),
         };
         return Err(Fatal::Refused(format!(
