@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # SD906 reports a line that names a finished folder: plan
 
