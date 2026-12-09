@@ -209,7 +209,7 @@ These rules apply to the lifecycle base:
   The note names the 2 fixes: `--base` with the tip of the default branch, and `git remote set-head origin <branch>`. `git remote set-head origin --auto` does not help there, because it reads the default branch of the source. The note counts the findings that this run reports, so `--all` counts the old ones too. It does not change a diagnostic, the exit code or the JSON of `--json`. Where SD935 is off, the note does not print. [Troubleshooting](troubleshooting.md#a-clone-reports-errors-in-spec-dnaaccepted) gives the steps.
 - For a stacked pull request, pass the branch below it as `--base`. SD910 trusts `--base`.
 
-`check` also runs SD906 where the diff deletes the folder of a change: the commit of `finish`, or a change that the branch added and deleted. It reports each line of a tracked file that is no document and that has the full path of the deleted folder. `check --staged` reads the index. A relative link in a file outside each root is not found ([diagnostics.md](diagnostics.md#checks-of-the-change-lifecycle)).
+`check` also runs SD906 where the diff deletes the folder of a change: the commit of `finish`, or a change that the branch added and deleted. It reports each line of a tracked file that is no document and that has the full path of the deleted folder: `check --json` lists each line, and the plain output groups the lines of a code with more than 10 warnings into one count. `check --staged` reads the index. A relative link in a file outside each root is not found ([diagnostics.md](diagnostics.md#checks-of-the-change-lifecycle)).
 
 The checks of one tree are SD905 (the delta part), SD912, SD914, SD919, SD920 (the absent decision), SD922, SD923, SD924 and SD925. They need no base. SD923 and SD924 skip an `approved` plan that a commit added when `spec-dna.toml` pinned a version before 0.7.0, with a note on stderr ([SD923](diagnostics.md#checks-of-the-change-lifecycle)). SD914 is an error only for a spec that the diff touches against the lifecycle base. Without that base, it is a warning.
 
@@ -1062,7 +1062,7 @@ warning: 2 line(s) in files that are no documents name the folder `docs/intent/d
   tests/test_dose.py:12
 ```
 
-The warning stops nothing, and it changes no exit code and no JSON. A run that stops at a step prints no such warning. The search finds only the full path of the folder, not a relative link. After the commit of `finish`, `check` reports each such line of a tracked file as SD906, a warning in `standard` and `strict`, and off in `lite`. The list of `finish` can also hold an untracked file, which SD906 never reads.
+The warning stops nothing, and it changes no exit code and no JSON. A run that stops at a step prints no such warning. The search finds only the full path of the folder, not a relative link. After the commit of `finish`, `check` reports each such line of a tracked file as SD906, a warning in `standard` and `strict`, and off in `lite`. The list of `finish` can also hold an untracked file, which SD906 never reads. `check --json` lists each SD906 line. The plain output of `check` prints each line, but a code with more than 10 warnings is one line with a count.
 
 Then `finish` writes all the files in one pass. Then it deletes the tracked files of the folder and stages each path with `git add -A`. It makes no commit: the author reads the diff and commits it in the pull request of the code or in a pull request of its own.
 
