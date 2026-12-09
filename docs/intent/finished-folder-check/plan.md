@@ -24,8 +24,8 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 - [x] t3: Raise SD906 in `check` and name it in the warning of `finish`, with one shared function. R: `hygiene-engineer`. Files: `src/lifecycle.rs`, `src/finish.rs`, `src/main.rs`. Verify: `cargo test --test finish` passes.
 - [x] t4: Write the rules in the reference pages. R: `docs-editor`. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/commands.md`. Verify: `pre-commit run --all-files` passes.
 - [x] t5: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
-- [ ] t6: Run the acceptance pass: `spec-dna next finished-folder-check` prints the prompt of `spec-dna accept finished-folder-check`. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
-- [ ] t7: Run `spec-dna finish finished-folder-check --dry-run`, read the diff, then run `spec-dna finish finished-folder-check`. R: the main session. Files: none: `finish` deletes the folder of the change. Verify: `spec-dna finish finished-folder-check --dry-run` passes.
+- [x] t6: Run the acceptance pass: `spec-dna next finished-folder-check` prints the prompt of `spec-dna accept finished-folder-check`. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
+- [x] t7: Run `spec-dna finish finished-folder-check --dry-run`, read the diff, then run `spec-dna finish finished-folder-check`. R: the main session. Files: none: `finish` deletes the folder of the change. Verify: `spec-dna finish finished-folder-check --dry-run` passes.
 
 ## Risks
 
