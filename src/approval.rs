@@ -648,7 +648,8 @@ pub struct AckWalk {
     /// The entries of `acknowledged-by` that count, in lower case. An entry counts
     /// when its commit added it, its author has that e-mail, the commit changes
     /// the `acknowledged-by` line of the record alone, and no later commit changes
-    /// the record. The commit of `finish` moves the same bytes to the archive, so
+    /// the record, except a commit that only adds or fills a base follow-up (rule W
+    /// of D139). The commit of `finish` moves the same bytes to the archive, so
     /// it is no later change. The entries of the record in the base tree count: the
     /// pull request that added them walked them.
     pub counted: Vec<String>,
@@ -658,6 +659,31 @@ pub struct AckWalk {
     /// record with no move to the archive, so an earlier commit gives no finding (D80
     /// item 1).
     pub mixed: Vec<(String, String)>,
+    /// The carries that rule W of D139 refuses because `carried` lists an e-mail
+    /// that did not count. Only the last commit of the record is here: a later
+    /// commit of the record clears the list, as it clears the counted entries.
+    pub bad_carry: Vec<BadCarry>,
+    /// The carries that rule W kept and that still count: the number of the base
+    /// follow-up (from 1) and the entries that it carried, in lower case. An entry
+    /// that a later commit took out of `counted` is not here, so `finish` names
+    /// only the acknowledgement that the carry still holds.
+    pub carried: Vec<(usize, Vec<String>)>,
+}
+
+/// The carries that rule W kept: the number of the base follow-up (from 1) and the
+/// entries that it carried, in lower case.
+type Held = Vec<(usize, Vec<String>)>;
+
+/// An e-mail in `carried` of a base follow-up that no acknowledgement backed (D139).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BadCarry {
+    /// The commit that holds the entry. It is empty for the staged changes of
+    /// `check --staged`.
+    pub commit: String,
+    /// The number of the follow-up entry, from 1.
+    pub n: usize,
+    /// The e-mail as the entry writes it.
+    pub email: String,
 }
 
 /// True if the commit with these `paths` takes away the record of the change in
@@ -680,6 +706,227 @@ fn ends_life(paths: &[(String, PathChange)], record: &str) -> bool {
 
 fn lower(list: Vec<String>) -> Vec<String> {
     list.into_iter().map(|e| e.to_lowercase()).collect()
+}
+
+/// What rule W of D139 finds for one change of the record.
+#[derive(Debug, PartialEq, Eq)]
+enum Carry {
+    /// W1 to W6 hold: the change keeps the counted entries. The items are the numbers
+    /// of the follow-up entries that it adds or fills (from 1).
+    Kept(Vec<usize>),
+    /// W1 to W5 hold, and W6 fails because an entry of `carried` did not count. Each
+    /// item is the number of the follow-up (from 1) and the e-mail.
+    Ghost(Vec<(usize, String)>),
+    /// A condition fails: the change clears the counted entries, as in 0.9.1.
+    Clear,
+}
+
+fn sorted_lower(list: &[String]) -> Vec<String> {
+    let mut v = lower(list.to_vec());
+    v.sort();
+    v
+}
+
+/// True if `new` is `old` with a fill of the values that `old` still has as `pending`:
+/// only `brief`, `session`, `agent`, `result` and `text` can change (W5).
+fn is_fill(old: &record::FollowUp, new: &record::FollowUp) -> bool {
+    let fill = |before: &str, after: &str| {
+        if before == record::PENDING {
+            after.to_string()
+        } else {
+            before.to_string()
+        }
+    };
+    let mut filled = old.clone();
+    filled.brief = fill(&old.brief, &new.brief);
+    filled.session = fill(&old.session, &new.session);
+    filled.agent = fill(&old.agent, &new.agent);
+    filled.result = fill(&old.result, &new.result);
+    filled.text = fill(&old.text, &new.text);
+    filled == *new
+}
+
+/// The text before the first `[[follow-up]]` header line, and the text of each entry
+/// from its header line up to the next header line (blank lines at the end belong to
+/// the entry). `None` if a table other than `[[follow-up]]` follows the first header
+/// line: the split does not read such a record.
+fn split_follow_ups(text: &str) -> Option<(&str, Vec<&str>)> {
+    let mut starts: Vec<usize> = Vec::new();
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\r', '\n']);
+        if body == "[[follow-up]]" {
+            starts.push(at);
+        } else if !starts.is_empty() && body.trim_start().starts_with('[') {
+            return None;
+        }
+        at += line.len();
+    }
+    let Some(&first) = starts.first() else {
+        return Some((text, Vec::new()));
+    };
+    let ends = starts.iter().skip(1).copied().chain([text.len()]);
+    let entries = starts.iter().zip(ends).map(|(&a, b)| &text[a..b]).collect();
+    Some((&text[..first], entries))
+}
+
+/// The key of a line `<key> = "pending"` of a fillable value (W5), if the line is one.
+fn pending_key(line: &str) -> Option<&'static str> {
+    let line = line.trim_end_matches('\r');
+    ["brief", "session", "agent", "result", "text"]
+        .into_iter()
+        .find(|k| line.strip_prefix(k) == Some(" = \"pending\""))
+}
+
+/// True if the text `new` of the last entry before is the text `old` with a fill: each
+/// line of `old` is in `new` as it is, except a line `<key> = "pending"`, which `new`
+/// can replace with a line that starts with `<key> = ` and ends the value on the
+/// same line. No line is added or taken out. The end of line at the end of the entry
+/// is no part of the compare.
+fn is_byte_fill(old: &str, new: &str) -> bool {
+    let old = old.trim_end_matches(['\r', '\n']);
+    let new = new.trim_end_matches(['\r', '\n']);
+    let mut lines = new.split('\n');
+    for before in old.split('\n') {
+        let Some(after) = lines.next() else {
+            return false;
+        };
+        if before == after {
+            continue;
+        }
+        let Some(key) = pending_key(before) else {
+            return false;
+        };
+        let one_line = !after.contains("\"\"\"") && !after.contains("\'\'\'");
+        if !(after.starts_with(&format!("{key} = ")) && one_line) {
+            return false;
+        }
+    }
+    lines.next().is_none()
+}
+
+/// W4 and W5 at the level of the bytes. The text before the first `[[follow-up]]`
+/// line is the same in `old` and `new`: a compare of the parsed values cannot see a
+/// comment, a space or a changed layout there, and these change the text that an
+/// approver read. The one exception is the blank line that `accept --follow-up`
+/// writes after the last line of a record that had no entry. Each entry before the
+/// last one is the same, the last one is the same or a fill ([`is_byte_fill`]), and
+/// at most one entry follows it. The text of an entry that the commit adds is free:
+/// it is not what the approver acknowledged, and the parsed rules of W5 check it.
+fn follow_up_bytes_kept(old: &str, new: &str) -> bool {
+    let (Some((old_head, was)), Some((new_head, now))) =
+        (split_follow_ups(old), split_follow_ups(new))
+    else {
+        return false;
+    };
+    if now.len() < was.len() || now.len() - was.len() > 1 {
+        return false;
+    }
+    let head_kept = if was.is_empty() {
+        let kept = old_head.trim_end_matches(['\r', '\n']);
+        new_head
+            .strip_prefix(kept)
+            .is_some_and(|rest| rest == "\n\n" || rest == "\r\n\r\n")
+    } else {
+        old_head == new_head
+    };
+    head_kept
+        && was.iter().enumerate().all(|(i, entry)| {
+            if i + 1 == was.len() {
+                is_byte_fill(entry, now[i])
+            } else {
+                *entry == now[i]
+            }
+        })
+}
+
+/// Rule W of D139: a change of the record that only adds or fills a base follow-up
+/// keeps the counted entries. `counted` is the list before the change, `old` the
+/// text before, `new` the text after, and `only_record` is true if the change
+/// touches no other path (W1: the callers never give a merge commit). Any doubt
+/// gives `Clear`: the rule fails closed.
+fn carry_check(counted: &[String], old: Option<&str>, new: &str, only_record: bool) -> Carry {
+    // W1, and W2.
+    let Some(old) = old.filter(|_| only_record) else {
+        return Carry::Clear;
+    };
+    let (Ok(before), Ok(after)) = (record::Record::parse(old), record::Record::parse(new)) else {
+        return Carry::Clear;
+    };
+    // W3.
+    if sorted_lower(&before.acknowledged_by) != sorted_lower(&after.acknowledged_by) {
+        return Carry::Clear;
+    }
+    // W4 and W5 as bytes: nothing outside the follow-up entries changes. The parsed
+    // compare below stays as a second guard. A header line that the split does not see
+    // (an indented one, or one in a string) makes the counts differ.
+    let count = |t: &str| split_follow_ups(t).map(|(_, e)| e.len());
+    if count(old) != Some(before.follow_ups.len())
+        || count(new) != Some(after.follow_ups.len())
+        || !follow_up_bytes_kept(old, new)
+    {
+        return Carry::Clear;
+    }
+    // W4.
+    let bare = |r: &record::Record| {
+        let mut r = r.clone();
+        r.follow_ups.clear();
+        r.acknowledged_by.clear();
+        r
+    };
+    if bare(&before) != bare(&after) {
+        return Carry::Clear;
+    }
+    // W5.
+    let (was, now) = (&before.follow_ups, &after.follow_ups);
+    if now.len() < was.len() || now.len() - was.len() > 1 {
+        return Carry::Clear;
+    }
+    let mut touched: Vec<usize> = Vec::new();
+    if let Some(last) = was.len().checked_sub(1) {
+        if was[..last] != now[..last] {
+            return Carry::Clear;
+        }
+        if was[last] != now[last] {
+            if !is_fill(&was[last], &now[last]) {
+                return Carry::Clear;
+            }
+            touched.push(last);
+        }
+    }
+    if now.len() > was.len() {
+        touched.push(was.len());
+    }
+    // A change of the record that adds or fills no entry is no carry.
+    if touched.is_empty() || touched.iter().any(|&i| !now[i].is_base()) {
+        return Carry::Clear;
+    }
+    // W6.
+    let mut have = sorted_lower(counted);
+    have.dedup();
+    let mut ghosts = Vec::new();
+    let mut exact = true;
+    for &i in &touched {
+        let Some(listed) = &now[i].carried else {
+            exact = false;
+            continue;
+        };
+        let mut set = sorted_lower(listed);
+        set.dedup();
+        for e in listed {
+            if !have.contains(&e.to_lowercase()) {
+                ghosts.push((i + 1, e.clone()));
+            }
+        }
+        exact &= set == have;
+    }
+    if !ghosts.is_empty() {
+        Carry::Ghost(ghosts)
+    } else if exact {
+        Carry::Kept(touched.iter().map(|i| i + 1).collect())
+    } else {
+        Carry::Clear
+    }
 }
 
 /// One change of the record text by a commit (or by the staged changes). `old` is
@@ -713,6 +960,49 @@ fn ack_step(
     {
         counted.push((*one).clone());
     }
+}
+
+/// One change of the record by a commit (or by the staged changes) that is no merge
+/// and no deletion: rule W of D139 first, then the rule of 0.9.1 ([`ack_step`]). A
+/// change that rule W keeps skips [`ack_step`], and a change that rule W refuses
+/// for an e-mail of `carried` that did not count is in `bad`.
+fn record_change(
+    (counted, bad, held): (&mut Vec<String>, &mut Vec<BadCarry>, &mut Held),
+    commit: &str,
+    (old, new): (Option<&str>, &str),
+    only_record: bool,
+    author: Option<&str>,
+) {
+    // A later change of the record clears the earlier carries, as it clears the
+    // entries.
+    bad.clear();
+    match carry_check(counted, old, new, only_record) {
+        Carry::Kept(numbers) => {
+            for n in numbers {
+                held.retain(|(h, _)| *h != n);
+                held.push((n, counted.clone()));
+            }
+        }
+        Carry::Ghost(list) => {
+            bad.extend(list.into_iter().map(|(n, email)| BadCarry {
+                commit: commit.to_string(),
+                n,
+                email,
+            }));
+            ack_step(counted, old, new, only_record, author);
+        }
+        Carry::Clear => ack_step(counted, old, new, only_record, author),
+    }
+    prune(held, counted);
+}
+
+/// Takes from the carries each entry that no longer counts, and each carry that
+/// holds no entry.
+fn prune(held: &mut Held, counted: &[String]) {
+    for (_, list) in held.iter_mut() {
+        list.retain(|e| counted.contains(e));
+    }
+    held.retain(|(_, list)| !list.is_empty());
 }
 
 /// Walks the commits of `base_rev..HEAD` for the record at `record` (a path from
@@ -792,6 +1082,8 @@ pub fn ack_walk(git: &Git, base_rev: &str, record: &str) -> Result<AckWalk, Stri
                 out.mixed.push((c.commit.clone(), p.clone()));
             }
             counted.clear();
+            out.bad_carry.clear();
+            out.carried.clear();
             continue;
         }
         if *kind == PathChange::Deleted {
@@ -803,6 +1095,8 @@ pub fn ack_walk(git: &Git, base_rev: &str, record: &str) -> Result<AckWalk, Stri
                 .any(|(p, k)| *k == PathChange::Added && crate::acceptance::is_archive_path(p));
             if !moved {
                 counted.clear();
+                out.bad_carry.clear();
+                out.carried.clear();
             }
             if ends_life(&c.paths, record) {
                 out.mixed.clear();
@@ -821,10 +1115,10 @@ pub fn ack_walk(git: &Git, base_rev: &str, record: &str) -> Result<AckWalk, Stri
         let old = (*kind == PathChange::Modified && c.parents.len() == 1)
             .then(|| text_at.get(&(c.parents[0].as_str(), record)))
             .flatten();
-        ack_step(
-            &mut counted,
-            old.map(String::as_str),
-            new.map_or("", String::as_str),
+        record_change(
+            (&mut counted, &mut out.bad_carry, &mut out.carried),
+            &c.commit,
+            (old.map(String::as_str), new.map_or("", String::as_str)),
             other.is_none(),
             Some(&c.author_email),
         );
@@ -844,6 +1138,8 @@ pub fn ack_walk(git: &Git, base_rev: &str, record: &str) -> Result<AckWalk, Stri
                     .any(|(p, k)| *k == PathChange::Added && crate::acceptance::is_archive_path(p));
                 if !moved {
                     counted.clear();
+                    out.bad_carry.clear();
+                    out.carried.clear();
                 }
                 if ends_life(&paths, record) {
                     out.mixed.clear();
@@ -863,10 +1159,10 @@ pub fn ack_walk(git: &Git, base_rev: &str, record: &str) -> Result<AckWalk, Stri
                     .flatten()
                     .map(|b| String::from_utf8_lossy(&b).into_owned());
                 let author = git.author_email().ok();
-                ack_step(
-                    &mut counted,
-                    old.as_deref(),
-                    &String::from_utf8_lossy(&new),
+                record_change(
+                    (&mut counted, &mut out.bad_carry, &mut out.carried),
+                    "",
+                    (old.as_deref(), &String::from_utf8_lossy(&new)),
                     other.is_none(),
                     author.as_deref(),
                 );
@@ -1125,6 +1421,298 @@ mod tests {
             Some("a@x.test"),
         );
         assert!(c6.is_empty());
+    }
+
+    // Rule W of D139. The text of a record with one deviation and the given
+    // `acknowledged-by`, `result` and follow-up entries.
+    fn w_text(ack: &str, result: &str, entries: &str) -> String {
+        format!(
+            "format = 2\nchange = \"c\"\nscope = []\npaths = []\ntree = \"t\"\nresult = \"{result}\"\nacknowledged-by = [{ack}]\n\n[[deviation]]\nid = \"d1\"\nkind = \"plan\"\ntext = \"Moved.\"\nverdict = \"accepted\"\n{entries}"
+        )
+    }
+
+    fn w_entry(kind: &str, carried: Option<&str>, values: &str) -> String {
+        let carried = carried.map_or(String::new(), |c| format!("carried = [{c}]\n"));
+        format!(
+            "\n[[follow-up]]\nkind = \"{kind}\"\nbrief = \"{values}\"\nsession = \"s\"\nagent = \"unknown\"\ntree = \"t\"\ncloses = []\n{carried}result = \"{values}\"\ntext = \"{values}\"\n"
+        )
+    }
+
+    fn w_counted() -> Vec<String> {
+        vec!["a@x.test".to_string()]
+    }
+
+    const W_A: &str = "\"a@x.test\"";
+
+    #[test]
+    fn rule_w_keeps_the_entries_for_a_new_or_a_filled_base_entry() {
+        let old = w_text(W_A, "accepted", "");
+        let pending = w_entry("base", Some(W_A), "pending");
+        let done = w_entry("base", Some(W_A), "accepted");
+        // A new entry that carries what counted. The compare ignores case and order.
+        for listed in [W_A, "\"A@X.test\""] {
+            let new = w_text(W_A, "accepted", &w_entry("base", Some(listed), "accepted"));
+            assert_eq!(
+                carry_check(&w_counted(), Some(&old), &new, true),
+                Carry::Kept(vec![1])
+            );
+        }
+        let two = vec!["a@x.test".to_string(), "b@x.test".to_string()];
+        let both = "\"b@x.test\", \"a@x.test\"";
+        let old2 = w_text("\"a@x.test\", \"b@x.test\"", "accepted", "");
+        let new2 = w_text(
+            "\"a@x.test\", \"b@x.test\"",
+            "accepted",
+            &w_entry("base", Some(both), "accepted"),
+        );
+        assert_eq!(
+            carry_check(&two, Some(&old2), &new2, true),
+            Carry::Kept(vec![1])
+        );
+        // The second commit fills the entry of the first.
+        let before = w_text(W_A, "accepted", &pending);
+        let after = w_text(W_A, "accepted", &done);
+        assert_eq!(
+            carry_check(&w_counted(), Some(&before), &after, true),
+            Carry::Kept(vec![1])
+        );
+        // The new entry and the fill of the last entry in one commit: W5 allows it.
+        let both_new = w_text(W_A, "accepted", &format!("{done}{pending}"));
+        assert_eq!(
+            carry_check(&w_counted(), Some(&before), &both_new, true),
+            Carry::Kept(vec![1, 2])
+        );
+    }
+
+    #[test]
+    fn rule_w_clears_the_entries_when_a_condition_fails() {
+        let old = w_text(W_A, "accepted", "");
+        let done = w_entry("base", Some(W_A), "accepted");
+        let new = w_text(W_A, "accepted", &done);
+        let c = w_counted();
+        // W1 and W2: another path, no old text, a text that does not read.
+        assert_eq!(carry_check(&c, Some(&old), &new, false), Carry::Clear);
+        assert_eq!(carry_check(&c, None, &new, true), Carry::Clear);
+        assert_eq!(
+            carry_check(&c, Some("not toml ["), &new, true),
+            Carry::Clear
+        );
+        assert_eq!(
+            carry_check(&c, Some(&old), "not toml [", true),
+            Carry::Clear
+        );
+        // W3: the list changes, by an added entry or by a removed one.
+        let added = w_text("\"a@x.test\", \"b@x.test\"", "accepted", &done);
+        assert_eq!(carry_check(&c, Some(&old), &added, true), Carry::Clear);
+        let removed = w_text("", "accepted", &done);
+        assert_eq!(carry_check(&c, Some(&old), &removed, true), Carry::Clear);
+        // W4: the top result, or a deviation, changes.
+        let top = w_text(W_A, "rejected", &done);
+        assert_eq!(carry_check(&c, Some(&old), &top, true), Carry::Clear);
+        let verdict = new.replacen("verdict = \"accepted\"", "verdict = \"rejected\"", 1);
+        assert_eq!(carry_check(&c, Some(&old), &verdict, true), Carry::Clear);
+        // W5: a note entry, 2 new entries, a changed value that was not `pending`,
+        // an entry that goes away, and a change that adds no entry.
+        let note = w_text(W_A, "accepted", &w_entry("note", None, "accepted"));
+        assert_eq!(carry_check(&c, Some(&old), &note, true), Carry::Clear);
+        let two_new = w_text(W_A, "accepted", &format!("{done}{done}"));
+        assert_eq!(carry_check(&c, Some(&old), &two_new, true), Carry::Clear);
+        let changed = w_text(W_A, "accepted", &w_entry("base", Some(W_A), "edited"));
+        assert_eq!(carry_check(&c, Some(&new), &changed, true), Carry::Clear);
+        assert_eq!(carry_check(&c, Some(&new), &old, true), Carry::Clear);
+        let comment = format!("{old}# a comment\n");
+        assert_eq!(carry_check(&c, Some(&old), &comment, true), Carry::Clear);
+        // W5: an entry before the last one changes, with a new base entry.
+        let first = w_entry("base", Some(W_A), "accepted");
+        let second = w_entry("base", Some(W_A), "pending");
+        let two_before = w_text(W_A, "accepted", &format!("{first}{second}"));
+        let edited_first = w_text(
+            W_A,
+            "accepted",
+            &format!("{}{second}{done}", w_entry("base", Some(W_A), "edited")),
+        );
+        assert_eq!(
+            carry_check(&c, Some(&two_before), &edited_first, true),
+            Carry::Clear
+        );
+        // W5: the entry before is a note, and the fill of it is a note too.
+        let note_pending = w_text(W_A, "accepted", &w_entry("note", None, "pending"));
+        let note_filled = w_text(W_A, "accepted", &w_entry("note", None, "accepted"));
+        assert_eq!(
+            carry_check(&c, Some(&note_pending), &note_filled, true),
+            Carry::Clear
+        );
+        // W5: a fill that also changes the `tree`, or the `carried`, of the entry.
+        let pending = w_text(W_A, "accepted", &w_entry("base", Some(W_A), "pending"));
+        let tree = new.replacen("tree = \"t\"\ncloses", "tree = \"u\"\ncloses", 1);
+        assert_eq!(carry_check(&c, Some(&pending), &tree, true), Carry::Clear);
+        let none = w_text(W_A, "accepted", &w_entry("base", Some(""), "accepted"));
+        assert_eq!(carry_check(&c, Some(&pending), &none, true), Carry::Clear);
+    }
+
+    #[test]
+    fn rule_w_compares_the_bytes_outside_the_follow_up_entries() {
+        let c = w_counted();
+        let old = w_text(W_A, "accepted", "");
+        let done = w_entry("base", Some(W_A), "accepted");
+        let kept = Carry::Kept(vec![1]);
+        let new = w_text(W_A, "accepted", &done);
+        assert_eq!(carry_check(&c, Some(&old), &new, true), kept);
+        // A comment, a space or a blank line outside the entries: the parsed records
+        // are equal, and the bytes are not.
+        let comment = |t: &str| t.replacen("Moved.\"\n", "Moved.\"\n# or no limit\n", 1);
+        let spaced =
+            |t: &str| t.replacen("verdict = \"accepted\"\n", "verdict = \"accepted\" \n", 1);
+        let blank = |t: &str| t.replacen("\n\n[[follow-up]]", "\n\n\n[[follow-up]]", 1);
+        let layout = |t: &str| t.replacen("acknowledged-by = [", "acknowledged-by =  [", 1);
+        for edit in [comment, spaced, blank, layout] {
+            assert_ne!(edit(&new), new);
+            assert_eq!(carry_check(&c, Some(&old), &edit(&new), true), Carry::Clear);
+            // The same edit in both texts is no change. The blank line is the one
+            // edit that the old text, with no entry, cannot hold.
+            if edit(&old) != old {
+                assert_eq!(carry_check(&c, Some(&edit(&old)), &edit(&new), true), kept);
+            }
+        }
+        // The blank line that the command writes is a CRLF pair in a file with CRLF.
+        let crlf = |t: &str| t.replace('\n', "\r\n");
+        assert_eq!(carry_check(&c, Some(&crlf(&old)), &crlf(&new), true), kept);
+        // A comment in the entry that the commit adds is free.
+        let free = w_text(
+            W_A,
+            "accepted",
+            &done.replacen("result = ", "# checked\nresult = ", 1),
+        );
+        assert_eq!(carry_check(&c, Some(&old), &free, true), kept);
+        // A table after the first entry, or a header that the split cannot see.
+        let table = format!("{new}\n[[finding]]\nacceptor = 1\n");
+        assert_eq!(carry_check(&c, Some(&old), &table, true), Carry::Clear);
+        let indented = w_text(
+            W_A,
+            "accepted",
+            &done.replacen("[[follow-up]]", " [[follow-up]]", 1),
+        );
+        assert_eq!(carry_check(&c, Some(&old), &indented, true), Carry::Clear);
+    }
+
+    #[test]
+    fn rule_w_reads_a_fill_and_an_entry_before_the_last_as_bytes() {
+        let c = w_counted();
+        let pending = w_entry("base", Some(W_A), "pending");
+        let done = w_entry("base", Some(W_A), "accepted");
+        let before = w_text(W_A, "accepted", &pending);
+        let after = w_text(W_A, "accepted", &done);
+        assert_eq!(
+            carry_check(&c, Some(&before), &after, true),
+            Carry::Kept(vec![1])
+        );
+        // A line added to the entry that the commit fills, a comment on the filled
+        // line (free: the line is the fill), a value on several lines.
+        let added = after.replacen("result = ", "# c\nresult = ", 1);
+        assert_eq!(carry_check(&c, Some(&before), &added, true), Carry::Clear);
+        let on_line = after.replacen("text = \"accepted\"", "text = \"accepted\" # c", 1);
+        assert_eq!(
+            carry_check(&c, Some(&before), &on_line, true),
+            Carry::Kept(vec![1])
+        );
+        let multi = after.replacen("text = \"accepted\"", "text = \"\"\"\naccepted\"\"\"", 1);
+        assert_eq!(carry_check(&c, Some(&before), &multi, true), Carry::Clear);
+        // An entry before the last one differs by a comment only.
+        let first = w_entry("base", Some(W_A), "accepted");
+        let two = w_text(W_A, "accepted", &format!("{first}{pending}"));
+        let commented = two.replacen("agent = ", "# c\nagent = ", 1);
+        let three = w_text(W_A, "accepted", &format!("{first}{pending}{done}"));
+        let three_c = three.replacen("agent = ", "# c\nagent = ", 1);
+        assert_eq!(
+            carry_check(&c, Some(&two), &three, true),
+            Carry::Kept(vec![3])
+        );
+        assert_eq!(carry_check(&c, Some(&two), &three_c, true), Carry::Clear);
+        assert_eq!(carry_check(&c, Some(&two), &commented, true), Carry::Clear);
+    }
+
+    #[test]
+    fn rule_w_needs_the_list_of_the_walk_and_names_an_entry_that_did_not_count() {
+        let old = w_text(W_A, "accepted", "");
+        let c = w_counted();
+        let listed =
+            |carried: Option<&str>| w_text(W_A, "accepted", &w_entry("base", carried, "accepted"));
+        // No key `carried`, or fewer entries than counted: the entries are cleared.
+        assert_eq!(
+            carry_check(&c, Some(&old), &listed(None), true),
+            Carry::Clear
+        );
+        assert_eq!(
+            carry_check(&c, Some(&old), &listed(Some("")), true),
+            Carry::Clear
+        );
+        // An entry that counted, and one that did not.
+        let ghost = "\"a@x.test\", \"g@x.test\"";
+        assert_eq!(
+            carry_check(&c, Some(&old), &listed(Some(ghost)), true),
+            Carry::Ghost(vec![(1, "g@x.test".to_string())])
+        );
+        // A walk that counted nothing: each listed entry is a ghost.
+        assert_eq!(
+            carry_check(&[], Some(&old), &listed(Some(W_A)), true),
+            Carry::Ghost(vec![(1, "a@x.test".to_string())])
+        );
+        // The list of the head is no list of the walk: more counted than listed.
+        let two = vec!["a@x.test".to_string(), "b@x.test".to_string()];
+        assert_eq!(
+            carry_check(&two, Some(&old), &listed(Some(W_A)), true),
+            Carry::Clear
+        );
+    }
+
+    #[test]
+    fn a_change_that_rule_w_keeps_skips_the_rule_of_0_9_1_and_a_ghost_is_named() {
+        let old = w_text(W_A, "accepted", "");
+        let ghost = w_text(
+            W_A,
+            "accepted",
+            &w_entry("base", Some("\"g@x.test\""), "accepted"),
+        );
+        let kept = w_text(W_A, "accepted", &w_entry("base", Some(W_A), "accepted"));
+        let (mut counted, mut bad, mut held) = (w_counted(), Vec::new(), Vec::new());
+        record_change(
+            (&mut counted, &mut bad, &mut held),
+            "0123456789abcdef",
+            (Some(&old), &kept),
+            true,
+            Some("agent@x.test"),
+        );
+        assert_eq!(counted, ["a@x.test"]);
+        assert!(bad.is_empty());
+        assert_eq!(held, [(1, vec!["a@x.test".to_string()])]);
+        // The same change with an e-mail that did not count clears the entries.
+        record_change(
+            (&mut counted, &mut bad, &mut held),
+            "0123456789abcdef",
+            (Some(&old), &ghost),
+            true,
+            Some("agent@x.test"),
+        );
+        assert!(counted.is_empty());
+        // The carry that the entries held is gone with the entries.
+        assert!(held.is_empty());
+        assert_eq!(
+            bad,
+            [BadCarry {
+                commit: "0123456789abcdef".to_string(),
+                n: 1,
+                email: "g@x.test".to_string()
+            }]
+        );
+        // A later change of the record takes the finding away.
+        record_change(
+            (&mut counted, &mut bad, &mut held),
+            "fedcba9876543210",
+            (Some(&ghost), &old),
+            true,
+            Some("agent@x.test"),
+        );
+        assert!(bad.is_empty());
     }
 
     #[test]

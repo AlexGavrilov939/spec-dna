@@ -313,9 +313,16 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
         let is_doc = |p: &str| tree::is_document_path(&cfg, p, &intent_dirs);
         refuse_dirty(&dirty, &scope, &is_doc, "document")?;
     }
-    refuse_uncovered(ch, &head, &scope, &changed, &is_code)?;
+    // A follow-up checks the same rule after it knows its kind: a base follow-up
+    // reads the diff of the branch, and a note follow-up reads `changed`.
+    if !o.follow_up {
+        refuse_uncovered(ch, &head, &scope, &changed, &is_code)?;
+    }
     if o.follow_up {
+        let plan_scope = crate::acceptance::PlanScope::of(ch, &head);
         let ctx = FollowCtx {
+            diff: diff.as_ref(),
+            plan: &plan_scope,
             repo,
             cfg: &cfg,
             slug,
@@ -586,6 +593,10 @@ pub struct FollowCtx<'a> {
     pub scope: &'a [String],
     pub changed: &'a [String],
     pub is_code: &'a dyn Fn(&str) -> bool,
+    /// The diff of the working tree against the lifecycle base, and the plan of the
+    /// change: B2 reads them, as SD929 does (D137).
+    pub diff: Option<&'a Diff>,
+    pub plan: &'a crate::acceptance::PlanScope,
 }
 
 /// The refusal of a follow-up that names a full run.
@@ -648,10 +659,203 @@ struct Prepared<'a> {
     fix: crate::acceptance::Fix,
 }
 
-/// The checks that both forms of `accept --follow-up` make (design 0.8.0, D73
-/// item 2). Each refusal names a full run. `brief` is true for the brief form,
-/// which ignores a follow-up that the agent has not finished.
+/// What a base follow-up needs once the checks pass (D137).
+struct PreparedBase<'a> {
+    chain: crate::acceptance::Chain<'a>,
+    /// The number of finished follow-ups.
+    m: usize,
+    /// The tree of the last link, and the last link itself: a commit of the branch.
+    last_tree: String,
+    from: crate::acceptance::Source,
+    fix: crate::acceptance::Fix,
+    /// The tie of the paths of the fix to the commands of the plan (D140).
+    tie: change::Tie,
+}
+
+/// The kind of a follow-up, with what it needs once the checks pass.
+enum Picked<'a> {
+    Note(Prepared<'a>),
+    Base(PreparedBase<'a>),
+}
+
+/// The checks that both forms of `accept --follow-up` make. It selects the kind
+/// (D137): a base follow-up when the conditions B1 to B7 are true, else a note
+/// follow-up with the rules of 0.9.1. Each refusal names a full run.
 fn prepare_follow_up<'a>(
+    c: &FollowCtx<'a>,
+    rec: &'a Record,
+    record_path: &str,
+    brief: bool,
+) -> Result<Picked<'a>, Fatal> {
+    use crate::acceptance::{lone_base_reason, lone_no_commit_reason, stale_reasons};
+    let Some(base_rev) = c.base_rev else {
+        return Err(Fatal::Refused(
+            "no lifecycle base is known, so the fix cannot be compared with the record; give `--base`".into(),
+        ));
+    };
+    // B2: the one reason of SD929 is a cause of the base. The function that SD929
+    // uses decides, so no 2 places use 2 rules.
+    // An entry that the agent has not finished (its `brief` is `pending`) holds the
+    // tree now, so B2 reads the record without it.
+    let mut finished = rec.clone();
+    if finished
+        .follow_ups
+        .last()
+        .is_some_and(|u| u.brief == record::PENDING)
+    {
+        finished.follow_ups.pop();
+    }
+    let why = stale_reasons(
+        c.cfg,
+        &c.repo.git,
+        &finished,
+        c.diff,
+        c.plan,
+        Some(base_rev),
+    )
+    .map_err(Fatal::Io)?;
+    if lone_base_reason(&why) {
+        return prepare_base_follow_up(c, rec, record_path, brief, base_rev).map(Picked::Base);
+    }
+    if lone_no_commit_reason(&why) {
+        return Err(full_run(
+            c.slug,
+            "no commit of the branch holds the tree of the record (a rebase, or a record that the base has)".into(),
+        ));
+    }
+    // A record that only the relief of merged work keeps fresh needs no follow-up.
+    if why.is_empty() {
+        let listed = tree::entries_for(&c.repo.git, &rec.paths).map_err(Fatal::Io)?;
+        if !tree::matches(
+            finished.last_tree(),
+            &record::tree_hash(&listed, &rec.paths),
+        ) {
+            return Err(Fatal::Refused(format!(
+                "`{record_path}` is fresh for `finish`: the base only added lines to a path that it lists, so it needs no follow-up"
+            )));
+        }
+    }
+    prepare_note_follow_up(c, rec, record_path, brief).map(Picked::Note)
+}
+
+/// The number of finished follow-ups. A follow-up that the agent has not finished
+/// (its `brief` is `pending`) is not a link. The brief ignores it; a new entry
+/// needs it finished.
+fn finished_follow_ups(rec: &Record, record_path: &str, brief: bool) -> Result<usize, Fatal> {
+    let unfinished = rec
+        .follow_ups
+        .last()
+        .is_some_and(|u| u.brief == record::PENDING);
+    if unfinished && !brief {
+        return Err(Fatal::Refused(format!(
+            "`{record_path}` has a follow-up with the value `pending`; fill it in and commit it, or delete the entry"
+        )));
+    }
+    Ok(rec.follow_ups.len() - usize::from(unfinished))
+}
+
+/// The checks of a base follow-up: the conditions B3 to B7 of D137, after B2 (the
+/// cause) holds. Each refusal names a full run.
+fn prepare_base_follow_up<'a>(
+    c: &FollowCtx<'a>,
+    rec: &'a Record,
+    record_path: &str,
+    brief: bool,
+    base_rev: &'a str,
+) -> Result<PreparedBase<'a>, Fatal> {
+    use crate::acceptance::{Chain, Pos, Source};
+    let full = |why: String| full_run(c.slug, why);
+    let m = finished_follow_ups(rec, record_path, brief)?;
+    // B6 (D141): at most 3 base follow-ups in the chain.
+    let bases = rec.follow_ups[..m].iter().filter(|u| u.is_base()).count();
+    if bases >= record::MAX_BASE_FOLLOW_UPS {
+        return Err(full(format!(
+            "`{record_path}` has {bases} base follow-ups, and a chain has at most {}",
+            record::MAX_BASE_FOLLOW_UPS
+        )));
+    }
+    // B7: a code path in scope that `paths` does not list. A base follow-up reads
+    // the diff of the branch, as SD929 does, and not the paths since the plan: a
+    // later base commit to another path of `scope` is no refusal.
+    let in_diff: Vec<String> = c
+        .diff
+        .map(|d| d.files.iter().map(|f| f.0.clone()).collect())
+        .unwrap_or_default();
+    for p in record::select_paths(c.scope, &in_diff, c.is_code) {
+        if !rec.paths.contains(&p) {
+            return Err(full(format!(
+                "the diff of the change has the code path `{p}`, which `scope` matches and `paths` does not list"
+            )));
+        }
+    }
+    // B7, the same rule for a bare name in `Files`: it reads the same diff.
+    refuse_uncovered_in(&c.plan.files, c.scope, &in_diff, c.is_code)?;
+    let chain = Chain::load(c.cfg, &c.repo.git, base_rev, c.folder, rec).map_err(Fatal::Refused)?;
+    let positions = chain.follow_positions();
+    let (last_pos, last_tree) = if m == 0 {
+        (chain.record_pos(), rec.tree.clone())
+    } else {
+        (positions[m - 1], rec.follow_ups[m - 1].tree.clone())
+    };
+    // B3: the last link is a commit of the branch.
+    match last_pos {
+        Pos::Base => {
+            return Err(full(
+                "the last link of the chain is a commit of the base, and a base follow-up needs a commit of the branch"
+                    .into(),
+            ));
+        }
+        Pos::Head => {
+            return Err(Fatal::Refused(format!(
+                "the last link of the chain is not committed; commit `{record_path}`, then run the follow-up"
+            )));
+        }
+        Pos::Commit(_) => {}
+    }
+    let from = chain.source(last_pos);
+    let fix = chain.fix(&from, &Source::Head).map_err(Fatal::Io)?;
+    if fix.paths.is_empty() {
+        return Err(full(
+            "the diff of the fix is empty: no code path of `paths` changed since the last link"
+                .into(),
+        ));
+    }
+    // B5.
+    if let Some(p) = fix.binary.first() {
+        return Err(full(format!(
+            "the diff of the fix has the binary file `{p}`, and the budget measures text"
+        )));
+    }
+    // B4: rule C2 of D138.
+    if let Some(p) = chain
+        .not_a_base_path(&from, &Source::Head, &fix.paths)
+        .map_err(Fatal::Io)?
+    {
+        return Err(full(format!(
+            "`{p}` has another entry than the base at the last link or in the tree now, so the fix is no diff of the base"
+        )));
+    }
+    // B6 (D141): one budget for the notes and the base together.
+    let len = chain.chain_diff_len(&Source::Head).map_err(Fatal::Io)?;
+    if len > record::MAX_CHAIN_DIFF {
+        return Err(full(format!(
+            "the diff of the chain has {len} bytes, more than {} bytes for the whole chain",
+            record::MAX_CHAIN_DIFF
+        )));
+    }
+    let tie = chain.tie(&Source::Head, &fix.paths).map_err(Fatal::Io)?;
+    Ok(PreparedBase {
+        chain,
+        m,
+        last_tree,
+        from,
+        fix,
+        tie,
+    })
+}
+
+/// The checks of a note follow-up (design 0.8.0, D73 item 2), as in 0.9.1.
+fn prepare_note_follow_up<'a>(
     c: &FollowCtx<'a>,
     rec: &'a Record,
     record_path: &str,
@@ -741,8 +945,11 @@ fn prepare_follow_up<'a>(
 /// What [`follow_up_check`] finds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FollowCheck {
-    /// `accept --follow-up` does not refuse.
+    /// `accept --follow-up` gives a note follow-up and does not refuse.
     Callable,
+    /// `accept --follow-up` gives a base follow-up and does not refuse (D137). The
+    /// tie names the commands of its proof (D140).
+    Base(change::Tie),
     /// An edit that `HEAD` does not have: the agent commits the work first. The
     /// paths are those of [`refused_paths`].
     Uncommitted(Vec<String>),
@@ -765,29 +972,81 @@ pub fn follow_up_check(c: &FollowCtx) -> Result<FollowCheck, Fatal> {
         Err(e) => return Err(e),
     };
     match prepare_follow_up(c, &rec, &record_path, true) {
-        Ok(_) => Ok(FollowCheck::Callable),
+        Ok(Picked::Note(_)) => Ok(FollowCheck::Callable),
+        Ok(Picked::Base(b)) => Ok(FollowCheck::Base(b.tie)),
         Err(Fatal::Refused(m)) => Ok(FollowCheck::Refused(m)),
         Err(e) => Err(e),
     }
 }
 
+/// The e-mails that a new base entry lists in `carried`: the entries of
+/// `acknowledged-by` that the walk of the head counts (D139). It is the list of the
+/// walk, so a written value gains nothing: rule W computes the list again. With
+/// `approval = "base"`, with no base, and when the walk cannot run (a shallow
+/// clone), no entry is carried and the list is empty.
+fn carried_now(c: &FollowCtx, rec: &Record) -> Vec<String> {
+    let Some(base) = c.base_rev else {
+        return Vec::new();
+    };
+    let branch = crate::acceptance::need_config(c.cfg, &c.repo.git, base)
+        .is_ok_and(|nc| nc.approval_branch(c.cfg));
+    if !branch {
+        return Vec::new();
+    }
+    let path = format!("{}/{}", c.folder, record::FILE_NAME);
+    let Ok(walk) = crate::approval::ack_walk(&c.repo.git, base, &path) else {
+        return Vec::new();
+    };
+    if walk.stop.is_some() {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    for e in &rec.acknowledged_by {
+        let low = e.to_lowercase();
+        if walk.counted.contains(&low) && !out.iter().any(|o| o.to_lowercase() == low) {
+            out.push(e.clone());
+        }
+    }
+    out
+}
+
 /// `accept <slug> --follow-up [--brief]` (design 0.8.0, D73). The brief form prints
 /// the follow-up brief, and the other form adds a `[[follow-up]]` entry to the
 /// record. Both refuse (exit code 1), with a message that names a full run, when
-/// the fix is not a fix that a follow-up can check.
+/// the fix is not a fix that a follow-up can check. The kind of the follow-up is
+/// `base` when the conditions of D137 are true, else `note`.
 fn run_follow_up(c: &FollowCtx, o: &Opts) -> Result<u8, Fatal> {
     use crate::acceptance::Source;
     let (text, rec, record_path) = follow_up_record(c)?;
-    let Prepared {
-        chain,
-        m,
-        open,
-        last_tree,
-        fix,
-    } = prepare_follow_up(c, &rec, &record_path, o.brief)?;
-    let brief = chain
-        .brief(m, &last_tree, &Source::Head, &fix)
-        .map_err(Fatal::Io)?;
+    let picked = prepare_follow_up(c, &rec, &record_path, o.brief)?;
+    if matches!(picked, Picked::Note(_)) {
+        refuse_uncovered_in(&c.plan.files, c.scope, c.changed, c.is_code)?;
+    }
+    // The brief, the number of the finished follow-ups, the kind, and `carried` of a
+    // base entry.
+    let (brief, m, kind, carried) = match &picked {
+        Picked::Note(p) => (
+            p.chain
+                .brief(p.m, &p.last_tree, &Source::Head, &p.fix)
+                .map_err(Fatal::Io)?,
+            p.m,
+            record::KIND_NOTE,
+            None,
+        ),
+        Picked::Base(p) => (
+            p.chain
+                .base_brief((&p.from, &p.last_tree), &Source::Head, &p.fix, true)
+                .map_err(Fatal::Io)?,
+            p.m,
+            record::KIND_BASE,
+            // The brief never shows `carried`, so the brief form runs no walk.
+            Some(if o.brief {
+                Vec::new()
+            } else {
+                carried_now(c, &rec)
+            }),
+        ),
+    };
     if o.brief {
         if o.json {
             println!(
@@ -799,6 +1058,7 @@ fn run_follow_up(c: &FollowCtx, o: &Opts) -> Result<u8, Fatal> {
                         &record::follow_up_brief_hash(&brief).unwrap_or_default()
                     )
                     .str("text", &brief)
+                    .str("kind", kind)
                     .end()
             );
         } else {
@@ -807,7 +1067,15 @@ fn run_follow_up(c: &FollowCtx, o: &Opts) -> Result<u8, Fatal> {
         return Ok(0);
     }
     let session = record::session_value(o.session);
-    let new = record::add_follow_up(&text, &session, &fix.to_tree, &open);
+    let new = match &picked {
+        Picked::Note(p) => record::add_follow_up(&text, &session, &p.fix.to_tree, &p.open),
+        Picked::Base(p) => record::add_base_follow_up(
+            &text,
+            &session,
+            &p.fix.to_tree,
+            carried.as_deref().unwrap_or_default(),
+        ),
+    };
     if new.len() > record::MAX_BYTES {
         return Err(Fatal::Refused(format!(
             "the record `{record_path}` would have {} bytes, and a record has at most {} bytes",
@@ -818,21 +1086,28 @@ fn run_follow_up(c: &FollowCtx, o: &Opts) -> Result<u8, Fatal> {
     write_atomic(&c.repo.root.join(&record_path), &new)
         .map_err(|e| Fatal::Io(format!("{record_path}: {e}")))?;
     if o.json {
-        println!(
-            "{}",
-            Obj::new()
-                .str("slug", c.slug)
-                .str("path", &record_path)
-                .num("follow_up", m + 1)
-                .str("session", &session)
-                .end()
-        );
+        let mut json = Obj::new()
+            .str("slug", c.slug)
+            .str("path", &record_path)
+            .num("follow_up", m + 1)
+            .str("session", &session)
+            .str("kind", kind);
+        if let Some(list) = &carried {
+            json = json.strs("carried", list);
+        }
+        println!("{}", json.end());
     } else {
         println!("wrote {record_path}");
         println!("follow-up: {}", m + 1);
-        println!(
-            "next: copy the hash of the last line of the follow-up brief into `brief` of the entry, keep in `closes` each note that the diff fixes, write `result` and `text`, then commit the record alone"
-        );
+        if carried.is_some() {
+            println!(
+                "next: copy the hash of the last line of the follow-up brief into `brief` of the entry, write `result` and `text`, change no other key, then commit the record alone"
+            );
+        } else {
+            println!(
+                "next: copy the hash of the last line of the follow-up brief into `brief` of the entry, keep in `closes` each note that the diff fixes, write `result` and `text`, then commit the record alone"
+            );
+        }
     }
     Ok(0)
 }
@@ -972,8 +1247,17 @@ fn refuse_uncovered(
     changed: &[String],
     is_code: &dyn Fn(&str) -> bool,
 ) -> Result<(), Fatal> {
-    let files = ch.files(corpus);
-    let dropped = dropped_patterns(&files);
+    refuse_uncovered_in(&ch.files(corpus), scope, changed, is_code)
+}
+
+/// [`refuse_uncovered`] for the code spans `files` of the section `Files`.
+fn refuse_uncovered_in(
+    files: &[String],
+    scope: &[String],
+    changed: &[String],
+    is_code: &dyn Fn(&str) -> bool,
+) -> Result<(), Fatal> {
+    let dropped = dropped_patterns(files);
     if dropped.is_empty() {
         return Ok(());
     }
@@ -988,7 +1272,7 @@ fn refuse_uncovered(
             scope_way(&dropped[0])
         )));
     }
-    if let Some((p, pattern)) = uncovered_path(&files, scope, changed, is_code) {
+    if let Some((p, pattern)) = uncovered_path(files, scope, changed, is_code) {
         return Err(Fatal::Refused(format!(
             "the changed file `{p}` is in `Files` of the plan only as `{pattern}`, which {}, so the scope of the record does not cover it; {}",
             scope_cause(&pattern),

@@ -1019,6 +1019,10 @@ pub struct AckFacts {
     /// The message of SD934: the record has a deviation and no entry of an approver
     /// counts.
     pub missing: Option<String>,
+    /// The carries of base follow-ups that rule W kept and that still count (D139):
+    /// the number of the follow-up (from 1) and the entries of `acknowledged-by`
+    /// that it carried, as the record writes them. `finish` prints them.
+    pub carried: Vec<(usize, Vec<String>)>,
 }
 
 /// SD932 and SD934 for the record of the change in `folder`, with
@@ -1070,6 +1074,31 @@ pub fn ack_facts(
             "{who} `{path}` and `{other}`; a commit that adds or edits the record changes the record alone: {fix}"
         ));
     }
+    // Rule W of D139: `carried` lists an e-mail that did not count. The commit also
+    // cleared the counted entries, so each entry gives its message below too.
+    for b in &walk.bad_carry {
+        let when = if b.commit.is_empty() {
+            "the staged changes".to_string()
+        } else {
+            format!("its commit {}", &b.commit[..b.commit.len().min(12)])
+        };
+        facts.invalid.push(format!(
+            "follow-up {} lists `{}` in `carried`, and no acknowledgement of `{}` counted before {when}; remove the entry, and run the follow-up again",
+            b.n, b.email, b.email
+        ));
+    }
+    // The entries as the record writes them. The walk keeps lower case.
+    facts.carried = walk
+        .carried
+        .iter()
+        .map(|(n, list)| {
+            let named = list
+                .iter()
+                .filter_map(|l| entries.iter().find(|e| e.eq_ignore_ascii_case(l)).cloned())
+                .collect();
+            (*n, named)
+        })
+        .collect();
     let head: Vec<String> = entries.iter().map(|e| e.to_lowercase()).collect();
     if walk.stop.is_none() {
         for (entry, low) in entries.iter().zip(&head) {
@@ -1357,6 +1386,10 @@ pub const STALE_AFTER_FINISH: &str = "`git revert --no-commit` the commit of `fi
 /// The start of the fix in a SD929 message before `finish` (a folder record).
 pub const STALE_BEFORE_FINISH: &str = "delete the record";
 
+/// The start of the fix in a SD929 message for a cause of the base, before `finish`
+/// (D137 item 5). The slug and the rest of the fix follow it.
+const STALE_BASE_NEXT: &str = "run `spec-dna next";
+
 /// The plan of a change, as the stale rule reads it: the patterns that its scope
 /// has, and every code span of `Files`. Each reader of the rule builds it from
 /// the plan that it reads: the plan of the head or, for a folder that the diff
@@ -1431,9 +1464,21 @@ pub fn of_the_base(message: &str) -> bool {
     message.contains(BASE_MARK) || message.contains(NO_COMMIT_MARK)
 }
 
+/// Condition B2 of the base follow-up (D137): [`stale_reasons`] gives one reason
+/// only, and it is the cause that the base changed a listed path.
+pub fn lone_base_reason(why: &[String]) -> bool {
+    matches!(why, [one] if one.contains(BASE_MARK))
+}
+
+/// True if [`stale_reasons`] gives one reason only, and it is that no commit of the
+/// branch holds the tree of the record (a rebase, or a record that the base has).
+pub fn lone_no_commit_reason(why: &[String]) -> bool {
+    matches!(why, [one] if one.contains(NO_COMMIT_MARK))
+}
+
 /// The part ``the base changed `<P>` after the acceptance (<commits>)`` of a
 /// message.
-fn base_cause(message: &str) -> Option<&str> {
+pub fn base_cause(message: &str) -> Option<&str> {
     let rest = &message[message.find(BASE_MARK)?..];
     let commits = rest.find(BASE_COMMITS)? + BASE_COMMITS.len();
     let end = commits + rest[commits..].find(')')?;
@@ -2114,6 +2159,12 @@ pub fn stale(
         format!(
             "{STALE_AFTER_FINISH}, delete `acceptance.toml` of the folder of the change, commit, merge the base, run `spec-dna accept {slug}` again from a new brief, and run `spec-dna finish {slug}` again"
         )
+    } else if why.iter().any(|w| base_cause(w).is_some()) {
+        // A cause of the base: `next` names a base follow-up when the record allows
+        // one (D137 item 5). The folder exists, so `next` can name it.
+        format!(
+            "{STALE_BASE_NEXT} {slug}`: it names a base follow-up when the record allows one; else {STALE_BEFORE_FINISH}, run `spec-dna accept {slug}` again from a new brief, and run `spec-dna finish {slug}` again"
+        )
     } else {
         format!(
             "{STALE_BEFORE_FINISH}, run `spec-dna accept {slug}` again from a new brief, and run `spec-dna finish {slug}` again"
@@ -2184,6 +2235,41 @@ fn declared_of(
     {
         Some(ch) => declared_for(cfg, git, Some(base_rev), &ch, &corpus),
         None => Ok(accept::Declared::default()),
+    }
+}
+
+/// The tasks of the plan of the files of a tree, read as [`declared_of`] reads them.
+fn plan_tasks_of(cfg: &Config, folder: &str, files: &Files) -> Vec<change::PlanTask> {
+    let Some(plan) = &files.plan else {
+        return Vec::new();
+    };
+    let path = format!("{folder}/plan.md");
+    let docs = vec![(path.clone(), Arc::new(parse(plan)))];
+    let corpus = Corpus::build(cfg, vec![path], docs);
+    change::collect(&corpus)
+        .into_iter()
+        .find(|c| c.dir == folder)
+        .map(|ch| ch.tasks(&corpus))
+        .unwrap_or_default()
+}
+
+/// The text of the part `=== proof ===` of a base follow-up brief (D140): the commands
+/// of the tie, or the optional text and the section `Proof` of the plan.
+pub fn proof_part(tie: &change::Tie, proof: &str) -> String {
+    match &tie.untied {
+        None if !tie.commands.is_empty() => tie
+            .commands
+            .iter()
+            .map(|c| format!("`{}` (task {}: `{}`)", c.command, c.task, c.path))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        untied => {
+            let path = untied.as_deref().unwrap_or_default();
+            format!(
+                "optional: no task of `Order` ties `{path}` to a command in `Verify:`; read each command of `Proof` below before you run it\n{}",
+                if proof.is_empty() { "none" } else { proof }
+            )
+        }
     }
 }
 
@@ -3004,6 +3090,142 @@ impl<'a> Chain<'a> {
         Ok(self.git.follow_diff(&c0, to_rev, &self.rec.paths)?.len())
     }
 
+    /// The entries of `paths` of the record at the merge base of a link and the
+    /// lifecycle base (the facts of rule C2, D138). For the head tree, the link is
+    /// `HEAD`: the entry that the commit of the record will have. `None` when the
+    /// rule cannot decide, so it fails closed: the link has 2 or more merge bases
+    /// with the base, none (a git error), or the base holds the link.
+    fn fork_entries(&self, link: &Source) -> Result<Option<Vec<tree::Entry>>, String> {
+        let rev = match link {
+            Source::Commit(c) => c.clone(),
+            Source::Head => self.git.head_rev().to_string(),
+        };
+        let bases = self
+            .git
+            .merge_bases(&rev, self.base_rev)
+            .unwrap_or_default();
+        let [fork] = &bases[..] else {
+            return Ok(None);
+        };
+        if self.git.commit(&rev).as_deref() == Some(fork.as_str()) {
+            return Ok(None);
+        }
+        Ok(Some(self.git.tree_entries_at(fork, &self.rec.paths)?))
+    }
+
+    /// Rule C2 (D138) for a base follow-up between the links `prev` and `cur`: the
+    /// first path of `paths` for which the fix is no diff of the base, or `None` when
+    /// each path passes. For each path, 3 facts must be true: the entry at `prev` is
+    /// the entry at the merge base of `prev`, the entry at `cur` is the entry at the
+    /// merge base of `cur`, and the 2 entries of the merge bases differ. A case that
+    /// the rule cannot decide gives the first path, so it fails closed.
+    pub fn not_a_base_path(
+        &self,
+        prev: &Source,
+        cur: &Source,
+        paths: &[String],
+    ) -> Result<Option<String>, String> {
+        let (Some(fork_prev), Some(fork_cur)) = (self.fork_entries(prev)?, self.fork_entries(cur)?)
+        else {
+            return Ok(paths.first().cloned());
+        };
+        let (at_prev, at_cur) = (self.entries(prev)?, self.entries(cur)?);
+        Ok(paths
+            .iter()
+            .find(|p| {
+                entry_of(&at_prev, p) != entry_of(&fork_prev, p)
+                    || entry_of(&at_cur, p) != entry_of(&fork_cur, p)
+                    || entry_of(&fork_prev, p) == entry_of(&fork_cur, p)
+            })
+            .cloned())
+    }
+
+    /// The commits of the base that changed a path of `paths` since the link `from`:
+    /// from the merge base of `from` and the lifecycle base to the merge base of
+    /// `HEAD` and the lifecycle base. Both are commits of the base, so no commit of
+    /// the branch is in the list. Newest first. Empty when a merge base is not
+    /// unique.
+    fn base_commits(&self, from: &Source, paths: &[String]) -> Result<Vec<String>, String> {
+        let fork = |rev: &str| -> Option<String> {
+            match self.git.merge_bases(rev, self.base_rev).ok()?.as_slice() {
+                [one] => Some(one.clone()),
+                _ => None,
+            }
+        };
+        let from = match from {
+            Source::Commit(c) => c.as_str(),
+            Source::Head => self.git.head_rev(),
+        };
+        let (Some(a), Some(b)) = (fork(from), fork(self.git.head_rev())) else {
+            return Ok(Vec::new());
+        };
+        self.git.commits_between(&a, &b, paths)
+    }
+
+    /// The tie of the paths of a fix to the commands of the plan of the source `to`
+    /// (D140).
+    pub fn tie(&self, to: &Source, paths: &[String]) -> Result<change::Tie, String> {
+        let files = read_files(self.git, self.folder, to)?;
+        let at = files.cfg.as_ref().unwrap_or(self.cfg);
+        Ok(change::proof_tie(
+            &plan_tasks_of(at, self.folder, &files),
+            paths,
+        ))
+    }
+
+    /// The base follow-up brief (D137) for the link `from` (the last link, with the
+    /// tree `from_tree`) and the source `to` that the follow-up binds. `list_base`
+    /// is false when only the hash is needed: the part `=== base ===` is not in the
+    /// hash, and it costs git commands.
+    pub fn base_brief(
+        &self,
+        (from, from_tree): (&Source, &str),
+        to: &Source,
+        fix: &Fix,
+        list_base: bool,
+    ) -> Result<String, String> {
+        let files = read_files(self.git, self.folder, to)?;
+        let Some(plan) = &files.plan else {
+            return Err(format!(
+                "the tree of {} has no `plan.md` in `{}`",
+                self.place(to),
+                self.folder
+            ));
+        };
+        let at = files.cfg.as_ref().unwrap_or(self.cfg);
+        let decl = declared_of(at, self.git, self.base_rev, self.folder, &files)?;
+        let deviations: Vec<String> = decl
+            .deviations
+            .iter()
+            .map(|(id, kind, text)| format!("{id} ({kind}): {text}"))
+            .collect();
+        let delta = files
+            .spec
+            .as_deref()
+            .map(|s| record::section_text(s, "Delta"))
+            .unwrap_or_default();
+        let tie = change::proof_tie(&plan_tasks_of(at, self.folder, &files), &fix.paths);
+        let proof = proof_part(&tie, &record::section_text(plan, "Proof"));
+        let base = if list_base {
+            self.base_commits(from, &fix.paths)?
+        } else {
+            Vec::new()
+        };
+        let slug = self.folder.rsplit('/').next().unwrap_or(self.folder);
+        Ok(record::base_follow_up_brief(&record::BaseFollowUpBrief {
+            slug,
+            delta: &delta,
+            invariants: &decl.invariants,
+            deviations: &deviations,
+            proof: &proof,
+            from_tree,
+            to_tree: &fix.to_tree,
+            fix: &fix.lines,
+            diff: &fix.diff,
+            base: &base,
+        }))
+    }
+
     /// The follow-up brief for the follow-up after the first `before` follow-ups.
     /// `from_tree` is the tree of the last link, `to` the source that the follow-up
     /// binds, and `fix` the diff of the fix. The files and the keys are those of
@@ -3075,6 +3297,16 @@ impl<'a> Chain<'a> {
         let positions = self.follow_positions();
         let mut closed: Vec<i64> = Vec::new();
         let mut out: Vec<String> = Vec::new();
+        // C3: at most 3 base entries in the chain (D141).
+        let base_count = rec.follow_ups.iter().filter(|u| u.is_base()).count();
+        if base_count > record::MAX_BASE_FOLLOW_UPS
+            && follow.iter().any(|j| rec.follow_ups[*j].is_base())
+        {
+            out.push(format!(
+                "the chain has {base_count} base follow-ups, and a chain has at most {}; remove the entry, and accept again with a full run",
+                record::MAX_BASE_FOLLOW_UPS
+            ));
+        }
         for (j, u) in rec.follow_ups.iter().enumerate() {
             let before = closed.clone();
             closed.extend(u.closes.iter().copied());
@@ -3082,14 +3314,16 @@ impl<'a> Chain<'a> {
                 continue;
             }
             let at = format!("follow-up {}", j + 1);
+            // C1: a base entry closes no note, so the 2 rules of the notes skip it.
+            let base = u.is_base();
             // `closes`.
-            if u.closes.is_empty() {
+            if !base && u.closes.is_empty() {
                 out.push(format!(
                     "{at}: `closes` is empty; it names each note that the fix closes, at least one"
                 ));
             }
             let mut seen: Vec<i64> = Vec::new();
-            for n in &u.closes {
+            for n in u.closes.iter().filter(|_| !base) {
                 match usize::try_from(*n).ok().and_then(|i| rec.findings.get(i.wrapping_sub(1))) {
                     None => out.push(format!("{at}: `closes` names the finding {n}, and the record has no such finding")),
                     Some(f) if f.severity != record::NOTE => out.push(format!(
@@ -3134,18 +3368,25 @@ impl<'a> Chain<'a> {
                 out.push(format!(
                     "{at}: the diff of the fix is empty: the code of `paths` is the same in the commit of {prev_name} and in its own commit"
                 ));
-            } else if !u
-                .closes
-                .iter()
-                .filter_map(|n| {
-                    usize::try_from(*n)
-                        .ok()
-                        .and_then(|i| rec.findings.get(i.wrapping_sub(1)))
-                })
-                .any(|f| fix.paths.contains(&f.path))
+            } else if !base
+                && !u
+                    .closes
+                    .iter()
+                    .filter_map(|n| {
+                        usize::try_from(*n)
+                            .ok()
+                            .and_then(|i| rec.findings.get(i.wrapping_sub(1)))
+                    })
+                    .any(|f| fix.paths.contains(&f.path))
             {
                 out.push(format!(
                     "{at}: the diff of the fix changes no path of a note that `closes` names"
+                ));
+            }
+            // C2: each path of the fix of a base entry is a diff of the base.
+            if base && let Some(p) = self.not_a_base_path(&prev, &cur, &fix.paths)? {
+                out.push(format!(
+                    "{at}: `{p}` has at its commit another entry than the base that the commit holds, so the fix is no diff of the base; remove the entry, and accept again with a full run"
                 ));
             }
             for p in &fix.binary {
@@ -3160,13 +3401,19 @@ impl<'a> Chain<'a> {
                     record::MAX_CHAIN_DIFF
                 ));
             }
-            // The brief of the tree of its commit.
-            let want = record::follow_up_brief_hash(&self.brief(j, prev_tree, &cur, &fix)?)
-                .unwrap_or_default();
+            // The brief of the tree of its commit: for a base entry, the base
+            // follow-up brief. The part `=== base ===` is not in the hash.
+            let text = if base {
+                self.base_brief((&prev, prev_tree), &cur, &fix, false)?
+            } else {
+                self.brief(j, prev_tree, &cur, &fix)?
+            };
+            let want = record::follow_up_brief_hash(&text).unwrap_or_default();
             if !want.eq_ignore_ascii_case(&u.brief) {
                 out.push(format!(
-                    "the brief of follow-up {} is not the follow-up brief of {}; remove the entry, and run `spec-dna accept {} --follow-up` again from a new brief",
+                    "the brief of follow-up {} is not the {}follow-up brief of {}; remove the entry, and run `spec-dna accept {} --follow-up` again from a new brief",
                     j + 1,
+                    if base { "base " } else { "" },
                     self.place(&cur),
                     self.folder.rsplit('/').next().unwrap_or(self.folder)
                 ));
