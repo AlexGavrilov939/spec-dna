@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # `approve` restores the index after a hook, and tests of the record step: plan
 
