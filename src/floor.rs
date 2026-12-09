@@ -496,7 +496,7 @@ impl Tools<'_> {
 /// digits only, so a marker with other text in a slot never reads as a generated
 /// line. The lines that this binary writes are not strict: their version is its
 /// own.
-fn without_version(line: &str, strict: bool) -> Option<String> {
+pub fn without_version(line: &str, strict: bool) -> Option<String> {
     for open in ["<!-- spec-dna harness v", "<!-- spec-dna v"] {
         if let Some(at) = line.rfind(open) {
             let rest = &line[at + open.len()..];

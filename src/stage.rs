@@ -15,7 +15,7 @@ use crate::config::{Approval, ChangePolicy, Config};
 use crate::diag::Code;
 use crate::evidence::{self, Evidence};
 use crate::floor;
-use crate::git::Git;
+use crate::git::{Git, PathChange};
 use crate::json::{self, Obj};
 use crate::lifecycle::{self, Diff, ReqChangeKind};
 use crate::model::{Class, Corpus, DocType, Res, canonical};
@@ -897,15 +897,66 @@ impl<'a> Ctx<'a> {
 
     /// True if a file of `Files` differs from the base. `None` if the base is
     /// unknown, so that the diff is unknown. A file of the folder of the change
-    /// does not count.
+    /// does not count. A file that differs only in the version of a marker does
+    /// not count (design 0.9.2, D142; see `marker_edit_only`).
     fn files_changed(&self, ch: &Change) -> Option<bool> {
         let diff = self.view.diff.as_ref()?;
         let files = ch.files(&self.view.head);
-        Some(
-            diff.files
-                .iter()
-                .any(|(p, _)| acceptance::is_work_path(&ch.dir, &files, p)),
-        )
+        let work: Vec<&(String, PathChange)> = diff
+            .files
+            .iter()
+            .filter(|(p, _)| acceptance::is_work_path(&ch.dir, &files, p))
+            .collect();
+        // An added or a deleted file is work. So is each file with a text that
+        // git or the size limit does not give.
+        if work.iter().any(|(_, c)| *c != PathChange::Modified) {
+            return Some(true);
+        }
+        Some(!work.is_empty() && !self.marker_edit_only(work.iter().map(|(p, _)| p.as_str())))
+    }
+
+    /// Rule M (design 0.9.2, D142): true if the text of each path at the base
+    /// and in the tree now differs only in the version of a marker. Both texts
+    /// are UTF-8 and have the same number of lines. Each pair of lines is equal,
+    /// or `floor::without_version` gives the same text for both. A path that
+    /// cannot be read, or a git error, gives false: it is work.
+    fn marker_edit_only<'p>(&self, paths: impl Iterator<Item = &'p str>) -> bool {
+        // A text of more than this size is no file of a marker edit.
+        const LIMIT: usize = 1 << 20;
+        let Some(base) = self.view.base_rev.as_deref() else {
+            return false;
+        };
+        let paths: Vec<&str> = paths.collect();
+        let mut now = Vec::new();
+        for p in &paths {
+            match self.view.git.head_file_limited(p, LIMIT) {
+                Ok(Some(b)) => now.push(b),
+                _ => return false,
+            }
+        }
+        let specs: Vec<(String, String)> = paths
+            .iter()
+            .map(|p| (base.to_string(), p.to_string()))
+            .collect();
+        let Ok(then) = self.view.git.read_at(&specs) else {
+            return false;
+        };
+        then.iter().zip(&now).all(|(old, new)| {
+            let (Some(Ok(old)), Ok(new)) = (
+                old.as_deref().map(std::str::from_utf8),
+                std::str::from_utf8(new),
+            ) else {
+                return false;
+            };
+            let (old, new): (Vec<&str>, Vec<&str>) =
+                (old.split('\n').collect(), new.split('\n').collect());
+            old.len() == new.len()
+                && old.iter().zip(&new).all(|(a, b)| {
+                    a == b
+                        || floor::without_version(a, true)
+                            .is_some_and(|x| floor::without_version(b, true) == Some(x))
+                })
+        })
     }
 
     /// The merge of the work of a change whose files the base has already
@@ -1390,12 +1441,22 @@ impl<'a> Ctx<'a> {
                 item(a.done, Step::Review, a.text.clone())
             }
         });
-        items.push(record.clone().unwrap_or_else(|| {
-            item(
+        // For merged work with no record, the diff of the branch holds no work,
+        // so the item is done and names the commit (design 0.9.2, D143).
+        items.push(record.clone().unwrap_or_else(|| match &merged {
+            Some(id) => item(
+                true,
+                Step::Review,
+                format!(
+                    "optional: review the commit {id} that merged the work against {dir}/plan.md (`git show {id}`); the diff of the branch holds no work",
+                    id = short(id)
+                ),
+            ),
+            None => item(
                 false,
                 Step::Review,
                 format!("review the diff against {dir}/plan.md"),
-            )
+            ),
         }));
         items.push(item(
             false,
