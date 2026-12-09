@@ -194,9 +194,26 @@ fn commit_one(
     let (id, parents) = repo.git.head_and_parents().map_err(Fatal::Io)?;
     let short = id.get(..12).unwrap_or(&id);
     if id == before {
-        let _ = std::fs::write(&full, old);
+        // The hook took the commit away, and the index can keep the new text.
+        // Step 3 proved that the index had the text of `HEAD` before the run, so
+        // the reset loses no staged edit.
+        let wrote = std::fs::write(&full, old).is_ok();
+        let said = match (wrote, repo.git.reset_index_to_head(path)) {
+            (true, Ok(())) => format!(
+                "; spec-dna restored `{path}` in the index and in the working tree to the text of `HEAD`"
+            ),
+            (_, Err(e)) => {
+                let first = e.lines().next().unwrap_or("");
+                format!(
+                    "; spec-dna could not restore `{path}` in the index ({first}): run `git restore --staged -- '{path}'`"
+                )
+            }
+            (false, Ok(())) => format!(
+                "; spec-dna restored `{path}` in the index, but could not write the old text to the working tree: run `git restore -- '{path}'`"
+            ),
+        };
         return Err(Fatal::Refused(format!(
-            "git ended with success and made no commit ({}); see the hooks of this repository",
+            "git ended with success and made no commit ({}); see the hooks of this repository{said}",
             checkout(repo, branch)
         )));
     }

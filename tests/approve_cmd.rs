@@ -462,13 +462,16 @@ fn approve_names_the_checkout_when_git_made_no_commit() {
         "made no commit",
         "branch `feature`",
         folder.as_ref(),
+        &format!(
+            "spec-dna restored `{INTENT}` in the index and in the working tree to the text of `HEAD`"
+        ),
     ] {
         assert!(err.contains(part), "{part}: {err}");
     }
     assert_eq!(head(&r), before);
-    // The way out that the docs give: the index keeps the new text.
+    // The command restored the index too: `git diff --cached --quiet` exits with 0.
+    r.git(&["diff", "--cached", "--quiet"]);
     std::fs::remove_file(r.dir.join(".git/hooks/post-commit")).unwrap();
-    r.git(&["restore", "--staged", INTENT]);
     let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
     assert_eq!(code, 0, "{out}{err}");
 }
