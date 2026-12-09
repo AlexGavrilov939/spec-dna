@@ -1096,7 +1096,7 @@ fn old_version_note(
         format!("{count} files that upgrade does not write")
     };
     Ok(Some(format!(
-        "the old version `{from}` is still in {what}: {list}. A tag such as `v{from}` counts. upgrade edits none of them. If a file names the version of spec-dna, change it to `{to}` by hand"
+        "the old version `{from}` is still in {what}: {list}. A tag such as `v{from}` counts. upgrade edits none of them. A match can be the version of another tool with the same number. If a file names the version of spec-dna, change it to `{to}` by hand"
     )))
 }
 

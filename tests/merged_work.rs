@@ -903,7 +903,7 @@ fn next_names_the_base_and_its_commits_when_an_unrelated_file_is_uncommitted() {
 fn tip_note(r: &Repo) -> String {
     let tip = r.git_out(&["rev-parse", "origin/main"]);
     format!(
-        "the base `origin/HEAD` (local tip {}, no fetch) changes `{CFG}` after the merge base, and the test merge makes the record of `{SLUG}` stale; merge the base, then run `spec-dna next {SLUG}`",
+        "the base `origin/HEAD` (local tip {}, no fetch) changes `{CFG}` after the merge base, and the test merge makes the record of `{SLUG}` stale; fetch first, then merge the base, then run `spec-dna next {SLUG}`",
         short(&tip)
     )
 }
@@ -927,8 +927,8 @@ fn next_finish_and_check_print_the_note_of_the_local_tip() {
     finish(&r);
     // `finish` deleted the folder, so `next` has no change to name.
     let note = note.replace(
-        &format!("merge the base, then run `spec-dna next {SLUG}`"),
-        "the fix of SD929 applies after the merge of the base",
+        &format!("fetch first, then merge the base, then run `spec-dna next {SLUG}`"),
+        "fetch first; the fix of SD929 applies after the merge of the base",
     );
     let (code, out, err) = check(&r);
     assert_eq!(code, 0, "{out}{err}");

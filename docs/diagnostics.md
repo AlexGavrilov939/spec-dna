@@ -349,7 +349,11 @@ When the entries of an old text are stale, `approve` first removes them in a com
 
 ### The record of merged work
 
-Work can merge into the base before a branch accepts the change. A later base commit that only adds lines to a listed file, and brings back no removed line, then leaves the record fresh ([ADR 0032, amendment of 2026-12-08](adr/0032-acceptance-in-one-pass.md#2026-12-08-the-record-of-merged-work)). The rule runs only when the hash of `paths` is not the `tree` of the last link. "The base" is the lifecycle base.
+Work can merge into the base before a branch accepts the change. A later base commit that only adds lines to a listed file, and brings back no removed line, then leaves the record fresh ([ADR 0032, amendment of 2026-12-08](adr/0032-acceptance-in-one-pass.md#2026-12-08-the-record-of-merged-work)).
+
+The rule helps only when the base added lines to a listed file. A base commit that changes or removes any line of that file, also a line far from the work, makes the record stale, and the change needs a new acceptance. A file that many changes edit often gets such a commit, so the rule can give no help there.
+
+The rule runs only when the hash of `paths` is not the `tree` of the last link. "The base" is the lifecycle base.
 
 - A, the commit that added the plan: when the tree of the base has `plan.md`, A is the newest commit of the first-parent line of the base that adds it. Thus a branch cannot move A. Else A is the newest commit of `HEAD` that adds it. A shallow clone has no A. Steps 2 and 4 of `paths` of [accept](commands.md#accept), the roles of `[owners]` since the plan and the walk of [next](commands.md#next) for merged work use A too.
 - E, the merge of the work: the newest commit of that line, from A, whose diff against its first parent changes a path of `Files` outside the folder of the change and a path in that folder.
@@ -376,7 +380,7 @@ The cause in the message depends on who changed the path:
 - There is no R, and no listed path is in the diff of the branch: `no commit of the branch holds the tree of the record (a rebase, or a record that the base has): merge the base, do not rebase`.
 - Else the message names the hash, as in 0.9.0, also when the branch changed a path and set it back to the text of the base. `next` then offers the follow-up of an open note, as in 0.9.0.
 
-`finish`, `check` where the diff deletes the folder, and `next` also look at the local tip of the base: `--base` as given, else `origin/HEAD`, else the branch of `[change] base`. They fetch nothing. If the tip is not the lifecycle base, changes a listed path, and the rule makes the record stale in the test merge with that tip, they print 1 note: ``the base `<ref>` (local tip <12 characters>, no fetch) changes `<path>` after the merge base, and the test merge makes the record of `<slug>` stale; merge the base, then run `spec-dna next <slug>` ``. In `check`, where `finish` deleted the folder, the note ends with `the fix of SD929 applies after the merge of the base` in place of the last 2 steps. The note changes no diagnostic and no exit code.
+`finish`, `check` where the diff deletes the folder, and `next` also look at the local tip of the base: `--base` as given, else `origin/HEAD`, else the branch of `[change] base`. They fetch nothing. If the tip is not the lifecycle base, changes a listed path, and the rule makes the record stale in the test merge with that tip, they print 1 note: ``the base `<ref>` (local tip <12 characters>, no fetch) changes `<path>` after the merge base, and the test merge makes the record of `<slug>` stale; fetch first, then merge the base, then run `spec-dna next <slug>` ``. The note reads the local ref only, so the tip can be old: fetch before you act on it. In `check`, where `finish` deleted the folder, the note ends with `fetch first; the fix of SD929 applies after the merge of the base` in place of the last 3 steps. The note changes no diagnostic and no exit code.
 
 Limits:
 
