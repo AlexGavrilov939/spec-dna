@@ -5261,10 +5261,10 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         )));
     }
     // Before any write: the folder is still there for the person to read.
-    let names = finish::folder_names(&repo.git, &head, &folder).map_err(Fatal::Io)?;
+    let names = finish::folder_names(&repo.git, &head, &folder, true).map_err(Fatal::Io)?;
     if !names.is_empty() {
         eprintln!(
-            "warning: {} line(s) in files that are no documents name the folder `{folder}`, which `finish` deletes; edit each one:",
+            "warning: {} line(s) in files that are no documents name the folder `{folder}`, which `finish` deletes (SD906 reports each line in `standard` and `strict`); edit each one:",
             names.len()
         );
         for (path, line) in &names {

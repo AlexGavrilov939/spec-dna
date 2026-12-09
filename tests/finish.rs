@@ -3808,7 +3808,7 @@ const NAMES: &str = "# See docs/intent/dose/spec.md\n# docs/intent/dose-2/spec.m
 
 fn warning(places: &[&str]) -> String {
     let mut out = format!(
-        "warning: {} line(s) in files that are no documents name the folder `{FOLDER}`, which `finish` deletes (SD906 reports each line in `check`); edit each one:\n",
+        "warning: {} line(s) in files that are no documents name the folder `{FOLDER}`, which `finish` deletes (SD906 reports each line in `standard` and `strict`); edit each one:\n",
         places.len()
     );
     for p in places {
@@ -3931,7 +3931,9 @@ fn finished_with(profile: &'static str, rules: &'static str, text: &'static str)
 
 /// The lines of the output of `check` that hold SD906.
 fn sd906(out: &str) -> Vec<&str> {
-    out.lines().filter(|l| l.contains(" SD906 ")).collect()
+    out.lines()
+        .filter(|l| l.contains(": warning SD906 ") || l.contains(": error SD906 "))
+        .collect()
 }
 
 #[test]
@@ -3942,10 +3944,13 @@ fn the_commit_of_finish_gives_sd906_on_each_line_that_names_the_folder() {
     let found = sd906(&out);
     assert_eq!(found.len(), 2, "{out}");
     assert!(
-        found[0].starts_with("src/dose.py:1: warning SD906 finished-folder-named "),
+        found[0].starts_with("src/dose.py:1: warning SD906 finished-folder-named: "),
         "{out}"
     );
-    assert!(found[1].starts_with("src/dose.py:4: warning SD906 "), "{out}");
+    assert!(
+        found[1].starts_with("src/dose.py:4: warning SD906 "),
+        "{out}"
+    );
     assert!(
         found[0].contains(
             "the line names the folder `docs/intent/dose`, which the diff deletes (the change `dose` finished); name the change as plain text, or link the document that took its delta"
@@ -4023,7 +4028,10 @@ fn a_change_that_the_branch_added_and_deleted_gives_sd906() {
     let (_, out) = check(&r, "main");
     let found = sd906(&out);
     assert_eq!(found.len(), 1, "{out}");
-    assert!(found[0].starts_with("src/fresh.py:1: warning SD906 "), "{out}");
+    assert!(
+        found[0].starts_with("src/fresh.py:1: warning SD906 "),
+        "{out}"
+    );
     assert!(found[0].contains("`docs/intent/fresh`"), "{out}");
     assert!(found[0].contains("(the change `fresh` finished)"), "{out}");
 }

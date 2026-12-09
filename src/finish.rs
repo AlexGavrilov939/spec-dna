@@ -57,18 +57,22 @@ fn names_folder(line: &str, folder: &str) -> bool {
 
 /// Each line that names the folder of a change in a file that is no document of
 /// `head` (rule 4 of the change `wrapper-and-notes`), as (path, line), sorted.
-/// The search reads the tracked files and the untracked files that git does not
-/// ignore. It skips the folder itself and `.spec-dna/`. Step 0 finds the links of
-/// documents, so a comment in code is the case that this search is for. It does
-/// not find a relative link.
+/// The search reads the tracked files. With `untracked`, it also reads the
+/// untracked files that git does not ignore. A `git` of the index (`--staged`)
+/// reads the index. It skips the folder itself and `.spec-dna/`. Step 0 finds
+/// the links of documents, so a comment in code is the case that this search is
+/// for. It does not find a relative link. `finish` and the check SD906 call this
+/// function, so both find the same lines (rule 5 of the change
+/// `finished-folder-check`).
 pub fn folder_names(
     git: &crate::git::Git,
     head: &Corpus,
     folder: &str,
+    untracked: bool,
 ) -> Result<Vec<(String, u32)>, String> {
     let inside = format!("{folder}/");
     let mut out: Vec<(String, u32)> = git
-        .grep_lines(folder, None, true, &[])?
+        .grep_lines(folder, None, untracked, &[])?
         .into_iter()
         .filter(|(path, _, line)| {
             !head.by_path.contains_key(path)
