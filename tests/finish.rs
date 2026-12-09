@@ -3808,7 +3808,7 @@ const NAMES: &str = "# See docs/intent/dose/spec.md\n# docs/intent/dose-2/spec.m
 
 fn warning(places: &[&str]) -> String {
     let mut out = format!(
-        "warning: {} line(s) in files that are no documents name the folder `{FOLDER}`, which `finish` deletes; edit each one:\n",
+        "warning: {} line(s) in files that are no documents name the folder `{FOLDER}`, which `finish` deletes (SD906 reports each line in `check`); edit each one:\n",
         places.len()
     );
     for p in places {
@@ -3903,4 +3903,160 @@ fn a_document_and_a_file_of_the_folder_give_no_warning() {
     let (code, out, err) = fin(&r, &["--dry-run"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(!err.contains("name the folder"), "{err}");
+}
+
+// SD906: a line that names a finished folder (the change `finished-folder-check`)
+
+/// Line 1 and line 4 name the folder `docs/intent/dose`. Line 2 names a longer
+/// slug, and line 3 names no folder.
+const SD906_LINES: &str = "# see docs/intent/dose/plan.md\n# docs/intent/dose-2/plan.md\nx = 1\n# docs/intent/dose and docs/intent/dose.\n";
+
+/// A change that `finish` applied, with `src/dose.py` of the text `text`, in a
+/// project of `profile` with the `[rules]` entries `rules`. `finish` staged its
+/// writes, and the commit of the branch is not made.
+fn finished_with(profile: &'static str, rules: &'static str, text: &'static str) -> Repo {
+    let r = Fx {
+        profile,
+        rules,
+        delta: &[ADD_FLUSH],
+        extra: &[("src/dose.py", text)],
+        ..Fx::default()
+    }
+    .start();
+    r.write("tests/test_valves.py", COVERS_CLOSE_FLUSH);
+    let (code, out, err) = fin(&r, &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    r
+}
+
+/// The lines of the output of `check` that hold SD906.
+fn sd906(out: &str) -> Vec<&str> {
+    out.lines().filter(|l| l.contains(" SD906 ")).collect()
+}
+
+#[test]
+fn the_commit_of_finish_gives_sd906_on_each_line_that_names_the_folder() {
+    let r = finished_with("standard", "", SD906_LINES);
+    r.commit("finish");
+    let (code, out) = check(&r, "main");
+    let found = sd906(&out);
+    assert_eq!(found.len(), 2, "{out}");
+    assert!(
+        found[0].starts_with("src/dose.py:1: warning SD906 finished-folder-named "),
+        "{out}"
+    );
+    assert!(found[1].starts_with("src/dose.py:4: warning SD906 "), "{out}");
+    assert!(
+        found[0].contains(
+            "the line names the folder `docs/intent/dose`, which the diff deletes (the change `dose` finished); name the change as plain text, or link the document that took its delta"
+        ),
+        "{out}"
+    );
+    // A warning does not fail the check.
+    assert_eq!(code, 0, "{out}");
+    // The base has the folder, so the finding is new also without `--all`.
+    let (_, all, _) = r.run(&["check", "--base", "main", "--all"]);
+    assert_eq!(sd906(&all).len(), 2, "{all}");
+}
+
+/// Guard: `lite` gives no SD906.
+#[test]
+fn lite_gives_no_sd906() {
+    let r = finished_with("lite", "", SD906_LINES);
+    r.commit("finish");
+    let (_, out) = check(&r, "main");
+    assert!(sd906(&out).is_empty(), "{out}");
+}
+
+/// Guard: a longer slug with the same start gives no SD906.
+#[test]
+fn a_line_that_names_a_longer_slug_gives_no_sd906() {
+    let r = finished_with(
+        "standard",
+        "",
+        "# docs/intent/dose-2/plan.md docs/intent/dose_old docs/intent/doses\n",
+    );
+    r.commit("finish");
+    let (_, out) = check(&r, "main");
+    assert!(sd906(&out).is_empty(), "{out}");
+}
+
+/// Guard: no folder is deleted, so no SD906.
+#[test]
+fn a_diff_that_deletes_no_folder_gives_no_sd906() {
+    let r = Fx {
+        extra: &[("src/dose.py", SD906_LINES)],
+        ..Fx::default()
+    }
+    .start();
+    r.write("src/other.py", "x = 2\n");
+    r.commit("code");
+    let (_, out) = check(&r, "main");
+    assert!(sd906(&out).is_empty(), "{out}");
+}
+
+#[test]
+fn a_rule_entry_sets_the_severity_of_sd906() {
+    let r = finished_with("standard", "SD906 = \"error\"\n", SD906_LINES);
+    r.commit("finish");
+    let (code, out) = check(&r, "main");
+    let found = sd906(&out);
+    assert_eq!(found.len(), 2, "{out}");
+    assert!(found[0].starts_with("src/dose.py:1: error SD906 "), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn a_change_that_the_branch_added_and_deleted_gives_sd906() {
+    let r = Fx {
+        extra: &[("src/fresh.py", "# see docs/intent/fresh/plan.md\n")],
+        ..Fx::default()
+    }
+    .start();
+    r.write(
+        "docs/intent/fresh/intent.md",
+        "---\nstatus: accepted\nclass: routine\n---\n# Fresh\n\n## Intent\n\nA short life.\n",
+    );
+    r.commit("add the change");
+    fs::remove_dir_all(r.dir.join("docs/intent/fresh")).unwrap();
+    r.commit("delete the change");
+    let (_, out) = check(&r, "main");
+    let found = sd906(&out);
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].starts_with("src/fresh.py:1: warning SD906 "), "{out}");
+    assert!(found[0].contains("`docs/intent/fresh`"), "{out}");
+    assert!(found[0].contains("(the change `fresh` finished)"), "{out}");
+}
+
+#[test]
+fn check_staged_reads_the_index() {
+    let r = finished_with("standard", "", SD906_LINES);
+    // The test file of the change is part of the index, as in a commit.
+    r.git(&["add", "tests/test_valves.py"]);
+    // A staged file that the disk no longer has, and an edit that is not staged.
+    r.write("notes.txt", "docs/intent/dose\n");
+    r.git(&["add", "notes.txt"]);
+    fs::remove_file(r.dir.join("notes.txt")).unwrap();
+    r.write("src/dose.py", &format!("{SD906_LINES}# docs/intent/dose\n"));
+    let (code, out, err) = r.run(&["check", "--staged"]);
+    let found = sd906(&out);
+    let places: Vec<&str> = found
+        .iter()
+        .map(|l| l.split(": ").next().unwrap_or(""))
+        .collect();
+    assert_eq!(
+        places,
+        ["notes.txt:1", "src/dose.py:1", "src/dose.py:4"],
+        "{out}{err}"
+    );
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn finish_names_sd906_in_its_warning() {
+    let r = ready("standard");
+    r.write("notes.txt", "docs/intent/dose\n");
+    let (code, out, err) = fin(&r, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("SD906"), "{err}");
 }
