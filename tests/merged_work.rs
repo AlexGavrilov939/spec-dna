@@ -1187,6 +1187,21 @@ fn a_marker_version_edit_only_is_no_work() {
     );
 }
 
+/// Guard: a change of the mode with the same text is work, not a marker edit.
+#[test]
+fn a_mode_change_with_the_same_text_is_work() {
+    use std::os::unix::fs::PermissionsExt;
+    let before = before_lines();
+    let r = merged_on(start_with(&config_plain()), &[AGENTS], |r| {
+        r.write(AGENTS, &agents_text(&before));
+    });
+    let path = r.dir.join(AGENTS);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    r.commit("mode");
+    let out = next(&r);
+    assert!(differs_line(&out), "{out}");
+}
+
 /// The 2 marker forms of F13: the harness line alone, and both lines.
 #[test]
 fn a_harness_marker_version_edit_only_is_no_work() {

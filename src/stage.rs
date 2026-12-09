@@ -950,7 +950,9 @@ impl<'a> Ctx<'a> {
             };
             let (old, new): (Vec<&str>, Vec<&str>) =
                 (old.split('\n').collect(), new.split('\n').collect());
-            old.len() == new.len()
+            // The same text gives no marker edit: a change of the mode is work.
+            old != new
+                && old.len() == new.len()
                 && old.iter().zip(&new).all(|(a, b)| {
                     a == b
                         || floor::without_version(a, true)
