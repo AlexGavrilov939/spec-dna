@@ -1,8 +1,8 @@
 //! The base of the change checks (design 0.6.0, "Gates"), the diff against it,
 //! the requirements that the diff changes, the checks of the change lifecycle
 //! that need one tree only (`tree_checks`), the checks of the diff against the
-//! base (`base_checks`: SD905, SD910, SD913, SD915, SD916, SD917, SD918 and
-//! SD920), and
+//! base (`base_checks`: SD905, SD906, SD910, SD913, SD915, SD916, SD917, SD918
+//! and SD920), and
 //! the staleness of a started change (`stale_changes`, SD911).
 //!
 //! The lifecycle base is the merge base of `--base` (or of `origin/HEAD`, or of
@@ -1844,6 +1844,7 @@ pub fn base_checks(
                 Code::DecisionNeededUnaccepted,
                 Code::DeltaInvalid,
                 Code::IncidentEvalMissing,
+                Code::FinishedFolderNamed,
             ]
             .iter()
             .any(|&k| on(k)))
@@ -1881,6 +1882,9 @@ pub fn base_checks(
         out.extend(routine_fan_out(&ctx, &changes));
     }
     out.extend(finished_checks(&ctx, &changes, &nc)?);
+    if on(Code::FinishedFolderNamed) {
+        out.extend(finished_folder_named(&ctx, &changes)?);
+    }
     let mut records = Vec::new();
     out.extend(record_checks(&ctx, &changes, &nc, &mut records)?);
     if on(Code::IncidentEvalMissing) {
@@ -3647,6 +3651,44 @@ fn finished_checks(
             // A new interface needs its document in the head tree.
             let added = added_ids(&ch.change, ctx.base);
             out.extend(interfaces_absent(ctx.head, spec, &added));
+        }
+    }
+    Ok(out)
+}
+
+/// SD906: a line of a file that is no document names the folder of a change
+/// that the diff deletes: the commit of `finish`, and a change that the branch
+/// added and deleted. The search is [`crate::finish::folder_names`], the search
+/// of `finish`. It reads the tracked files of the head tree (the index, with
+/// `--staged`), so a file that git does not track gives no finding. It costs one
+/// `git grep` for each deleted folder. Each finding is new, because the base
+/// tree has the folder. A change with a `closed` intent counts too: the lines
+/// stay broken also then.
+fn finished_folder_named(ctx: &Ctx, changes: &[DiffChange]) -> Result<Vec<Diag>, String> {
+    let mut out = Vec::new();
+    for ch in changes {
+        let deleted = match ch.origin {
+            Origin::Touched => matches!(ch.side, Side::Base),
+            Origin::Born => true,
+            Origin::FilesMatch => false,
+        };
+        if !deleted {
+            continue;
+        }
+        let folder = &ch.change.dir;
+        for (path, line) in crate::finish::folder_names(ctx.git, ctx.head, folder, false)? {
+            out.push(Diag {
+                doc: path.clone(),
+                path,
+                line,
+                code: Code::FinishedFolderNamed,
+                target: folder.clone(),
+                message: format!(
+                    "the line names the folder `{folder}`, which the diff deletes (the change `{}` finished); name the change as plain text, or link the document that took its delta",
+                    ch.change.slug
+                ),
+                severity: Code::FinishedFolderNamed.severity(),
+            });
         }
     }
     Ok(out)

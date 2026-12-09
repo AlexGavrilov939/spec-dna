@@ -48,7 +48,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 | SD705 to SD707 | Area budgets | [Area budgets](#area-budgets-sd705-to-sd707) |
 | SD801 to SD807 | Requirement text | [Requirement text](#requirement-text-sd801-to-sd807) |
 | SD901 to SD904 | Layers | [Layers](#layers-sd901-to-sd904) |
-| SD905, SD910 to SD926 | Changes | [Changes](#changes-sd905-and-sd910-to-sd926) |
+| SD905, SD906, SD910 to SD926 | Changes | [Changes](#changes-sd905-and-sd910-to-sd926) |
 | SD927 to SD935, SD941 | The acceptance record | [The acceptance record](#the-acceptance-record-sd927-to-sd935) |
 | SD936 to SD940, SD942 | Invariants and deviations | [Invariants and deviations](#invariants-and-deviations-sd936-to-sd940) |
 
@@ -280,11 +280,12 @@ These codes are new in 0.6.0. The rule group `layers` sets their severity ([prof
 
 ## Changes (SD905 and SD910 to SD926)
 
-These codes are new in 0.6.0, except SD923 to SD926, which are new in 0.7.0. They apply only to a project with a `[change]` table whose `policy` is not `none`. SD918 also needs an `[evals]` table. With `policy = "none"`, SD905 and SD910 to SD926 are off, and no rule enables them. The rule group `changes` sets their severity ([profiles.md](profiles.md)). The change lifecycle is in [change.md](guides/change.md).
+These codes are new in 0.6.0, except SD923 to SD926, which are new in 0.7.0. They apply only to a project with a `[change]` table whose `policy` is not `none`. SD918 also needs an `[evals]` table. With `policy = "none"`, SD905, SD906 and SD910 to SD926 are off, and no rule enables them. The rule group `changes` sets their severity ([profiles.md](profiles.md)). The change lifecycle is in [change.md](guides/change.md).
 
 | Code | Name | Severity | Meaning |
 | --- | --- | --- | --- |
 | SD905 | fan-out | warning | One change touches more requirement documents than `[change] max-fanout`: the documents of the delta of its spec, or, for a change with no delta line, the requirement documents of its diff. Off in `lite`. |
+| SD906 | finished-folder-named | warning | A line of a tracked file that is no document names the folder of a change that the diff deletes: the commit of `finish`, or a change that the branch added and deleted. Off in `lite`. New in 0.9.2. See [SD906](#checks-of-the-change-lifecycle). |
 | SD910 | gate-approval-missing | error | A `spec.md` or a `plan.md` that is not a `draft` changes while no approval of the artifact before it counts. Code under the `Files` of a plan that no approval covers counts as an artifact. With `[change] approval = "base"`, only the base tree gives an approval. With `"branch"`, an approval commit of an approver in the branch also counts. The message names one of 9 reasons. `[change] gate` sets the severity: `block` is an error, `warn` is a warning, `off` disables the code. |
 | SD911 | change-stale | warning | A started change has had no commit for more than `stale-days` days (a key of the `intent` layer). It is a state code: `check --all` shows it, and it is never new, except for an error that a change of `spec-dna.toml` raised ([the gate](#the-gate)). Off in `lite`. |
 | SD912 | started-limit | warning | More changes than `max-started` of the `intent` layer have an `accepted` intent. The diagnostic is on `spec-dna.toml`. It is new when the head has more started changes than the lifecycle base. Off in `lite`, an error in `strict`. |
@@ -498,6 +499,7 @@ The checks of the change codes read these trees:
 - SD926 reads `spec-dna.toml` only. It needs no base and no history. The hidden address of a person, such as `1234+name@users.noreply.github.com`, is not on the list. The target is the item as the file writes it, and the compare of the address ignores case. SD926 is not a state code. It is new when the configuration of the base does not list the address. Against a base that lists it already, `check` shows it only with `--all`.
 - These codes compare the head with the lifecycle base. They do not run if git cannot name this base:
   - SD905 (the part for a change with no delta);
+  - SD906;
   - SD910, SD913, SD915, SD916, SD917 and SD918;
   - SD920 (a decision that is not `accepted`);
   - SD921;
@@ -522,6 +524,13 @@ A change whose intent has the status `closed` does not proceed, so its spec give
   - More than `[change] max-fanout` (default 8) documents give one diagnostic for the spec.
   - For a change with no delta line, the check counts the changed requirement documents of its diff. The diagnostic is on its intent.
   - With more than one change in the diff, a document belongs to the change whose `Files` match it.
+- SD906:
+  - The check runs where the diff deletes the folder of a change: the commit of `finish`, and a change that the branch added and deleted. It runs nothing where the diff deletes no such folder. A change with a `closed` intent counts too, because its lines stay broken also then. `check --staged` reads the index. For a change that the branch added and deleted, the check needs the commit of the deletion: with the deletion only staged or in the working tree, the folder is still in the tip commit, so `check --staged` reports nothing for it. Run `check` after the commit.
+  - It reports each line of a tracked file that is no document, in the head tree, that has the full path `<intent folder>/<slug>` of a deleted folder. The path must be followed by the end of the line, or by a character that is no letter, digit, `-` or `_`. It must also start at the start of the line, or after a character that is no letter, digit, `-`, `_`, `.` or `/`. A line that names `docs/intent/dose-2`, `xdocs/intent/dose` or `other/docs/intent/dose` gives no finding for the folder `docs/intent/dose`. The search skips the documents of the corpus, the folder itself and `.spec-dna/`. A file that git does not track is not read.
+  - One diagnostic for each line: `check --json` lists each one, and the plain output groups the lines of a code with more than 10 warnings into one count. Its message is ``the line names the folder `<folder>`, which the diff deletes (the change `<slug>` finished); name the change as plain text, or link the document that took its delta``. The target is the folder. Each finding is new, because the base has the folder.
+  - `finish` uses the same search, and its warning names SD906 ([commands.md](commands.md#finish)). The search costs one `git grep` for each deleted folder.
+  - Known limit: only the full path from the repository root is found. A relative link in a file outside each root, such as `src/README.md` with `../docs/intent/x/plan.md`, is not found. A Markdown file in a root is a document, and SD612 and step 0 of `finish` read its links.
+  - The severity is `off` in `lite`, and `warning` in `standard` and `strict`. A `[rules]` entry sets it, for example `SD906 = "error"`.
 - SD912:
   - The limit is `max-started` of the layer that has the type `intent` (3 in the default graph). A layer with no `max-started` has no limit.
   - The check counts the intents with the status `accepted`.

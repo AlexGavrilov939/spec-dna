@@ -1,0 +1,91 @@
+format = 2
+change = "finished-folder-check"
+scope = ["docs/commands.md", "docs/diagnostics.md", "docs/profiles.md", "src/config.rs", "src/diag.rs", "src/finish.rs", "src/lifecycle.rs", "src/main.rs", "tests/finish.rs"]
+paths = ["src/config.rs", "src/diag.rs", "src/finish.rs", "src/lifecycle.rs", "src/main.rs", "tests/finish.rs"]
+tree = "7c873a02e47c80a4"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "6277c757a01c1633"
+session = "b0d18a6d-b25e-4ef9-a0a0-ffa05557ef8a"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `cargo test --test finish` gives 122 passed. `pre-commit run --all-files` passes each hook. `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` pass. The full `cargo test` gives 2362 passed and 0 failed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 2 to 4: a scratch branch deletes `docs/intent/dose` in a commit. Tracked files that are no documents, inside and outside the root (`docs/notes.txt`, `src/README.md`, `src/a.py`, a CRLF file, a path with a space and a non-ASCII letter), each give one SD906 warning with the message of rule 4, the target `docs/intent/dose` and `new: true` in `--json`. A decision document that names the path, a tracked file in `.spec-dna/`, a binary file, an untracked file and an ignored file give none."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3 edges: `docs/intent/dose docs/intent/other`, `(docs/intent/dose/plan.md)` and a CRLF line end give a finding. `docs/intent/dose-2`, `docs/intent/dose_old`, `docs/intent/doses`, a URL `.../blob/main/docs/intent/dose/plan.md`, `./docs/intent/dose/plan.md` and a letter before the path give none, as rule 3 says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1: `lite` gives none, `strict` gives a warning, `SD906 = \"error\"` gives an error and exit code 1, `lite` with `SD906 = \"warning\"` gives a warning, `changes = \"off\"` gives none, and `policy = \"none\"` with `SD906 = \"error\"` gives none."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Head tree: a tracked file that names the folder and is deleted from the disk without a stage gives no `git grep` error and no finding. An edit that is not staged and names the folder gives a finding in `check`, so `check` reads the working tree, as its head."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2 negative cases: a diff that deletes only `intent.md` and keeps `plan.md` gives no SD906. A branch with no base (no `--base`, no `origin/HEAD`) prints the note of the base and gives no SD906, exit code 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A diff that deletes `intent.md` and `plan.md` of the change but keeps a tracked `docs/intent/dose/data.csv`: SD906 reports a line that names `docs/intent/dose/data.csv`, a path that still exists, and the message says that the diff deletes the folder."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Two folders deleted in one commit, and one line names both: 2 findings on the line, one for each folder. A move `git mv docs/intent/dose docs/intent/dose2` gives SD906 for the old path only. A deleted change with a `closed` intent gives SD906, as the page says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Output: 12 lines in one file give one count line in the plain output and 12 entries in `check --json`, as `docs/commands.md` says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5: `finish dose --dry-run --base main` prints the warning that names SD906 and lists the plain line. It does not list `./docs/intent/dose/plan.md`, `../docs/intent/dose/plan.md` or a URL with `/docs/intent/dose/`, which the right-edge search of 0.9.1 listed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Security and scope: the folder goes to `git grep -F -e` as one argument with no shell, and the paths come after `--`, so a folder name cannot add an option. The diff against the base touches only the paths of `Files` and the folder of the change. `spec-dna check` on this branch gives 0 new errors and 0 new warnings, and no file that is no document names `docs/intent/finished-folder-check`."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/finish.rs"
+line = 55
+text = "The left edge refuses `/` and `.`, so `finish` no longer lists `./docs/intent/<slug>/...`, `../docs/intent/<slug>/...` (the known-limit example `src/README.md`) or a URL such as `.../blob/main/docs/intent/<slug>/...`. The search of 0.9.1 listed these lines, and they still break after `finish`. Rule 3 asks for this edge, but rule 5 says that `finish` keeps its list. The notes of the release should name the shorter list of `finish`."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/lifecycle.rs"
+line = 3671
+text = "For SD906, a folder counts as deleted when the head has no artifact of the change. If the diff keeps a tracked file that is no artifact in the folder (a scratch test kept `docs/intent/dose/data.csv`), SD906 reports a line that names that file, which still exists, and the message says that the diff deletes the folder. `finish` deletes each tracked file of the folder, so only a deletion by hand gives this case."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/lifecycle.rs"
+line = 1807
+text = "The doc comment of `base_checks` does not list SD906, and the comment before the call in `src/main.rs` (about line 2134) does not either. The module comment lists it. The heading `Changes (SD905 and SD910 to SD926)` in `docs/diagnostics.md` also leaves out SD906, though the table of ranges names it."

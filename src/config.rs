@@ -1377,6 +1377,9 @@ impl Profile {
             "SD801" | "SD802" | "SD803" | "SD804" | "SD805" => (None, None, Some(W)),
             "SD901" | "SD902" | "SD903" | "SD904" => (None, Some(W), Some(W)),
             "SD905" => (None, Some(W), Some(W)),
+            // A line that names a finished folder (design 0.9.2, D144). A new
+            // rule is a warning (ADR 0003). Off in `lite`.
+            "SD906" => (None, Some(W), Some(W)),
             "SD910" | "SD914" | "SD915" | "SD916" | "SD919" | "SD920" | "SD922" => {
                 (Some(W), Some(E), Some(E))
             }
@@ -1487,13 +1490,14 @@ pub const GROUPS: [(&str, &[&str]); 13] = [
     (
         "changes",
         &[
-            "SD905", "SD910", "SD911", "SD912", "SD913", "SD914", "SD915", "SD916", "SD917",
-            "SD918", "SD919", "SD920", "SD921", "SD922", "SD923", "SD924", "SD925", "SD926",
+            "SD905", "SD906", "SD910", "SD911", "SD912", "SD913", "SD914", "SD915", "SD916",
+            "SD917", "SD918", "SD919", "SD920", "SD921", "SD922", "SD923", "SD924", "SD925",
+            "SD926",
         ],
     ),
 ];
 
-/// True for a code of the group `changes`: SD905 and SD910 to SD926.
+/// True for a code of the group `changes`: SD905, SD906 and SD910 to SD926.
 /// Why a glob of `[evidence] reports` is not a path below the repository root,
 /// or `None`. A report glob is from the root: it has no absolute path, no drive
 /// letter and no `..` segment.
@@ -4987,6 +4991,10 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             assert_eq!(by("standard", code), Some(W), "{}", code.code());
             assert_eq!(by("strict", code), Some(W), "{}", code.code());
         }
+        // SD906 is a warning in `standard` and `strict`, and off in `lite`.
+        assert_eq!(by("lite", Code::FinishedFolderNamed), None);
+        assert_eq!(by("standard", Code::FinishedFolderNamed), Some(W));
+        assert_eq!(by("strict", Code::FinishedFolderNamed), Some(W));
         assert_eq!(by("lite", Code::TruthChangedWithoutChange), None);
         assert_eq!(by("standard", Code::TruthChangedWithoutChange), Some(W));
         assert_eq!(by("strict", Code::TruthChangedWithoutChange), Some(E));
@@ -5003,12 +5011,13 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             (Code::TaskIncomplete, "task-incomplete"),
             (Code::TaskTooLarge, "task-too-large"),
             (Code::CheckboxMissing, "checkbox-missing"),
+            (Code::FinishedFolderNamed, "finished-folder-named"),
         ] {
             assert_eq!(code.name(), name);
             assert_eq!(Code::from_code(code.code()), Some(code));
         }
         // The group `layers` holds SD901 to SD904. The group `changes` holds
-        // SD905 and SD910 to SD926.
+        // SD905, SD906 and SD910 to SD926.
         let c = with(
             "profile = \"lite\"\n[rules]\nlayers = \"error\"\nchanges = \"warning\"\nSD902 = \"off\"",
             "[change]\npolicy = \"two-class\"\n",

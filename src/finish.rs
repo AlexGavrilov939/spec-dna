@@ -43,32 +43,38 @@ pub fn lessons_note(profile: Profile) -> Option<&'static str> {
     (profile != Profile::Lite).then_some(LESSONS_NOTE)
 }
 
-/// True if `line` has the path `folder`, and then the end of the line or a
-/// character that is no letter, digit, `-` or `_`. So a longer slug with the
-/// same start is no match.
+/// True if `line` has the path `folder`, with a clear edge on each side. Before
+/// it: the start of the line, or a character that is no letter, digit, `-`,
+/// `_`, `.` or `/`. After it: the end of the line, or a character that is no
+/// letter, digit, `-` or `_`. So `other/docs/intent/dose` and a longer slug
+/// with the same start are no match.
 fn names_folder(line: &str, folder: &str) -> bool {
     line.match_indices(folder).any(|(at, found)| {
-        !line[at + found.len()..]
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '_')
+        let left = line[..at].chars().next_back();
+        let right = line[at + found.len()..].chars().next();
+        !left.is_some_and(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'))
+            && !right.is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '_')
     })
 }
 
 /// Each line that names the folder of a change in a file that is no document of
 /// `head` (rule 4 of the change `wrapper-and-notes`), as (path, line), sorted.
-/// The search reads the tracked files and the untracked files that git does not
-/// ignore. It skips the folder itself and `.spec-dna/`. Step 0 finds the links of
-/// documents, so a comment in code is the case that this search is for. It does
-/// not find a relative link.
+/// The search reads the tracked files. With `untracked`, it also reads the
+/// untracked files that git does not ignore. A `git` of the index (`--staged`)
+/// reads the index. It skips the folder itself and `.spec-dna/`. Step 0 finds
+/// the links of documents, so a comment in code is the case that this search is
+/// for. It does not find a relative link. `finish` and the check SD906 call this
+/// function, so both find the same lines (rule 5 of the change
+/// `finished-folder-check`).
 pub fn folder_names(
     git: &crate::git::Git,
     head: &Corpus,
     folder: &str,
+    untracked: bool,
 ) -> Result<Vec<(String, u32)>, String> {
     let inside = format!("{folder}/");
     let mut out: Vec<(String, u32)> = git
-        .grep_lines(folder, None, true, &[])?
+        .grep_lines(folder, None, untracked, &[])?
         .into_iter()
         .filter(|(path, _, line)| {
             !head.by_path.contains_key(path)
