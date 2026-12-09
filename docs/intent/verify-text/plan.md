@@ -6,7 +6,7 @@ status: draft
 ## Files
 
 - `src/harness_text.rs` Step 1 of `VERIFY_PARTS` for `standard` and `strict`, and its unit test.
-- `tests/golden/harness/` The golden files of the harness.
+- `tests/golden/harness/skills/spec-dna-verify.md` The golden file of the skill for `standard` and `strict`.
 - `docs/harness.md` The description of the skill `verify`.
 - `docs/evals.md` The sentence that the verdict of `verify` is of the text of 0.9.1.
 
@@ -15,7 +15,7 @@ status: draft
 The rules are the rules of [the spec](spec.md). `R:` names the responsible agent of each task.
 
 - [ ] t1: Write the unit test of rule 1 and rule 2, and commit it before the code. R: `init-engineer`. Files: `src/harness_text.rs`. Verify: `cargo test harness_text` fails on the new test before t2.
-- [ ] t2: Change step 1 of `verify` and update the golden files. R: `init-engineer`. Files: `src/harness_text.rs`, `tests/golden/harness/`. Verify: `cargo test` passes, and the golden files of `lite` do not change.
+- [ ] t2: Change step 1 of `verify` and update the golden files. R: `init-engineer`. Files: `src/harness_text.rs`, `tests/golden/harness/skills/spec-dna-verify.md`. Verify: `cargo test` passes, and the golden files of `lite` do not change.
 - [ ] t3: Write the rules in the reference pages. R: `docs-editor`. Files: `docs/harness.md`, `docs/evals.md`. Verify: `pre-commit run --all-files` passes.
 - [ ] t4: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
 - [ ] t5: Run the acceptance pass: `spec-dna next verify-text` prints the prompt of `spec-dna accept verify-text`. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
