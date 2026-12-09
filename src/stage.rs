@@ -941,6 +941,25 @@ impl<'a> Ctx<'a> {
         let Ok(then) = self.view.git.read_at(&specs) else {
             return false;
         };
+        // A change of the mode (also of a link) is work, with or without a marker.
+        let owned: Vec<String> = paths.iter().map(|p| p.to_string()).collect();
+        let (Ok(before), Ok(after)) = (
+            self.view.git.tree_entries_at(base, &owned),
+            self.view.git.tree_entries_at("HEAD", &owned),
+        ) else {
+            return false;
+        };
+        let modes = |v: &[(String, String, Vec<u8>)]| -> Vec<(Vec<u8>, String)> {
+            let mut m: Vec<_> = v
+                .iter()
+                .map(|(mode, _, p)| (p.clone(), mode.clone()))
+                .collect();
+            m.sort();
+            m
+        };
+        if modes(&before) != modes(&after) {
+            return false;
+        }
         then.iter().zip(&now).all(|(old, new)| {
             let (Some(Ok(old)), Ok(new)) = (
                 old.as_deref().map(std::str::from_utf8),
@@ -954,9 +973,11 @@ impl<'a> Ctx<'a> {
             old != new
                 && old.len() == new.len()
                 && old.iter().zip(&new).all(|(a, b)| {
+                    // A carriage return at the end of a line is not part of the marker.
+                    let (ta, tb) = (a.trim_end_matches('\r'), b.trim_end_matches('\r'));
                     a == b
-                        || floor::without_version(a, true)
-                            .is_some_and(|x| floor::without_version(b, true) == Some(x))
+                        || floor::without_version(ta, true)
+                            .is_some_and(|x| floor::without_version(tb, true) == Some(x))
                 })
         })
     }

@@ -1202,6 +1202,41 @@ fn a_mode_change_with_the_same_text_is_work() {
     assert!(differs_line(&out), "{out}");
 }
 
+/// Guard: a mode change that comes with a marker edit is work.
+#[test]
+fn a_mode_change_with_a_marker_edit_is_work() {
+    use std::os::unix::fs::PermissionsExt;
+    let new_adapter = newer(ADAPTER);
+    let mut after = before_lines();
+    after[4] = &new_adapter;
+    let (r, _work) = marker_edit(&before_lines(), &after);
+    let path = r.dir.join(AGENTS);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    r.commit("mode");
+    let out = next(&r);
+    assert!(differs_line(&out), "{out}");
+}
+
+/// A marker edit in a file with CRLF line ends is no work: the carriage return
+/// is not part of the marker.
+#[test]
+fn a_marker_version_edit_in_a_crlf_file_is_no_work() {
+    let new_adapter = newer(ADAPTER);
+    let crlf = |lines: &[&str]| -> String { lines.iter().map(|l| format!("{l}\r\n")).collect() };
+    let before = before_lines();
+    let r = merged_on(start_with(&config_plain()), &[AGENTS], |r| {
+        r.write(AGENTS, &crlf(&before));
+    });
+    let work = r.git_out(&["rev-parse", "main"]);
+    let mut after = before_lines();
+    after[4] = &new_adapter;
+    r.write(AGENTS, &crlf(&after));
+    r.commit("upgrade");
+    let out = next(&r);
+    assert!(!differs_line(&out), "{out}");
+    assert!(out.lines().any(|l| l == in_base_line(&work)), "{out}");
+}
+
 /// The 2 marker forms of F13: the harness line alone, and both lines.
 #[test]
 fn a_harness_marker_version_edit_only_is_no_work() {
