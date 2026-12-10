@@ -120,6 +120,8 @@ fn a_stale_record_costs_status_and_next_no_repeated_check() {
     // `next` names the follow-up exactly when the command does not refuse.
     let (code, out, err) = r.run(&["accept", SLUG, "--follow-up", "--brief"]);
     assert_eq!(code, 0, "{out}{err}");
+    // A program `git` that logs nothing would pass the limits below.
+    assert!(status > 0 && next > 0, "no git program was counted");
     assert!(status <= 68, "status runs {status} git programs");
     assert!(next <= 69, "next runs {next} git programs");
 }
