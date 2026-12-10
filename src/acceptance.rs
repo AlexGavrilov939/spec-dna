@@ -1462,6 +1462,19 @@ const NO_COMMIT_CAUSE: &str = "no commit of the branch holds the tree of the rec
 /// the base cannot fix it, so the text does not ask for one.
 const ON_BASE: &str = "the base holds the record already: it merged with the work, and a base follow-up needs the record on the branch";
 
+/// The start of the words of a SD929 reason for the paths that the base and the
+/// branch both changed.
+const BOTH_MARK: &str = "the base and the branch both changed ";
+
+/// For a SD929 message or reason that names such paths, the words of a refusal of
+/// a follow-up: the paths, and that a full acceptance is due. Only a refusal says
+/// the last part, because a note follow-up of such a path stays possible.
+pub fn both_changed_cause(message: &str) -> Option<String> {
+    let rest = &message[message.find(BOTH_MARK)?..];
+    let paths = rest.split("; ").next()?;
+    Some(format!("{paths}, so a full acceptance is due"))
+}
+
 /// The words of [`stale_reasons`] and of the refusal of a follow-up for a record
 /// that no commit of the branch holds: why, with the two cases apart.
 pub fn no_commit_why(message: &str) -> String {
@@ -1910,8 +1923,25 @@ fn tree_reason(
         .filter(|p| entry_of(entries, p) != entry_of(&at_r, p))
         .cloned()
         .collect();
-    if differing.is_empty() || differing.iter().any(in_diff) {
+    if differing.is_empty() {
         return of_the_branch();
+    }
+    if differing.iter().any(in_diff) {
+        // A path that the branch changed and that the base changed after R: no
+        // follow-up reads it alone, so the reason names it.
+        let mine: Vec<String> = differing.iter().filter(|p| in_diff(p)).cloned().collect();
+        let both: Vec<String> = git
+            .changed_from_fork(&r, base_rev, &mine)?
+            .iter()
+            .map(|p| format!("`{p}`"))
+            .collect();
+        return Ok(of_the_branch()?.map(|message| {
+            if both.is_empty() {
+                message
+            } else {
+                format!("{message}; {BOTH_MARK}{}", both.join(", "))
+            }
+        }));
     }
     let at_base = git.tree_entries_at(base_rev, &differing)?;
     let (same, other): (Vec<String>, Vec<String>) = differing
@@ -1956,51 +1986,6 @@ fn tree_reason(
         text.push_str(&format!("; also `{p}`: {why}"));
     }
     Ok(Some(text))
-}
-
-/// The words ``the base and the branch both changed `<P>`, so a full acceptance is
-/// due``, or `None`. A path of `paths` counts when the diff of the branch has it
-/// and the base changed it after the merge base of R and the base. No follow-up
-/// reads such a path alone. Only a refusal of a follow-up asks for this, because it
-/// reads R again.
-pub fn both_changed(
-    git: &Git,
-    folder: &str,
-    base_rev: &str,
-    rec: &Record,
-    diff: Option<&Diff>,
-) -> Result<Option<String>, String> {
-    let Some(diff) = diff else {
-        return Ok(None);
-    };
-    let paths: Vec<String> = rec
-        .paths
-        .iter()
-        .filter(|p| diff.files.iter().any(|(f, _)| f == *p))
-        .cloned()
-        .collect();
-    if paths.is_empty() || git.range_is_cut(base_rev) {
-        return Ok(None);
-    }
-    let RecordCommit::Found(r, _) = record_commit(git, folder, base_rev, rec)? else {
-        return Ok(None);
-    };
-    let Some(fork) = git.merge_base(&r, base_rev).filter(|m| m != base_rev) else {
-        return Ok(None);
-    };
-    let at_base = git.tree_entries_at(base_rev, &paths)?;
-    let at_fork = git.tree_entries_at(&fork, &paths)?;
-    let both: Vec<String> = paths
-        .iter()
-        .filter(|p| entry_of(&at_base, p) != entry_of(&at_fork, p))
-        .map(|p| format!("`{p}`"))
-        .collect();
-    Ok((!both.is_empty()).then(|| {
-        format!(
-            "the base and the branch both changed {}, so a full acceptance is due",
-            both.join(", ")
-        )
-    }))
 }
 
 /// The local tip of the base, as the note of rule 8 names it.

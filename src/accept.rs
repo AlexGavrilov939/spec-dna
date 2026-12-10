@@ -743,7 +743,10 @@ fn prepare_follow_up<'a>(
             )));
         }
     }
-    prepare_note_follow_up(c, rec, record_path, brief).map(Picked::Note)
+    let both = why
+        .iter()
+        .find_map(|w| crate::acceptance::both_changed_cause(w));
+    prepare_note_follow_up(c, rec, record_path, brief, both).map(Picked::Note)
 }
 
 /// The number of finished follow-ups. A follow-up that the agent has not finished
@@ -862,14 +865,15 @@ fn prepare_base_follow_up<'a>(
     })
 }
 
-/// The checks of a note follow-up (design 0.8.0, D73 item 2), as in 0.9.1. Where
-/// the base and the branch both changed a listed path, that is the reason of the 2
-/// refusals that such a path causes.
+/// The checks of a note follow-up (design 0.8.0, D73 item 2), as in 0.9.1.
+/// `both` names the paths that the base and the branch both changed: it is the
+/// reason of the 2 refusals that such a path causes.
 fn prepare_note_follow_up<'a>(
     c: &FollowCtx<'a>,
     rec: &'a Record,
     record_path: &str,
     brief: bool,
+    both: Option<String>,
 ) -> Result<Prepared<'a>, Fatal> {
     use crate::acceptance::{Chain, Source};
     let full = |why: String| full_run(c.slug, why);
@@ -890,14 +894,10 @@ fn prepare_note_follow_up<'a>(
             "`{record_path}` has a follow-up with the value `pending`; fill it in and commit it, or delete the entry"
         )));
     }
-    let both = || {
-        crate::acceptance::both_changed(&c.repo.git, c.folder, base_rev, rec, c.diff)
-            .map_err(Fatal::Io)
-    };
     let open = rec.open_notes(m);
     if open.is_empty() {
         return Err(full(
-            both()?.unwrap_or_else(|| format!("`{record_path}` has no open note")),
+            both.unwrap_or_else(|| format!("`{record_path}` has no open note")),
         ));
     }
     // A new code path in scope: a follow-up binds the same `paths` as the record.
@@ -933,7 +933,7 @@ fn prepare_note_follow_up<'a>(
         .map(|n| rec.findings[n - 1].path.as_str())
         .collect();
     if !fix.paths.iter().any(|p| open_paths.contains(&p.as_str())) {
-        return Err(full(both()?.unwrap_or_else(|| {
+        return Err(full(both.unwrap_or_else(|| {
             "the diff of the fix changes no path of an open note".into()
         })));
     }

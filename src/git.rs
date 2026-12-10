@@ -1395,6 +1395,34 @@ impl Git {
             .collect())
     }
 
+    /// The literal paths that `to` changes against the merge base of `from` and
+    /// `to` (`git diff from...to`). It runs one git command.
+    pub fn changed_from_fork(
+        &self,
+        from: &str,
+        to: &str,
+        paths: &[String],
+    ) -> Result<Vec<String>, String> {
+        let range = format!("{from}...{to}");
+        let specs: Vec<String> = paths.iter().map(|p| format!(":(literal){p}")).collect();
+        let mut args = vec![
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "--no-relative",
+            "-z",
+            &range,
+            "--",
+        ];
+        args.extend(specs.iter().map(String::as_str));
+        Ok(self
+            .run(&args)?
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect())
+    }
+
     /// The tip of the branch that the lifecycle base `base` starts (design 0.8.0,
     /// D3 item 8). It is `HEAD`, with one case: on the test merge that a code host
     /// makes for a pull request, `HEAD` is a merge commit with 2 parents. Its

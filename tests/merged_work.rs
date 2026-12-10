@@ -1402,6 +1402,12 @@ fn assert_both_changed(r: &Repo) {
     }
     let out = next(r);
     assert!(record_item(&out).contains(&both), "{out}");
+    let (code, all) = dry_run(r);
+    assert_eq!(code, 1, "{all}");
+    assert!(
+        all.contains(&format!("the base and the branch both changed `{CFG}`;")),
+        "{all}"
+    );
 }
 
 /// Open work, and a base edit of another line of the file of the work. The note
