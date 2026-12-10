@@ -2,7 +2,7 @@
 
 This file lists the changes of each version. The project uses [Semantic Versioning](https://semver.org). Diagnostic codes are in [docs/diagnostics.md](docs/diagnostics.md).
 
-## 0.9.2 - 2026-12-09
+## 0.9.2 - 2026-12-10
 
 0.9.2 makes the second acceptance of merged work cheap. When only base commits made a record stale, `accept --follow-up` now checks the diff of the base on the listed paths, and the acknowledgement of an approver stays. It also closes 3 issues of 0.9.1 (#215, #216, #217) and 3 small notes.
 
@@ -14,6 +14,7 @@ Run the upgrade:
 - The pin stays exact. The binary of 0.9.2 runs the installed binary of each older pin from 0.8.0, so a branch that still pins 0.9.1 keeps the rules of 0.9.1 after one more install ([Keep 2 versions](docs/quickstart.md#keep-2-versions)).
 - `upgrade` adds no key. It changes the pin line of `spec-dna.toml` and the version in the marker of each generated file. It also writes the new text of the skill `verify` where a project has it (`standard` and `strict`). A project that moves the pin by hand gets SD502 for each generated file until `upgrade` runs. A second run changes nothing.
 - A record of 0.9.1 and its archive file stay valid byte for byte. The format stays 2.
+- `init` writes `watch-paths` as globs for a new project. A configuration that exists keeps its list: `upgrade` and `init --reconfigure` change no list ([Changed](#changed)).
 
 Check these contract changes in your scripts:
 
@@ -42,6 +43,9 @@ Check these contract changes in your scripts:
 - Step 1 of the skill `verify` (`standard` and `strict`) asks for the proof commands that `next` asks for, and says to read an optional command first. The text of `lite` does not change.
 - The list of `finish` of lines that name the folder of the change is shorter than in 0.9.1. It uses the match of SD906, which skips a path with a character of a name or a `.` or `/` before it, so `./docs/intent/<slug>`, `../` paths and repository URLs are not listed any more. The warning of `finish` says that `check` reports a line of a tracked file with SD906 where that code is on.
 
+- `init` writes `[change] watch-paths` as the globs that the note of `upgrade` proposes (ADR 0040, amendment of 2026-12-10). A runner configuration and `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` give `**/<file name>`, so `AGENTS.md` and `sub/AGENTS.md` give one glob. Each other item keeps its text. A glob also matches such a file in a folder that the search skips, so in `strict` a change that edits a vendored `AGENTS.md` can get an error of SD917 that a literal path did not give. Only a new configuration gets the list.
+- With a stale record, `status` and `next` run fewer git programs. In the test state of the paired benchmark, `status` runs 89 (0.9.1: 92) and `next` 80 (83). A first build of 0.9.2 ran 103 and 94, and its paired medians against 0.9.1 were 1.10 for `status` and 1.13 for `next`. Now they are 0.92 and 0.91 (limit 1.10). The text and the `--json` fields do not change.
+
 ### Fixed
 
 - `next` no longer keeps the item `review the diff against <plan>` open for merged work that needs no record (#216).
@@ -56,9 +60,8 @@ Check these contract changes in your scripts:
 - The rule that 2 merge bases of a link make a base follow-up fail closed does not fire on the branch itself. A test merge of the code host reports SD928 for it.
 - An approver e-mail with a capital letter outside ASCII never counts as an acknowledgement. This is older than 0.9.2.
 - SD906 finds the full path of the folder only. It does not find `./docs/intent/<slug>`, `../` paths, repository URLs or a relative link, and `finish` lists no more than SD906 finds.
-- `init` still writes literal paths into `watch-paths`. The change waits for the word of the owner on an amendment of ADR 0040.
+- In a repository with no `CLAUDE.md`, `init` detects the list of `watch-paths` before it writes its own `CLAUDE.md`, so the first `upgrade` can propose `**/CLAUDE.md`. This is older than 0.9.2.
 - The verdict of the skill `verify` comes from the evals of 0.7.x. 0.9.2 ran no new eval.
-- Where a record is stale, `status` and `next` check if a base follow-up is possible. This adds about 11 git processes (83 to 94 in the test state), and the paired benchmark against 0.9.1 gave a median of 1.13 for `status` and 1.16 for `next` (limit 1.10). `check` and `finish --dry-run` stayed within 1.10 in each state.
 
 ## 0.9.1 - 2026-12-09
 
