@@ -283,7 +283,7 @@ pub struct Plan {
     /// `[change] watch-paths`: the same rules as `large_change`. A new
     /// configuration writes `detected_watch` when it is `None`.
     pub watch_paths: Option<Vec<String>>,
-    /// The detected list of `[change] watch-paths` (`detect::watch_paths`).
+    /// The list of `[change] watch-paths` that `init` writes (`detect::watch_globs`).
     pub detected_watch: Vec<String>,
     /// `[change] max-fanout`.
     pub max_fanout: u32,
@@ -4416,7 +4416,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
             .into_iter()
             .map(|e| e.0)
             .collect();
-        plan.detected_watch = detect::watch_paths(&tracked, &|p| {
+        plan.detected_watch = detect::watch_globs(&tracked, &|p| {
             std::fs::read_to_string(repo.root.join(p)).ok()
         });
         plan

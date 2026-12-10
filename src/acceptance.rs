@@ -2149,9 +2149,24 @@ pub fn stale(
     base_rev: Option<&str>,
     after_finish: bool,
 ) -> Result<Option<String>, String> {
+    stale_with(cfg, git, rec, diff, plan, base_rev, after_finish).map(|(message, _)| message)
+}
+
+/// Like [`stale`], and it also gives the reasons of [`stale_reasons`]. `next` and
+/// `status` pass them on to the check for a follow-up, so that it does not read
+/// the same git data again.
+pub fn stale_with(
+    cfg: &Config,
+    git: &Git,
+    rec: &Record,
+    diff: Option<&Diff>,
+    plan: &PlanScope,
+    base_rev: Option<&str>,
+    after_finish: bool,
+) -> Result<(Option<String>, Vec<String>), String> {
     let why = stale_reasons(cfg, git, rec, diff, plan, base_rev)?;
     if why.is_empty() {
-        return Ok(None);
+        return Ok((None, why));
     }
     let slug = &rec.change;
     // `Diag::fix` reads the mark to choose the fix of the same place.
@@ -2170,10 +2185,11 @@ pub fn stale(
             "{STALE_BEFORE_FINISH}, run `spec-dna accept {slug}` again from a new brief, and run `spec-dna finish {slug}` again"
         )
     };
-    Ok(Some(format!(
+    let message = format!(
         "the record of the change `{slug}` is stale: {}; {fix}",
         why.join("; ")
-    )))
+    );
+    Ok((Some(message), why))
 }
 
 // The compare of the brief (SD928, item 8).

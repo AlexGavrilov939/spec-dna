@@ -323,6 +323,8 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
         let ctx = FollowCtx {
             diff: diff.as_ref(),
             plan: &plan_scope,
+            known_stale: None,
+            known_edited: None,
             repo,
             cfg: &cfg,
             slug,
@@ -597,6 +599,12 @@ pub struct FollowCtx<'a> {
     /// change: B2 reads them, as SD929 does (D137).
     pub diff: Option<&'a Diff>,
     pub plan: &'a crate::acceptance::PlanScope,
+    /// What `next` and `status` have read already for the same record item: a
+    /// record with its reasons of SD929, and the list of [`refused_paths`]. The
+    /// check [`follow_up_check`] reuses the reasons only for an equal record, and
+    /// the list as it is. `accept` has none of them and reads again.
+    pub known_stale: Option<(&'a Record, &'a [String])>,
+    pub known_edited: Option<&'a [String]>,
 }
 
 /// The refusal of a follow-up that names a full run.
@@ -705,15 +713,18 @@ fn prepare_follow_up<'a>(
     {
         finished.follow_ups.pop();
     }
-    let why = stale_reasons(
-        c.cfg,
-        &c.repo.git,
-        &finished,
-        c.diff,
-        c.plan,
-        Some(base_rev),
-    )
-    .map_err(Fatal::Io)?;
+    let why = match c.known_stale {
+        Some((known, why)) if *known == finished => why.to_vec(),
+        _ => stale_reasons(
+            c.cfg,
+            &c.repo.git,
+            &finished,
+            c.diff,
+            c.plan,
+            Some(base_rev),
+        )
+        .map_err(Fatal::Io)?,
+    };
     if lone_base_reason(&why) {
         return prepare_base_follow_up(c, rec, record_path, brief, base_rev).map(Picked::Base);
     }
@@ -962,7 +973,10 @@ pub enum FollowCheck {
 /// the command does not refuse, and else a full run. It makes the checks of the
 /// command: the dirty tree and the chain.
 pub fn follow_up_check(c: &FollowCtx) -> Result<FollowCheck, Fatal> {
-    let edited = refused_paths(c.repo, c.folder, c.scope, c.is_code)?;
+    let edited = match c.known_edited {
+        Some(known) => known.to_vec(),
+        None => refused_paths(c.repo, c.folder, c.scope, c.is_code)?,
+    };
     if !edited.is_empty() {
         return Ok(FollowCheck::Uncommitted(edited));
     }
