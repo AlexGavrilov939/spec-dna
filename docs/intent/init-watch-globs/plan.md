@@ -18,11 +18,11 @@ status: approved
 
 The rules are in the spec. `R:` names the responsible agent of each task.
 
-- [ ] t1: Write the tests and commit them before the code: a repository that tracks `AGENTS.md` and `sub/AGENTS.md` gives `watch-paths = ["**/AGENTS.md"]`; `.config/nextest.toml`, a hook file and a rule folder keep the text of rule 2; `init --reconfigure` and `upgrade` keep a literal list byte for byte. R: `test-engineer`. Files: `tests/init_profiles.rs`. Verify: `cargo test --test init_profiles` fails on the new test before t3.
-- [ ] t2: Write the dated entry in ADR 0040, at most 790 characters, so the ADR has no SD702. R: `architect`. Files: `docs/adr/0040-the-class-floor-and-classify.md`. Verify: `spec-dna check` gives no new code for the ADR.
-- [ ] t3: Map the detected list through `detect::proposed_glob` when `init` writes a new configuration, with each text once. R: `init-engineer`. Files: `src/init.rs`, `src/detect.rs`. Verify: `cargo test --test init_profiles` passes.
-- [ ] t4: Write the rule in the reference pages and fix each example and golden file that shows a literal list. R: `docs-editor`. Files: `docs/init.md`, `docs/config.md`, `tests/golden/`. Verify: `pre-commit run --all-files` and `cargo test` pass.
-- [ ] t5: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
+- [x] t1: Write the tests and commit them before the code: a repository that tracks `AGENTS.md` and `sub/AGENTS.md` gives `watch-paths = ["**/AGENTS.md"]`; `.config/nextest.toml`, a hook file and a rule folder keep the text of rule 2; `init --reconfigure` and `upgrade` keep a literal list byte for byte. R: `test-engineer`. Files: `tests/init_profiles.rs`. Verify: `cargo test --test init_profiles` fails on the new test before t3.
+- [x] t2: Write the dated entry in ADR 0040, at most 790 characters, so the ADR has no SD702. R: `architect`. Files: `docs/adr/0040-the-class-floor-and-classify.md`. Verify: `spec-dna check` gives no new code for the ADR.
+- [x] t3: Map the detected list through `detect::proposed_glob` when `init` writes a new configuration, with each text once. R: `init-engineer`. Files: `src/init.rs`, `src/detect.rs`. Verify: `cargo test --test init_profiles` passes.
+- [x] t4: Write the rule in the reference pages and fix each example and golden file that shows a literal list. R: `docs-editor`. Files: `docs/init.md`, `docs/config.md`, `tests/golden/`. Verify: `pre-commit run --all-files` and `cargo test` pass.
+- [x] t5: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
 - [ ] t6: Write the acceptance record, and run `spec-dna finish init-watch-globs --dry-run`, read the diff, then run `spec-dna finish init-watch-globs`. R: `acceptor` for the record; the main session for `finish`. Files: `docs/intent/init-watch-globs/acceptance.toml`. Verify: `spec-dna finish init-watch-globs --dry-run` passes.
 
 ## Risks
