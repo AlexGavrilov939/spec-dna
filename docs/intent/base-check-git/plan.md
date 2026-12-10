@@ -15,10 +15,10 @@ status: approved
 
 `R:` names the responsible agent of each task.
 
-- [ ] t1: Write the test that counts the git commands of `status` and `next` for a stale record whose cause is the code of the branch, with a shim of `git` on `PATH`. Commit it before the code. R: `test-engineer`. Files: `tests/git_count.rs`. Verify: `cargo test --test git_count` fails before t2.
-- [ ] t2: Give `follow_up_check` the reasons of SD929 and the dirty-tree list that `accept_item_of_record` already has. It reuses the reasons only if the record that it reads equals the record of the caller. `accept <slug> --follow-up` has none of them and computes both, as before. R: `core-engineer`. Files: `src/acceptance.rs`, `src/accept.rs`, `src/stage.rs`. Verify: `cargo test --test git_count --test accept_followup --test accept_next --test merged_work` passes.
-- [ ] t3: Make `marker_edit_only` return false, with no git command, when a path has no marker line in its text. R: `core-engineer`. Files: `src/stage.rs`. Verify: `cargo test --test merged_work` passes, with the old tests of the marker edit unchanged.
-- [ ] t4: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
+- [x] t1: Write the test that counts the git commands of `status` and `next` for a stale record whose cause is the code of the branch, with a shim of `git` on `PATH`. Commit it before the code. R: `test-engineer`. Files: `tests/git_count.rs`. Verify: `cargo test --test git_count` fails before t2.
+- [x] t2: Give `follow_up_check` the reasons of SD929 and the dirty-tree list that `accept_item_of_record` already has. It reuses the reasons only if the record that it reads equals the record of the caller. `accept <slug> --follow-up` has none of them and computes both, as before. R: `core-engineer`. Files: `src/acceptance.rs`, `src/accept.rs`, `src/stage.rs`. Verify: `cargo test --test git_count --test accept_followup --test accept_next --test merged_work` passes.
+- [x] t3: Make `marker_edit_only` return false, with no git command, when a path has no marker line in its text. R: `core-engineer`. Files: `src/stage.rs`. Verify: `cargo test --test merged_work` passes, with the old tests of the marker edit unchanged.
+- [x] t4: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
 - [ ] t5: Run `spec-dna finish base-check-git --dry-run`, read the diff, then run `spec-dna finish base-check-git`. R: the main session. Files: none: `finish` deletes the folder of the change. Verify: `spec-dna finish base-check-git --dry-run` passes.
 
 ## Risks
