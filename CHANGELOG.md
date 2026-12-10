@@ -42,9 +42,8 @@ Check these contract changes in your scripts:
 - A diff that changes only the version of a generated marker is no work of the change, so `next` reads the work as merged (#215). A changed mode, an added or deleted file or another edit still counts as work.
 - Step 1 of the skill `verify` (`standard` and `strict`) asks for the proof commands that `next` asks for, and says to read an optional command first. The text of `lite` does not change.
 - The list of `finish` of lines that name the folder of the change is shorter than in 0.9.1. It uses the match of SD906, which skips a path with a character of a name or a `.` or `/` before it, so `./docs/intent/<slug>`, `../` paths and repository URLs are not listed any more. The warning of `finish` says that `check` reports a line of a tracked file with SD906 where that code is on.
-
 - `init` writes `[change] watch-paths` as the globs that the note of `upgrade` proposes (ADR 0040, amendment of 2026-12-10). A runner configuration and `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` give `**/<file name>`, so `AGENTS.md` and `sub/AGENTS.md` give one glob. Each other item keeps its text. A glob also matches such a file in a folder that the search skips, so in `strict` a change that edits a vendored `AGENTS.md` can get an error of SD917 that a literal path did not give. Only a new configuration gets the list.
-- With a stale record, `status` and `next` run fewer git programs. In the test state of the paired benchmark, `status` runs 89 (0.9.1: 92) and `next` 80 (83). A first build of 0.9.2 ran 103 and 94, and its paired medians against 0.9.1 were 1.10 for `status` and 1.13 for `next`. Now they are 0.92 and 0.91 (limit 1.10). The text and the `--json` fields do not change.
+- With a stale record, `status` and `next` run fewer git programs. In the test state of the paired benchmark, `status` runs 89 (0.9.1: 92) and `next` 80 (83). A first build of 0.9.2 ran 103 and 94, and its paired medians against 0.9.1 were 1.104 for `status` and 1.13 for `next`, over the limit of 1.10. Now they are 0.92 and 0.91. The text and the `--json` fields do not change.
 
 ### Fixed
 
