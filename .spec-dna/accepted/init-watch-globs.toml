@@ -1,0 +1,81 @@
+format = 2
+change = "init-watch-globs"
+scope = ["docs/adr/0040-the-class-floor-and-classify.md", "docs/config.md", "docs/init.md", "docs/intent/init-watch-globs/acceptance.toml", "docs/quickstart.md", "scripts/demo-replay.sh", "src/detect.rs", "src/init.rs", "tests/golden/", "tests/init_profiles.rs"]
+paths = ["src/detect.rs", "src/init.rs", "tests/init_profiles.rs"]
+tree = "1f2414700b3ff8b9"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "2ad2225814747287"
+session = "c55fcaad-6a52-4b5a-9609-93aae1de18ae"
+agent = "unknown"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof on HEAD f2a5c8d5 with the tree build: cargo test --test init_profiles: 79 passed, 0 failed. pre-commit run --all-files: each hook passes, exit 0. cargo fmt --check: exit 0. cargo clippy --all-targets -- -D warnings: exit 0. I did not run the full cargo test: the session told me that it ran (97 test binaries passed)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 1 and 2, init with profile strict in a scratch repository that tracks AGENTS.md, sub/AGENTS.md, a folder with a space and AGENTS.md, vendor/lib/AGENTS.md, .foo/AGENTS.md, web/jest.config.js, tests/fixtures/x/jest.config.js, .config/nextest.toml, crates/a/.config/nextest.toml, .pre-commit-config.yaml, .cursor/rules/a.md, a workflow that runs cargo test, CONTRIBUTING.md and sub/pytest.ini. The preview and the file have the same line: **/.config/nextest.toml, .cursor/rules/**, .github/workflows/ci.yml, .pre-commit-config.yaml, **/AGENTS.md, CONTRIBUTING.md, **/pytest.ini, **/jest.config.js. Each text is there once, in the order of its first file of the sorted list, and the skipped and hidden files add no item."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4: in that repository, a routine change that edits only vendor/lib/AGENTS.md. classify proposes higher-risk (vendor/lib/AGENTS.md matches **/AGENTS.md of watch-paths), and check --base main gives the error SD917 with exit 1. docs/init.md, docs/config.md and the ADR entry say it."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3: a configuration with the literal list [AGENTS.md, sub/AGENTS.md, sub/pytest.ini]. init --reconfigure --non-interactive keeps the line byte for byte. upgrade on a clean tree says nothing to change, and the SHA-1 of spec-dna.toml is the same before and after. With the list [AGENTS.md], upgrade --dry-run proposes **/AGENTS.md and **/pytest.ini, the same texts that init writes. An answers file with change-watch-paths = [sub/AGENTS.md, web/jest.config.js] writes the list as it is, with no mapping."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Limits: profile lite and change-policy none write no key. A repository whose only gate files are in vendor, node_modules or a hidden folder gets watch-paths = []. An untracked sub/AGENTS.md does not count. 300 folders with AGENTS.md give one glob. jest.config.ts, .js and .mjs in 3 folders give 3 globs. A folder name with a backslash, with a double quote and with a non-ASCII letter gives **/AGENTS.md, **/GEMINI.md and **/CLAUDE.md. A workflow name with a double quote stays literal and is escaped. check reads the configuration with exit 0, and upgrade --dry-run gives no note on the gates."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Code review of src/detect.rs and src/init.rs: watch_globs maps watch_paths through proposed_glob and keeps the first copy of each text. Thus the reader of the configuration cannot refuse the list for a text that is there twice. In src/glob.rs, ** matches 0 segments, so **/AGENTS.md matches the root file. detected_watch is read only in floor_keys for a new configuration. The path of --reconfigure (current) and the note of upgrade (gates_note) do not read it. Security: the change adds no input, no file access and no secret."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Docs and files: the ADR entry is 680 bytes (the plan allows 790). It states rules 1 and 4, and it limits the old sentence to the search. docs/init.md and docs/config.md show the globs. In tests/golden, only classify/watch.txt and watch.json have watch-paths, and they hold no output of init. docs/quickstart.md and scripts/demo-replay.sh have no watch-paths line. next lists no stale summary."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Verify of task t2 (check gives no new code for the ADR): spec-dna check --base origin/master exits 0 but gives 1 new warning, SD703 budget-grew on docs/adr/0040-the-class-floor-and-classify.md (13210 to 13943 characters). See finding 1."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Tests of rule 3 read as tests: an_answers_key_replaces_the_detected_values and reconfigure_keeps_the_two_keys_of_the_file_and_adds_none use only Makefile and ci/**, which proposed_glob does not change. If a regression mapped these lists, these tests would still pass. See finding 2."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0040-the-class-floor-and-classify.md"
+line = 131
+text = "Task t2 of the plan is done, and its Verify says that check gives no new code for the ADR. spec-dna check --base origin/master gives a new warning SD703 budget-grew for this ADR (13210 to 13943 characters). The entry is under the 790 characters of the plan, so it gives no SD702, and check exits 0. The Verify line is not true as written."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "tests/init_profiles.rs"
+line = 3314
+text = "Rule 3 has no test that fails if the mapping reaches a list that init must keep. The answers test (line 3314) and the --reconfigure test (line 3425) use Makefile and ci/**, which proposed_glob keeps as they are. Task t1 asks for a test that --reconfigure keeps a literal list byte for byte, but only upgrade has one (line 3266). By hand, both paths keep sub/AGENTS.md literal."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/init.rs"
+line = 4419
+text = "Older than this change, not caused by it: init detects the list from the files that git tracks before it writes its adapters. In a repository with no CLAUDE.md, init writes CLAUDE.md, and the first upgrade after the commit proposes **/CLAUDE.md. Thus init and the note do not give the same list in that case, which design D145 says they do."

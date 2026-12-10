@@ -127,3 +127,9 @@ Consequences:
 - Bad: a slug that is a common word can match a subject by chance.
 - Bad: `classify` has one more option.
 - Neutral: the counts of the history test change. The change `class-proposal-noise` records them.
+
+### 2026-12-10: `init` writes the globs of the note
+
+- The list of `init` is the globs that the note of `upgrade` proposes: `**/<file name>` for a file that the search takes by its name, and the text of each other item as it is. Each text is written once, in the order of the first file.
+- A glob also matches such a file in a folder that the search skips. So the sentence "A path under a folder of vendored, generated or fixture files does not count" holds for the search, not for the globs that `init` writes. In `strict`, a routine change that edits such a file can get an error of SD917 that the literal list did not give.
+- `init` writes the list only in a new configuration. `upgrade` and `init --reconfigure` change no list.

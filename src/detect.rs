@@ -2014,10 +2014,10 @@ pub fn proposed_glob(item: &str) -> String {
     }
 }
 
-/// The list that `init` writes in `[change] watch-paths` for a new
+/// The files that `init` lists in `[change] watch-paths` for a new
 /// configuration (ADR 0040, rule 21, the amendment of 2026-12-07, and design
 /// 0.9.0, D122): each path that git tracks that is a test gate or a project
-/// rule file.
+/// rule file. [`watch_globs`] gives the text that `init` writes.
 ///
 /// - A runner configuration counts at the root and in a folder.
 /// - `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` count at the root and in a folder.
@@ -2077,6 +2077,21 @@ pub fn watch_paths(tracked: &[String], read: &dyn Fn(&str) -> Option<String>) ->
     }
     out.sort();
     out.dedup();
+    out
+}
+
+/// The list that `init` writes in `[change] watch-paths` for a new configuration
+/// (ADR 0040, the amendment of 2026-12-10): each item of [`watch_paths`] as
+/// [`proposed_glob`] gives it, so `init` and the note of `upgrade` write the same
+/// text. Each text is written once, in the order of its first file.
+pub fn watch_globs(tracked: &[String], read: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for path in watch_paths(tracked, read) {
+        let glob = proposed_glob(&path);
+        if !out.contains(&glob) {
+            out.push(glob);
+        }
+    }
     out
 }
 

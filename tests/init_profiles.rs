@@ -3205,9 +3205,84 @@ fn the_detected_list_names_each_root_test_gate_and_rule_file() {
     r.commit("the project");
     let (code, out, err) = init_with(&r, "profile = \"standard\"\nharness = \"none\"\n", &[]);
     assert_eq!(code, 0, "{out}{err}");
-    let mut want: Vec<String> = names.iter().map(|n| n.to_string()).collect();
-    want.sort();
-    assert_eq!(watch_paths(&r), Some(want));
+    // The list follows the order of the paths. A runner configuration and a rule
+    // file for agents that the list takes by its name give `**/<file name>`; each
+    // other item keeps its text (ADR 0040, the amendment of 2026-12-10).
+    let want = [
+        "**/.config/nextest.toml",
+        ".github/CODEOWNERS",
+        ".gitlab-ci.yml",
+        ".husky/pre-commit",
+        "**/.mocharc.json",
+        ".pre-commit-config.yaml",
+        ".typos.toml",
+        "**/AGENTS.md",
+        "**/CLAUDE.md",
+        "CODEOWNERS",
+        "CONTRIBUTING.md",
+        "_typos.toml",
+        "**/jest.config.ts",
+        "**/karma.conf.js",
+        "lefthook.yml",
+        "**/phpunit.xml.dist",
+        "**/playwright.config.ts",
+        "**/pytest.ini",
+        "**/tox.ini",
+        "typos.toml",
+        "**/vitest.config.mjs",
+    ];
+    assert_eq!(
+        watch_paths(&r),
+        Some(want.iter().map(|w| w.to_string()).collect())
+    );
+}
+
+#[test]
+fn a_name_in_two_folders_gives_one_glob() {
+    let r = repo();
+    r.write("AGENTS.md", "# Rules\n");
+    r.write("sub/AGENTS.md", "# Rules\n");
+    r.write("web/jest.config.ts", "export default {};\n");
+    r.write("api/jest.config.ts", "export default {};\n");
+    r.commit("the project");
+    let (code, out, err) = run(&r, &["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(
+        watch_paths(&r),
+        Some(vec![
+            "**/AGENTS.md".to_string(),
+            "**/jest.config.ts".to_string()
+        ])
+    );
+    assert!(
+        change_line(&r, "watch-paths")
+            .starts_with("watch-paths = [\"**/AGENTS.md\", \"**/jest.config.ts\"]"),
+        "{}",
+        change_line(&r, "watch-paths")
+    );
+}
+
+#[test]
+fn upgrade_keeps_a_literal_list_that_an_earlier_init_wrote() {
+    let r = repo();
+    r.write("AGENTS.md", "# Rules\n");
+    r.write("sub/AGENTS.md", "# Rules\n");
+    r.commit("the project");
+    let (code, out, err) = init_with(&r, "profile = \"standard\"\nharness = \"none\"\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    // A configuration of 0.9.1 or earlier has the literal paths.
+    let text = r
+        .read("spec-dna.toml")
+        .replace("[\"**/AGENTS.md\"]", "[\"AGENTS.md\", \"sub/AGENTS.md\"]");
+    assert!(
+        text.contains("watch-paths = [\"AGENTS.md\", \"sub/AGENTS.md\"]"),
+        "{text}"
+    );
+    r.write("spec-dna.toml", &text);
+    r.commit("adopt");
+    let (code, out, err) = run(&r, &["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(r.read("spec-dna.toml"), text);
 }
 
 #[test]
@@ -3229,8 +3304,8 @@ fn non_interactive_lists_a_runner_file_in_a_folder_a_nested_rule_file_and_a_rule
         watch_paths(&r),
         Some(vec![
             ".cursor/rules/**".to_string(),
-            "packages/web/jest.config.ts".to_string(),
-            "sub/AGENTS.md".to_string(),
+            "**/jest.config.ts".to_string(),
+            "**/AGENTS.md".to_string(),
         ])
     );
 }
