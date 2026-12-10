@@ -729,10 +729,7 @@ fn prepare_follow_up<'a>(
         return prepare_base_follow_up(c, rec, record_path, brief, base_rev).map(Picked::Base);
     }
     if lone_no_commit_reason(&why) {
-        return Err(full_run(
-            c.slug,
-            "no commit of the branch holds the tree of the record (a rebase, or a record that the base has)".into(),
-        ));
+        return Err(full_run(c.slug, crate::acceptance::no_commit_why(&why[0])));
     }
     // A record that only the relief of merged work keeps fresh needs no follow-up.
     if why.is_empty() {
@@ -865,7 +862,9 @@ fn prepare_base_follow_up<'a>(
     })
 }
 
-/// The checks of a note follow-up (design 0.8.0, D73 item 2), as in 0.9.1.
+/// The checks of a note follow-up (design 0.8.0, D73 item 2), as in 0.9.1. Where
+/// the base and the branch both changed a listed path, that is the reason of the 2
+/// refusals that such a path causes.
 fn prepare_note_follow_up<'a>(
     c: &FollowCtx<'a>,
     rec: &'a Record,
@@ -891,9 +890,15 @@ fn prepare_note_follow_up<'a>(
             "`{record_path}` has a follow-up with the value `pending`; fill it in and commit it, or delete the entry"
         )));
     }
+    let both = || {
+        crate::acceptance::both_changed(&c.repo.git, c.folder, base_rev, rec, c.diff)
+            .map_err(Fatal::Io)
+    };
     let open = rec.open_notes(m);
     if open.is_empty() {
-        return Err(full(format!("`{record_path}` has no open note")));
+        return Err(full(
+            both()?.unwrap_or_else(|| format!("`{record_path}` has no open note")),
+        ));
     }
     // A new code path in scope: a follow-up binds the same `paths` as the record.
     for p in record::select_paths(c.scope, c.changed, c.is_code) {
@@ -928,9 +933,9 @@ fn prepare_note_follow_up<'a>(
         .map(|n| rec.findings[n - 1].path.as_str())
         .collect();
     if !fix.paths.iter().any(|p| open_paths.contains(&p.as_str())) {
-        return Err(full(
-            "the diff of the fix changes no path of an open note".into(),
-        ));
+        return Err(full(both()?.unwrap_or_else(|| {
+            "the diff of the fix changes no path of an open note".into()
+        })));
     }
     if let Some(p) = fix.binary.first() {
         return Err(full(format!(

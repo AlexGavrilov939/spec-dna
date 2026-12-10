@@ -893,8 +893,19 @@ fn accept_item_of_record(
                         }
                         _ => String::new(),
                     };
+                    // The paths that the base and the branch both changed: only
+                    // a refusal pays the git commands that name them.
+                    let both = match &rec {
+                        Some(r) if !of_the_base => {
+                            acceptance::both_changed(&repo.git, &ch.dir, base_rev, r, diff)
+                                .map_err(Fatal::Io)?
+                                .map(|b| format!("; {b}"))
+                                .unwrap_or_default()
+                        }
+                        _ => String::new(),
+                    };
                     format!(
-                        "the record `{path}` is stale, because {cause}: delete it, commit, and start {who} with the prompt `{}` again{clause}{no_base}",
+                        "the record `{path}` is stale, because {cause}{both}: delete it, commit, and start {who} with the prompt `{}` again{clause}{no_base}",
                         prompt_line(&repo.root, slug, false)
                     )
                 }

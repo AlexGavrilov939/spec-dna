@@ -1455,8 +1455,23 @@ const BASE_COMMITS: &str = "` after the acceptance (";
 /// holds the tree of the record.
 const NO_COMMIT_MARK: &str = "no commit of the branch holds the tree of the record";
 
-/// The cause of `next` and `finish` for that case.
-const NO_COMMIT_CAUSE: &str = "no commit of the branch holds the tree of the record (a rebase, or a record that the base has; merge the base, do not rebase)";
+/// The cause of `next` and `finish` for that case, after a rebase.
+const NO_COMMIT_CAUSE: &str = "no commit of the branch holds the tree of the record (for example after a rebase; merge the base, do not rebase)";
+
+/// The detail of that case when the record of the base has the tree. A merge of
+/// the base cannot fix it, so the text does not ask for one.
+const ON_BASE: &str = "the base holds the record already: it merged with the work, and a base follow-up needs the record on the branch";
+
+/// The words of [`stale_reasons`] and of the refusal of a follow-up for a record
+/// that no commit of the branch holds: why, with the two cases apart.
+pub fn no_commit_why(message: &str) -> String {
+    let detail = if message.contains(ON_BASE) {
+        ON_BASE
+    } else {
+        "for example after a rebase"
+    };
+    format!("{NO_COMMIT_MARK} ({detail})")
+}
 
 /// True if a SD929 message of [`stale`] names a cause of the base. `next` then
 /// offers no follow-up (rule 7).
@@ -1509,8 +1524,14 @@ pub fn stale_cause(message: &str) -> String {
     if let Some(cause) = base_cause(message) {
         phrases.push(cause);
     }
+    let on_base;
     if message.contains(NO_COMMIT_MARK) {
-        phrases.push(NO_COMMIT_CAUSE);
+        if message.contains(ON_BASE) {
+            on_base = no_commit_why(message);
+            phrases.push(&on_base);
+        } else {
+            phrases.push(NO_COMMIT_CAUSE);
+        }
     }
     if CODE_MARKS.iter().any(|m| message.contains(m)) {
         phrases.push("the code changed after the acceptance");
@@ -1773,17 +1794,28 @@ fn no_relief(
     Ok(out)
 }
 
+/// What [`record_commit`] finds.
+enum RecordCommit {
+    /// R, with the entries of `paths` there.
+    Found(String, Vec<tree::Entry>),
+    /// The record of the base has the last `tree`: it merged with the work.
+    OnBase,
+    /// No commit of the branch holds the tree of the record.
+    Nowhere,
+}
+
 /// R of rule 3: among the first-parent commits of the branch, the oldest commit
 /// of the newest unbroken run whose folder record has the last `tree` of `rec`,
-/// with the entries of `paths` there. `None` if the record of the base has that
-/// `tree`, if no commit of the branch holds it, or if the hash of `paths` in
-/// that commit is not it. It runs no git command for a single commit.
+/// with the entries of `paths` there. [`RecordCommit::OnBase`] if the record of
+/// the base has that `tree`, and [`RecordCommit::Nowhere`] if no commit of the
+/// branch holds it or if the hash of `paths` in that commit is not it. It runs no
+/// git command for a single commit.
 fn record_commit(
     git: &Git,
     folder: &str,
     base_rev: &str,
     rec: &Record,
-) -> Result<Option<(String, Vec<tree::Entry>)>, String> {
+) -> Result<RecordCommit, String> {
     let path = format!("{folder}/{}", record::FILE_NAME);
     let commits = git.first_parent_commits(base_rev)?;
     let mut specs: Vec<(String, String)> = vec![(base_rev.to_string(), path.clone())];
@@ -1797,7 +1829,7 @@ fn record_commit(
         })
         .collect();
     if has.first() == Some(&true) {
-        return Ok(None);
+        return Ok(RecordCommit::OnBase);
     }
     let has = &has[1.min(has.len())..];
     // The run does not need to reach the tip: `finish` deletes the record.
@@ -1805,11 +1837,15 @@ fn record_commit(
         .rev()
         .find(|&i| has[i] && (i == 0 || !has[i - 1]))
     else {
-        return Ok(None);
+        return Ok(RecordCommit::Nowhere);
     };
     let entries = git.tree_entries_at(&commits[start], &rec.paths)?;
     let hash = record::tree_hash(&entries, &rec.paths);
-    Ok(tree::matches(rec.last_tree(), &hash).then(|| (commits[start].clone(), entries)))
+    Ok(if tree::matches(rec.last_tree(), &hash) {
+        RecordCommit::Found(commits[start].clone(), entries)
+    } else {
+        RecordCommit::Nowhere
+    })
 }
 
 /// The commits of a cause of the base: at most 4, then the number of the others.
@@ -1857,13 +1893,16 @@ fn tree_reason(
         return of_the_branch();
     }
     let in_diff = |p: &String| diff.files.iter().any(|(f, _)| f == p);
-    let Some((r, at_r)) = record_commit(git, &plan.folder, base_rev, rec)? else {
-        if rec.paths.iter().any(in_diff) {
-            return of_the_branch();
+    let (r, at_r) = match record_commit(git, &plan.folder, base_rev, rec)? {
+        RecordCommit::Found(r, at_r) => (r, at_r),
+        _ if rec.paths.iter().any(in_diff) => return of_the_branch(),
+        RecordCommit::OnBase => return Ok(Some(format!("{NO_COMMIT_MARK} ({ON_BASE})"))),
+        RecordCommit::Nowhere => {
+            return Ok(Some(format!(
+                "{}: merge the base, do not rebase",
+                no_commit_why("")
+            )));
         }
-        return Ok(Some(format!(
-            "{NO_COMMIT_MARK} (a rebase, or a record that the base has): merge the base, do not rebase"
-        )));
     };
     let differing: Vec<String> = rec
         .paths
@@ -1919,6 +1958,51 @@ fn tree_reason(
     Ok(Some(text))
 }
 
+/// The words ``the base and the branch both changed `<P>`, so a full acceptance is
+/// due``, or `None`. A path of `paths` counts when the diff of the branch has it
+/// and the base changed it after the merge base of R and the base. No follow-up
+/// reads such a path alone. Only a refusal of a follow-up asks for this, because it
+/// reads R again.
+pub fn both_changed(
+    git: &Git,
+    folder: &str,
+    base_rev: &str,
+    rec: &Record,
+    diff: Option<&Diff>,
+) -> Result<Option<String>, String> {
+    let Some(diff) = diff else {
+        return Ok(None);
+    };
+    let paths: Vec<String> = rec
+        .paths
+        .iter()
+        .filter(|p| diff.files.iter().any(|(f, _)| f == *p))
+        .cloned()
+        .collect();
+    if paths.is_empty() || git.range_is_cut(base_rev) {
+        return Ok(None);
+    }
+    let RecordCommit::Found(r, _) = record_commit(git, folder, base_rev, rec)? else {
+        return Ok(None);
+    };
+    let Some(fork) = git.merge_base(&r, base_rev).filter(|m| m != base_rev) else {
+        return Ok(None);
+    };
+    let at_base = git.tree_entries_at(base_rev, &paths)?;
+    let at_fork = git.tree_entries_at(&fork, &paths)?;
+    let both: Vec<String> = paths
+        .iter()
+        .filter(|p| entry_of(&at_base, p) != entry_of(&at_fork, p))
+        .map(|p| format!("`{p}`"))
+        .collect();
+    Ok((!both.is_empty()).then(|| {
+        format!(
+            "the base and the branch both changed {}, so a full acceptance is due",
+            both.join(", ")
+        )
+    }))
+}
+
 /// The local tip of the base, as the note of rule 8 names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tip {
@@ -1964,12 +2048,12 @@ pub fn tip_note(
         match &found {
             // The branch changes the path too: the test merge joins both.
             _ if head != entry_of(&at_base, p) => stale.push(p.clone()),
-            Some((_, at_r)) if entry_of(at_r, p) == tip_entry => {}
-            Some(_) => judged.push(p.clone()),
-            None => stale.push(p.clone()),
+            RecordCommit::Found(_, at_r) if entry_of(at_r, p) == tip_entry => {}
+            RecordCommit::Found(..) => judged.push(p.clone()),
+            _ => stale.push(p.clone()),
         }
     }
-    if let Some((r, at_r)) = &found
+    if let RecordCommit::Found(r, at_r) = &found
         && !judged.is_empty()
     {
         let known = [
