@@ -42,7 +42,7 @@ Before an edit, an agent runs `spec-dna context <file>`. It gets the rules and t
 Install the binary. On macOS with Apple silicon:
 
 ```sh
-v=0.9.1 t=aarch64-apple-darwin
+v=0.9.2 t=aarch64-apple-darwin
 base=https://github.com/AlexGavrilov939/spec-dna/releases/download/v$v
 curl -fsSLO "$base/spec-dna-$v-$t" -fsSLO "$base/SHA256SUMS"
 shasum -a 256 -c --ignore-missing SHA256SUMS   # Linux: sha256sum -c --ignore-missing SHA256SUMS
