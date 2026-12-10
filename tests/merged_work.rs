@@ -633,7 +633,7 @@ fn a_rebase_gives_no_relief_and_says_to_merge_the_base() {
     assert_eq!(code, 1, "{out}{err}");
     let all = format!("{out}{err}");
     assert!(
-        all.contains("no commit of the branch holds the tree of the record (a rebase, or a record that the base has): merge the base, do not rebase"),
+        all.contains("no commit of the branch holds the tree of the record (for example after a rebase): merge the base, do not rebase"),
         "{all}"
     );
     let out = next(&r);
@@ -657,10 +657,24 @@ fn a_record_that_the_base_has_gets_no_relief() {
     merge_main(&r);
     let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
     assert_eq!(code, 1, "{out}{err}");
-    assert!(
-        format!("{out}{err}").contains("no commit of the branch holds the tree of the record"),
-        "{out}{err}"
-    );
+    // The record merged with the work. A merge of the base cannot fix that, so
+    // no message asks for it.
+    let all = format!("{out}{err}");
+    let on_base = "no commit of the branch holds the tree of the record (the base holds the record already: it merged with the work, and a base follow-up needs the record on the branch)";
+    assert!(all.contains(on_base), "{all}");
+    assert!(!all.contains("do not rebase"), "{all}");
+    let out = next(&r);
+    let item = record_item(&out);
+    assert!(item.contains(on_base), "{item}");
+    assert!(!item.contains("do not rebase"), "{item}");
+    for args in [&["--follow-up", "--brief"][..], &["--follow-up"][..]] {
+        let mut a = vec!["accept", SLUG];
+        a.extend_from_slice(args);
+        let (code, out, err) = r.run(&a);
+        assert_eq!(code, 1, "{args:?}: {out}{err}");
+        assert!(err.contains(on_base), "{args:?}: {err}");
+        assert!(err.contains("full run"), "{args:?}: {err}");
+    }
 }
 
 /// The branch merges a base commit that adds a line, then writes the same
@@ -1243,6 +1257,38 @@ fn dry_run(r: &Repo) -> (i32, String) {
     (code, format!("{out}{err}"))
 }
 
+/// The brief of a base follow-up holds the invariants of the spec only with
+/// `[change] invariants`. The fixed text names them in each case.
+#[test]
+fn the_base_brief_holds_the_invariants_only_with_the_key() {
+    const RULE: &str = "---\nstatus: active\n---\n# Pump\n\n## Requirements\n\n- **dry-run**: The controller SHALL stop a pump that runs dry.\n";
+    const SPEC: &str = "docs/intent/pump-limit/spec.md";
+    for (key, held) in [("", false), ("invariants = true\n", true)] {
+        let cfg = config(key).replace(
+            "[layers.intent]",
+            "[layers.rules]\ntypes = [\"rule\"]\n\n[layers.intent]",
+        );
+        let r = start_with(&cfg);
+        r.write("docs/rules/pump.md", RULE);
+        r.commit("a rule");
+        let (code, out, err) = r.run(&["show", "rules/pump#dry-run", "--json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let hash = out.split("\"hash\":\"").nth(1).unwrap();
+        let hash = hash.split('"').next().unwrap();
+        let pin = format!("rules/pump#dry-run@{hash}");
+        r.write(
+            SPEC,
+            &format!("---\nstatus: approved\n---\n# Pump limit\n\n## Delta\n\nNone.\n\n## Invariants\n\n- {pin}\n\n## Interfaces\n\nNone.\n\n## Decisions\n\nNone.\n\n## Concerns\n\n- [x] A low limit. Resolution: 2.\n\n## Open questions\n\n- [x] Is 2 enough? Answer: yes.\n"),
+        );
+        let r = merged_on(r, &[CFG], |r| set_key(r, 3, "2"));
+        stale_by_base(&r);
+        let brief = follow_up_brief(&r);
+        assert!(brief.contains("delta, the invariants"), "{brief}");
+        assert_eq!(brief.contains("\n=== invariants ===\n"), held, "{brief}");
+        assert_eq!(brief.contains(&pin), held, "{brief}");
+    }
+}
+
 /// Guard: refuse, and name a full run. `--brief` and the other form both refuse
 /// and change no file.
 fn assert_full_run_refusal(r: &Repo) {
@@ -1339,6 +1385,68 @@ fn a_base_edit_and_a_branch_edit_of_the_same_path_give_a_full_run() {
     assert_full_run_refusal(&r);
     let out = next(&r);
     assert!(!record_item(&out).contains("base follow-up"), "{out}");
+    assert_both_changed(&r);
+}
+
+/// Every message of a path that the base and the branch both changed names the
+/// path and says that a full acceptance is due.
+fn assert_both_changed(r: &Repo) {
+    let both = format!("the base and the branch both changed `{CFG}`, so a full acceptance is due");
+    for args in [&["--follow-up", "--brief"][..], &["--follow-up"][..]] {
+        let mut a = vec!["accept", SLUG];
+        a.extend_from_slice(args);
+        let (code, out, err) = r.run(&a);
+        assert_eq!(code, 1, "{args:?}: {out}{err}");
+        assert!(err.contains(&both), "{args:?}: {err}");
+        assert!(!err.contains("open note"), "{args:?}: {err}");
+    }
+    let out = next(r);
+    assert!(record_item(&out).contains(&both), "{out}");
+    let (code, all) = dry_run(r);
+    assert_eq!(code, 1, "{all}");
+    assert!(
+        all.contains(&format!("the base and the branch both changed `{CFG}`;")),
+        "{all}"
+    );
+}
+
+/// Open work, and a base edit of another line of the file of the work. The note
+/// of the record is on a path that did not change.
+#[test]
+fn a_base_edit_of_a_file_of_open_work_names_the_shared_path() {
+    let r = start("");
+    r.write(INTENT, INTENT_TEXT);
+    r.write(PLAN, &plan(&[CFG], false));
+    r.commit("the intent and the plan");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    set_key(&r, 3, "2");
+    r.write(PLAN, &plan(&[CFG], true));
+    r.commit("the work");
+    accept(&r);
+    let noted = format!(
+        "{}\n[[finding]]\nacceptor = 1\nseverity = \"note\"\npath = \"README.md\"\nline = 1\ntext = \"The title is short.\"\n",
+        r.read(RECORD)
+    );
+    r.write(RECORD, &noted);
+    r.commit_as("record", AGENT);
+    on_main(&r, add_far);
+    merge_main(&r);
+    assert_both_changed(&r);
+}
+
+/// Guard: an edit of the branch alone does not name the base.
+#[test]
+fn a_branch_edit_alone_does_not_say_that_the_base_changed_the_path() {
+    let r = merged("");
+    accept(&r);
+    set_key(&r, 11, "5");
+    r.commit("a branch edit");
+    let out = next(&r);
+    assert!(!record_item(&out).contains("both changed"), "{out}");
+    let (code, _, err) = r.run(&["accept", SLUG, "--follow-up", "--brief"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("no open note"), "{err}");
 }
 
 /// Guard of B2: after a rebase, no commit holds the tree of the record.

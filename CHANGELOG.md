@@ -22,7 +22,9 @@ Check these contract changes in your scripts:
 - `[[follow-up]]` has 2 optional keys: `kind` and `carried`. The binary of 0.9.1 reads them as unknown keys, so one tree needs one binary. A note follow-up keeps the bytes of 0.9.1.
 - The text of the record item of `next` and of the line `next:` of `status` changes for a cause of the base. The fields of `next --json`, `status --json` and `finish --json` do not change.
 - The fix text of SD929 before `finish` starts with ``Run `spec-dna next <slug>`: it names a base follow-up when the record allows one; else``, and the old text follows with a lower-case `delete the record`. A script that matches the old text must change.
-- `accept --follow-up` has 2 new refusals: a record that is still fresh for `finish`, and a record that no commit of the branch holds (a rebase). SD932 has one new message, for a `carried` that lists an e-mail that did not count.
+- `accept --follow-up` has 2 new refusals: a record that is still fresh for `finish`, and a record that no commit of the branch holds (after a rebase, or when the base holds the record already). SD932 has one new message, for a `carried` that lists an e-mail that did not count.
+- SD929 and the record item of `next` have new text where no commit of the branch holds the tree of the record: the 2 cases read apart.
+- Where the branch changed a listed file, and the base changed it too in a way that the record did not see, SD929 adds ``; the base and the branch both changed `<path>` ``. The refusals `has no open note` and `changes no path of an open note` of `accept --follow-up` name that file in their place. Where the record item of `next` asks for a full run for a stale record, it names the file too.
 - SD928 has new rules for a base entry. SD932 and SD934 keep an acknowledgement over a commit that only adds or fills base follow-up entries. Any other edit of the record clears it, as before.
 - A new code SD906 `finished-folder-named` is a warning in `standard` and `strict`, and off in `lite`.
 - The review item of `next` for merged work that needs no record is done and optional. It names the commit that merged the work.
@@ -30,7 +32,7 @@ Check these contract changes in your scripts:
 
 ### Added
 
-- A base follow-up (ADR 0044). `accept --follow-up --brief` prints a brief that holds the diff of the base on the listed paths, the delta, the invariants, the deviations and the proof commands that the plan ties to a changed path. The entry binds the new tree. `next` names the prompt.
+- A base follow-up (ADR 0044). `accept --follow-up --brief` prints a brief that holds the diff of the base on the listed paths, the delta, the deviations and the proof commands that the plan ties to a changed path. With `[change] invariants = true`, it also holds the pins of the invariants of the spec. The entry binds the new tree. `next` names the prompt.
 - The carry of an acknowledgement. A commit that adds one base follow-up, or fills the last one (also both in one commit), keeps the counted entries of `acknowledged-by` when the record has no other byte changed, and `carried` lists exactly those entries. `finish` prints a line for each carry, with `approval = "branch"`.
 - Limits: at most 3 base follow-ups in one chain, and one budget of 16384 bytes for the diff of the whole chain, for notes and base together. After that, a full acceptance is due again.
 - SD906 reports each line of a tracked file that is no document and that names the folder of a change that the diff deletes (#217). `check --json` lists each line.
@@ -43,17 +45,22 @@ Check these contract changes in your scripts:
 - Step 1 of the skill `verify` (`standard` and `strict`) asks for the proof commands that `next` asks for, and says to read an optional command first. The text of `lite` does not change.
 - The list of `finish` of lines that name the folder of the change is shorter than in 0.9.1. It uses the match of SD906, which skips a path with a character of a name or a `.` or `/` before it, so `./docs/intent/<slug>`, `../` paths and repository URLs are not listed any more. The warning of `finish` says that `check` reports a line of a tracked file with SD906 where that code is on.
 - `init` writes `[change] watch-paths` as the globs that the note of `upgrade` proposes (ADR 0040, amendment of 2026-12-10). A runner configuration and `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` give `**/<file name>`, so `AGENTS.md` and `sub/AGENTS.md` give one glob. Each other item keeps its text. A glob also matches such a file in a folder that the search skips, so in `strict` a change that edits a vendored `AGENTS.md` can get an error of SD917 that a literal path did not give. Only a new configuration gets the list.
-- With a stale record, `status` and `next` run fewer git programs. In the test state of the paired benchmark, `status` runs 89 (0.9.1: 92) and `next` 80 (83). A first build of 0.9.2 ran 103 and 94, and its paired medians against 0.9.1 were 1.104 for `status` and 1.13 for `next`, over the limit of 1.10. Now they are 0.92 and 0.91. The text and the `--json` fields do not change.
+- With a stale record, `status` and `next` run fewer git programs. In the test state of the paired benchmark, `status` runs 90 (0.9.1: 92) and `next` 81 (83). A first build of 0.9.2 ran 103 and 94, and its paired medians against 0.9.1 were 1.104 for `status` and 1.13 for `next`, over the limit of 1.10. Now they are 0.94 and 0.95. The text and the `--json` fields do not change.
 
 ### Fixed
 
 - `next` no longer keeps the item `review the diff against <plan>` open for merged work that needs no record (#216).
 - `approve` no longer leaves the new text in the index after a hook took its commit away. A failed restore names the git command.
+- A record that the base holds already no longer gets the advice to merge the base. The message says that the record merged with the work.
+- Where the branch changed a listed file, the base changed it too in a way that the record did not see, and the diff of the fix changes no path of an open note, `accept --follow-up` and `next` name the file and say that a full acceptance is due, in place of a reason about open notes. SD929 names the file too.
+- `Cargo.lock` holds `serde_core` and `serde_derive` 1.0.230. The 1.0.229 of both is yanked, so `cargo install --locked` warned.
 
 ### Known limits of 0.9.2
 
 - A base follow-up checks less than a full acceptance. The agent reads the diff of the base and its context, not each listed file whole. Only the commands that the plan ties to a changed path run. A line that the base did not change can change its meaning. No person reads the base diff. 2 base edits can break together what each keeps alone.
-- A base follow-up needs that the branch did not change a path that the base changed. Where both edited the same listed file, a full acceptance is due. This release met that case on its own branch.
+- A base follow-up needs that the branch did not change a path that the base changed. Where both edited the same listed file, there is no base follow-up. A note follow-up stays possible when the diff of the fix changes a path of an open note, as in 0.9.1: its diff then holds the lines of the base too. Else a full acceptance is due. This release met that case on its own branch.
+- With `[change] invariants` off (the default), the brief of a base follow-up holds no invariant, also when the spec has the section `Invariants`, although the brief asks the agent to read the diff against the invariants. With the key on, it holds the pins `<doc-id>#<key>@<hash>` and not the text of the rules.
+- A base follow-up needs the record on the branch. A record that merged with the work gets a full acceptance.
 - The carry works inside one life of a record. A new record needs a new acknowledgement.
 - A rebase gets no base follow-up: merge the base.
 - The rule that 2 merge bases of a link make a base follow-up fail closed does not fire on the branch itself. A test merge of the code host reports SD928 for it.

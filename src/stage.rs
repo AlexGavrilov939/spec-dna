@@ -893,8 +893,11 @@ fn accept_item_of_record(
                         }
                         _ => String::new(),
                     };
+                    let both = acceptance::both_changed_cause(message)
+                        .map(|b| format!("; {b}"))
+                        .unwrap_or_default();
                     format!(
-                        "the record `{path}` is stale, because {cause}: delete it, commit, and start {who} with the prompt `{}` again{clause}{no_base}",
+                        "the record `{path}` is stale, because {cause}{both}: delete it, commit, and start {who} with the prompt `{}` again{clause}{no_base}",
                         prompt_line(&repo.root, slug, false)
                     )
                 }

@@ -395,8 +395,9 @@ A path is also stale if git cannot read one of these versions, as in a partial c
 The cause in the message depends on who changed the path:
 
 - No path that differs is in the diff of the branch, and each one has another entry at the base than at M: ``the base changed `<path>` after the acceptance (<commit>, <commit>): <reason>``. The commits are those of `R..HEAD`, with no merge commit, that change a stale path: at most 4, then `and <n> more`. Each other stale path follows as ``; also `<path>`: <reason>``. The reason is "the base removed or changed a line of the file", "the base brought back a removed line", or why the path gets no relief.
-- There is no R, and no listed path is in the diff of the branch: `no commit of the branch holds the tree of the record (a rebase, or a record that the base has): merge the base, do not rebase`.
-- Else the message names the hash, as in 0.9.0, also when the branch changed a path and set it back to the text of the base. `next` then offers the follow-up of an open note, as in 0.9.0.
+- There is no R because the record of the base has the `tree`, and no listed path is in the diff of the branch: `no commit of the branch holds the tree of the record (the base holds the record already: it merged with the work, and a base follow-up needs the record on the branch)`.
+- There is no R for another cause, and no listed path is in the diff of the branch: `no commit of the branch holds the tree of the record (for example after a rebase): merge the base, do not rebase`.
+- Else the message names the hash, as in 0.9.0, also when the branch changed a path and set it back to the text of the base. `next` then offers the follow-up of an open note, as in 0.9.0. Where a path that differs from R is in the diff of the branch, and the base changed it after M, the message adds ``; the base and the branch both changed `<path>` ``. A refusal of the note follow-up for its open notes, and an item of `next` that asks for a full run, then also say that a full acceptance is due.
 
 `finish`, `check` where the diff deletes the folder, and `next` also look at the local tip of the base: `--base` as given, else `origin/HEAD`, else the branch of `[change] base`. They fetch nothing. If the tip is not the lifecycle base, changes a listed path, and the rule makes the record stale in the test merge with that tip, they print 1 note: ``the base `<ref>` (local tip <12 characters>, no fetch) changes `<path>` after the merge base, and the test merge makes the record of `<slug>` stale; fetch first, then merge the base, then run `spec-dna next <slug>` ``. The note reads the local ref only, so the tip can be old: fetch before you act on it. In `check`, where `finish` deleted the folder, the note ends with `fetch first; the fix of SD929 applies after the merge of the base` in place of the last 3 steps. The note changes no diagnostic and no exit code.
 
@@ -405,7 +406,7 @@ Limits:
 - The rule proves that each line of the file at R is there, in order, and that no line text that the work made rarer came back. An added line can change what the others mean: it can sit between the lines of the work, override one or make one dead. A removed line can come back where the work only moved it or renamed its file, or where another commit added the same text between the plan and the work.
 - A change or a removal of any line of a listed file makes the record stale, also far from the work. A base follow-up then checks the edit.
 - Condition 4 compares texts only. Thus an added empty line or `}` makes the record stale if such a line left the file before the record.
-- A rebase, and a record that the base has, get no relief. Merge the base.
+- A rebase, and a record that the base has, get no relief. For a rebase, the advice is to merge the base and not to rebase. For a record that the base has, a merge of the base cannot help: accept again.
 - `accept` does not use this rule: a new entry binds the tree that it reads ([accept](commands.md#accept)).
 
 ### What a base follow-up does not prove
@@ -415,6 +416,7 @@ A base follow-up checks less than a full acceptance. Its agent reads the base di
 - That an agent read each listed file whole in the tree that `finish` merges. The first acceptor read the work. A base follow-up reads only the diff of the base and the context of the diff.
 - That the whole `Proof` passed on the tree now. Only the commands of the tie run, or none where the plan cannot tell ([accept](commands.md#accept) gives the tie). The table `[[proof]]` stays a snapshot of the first record.
 - That a line that the base did not change still means the same. A hunk can change the meaning of a line far from it, also in a file that `paths` does not list.
+- That the base diff keeps each invariant, with `[change] invariants` off (the default): the brief then holds no invariant, also when the spec has the section.
 - That a person read the base diff. The acknowledgement is of the text of the record. An agent checked the deviations of the plan against the base diff, because the brief lists only these. A deviation that is in the record and not in the plan is not in the brief.
 - That 2 base edits together keep a requirement true when each edit keeps it alone. The limit of 3 base follow-ups in a chain, and the budget of 16384 bytes for the diff of the chain, reduce this risk. The number 3 is a judgment, not a measurement.
 
