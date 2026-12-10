@@ -129,10 +129,10 @@ In a new configuration of `standard` and `strict` with a policy other than `none
 
 ```toml
 large-change = { files = 100, lines = 10000 }  # a diff with more files or more lines gets a higher-risk proposal (ADR 0040)
-watch-paths = ["AGENTS.md", "CONTRIBUTING.md"]  # test gates and rule files: a change that edits one gets a higher-risk proposal (ADR 0040)
+watch-paths = ["**/AGENTS.md", "CONTRIBUTING.md"]  # test gates and rule files: a change that edits one gets a higher-risk proposal (ADR 0040)
 ```
 
-The keys turn on the rows `size` and `watch` of the class floor ([config.md](config.md#the-class-floor)). No question asks for them, and the preview shows both lines. The list `watch-paths` can be empty. `--non-interactive` writes the detected list. `lite` writes neither key. With `--reconfigure`, `init` keeps the keys that the file has, and it adds none. An answers key sets a key also with `--reconfigure` ([Answers file](#answers-file)).
+The keys turn on the rows `size` and `watch` of the class floor ([config.md](config.md#the-class-floor)). No question asks for them, and the preview shows both lines. The list `watch-paths` can be empty. `--non-interactive` writes the detected list as globs. `lite` writes neither key. With `--reconfigure`, `init` keeps the keys that the file has, and it adds none. An answers key sets a key also with `--reconfigure` ([Answers file](#answers-file)).
 
 The detected list holds each path that git tracks and that is one of these:
 
@@ -143,7 +143,9 @@ The detected list holds each path that git tracks and that is one of these:
 - A rule folder of an agent tool, at the root, as one glob: `.claude/rules/**`, `.cursor/rules/**`, `.windsurf/rules/**`, `.github/instructions/**` and `.clinerules/**`. A folder gives its glob when it holds a tracked file.
 - Another rule file, at the root only: `CONTRIBUTING.md`, `CODEOWNERS`, `.github/CODEOWNERS`, `_typos.toml`, `typos.toml` and `.typos.toml`.
 
-The list is sorted. A path under a folder of vendored, generated or fixture files does not count. Such folders are `node_modules`, `vendor`, `dist`, `build`, `fixtures` and `testdata`. Thus `tests/fixtures/x/jest.config.js` is not in the list. A runner configuration or a rule file for agents in a hidden folder does not count either, so `.foo/AGENTS.md` is not in the list. The exceptions are the hidden folders `.claude`, `.cursor` and `.windsurf` at the root, the folder `.config` of `nextest.toml`, and the paths that this list names. `pyproject.toml` and `package.json` are not in it either.
+`init` writes each path of this list as the note of `upgrade` proposes it. A runner configuration, and `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`, give `**/<file name>`, so `packages/web/jest.config.ts` and `jest.config.ts` give one glob, `**/jest.config.ts`. The file `.config/nextest.toml` gives `**/.config/nextest.toml`. Each other item stays as it is: a hook file, a CI file, a rule folder glob and the other rule files. Each text is written once. A glob also matches such a file in a folder that the search skips. Thus in `strict`, a change that edits a vendored `AGENTS.md` can get an error of SD917 that a literal path did not give.
+
+The list is sorted. A path under a folder of vendored, generated or fixture files does not count in the detection. Such folders are `node_modules`, `vendor`, `dist`, `build`, `fixtures` and `testdata`. Thus `tests/fixtures/x/jest.config.js` is not in the list. A runner configuration or a rule file for agents in a hidden folder does not count either, so `.foo/AGENTS.md` is not in the list. The exceptions are the hidden folders `.claude`, `.cursor` and `.windsurf` at the root, the folder `.config` of `nextest.toml`, and the paths that this list names. `pyproject.toml` and `package.json` are not in it either.
 
 `init` writes the list only in a new configuration. A project that has a configuration sets `watch-paths` by hand. `init --reconfigure` and `upgrade` add no key. List in the key each kind of file whose edit must raise the class of a change:
 
