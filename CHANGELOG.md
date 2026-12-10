@@ -24,7 +24,7 @@ Check these contract changes in your scripts:
 - The fix text of SD929 before `finish` starts with ``Run `spec-dna next <slug>`: it names a base follow-up when the record allows one; else``, and the old text follows with a lower-case `delete the record`. A script that matches the old text must change.
 - `accept --follow-up` has 2 new refusals: a record that is still fresh for `finish`, and a record that no commit of the branch holds (after a rebase, or when the base holds the record already). SD932 has one new message, for a `carried` that lists an e-mail that did not count.
 - SD929 and the record item of `next` have new text where no commit of the branch holds the tree of the record: the 2 cases read apart.
-- Where the base and the branch both changed a listed file, the refusals `has no open note` and `changes no path of an open note` of `accept --follow-up` name that file in their place, and the record item of `next` adds it.
+- Where the base and the branch both changed a listed file, the refusals `has no open note` and `changes no path of an open note` of `accept --follow-up` name that file in their place. Where the record item of `next` asks for a full run for a stale record, it names the file too.
 - SD928 has new rules for a base entry. SD932 and SD934 keep an acknowledgement over a commit that only adds or fills base follow-up entries. Any other edit of the record clears it, as before.
 - A new code SD906 `finished-folder-named` is a warning in `standard` and `strict`, and off in `lite`.
 - The review item of `next` for merged work that needs no record is done and optional. It names the commit that merged the work.
@@ -32,7 +32,7 @@ Check these contract changes in your scripts:
 
 ### Added
 
-- A base follow-up (ADR 0044). `accept --follow-up --brief` prints a brief that holds the diff of the base on the listed paths, the delta, the deviations and the proof commands that the plan ties to a changed path. With `[change] invariants = true`, it also holds the invariants of the spec. The entry binds the new tree. `next` names the prompt.
+- A base follow-up (ADR 0044). `accept --follow-up --brief` prints a brief that holds the diff of the base on the listed paths, the delta, the deviations and the proof commands that the plan ties to a changed path. With `[change] invariants = true`, it also holds the pins of the invariants of the spec. The entry binds the new tree. `next` names the prompt.
 - The carry of an acknowledgement. A commit that adds one base follow-up, or fills the last one (also both in one commit), keeps the counted entries of `acknowledged-by` when the record has no other byte changed, and `carried` lists exactly those entries. `finish` prints a line for each carry, with `approval = "branch"`.
 - Limits: at most 3 base follow-ups in one chain, and one budget of 16384 bytes for the diff of the whole chain, for notes and base together. After that, a full acceptance is due again.
 - SD906 reports each line of a tracked file that is no document and that names the folder of a change that the diff deletes (#217). `check --json` lists each line.
@@ -52,14 +52,14 @@ Check these contract changes in your scripts:
 - `next` no longer keeps the item `review the diff against <plan>` open for merged work that needs no record (#216).
 - `approve` no longer leaves the new text in the index after a hook took its commit away. A failed restore names the git command.
 - A record that the base holds already no longer gets the advice to merge the base. The message says that the record merged with the work.
-- Where the base and the branch both changed a listed file, `accept --follow-up` and `next` name the file and say that a full acceptance is due.
+- Where the base and the branch both changed a listed file and the diff of the fix changes no path of an open note, `accept --follow-up` and `next` name the file and say that a full acceptance is due, in place of a reason about open notes.
 - `Cargo.lock` holds `serde_core` and `serde_derive` 1.0.230. The 1.0.229 of both is yanked, so `cargo install --locked` warned.
 
 ### Known limits of 0.9.2
 
 - A base follow-up checks less than a full acceptance. The agent reads the diff of the base and its context, not each listed file whole. Only the commands that the plan ties to a changed path run. A line that the base did not change can change its meaning. No person reads the base diff. 2 base edits can break together what each keeps alone.
-- A base follow-up needs that the branch did not change a path that the base changed. Where both edited the same listed file, a full acceptance is due. This release met that case on its own branch.
-- With `[change] invariants` off (the default), the brief of a base follow-up holds no invariant, also when the spec has the section `Invariants`, although the brief asks the agent to read the diff against the invariants.
+- A base follow-up needs that the branch did not change a path that the base changed. Where both edited the same listed file, there is no base follow-up. A note follow-up stays possible when the diff of the fix changes a path of an open note, as in 0.9.1: its diff then holds the lines of the base too. Else a full acceptance is due. This release met that case on its own branch.
+- With `[change] invariants` off (the default), the brief of a base follow-up holds no invariant, also when the spec has the section `Invariants`, although the brief asks the agent to read the diff against the invariants. With the key on, it holds the pins `<doc-id>#<key>@<hash>` and not the text of the rules.
 - A base follow-up needs the record on the branch. A record that merged with the work gets a full acceptance.
 - The carry works inside one life of a record. A new record needs a new acknowledgement.
 - A rebase gets no base follow-up: merge the base.
