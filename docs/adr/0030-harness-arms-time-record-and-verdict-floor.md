@@ -104,4 +104,4 @@ Status: accepted by the owner's word of 2026-11-24.
 - `--arms` runs 1, 2 or 3 arms. With 1 arm, the arms of one eval can run as separate commands at the same time. `eval verdict --compare` joins the result files of these commands by the eval and the number of the run.
 - A run starts only when the temporary folder and the folder of the result have `[evals] min-free-mib` MiB free. Else the command stops as at the cap.
 
-The design is D95 and D100 of [part A of 0.8.1](../design/0.8.1-a-lifecycle-and-harness.md).
+The design is D95 and D100 of [part A of 0.8.1](../dev/0.8.1-a-lifecycle-and-harness.md).

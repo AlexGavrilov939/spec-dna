@@ -1,3 +1,7 @@
+---
+aliases:
+  - research/matrix
+---
 # Research matrix: standards and prior art
 
 - Date: 2026-11-07. This is also the access date of the sources, except for Spec Kit, OpenSpec and Superpowers. Their versions are of 2026-11-17 (UTC), from the release data of the GitHub API.

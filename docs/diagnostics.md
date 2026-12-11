@@ -265,7 +265,7 @@ The requirement lint (SD801 to SD805) is off in the `lite` and `standard` profil
 
 The requirement lint (SD801 to SD805) and SD904 read English word lists. A `language` with a primary subtag other than `en` disables them, also with `check --lint`. SD903 does not depend on `language`.
 
-The [research matrix](research/matrix.md), section "Controlled-language lint", describes the lint warnings SD803 to SD805 and their sources.
+The [research matrix](dev/matrix.md), section "Controlled-language lint", describes the lint warnings SD803 to SD805 and their sources.
 
 ## Layers (SD901 to SD904)
 

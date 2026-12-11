@@ -16,7 +16,7 @@ Constraints:
 - A squash merge writes only the net diff. Thus `log` needs the intent folder on the default branch before the code (ADR 0006, "Log and history").
 - An upgraded project gets no new gate, and a current corpus passes `check` with no edit.
 
-Evidence (the data stays outside this repository, [Measurement](../design/0.7.0.md#measurement)):
+Evidence (the data stays outside this repository, [Measurement](../dev/0.7.0.md#measurement)):
 
 - A lab script builds a scratch repository with a bare origin, `gate = "block"` and the 0.6.1 binary. It squash-merges each branch, as GitHub does.
 - In the lab, a `routine` change needs 3 pull requests, and a `higher-risk` change needs 4. One branch gives exit code 1 with 3 SD910 errors for a `routine` change and 4 for a `higher-risk` change. With `finish` in the same branch it gives 1 SD910 error.
@@ -41,11 +41,11 @@ Evidence (the data stays outside this repository, [Measurement](../design/0.7.0.
 
 ## Decision Outcome
 
-Option 5. The design page gives the detail in [The approval in the branch](../design/0.7.0.md#6-the-approval-in-the-branch), D11 to D17. This ADR gives the rules and their reasons.
+Option 5. The design page gives the detail in [The approval in the branch](../dev/0.7.0.md#6-the-approval-in-the-branch), D11 to D17. This ADR gives the rules and their reasons.
 
 ### The rule
 
-- `check` walks the commits of `base..HEAD` from the oldest ([D11](../design/0.7.0.md#d11-the-rule)). A commit that touches an artifact or a path of `Files` needs the approval of the earlier artifact.
+- `check` walks the commits of `base..HEAD` from the oldest ([D11](../dev/0.7.0.md#d11-the-rule)). A commit that touches an artifact or a path of `Files` needs the approval of the earlier artifact.
 - That approval is in the base tree, as in 0.6, or in an approval commit before this commit in the walk.
 - The class selects the artifact that needs the approval, as in ADR 0006. Only the source of the approval changes. The scope of a plan is its `Files` at the approval commit. A path that a later commit adds has no approved plan, and `check` gives SD910. SD913 is only a warning.
 
@@ -60,7 +60,7 @@ The rule also covers the last approval. Take each artifact whose status is `acce
 
 ### The identity of the approver
 
-- The condition on the e-mail is hard: an approval commit of an author outside the list does not count ([D12](../design/0.7.0.md#d12-the-identity-of-the-approver)).
+- The condition on the e-mail is hard: an approval commit of an author outside the list does not count ([D12](../dev/0.7.0.md#d12-the-identity-of-the-approver)).
 - The e-mail is not a proof. A person or an agent can set any e-mail.
 - The check proves the order of the commits and a match of the e-mail. It does not prove that a person read the text.
 - The real control is the code host: `CODEOWNERS` for `docs/intent/`, a protected default branch, and required signed commits.
@@ -69,7 +69,7 @@ The rule also covers the last approval. Take each artifact whose status is `acce
 
 ### Fail closed
 
-The rule fails closed ([D13](../design/0.7.0.md#d13-the-history-must-be-complete)). In the first 3 cases below, the branch gives no approval, and SD910 reports as in 0.6:
+The rule fails closed ([D13](../dev/0.7.0.md#d13-the-history-must-be-complete)). In the first 3 cases below, the branch gives no approval, and SD910 reports as in 0.6:
 
 - The clone is shallow, and the merge base is not reachable. The message says "shallow clone". `init` writes `fetch-depth: 0` in each workflow that it generates and that runs `check`.
 - A merge commit in the range merges another branch into this one. It is neutral in 2 cases only:
@@ -81,7 +81,7 @@ In the fourth case, a commit has an approval and another change in the same file
 
 ### Keys and profiles
 
-- `[change] approval` is `base` or `branch`, and the default is `base` ([D15](../design/0.7.0.md#d15-keys)). `branch` turns on the rule.
+- `[change] approval` is `base` or `branch`, and the default is `base` ([D15](../dev/0.7.0.md#d15-keys)). `branch` turns on the rule.
 - `[change] approvers` is a list of e-mails. It must have one e-mail or more when `approval = "branch"`. Else the configuration is an error (exit code 3).
 - `approval = "branch"` with `profile = "strict"` is an error (exit code 3). `strict` reads approvals from the base tree only, so each approval is a merge that the host controls.
 - `init` writes `approval = "branch"` and `approvers = ["<git user.email>"]` for `lite` and `standard`. It writes `approval = "base"` for `strict`.
@@ -89,14 +89,14 @@ In the fourth case, a commit has an approval and another change in the same file
 
 ### A change that starts and ends in one branch
 
-- A branch that adds an intent and deletes it with `finish` still gives SD910, also with approval commits ([D16](../design/0.7.0.md#d16-a-change-that-starts-and-ends-in-one-branch)).
+- A branch that adds an intent and deletes it with `finish` still gives SD910, also with approval commits ([D16](../dev/0.7.0.md#d16-a-change-that-starts-and-ends-in-one-branch)).
 - `log` reads the deletion of `intent.md` on the default branch. A squash merge writes only the net diff, so such a change leaves no record.
 - The floor is 2 pull requests. The first holds the artifacts and their approvals. The second holds the code with `finish`. The guide advises the design pull request first, but `check` does not enforce this.
 - Q2 of the design: no key turns the record off.
 
 ### Message and output
 
-- SD910 keeps its code and its severity ([D17](../design/0.7.0.md#d17-the-message)). The message names one reason of 8:
+- SD910 keeps its code and its severity ([D17](../dev/0.7.0.md#d17-the-message)). The message names one reason of 8:
   1. No approval in the base.
   2. No approval commit before the work.
   3. An author that is not an approver.
@@ -111,7 +111,7 @@ In the fourth case, a commit has an approval and another change in the same file
 
 ### Result
 
-The rules give these counts for `gate = "block"` ([Result, per profile](../design/0.7.0.md#result-per-profile)). The product does not exist yet, so nobody measured them.
+The rules give these counts for `gate = "block"` ([Result, per profile](../dev/0.7.0.md#result-per-profile)). The product does not exist yet, so nobody measured them.
 
 | Change | Before | After: `lite` and `standard` | After: `strict` |
 | --- | --- | --- | --- |

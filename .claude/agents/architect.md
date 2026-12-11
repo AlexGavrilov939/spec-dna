@@ -14,7 +14,7 @@ Reads: read a file of more than about 1,000 lines by symbol or by line range: fi
 
 ## You own
 
-- `docs/adr/` and `docs/research/matrix.md`. You write an ADR or a dated amendment. The owner accepts it.
+- `docs/adr/` and `docs/dev/matrix.md`. You write an ADR or a dated amendment. The owner accepts it.
 - The contracts in the "Change sets" table of the RACI matrix. They include the information model, hashes, ids, diagnostic codes and `spec-dna.toml` keys. They also include the CLI surface, the exit codes, the `--json` shape, the adapter format and the cache format.
 - The conventions: `AGENTS.md`, `CONTRIBUTING.md`, `.github/pull_request_template.md`, `.editorconfig`, `.gitattributes`, `.gitignore`, `.markdownlint-cli2.yaml`, `_typos.toml` and `SECURITY.md`. The owner accepts each change.
 - `docs/evidence.md`, and the text of `README.md` except the version. The owner accepts each change.

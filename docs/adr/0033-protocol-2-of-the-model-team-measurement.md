@@ -6,7 +6,7 @@ status: accepted
 
 ## Context and Problem Statement
 
-Protocol 1 ([ADR 0029](0029-protocol-of-the-model-team-measurement.md)) ended with no result. Its synthetic tasks were at the ceiling (3 of 3 in each arm). A `lean` run cost 4 to 6 times more than a run of the other arms, with no gain. On 2026-11-23 the owner ordered a new protocol on hard tasks from the real history of this repository, with a cap of 380 USD (the rest of 400 USD). The result informs the default harness level, the advisor rule and an advisor gate. The rule "the advisor only on higher-risk changes" enters 0.8.1 now, with no wait for this result ([the note of 0.8.1](../design/0.8.1-note.md)).
+Protocol 1 ([ADR 0029](0029-protocol-of-the-model-team-measurement.md)) ended with no result. Its synthetic tasks were at the ceiling (3 of 3 in each arm). A `lean` run cost 4 to 6 times more than a run of the other arms, with no gain. On 2026-11-23 the owner ordered a new protocol on hard tasks from the real history of this repository, with a cap of 380 USD (the rest of 400 USD). The result informs the default harness level, the advisor rule and an advisor gate. The rule "the advisor only on higher-risk changes" enters 0.8.1 now, with no wait for this result ([the note of 0.8.1](../dev/0.8.1-note.md)).
 
 This ADR is the pre-registration. It fixes the tasks, the oracle, the limits, the gate, the verdict and the use of the result before any paid run. No rule changes after the first paid run.
 

@@ -8,7 +8,7 @@ spec-dna is a small CLI for any project. It keeps engineering specifications sma
 
 Rule zero: do not put the name, paths, ids, text, metrics or conventions of a consumer project into this repository. This rule applies to code, docs, ADRs, tests, fixtures and commit messages. Refer to a consumer corpus only as an anonymized profile, for example "corpus A: mature product, about 2.3k docs".
 
-- Standards and prior art: `docs/research/matrix.md`
+- Standards and prior art: `docs/dev/matrix.md`
 - Decisions: `docs/adr/` (information model, language, distribution, harness, layout, change lifecycle, templates, evals, upgrade)
 - User documentation: `docs/README.md` is the map
 - Language benchmark prototype, not the tool: `bench/`

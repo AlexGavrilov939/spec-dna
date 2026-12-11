@@ -1,6 +1,10 @@
+---
+aliases:
+  - team-measurement
+---
 # Measurement of the model team: pilot of 0.8.0
 
-This page gives the result of the pilot of the measurement in [ADR 0029](adr/0029-protocol-of-the-model-team-measurement.md). It is for the owner, who decides the default harness level and the advisor gate of 0.8.1. The main batch did not run. This page gives no verdict.
+This page gives the result of the pilot of the measurement in [ADR 0029](../adr/0029-protocol-of-the-model-team-measurement.md). It is for the owner, who decides the default harness level and the advisor gate of 0.8.1. The main batch did not run. This page gives no verdict.
 
 ## What ran
 

@@ -19,7 +19,7 @@ Constraints:
 Evidence:
 
 - Earlier measurements on anonymized corpora showed that the gate gave the measured gain. Retrieval and the split of large documents did not. The owner keeps the data. Agents search the repository and seldom follow a tree of links. Large files and process text in each request cost tokens and gave no gain. Hooks at the time of the problem changed agent behavior, and prose rules did not ([ADR 0004](0004-harness.md)).
-- The [playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook) names `verifier.md`, "a researcher", "a code simplifier", `REVIEW.md` and `agent-evals.yml`. It says: "Each production incident gets an eval". It names no advisor. The [Terminology](../design/0.6.0.md#terminology) table gives the source of each role and term.
+- The [playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook) names `verifier.md`, "a researcher", "a code simplifier", `REVIEW.md` and `agent-evals.yml`. It says: "Each production incident gets an eval". It names no advisor. The [Terminology](../dev/0.6.0.md#terminology) table gives the source of each role and term.
 
 ## Considered Options
 
@@ -33,7 +33,7 @@ The open question is the eval runner. The other parts follow the pattern of ADR 
 
 ## Decision Outcome
 
-Option 5, with the harness parts below. The design gives the tables and the forms, in [Harness](../design/0.6.0.md#harness) and [Evals](../design/0.6.0.md#evals).
+Option 5, with the harness parts below. The design gives the tables and the forms, in [Harness](../dev/0.6.0.md#harness) and [Evals](../dev/0.6.0.md#evals).
 
 The default level at `init` stays `lean`. `lean` adds the stage skills, `REVIEW.md` and `protect-tests`. `full` adds `implementer` and `code-simplifier`. For a new project, `init` proposes the evals `skeleton`: it writes the files only, and CI runs nothing until the owner sets the repository variable `SPEC_DNA_EVALS`. An upgraded project keeps `none`. The role table keeps the key `claude-code`, so a later adapter can add its own key.
 
@@ -70,24 +70,24 @@ Codes. No code changes its number, its name or its purpose:
 
 ### Stage skills
 
-spec-dna generates the 4 [stage skills](../design/0.6.0.md#stage-skills) as whole files with the harness marker. `[harness] skills` alone selects them: `init` proposes all 4 when `[change] policy` is not `none`, and `[]` when it is `none`. Each skill runs spec-dna commands for its steps, as `spec-writer` did. Each description is short, because it is in each request.
+spec-dna generates the 4 [stage skills](../dev/0.6.0.md#stage-skills) as whole files with the harness marker. `[harness] skills` alone selects them: `init` proposes all 4 when `[change] policy` is not `none`, and `[]` when it is `none`. Each skill runs spec-dna commands for its steps, as `spec-writer` did. Each description is short, because it is in each request.
 
 ### `REVIEW.md` and the review skill
 
-- With `review-md = true`, spec-dna writes [`REVIEW.md`](../design/0.6.0.md#reviewmd) with the harness marker. Compliance compares the diff with `spec.md`, `plan.md` and `rules/`, so a project puts its own policy in `rules/`. The "Do not report" list names only the findings of `spec-dna check` and the generated files, because spec-dna cannot know the other CI checks.
+- With `review-md = true`, spec-dna writes [`REVIEW.md`](../dev/0.6.0.md#reviewmd) with the harness marker. Compliance compares the diff with `spec.md`, `plan.md` and `rules/`, so a project puts its own policy in `rules/`. The "Do not report" list names only the findings of `spec-dna check` and the generated files, because spec-dna cannot know the other CI checks.
 - The service reads `REVIEW.md` only from the base or default branch, so a change applies after the merge. The local command does not read it. Thus the skill `spec-dna-review` carries the same passes. spec-dna writes both from one source text, so they agree in each version.
 - Claude Code reads `CLAUDE.md`, not `REVIEW.md`, for each task. Thus `REVIEW.md` adds no bytes to an agent request.
 
 ### `protect-tests`
 
-- The [hook](../design/0.6.0.md#protect-tests-during-a-fix) answers `ask` before an edit of a tracked test file. A new test file does not trigger it, because a fix can add a test. A project with a fix prefix other than `fix/` uses `"always"`.
+- The [hook](../dev/0.6.0.md#protect-tests-during-a-fix) answers `ask` before an edit of a tracked test file. A new test file does not trigger it, because a fix can add a test. A project with a fix prefix other than `fix/` uses `"always"`.
 - The generated command holds the globs and the mode, so the hook reads no configuration. It runs `git` only for a path that matches a glob. This amends the hook rule of `docs/commands.md` that a hook reads at most one more file.
 - The hook never fails, and it does not see an edit through `Bash`. The eval check `tests_unchanged` proves the result.
 
 ### Evals
 
-- An eval is a JSON [file](../design/0.6.0.md#an-eval-file) in `[evals] dir`. It must give `max-budget-usd`, because the cost cap needs it. The `[evals]` table enables `eval run`, SD506 and SD918. The repository variable `SPEC_DNA_EVALS` enables the CI runs.
-- [The runner](../design/0.6.0.md#the-runner) uses the standard library and the git command line, so it adds no dependency. It never passes `--bare`.
+- An eval is a JSON [file](../dev/0.6.0.md#an-eval-file) in `[evals] dir`. It must give `max-budget-usd`, because the cost cap needs it. The `[evals]` table enables `eval run`, SD506 and SD918. The repository variable `SPEC_DNA_EVALS` enables the CI runs.
+- [The runner](../dev/0.6.0.md#the-runner) uses the standard library and the git command line, so it adds no dependency. It never passes `--bare`.
 - The pass rate is the share of evals that pass, not of runs, because a person adds an eval after an incident and repairs it after a failure.
 - The runner checks `max-total-usd` before the first run, from `runs × max-budget-usd`, and again after each run, from the sum of `total_cost_usd`, because the real spend can be higher than the estimate.
 - Exit code 3 is for a configuration error, a stop by the cap, or a `claude` that is absent or cannot start. The runner does not use exit code 4, because `docs/commands.md` gives it to git and file system errors.

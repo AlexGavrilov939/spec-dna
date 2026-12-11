@@ -6,13 +6,13 @@ status: accepted
 
 ## Context and Problem Statement
 
-0.7.0 ships a pack of 11 skills ([D2](../design/0.7.0.md#d2-the-11-skills)). The description of each skill that is on is in each request of an agent, so each skill costs bytes. A gate checks the artifact of some skills. No check shows what a skill adds, such as the order of a test and its code. Only a measurement can show that gain.
+0.7.0 ships a pack of 11 skills ([D2](../dev/0.7.0.md#d2-the-11-skills)). The description of each skill that is on is in each request of an agent, so each skill costs bytes. A gate checks the artifact of some skills. No check shows what a skill adds, such as the order of a test and its code. Only a measurement can show that gain.
 
 The runner of [ADR 0008](0008-harness-and-evals.md) reports the pass rate of the evals of a project. It does not compare a setup with a skill against the same setup without it. How does spec-dna decide which skills are on by default, and how can a project repeat the decision on its own setup?
 
 Constraints:
 
-- Each byte of always-on text needs a reason ([section 1](../design/0.7.0.md#1-evidence-and-sources) and [D3](../design/0.7.0.md#d3-the-disciplines) of the design).
+- Each byte of always-on text needs a reason ([section 1](../dev/0.7.0.md#1-evidence-and-sources) and [D3](../dev/0.7.0.md#d3-the-disciplines) of the design).
 - The runner of ADR 0008 stays: the standard library, git, `claude`, the cost cap, and no prompt or output text in the result. The measurement adds no dependency and no language.
 - The working tree of the person never changes.
 - A verdict comes from a committed file, so a reader can check it.
@@ -37,7 +37,7 @@ Evidence (the data of earlier versions stays outside this repository):
 
 ## Decision Outcome
 
-Option 3. Each skill has 5 evals, and each eval runs with the skill and without it. A skill that is off in D2 is on by default only when its result meets the rule below. The design gives the detail in [D32 to D36](../design/0.7.0.md#d32-what-the-set-measures).
+Option 3. Each skill has 5 evals, and each eval runs with the skill and without it. A skill that is off in D2 is on by default only when its result meets the rule below. The design gives the detail in [D32 to D36](../dev/0.7.0.md#d32-what-the-set-measures).
 
 ### The set and the arms
 
@@ -45,7 +45,7 @@ Option 3. Each skill has 5 evals, and each eval runs with the skill and without 
 - The runner runs each eval in 2 arms, in pairs of the same eval and the same run number. In `with`, the temporary copy has the skill folder, also when the configuration has the skill off. In `without`, the copy has no skill folder and no discipline line. It has no name of the skill in the adapter skill and in the `AGENTS.md` line. The arm also denies `Bash(spec-dna skill*)`, so the agent cannot read the text.
 - ADR 0008 already runs each eval in a temporary folder, so the working tree never changes.
 - The unit of the verdict is one run, and the pass rate of a skill is the share of its runs that pass. The result for each skill has the runs, the passes, the pass rate, the cost and the cost per correct outcome. The 4 runs of one eval are not independent, so the bootstrap resamples the 5 evals first, and then the runs of each eval (2,000 resamples, seed 24). The result has the difference of the pass rates and the ratio of the costs per correct outcome, each with a 90% interval, and a verdict. The ratio is undefined when a resample has no pass in an arm, and rule 2 is then not met. Each check is a command of the pack. The runner uses no model grader.
-- `next` does not name an event skill, so the eval of `debug` measures the start of the skill from its description ([D9](../design/0.7.0.md#d9-debug-has-no-stage)).
+- `next` does not name an event skill, so the eval of `debug` measures the start of the skill from its description ([D9](../dev/0.7.0.md#d9-debug-has-no-stage)).
 
 ### The rule for a default
 
@@ -66,7 +66,7 @@ The reasons:
 
 ### Cost
 
-The estimate is 55 evals x 2 arms x 4 runs, which is 440 runs. Lab sessions 8 and 16 cost about 1 US dollar for each run, so the full run costs about 440 US dollars. The pilot runs the 20 evals of the 4 skills that are off, which is 160 runs. It adds 40 runs for the line of `AGENTS.md`, with and without it. The pilot then has 200 runs and costs about 200 US dollars, and the full run has 480 runs and costs about 480 US dollars. The default of `max-total-usd` is 20, so a run needs `--max-total-usd`. These numbers are estimates. `max-total-usd` stops a run above its cap, as in 0.6. The owner answered [Q3](../design/0.7.0.md#14-owner-questions): the pilot runs after slice 5, the full run runs before the tag, the total is about 520 US dollars, and the work stops at 600 US dollars.
+The estimate is 55 evals x 2 arms x 4 runs, which is 440 runs. Lab sessions 8 and 16 cost about 1 US dollar for each run, so the full run costs about 440 US dollars. The pilot runs the 20 evals of the 4 skills that are off, which is 160 runs. It adds 40 runs for the line of `AGENTS.md`, with and without it. The pilot then has 200 runs and costs about 200 US dollars, and the full run has 480 runs and costs about 480 US dollars. The default of `max-total-usd` is 20, so a run needs `--max-total-usd`. These numbers are estimates. `max-total-usd` stops a run above its cap, as in 0.6. The owner answered [Q3](../dev/0.7.0.md#14-owner-questions): the pilot runs after slice 5, the full run runs before the tag, the total is about 520 US dollars, and the work stops at 600 US dollars.
 
 ### Commands and SD507
 

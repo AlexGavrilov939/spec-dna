@@ -34,7 +34,7 @@ Option 3.
 - `finish` adds the hours of each task that is not skipped. Done tasks and open tasks both count. A number `n` counts as the range `n-n`. `finish` prints `Hours: <low>` or `Hours: <low>-<high>`. A task with no `Hours:` gives a note, and the total leaves it out. An invalid value gives a note and no total. `hours` in `finish --json` and `log --json` is `null` or `{"low", "high"}`. `stats --sdlc` counts a range as its midpoint.
 - A task with a non-empty `Skip:` is not needed. `next`, `status` and the counts treat it as closed, and its box does not matter. The guide and the skill write `- [x]`, so a 0.6.1 binary and a Markdown viewer also read the task as closed. `status --json` has `tasks.skipped`.
 - SD923 reports an empty `Skip:`. A skipped task still needs `Files:` and `Verify:`, and its paths stay in the scope of SD913. A commit that adds `Skip:` or `Hours:` to an approved plan adds no path, so it needs no new approval.
-- [Section 15 of the design](../design/0.7.0.md#15-deviations-during-the-build) gives the detail.
+- [Section 15 of the design](../dev/0.7.0.md#15-deviations-during-the-build) gives the detail.
 
 ### Rejected
 

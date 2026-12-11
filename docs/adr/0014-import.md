@@ -18,12 +18,12 @@ Constraints:
 
 Evidence:
 
-- The sources, from the research of 2026-11-16 ([design, section 1](../design/0.7.0.md#the-3-tools-at-their-current-versions)):
+- The sources, from the research of 2026-11-16 ([design, section 1](../dev/0.7.0.md#the-3-tools-at-their-current-versions)):
   - Spec Kit v1.4.1, 2026-11-16, MIT. The rules of a project are in `.specify/memory/constitution.md`. Each feature has a folder `specs/NNN-name/`. A requirement line starts with `- **FR-001**:`. A task has the form `- [ ] T010 [P] [US1] text in path`. The marker `[NEEDS CLARIFICATION]` marks an open question.
   - OpenSpec v2.0.0, 2026-11-11, MIT. The current truth is in `openspec/specs/<domain>/spec.md`, with the headings `### Requirement:` and `#### Scenario:`. A change is a folder `openspec/changes/<name>/` with `proposal.md`, `design.md`, `tasks.md` and `specs/`. A delta spec has the headings `## ADDED|MODIFIED|REMOVED Requirements`. `archive` moves a change to `changes/archive/YYYY-MM-DD-<name>/`. The project files are `config.yaml` and the legacy `project.md`.
   - OpenSpec documents `RENAMED` (the lines `FROM` and `TO`).
 - The proof of `upgrade` compares hashes, because the text keeps its form. An import changes the form: OpenSpec puts a requirement in a heading, and spec-dna puts it in a list item.
-- Agents search the repository ([evidence of earlier versions](../design/0.7.0.md#evidence-from-earlier-versions)). 2 copies of one truth give 2 search hits.
+- Agents search the repository ([evidence of earlier versions](../dev/0.7.0.md#evidence-from-earlier-versions)). 2 copies of one truth give 2 search hits.
 
 ## Considered Options
 
@@ -36,7 +36,7 @@ Evidence:
 
 ## Decision Outcome
 
-Option 5. The design holds the tables: [the command](../design/0.7.0.md#d21-the-command), [the proof](../design/0.7.0.md#d22-the-proof), [Spec Kit](../design/0.7.0.md#d23-spec-kit-141) and [OpenSpec](../design/0.7.0.md#d24-openspec-200). It also holds [an unknown layout](../design/0.7.0.md#d25-an-unknown-layout-stops-the-import), [the archive](../design/0.7.0.md#d26-the-archive-and-the-other-files) and [the files that it does not read](../design/0.7.0.md#d27-what-the-import-does-not-read). This ADR gives the rules and their reasons.
+Option 5. The design holds the tables: [the command](../dev/0.7.0.md#d21-the-command), [the proof](../dev/0.7.0.md#d22-the-proof), [Spec Kit](../dev/0.7.0.md#d23-spec-kit-141) and [OpenSpec](../dev/0.7.0.md#d24-openspec-200). It also holds [an unknown layout](../dev/0.7.0.md#d25-an-unknown-layout-stops-the-import), [the archive](../dev/0.7.0.md#d26-the-archive-and-the-other-files) and [the files that it does not read](../dev/0.7.0.md#d27-what-the-import-does-not-read). This ADR gives the rules and their reasons.
 
 ### Command
 

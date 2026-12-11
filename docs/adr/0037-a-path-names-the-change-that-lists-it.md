@@ -18,7 +18,7 @@ ADR 0005 has 266 characters of room under the hard budget of 14,000. As in [ADR 
 
 ## Decision Outcome
 
-Option 1. The owner chose it on 2026-11-30 (Q14 of [the design of 0.8.2](../design/0.8.2.md)).
+Option 1. The owner chose it on 2026-11-30 (Q14 of [the design of 0.8.2](../dev/0.8.2.md)).
 
 ### The request and the change
 

@@ -222,8 +222,7 @@ docs/demo.md                         INI
 docs/transcript.md                   TRN
 docs/evidence.md                     ARC (OWN)
 docs/adr/                            ARC (OWN)
-docs/design/                         ARC (OWN)
-docs/research/                       ARC
+docs/dev/                            ARC (OWN): the designs, the measurement pages and the research notes
 docs/README.md, docs/concepts.md     ARC: the facts. DOC: the language
 docs/glossary.md, docs/guides/       ARC: the facts. DOC: the language
 docs/assets/                         ARC (OWN)
@@ -298,6 +297,7 @@ bench/git-access/, bench/run.py      ARC
 bench/README.md, bench/.gitignore    ARC
 scripts/demo-replay.sh               INI
 scripts/demo-record.sh, tests/demo_recording.rs   INI: the demo recording of the README
+site/, scripts/site.py, tests/docs_links.rs   DOC: the pages and the navigation. REL: the workflow
 scripts/cross-build.sh               REL
 scripts/smoke.sh                     REL
 scripts/release-assets.sh            REL

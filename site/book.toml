@@ -1,0 +1,22 @@
+# The documentation site (mdBook). scripts/site.py copies the pages of
+# site/SUMMARY.md into target/site/src and builds that folder.
+[book]
+title = "spec-dna"
+description = "Checks the Markdown specifications of a git repository."
+language = "en"
+src = "src"
+
+[build]
+create-missing = false
+
+[output.html]
+# Without it, `--` becomes a dash, and an anchor differs from that of GitHub.
+smart-punctuation = false
+default-theme = "light"
+preferred-dark-theme = "navy"
+git-repository-url = "https://github.com/AlexGavrilov939/spec-dna"
+site-url = "/spec-dna/"
+
+[output.html.fold]
+enable = true
+level = 0

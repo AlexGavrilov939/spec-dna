@@ -13,14 +13,14 @@ Which layout, names and structure give the current truth one place, keep the tex
 Constraints:
 
 - The owner decisions for 0.6.0 are final: the layout, renames with `upgrade`, slug ids for decisions, groups as views and a flexible pyramid.
-- A term comes from the AI-native SDLC playbook, the Claude Code documentation, or plain STE ([Terminology](../design/0.6.0.md#terminology)).
+- A term comes from the AI-native SDLC playbook, the Claude Code documentation, or plain STE ([Terminology](../dev/0.6.0.md#terminology)).
 - The ids, the hashes and the base-relative gate of ADR 0001 stay. A new rule starts as a warning in a minor release ([ADR 0003](0003-distribution.md)).
 - The model fits any repository, greenfield or brownfield, small or large, and any stack. A gate needs only spec-dna and git.
 
 Evidence:
 
-- Experiments with earlier versions ([Goal](../design/0.6.0.md#goal)): the gate against the base gave the gain. Process text that each task loads costs tokens and gives no gain.
-- [The research matrix](../research/matrix.md), section 3: OpenSpec keeps the current truth apart from the deltas of a change. Spec Kit numbers each feature folder from a counter. Section 4: each always-loaded file adds cost, and a repository overview does not help.
+- Experiments with earlier versions ([Goal](../dev/0.6.0.md#goal)): the gate against the base gave the gain. Process text that each task loads costs tokens and gives no gain.
+- [The research matrix](../dev/matrix.md), section 3: OpenSpec keeps the current truth apart from the deltas of a change. Spec Kit numbers each feature folder from a counter. Section 4: each always-loaded file adds cost, and a repository overview does not help.
 
 ## Considered Options
 
@@ -31,13 +31,13 @@ Evidence:
 
 ## Decision Outcome
 
-Option 4. [The design](../design/0.6.0.md) holds the tables and the detail.
+Option 4. [The design](../dev/0.6.0.md) holds the tables and the detail.
 
 ### Layout
 
-- The root is `docs/`, with 5 top files and 8 folders ([Types](../design/0.6.0.md#types)).
+- The root is `docs/`, with 5 top files and 8 folders ([Types](../dev/0.6.0.md#types)).
 - `spec.md` and `plan.md` exist only in an intent folder `docs/intent/<slug>/`. They are the spec and the plan of one change. The current truth is in `requirements/`, `rules/` and `interfaces/`.
-- The place gives the type, so `type:` is optional in a new corpus ([Place gives the type](../design/0.6.0.md#place-gives-the-type)).
+- The place gives the type, so `type:` is optional in a new corpus ([Place gives the type](../dev/0.6.0.md#place-gives-the-type)).
 - A brownfield project keeps its folders, and `[[roots]]` maps them to the 0.6 types. `upgrade --layout` moves them only on request ([ADR 0009](0009-upgrade-from-0-5.md)).
 
 ### Document types
@@ -47,7 +47,7 @@ Option 4. [The design](../design/0.6.0.md) holds the tables and the detail.
 
 ### Names and aliases
 
-- A rename applies at once, and the binary accepts no old name as input ([Names and aliases](../design/0.6.0.md#names-and-aliases)). It uses an old name only in an error hint, in `upgrade` and in the SD202 exemption of `was-type`.
+- A rename applies at once, and the binary accepts no old name as input ([Names and aliases](../dev/0.6.0.md#names-and-aliases)). It uses an old name only in an error hint, in `upgrade` and in the SD202 exemption of `was-type`.
 - A document alias is data in a file, not a runtime alias. `mv` and `upgrade` write the old id into `aliases`.
 - A code number never changes. A code name can change: SD405 becomes `decision-locked`, and SD611 becomes `decision-links-intent`. `locked` replaces `frozen`, and SD405 keeps its scope.
 - "Diff risk" is the new name of the classes R0 to R2 of ADR 0001. Thus the word "class" alone names a change class of ADR 0006.
@@ -59,24 +59,24 @@ Option 4. [The design](../design/0.6.0.md) holds the tables and the detail.
 
 ### Areas and groups
 
-- An area is a folder under `requirements/`, so the id carries the area: `requirements/valves/closing`. `init` proposes the areas ([Areas and groups](../design/0.6.0.md#areas-and-groups)).
+- An area is a folder under `requirements/`, so the id carries the area: `requirements/valves/closing`. `init` proposes the areas ([Areas and groups](../dev/0.6.0.md#areas-and-groups)).
 - A group is a named set of areas in `[groups]`. It is a view for `--group`, and never a folder, an id or a requirement key. A project has no group by default, and `init` never proposes one.
 
 ### Layer graph
 
-- A layer selects documents by type, by top file or by path glob ([Layer graph](../design/0.6.0.md#layer-graph)). A type is in one layer at most. A `paths` match wins over the type, so a custom layer needs no new type.
+- A layer selects documents by type, by top file or by path glob ([Layer graph](../dev/0.6.0.md#layer-graph)). A type is in one layer at most. A `paths` match wins over the type, so a custom layer needs no new type.
 - A `moves-to` edge goes to a layer that the text matures into. The edges of the `intent` layer also limit the targets of a delta.
 - The graph has no cycle (exit code 3). The level of a layer is the number of edges on its longest `moves-to` path to a layer with no edge out. Level 0 is the most stable. No key sets a level.
 - A layer X is more stable than a layer Y if X is reachable from Y by `moves-to` edges. 2 layers with no path between them have no order for SD901.
 - `keep` is `forever` or `until-finished`. With `until-finished`, a deleted document gives no SD202. In the `intent` layer, `finish` deletes the folder of a change, and the limits `max-started` and `stale-days` apply. Another `until-finished` layer gets no `finish`, SD911 or SD912.
 - An `on-request` layer serves a document only when a target names it. `context` lists the layers by level, from 0 up. This order replaces the type order of 0.5.
-- `init` proposes a [small or a default graph](../design/0.6.0.md#default-graph) by the number of documents. `layer add` adds a layer later.
+- `init` proposes a [small or a default graph](../dev/0.6.0.md#default-graph) by the number of documents. `layer add` adds a layer later.
 
 ### Derived checks
 
 - SD901 (`link-direction`) reports an explicit reference of ADR 0001 from a more stable layer to a less stable layer that does not list the source in `linked-from`. An accepted decision that links an intent gives SD611 instead.
 - SD902 (`layer-limit`) reports a layer over `max-docs` or `max-chars`. SD903 (`history-in-requirements`) and SD904 (`term-forbidden`) are heuristics.
-- SD901 to SD904 apply to every project, so they are warnings at most (ADR 0003), in the new rule group `layers` ([Checks](../design/0.6.0.md#checks)). ADR 0006 decides SD905, SD911, SD912 and the target rule of SD914.
+- SD901 to SD904 apply to every project, so they are warnings at most (ADR 0003), in the new rule group `layers` ([Checks](../dev/0.6.0.md#checks)). ADR 0006 decides SD905, SD911, SD912 and the target rule of SD914.
 
 ### Rejected
 
@@ -119,9 +119,9 @@ Option 4. [The design](../design/0.6.0.md) holds the tables and the detail.
 
 This ADR amends [ADR 0001](0001-information-model.md). ADR 0001 is accepted, so its text does not change. Read it with these changes:
 
-- Each type name in ADR 0001 and its amendments reads as its 0.6 name ([Mapping from 0.5](../design/0.6.0.md#mapping-from-05)). For example, `reference` in the amendment of 0.3.0 reads `research`.
+- Each type name in ADR 0001 and its amendments reads as its 0.6 name ([Mapping from 0.5](../dev/0.6.0.md#mapping-from-05)). For example, `reference` in the amendment of 0.3.0 reads `research`.
 - "Layers": the table has the new name "system parts", and "layer" now means a layer of this ADR. The amendments of 0.2.0 and of code citations refer to that table.
-- "Document types", and "Knowledge types" of the amendment of 0.2.0: the [type table](../design/0.6.0.md#types) replaces both lists.
+- "Document types", and "Knowledge types" of the amendment of 0.2.0: the [type table](../dev/0.6.0.md#types) replaces both lists.
 - "Metadata": `type` is one of the 15 types. spec-dna requires it only where the place gives no type, and requires `status` for each type with statuses. The new optional field `was-type` holds the 0.5 type (`note` or `change`) of a document that `upgrade` changed.
 - "Identifiers": a deleted document of an `until-finished` layer gives no SD202. A former `note` or `change` with `was-type` keeps the 0.5 exception ([ADR 0009](0009-upgrade-from-0-5.md)).
 - "References and requirements": a requirement is in a `requirements`, `interface` or `rule` document.

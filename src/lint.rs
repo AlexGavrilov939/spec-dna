@@ -1,5 +1,5 @@
 //! This module does the controlled-language lint of requirement sentences
-//! (docs/research/matrix.md, "Controlled-language lint"). Each problem that
+//! (docs/dev/matrix.md, "Controlled-language lint"). Each problem that
 //! the lint finds is a warning. This project wrote its own word lists.
 
 use crate::diag::Code;

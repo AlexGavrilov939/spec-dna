@@ -1,4 +1,4 @@
-//! The starter files of the evals answer `skeleton` (docs/design/0.6.0.md,
+//! The starter files of the evals answer `skeleton` (docs/dev/0.6.0.md,
 //! "Starter files of `skeleton`"). `init` writes each file once and never
 //! again, so a project can edit it. No starter file is Markdown, and the
 //! texts are static: the only values are the folder `<dir>` of `[evals]`, the

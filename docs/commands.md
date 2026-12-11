@@ -335,7 +335,7 @@ spec-dna context <target>... [--path <file>]... [--budget <chars>] [--query <tex
 9. The other sections.
 10. For a request with a code path, no document target and no `--query`: the spec, the plan and the intent of each started change that names the path (the tier `change`, [below](#the-started-change-of-a-source-file)). The tier packs first, and it comes last in the output.
 
-The tier `summary` ([design](design/0.8.0.md#d56-context-the-tier-summary)) exists only in a project that has a roll-up document: a `summary`, or a `system` or `product` document with `rests-on` ([refresh](#refresh)). It serves the chain of the request:
+The tier `summary` ([design](dev/0.8.0.md#d56-context-the-tier-summary)) exists only in a project that has a roll-up document: a `summary`, or a `system` or `product` document with `rests-on` ([refresh](#refresh)). It serves the chain of the request:
 
 - Each `product` document with `rests-on`, then each `system` document with `rests-on`.
 - The summary of the area of each document of a source layer that the plan serves, and the summaries of the areas above it. The source layers are the layer `requirements`, or the layers that `rolls-up` names ([config.md](config.md#the-key-rolls-up)). An active `requirements`, `interface` or `rule` document counts, and so does an `accepted` decision, and a research document that a target names. A document that the plan only links does not count. A document outside the folder of an area is in the root area: it reaches only the `product` and `system` documents. The key `areas` and the option `--group` keep their rule of the first folder of the layer `requirements`.
@@ -389,7 +389,7 @@ The order of the layers sets the order of the first tier. It also orders the doc
 
 The layers are in the order of `context`. The line is not in the output if the request reaches no such document. In the default graph, `research`, `intent`, `incidents` and `pending` are `on-request`. A layer with `context = "always"` can fill the plan without a named target. `context` serves no `research` document in any layer, unless a target names it. The `--json` output has no count.
 
-`--group <name>` serves no document of an area outside the group. A group is a name of `[groups]` and its areas ([Areas and groups](design/0.6.0.md#areas-and-groups)). A document has an area in 2 cases: it is a `requirements` document under `<folder of the layer>/<area>/`, or it is an `intent` with `areas`. A document with no area, such as a rule, a decision or a procedure, is in every group. A target that names a document of another area serves it. `context` counts the documents that it does not serve in one line after the listed sections:
+`--group <name>` serves no document of an area outside the group. A group is a name of `[groups]` and its areas ([Areas and groups](dev/0.6.0.md#areas-and-groups)). A document has an area in 2 cases: it is a `requirements` document under `<folder of the layer>/<area>/`, or it is an `intent` with `areas`. A document with no area, such as a rule, a decision or a procedure, is in every group. A target that names a document of another area serves it. `context` counts the documents that it does not serve in one line after the listed sections:
 
 ```text
 <!-- group operations: 2 documents of another area not served; name a document as target to serve it -->
@@ -879,7 +879,7 @@ base 3f2a9c1b7e0d
 
 ### Stages
 
-A change has no stage field. The stage is the first row of this table that matches. [Stage derivation](design/0.6.0.md#stage-derivation) gives the reason for each row.
+A change has no stage field. The stage is the first row of this table that matches. [Stage derivation](dev/0.6.0.md#stage-derivation) gives the reason for each row.
 
 | Stage | The change is in this stage when | The last line of `next` |
 | --- | --- | --- |
@@ -1055,7 +1055,7 @@ Exit codes: 0 done; 2 usage or an unknown name; 3 configuration.
 spec-dna finish <slug> [--holds <id>]... [--dry-run] [--base <rev>] [--json]
 ```
 
-`finish` ends a change ([Finish](design/0.6.0.md#finish)). It applies the delta of the spec of `<intent folder>/<slug>/` to the requirements, checks the evidence, and deletes the folder. The author runs it in the pull request of the code. The review then sees the code and the new current truth in one diff. It stops at the first step that fails. A stop writes nothing.
+`finish` ends a change ([Finish](dev/0.6.0.md#finish)). It applies the delta of the spec of `<intent folder>/<slug>/` to the requirements, checks the evidence, and deletes the folder. The author runs it in the pull request of the code. The review then sees the code and the new current truth in one diff. It stops at the first step that fails. A stop writes nothing.
 
 1. Step 0: no task of `Order` in `plan.md` is open (a task that is not `[x]` and has no reason in `Skip:`), and no document outside the folder links into it. An open task stops `finish` and the stop lists the open tasks (the first 10 with their text, then the ids of the others). An open task whose text names `spec-dna finish <slug>` with the slug of the change is not open: `finish` closes it, and its `Hours:` counts. If another open task holds `spec-dna finish` with no slug or with another slug, the reason ends with ``; a task closes with `finish` only when its text names `spec-dna finish <slug>` `` (with the real slug). A duplicate id of a task is not counted, as for `next` ([types.md](types.md#tasks-of-a-plan)). A change with the intent status `closed` is abandoned, so its tasks do not count. The link check reads a Markdown link or image, `[[id]]`, `depends-on`, `supersedes` and `from`. It skips a stub, a generated index and the locked text of an accepted decision. It lists each reference and stops, also in the profile `lite`. `check` runs the same search for each change folder and reports a reference as SD612 ([diagnostics.md](diagnostics.md#links-drift-and-quality-sd601-to-sd612)), so the author sees the stop before `finish` runs.
 2. Step 1: the intent is `accepted` and the plan is `approved`. The spec is `approved` for a `higher-risk` change and for a spec that has a delta line. An intent with the status `closed` runs steps 0 and 1, and then `finish` deletes the folder. It applies no delta.
@@ -1104,7 +1104,7 @@ spec-dna finish <slug> [--holds <id>]... [--dry-run] [--base <rev>] [--json]
 
     If git ignores the path, step 5 stops before it writes, and the message names the rule (`git check-ignore -v`). The numbers of the steps and the value 6 of `--json` on success stay as they are.
 
-The roll-up ([design](design/0.8.0.md#d54-finish-next-and-mv-with-summaries)) runs after the evidence, and before step 5.5 and the check of the result. It has no step number, because it never stops. A roll-up document ([refresh](#refresh)) is due when its frontier holds a requirement of a document that a line of the delta names. This holds for the verbs `CHANGE`, `REMOVE` and `ADD`. For each due document that is stale in the result, `finish` does one of these:
+The roll-up ([design](dev/0.8.0.md#d54-finish-next-and-mv-with-summaries)) runs after the evidence, and before step 5.5 and the check of the result. It has no step number, because it never stops. A roll-up document ([refresh](#refresh)) is due when its frontier holds a requirement of a document that a line of the delta names. This holds for the verbs `CHANGE`, `REMOVE` and `ADD`. For each due document that is stale in the result, `finish` does one of these:
 
 - If the change edited the text of the document, `finish` writes its pins. The change edited the text when it differs from the text in the tree before the commit that added the plan. With no such commit, the compare uses the base. Thus an edit that merged in an earlier pull request counts, and `check` gives no SD645 for it.
 - Else, if `--holds <id>` names the document, `finish` writes its pins. This is the claim that the text still holds, and `check` gives SD645 for it.
@@ -1211,7 +1211,7 @@ dose-limit routine build intent accepted spec - plan approved tasks 1/3 next-tas
 follow-up incidents/valve-stuck: docs/incidents/valve-stuck.md:13 Add an alarm for a stuck valve. [skill: post-mortem]
 ```
 
-`--group <name>` lists only the changes that are in the group. A group is a name of `[groups]` and its areas ([Areas and groups](design/0.6.0.md#areas-and-groups)). A change is in the group in one of these cases:
+`--group <name>` lists only the changes that are in the group. A group is a name of `[groups]` and its areas ([Areas and groups](dev/0.6.0.md#areas-and-groups)). A change is in the group in one of these cases:
 
 - An area of the group is in the `areas` of its intent.
 - An area of the group is the area of a delta target.

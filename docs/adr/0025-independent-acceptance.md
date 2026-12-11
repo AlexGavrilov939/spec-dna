@@ -18,7 +18,7 @@ Constraints:
 - A squash merge keeps the net diff, and the title of the pull request replaces the commit messages.
 - An upgraded repository with no open change gets no new diagnostic.
 
-Evidence ([design 0.8.0](../design/0.8.0.md#1-evidence-and-sources)):
+Evidence ([design 0.8.0](../dev/0.8.0.md#1-evidence-and-sources)):
 
 - A path in the folder of a change needs no approved plan for SD910 (F7).
 - When the diff deletes the folder, each check reads the artifacts from the base tree (F8). A file written in the pull request of `finish` is then not in the folder that the checks read.
@@ -49,12 +49,12 @@ For the input of the acceptor:
 
 ## Decision Outcome
 
-Option 1, option (a) and option (iii). The design page gives the detail in [D3](../design/0.8.0.md#d3-the-acceptance-record).
+Option 1, option (a) and option (iii). The design page gives the detail in [D3](../dev/0.8.0.md#d3-the-acceptance-record).
 
 ### When a record is needed
 
 - The acceptance is on in `standard` and `strict`, and off in `lite`: there, each record code is off and `finish` needs no record. SD927 to SD940 are in the new rule group `acceptance`, so no group rule of 0.7.1 changes them.
-- Each change that `finish` applies needs one record when the acceptance is on and its plan is new. A plan is new when an ancestor of the lifecycle base added it at a pin of 0.8.0 or later (`git log -1 --diff-filter=A <base>`, as B5 of [design 0.7.1 part B](../design/0.7.1-b.md#b5-a-plan-of-an-earlier-version-and-sd923)). A plan is also new when `base..HEAD` added it or when no commit added it. Thus a branch cannot set the pin back for one commit to skip the record. In a shallow clone, SD927 names the cause. `next` names `accept` only for such a change.
+- Each change that `finish` applies needs one record when the acceptance is on and its plan is new. A plan is new when an ancestor of the lifecycle base added it at a pin of 0.8.0 or later (`git log -1 --diff-filter=A <base>`, as B5 of [design 0.7.1 part B](../dev/0.7.1-b.md#b5-a-plan-of-an-earlier-version-and-sd923)). A plan is also new when `base..HEAD` added it or when no commit added it. Thus a branch cannot set the pin back for one commit to skip the record. In a shallow clone, SD927 names the cause. `next` names `accept` only for such a change.
 - A closed change and a small fix need none.
 - A `routine` change needs 1 acceptor. A `higher-risk` change needs `[change] higher-risk-acceptors` (default 1). Each role of `[owners]` that matches a path of `paths` needs an acceptor with that role ([ADR 0027](0027-owners-invariants-and-write-back.md)). One entry can count for both.
 

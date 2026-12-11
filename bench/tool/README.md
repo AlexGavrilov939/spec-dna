@@ -29,7 +29,7 @@ python3 bench/tool/run.py --corpus bench/work/sd/medium --config bench/work/sd/m
 
 ## Loads of the bind
 
-`bind.py` measures the bind of a `covers:` tag on 3 loads of the [design of part B](../../docs/design/0.8.1-b-binding.md#2-item-5-many-tags-on-one-title). The target is: with 2,000 tags above tests with one title, and 600,000 cases of that title in other files, `check --reports --all` takes at most 1 s more than baseline A: the same project, with the 2,000 test files and no `covers:` line ([section 8.9](../../docs/design/0.8.1-b-binding.md#89-the-answers-of-the-owner-2026-11-28)).
+`bind.py` measures the bind of a `covers:` tag on 3 loads of the [design of part B](../../docs/dev/0.8.1-b-binding.md#2-item-5-many-tags-on-one-title). The target is: with 2,000 tags above tests with one title, and 600,000 cases of that title in other files, `check --reports --all` takes at most 1 s more than baseline A: the same project, with the 2,000 test files and no `covers:` line ([section 8.9](../../docs/dev/0.8.1-b-binding.md#89-the-answers-of-the-owner-2026-11-28)).
 
 | Load | Report | The `classname` of a case |
 | --- | --- | --- |

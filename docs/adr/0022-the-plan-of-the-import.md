@@ -22,7 +22,7 @@ ADR 0014 is at its hard budget. Thus this ADR holds the rules.
 
 ## Decision Outcome
 
-Option 2. Section 15 of [the design](../design/0.7.0.md#15-deviations-during-the-build) gives the detail of D21 to D27.
+Option 2. Section 15 of [the design](../dev/0.7.0.md#15-deviations-during-the-build) gives the detail of D21 to D27.
 
 - A source that gives one target moves with `git mv`, and the plan then edits it in place, as `upgrade` does: the constitution, a done Spec Kit feature and an OpenSpec domain spec. A moved file that was a document keeps its old id as an alias.
 - The files of an open Spec Kit feature or of an open OpenSpec change are the sources of written targets. The sources stay, and the report prints one `git rm` command for each folder.

@@ -20,7 +20,7 @@ The owner asked for a proposal of the class from the facts of a change, with the
 - With the contract files as `high-risk-paths`, a floor has 0 under-proposals and 19 over-proposals, at the plan and at the code. But this rule applies to 60 of the 61 changes. 12 of the 19 are build slices of an approved design, and no fact of the diff says so.
 - Size does not separate the classes, and no requirement fact exists here.
 
-ADR 0006 has 2 characters of room under the hard budget, so this ADR holds the new rules. [The design of 0.9.0](../design/0.9.0.md) gives the facts (F41 to F49) and the detail (D119 to D123).
+ADR 0006 has 2 characters of room under the hard budget, so this ADR holds the new rules. [The design of 0.9.0](../dev/0.9.0.md) gives the facts (F41 to F49) and the detail (D119 to D123).
 
 ## Considered Options
 
