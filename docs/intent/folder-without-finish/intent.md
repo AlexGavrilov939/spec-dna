@@ -1,5 +1,5 @@
 ---
-status: draft
+status: accepted
 class: higher-risk
 ---
 # SD915 reports a change folder that leaves the tree with an open task
