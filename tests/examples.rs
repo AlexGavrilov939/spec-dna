@@ -318,8 +318,13 @@ fn each_console_block_has_the_exact_tag() {
 #[test]
 fn each_console_block_of_the_readme_comes_from_an_example() {
     let readme = read(&root().join("README.md"));
+    // The README shows real output as the demo recording
+    // (tests/demo_recording.rs). A console block that it adds is checked here.
     let consoles = blocks(&readme, &["console"]);
-    assert!(!consoles.is_empty(), "README.md has no console block");
+    assert!(
+        !consoles.is_empty() || readme.contains("src=\"docs/assets/demo.svg\""),
+        "README.md shows no real output"
+    );
     for block in consoles {
         let found = outputs()
             .iter()

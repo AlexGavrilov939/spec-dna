@@ -115,6 +115,6 @@ $ spec-dna show requirements/orders
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `example: spec-dna is not on PATH` | The binary is not installed | Install it ([README](../../README.md#try-it-in-1-minute)) |
+| `example: spec-dna is not on PATH` | The binary is not installed | Install it ([Install](../../docs/install.md)) |
 | `example: <dir> is not empty` | The directory that you gave has files | Give an empty or a new directory |
 | The output differs from this page | Your binary has another version (`spec-dna --version`) | Install the current release |

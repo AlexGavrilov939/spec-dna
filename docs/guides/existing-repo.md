@@ -62,6 +62,38 @@ spec-dna mv valves docs/requirements/valves/closing.md
 
 `spec-dna mv <document id>#<key> <document id>` moves one requirement. `spec-dna history` moves the amendments of a long decision into a research document. The small graph has no `research` layer. Run `spec-dna layer add research --types research` first, then `spec-dna init`. [commands.md](../commands.md#mv) gives the options.
 
+## Spec Kit and OpenSpec
+
+spec-dna can check the files of either tool where they are. Add 1 root to `spec-dna.toml`.
+
+For Spec Kit:
+
+```toml
+[[roots]]
+path = "specs"
+default-type = "requirements"
+status = "active"
+legacy-keys = ["FR-{n}"]
+```
+
+For OpenSpec:
+
+```toml
+[[roots]]
+path = "openspec/specs"
+default-type = "requirements"
+status = "active"
+```
+
+| | Spec Kit | OpenSpec |
+| --- | --- | --- |
+| Works | `covers: FR-001` links a test, a renamed cited file gives SD606, `context` | a broken link gives SD102, a renamed cited file gives SD606, `context` |
+| Does not work | Each feature starts at FR-001, and 1 tag covers the FR-001 of each feature. `check` does not warn | A `covers:` tag cannot name a requirement, because it is a heading |
+
+Without `status`, `check` reports SD304 for each file of the root. Do not map `openspec/changes`: the archive step of OpenSpec moves files, and `check` reports each old id (SD202).
+
+To move the project into the layout of spec-dna, run `spec-dna import speckit` or `spec-dna import openspec` after `init`. `import` proves that each requirement sentence and each id stay, and it deletes no file ([import](../commands.md#import)). On 2026-12-11, both mappings and both imports ran on a small project of Spec Kit 1.5.0 and of OpenSpec 2.3.0.
+
 ## Turn on the change process
 
 When the team is ready, run `spec-dna init --reconfigure`. Choose the policy `three-class` or `two-class`. From then on, a change of a requirement needs an intent folder. In the profiles `standard` and `strict`, `check` reports SD921 for a change with no intent folder. [The change guide](change.md) gives the steps.
