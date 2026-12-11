@@ -234,16 +234,20 @@ def cells(line):
     return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)]
 
 
-def record(header, row):
-    """One row of a table as a title line and a paragraph."""
-    row = (row + [""] * len(header))[: len(header)]
-    body = max(range(len(header)), key=lambda i: len(row[i].split()))
-    title = 1 if body == 0 and len(header) > 1 else 0
-    head = f"**{row[title]}**" if row[title] else ""
+def record(header, body, row):
+    """One row of a table: the first cell as a title line with the short cells,
+    then the cell of the column `body` as a paragraph. Each other cell keeps the
+    name of its column, so a row reads the same way as the next one."""
+    title = row[0] if body else ""
+    # A long first cell is not set in bold.
+    head = f"**{title}**" if 0 < len(title.split()) <= 12 else title
     for i, value in enumerate(row):
-        if i not in (title, body) and value:
+        if i not in (0, body) and value:
             head += f" · {header[i]}: {value}"
-    return ['<div class="record">', "", head, "", row[body], "", "</div>"]
+    text = row[body]
+    if text and len(header) > 2:
+        text = f"*{header[body]}:* {text}"
+    return ['<div class="record">', "", head, "", text, "", "</div>"]
 
 
 def records(text):
@@ -263,13 +267,18 @@ def records(text):
             i += 1
             continue
         end = i + 2
-        while end < len(lines) and lines[end].startswith("|"):
+        # A row can omit its first pipe. A blank line ends the table.
+        while end < len(lines) and lines[end].strip() and "|" in lines[end]:
             end += 1
-        header, rows = cells(lines[i]), [cells(r) for r in lines[i + 2 : end]]
+        header = cells(lines[i])
+        rows = [(cells(r) + [""] * len(header))[: len(header)] for r in lines[i + 2 : end]]
         if any(len(c.split()) > LONG_CELL for r in rows for c in r):
+            # One column of text for the whole table: the longest after the first.
+            columns = range(1, len(header)) or range(1)
+            body = max(columns, key=lambda c: sum(len(r[c].split()) for r in rows))
             out.append("")
             for row in rows:
-                out += record(header, row)
+                out += record(header, body, row)
             out.append("")
         else:
             out += lines[i:end]

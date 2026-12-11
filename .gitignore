@@ -27,5 +27,8 @@ tmp/
 CLAUDE.local.md
 .playwright-mcp/
 
+# Python bytecode
+__pycache__/
+
 # Rust build output
 /target/

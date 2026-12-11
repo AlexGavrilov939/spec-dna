@@ -129,10 +129,8 @@ The table also has the keys `approval` and `approvers` (see [Approval in the bra
 In a new configuration of `standard` and `strict` with a policy other than `none`, `init` writes 2 more keys in the table `[change]`. Each key has a comment:
 
 ```toml
-# a diff with more files or more lines gets a higher-risk proposal (ADR 0040)
-large-change = { files = 100, lines = 10000 }
-# test gates and rule files: a change that edits one gets a higher-risk proposal (ADR 0040)
-watch-paths = ["**/AGENTS.md", "CONTRIBUTING.md"]
+large-change = { files = 100, lines = 10000 }  # a diff with more files or more lines gets a higher-risk proposal (ADR 0040)
+watch-paths = ["**/AGENTS.md", "CONTRIBUTING.md"]  # test gates and rule files: a change that edits one gets a higher-risk proposal (ADR 0040)
 ```
 
 The keys turn on the rows `size` and `watch` of the class floor ([config.md](config.md#the-class-floor)). No question asks for them, and the preview shows both lines. The list `watch-paths` can be empty. `--non-interactive` writes the detected list as globs. `lite` writes neither key. With `--reconfigure`, `init` keeps the keys that the file has, and it adds none. An answers key sets a key also with `--reconfigure` ([Answers file](#answers-file)).
