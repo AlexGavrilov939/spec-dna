@@ -111,15 +111,16 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 
 These rules apply:
 
-- A new id that 2 documents hold gives SD201 and no SD205. If the base already had the duplicate, or SD201 is off, the document with that id of its own is the head document.
+- A new id that 2 documents hold gives SD201 and no SD205, when SD201 is an error. If the base already had the duplicate, or a rule sets SD201 to a warning or off, the document with that id of its own is the head document.
 - A requirement name that 2 documents hold as an alias counts as lost.
 - A requirement that an alias or a move brings from another document counts only with the text of the base. SD205 compares the text without the destinations of its links. A requirement in its own document stays in force, also with another text.
 - A deletion gives SD202 and no SD205. With SD202 off, it gives neither. A deletion that only the new `spec-dna.toml` allows gives SD205.
-- SD205 does not report a status that SD304, SD401 or SD402 reports as a new finding of the same run. A defect that the base already has does not silence SD205. With that code off, SD205 reports the requirements that the status takes out of force. A requirement that leaves the document gives SD205 also then.
+- SD205 does not report a status that SD304, SD401 or SD402 reports as an error of the same run, for the same document. A defect that the base already has does not silence SD205. A code that a rule sets to a warning or off does not silence it either. SD205 then reports the requirements that the status takes out of force. A requirement that leaves the document gives SD205 also then.
+- The severity of SD205 is the stricter of the profile of the root of the base document and the profile of the root of the head document. A rule in `[rules]` still overrides it. A root where a rule turns SD205 off gives no severity, so the other root counts.
 - A `REMOVE` line clears SD205 only in the approved text of an `approved` spec, of a change whose intent is not `closed` in the base tree and in the head tree. The text is the text of the base tree. With `[change] approval = "branch"`, it is also the text at the approval commit of an approver. That commit must come before the first commit that removes the requirement, so a rework with 2 approvals passes.
 - A `REMOVE` line clears only the requirement that it names in the base. A line that names another requirement does not clear this one.
 - If the walk of the branch stops, no approval commit counts. The SD205 message for a requirement then ends with the reason. A shallow clone is such a stop ([ADR 0012](adr/0012-approval-in-the-branch.md)).
-- A line that the branch adds after the approval does not count. The status `approved` that only the head holds does not count either. SD205 does not read the hash of the line: SD914 does.
+- A line that the branch adds after the approval does not count. The status `approved` that only the head holds does not count either. A line counts only with the hash of the requirement in the base tree: the hash that `spec-dna show` prints, or the hash of the same text without link destinations, as SD914 reads it. A line with another hash does not count.
 - A file of the `intent` layer does not clear SD205 only because the diff has it. This is so also for a `draft` intent. In such a file, only a `REMOVE` line of an `approved` spec is a way.
 - One diagnostic names all the requirements that one document takes out of force. It gives at most 3 `REMOVE` lines to copy, with the hash of the base.
 - The diagnostic is on line 1 of the document of the head. If the head does not hold the document, it has the path of the base.
