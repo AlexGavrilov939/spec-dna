@@ -27,14 +27,14 @@ import urllib.parse
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = "https://github.com/AlexGavrilov939/spec-dna"
 BRANCH = "master"
-ASSETS = (".png", ".svg", ".jpg", ".gif")
+ASSETS = (".png", ".svg", ".jpg", ".jpeg", ".gif", ".webp")
 # The site makes this page: the folder of the decisions has no index page.
 ADR_INDEX = "docs/adr/README.md"
 
 SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)
 INLINE = re.compile(r"\]\((<[^>]*>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+\"[^\"]*\")?\)")
-DEFINITION = re.compile(r"^ {0,3}\[[^\]]+\]:\s+(\S+)")
-ATTRIBUTE = re.compile(r"\b(?:src|srcset|href)=\"([^\"]*)\"")
+DEFINITION = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:\s+(\S+)")
+ATTRIBUTE = re.compile(r"\b(?:src|srcset|href)=[\"']([^\"']*)[\"']")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
@@ -193,6 +193,15 @@ def staged(page):
     return page
 
 
+def body_of(text):
+    """The text of a page without its front matter, which the site would show."""
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 3)
+        if end >= 0:
+            return text[end + 5 :].lstrip("\n")
+    return text
+
+
 def rewrite(page, text, pages, assets, folders):
     """The text of a page with the links of the site."""
     lines = text.split("\n")
@@ -207,12 +216,14 @@ def rewrite(page, text, pages, assets, folders):
                 path = index
             if path in pages:
                 new = posixpath.relpath(staged(path), posixpath.dirname(staged(page)) or ".")
-            elif path.endswith(ASSETS):
+            elif path.lower().endswith(ASSETS):
                 assets.add(path)
                 continue
             else:
                 kind = "tree" if path in folders else "blob"
                 new = f"{REPO}/{kind}/{BRANCH}/{path}"
+            # `split` decoded the path, and a space would end the link.
+            new = new.replace(" ", "%20")
             if fragment:
                 new += "#" + fragment
             line = line[:start] + new + line[end:]
@@ -292,7 +303,7 @@ def build(out):
                 for adr in numbered("docs/adr", lambda n: n)
             )
         else:
-            body = read(page)
+            body = body_of(read(page))
         write(staged(page), rewrite(page, body, pages, assets, folders))
     write("SUMMARY.md", re.sub(
         r"\]\(([^)]+)\)", lambda m: f"]({staged(m.group(1))})", text))

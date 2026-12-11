@@ -4066,7 +4066,7 @@ fn ask(plan: &mut Plan, facts: &Facts, io: &mut Ask) -> Result<(), String> {
         let parts: Vec<String> = a.split_whitespace().map(str::to_string).collect();
         apply_parts(plan, &parts)?;
         io.say("    The main model sets the cost of each request.");
-        io.say("    The advisor reads the whole context at its own price each time that it is consulted, and the model-team line asks for a consult only in a change of class higher-risk. It is off by default (advisor=none), and on in the profile strict. In protocol 2 of the model-team measurement it gave no gain on the main measure at 1.49 times the cost (docs/team-measurement-2.md). Write advisor=fable to turn it on. It needs Fable access, or `fallback-advisor` gives the advice.");
+        io.say("    The advisor reads the whole context at its own price each time that it is consulted, and the model-team line asks for a consult only in a change of class higher-risk. It is off by default (advisor=none), and on in the profile strict. In protocol 2 of the model-team measurement it gave no gain on the main measure at 1.49 times the cost (docs/dev/team-measurement-2.md). Write advisor=fable to turn it on. It needs Fable access, or `fallback-advisor` gives the advice.");
         io.say("    `verifier` and `Explore` run only when the main session uses them.");
         io.say("    `none` turns a role off. Write advisor=<model>/<model of fallback-advisor> to set both.");
         let a = io.line(
