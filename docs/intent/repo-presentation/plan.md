@@ -27,13 +27,13 @@ status: approved
 
 ## Order
 
-- [ ] t1: Close the tails of 0.9.2: the 3 low notes, the amendment of ADR 0044, the old wording of the design and issue 217. Files: `src/`, `tests/`, `docs/`. Verify: a test for each message, and `check --all` with 0 errors.
-- [ ] t2: Add the files of a public repository: the conduct rules, the support page, the templates and the first contribution. Files: `CODE_OF_CONDUCT.md`, `SUPPORT.md`, `.github/`, `CONTRIBUTING.md`. Verify: `pre-commit run --all-files`.
-- [ ] t3: Add the install script, the metadata of `cargo binstall` and the install page. Files: `install.sh`, `Cargo.toml`, `tests/`, `docs/`, `SECURITY.md`. Verify: a test installs into a temporary home, and `shellcheck` passes.
-- [ ] t4: Keep one short entry for each release and move the long notes to release pages. Files: `CHANGELOG.md`, `docs/`, `.github/`, `tests/`, `CONTRIBUTING.md`, `.claude/agents/`. Verify: a test finds each old section in its release page.
-- [ ] t5: Move the internal pages and build the site with search. Files: `docs/`, `site/`, `scripts/`, `tests/`, `.github/`, `.gitignore`, `AGENTS.md`, `spec-dna.toml`. Verify: the build checks each link of the pages and of the site.
-- [ ] t6: Record the demo from the real binary. Files: `scripts/`, `docs/`, `tests/`. Verify: a test fails when the recording and the output differ.
-- [ ] t7: Write the new README. Files: `README.md`, `examples/`, `docs/`, `tests/`. Verify: at most 150 lines, and each command in it runs.
+- [x] t1: Close the tails of 0.9.2: the 3 low notes, the amendment of ADR 0044, the old wording of the design and issue 217. Files: `src/`, `tests/`, `docs/`. Verify: a test for each message, and `check --all` with 0 errors.
+- [x] t2: Add the files of a public repository: the conduct rules, the support page, the templates and the first contribution. Files: `CODE_OF_CONDUCT.md`, `SUPPORT.md`, `.github/`, `CONTRIBUTING.md`. Verify: `pre-commit run --all-files`.
+- [x] t3: Add the install script, the metadata of `cargo binstall` and the install page. Files: `install.sh`, `Cargo.toml`, `tests/`, `docs/`, `SECURITY.md`. Verify: a test installs into a temporary home, and `shellcheck` passes.
+- [x] t4: Keep one short entry for each release and move the long notes to release pages. Files: `CHANGELOG.md`, `docs/`, `.github/`, `tests/`, `CONTRIBUTING.md`, `.claude/agents/`. Verify: a test finds each old section in its release page.
+- [x] t5: Move the internal pages and build the site with search. Files: `docs/`, `site/`, `scripts/`, `tests/`, `.github/`, `.gitignore`, `AGENTS.md`, `spec-dna.toml`. Verify: the build checks each link of the pages and of the site.
+- [x] t6: Record the demo from the real binary. Files: `scripts/`, `docs/`, `tests/`. Verify: a test fails when the recording and the output differ.
+- [x] t7: Write the new README. Files: `README.md`, `examples/`, `docs/`, `tests/`. Verify: at most 150 lines, and each command in it runs.
 
 ## Risks
 
