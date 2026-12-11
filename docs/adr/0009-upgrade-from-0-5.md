@@ -136,3 +136,7 @@ ADR 0001, ADR 0003 and ADR 0004 are accepted, and their text is locked. Read the
 - ADR 0004, "`init` and `check`": `upgrade` also removes an unedited generated file of an ended role, as ADR 0008 states.
 
 ## Amendments
+
+### 2026-12-11: `was-type` on a `research` document only
+
+This amends "Deletion proposals, `init` and rollback". SD202 reads `was-type` only on a document whose type in the base is `research`, the type that `upgrade` gives a former `note` or `change`. Thus each document that `upgrade` marked stays deletable. [ADR 0001](0001-information-model.md), amendment of 2026-12-11, gives the reason (issue 257).
