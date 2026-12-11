@@ -198,14 +198,20 @@ fn write_config(r: &Repo, c: &Config) {
 /// A project with `docs` committed on `main`, on the branch `work`. The base
 /// passes `check --all`.
 fn project_with(c: &Config, files: &[(String, String)]) -> Repo {
+    let r = project_with_defects(c, files);
+    let (code, out, err) = r.run(&["check", "--all"]);
+    assert_eq!(code, 0, "the base is not clean: {out}{err}");
+    r
+}
+
+/// Like `project_with`, and the base can have a defect that a code reports.
+fn project_with_defects(c: &Config, files: &[(String, String)]) -> Repo {
     let r = Repo::new();
     write_config(&r, c);
     for (path, text) in files {
         r.write(path, text);
     }
     r.commit("base");
-    let (code, out, err) = r.run(&["check", "--all"]);
-    assert_eq!(code, 0, "the base is not clean: {out}{err}");
     r.git(&["checkout", "-q", "-b", "work"]);
     r
 }
@@ -1775,4 +1781,307 @@ fn a_remove_line_added_after_an_approval_commit_does_not_clear_sd205() {
 fn guard_a_remove_line_in_the_approved_text_passes() {
     late_line(false, true).done();
     late_line(true, true).done();
+}
+
+// --- 4 routes that the check of the change found (rules 3, 4 and 5) ---
+
+/// A research document that takes `name` as an alias.
+fn alias_holder(r: &Repo, file: &str, name: &str) {
+    r.write(
+        &format!("docs/research/{file}.md"),
+        &format!("---\naliases:\n  - {name}\n---\n# {file}\n\nText.\n"),
+    );
+}
+
+/// F1: a requirement name that 2 documents hold as an alias counts as lost.
+fn f1(retired: bool) {
+    let mut f = Failures::default();
+    for d in WITH_REQS {
+        for profile in PROFILES {
+            let r = project(&Config::new(profile));
+            let text = d.without_requirement();
+            let text = if retired {
+                text.replacen("status: active", "status: retired", 1)
+            } else {
+                text
+            };
+            r.write(&d.path(), &text);
+            for name in ["a1", "a2"] {
+                alias_holder(&r, name, &format!("{}#{}", d.id, d.key()));
+            }
+            let result = gate(&r);
+            f.expect_sd205(
+                &format!("F1, retired {retired}"),
+                profile,
+                &result,
+                d,
+                &["takes the requirements ", &format!("`{}`", d.key())],
+            );
+        }
+    }
+    f.done();
+}
+
+#[test]
+fn f1_a_requirement_name_that_2_documents_hold_as_an_alias_counts_as_lost() {
+    f1(false);
+}
+
+#[test]
+fn f1_the_same_with_the_whole_document_retired() {
+    f1(true);
+}
+
+/// A document of the base with a defect that SD304 or SD402 reports.
+const LEGACY_REQ: &str = "# Legacy\n\n## Requirements\n\n- **old**: The pump SHALL beep.\n";
+
+/// F2: a requirement moves, with its text and an alias, into a document that
+/// the base holds with a defect.
+#[test]
+fn f2_a_holder_with_a_defect_of_the_base_does_not_silence_sd205() {
+    let mut f = Failures::default();
+    for (variant, front) in [
+        ("no status", ""),
+        ("superseded", "---\nstatus: superseded\n---\n"),
+    ] {
+        for profile in PROFILES {
+            let mut files = files_of(&ALL);
+            files.push((
+                "docs/requirements/legacy.md".into(),
+                format!("{front}{LEGACY_REQ}"),
+            ));
+            let r = project_with_defects(&Config::new(profile), &files);
+            r.write(&R.path(), &R.without_requirement());
+            let legacy = r.read("docs/requirements/legacy.md");
+            r.write(
+                "docs/requirements/legacy.md",
+                &format!(
+                    "{legacy}- **stop**: The controller SHALL stop the pump at 90 percent. <!-- aliases: requirements/pump#stop -->\n"
+                ),
+            );
+            let result = gate(&r);
+            f.expect_sd205(
+                &format!("F2, {variant}"),
+                profile,
+                &result,
+                &R,
+                &["takes the requirements `stop` out of force"],
+            );
+        }
+    }
+    f.done();
+}
+
+/// F2b: the base holds an id that 2 documents hold (SD201), and the change ends
+/// the first document.
+#[test]
+fn f2b_an_id_of_the_base_that_2_documents_hold_does_not_silence_sd205() {
+    let mut f = Failures::default();
+    for route in ["retired", "research"] {
+        for profile in PROFILES {
+            let mut files = files_of(&ALL);
+            files.push((
+                "docs/research/dup.md".into(),
+                "---\naliases:\n  - requirements/pump\n---\n# Dup\n\nText.\n".into(),
+            ));
+            let r = project_with_defects(&Config::new(profile), &files);
+            let words = if route == "retired" {
+                r.write(
+                    &R.path(),
+                    &R.text("").replacen("status: active", "status: retired", 1),
+                );
+                "takes the requirements `stop` out of force"
+            } else {
+                r.write(
+                    &R.path(),
+                    &format!("---\ntype: research\nstatus: active\n---\n{}", R.body),
+                );
+                draft_intent(&r, "routine");
+                "gives it the type `research`"
+            };
+            let result = gate(&r);
+            f.expect_sd205(&format!("F2b, {route}"), profile, &result, &R, &[words]);
+        }
+    }
+    f.done();
+}
+
+/// F3: a decision ends as `superseded`. The successor is an intent that is
+/// `accepted` (no way), or a decision that is `accepted` (the way).
+fn successor(kind: &str, profile: &'static str) -> (i32, String) {
+    let r = project(&Config::new(profile));
+    r.write(
+        &D.path(),
+        &D.text("")
+            .replacen("status: accepted", "status: superseded", 1),
+    );
+    r.write(
+        "docs/decisions/pump-b.md",
+        "---\nstatus: accepted\n---\n# Pump B\n\n## Decision Outcome\n\nB, the opposite of the old pump.\n",
+    );
+    if kind == "intent" {
+        r.write(
+            "docs/intent/flip/intent.md",
+            &format!(
+                "---\nstatus: accepted\nclass: routine\nsupersedes:\n  - {}\n---\n# Flip\n\n## Intent\n\nUse pump B.\n",
+                D.id
+            ),
+        );
+    } else {
+        let text = r.read("docs/decisions/pump-b.md");
+        r.write(
+            "docs/decisions/pump-b.md",
+            &text.replacen(
+                "status: accepted\n",
+                &format!("status: accepted\nsupersedes:\n  - {}\n", D.id),
+                1,
+            ),
+        );
+    }
+    gate(&r)
+}
+
+#[test]
+fn f3_an_intent_as_the_successor_of_a_decision_gives_sd205() {
+    let mut f = Failures::default();
+    for profile in PROFILES {
+        let result = successor("intent", profile);
+        f.expect_sd205("F3", profile, &result, &D, &[]);
+    }
+    f.done();
+}
+
+#[test]
+fn guard_f3_a_decision_as_the_successor_passes() {
+    let mut f = Failures::default();
+    for profile in PROFILES {
+        let result = successor("decision", profile);
+        f.expect_way("F3, a decision", profile, &result);
+    }
+    f.done();
+}
+
+/// F5: a requirement of `d` leaves its document. Another document of the same
+/// type, in the base, holds the key with `text`, and the change gives it the
+/// name of the requirement as an alias.
+fn f5(d: &Doc, text: &str, with_intent: bool, profile: &'static str) -> (i32, String) {
+    let holder = format!("docs/{}/brake.md", d.layer);
+    let section = if d.ty == "rule" {
+        "Rules"
+    } else {
+        "Requirements"
+    };
+    let body = format!("# Brake\n\n## {section}\n\n- **{}**: {text}\n", d.key());
+    let mut files = files_of(&ALL);
+    files.push((holder.clone(), format!("---\nstatus: active\n---\n{body}")));
+    let r = project_with(&Config::new(profile), &files);
+    r.write(&d.path(), &d.without_requirement());
+    r.write(
+        &holder,
+        &format!(
+            "---\nstatus: active\naliases:\n  - {}#{}\n---\n{body}",
+            d.id,
+            d.key()
+        ),
+    );
+    if with_intent {
+        draft_intent(&r, "routine");
+    }
+    gate(&r)
+}
+
+#[test]
+fn f5_a_requirement_that_an_alias_moves_onto_another_text_counts_as_lost() {
+    let mut f = Failures::default();
+    for d in WITH_REQS {
+        for with_intent in [false, true] {
+            for profile in PROFILES {
+                // The opposite of the text of the base.
+                let result = f5(d, "The pump SHALL NOT stop.", with_intent, profile);
+                f.expect_sd205(
+                    &format!("F5, draft intent {with_intent}"),
+                    profile,
+                    &result,
+                    d,
+                    &["takes the requirements "],
+                );
+            }
+        }
+    }
+    f.done();
+}
+
+#[test]
+fn guard_f5_a_requirement_that_moves_with_its_text_passes() {
+    let mut f = Failures::default();
+    for d in WITH_REQS {
+        for profile in PROFILES {
+            // The text of the base: the hash is the hash of the base.
+            let line = d
+                .text("")
+                .lines()
+                .find(|l| l.starts_with(&format!("- **{}**:", d.key())))
+                .unwrap()
+                .split_once(": ")
+                .unwrap()
+                .1
+                .to_string();
+            let result = f5(d, &line, false, profile);
+            f.expect_no(
+                &format!("F5, the same text, {}", d.id),
+                profile,
+                &result,
+                &["SD202", "SD205"],
+            );
+        }
+    }
+    f.done();
+}
+
+// --- 2 guards of the rules that the fixes must keep ---
+
+#[test]
+fn guard_a_requirement_edited_in_its_own_document_gives_no_sd205() {
+    let mut f = Failures::default();
+    for d in WITH_REQS {
+        for profile in PROFILES {
+            let r = project(&Config::new(profile));
+            let text = d.text("").replacen("SHALL", "SHALL NOT", 1);
+            r.write(&d.path(), &text);
+            // SD921 reports the edit, so the exit code is not asserted.
+            let result = gate(&r);
+            f.expect_no(
+                &format!("edited in place, {}", d.id),
+                profile,
+                &result,
+                &["SD202", "SD205"],
+            );
+        }
+    }
+    f.done();
+}
+
+#[test]
+fn guard_a_status_that_sd401_reports_gives_one_sd205_for_the_document() {
+    let mut f = Failures::default();
+    for profile in PROFILES {
+        let r = project(&Config::new(profile));
+        // Both requirements of the rule leave, and the status steps back.
+        let text = "---\nstatus: draft\n---\n# Valve\n\n## Rules\n";
+        r.write(&U.path(), text);
+        let (_, out) = gate(&r);
+        let label = format!("SD401 and 2 requirements, {profile}");
+        if lines_of(&out, "SD401").len() != 1 {
+            f.push(&label, "not 1 line of SD401".into(), &out);
+        }
+        let found = lines_of(&out, "SD205");
+        if found.len() != 1 || !found[0].contains("`rules/valve` is in force in the base") {
+            f.push(
+                &label,
+                format!("{} lines of SD205, not 1", found.len()),
+                &out,
+            );
+        }
+    }
+    f.done();
 }
