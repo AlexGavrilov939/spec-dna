@@ -1,0 +1,27 @@
+/* The documentation site: the changes to the default theme of mdBook. */
+:root { --content-max-width: 860px; }
+
+/* Tables use the full width of the text, and a cell starts at its top. */
+.content table { width: 100%; margin: 1em 0; }
+.content table th, .content table td { text-align: left; vertical-align: top; padding: 6px 10px; }
+
+/* A long command or message goes to the next line: no text leaves the box. */
+.content pre > code { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* scripts/site.py writes 1 record for each row of a table with long cells. */
+.content .record { border-block-start: 1px solid var(--table-border-color); }
+.content .record > p { margin-block: .6em; }
+.content .record > p:first-child { margin-block-end: .2em; }
+
+/* The theme that the reader selects gives the image, not the computer. */
+.content .figure, .content .mark { margin: 1em 0; }
+.content .figure img { display: block; max-width: 100%; height: auto; }
+.on-dark, .coal .on-light, .navy .on-light, .ayu .on-light { display: none !important; }
+.coal .on-dark, .navy .on-dark, .ayu .on-dark { display: block !important; }
+.coal .mark .on-dark, .navy .mark .on-dark, .ayu .mark .on-dark { display: inline !important; }
+
+/* On a narrow screen, a large figure keeps a size that a person can read. */
+@media (max-width: 700px) {
+  .content .figure { overflow-x: auto; }
+  .content .figure img { max-width: none; width: 660px; }
+}

@@ -12,7 +12,8 @@ spec-dna init --dry-run         # the preview only
 spec-dna init --non-interactive # the detected defaults
 spec-dna init --answers a.toml  # the answers of a file
 spec-dna init --reconfigure     # the questions again, with the current values as defaults
-spec-dna init --approver you@example.test   # the approver of the branch rule; the flag can repeat
+# the approver of the branch rule; the flag can repeat
+spec-dna init --approver you@example.test
 ```
 
 Without a terminal (for example, when an agent runs `init`), `init` uses the detected defaults, as `--non-interactive` does. If `spec-dna.toml` exists and you do not set `--reconfigure`, `init` updates the agent adapters, as in 0.1. If the file has a `[harness]` table, it also updates the harness files ([Upgrade](#upgrade)). `spec-dna upgrade` writes the same files when it moves the pin.
@@ -128,8 +129,10 @@ The table also has the keys `approval` and `approvers` (see [Approval in the bra
 In a new configuration of `standard` and `strict` with a policy other than `none`, `init` writes 2 more keys in the table `[change]`. Each key has a comment:
 
 ```toml
-large-change = { files = 100, lines = 10000 }  # a diff with more files or more lines gets a higher-risk proposal (ADR 0040)
-watch-paths = ["**/AGENTS.md", "CONTRIBUTING.md"]  # test gates and rule files: a change that edits one gets a higher-risk proposal (ADR 0040)
+# a diff with more files or more lines gets a higher-risk proposal (ADR 0040)
+large-change = { files = 100, lines = 10000 }
+# test gates and rule files: a change that edits one gets a higher-risk proposal (ADR 0040)
+watch-paths = ["**/AGENTS.md", "CONTRIBUTING.md"]
 ```
 
 The keys turn on the rows `size` and `watch` of the class floor ([config.md](config.md#the-class-floor)). No question asks for them, and the preview shows both lines. The list `watch-paths` can be empty. `--non-interactive` writes the detected list as globs. `lite` writes neither key. With `--reconfigure`, `init` keeps the keys that the file has, and it adds none. An answers key sets a key also with `--reconfigure` ([Answers file](#answers-file)).
@@ -366,7 +369,8 @@ change-policy = "three-class"   # "three-class", "two-class" or "none"
 change-large-change = { files = 100, lines = 10000 }  # replaces the default of large-change
 change-watch-paths = ["CONTRIBUTING.md"]  # globs; [] for none; replaces the detected list
 gate = "block"                  # "block", "warn" or "off"; not used with the policy "none"
-approvers = ["you@example.test"]  # persons only; [] for none; an agent address gives exit code 2
+# persons only; [] for none; an agent address gives exit code 2
+approvers = ["you@example.test"]
 evidence = "warning"            # "profile", "off", "warning" or "error"
 evidence-style = "both"         # "covers", "verified-by" or "both"
 language = "en"
@@ -375,14 +379,16 @@ amendment-headings = ["Nachtrag"]
 mapping = "accept"
 drop = ["docs/archive"]         # detected roots to drop
 budgets = "default"             # "default", "relaxed", "tight" or "off"
-adapters = ["agents-md", "claude-md", "skill"]  # also "agents-skills" in standard and strict, or "none"
+# also "agents-skills" in standard and strict, or "none"
+adapters = ["agents-md", "claude-md", "skill"]
 ci = "github"                   # "github", "gitlab" or "none"
 hook = "pre-commit"             # "pre-commit", "husky", "lefthook" or "none"
 base = "main"
 harness = "lean"                # "none", "lean" or "full"
 harness-models = ["orchestrator=opus:xhigh", "verifier=sonnet:medium", "advisor=fable/opus"]
 harness-deny = ["NotebookEdit"] # tools that no agent gets; replaces the default
-harness-skills = ["brainstorm", "specify", "clarify", "write-plan", "review", "finish", "post-mortem"]  # [] for none; the default follows the policy and the level
+# [] for none; the default follows the policy and the level
+harness-skills = ["brainstorm", "specify", "clarify", "write-plan", "review", "finish", "post-mortem"]
 harness-review-md = true
 harness-protect-tests = "fix-branches"  # "fix-branches", "always" or "off"
 evals = "skeleton"              # "none" or "skeleton"

@@ -17,9 +17,11 @@ curl -fsSL https://raw.githubusercontent.com/AlexGavrilov939/spec-dna/master/ins
 Run these commands in the root of your git repository:
 
 ```sh
-spec-dna init                # asks the questions with the detected defaults, shows a preview, then asks for a confirmation
+# asks the questions with the detected defaults, shows a preview, then asks for a confirmation
+spec-dna init
 spec-dna check
-git add spec-dna.toml AGENTS.md CLAUDE.md REVIEW.md .claude evals   # `init` prints the full `git add` command
+# `init` prints the full `git add` command
+git add spec-dna.toml AGENTS.md CLAUDE.md REVIEW.md .claude evals
 git commit -m "build: adopt spec-dna"
 ```
 
@@ -89,7 +91,8 @@ A document needs no `type:` line in the folder of its layer. To set another type
 ```sh
 spec-dna new requirements loans          # docs/requirements/loans.md
 spec-dna new decision pump-choice        # docs/decisions/pump-choice.md
-spec-dna new rule water                  # docs/rules/water.md: rules that every change in its scope keeps
+# docs/rules/water.md: rules that every change in its scope keeps
+spec-dna new rule water
 spec-dna new incident 2026-11-flooded-bed
 spec-dna new terms                       # docs/terms.md: a top file has no id
 spec-dna new intent add-drip-lines       # docs/intent/add-drip-lines/intent.md: one change
@@ -122,14 +125,19 @@ A person can run the same commands. [Daily use](#daily-use) lists them. The skil
 ## Daily use
 
 ```sh
-spec-dna context src/library/loans.py   # before you change a file: the sections that cite it
+# before you change a file: the sections that cite it
+spec-dna context src/library/loans.py
 spec-dna context requirements/loans     # a document, its dependencies and its decisions
 spec-dna show requirements/loans#loan-period   # one section or requirement
 spec-dna check                          # before a commit: exit 1 on a new error
-spec-dna mv requirements/loans requirements/circulation/loans  # move a document; the old id stays as an alias
-spec-dna mv requirements/loans#loan-period requirements/policy # move a requirement into the document `requirements/policy`
-spec-dna mv requirements/loans#holds requirements/loans#fines requirements/circulation  # split: move 2 sections into a new document
-spec-dna show --conventions decision    # the project rules for a type: `[conventions]` in spec-dna.toml
+# move a document; the old id stays as an alias
+spec-dna mv requirements/loans requirements/circulation/loans
+# move a requirement into the document `requirements/policy`
+spec-dna mv requirements/loans#loan-period requirements/policy
+# split: move 2 sections into a new document
+spec-dna mv requirements/loans#holds requirements/loans#fines requirements/circulation
+# the project rules for a type: `[conventions]` in spec-dna.toml
+spec-dna show --conventions decision
 ```
 
 `check` warns when a change removes a path or an identifier that a document cites (SD606, SD607). Update that document in the same change. For an accepted decision, do not change its text. Add an amendment section (`## Amendments`) that names the new path or identifier. To make these warnings errors, set `[rules] drift = "error"`, or use the `strict` profile.
@@ -155,7 +163,8 @@ A change is a folder `docs/intent/<slug>/` with an intent, a spec and a plan. Qu
 spec-dna new intent sensor-timeout   # docs/intent/sensor-timeout/intent.md: start a change
 spec-dna next sensor-timeout         # the checklist to the next gate
 spec-dna status                      # each change, its class, its stage and its next gate
-spec-dna finish sensor-timeout       # apply the delta, check the evidence, delete the folder
+# apply the delta, check the evidence, delete the folder
+spec-dna finish sensor-timeout
 ```
 
 `next` marks each line done or open. Its last line gives the edit that approves the artifact. To approve a document, run `spec-dna approve <slug> <artifact>` in a terminal of your own. The command sets the status and commits it alone. `finish` works in the working tree and commits nothing. `spec-dna finish <slug> --dry-run` prints the diff only. [The change guide](guides/change.md) takes one change from the intent to `finish`.
@@ -254,7 +263,8 @@ v=0.8.2 t=aarch64-apple-darwin
 d="${SPEC_DNA_VERSIONS:-${XDG_DATA_HOME:-$HOME/.local/share}/spec-dna/versions}/$v/bin"
 base=https://github.com/AlexGavrilov939/spec-dna/releases/download/v$v
 curl -fsSLO "$base/spec-dna-$v-$t" -fsSLO "$base/SHA256SUMS"
-shasum -a 256 -c --ignore-missing SHA256SUMS && mkdir -p "$d" && install -m 755 "spec-dna-$v-$t" "$d/spec-dna"     # Linux: sha256sum -c --ignore-missing SHA256SUMS
+# Linux: sha256sum -c --ignore-missing SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS && mkdir -p "$d" && install -m 755 "spec-dna-$v-$t" "$d/spec-dna"
 ```
 
 To build from source, use the folder `<versions>/<pin>` as the root of `cargo install`:

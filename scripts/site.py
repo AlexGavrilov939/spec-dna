@@ -38,6 +38,15 @@ ATTRIBUTE = re.compile(r"\b(?:src|srcset|href)=[\"']([^\"']*)[\"']")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
+# A part of a page that GitHub shows and the site does not.
+SKIP = re.compile(r"<!-- site: skip -->\n.*?<!-- site: end -->\n?", re.S)
+PICTURE = re.compile(
+    r'<picture>\s*<source media="\(prefers-color-scheme: dark\)" srcset="([^"]+)">\s*'
+    r'<img alt="([^"]*)" src="([^"]+)"([^>]*)>\s*</picture>'
+)
+SEPARATOR = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*(?::?-+:?)?\s*$")
+# A table with a longer cell than this is not readable as a table.
+LONG_CELL = 30
 
 
 def read(path):
@@ -202,6 +211,72 @@ def body_of(text):
     return text
 
 
+def themed(text):
+    """`<picture>` follows the setting of the computer, and a reader of the site
+    selects a theme. Thus the site gets 2 images, and the style sheet shows 1."""
+
+    def both(m):
+        dark, alt, light, more = m.groups()
+        kind = "mark" if "width=" in more else "figure"
+        return (
+            f'<div class="{kind}">\n'
+            f'<img class="on-light" alt="{alt}" src="{light}"{more}>\n'
+            f'<img class="on-dark" alt="{alt}" src="{dark}"{more}>\n'
+            "</div>"
+        )
+
+    return PICTURE.sub(both, text)
+
+
+def cells(line):
+    line = line.strip().removeprefix("|")
+    line = line[:-1] if line.endswith("|") and not line.endswith("\\|") else line
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)]
+
+
+def record(header, row):
+    """One row of a table as a title line and a paragraph."""
+    row = (row + [""] * len(header))[: len(header)]
+    body = max(range(len(header)), key=lambda i: len(row[i].split()))
+    title = 1 if body == 0 and len(header) > 1 else 0
+    head = f"**{row[title]}**" if row[title] else ""
+    for i, value in enumerate(row):
+        if i not in (title, body) and value:
+            head += f" · {header[i]}: {value}"
+    return ['<div class="record">', "", head, "", row[body], "", "</div>"]
+
+
+def records(text):
+    """Writes each table that has a long cell as records. GitHub keeps the table."""
+    lines = text.split("\n")
+    inside = {number for number, _, _ in prose(text)}
+    out, i = [], 0
+    while i < len(lines):
+        table = (
+            i in inside
+            and lines[i].startswith("|")
+            and i + 1 < len(lines)
+            and SEPARATOR.match(lines[i + 1])
+        )
+        if not table:
+            out.append(lines[i])
+            i += 1
+            continue
+        end = i + 2
+        while end < len(lines) and lines[end].startswith("|"):
+            end += 1
+        header, rows = cells(lines[i]), [cells(r) for r in lines[i + 2 : end]]
+        if any(len(c.split()) > LONG_CELL for r in rows for c in r):
+            out.append("")
+            for row in rows:
+                out += record(header, row)
+            out.append("")
+        else:
+            out += lines[i:end]
+        i = end
+    return "\n".join(out)
+
+
 def rewrite(page, text, pages, assets, folders):
     """The text of a page with the links of the site."""
     lines = text.split("\n")
@@ -303,14 +378,16 @@ def build(out):
                 for adr in numbered("docs/adr", lambda n: n)
             )
         else:
-            body = body_of(read(page))
+            body = records(themed(SKIP.sub("", body_of(read(page)))))
         write(staged(page), rewrite(page, body, pages, assets, folders))
     write("SUMMARY.md", re.sub(
         r"\]\(([^)]+)\)", lambda m: f"]({staged(m.group(1))})", text))
     for asset in sorted(assets):
         os.makedirs(os.path.dirname(os.path.join(src, asset)), exist_ok=True)
         shutil.copyfile(os.path.join(ROOT, asset), os.path.join(src, asset))
-    shutil.copyfile(os.path.join(ROOT, "site/book.toml"), os.path.join(out, "book.toml"))
+    for name in ("book.toml", "custom.css"):
+        shutil.copyfile(os.path.join(ROOT, "site", name), os.path.join(out, name))
+    shutil.copytree(os.path.join(ROOT, "site/theme"), os.path.join(out, "theme"), dirs_exist_ok=True)
     mdbook = os.environ.get("MDBOOK", "mdbook")
     book = os.path.join(out, "book")
     subprocess.run([mdbook, "build", out, "--dest-dir", book], check=True)

@@ -7,9 +7,11 @@
 
 **Catch the changes that break your specifications, and give each AI agent only the parts that it needs.**
 
+<!-- site: skip -->
 [![CI](https://github.com/AlexGavrilov939/spec-dna/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/AlexGavrilov939/spec-dna/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/AlexGavrilov939/spec-dna)](https://github.com/AlexGavrilov939/spec-dna/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+<!-- site: end -->
 
 spec-dna is a CLI that checks the Markdown specifications in your git repository: requirements, decisions and rules. It is for a team or a person who lets coding agents change code that those documents describe.
 
@@ -40,9 +42,9 @@ The script installs the binary to `~/.local/bin` after its SHA-256 sum agrees, a
 In your git repository:
 
 ```sh
-spec-dna init                   # in a terminal, shows a preview and asks first
+spec-dna init                   # asks first, in a terminal
 spec-dna check --all            # checks the whole tree
-spec-dna context src/app.py     # use your own file: the sections for it, before an edit
+spec-dna context src/app.py     # the rules for 1 file, before an edit
 ```
 
 By default, `init` also adds a change process, a harness for Claude Code and eval files. The [quickstart](docs/quickstart.md) shows how to take the checks only.
@@ -98,6 +100,7 @@ Tested on 2026-12-11 with a small project of each tool. [The adoption guide](doc
 
 [Commands](docs/commands.md) gives each command and option.
 
+<!-- site: skip -->
 ## Documentation
 
 The [documentation site](https://alexgavrilov939.github.io/spec-dna/) has search. The same pages are in [docs/](docs/README.md).
@@ -114,3 +117,4 @@ spec-dna is a Rust binary with 4 dependencies and no network code. [CONTRIBUTING
 ## License
 
 [Apache-2.0](LICENSE)
+<!-- site: end -->

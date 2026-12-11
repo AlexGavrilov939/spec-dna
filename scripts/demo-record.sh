@@ -63,7 +63,7 @@ context="context src/cancel.py"
       print "cmd b " cmd
     }
     bad && $0 != "" {
-      if ($0 ~ /^SD6[0-9][0-9] fix:/ || $0 ~ /^spec-dna check:/) leave_out()
+      if ($0 ~ /^SD[0-9]+ fix:/ || $0 ~ /^spec-dna check:/) leave_out()
       else { print "out c " $0; cut = 0 }
     }
     END {
@@ -101,17 +101,18 @@ render() {
   awk -v bg="$1" -v border="$2" -v fg="$3" -v muted="$4" \
     -v red="$5" -v yellow="$6" -v green="$7" -v blue="$8" '
     BEGIN {
-      cols = 92      # characters in one line
+      cols = 76      # characters in one line: a phone can read this width
       cw = 868       # width of a character, in 1/100 px
       lh = 20        # line height in px
       left = 20
       top = 56       # baseline of the first line
       period = 24000 # one loop, in ms
-      clear = 23200  # the screen empties here, before the next loop
+      clear = 23500  # the screen empties here, before the next loop
       # The time at which each slot appears, in ms.
-      at["a"] = 500; at["b"] = 2000; at["c"] = 3400; at["d"] = 6000
-      at["e"] = 10000; at["f"] = 11500; at["g"] = 13500
-      typed["b"] = 1000; typed["f"] = 1500
+      # The first slot shows from the start, so no frame is empty.
+      at["a"] = 0; at["b"] = 400; at["c"] = 1700; at["d"] = 4500
+      at["e"] = 7500; at["f"] = 9000; at["g"] = 11000
+      typed["b"] = 900; typed["f"] = 1400
       slots = "abcdefg"
     }
     function px(v) { return sprintf("%d.%02d", int(v / 100), v % 100) }
@@ -180,7 +181,7 @@ render() {
       } else wrap(kind, slot, text, "", "  ")
     }
     END {
-      width = 840
+      width = 2 * left + int(cols * cw / 100 + 0.99)
       height = top + (rows - 1) * lh + 22
       label = "A recording of spec-dna in a terminal. An agent renames a cited function and rewrites an accepted decision. spec-dna check reports error SD405 and stops the change. After the fix, spec-dna context gives the agent the sections for the file."
       printf "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 %d %d\" width=\"%d\" height=\"%d\" role=\"img\" aria-label=\"%s\">\n", width, height, width, height, label
@@ -190,7 +191,8 @@ render() {
       # Without animation, each line shows: the final state.
       for (i = 1; i <= length(slots); i++) {
         s = substr(slots, i, 1)
-        printf "@keyframes %s{0%%{opacity:0}%s{opacity:1}%s,100%%{opacity:0}}\n", s, pct(at[s]), pct(clear)
+        if (at[s] > 0) printf "@keyframes %s{0%%{opacity:0}%s{opacity:1}%s,100%%{opacity:0}}\n", s, pct(at[s]), pct(clear)
+        else printf "@keyframes %s{0%%{opacity:1}%s,100%%{opacity:0}}\n", s, pct(clear)
         printf ".%s{animation:%s %ds step-end infinite}\n", s, s, period / 1000
         if (!(s in chars)) continue
         w = px(chars[s] * cw)
