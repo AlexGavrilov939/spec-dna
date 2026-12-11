@@ -1,6 +1,8 @@
 //! Integration tests of SD202 (`id-removed`). The layer of the base document
 //! decides: a layer with `keep = "until-finished"` allows a deletion. In a
-//! `forever` layer, only `was-type: note` or `was-type: change` allows it.
+//! `forever` layer, only `was-type: note` or `was-type: change` allows it, and
+//! only on a base document whose type is `research` (rule 7 of the change
+//! `in-force-ended`). The field on a document of another type lifts nothing.
 //! The helpers are small copies of the ones in tests/new_place.rs.
 
 use std::fs;
@@ -143,6 +145,35 @@ fn a_deleted_research_document_gives_sd202_unless_it_has_was_type() {
         "{out}"
     );
     assert_eq!(out.matches("error SD202").count(), 1, "{out}");
+}
+
+#[test]
+fn a_deleted_decision_with_was_type_gives_sd202() {
+    // Rule 7: `upgrade` writes `was-type` on a `research` document only.
+    let r = Repo::with("");
+    let body = "## Decision Outcome\n\nUse a timer.";
+    for was in ["note", "change"] {
+        r.write(
+            &format!("docs/decisions/former-{was}.md"),
+            &doc("decision", "accepted", &format!("was-type: {was}\n"), body),
+        );
+    }
+    r.commit();
+    let (code, out) = r.check();
+    assert_eq!(code, 0, "{out}");
+    for was in ["note", "change"] {
+        r.remove(&format!("docs/decisions/former-{was}.md"));
+    }
+    let (code, out) = r.check();
+    assert_eq!(code, 1, "{out}");
+    for was in ["note", "change"] {
+        assert!(
+            out.contains(&format!(
+                "SD202 id-removed: `decisions/former-{was}` was removed"
+            )),
+            "{out}"
+        );
+    }
 }
 
 #[test]

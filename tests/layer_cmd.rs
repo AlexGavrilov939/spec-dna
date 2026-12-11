@@ -878,3 +878,53 @@ fn an_unwritable_skill_folder_leaves_the_configuration_as_it_was() {
     let (code, out, err) = r.run(&["layer", "add", "summaries"]);
     assert_eq!(code, 0, "{out}{err}");
 }
+
+/// A document in force of each of 5 types, in the folder of its layer.
+const IN_FORCE: [(&str, &str); 5] = [
+    (
+        "docs/decisions/pump-kind.md",
+        "---\nstatus: accepted\n---\n# Pump kind\n\n## Decision Outcome\n\nUse a diaphragm pump.\n",
+    ),
+    (
+        "docs/requirements/pump.md",
+        "---\nstatus: active\n---\n# Pump\n\n## Requirements\n\n- **stop**: The pump SHALL stop at 90 percent.\n",
+    ),
+    (
+        "docs/rules/valve.md",
+        "---\nstatus: active\n---\n# Valve\n\n## Rules\n\n- **shut**: Each valve SHALL shut on a power loss.\n",
+    ),
+    (
+        "docs/interfaces/bus.md",
+        "---\nstatus: active\n---\n# Bus\n\n## Requirements\n\n- **frame**: The bus SHALL send one frame.\n",
+    ),
+    (
+        "docs/procedures/prime.md",
+        "---\nstatus: active\n---\n# Prime\n\nOpen the inlet.\n",
+    ),
+];
+
+#[test]
+fn guard_layer_add_summaries_gives_no_sd202_and_no_sd205() {
+    for profile in ["lite", "standard", "strict"] {
+        let r = Repo::raw(&format!(
+            "profile = \"{profile}\"\n\n[rules]\nSD608 = \"off\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
+        ));
+        for (path, text) in IN_FORCE {
+            let p = r.dir.join(path);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, text).unwrap();
+        }
+        git(&r.dir, &["add", "-A"]);
+        git(&r.dir, &["commit", "-q", "-m", "base"]);
+        let before = r.text();
+        let (code, out, err) = r.run(&["layer", "add", "summaries"]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        // The configuration differs from its text in the base, so `check` reads
+        // the base with the configuration of the base too.
+        assert_ne!(r.text(), before, "{profile}");
+        let (code, out, err) = r.run(&["check", "--base", "main"]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        assert!(!out.contains(" SD202 "), "{profile}: {out}");
+        assert!(!out.contains(" SD205 "), "{profile}: {out}");
+    }
+}

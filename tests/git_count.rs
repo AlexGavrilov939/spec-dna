@@ -155,3 +155,69 @@ fn a_refused_follow_up_costs_status_and_next_no_second_read() {
 
 const STATUS_REFUSED: usize = 68;
 const NEXT_REFUSED: usize = 69;
+
+/// A branch of a project with one document in force of each of 5 types. Its
+/// diff edits the text of 2 of them: no document is deleted, moved or retyped.
+fn a_text_edit_of_documents_in_force() -> Repo {
+    let r = Repo::with_config(
+        "profile = \"standard\"\n\n[change]\npolicy = \"three-class\"\n\n[rules]\nSD608 = \"off\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n",
+    );
+    r.write(REQ, VALVES);
+    for (path, body) in [
+        (
+            "docs/decisions/valve-kind.md",
+            "status: accepted\n---\n# Valve kind\n\n## Decision Outcome\n\nUse a ball valve.\n",
+        ),
+        (
+            "docs/rules/power.md",
+            "status: active\n---\n# Power\n\n## Rules\n\n- **shut**: Each valve SHALL shut on a power loss.\n",
+        ),
+        (
+            "docs/interfaces/bus.md",
+            "status: active\n---\n# Bus\n\nThe bus.\n",
+        ),
+        (
+            "docs/procedures/flush.md",
+            "status: active\n---\n# Flush\n\nOpen the inlet.\n",
+        ),
+    ] {
+        r.write(path, &format!("---\n{body}"));
+    }
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    for path in ["docs/interfaces/bus.md", "docs/procedures/flush.md"] {
+        r.write(path, &format!("{}\nOne more line.\n", r.read(path)));
+    }
+    r.commit("text");
+    r
+}
+
+/// Rule 13 of the change `in-force-ended`: SD205 starts no git program. The
+/// numbers are the numbers of `check` before the code SD205 exists.
+#[test]
+fn a_diff_that_ends_no_document_costs_check_no_new_git_program() {
+    let r = a_text_edit_of_documents_in_force();
+    let (calls, _) = git_calls(&r, &["check", "--base", "main"]);
+    // A program `git` that logs nothing would pass the limit below.
+    assert!(calls > 0, "no git program was counted");
+    assert!(calls <= CHECK_TEXT, "check runs {calls} git programs");
+    // With a change of spec-dna.toml, `check` reads the base with its own
+    // configuration, which is the path of rule 8. The change is alone (SD503).
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&["merge", "-q", "--ff-only", "feature"]);
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "feature"]);
+    let config = r.read("spec-dna.toml");
+    r.write("spec-dna.toml", &format!("{config}\n# The roots stay.\n"));
+    r.commit("comment");
+    let (calls, _) = git_calls(&r, &["check", "--base", "main"]);
+    assert!(calls > 0, "no git program was counted");
+    assert!(
+        calls <= CHECK_CONFIG,
+        "check runs {calls} git programs after a change of spec-dna.toml"
+    );
+}
+
+const CHECK_TEXT: usize = 22;
+const CHECK_CONFIG: usize = 26;

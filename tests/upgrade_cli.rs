@@ -3184,3 +3184,123 @@ fn upgrade_gives_no_note_on_calls_with_the_key_or_with_no_call() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(call_notes(&out).is_empty(), "{out}");
 }
+
+// --- `upgrade` ends no document in force (change `in-force-ended`) ---
+
+/// The `check` of `rev..worktree` gives no SD202 and no SD205.
+fn assert_no_document_ended(repo: &Repo, rev: &str) {
+    let (code, out, err) = repo.run(&["check", "--base", rev]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains(" SD202 "), "{out}");
+    assert!(!out.contains(" SD205 "), "{out}");
+}
+
+#[test]
+fn guard_the_upgrade_of_a_0_5_project_gives_no_sd202_and_no_sd205() {
+    // The fixture has notes, a done change and documents of the type `spec`.
+    let repo = Repo::from_fixture("v05", &[]);
+    for (path, line) in [
+        ("docs/notes/research.md", "type: note"),
+        ("docs/changes/tune-pump.md", "status: done"),
+    ] {
+        assert!(repo.read(path).contains(line), "{path}: no `{line}`");
+    }
+    assert!(
+        repo.read("spec-dna.toml")
+            .contains("default-type = \"spec\"")
+    );
+    let (code, out, err) = upgrade(&repo, &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    repo.commit("upgrade");
+    assert_no_document_ended(&repo, "HEAD~1");
+    // Each document that `upgrade` marked stays deletable (rule 7).
+    let marked = [
+        ("docs/changes/tune-pump.md", "was-type: change"),
+        ("docs/lab/seed-trial.md", "was-type: note"),
+        ("docs/notes/research.md", "was-type: note"),
+    ];
+    for (path, line) in marked {
+        assert!(repo.read(path).contains(line), "{path}: no `{line}`");
+        std::fs::remove_file(repo.dir.join(path)).unwrap();
+    }
+    repo.commit("delete");
+    let (_, out, _) = repo.run(&["check", "--base", "HEAD~1"]);
+    assert!(!out.contains(" SD202 "), "{out}");
+    assert!(!out.contains(" SD205 "), "{out}");
+}
+
+/// A project that pins 0.9.2, with these documents (path, type, status and the
+/// value of `was-type`; an empty value gives no line).
+fn project_0_9_2(docs: &[(&str, &str, &str, &str)]) -> Repo {
+    let repo = Repo::new();
+    repo.write(
+        "spec-dna.toml",
+        "spec-dna = \"0.9.2\"\nprofile = \"standard\"\n\n[rules]\nSD608 = \"off\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n",
+    );
+    for (path, ty, status, was) in docs {
+        let was = match *was {
+            "" => String::new(),
+            w => format!("was-type: {w}\n"),
+        };
+        let body = match *ty {
+            "decision" => "## Decision Outcome\n\nUse a timer.",
+            "requirements" => "## Requirements\n\n- **stop**: The pump SHALL stop.",
+            _ => "A study.",
+        };
+        repo.write(
+            path,
+            &format!("---\nstatus: {status}\n{was}---\n# Title\n\n{body}\n"),
+        );
+    }
+    repo.commit("project");
+    repo
+}
+
+/// The notes of the text of `upgrade` that name SD202.
+fn was_type_notes(out: &str) -> Vec<&str> {
+    out.lines()
+        .filter(|l| l.starts_with("note: ") && l.contains("SD202"))
+        .collect()
+}
+
+#[test]
+fn upgrade_notes_each_was_type_document_that_is_not_research() {
+    let repo = project_0_9_2(&[
+        ("docs/decisions/timer.md", "decision", "accepted", "note"),
+        (
+            "docs/requirements/pump.md",
+            "requirements",
+            "active",
+            "change",
+        ),
+        ("docs/research/study.md", "research", "active", "note"),
+    ]);
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let notes = was_type_notes(&out);
+    for path in ["docs/decisions/timer.md", "docs/requirements/pump.md"] {
+        let named: Vec<&&str> = notes.iter().filter(|n| n.contains(path)).collect();
+        assert_eq!(named.len(), 1, "{path}: {out}");
+        // The release that changes the rule, and the move that clears it.
+        for want in ["0.9.3", "spec-dna mv"] {
+            assert!(named[0].contains(want), "no `{want}`: {}", named[0]);
+        }
+    }
+    assert!(
+        notes.iter().all(|n| !n.contains("docs/research/study.md")),
+        "{out}"
+    );
+}
+
+#[test]
+fn guard_upgrade_gives_no_was_type_note_with_no_such_document() {
+    for docs in [
+        &[("docs/decisions/timer.md", "decision", "accepted", "")][..],
+        &[("docs/research/study.md", "research", "active", "note")][..],
+    ] {
+        let repo = project_0_9_2(docs);
+        let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(was_type_notes(&out).is_empty(), "{out}");
+    }
+}
