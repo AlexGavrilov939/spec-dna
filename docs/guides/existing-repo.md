@@ -87,8 +87,8 @@ status = "active"
 
 | | Spec Kit | OpenSpec |
 | --- | --- | --- |
-| Works | `covers: FR-001` links a test, a renamed cited file gives SD606, `context` | a broken link gives SD102, a renamed cited file gives SD606, `context` |
-| Does not work | Each feature starts at FR-001, and 1 tag covers the FR-001 of each feature. `check` does not warn | A `covers:` tag cannot name a requirement, because it is a heading |
+| Works | `covers: 001-photos/spec#FR-001` links a test to the FR-001 of 1 feature, a renamed cited file gives SD606, `context` | a broken link gives SD102, a renamed cited file gives SD606, `context` |
+| Does not work | A tag with no document id, such as `covers: FR-001`, links nothing, and `check` gives no message about it | A `covers:` tag cannot name a requirement, because it is a heading |
 
 Without `status`, `check` reports SD304 for each file of the root. Do not map `openspec/changes`: the archive step of OpenSpec moves files, and `check` reports each old id (SD202).
 

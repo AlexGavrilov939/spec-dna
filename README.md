@@ -40,8 +40,8 @@ The script installs the binary to `~/.local/bin` after its SHA-256 sum agrees, a
 In your git repository:
 
 ```sh
-spec-dna init                   # shows a preview, then writes
-spec-dna check --all            # lists each problem once
+spec-dna init                   # in a terminal, shows a preview and asks first
+spec-dna check --all            # checks the whole tree
 spec-dna context src/app.py     # use your own file: the sections for it, before an edit
 ```
 
@@ -51,10 +51,10 @@ By default, `init` also adds a change process, a harness for Claude Code and eva
 
 - **Fails only for new problems.** `check` compares your change with its base, so an old repository can start today ([the gate](docs/concepts.md#the-gate)).
 - **Gives an agent the context of a file.** `context` returns the rules and sections for that file. Where the project has summaries of its areas, they come before most of the detail ([context](docs/commands.md#context)).
-- **Runs an optional change process.** An intent, a spec and a plan, then `finish` applies the requirement edits ([the change guide](docs/guides/change.md)).
+- **Runs an optional change process.** An intent and a plan, and a spec for a higher-risk change. `finish` applies the requirement edits of the spec ([the change guide](docs/guides/change.md)).
 - **Takes proof from test reports.** A `covers:` tag counts when its test case passed. In `standard` and `strict`, a failed case is an error ([turn reports on](docs/guides/test-reports.md)).
-- **Asks for an independent acceptance.** A higher-risk change needs a record from an agent that did not build it ([the record](docs/config.md#the-acceptance-record)).
-- **Keeps summaries honest.** A summary pins what it rests on, and `check` fails when that text changes ([roll-up](docs/diagnostics.md#roll-up-sd641-to-sd649)).
+- **Asks for a second look.** In `standard` and `strict`, `finish` needs an acceptance record for a higher-risk change, and a second agent writes it ([the record](docs/config.md#the-acceptance-record)).
+- **Keeps summaries honest.** A summary pins what it rests on. In `standard` and `strict`, `check` fails when that text changes ([roll-up](docs/diagnostics.md#roll-up-sd641-to-sd649)).
 - **Proposes the class of a change.** `classify` reads the diff and writes nothing ([classify](docs/commands.md#classify)).
 - **Works with any agent.** One line in `AGENTS.md` for each agent that runs shell commands, and skills, hooks and roles for Claude Code ([agents](docs/agents.md)).
 
@@ -75,7 +75,7 @@ Your documents stay Markdown files in git, and the folder gives the type. A requ
 
 | Tool | Keep its files | Import |
 | --- | --- | --- |
-| Spec Kit 1.5.0 | links to `FR-001`, renamed cited files, `context` | `spec-dna import speckit` |
+| Spec Kit 1.5.0 | test links as `covers: <feature>/spec#FR-001`, renamed cited files, `context` | `spec-dna import speckit` |
 | OpenSpec 2.3.0 | links, renamed cited files, `context`; no `covers:` tag, because a requirement is a heading | `spec-dna import openspec` |
 
 Tested on 2026-12-11 with a small project of each tool. [The adoption guide](docs/guides/existing-repo.md#spec-kit-and-openspec) gives the configuration and its limits.
