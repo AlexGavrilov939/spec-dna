@@ -1580,8 +1580,9 @@ fn transitions_from(
         .map(|d| d.path.as_str())
         .collect();
     let ended = in_force_ended(force, base, (config, head), &deleted, ways);
-    out.extend(ended);
     let mut out = apply_severity(config, out);
+    // SD205 has its severity already: the stricter one of the 2 roots.
+    out.extend(ended);
     out.sort();
     out
 }
@@ -1611,7 +1612,8 @@ fn status_reported(
     was: Option<&Doc>,
     h: &Doc,
 ) -> bool {
-    let on = |code| config.severity(code, config.root_of(&h.path)).is_some();
+    // A code that a rule sets to a warning or off does not silence SD205.
+    let on = |code| config.severity(code, config.root_of(&h.path)) == Some(Severity::Error);
     let invalid =
         |d: &Doc| d.ty.has_status() && !d.type_failed && !d.ty.statuses().contains(&d.status_str());
     let no_successor = |c: &Corpus, d: &Doc| d.status_str() == "superseded" && !has_successor(c, d);
@@ -1777,9 +1779,8 @@ fn in_force_ended(
                     .is_some_and(|v| v.len() > 1);
                 match own.as_slice() {
                     [d] if old
-                        || config
-                            .severity(Code::DuplicateId, config.root_of(&d.path))
-                            .is_none() =>
+                        || config.severity(Code::DuplicateId, config.root_of(&d.path))
+                            != Some(Severity::Error) =>
                     {
                         Some(*d)
                     }
@@ -1830,8 +1831,10 @@ fn in_force_ended(
                         // A line names the requirement itself, as the base resolves
                         // it. Another requirement that the same name reaches in
                         // the head is no way for this one.
+                        // A stale line, with another hash, is no way.
                         let names = |line: &change::Delta| {
                             req_at(base, &line.target()) == Some((bi as u32, ri))
+                                && change::hash_matches(r, line.hash.as_deref().unwrap_or(""))
                         };
                         // The walk of the branch runs only for a requirement
                         // that the text of the base does not name.
@@ -1870,11 +1873,18 @@ fn in_force_ended(
             }
         };
         let (path, doc) = h.map_or((&b.path, &b.id), |h| (&h.path, &h.id));
+        // The profile of a root sets the severity. A move into a root with a
+        // weaker profile must not weaken the gate, so the stricter one of the root
+        // of the base document and the root of the head document counts.
+        let level = |p: &str| config.severity(Code::InForceEnded, config.root_of(p));
+        let Some(severity) = [level(&b.path), level(path)].into_iter().flatten().min() else {
+            continue;
+        };
         out.push(Diag {
             path: path.clone(),
             line: 1,
             code: Code::InForceEnded,
-            severity: Code::InForceEnded.severity(),
+            severity,
             doc: doc.clone(),
             target: b.id.clone(),
             message: format!(

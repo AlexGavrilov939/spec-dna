@@ -26,7 +26,6 @@ use crate::import_openspec;
 use crate::import_proof::{self, Proof};
 use crate::import_speckit;
 use crate::json::{self, Obj};
-use crate::layer::Keep;
 use crate::model::DocType;
 use crate::mv;
 use crate::repo::{Fatal, Repo};
@@ -249,19 +248,6 @@ fn report_notes(plan: &Plan, fin: &Config, o: &PlanOpts) -> Vec<String> {
     notes
 }
 
-/// True if a document is in force in the base: the status that its type needs,
-/// in a layer that keeps documents forever (the test of SD205).
-fn in_force(cfg: &Config, d: &crate::model::Doc) -> bool {
-    let status = match d.ty {
-        DocType::Decision => d.status_str() == "accepted",
-        DocType::Rule | DocType::Requirements | DocType::Interface | DocType::Procedure => {
-            matches!(d.status_str(), "active" | "deprecated")
-        }
-        _ => false,
-    };
-    status && check::doc_layer(cfg, d).is_some_and(|l| cfg.layers.layers()[l].keep == Keep::Forever)
-}
-
 /// The notes of SD205 (rule 14 of the change `in-force-ended`): 1 note for each
 /// document in force that the plan changes into a document of a change under
 /// the same id. The plan shows it as a stub (`moved-to`) whose target is in the
@@ -285,7 +271,7 @@ fn in_force_notes(
             continue;
         };
         // A stub of an earlier run is in force no more.
-        if d.moved_to.is_some() || !in_force(cfg, d) {
+        if d.moved_to.is_some() || !check::in_force(cfg, d) {
             continue;
         }
         notes.push(format!(
