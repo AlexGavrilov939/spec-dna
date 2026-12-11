@@ -18,6 +18,7 @@ This page lists the working material of the project: the designs, the measuremen
 - [Design of spec-dna 0.8.2](0.8.2.md)
 - [Design of spec-dna 0.9.0](0.9.0.md)
 - [Design of spec-dna 0.9.2](0.9.2.md)
+- [Design of spec-dna 0.9.3](0.9.3.md)
 
 ## Measurements
 
