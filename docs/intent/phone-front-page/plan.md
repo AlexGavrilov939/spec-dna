@@ -20,12 +20,12 @@ status: approved
 
 ## Order
 
-- [ ] t1: Write the tests of the first frame, the table and the narrow sources before the change. Files: `tests/demo_recording.rs`, `tests/readme.rs`. Verify: `cargo test --test demo_recording --test readme` fails before t2.
-- [ ] t2: Show the recording in 3 screens. Files: `scripts/demo-record.sh`, `docs/assets/demo.svg`, `docs/assets/demo-dark.svg`. Verify: `cargo test --test demo_recording`.
-- [ ] t3: Draw the vertical diagram. Files: `docs/assets/how-it-works-narrow.svg`, `docs/assets/how-it-works-narrow-dark.svg`. Verify: a look at both files at 390 px.
-- [ ] t4: Use the vertical diagram on a narrow screen. Files: `README.md`, `docs/concepts.md`, `scripts/site.py`. Verify: `scripts/site.py build`.
-- [ ] t5: Move the fourth tool of the table to the comparison page. Files: `README.md`, `docs/comparison.md`. Verify: `cargo test --test readme`, and a look at 390 px.
-- [ ] t6: Add the line of the change. Files: `CHANGELOG.md`. Verify: `cargo test --test changelog`.
+- [x] t1: Write the tests of the first frame, the table and the narrow sources before the change. Files: `tests/demo_recording.rs`, `tests/readme.rs`. Verify: `cargo test --test demo_recording --test readme` fails before t2.
+- [x] t2: Show the recording in 3 screens. Files: `scripts/demo-record.sh`, `docs/assets/demo.svg`, `docs/assets/demo-dark.svg`. Verify: `cargo test --test demo_recording`.
+- [x] t3: Draw the vertical diagram. Files: `docs/assets/how-it-works-narrow.svg`, `docs/assets/how-it-works-narrow-dark.svg`. Verify: a look at both files at 390 px.
+- [x] t4: Use the vertical diagram on a narrow screen. Files: `README.md`, `docs/concepts.md`, `scripts/site.py`. Verify: `scripts/site.py build`.
+- [x] t5: Move the fourth tool of the table to the comparison page. Files: `README.md`, `docs/comparison.md`. Verify: `cargo test --test readme`, and a look at 390 px.
+- [x] t6: Add the line of the change. Files: `CHANGELOG.md`. Verify: `cargo test --test changelog`.
 
 ## Risks
 
