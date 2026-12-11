@@ -444,7 +444,10 @@ To write the pins with no edit, run `spec-dna refresh <id> --holds` for each sum
 
 `keep` sets what happens to a document of the layer:
 
-- `keep = "forever"`: a document stays. SD202 reports a deleted document that keeps no alias. A status can end a document (`superseded`, `retired`). An author can edit it, unless its type locks text, as a decision does.
+- `keep = "forever"`: a document stays. SD202 reports a deleted document that keeps no alias. An author can edit a document, unless its type locks text, as a decision does. A document in force ends only in the way of its type ([a document in force](types.md#a-document-in-force)):
+  - a decision ends with `superseded` and a successor;
+  - a requirement ends with a `REMOVE` line or `spec-dna mv`;
+  - a procedure, or a document with no requirement left, ends with `retired` or `superseded`.
 - `keep = "until-finished"`: a deleted document gives no SD202. In the `intent` layer, `finish` deletes the folder of a change, and the limits `max-started` and `stale-days` apply. Another layer with this value gets the SD202 exemption and the limits `max-docs` and `max-chars`. It has no `finish` command, no SD911 and no SD912.
 
 `context` sets how `spec-dna context` serves the documents of the layer:

@@ -2559,7 +2559,7 @@ The proof reuses the preservation check of `mv`. It checks these items:
 - Each link of a document goes to the same file as before.
 - Each document has the 0.6 type that the mapping gives. A document that became a top file has the type of the top file.
 - The new configuration parses, and the layer graph has no cycle.
-- No error of the rule groups `references` (SD101, SD102, SD104, SD106) and `ids` (SD201 to SD204) is new.
+- No error of the rule groups `references` (SD101, SD102, SD104, SD106) and `ids` (SD201 to SD205) is new.
 
 A pointer of `[conventions]` that names a document by its path is not edited. With `--layout`, such a pointer breaks (SD106), and the proof fails. Write the pointer as the id of the document, commit the change, and run `upgrade` again.
 
@@ -2619,6 +2619,8 @@ If the plan writes a file that holds an older advisor rule, one `note:` line nam
 
   Markdown files, `spec-dna.toml` and the files below `.spec-dna/` do not count. The search reads words, not a parsed command, so read each file that the note names. With an empty plan, the note does not show.
 
+`upgrade` also prints one `note:` line for each document that has `was-type` and whose type is not `research`. It does so for a project that pins a release before 0.9.3. The note names the path, and says that from 0.9.3 SD202 reports the deletion of the document. It says to keep the document and end it in the way of its type, or to move it with `spec-dna mv`. A project with no such document gets no note.
+
 The report lists these items:
 
 - each `done` or `rejected` change that no document references, as a proposal to delete;
@@ -2629,6 +2631,7 @@ The report lists these items:
 - each edit of `spec-dna.toml` beyond the pin (the `types` list and the `pending` layer of a 0.6 project);
 - the table `[spec-dna-sha256]`, if `--pin-file` added it, each warning of the harness configuration and each hand edit of `spec-dna.toml` that the plan cannot make;
 - a note for a project that pins a release before 0.8.2 and sets `[evidence] reports`. The note says that a failed bound test case now gives the error SD624 in place of the warning SD616 in `standard` and `strict`. It names the rule that lowers this severity: `reports = "warning"` (the group) or `SD624 = "warning"` in `[rules]`. A project with no key `reports` gets no note;
+- the notes on `was-type` (above), for a project that pins a release before 0.9.3;
 - a note for a project of `standard` or `strict` with test gates or rule files that no glob of `watch-paths` or `high-risk-paths` matches. It adds no key;
 - a note for a project of `standard` or `strict` that has a `[harness]` table and no key `agents-skills`. It shows when the plan of `upgrade` is not empty. It adds no key ([init.md](init.md#upgrade));
 - the note on the files that call `evidence` while `[evidence] reports` is empty (the fifth note above), when the plan of `upgrade` is not empty;
@@ -2637,7 +2640,7 @@ The report lists these items:
 
 For a project of 0.5 or earlier, `upgrade` reports these changes of behavior, and the [release page of 0.6.0](releases/0.6.0.md) records them. The report of a 0.6 project does not list them. The field `behavior` of `--json` is the same for each source:
 
-- A former `note` is now `research`, with `keep = "forever"`. SD202 allows the deletion of a document that has `was-type: note` or `was-type: change`, as 0.5 did. This is the only exemption in a `forever` layer.
+- A former `note` is now `research`, with `keep = "forever"`. SD202 allows the deletion of a `research` document that has `was-type: note` or `was-type: change`, as 0.5 did. This is the only exemption in a `forever` layer.
 - `context` listed incidents and notes. It now counts them in one line.
 - The context order follows the levels of the graph. `foundation` comes before `rules`.
 - The `--json` field `name` of SD405 and SD611 changed.

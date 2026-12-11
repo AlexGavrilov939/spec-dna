@@ -34,9 +34,11 @@ When the configuration of the base does not parse, the head configuration reads 
 These checks keep the configuration of the head ([ADR 0001](adr/0001-information-model.md), the amendment of 2026-11-30):
 
 - the budgets
-- the transitions
+- the transitions, except the documents in force of SD205 (below)
 - the checks of the change and of its state (SD911, SD912)
 - the checks of drift and of truth (SD606, SD607, SD921), which are always new
+
+SD205 also reads the base with the configuration of the base, when `spec-dna.toml` differs and the pin is the same ([ADR 0001](adr/0001-information-model.md), the amendment of 2026-12-11). It then takes the documents in force from this reading, and compares them with the head and its configuration. Thus a document in force in the base that the new configuration takes out of force gives SD205. A status that the diff writes stays a way. A document that only the new configuration puts in force gives no SD205 in that diff. With a changed pin, or a base configuration that does not parse, the head configuration reads the base.
 
 SD613, SD614, SD615, SD617, SD622 and SD623 are always new, because the base has no report.
 
@@ -51,7 +53,7 @@ An edit of the document that leaves the text of the requirement as it is does no
 
 SD616, SD618 and SD621 are state codes and never new. The exception is SD621 for a requirement that a change adds or changes: it is new where SD617 is.
 
-The codes SD401 to SD405, SD202, SD605, SD606, SD607, SD702, SD703 and SD921 compare the base tree with the head tree. Thus these diagnostics are always new. SD704 is new only if the root does not enforce budgets and the document is new or grew.
+The codes SD401 to SD405, SD202, SD205, SD605, SD606, SD607, SD702, SD703 and SD921 compare the base tree with the head tree. Thus these diagnostics are always new. SD704 is new only if the root does not enforce budgets and the document is new or grew.
 
 SD705 to SD707 compare the size of an area with the base by the folders of the area. SD706 is always new. SD707 is new only if the area grew. SD705 is new if the area was not over the soft budget in the base.
 
@@ -62,7 +64,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 | Range | Subject | Section |
 | --- | --- | --- |
 | SD101 to SD106 | References, links and evidence | [References and evidence](#references-and-evidence-sd101-to-sd106) |
-| SD201 to SD204 | Document ids and requirement keys | [Ids and keys](#ids-and-keys-sd201-to-sd204) |
+| SD201 to SD205 | Document ids, requirement keys and documents in force | [Ids and keys](#ids-and-keys-sd201-to-sd205) |
 | SD301 to SD306 | Front matter, types, statuses and sections | [Front matter, types and sections](#front-matter-types-and-sections-sd301-to-sd306) |
 | SD401 to SD405 | Status changes, supersede links and locked text | [Status and locked text](#status-and-locked-text-sd401-to-sd405) |
 | SD501 to SD507 | Adapters, harness files, configuration, evals and skills | [Adapters, harness, configuration and evals](#adapters-harness-configuration-and-evals-sd501-to-sd507) |
@@ -89,14 +91,33 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 | SD105 | covers-unresolved | error | A `covers:` tag in a test file names no requirement. The document, the key or the requirement does not exist, or the id names a section. `check` does not report a tag that names the requirement of an `ADD` line of an `accepted` change, because `finish` writes the requirement later. A partial tag (`covers: partial <doc-id>#<key>`) follows the same rule. `check` prints one note for each such change, with the number of the skipped tags ([check](commands.md#check)). |
 | SD106 | convention-unresolved | error | A pointer of `conventions` in spec-dna.toml names a document or a Markdown file that is not in the git tree. Or it names a section that the document or file does not have. |
 
-## Ids and keys (SD201 to SD204)
+## Ids and keys (SD201 to SD205)
 
 | Code | Name | Severity | Meaning |
 | --- | --- | --- | --- |
 | SD201 | duplicate-id | error | More than one document has the same id or alias. |
-| SD202 | id-removed | error | The head tree does not have an id of the base tree, and no document keeps it as an alias. The layer of the base document decides: a layer with `keep = "until-finished"` (the `intent` layer by default) allows the deletion. In a `forever` layer, only the field `was-type: note` or `was-type: change` allows it. The status gives no exemption. |
+| SD202 | id-removed | error | The head tree does not have an id of the base tree, and no document keeps it as an alias. The layer of the base document decides: a layer with `keep = "until-finished"` (the `intent` layer by default) allows the deletion. In a `forever` layer, only the field `was-type: note` or `was-type: change` allows it. This applies only to a document whose type in the base is `research`. The status gives no exemption. |
 | SD203 | key-format | error | A requirement key in a sentence with a BCP 14 keyword is not a slug and not a legacy key. A key that is a template placeholder (`{{key}}`) gives SD306 only. |
 | SD204 | key-duplicate | error | A requirement key occurs 2 times in one document. |
+| SD205 | in-force-ended | error | A document in force in the base ends with no way of its type ([a document in force](types.md#a-document-in-force)). It is new in 0.9.3. |
+
+`check` finds the document of the head by the id of the base document, else by one alias. SD205 reports these cases, when the change uses no way of the type:
+
+- The document of the head has another type.
+- The document of the head is in a layer that does not keep documents forever.
+- A requirement of the base document resolves, after the aliases, to no requirement of a document in force of the head. With `[change] policy = "none"`, SD205 does not report this case.
+- After a change of `spec-dna.toml`, the head does not hold the document in force ([the gate](#the-gate)).
+
+These rules apply:
+
+- An id that 2 documents hold gives SD201 and no SD205.
+- A deletion gives SD202 and no SD205. With SD202 off, it gives neither. A deletion that only the new `spec-dna.toml` allows gives SD205.
+- SD205 does not report a status that SD304, SD401 or SD402 reports. With that code off, SD205 reports the requirements that the status takes out of force.
+- SD205 reads a `REMOVE` line in the head tree, or in the base tree for a folder that the diff deletes. It does not read the hash of the line: SD914 does.
+- A file of the `intent` layer does not clear SD205 only because the diff has it. This is so also for a `draft` intent. In such a file, only a `REMOVE` line of an `approved` spec is a way.
+- One diagnostic names all the requirements that one document takes out of force. It gives at most 3 `REMOVE` lines to copy, with the hash of the base.
+- The diagnostic is on line 1 of the document of the head. If the head does not hold the document, it has the path of the base.
+- Each SD205 is new.
 
 ## Front matter, types and sections (SD301 to SD306)
 

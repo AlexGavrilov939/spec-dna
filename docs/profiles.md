@@ -15,7 +15,7 @@ An error fails `check` when the error is new against the base. A warning never f
 | Rule group | Codes | lite | standard | strict |
 | --- | --- | --- | --- | --- |
 | `references` | SD101, SD102, SD104, SD106 | warning | error | error |
-| `ids` | SD201, SD202, SD203, SD204 | warning | error | error |
+| `ids` | SD201, SD202, SD203, SD204, SD205 | warning | error | error |
 | `budgets` | SD702 (a new document over the hard budget, a document that was under it in the base, or a document over it that grew) | warning | error | error |
 | `budgets` | SD701 (over the soft budget), SD703 (over the soft budget and grew), SD704 (over the hard budget, no growth) | warning | warning | error |
 | `area-budget` | SD705 (an area over its soft budget), SD707 (an area over its hard budget in the base) | off | warning | error |
@@ -50,6 +50,8 @@ An error fails `check` when the error is new against the base. A warning never f
 | `changes` | SD910 (gate approval missing), SD914 (delta invalid), SD915 (finish incomplete), SD916 (delta evidence missing), SD919 (concern open), SD920 (decision needed, not accepted), SD922 (question open) | warning | error | error |
 
 The other codes keep the severity of [docs/diagnostics.md](diagnostics.md) in every profile. For example, SD405 (the locked text of an accepted decision changed) is always an error. SD506 (an eval file that is not valid, or an absent `check.sh`) is in no group, so it is an error in every profile. SD507 (a skill in `skills` that is off by default, see [ADR 0023](adr/0023-default-skills-from-the-release-table.md)) is in no group too. It is off in `lite` and `standard`, and a warning in `strict`. Only a rule for SD506 or SD507 in `[rules]` can change them. SD612 (a link into the folder of a change) is also in no group: it is a warning in each profile, and a rule for SD612 changes it.
+
+SD205 is new in 0.9.3, in the group `ids`. It is a warning in `lite`, and an error in `standard` and `strict`, as SD202. It is an exception to [ADR 0003](adr/0003-distribution.md), which makes a new rule a warning ([ADR 0001](adr/0001-information-model.md), the amendment of 2026-12-11). The narrower exemption of SD202 for `was-type` is an exception too. A rule for the group `ids`, or for SD205, sets it down.
 
 The group `reports` is new in 0.8.0, and SD622, SD623 and SD624 join it in 0.8.2. SD622 is a warning in `strict` too, because a touch of a code file with no change of its bytes gives it. SD623 is a warning in `strict` too, because a new rule is a warning ([ADR 0003](adr/0003-distribution.md)). SD624 is the exception: it is an error in `standard` and `strict`, because a test that fails is a defect ([ADR 0034](adr/0034-the-identity-of-a-test-case.md), the amendment of 2026-11-30). A rule for the group `reports`, or for SD624, sets it down. Its codes run only with `[evidence] reports` ([config.md](config.md#test-reports)). They are off in `lite`. In `standard` and `strict` they run only when the project sets the key, so `upgrade` gives a project of 0.7.1 no new error. A project that sets the key and has a failed bound case gets the error SD624 in place of the warning SD616, and `upgrade` says so in a note. A rule for the group `evidence` does not change them. A rule for the group `reports`, or for one code, turns them on in `lite` too. 0.8.0 adds no key to a project that `upgrade` moves.
 
