@@ -5,7 +5,7 @@
 
 # spec-dna
 
-**Catch the changes that break your specifications, and give each AI agent only the parts that it needs.**
+**spec-dna is a linter for the documents that your AI agents work from.**
 
 <!-- site: skip -->
 [![CI](https://github.com/AlexGavrilov939/spec-dna/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/AlexGavrilov939/spec-dna/actions/workflows/ci.yml)
@@ -13,7 +13,13 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 <!-- site: end -->
 
-spec-dna is a CLI that checks the Markdown specifications in your git repository: requirements, decisions and rules. It is for a team or a person who lets coding agents change code that those documents describe.
+An agent reads your requirements and decisions, and it does what they say. But the documents become wrong:
+
+- The code changes, and the text stays old.
+- An agent rewrites a decision, so that it agrees with the new code.
+- The documents grow, and the agent does not find the rule for its file.
+
+spec-dna checks each change. It stops a rewrite of an accepted decision and a broken link. It warns when a change removes a file or a function that a document names. Before an edit, it gives the agent only the rules and sections for that file.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.svg">

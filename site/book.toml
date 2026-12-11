@@ -2,7 +2,7 @@
 # site/SUMMARY.md into target/site/src and builds that folder.
 [book]
 title = "spec-dna"
-description = "Checks the Markdown specifications of a git repository."
+description = "A linter for the documents that your AI agents work from."
 language = "en"
 src = "src"
 
