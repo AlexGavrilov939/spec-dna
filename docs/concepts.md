@@ -129,7 +129,6 @@ The gate checks fixed rules on files and git. It does not read the meaning of a 
   - A successor decision can be `accepted` in the pull request that supersedes the old one. The merge accepts it.
   - With `[change] approval = "branch"`, an approval commit of an approver clears the `REMOVE` lines of its spec. A commit of an agent with the identity of an approver counts too.
   - A pull request that sets only `[change] policy = "none"` lets a later pull request drop requirements. A project with no delta has no `REMOVE` line, and the end status is the way.
-  - The hash of a requirement covers its link destinations. `spec-dna mv` rewrites a relative link when the new folder has another depth, so SD205 counts the moved requirement as lost. A move into the same folder passes.
 - An agent can delete the folder of a change by hand, with open tasks, and never run `finish`. In `lite` and `standard`, `check` reports nothing for a routine change when the same diff edits a file of the plan.
 - Work with no intent and no plan passes the checks of the change process.
 - A file outside a plan is at most a warning (SD913).
