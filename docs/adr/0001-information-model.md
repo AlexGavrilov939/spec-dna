@@ -343,7 +343,7 @@ In 2 pull requests, `was-type`, a new `type`, a move or a status took a decision
 
 - A document is in force when its layer has `keep = "forever"` and it is a `decision` that is `accepted`, or a `rule`, `requirements`, `interface` or `procedure` that is `active` or `deprecated`.
 - A document in force in the base resolves in the head, by its id or by one alias, to a document in force of the same type. Each requirement of such a document resolves to a requirement of a document in force of the same type. If not, the change uses the way of the type, with its approval where `[change] approval` says:
-  - A decision: the status `superseded`, and an `accepted` successor names it in `supersedes` (SD402).
+  - A decision: the status `superseded`, and an `accepted` decision in a layer that keeps documents forever names it in `supersedes` (SD402).
   - A requirement: a `REMOVE` line of the `approved` spec of a change that is not `closed`, or a move with its alias (`spec-dna mv`).
   - A document with no requirement left, and a procedure: the status `retired`, or `superseded` with a successor.
   - With `[change] policy = "none"`, a project has no delta. The end status is then the way of each document, and a requirement can leave with no line, because SD921 does not run there.
