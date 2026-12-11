@@ -686,7 +686,7 @@ The command can stop by the cap, by the floor of free space, by `api-error` or b
 | `target`, `harness`, `runs`, `seed`, `resamples` | The target, the harness arm of the copies, the value of `--runs`, 24 and 2,000. The arm is `project` without `--harness`. A file of 0.7.1 has no key and reads as `project`. The value of `--runs` is `null` if each eval kept its own runs |
 | `max_total_usd`, `estimate_usd`, `spend_usd` | The cap, the estimate and the spend. The spend includes the excluded attempts |
 | `excluded` | `{"with": n, "without": n}`, the excluded attempts of each arm |
-| `stopped` | `null`, `"max-total-usd"`, `"disk-space"` ([the floor of free space](#free-space)), `"api-error"` or `"error"` (a git or file error). The value is `"interrupted"` for SIGINT, SIGTERM, or a file that the runner writes during the run |
+| `stopped` | `null`, `"max-total-usd"`, `"disk-space"` ([the floor of free space](#free-space)), `"api-error"` or `"error"` (a git or file error). The value is `"interrupted"` for SIGHUP, SIGINT, SIGTERM, or a file that the runner writes during the run |
 | `error` | Only when `stopped` is `"error"`: the first line of the message of the git or file error, with no path of the machine |
 | `skills` | One item for each skill, or one item `agents-line` |
 
@@ -770,7 +770,7 @@ SD507 `skill-unproven` reports a skill of `[harness] skills` that is off by defa
 
 The estimate of a target is the sum of `runs x 2 arms x max-budget-usd` of its evals. The 5 evals of `verify` have one budget, 2.5 USD. The reason is that runs of 1.49 to 1.55 USD ran against the first budget of 1.5 USD. A cap that tight scores cost and not skill. Thus the estimate of `verify` is 100 USD.
 
-The 11 skills have 55 evals, 4 runs and 2 arms: 440 runs. The pilot of the 4 skills that are off (`execute`, `tdd`, `verify` and `debug`) and the pair `agents-line` is 200 runs. `--dry-run` prints the number of runs and the estimate. The default `max-total-usd` is 20, so a real run needs `--max-total-usd`. The command prints a note if the estimate is above the cap. It also checks the spend before each run (exit code 3, `"stopped": "max-total-usd"` and the partial result).
+The 11 skills have 55 evals, 4 runs and 2 arms: 440 runs. The pilot of 4 skills (`execute`, `tdd`, `verify` and `debug`) and the pair `agents-line` is 200 runs. `--dry-run` prints the number of runs and the estimate. The default `max-total-usd` is 20, so a real run needs `--max-total-usd`. The command prints a note if the estimate is above the cap. It also checks the spend before each run (exit code 3, `"stopped": "max-total-usd"` and the partial result).
 
 ### The records of a release
 

@@ -883,7 +883,7 @@ These keys select the parts of the harness that `init` writes besides the agents
 
 **`skills`.**
 
-- When `[change] policy` is not `none`, `init` proposes the skills that are on by default (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)). It proposes all 11 at the level `full`, and 3 at most for the profile `lite` at the level `lean`.
+- When `[change] policy` is not `none`, `init` proposes skills (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)). At the level `lean`, it proposes the skills that are on by default. It proposes all 11 at the level `full`, and 3 at most for the profile `lite` at the level `lean`.
 - When the policy is `none`, `init` proposes `[]`.
 - `upgrade` renames an old name to the new names that are on by default.
 - An old name `intent`, `spec` or `plan` is an error (exit code 3): the message names the new names and `spec-dna upgrade`.

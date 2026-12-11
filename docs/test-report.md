@@ -424,9 +424,10 @@ A setting counts for a weak case in 2 cases only, and only when each weak case o
 
 - A case of the row of jest-junit with its defaults (a call, with no `file`), when each of these facts is true:
   - the cause is `by-name`;
-  - the `classname` is a title (it has a space, or it equals the name) or a [title reading](#the-identity-of-a-case).
+  - the `classname` is a title (it has a space, or it equals the name) or a [title reading](#the-identity-of-a-case);
+  - spec-dna builds the identity of the test, and no other definition builds it.
 
-  In such a case, spec-dna builds the identity of the test, and no other definition builds it. With `case:`, the tag file is a script, and the `classname` is a title. Each other `classname` in this row, such as a module of pytest, has no setting.
+  With `case:`, the tag file is a script, and the `classname` is a title. Each other `classname` in this row, such as a module of pytest, has no setting.
 - A word or `.` of Go with a `go.mod`, when 2 facts are true. The cause is `not-unique` only because more than one folder reads as the word. The import path of the package names one folder.
 
 Each other weak case has no such setting. This applies to these:

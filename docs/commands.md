@@ -2473,7 +2473,7 @@ Save the file of `--pin-file` outside the repository, for example in the folder 
 | 1. Check | Refuses a tree that is not clean. Reads the old configuration. Builds the whole plan in memory |
 | 2. Configuration | Renames the old names: the types (`change` gives the 3 types `intent`, `spec` and `plan`), the statuses, the keys of `[budgets.*]` and the role `reviewer`. Removes `spec-writer`. Writes `[change] policy = "none"` and the layers that the types in use need, with no limits. Sets the pin to the new version, with the sums of `--pin-file`. Keeps each comment and each line ending. Writes the keys below |
 | 3. Front matter | Rewrites each `type:` and each `status:` that changed. A `proposed` or `accepted` change becomes an `intent` that is `draft` or `accepted`, and a `rejected` change becomes a `closed` intent. A `done` change and a former `note` become `research`. `upgrade` writes `was-type` (`change` or `note`) on each such document, and it adds a front matter if the document has none. It removes the `status` line of a `done` change |
-| 4. Harness | If `[harness]` exists, makes these 5 edits. Renames the role keys. Renames the skills of 0.6 in `skills` (`intent` is `brainstorm`, `spec` is `specify` and `clarify`, `plan` is `write-plan`, [harness.md](harness.md#upgrade-from-06)). Omits a new name that is off by default, and names it in the report. Adds to a list that is not empty each skill that is new in 0.7.0 and that `init` proposes for the profile and the level. The report names each one added ([profiles.md](profiles.md#what-init-writes-for-each-profile)). Writes the new parts as off: `skills = []`, `review-md = false` and `protect-tests = "off"`. A project at level `full` gets `code-simplifier = { claude-code = "none" }` in `[harness.roles]`. Deletes an unedited generated file under its old name. Keeps an edited file, and `check` reports it (SD501). Never replaces a file that has no marker. For a 0.5 project, it disables that role |
+| 4. Harness | If `[harness]` exists, makes these edits. Renames the role keys. Renames the skills of 0.6 in `skills` (`intent` is `brainstorm`, `spec` is `specify` and `clarify`, `plan` is `write-plan`, [harness.md](harness.md#upgrade-from-06)). Omits a new name that is off by default, and names it in the report. Adds to a list that is not empty each skill that is new in 0.7.0 and that `init` proposes for the profile and the level. The report names each one added ([profiles.md](profiles.md#what-init-writes-for-each-profile)). Writes the new parts as off: `skills = []`, `review-md = false` and `protect-tests = "off"`. A project at level `full` gets `code-simplifier = { claude-code = "none" }` in `[harness.roles]`. Deletes an unedited generated file under its old name. Keeps an edited file, and `check` reports it (SD501). Never replaces a file that has no marker. For a 0.5 project, it disables that role |
 | 5. Changes and layout | Always: moves each `proposed`, `accepted` or `rejected` change with `git mv` to `<root>/intent/<slug>/intent.md`, in its own root. Writes its old id into `aliases`. The slug is the file stem, or the folder of an `index.md` or a `README.md`. With `--layout` only: moves the 6 folders of a mixed root that the next paragraph lists. Writes the old ids into `aliases`. A `done` change and a 0.5 spec stay where they are, because only a person can choose the area of a spec. `--areas` gives the choice. The top files and the areas are in the paragraphs below |
 | 6. Proof | Checks the items below. If the proof fails, `upgrade` writes nothing and exits with code 1 |
 | 7. Report | Lists the proposals to delete and the decisions to check. Lists the files that it kept, the links that it did not rewrite and the changes of behavior |
@@ -2575,7 +2575,8 @@ One `next:` line follows the command. SD503 does not count `spec-dna.toml` when 
 
 - its pin;
 - its table `[spec-dna-sha256]`;
-- the new skill names in the list `skills`.
+- the new skill names in the list `skills`;
+- the lines `return-states = []` and `card-agents = ["spec-dna"]` of `[harness]`.
 
 In that case the line says that the commit can also hold other work. The file `spec-dna.toml` can have other edits, or the project can be at 0.5 or earlier. Then the line says that the commit goes in a pull request of its own. A plan that leaves `spec-dna.toml` as it is has no `next:` line.
 
@@ -2766,7 +2767,7 @@ A run that writes only `spec-dna.toml` has `config_only: true`, and its `sources
 
 An unknown layout stops with exit code 3 and writes nothing. These are the cases:
 
-- `.specify/` or `specs/` is absent for Spec Kit;
+- `.specify/` is absent for Spec Kit;
 - `openspec/` is absent, or `openspec/specs/` has files and no domain folder (another major version) for OpenSpec;
 - a spec file that the import reads has no requirement (no `FR-nnn` line, no `### Requirement:` heading).
 

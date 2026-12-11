@@ -534,7 +534,7 @@ With `custom`, `init` writes the current `[layers.<name>]` tables again, in the 
 
 - `install-source`, `self-urls`, `types`, `[repos]`, `[lint]`, `[context]`, `[groups]`, `[templates]` and `[owners]`
 - the table `[evals]`, as question 14 says: `skeleton` keeps it as it is
-- the keys of `[change]` that no question asks for: `high-risk-layers`, `high-risk-paths`, `large-change`, `watch-paths`, `shared-paths`, `max-fanout`, `max-task-files`, `acceptance-for`, `higher-risk-acceptors`, `invariants`, `approval`, `approvers` and `base`
+- the keys of `[change]` that no question asks for: `high-risk-layers`, `high-risk-paths`, `large-change`, `watch-paths`, `shared-paths`, `max-fanout`, `max-task-files`, `acceptance-for`, `higher-risk-acceptors`, `invariants`, `approval` and `base`
   - `max-task-files`, `acceptance-for`, `large-change` and `watch-paths` stay only if the file sets them. An answers key can set `large-change` and `watch-paths`.
   - `higher-risk-acceptors` and `invariants` stay as the file sets them, and `strict` writes them for a file that has no such key. A value that equals the default of the profile stays.
   - `base` is the local branch of the change checks. `init` never asks for it, and it stays as you set it.
