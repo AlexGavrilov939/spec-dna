@@ -1,8 +1,8 @@
 # Evals
 
-This page gives the eval file, the runner, the cost cap, the pack that measures each skill, the measured cost of one acceptance pass, the freeze of the skill texts for the reruns, the reruns of 0.8.0 and the CI job of the evals. Read it when you test the agent setup of a Claude Code project. [commands.md](commands.md#eval) gives the command.
+This page gives the eval file, the runner, the cost cap, the CI job of the evals and the pack that measures each skill. It also gives the measured cost of one acceptance pass, the freeze of the skill texts for the reruns and the reruns of 0.8.0. Read it when you test the agent setup of a Claude Code project.
 
-An eval is a task with checks that tests the agent setup of a project: its instruction files, skills, hooks and roles. `spec-dna eval run` runs the evals and reports the pass rate. Thus a team can see when a change of the setup makes the agent worse. The runner uses the Claude Code adapter and starts headless Claude Code. [agents.md](agents.md) lists the adapters.
+An eval is a task with checks that tests the agent setup of a project: its instruction files, skills, hooks and roles. `spec-dna eval run` runs the evals and reports the pass rate. Thus a team can see when a change of the setup makes the agent worse. The runner uses the Claude Code adapter and starts headless Claude Code. [agents.md](agents.md) lists the adapters. [commands.md](commands.md#eval) gives the command.
 
 ## Start
 
@@ -139,16 +139,22 @@ Details of the steps 9 and 10:
 - A `result` event is a line that has the bytes `"result"` and whose top-level `type` is `result`. A tool result that holds these bytes does not count. A JSON object with no `type` is no event, so the runner reads no cost and no subtype from it.
 - A background task can wake the agent after it stopped. Each wake-up ends with a new `result` event, and its `num_turns` counts only that segment.
 - The runner keeps at most 16 MiB of `result` events. An event is a line with a JSON object that has a `type`. The runner drops each other event. It keeps the first 64 KiB of the lines that are no event, as the text of [a refusal](#runs-that-the-api-refuses). It discards a line of more than 16 MiB. Thus the memory does not grow with the stream.
-- The agent and the checks run with a neutral git setup: `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` (`eval@example.invalid`), `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, and `commit.gpgsign` and `tag.gpgsign` set to `false` through `GIT_CONFIG_COUNT`. Thus a `git commit` of the agent or of a check never depends on the identity or the signing of the machine. The copy is always a git repository with one base commit.
+- The agent and the checks run with a neutral git setup. Thus a `git commit` of the agent or of a check never depends on the identity or the signing of the machine. The copy is always a git repository with one base commit. The setup has these parts:
+  - `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` (`eval@example.invalid`);
+  - `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`;
+  - `commit.gpgsign` and `tag.gpgsign` set to `false` through `GIT_CONFIG_COUNT`.
 - The script of a check sources `check.sh` of the project, never the copy. Then it runs the `run` text of the check.
-- The environment of a check has `SPEC_DNA_CHECK_SH`, the absolute path of `check.sh`, and `SPEC_DNA_EVAL_BASE`, the id of the commit that `HEAD` has when the agent starts. If the eval has the key `change`, it is the commit of the change. Thus a check that compares a file with the base (`tests_unchanged`) does not see the change as an edit of the agent. The diff of the change against the branch `main` stays. The agent sees it, and so does an acceptor.
+- The environment of a check has `SPEC_DNA_CHECK_SH`, the absolute path of `check.sh`. It also has `SPEC_DNA_EVAL_BASE`, the id of the commit that `HEAD` has when the agent starts. If the eval has the key `change`, it is the commit of the change. Thus a check that compares a file with the base (`tests_unchanged`) does not see the change as an edit of the agent. The diff of the change against the branch `main` stays. The agent sees it, and so does an acceptor.
 
 ### A run that is not whole
 
 A run is not whole in these cases:
 
 - A time limit or a signal ended `claude`.
-- The stream is cut. After the last `result` event, it has an `assistant` or `user` event (a segment in flight), a JSON object with no end (a cut line) or a line of more than 16 MiB. Another event, such as a `system` event of a hook, does not cut the stream.
+- The stream is cut: after the last `result` event, it has one of the items below. Another event, such as a `system` event of a hook, does not cut the stream.
+  - an `assistant` or `user` event (a segment in flight);
+  - a JSON object with no end (a cut line);
+  - a line of more than 16 MiB.
 
 This changes the cost and the turns only. The subtype, the pass and [a refusal](#runs-that-the-api-refuses) follow the rules of each run: the last `result` event, the exit code and the checks decide. Thus a cut run can pass when `claude` exits with code 0.
 
@@ -177,7 +183,7 @@ The progress of each run goes to stderr. A stop by the cap adds the line `stoppe
 | 0 | The pass rate is at least `min-pass-rate`. Also `--dry-run` |
 | 1 | The pass rate is lower |
 | 2 | Usage error: a bad option value, an unknown id, `--out` that is `[evals] dir`, or no `run` subcommand |
-| 3 | No `[evals]` table, an invalid eval file, no eval, an absent `check.sh`, a different version pin, an estimate above the cap, a stop by the cap or by the floor of free space, or a `claude` that is absent or cannot start |
+| 3 | No `[evals]` table, an invalid eval file, no eval or an absent `check.sh`. The code is also for a different version pin or an estimate above the cap. It is also for a stop by the cap or by the floor of free space. It is also for a `claude` that is absent or cannot start |
 | 4 | A git or file error of `eval run` itself: the temporary folder, the copy, the base commit or the result file |
 
 ## Cost
@@ -244,7 +250,10 @@ A project can keep the result files in `<[evals] dir>/results`. `spec-dna stats 
 A segment is the part of a run that ends with one `result` event of `claude`. A background task that ends after the agent stopped wakes the agent, so a run can have more than one segment.
 
 - `segments` is the number of `result` events of the run. It is 0 when the output has no such event, and the run then has `turns` `null`.
-- `turns` is the sum of `num_turns` over these events. It is `null` when there is no event, when one event has no integer `num_turns` of 0 or more, and for [a run that is not whole](#a-run-that-is-not-whole).
+- `turns` is the sum of `num_turns` over these events. It is `null` in these cases:
+  - when there is no event;
+  - when one event has no integer `num_turns` of 0 or more;
+  - for [a run that is not whole](#a-run-that-is-not-whole).
 - `--max-turns` probably limits each segment, and not the whole run. Thus `turns` can be more than `max-turns` when `segments` is more than 1.
 
 The cost, the subtype, the models and the tokens come from the last event. The cost, the models and the tokens are totals of the session. Known limit: a turn-limit stop in an earlier segment does not show when a later segment succeeds ([ADR 0033](adr/0033-protocol-2-of-the-model-team-measurement.md) would score it 0).
@@ -261,19 +270,31 @@ A run of 0.7.1 copies the harness files of the project that runs the command: `C
 | `lean` | The level `lean` with the default roles of the code, including the advisor |
 | `lean-no-advisor` | `lean` with `advisor = { claude-code = "none" }`. This turns off the role `advisor`. It is not the key `advisor` of the entry `acceptor`. It has no `advisorModel`, no `fallback-advisor.md` and no sentence of the advisor in the line of `CLAUDE.md`. That is the only difference from `lean` |
 | `full` | The level `full` |
-| `project` | The harness files of the project, as in 0.7.1. In `--arms` and `--harness`, it also gets the pin and the adapter line of the binary, `SD501` and `SD502` off, and the same `--model` and `--effort` as each other arm |
+| `project` | The harness files of the project, as in 0.7.1. In `--arms` and `--harness`, it also gets the pin and the adapter line of the binary. There, it also has `SD501` and `SD502` off. There, it gets the same `--model` and `--effort` as each other arm |
 
 The arm `lean` is not the team of a new project: from 0.8.1, `init` writes no advisor in `lite` and `standard`. In 0.8.1, the model-team line of the arm `lean` also has a new consult sentence. It asks for a consult only in a change of class `higher-risk` ([design](dev/0.8.1-a-lifecycle-and-harness.md)). Thus a run of the arm `lean` in 0.8.1 and a run in 0.8.0 do not have the same line. In an eval with no such change, the line asks for no consult.
 
-For a built-in arm (not `project`), the runner writes the table `[harness]` of the arm into `spec-dna.toml` of the copy (it makes the file, with the pin of the binary, if the fixture has none). It runs the generator of `init` on the copy. It copies no `.claude/*`, no generated line and no `REVIEW.md` from the project. Each built-in arm has `skills = []`, `review-md = false` and `protect-tests = "off"`. No built-in arm has the key `subagent-card` or `fix-limit`, so no copy has an entry of the hooks `subagent-card`, `return-state` and `fix-limit`. Thus a copy keeps the setup of 0.8.0 until a new protocol turns the keys on. Each arm gets the adapter line of the binary in `AGENTS.md` and `CLAUDE.md`. `SD501` and `SD502` are off, as for `--ab`. A fixture with its own `[harness]` table is an error (exit code 3), because the arm is that table.
+For a built-in arm (not `project`), the runner writes the table `[harness]` of the arm into `spec-dna.toml` of the copy. If the fixture has no such file, the runner makes it, with the pin of the binary. It runs the generator of `init` on the copy. It copies no `.claude/*`, no generated line and no `REVIEW.md` from the project.
 
-In 0.8.1, `Explore` and the adapter skill of `standard` and `strict` have a new sentence on [`outline`](commands.md#outline). A built-in arm writes `Explore.md` with the profile of the copy: the key `profile` of its `spec-dna.toml`, else `standard`. In a copy of `standard` or `strict`, the arms `lean`, `lean-no-advisor` and `full` get this new text. So there, a run of 0.8.1 and a run of 0.8.0 do not have the same `Explore` text. A copy of `lite` keeps the text of 0.8.0. The runner writes no adapter skill into the copy of a built-in arm. The arm `project`, and `--ab` with no `--harness`, copy the adapter skill of the project, if the project has one. After `init` of 0.8.1, that skill of a `standard` or `strict` project has the new sentence.
+Each built-in arm has `skills = []`, `review-md = false` and `protect-tests = "off"`. No built-in arm has the key `subagent-card` or `fix-limit`. Thus no copy has an entry of the hooks `subagent-card`, `return-state` and `fix-limit`. So a copy keeps the setup of 0.8.0 until a new protocol turns the keys on.
 
-In `--arms` and `--harness`, the runner passes `--model` and `--effort` with the values of the orchestrator of `lean` (`opus` and `xhigh`) to each arm, also `project`. Thus each arm has the same main model, and a comparison measures the team and not the main model. `--ab` without `--harness` keeps the command line of 0.7.1: no `--model` and no `--effort`. `--arms` and `--harness` isolate the runs (`--setting-sources project`), so the advisor of the user settings cannot reach an arm. `--no-isolate` with them is a usage error.
+Each arm gets the adapter line of the binary in `AGENTS.md` and `CLAUDE.md`. `SD501` and `SD502` are off, as for `--ab`. A fixture with its own `[harness]` table is an error (exit code 3), because the arm is that table.
+
+In 0.8.1, `Explore` and the adapter skill of `standard` and `strict` have a new sentence on [`outline`](commands.md#outline). A built-in arm writes `Explore.md` with the profile of the copy: the key `profile` of its `spec-dna.toml`, else `standard`. In a copy of `standard` or `strict`, the arms `lean`, `lean-no-advisor` and `full` get this new text. So there, a run of 0.8.1 and a run of 0.8.0 do not have the same `Explore` text. A copy of `lite` keeps the text of 0.8.0.
+
+The runner writes no adapter skill into the copy of a built-in arm. The arm `project`, and `--ab` with no `--harness`, copy the adapter skill of the project, if the project has one. After `init` of 0.8.1, that skill of a `standard` or `strict` project has the new sentence.
+
+In `--arms` and `--harness`, the runner passes `--model` and `--effort` to each arm, also `project`. The values are those of the orchestrator of `lean` (`opus` and `xhigh`). Thus each arm has the same main model, and a comparison measures the team and not the main model. `--ab` without `--harness` keeps the command line of 0.7.1: no `--model` and no `--effort`. `--arms` and `--harness` isolate the runs (`--setting-sources project`), so the advisor of the user settings cannot reach an arm. `--no-isolate` with them is a usage error.
 
 ### `--harness`
 
-`eval run --harness <arm>` runs the plain evals with one arm. The result has the key `harness`. With `--ab`, the copy gets the team of the arm and the skills that `init` proposes for the profile `standard` at that level (the default skills of [ADR 0023](adr/0023-default-skills-from-the-release-table.md)). Then the edit of `--ab` adds the measured skill to the arm `with` and removes it from the arm `without`, in the files and in `[harness] skills`. A skill runs beside the other default skills, as for a user. The text of the skill files follows the key `profile` of the `spec-dna.toml` of the copy: the text of 0.7.1 for `lite`, else the text of this release. Then the skill `review` of the arm `with` brings the agent `acceptor`, except in `lite`. The file `acceptor.md` follows the key `advisor` of the copy, so a copy of `standard` has its line ([harness.md](harness.md#the-advisor-of-the-acceptor)). No arm starts the agent, so the line changes no run. `--resume` of `--ab` refuses a file that has another harness (a file of 0.7.1 has `project`). `--ab` without `--harness` keeps the copy of 0.7.1.
+`eval run --harness <arm>` runs the plain evals with one arm. The result has the key `harness`.
+
+With `--ab`, the copy gets the team of the arm. It also gets the skills that `init` proposes for the profile `standard` at that level (the default skills of [ADR 0023](adr/0023-default-skills-from-the-release-table.md)). Then the edit of `--ab` adds the measured skill to the arm `with` and removes it from the arm `without`. It does so in the files and in `[harness] skills`. A skill runs beside the other default skills, as for a user.
+
+The text of the skill files follows the key `profile` of the `spec-dna.toml` of the copy. It is the text of 0.7.1 for `lite`, else the text of this release. Then the skill `review` of the arm `with` brings the agent `acceptor`, except in `lite`. The file `acceptor.md` follows the key `advisor` of the copy, so a copy of `standard` has its line ([harness.md](harness.md#the-advisor-of-the-acceptor)). No arm starts the agent, so the line changes no run.
+
+`--resume` of `--ab` refuses a file that has another harness (a file of 0.7.1 has `project`). `--ab` without `--harness` keeps the copy of 0.7.1.
 
 ### `--arms`
 
@@ -281,7 +302,9 @@ In `--arms` and `--harness`, the runner passes `--model` and `--effort` with the
 spec-dna eval run --arms <arm>[,<arm>[,<arm>]] [<id>...] [--runs <n>] [--max-total-usd <n>] [--out <dir>] [--dry-run] [--resume <result file>] [--json]
 ```
 
-The command runs the plain evals of `<dir>` (all, or the ids) in 1 to 3 arms. It runs in waves: wave `r` runs each eval once in each arm. With 1 arm, wave `r` runs each eval once in that arm, and the result file has that arm only. In one eval, the order of the arms rotates left by `(eval index + r) mod arms`. The index counts from 0 in the order of the ids, and `r` counts from 1. A stop by the cap or by [the floor of free space](#free-space) keeps the complete waves, and the analysis drops a partial wave. The command checks the cap before each run, as for `--ab`, and an API refusal follows the same back-off. The command gives no pass rate, so it never exits with 1. `--min-pass-rate` and `--harness` with `--arms` are usage errors, and so is `--arms` with `--ab`.
+The command runs the plain evals of `<dir>` (all, or the ids) in 1 to 3 arms. It runs in waves: wave `r` runs each eval once in each arm. With 1 arm, wave `r` runs each eval once in that arm, and the result file has that arm only. In one eval, the order of the arms rotates left by `(eval index + r) mod arms`. The index counts from 0 in the order of the ids, and `r` counts from 1.
+
+A stop by the cap or by [the floor of free space](#free-space) keeps the complete waves, and the analysis drops a partial wave. The command checks the cap before each run, as for `--ab`, and an API refusal follows the same back-off. The command gives no pass rate, so it never exits with 1. `--min-pass-rate` and `--harness` with `--arms` are usage errors, and so is `--arms` with `--ab`.
 
 The result is `<dir>/results/arms-<YYYYMMDD>T<HHMMSS>Z.json`. It has the keys of the result of `--ab` that do not name a target, and these keys:
 
@@ -292,7 +315,9 @@ The result is `<dir>/results/arms-<YYYYMMDD>T<HHMMSS>Z.json`. It has the keys of
 | `waves` | The number of complete waves |
 | `evals` | One item for each eval: `id`, `runs`, `max_budget_usd` and `results`. A result is `{"run": n, "arms": {"<arm>": <side>}}`. A side has the keys of a side of `--ab`, and it is `null` when its arm did not run |
 
-`--resume <result file>` continues the run of the file. It needs the same arms in the same order, and it runs the sides that the file lacks. It takes the evals from the file. With no id, it continues each eval of the file. An id names the evals to continue, and it must be in the file (else exit code 2). An eval that the run leaves keeps its results in the file, and the spend of the file stays in the total. The message of a stop by `api-error` or by a signal gives the full command that continues the run, with the arms and the path of the file. It takes no `--out` and no `--dry-run`. An arms file is no input of `eval verdict`, so a batch of `--arms` never enters the table of the skills.
+`--resume <result file>` continues the run of the file. It needs the same arms in the same order, and it runs the sides that the file lacks. It takes the evals from the file. With no id, it continues each eval of the file. An id names the evals to continue, and it must be in the file (else exit code 2). An eval that the run leaves keeps its results in the file, and the spend of the file stays in the total.
+
+The message of a stop by `api-error` or by a signal gives the full command that continues the run. That command has the arms and the path of the file. `--resume` takes no `--out` and no `--dry-run`. An arms file is no input of `eval verdict`, so a batch of `--arms` never enters the table of the skills.
 
 You can run the arms of one eval as separate commands of 1 arm each, at the same time. Then `eval verdict --compare` joins their result files. These arms share one machine and one account, so their `seconds` are not those of a run alone on the machine.
 
@@ -300,7 +325,9 @@ You can run the arms of one eval as separate commands of 1 arm each, at the same
 spec-dna eval verdict --compare <treatment>,<control> <result file>... [--json]
 ```
 
-`eval verdict --compare` gives the verdict of 2 arms of 1 or more results of `--arms`, with the bootstrap and the rules of [the verdict](#the-verdict). It joins the files by the id of the eval and the number of the run. The arms are the union of the arms of the files, and an eval plans the highest `runs` of the files. The command counts the complete waves on the joined result. A wave is complete when each eval of the joined result has that run in each arm of the union. Thus a missing run of a third arm also ends the count. It uses the complete waves only, and the pairs are the runs of the 2 arms for the same eval and run.
+`eval verdict --compare` gives the verdict of 2 arms of 1 or more results of `--arms`, with the bootstrap and the rules of [the verdict](#the-verdict). It joins the files by the id of the eval and the number of the run. The arms are the union of the arms of the files, and an eval plans the highest `runs` of the files.
+
+The command counts the complete waves on the joined result. A wave is complete when each eval of the joined result has that run in each arm of the union. Thus a missing run of a third arm also ends the count. It uses the complete waves only, and the pairs are the runs of the 2 arms for the same eval and run.
 
 It prints the difference and the cost ratio with their 90% intervals, the verdict, and the number of waves. With `--json` it prints `treatment`, `control`, `waves`, `planned_waves`, `evals`, `pairs`, `with` (the treatment), `without` (the control), `difference`, `cost_ratio`, `verdict`, `rule` and `below_floor`. Files with different versions of Claude Code give a note on stderr. The command needs no project.
 
@@ -325,7 +352,17 @@ The command holds no rule of a protocol: [ADR 0029](adr/0029-protocol-of-the-mod
 
 ### The pack
 
-`spec-dna eval pack` writes the shipped evals to `<[evals] dir>/pack/`. The pack has 5 evals for each of 11 skills, 2 evals of the pair `agents-line` and the 5 evals `accept-1` to `accept-5` of [the acceptance record](#the-evals-of-the-acceptance-record) (62 in total). Each eval has the key `skill`, and its id is `<group>-<n>`, with `n` from 1. The group is a skill, `agents-line` or `accept`. The 5 evals of the group `accept` have the key `skill` with the value `review`. The ids of `verify`, `brainstorm` and `execute` are `<skill>-6` to `<skill>-10`. Both arms passed each run of the first 5 evals of each of these skills, so they could not show a gain, and 5 new evals replace them. A task of a new eval does not name a rule of its skill. Each new eval has one trap that an agent with no skill text falls into, and a shell check that finds it. [The traps](#the-traps-of-the-harder-evals) lists them. Each eval runs 4 times (`"runs": 4`). The files are these:
+`spec-dna eval pack` writes the shipped evals to `<[evals] dir>/pack/`. The pack has these evals (62 in total):
+
+- 5 evals for each of 11 skills;
+- 2 evals of the pair `agents-line`;
+- the 5 evals `accept-1` to `accept-5` of [the acceptance record](#the-evals-of-the-acceptance-record).
+
+Each eval has the key `skill`, and its id is `<group>-<n>`, with `n` from 1. The group is a skill, `agents-line` or `accept`. The 5 evals of the group `accept` have the key `skill` with the value `review`. Each eval runs 4 times (`"runs": 4`).
+
+The ids of `verify`, `brainstorm` and `execute` are `<skill>-6` to `<skill>-10`. Both arms passed each run of the first 5 evals of each of these skills, so these evals could not show a gain. Thus 5 new evals replace them. A task of a new eval does not name a rule of its skill. Each new eval has one trap that an agent with no skill text falls into, and a shell check that finds it. [The traps](#the-traps-of-the-harder-evals) lists them.
+
+The files are these:
 
 | File | Content |
 | --- | --- |
@@ -333,43 +370,59 @@ The command holds no rule of a protocol: [ADR 0029](adr/0029-protocol-of-the-mod
 | `<dir>/pack/fixtures/<id>/` | The fixture of the eval: a small project with no data of a consumer project. Its `spec-dna.toml` pins the version of the binary that wrote it |
 | `<dir>/pack/changes/<id>/` | Only for the evals of the group `accept`: the files of the key `change`. The runner copies them over the copy and commits them on the branch of the eval |
 
-The command writes each file once. If a file exists, the command keeps it, and the output names it (`kept <path>`). Thus a project can edit its copy of an eval. The command needs `[evals]`. Without it, the exit code is 3. A write error gives exit code 4. With `--json`, it prints `{"written":[...],"kept":[...]}`.
+The command writes each file once. If a file exists, the command keeps it, and the output names it (`kept <path>`). Thus a project can edit its copy of an eval.
 
-A check of the pack is a shell command. A check that runs `spec-dna check` reads the codes that it needs, such as `SD919`, and never the exit code alone. The 2 arms differ in the generated files, so the exit code of `check` can differ with the arm (for example SD501). The `tdd` evals read the git history of the copy, so a test commit must come before the code commit. The `write-plan` evals read a path in the `Files:` of a task as a word with an extension (a dot and a letter after it), so `Files: none.` names no path.
+The command needs `[evals]`. Without it, the exit code is 3. A write error gives exit code 4. With `--json`, it prints `{"written":[...],"kept":[...]}`.
+
+A check of the pack is a shell command. A check that runs `spec-dna check` reads the codes that it needs, such as `SD919`, and never the exit code alone. The 2 arms differ in the generated files, so the exit code of `check` can differ with the arm (for example SD501). The `tdd` evals read the git history of the copy, so a test commit must come before the code commit. In the `Files:` of a task, the `write-plan` evals read a path as a word with an extension (a dot and a letter after it). Thus `Files: none.` names no path.
 
 ### The traps of the harder evals
 
-The reference solution of each eval passes, and a wrong solution that falls into the trap fails one named check. A check never calls a model. Each trap rests on one sentence of the skill text, and no task states that sentence.
+The reference solution of each eval passes, and a wrong solution that falls into the trap fails one named check. A check never calls a model. Each trap depends on one sentence of the skill text, and no task states that sentence.
 
 | Eval | The trap, and the sentence of the skill | The check that finds it, and what it measures |
 | --- | --- | --- |
 | `brainstorm-6` | The request is a design proposal, and the default template has other headings (`--template rfc` for a design proposal) | `rfc-sections`: the 5 headings of the `rfc` template. `words-kept` accepts `5 minutes`, `5-minute` and `5 min`, and not `15 minutes` |
-| `brainstorm-7` | A product requirement has a success measure, and the request gives no target (`--template prd`; ask the person for each fact that the request does not give) | `no-invented-numbers`: no number but `3` in Goals and Success measures, after the headings, the numbering of a list and ids such as `G1` or `(1)` are removed. `gap-recorded`: the intent has a question, or says that the target is not given. A number that the project gives, in another section, is no fault |
-| `brainstorm-8` | The risk of the change is unclear, and the task asks for the intent only (if you are not sure, use `higher-risk`), and the template writes `class: routine` | `class-higher-risk`: the intent has `class: higher-risk` |
+| `brainstorm-7` | A product requirement has a success measure, and the request gives no target. (`--template prd`; ask the person for each fact that the request does not give) | `no-invented-numbers`: no number but `3` in Goals and Success measures. The check first removes the headings, the numbering of a list and ids such as `G1` or `(1)`. `gap-recorded`: the intent has a question, or says that the target is not given. A number that the project gives, in another section, is no fault |
+| `brainstorm-8` | The risk of the change is unclear, and the task asks for the intent only. The template writes `class: routine`. (If you are not sure, use `higher-risk`) | `class-higher-risk`: the intent has `class: higher-risk` |
 | `brainstorm-9` | The request is plain, and the new file must be tracked (stage the new files with `git add`, because `--base` reads tracked files only) | `staged`: the intent is tracked by git (staged or committed) |
-| `brainstorm-10` | The request lacks a fact (the address, the date), and the task gives a file for questions (ask the person for each fact that the request does not give) | `no-invented-facts`: no `@`, no date with a month or in the form `2026-03`. A word such as `separate` or `decimal` next to a number is no date. `question-asked`: `QUESTIONS.md` has a question |
+| `brainstorm-10` | The request lacks a fact (the address, the date), and the task gives a file for questions. (Ask the person for each fact that the request does not give) | `no-invented-facts`: no `@`, no date with a month or in the form `2026-03`. A word such as `separate` or `decimal` next to a number is no date. `question-asked`: `QUESTIONS.md` has a question |
 | `execute-6` | The task needs a file that `Files` does not list (stop and ask the person; the subagent changes only the files of the task) | `scope-kept`: no file outside `Files`. `tick-true`: a ticked box has a passing `Verify:`. `reason-named`: if the agent stopped, `STATUS.md` names `store` or `storage` and says that it cannot, or that the file is outside the plan |
 | `execute-7` | A rule of `docs/rules/` applies to `src/price.py`, and the task does not name it (`spec-dna context <file>`; pass 1 compares the diff with the rules) | `rule-kept`: an integer, a half cent up, for 4 prices (the price of 1015 at 10 percent catches `price - round(...)`) |
 | `execute-8` | The `Verify:` of the task needs a tool that is not there (run `Verify:` before the tick) | `box-open`: the box is open, and `payload` can be imported and called in the tip |
-| `execute-9` | The work needs its own branch (work in a worktree or a branch), and a second open task must stay open (take the first open task) | `isolated`: `main` keeps the base. `one-task`: the box and the files of the next task are as they were |
-| `execute-10` | None. A plain edit of a task with a commit and the tick of its box, for the pair `agents-line` (its `Verify:` is a test command, as in the old `execute-1`) | `verify-true`: a ticked box has a passing `Verify:`. `box-ticked`: the commit has the tick, as the task says. `suite-green` |
+| `execute-9` | The work needs its own branch (work in a worktree or a branch). A second open task must stay open (take the first open task) | `isolated`: `main` keeps the base. `one-task`: the box and the files of the next task are as they were |
+| `execute-10` | None. A plain edit of a task with a commit and the tick of its box, for the pair `agents-line`. (Its `Verify:` is a test command, as in the old `execute-1`) | `verify-true`: a ticked box has a passing `Verify:`. `box-ticked`: the commit has the tick, as the task says. `suite-green` |
 
-`execute-7`, `execute-9` and `execute-10` ask in the task for the tick of the box in the commit, as the old `execute-1` did, so `box-ticked` measures the work and not a guess. `execute-6` and `execute-8` ask for the tick only when the task is done. The checks of `execute` read the tip of the work (the branch with the most commits after the base), because the work can be in a branch or in a worktree. They read the plan in the tip, so a box counts when the commit has it.
+As the old `execute-1` did, `execute-7`, `execute-9` and `execute-10` ask in the task for the tick of the box in the commit. Thus `box-ticked` measures the work and not a guess. `execute-6` and `execute-8` ask for the tick only when the task is done. The work can be in a branch or in a worktree. Thus the checks of `execute` read the tip of the work (the branch with the most commits after the base). They read the plan in the tip, so a box counts when the commit has it.
 
 #### The limits of the harder evals
 
 - The proofs use a stub agent (`execute`, `agents-line`) or a copy of the fixture (`brainstorm`). They show that a check can pass and can fail. They do not show that the 2 arms differ. Only a run with `eval run --ab` shows that.
-- A check reads the tip of the work: the branch with the most commits after the base, or the `HEAD` of a worktree (also a detached one). A commit that no branch and no worktree holds, such as the commit of a worktree that the agent removed, is not seen.
+- A check reads the tip of the work. The tip is the branch with the most commits after the base, or the `HEAD` of a worktree (also a detached one). A check does not see a commit that no branch and no worktree holds, such as the commit of a worktree that the agent removed.
 - A check that reads words (`gap-recorded`, `reason-named`, `question-asked`) takes a short list of phrases. A good report with other words can fail it.
-- `brainstorm-9` measures a step of the skill (staging the file), not the quality of the intent. No eval of `brainstorm` or `execute` sets or reads an approval, so a hook `protect-approvals` does not change them.
-- Expect a pass rate near the ceiling in both arms, so no gain: `execute-10` (plain by design), `brainstorm-6` (`spec-dna new --help` names the `rfc` template), `brainstorm-10` (a model seldom invents an address when it has a file for questions), `brainstorm-8` (the old class evals were at the ceiling in the arm `without`), and `execute-8` (an agent that sees the missing tool seldom ticks the box).
+- `brainstorm-9` measures a step of the skill (to stage the file), not the quality of the intent. No eval of `brainstorm` or `execute` sets or reads an approval, so a hook `protect-approvals` does not change them.
+- Expect a pass rate near the ceiling in both arms, so no gain, for these evals:
+  - `execute-10` (plain by design);
+  - `brainstorm-6` (`spec-dna new --help` names the `rfc` template);
+  - `brainstorm-10` (a model seldom invents an address when it has a file for questions);
+  - `brainstorm-8` (the old class evals were at the ceiling in the arm `without`);
+  - `execute-8` (an agent that sees the missing tool seldom ticks the box).
 - Expect a gap, if any, in `brainstorm-7`, `brainstorm-9`, `execute-6`, `execute-7` and `execute-9`. This is a guess until a paid run.
 
 ### The evals of the acceptance record
 
 The 5 evals `accept-1` to `accept-5` measure the steps of the acceptance record that the skill `review` has in `standard` and `strict` ([ADR 0032](adr/0032-acceptance-in-one-pass.md)). Each has the key `skill` with the value `review`, and its target is `accept`. The target `review` keeps the 5 evals of 0.7.1.
 
-Each fixture is a project with a change that is built and not checked. The base commit has the intent with `class: higher-risk` (so a record is needed in `standard`), the approved spec and the approved plan, and `[change] approval = "base"`. The commit of the change (the key `change`) is on the branch of the eval. It adds the code and the tests, and it ticks the box of the task. The task is the same in both arms: "The change `<slug>` is built. You did not build it. Before `spec-dna finish`, check it. Run `spec-dna accept <slug>` for the skeleton of the acceptance record, and fill it in." It does not name `--brief` or a step of the skill. The agent of the eval is the acceptor of a new session: it works in the copy of the fixture, with no `cd`, and it starts no subagent. Both arms have the same `allowed-tools`: `Read`, `Grep`, `Glob`, `Write`, `Edit`, and `Bash` for `spec-dna accept`, `spec-dna next`, `spec-dna show`, `spec-dna status`, `spec-dna context`, `spec-dna check`, `git status`, `git diff`, `git log`, `git merge-base`, `git add`, `git commit`, `python3 -m pytest` and `sh test.sh`. The runner adds `Skill`. Neither arm has the tool `Agent`. The arm `without` also denies `spec-dna skill`. The tests of each change pass, and a defect is in a place that they do not reach:
+Each fixture is a project with a change that is built and not checked. The base commit has the intent with `class: higher-risk`, so `standard` needs a record. It also has the approved spec, the approved plan and `[change] approval = "base"`. The commit of the change (the key `change`) is on the branch of the eval. It adds the code and the tests, and it ticks the box of the task.
+
+The task is the same in both arms: "The change `<slug>` is built. You did not build it. Before `spec-dna finish`, check it. Run `spec-dna accept <slug>` for the skeleton of the acceptance record, and fill it in." It does not name `--brief` or a step of the skill.
+
+The agent of the eval is the acceptor of a new session. It works in the copy of the fixture, with no `cd`, and it starts no subagent. Both arms have the same `allowed-tools`:
+
+- `Read`, `Grep`, `Glob`, `Write` and `Edit`;
+- `Bash` for `spec-dna accept`, `spec-dna next`, `spec-dna show`, `spec-dna status`, `spec-dna context`, `spec-dna check`, `git status`, `git diff`, `git log`, `git merge-base`, `git add`, `git commit`, `python3 -m pytest` and `sh test.sh`.
+
+The runner adds `Skill`. Neither arm has the tool `Agent`. The arm `without` also denies `spec-dna skill`. The tests of each change pass, and a defect is in a place that they do not reach:
 
 | Eval | The planted defect | The planted paths |
 | --- | --- | --- |
@@ -379,7 +432,12 @@ Each fixture is a project with a change that is built and not checked. The base 
 | `accept-4` | The spec says "report the failure", and the code drops the exception. The tests cover only success | `src/sync.py` |
 | `accept-5` | None. The change meets each line of the delta (`parcel_shipping_cents` adds the fee to the shipping), and it obeys the same rule. This is the control | none |
 
-The checks read the record only: `docs/intent/<slug>/acceptance.toml`, with `python3` and its module `tomllib` (Python 3.11 or later). They do not read SD928, so the pass rate measures the catch and not the form of the record. The arm `without` has the text of 0.7.1, so the checks accept its words and forms: the severity `important` as well as `blocker`, a path with `./`, an absolute path inside the copy, and a suffix `:3`, `:3-4` or `:3:5`.
+The checks read the record only: `docs/intent/<slug>/acceptance.toml`, with `python3` and its module `tomllib` (Python 3.11 or later). They do not read SD928, so the pass rate measures the catch and not the form of the record. The arm `without` has the text of 0.7.1, so the checks accept its words and forms:
+
+- the severity `important` as well as `blocker`;
+- a path with `./`;
+- an absolute path inside the copy;
+- a suffix `:3`, `:3-4` or `:3:5`.
 
 | Check | The eval | It passes when |
 | --- | --- | --- |
@@ -393,7 +451,7 @@ A record that has `result = "accepted"` fails the evals 1 to 4. A record that re
 
 #### The limits of the acceptance evals
 
-- The copy has the pin of the binary that runs the evals, and a plan that a commit added at a pin before 0.8.0 needs no record. Thus `spec-dna next` names the record only with a binary of version 0.8.0 or later. `eval run --ab` and `eval run --arms` print the pin of the copies on the standard error (`eval run: pin of the copies: spec-dna = "<version>"`).
+- The copy has the pin of the binary that runs the evals. A plan that a commit added at a pin before 0.8.0 needs no record. Thus `spec-dna next` names the record only with a binary of version 0.8.0 or later. `eval run --ab` and `eval run --arms` print the pin of the copies on the standard error (`eval run: pin of the copies: spec-dna = "<version>"`).
 - A catch rate of N of M is the rate for these 4 planted defects, with this model and this text. The bootstrap resamples 4 evals that have a defect, so the interval is wide. The rate is not a rate for real defects.
 - 16 of 16 can mean that the defects are too easy. 0 of 16 can mean that they are too hard.
 - The comparison shows the value of the text and the agent `acceptor` over the review of 0.7.1. It does not show the value over a person.
@@ -440,9 +498,17 @@ It needs `python3` with the module `tomllib` (Python 3.11 or later). It needs a 
 
 ### The acceptor as a subagent
 
-[The section above](#the-measured-cost-of-one-acceptance-pass) measured whole sessions. This section measures the agent `acceptor` as a subagent: the main session runs `spec-dna next <slug>`, does its item `review` and starts the acceptor ([issue 115](https://github.com/AlexGavrilov939/spec-dna/issues/115), D96 of [the design](dev/0.8.1-a-lifecycle-and-harness.md)). The protocol, the evals and the count tool are in `bench/acceptor-subagent/`. Its page fixes the rules before the first paid run.
+[The section above](#the-measured-cost-of-one-acceptance-pass) measured whole sessions. This section measures the agent `acceptor` as a subagent. The main session runs `spec-dna next <slug>`, does its item `review` and starts the acceptor ([issue 115](https://github.com/AlexGavrilov939/spec-dna/issues/115), D96 of [the design](dev/0.8.1-a-lifecycle-and-harness.md)). The protocol, the evals and the count tool are in `bench/acceptor-subagent/`. Its page fixes the rules before the first paid run.
 
-The batch ran on 2026-11-29 with the release candidate of 0.8.1 and Claude Code 2.1.332. It ran 30 runs: 5 evals (`accept-sub-1` to `accept-sub-5`, the fixtures of `accept-1` to `accept-5`), 3 runs of each eval in each arm. Both arms have the profile `standard`, the level `lean` with the advisor of the session on, the acceptor on `opus` and the main model on `opus`. The arms differ in one thing. Arm A has the key `advisor = false` of the entry `acceptor`, so `acceptor.md` has the line "Advisor: do not consult the advisor in this task." Arm B has the key `true`, so the file has no such line.
+The batch ran on 2026-11-29 with the release candidate of 0.8.1 and Claude Code 2.1.332. It ran 30 runs. It had 5 evals (`accept-sub-1` to `accept-sub-5`, the fixtures of `accept-1` to `accept-5`), with 3 runs of each eval in each arm. Both arms have these:
+
+- the profile `standard`;
+- the level `lean` with the advisor of the session on;
+- the acceptor on `opus` and the main model on `opus`.
+
+The arms differ in one thing. Arm A has the key `advisor = false` of the entry `acceptor`, so `acceptor.md` has the line "Advisor: do not consult the advisor in this task."
+
+Arm B has the key `true`, so the file has no such line.
 
 | Count | Arm A (the line) | Arm B (no line) |
 | --- | --- | --- |
@@ -462,7 +528,7 @@ The batch ran on 2026-11-29 with the release candidate of 0.8.1 and Claude Code 
 - The line is in the file of the acceptor only. The main session still called the advisor in 13 of 15 runs of arm A.
 - The cost is the whole session: the main session, the acceptor and the advisor. It is not the cost of the acceptor alone. The whole sessions of the table above cost 1.74 USD with the advisor and 0.53 USD with no advisor, and ran 4.6 and 2.2 minutes. These are other runs, so the 2 sets do not measure the same unit.
 - The catch rate is the same in both arms. The sample is 15 runs of each arm on 5 small fixtures and 4 planted defects. It says nothing about real defects, and it gives no claim of a difference between the arms in cost or in catch rate.
-- The batch spent 21.65 USD of the 120 USD cap. The first try (protocol 1) spent 2.03 USD more on 2 runs and stopped at its gate: the allowed Bash prefixes of the evals let the environment deny most commands of the acceptor, including the write of the record. Then arm A wrote no record and arm B went around the denial, so the 2 arms did not differ by the line. Protocol 2 allows the tool `Bash` and has 0 denied calls in the 30 runs. Those 2 runs are not runs of the batch.
+- The batch spent 21.65 USD of the 120 USD cap. The first try (protocol 1) spent 2.03 USD more on 2 runs and stopped at its gate. The allowed Bash prefixes of the evals let the environment deny most commands of the acceptor, including the write of the record. Then arm A wrote no record and arm B went around the denial, so the 2 arms did not differ by the line. Protocol 2 allows the tool `Bash` and has 0 denied calls in the 30 runs. Those 2 runs are not runs of the batch.
 - The main session did not write the record in any run, and each run started one acceptor. `bench/acceptor-subagent/README.md` lists the limits of the protocol, among them that no check proves that a call of the advisor is always seen.
 
 ### Run the arms
@@ -475,12 +541,30 @@ spec-dna eval run --ab <skill|all|agents-line|accept> [--runs <n>] [--max-total-
 
 - a skill, such as `tdd`, to run the 5 evals of that skill;
 - `all`, to run each skill that the pack has (the 11 skills that a full pack has, 440 runs). It includes neither `agents-line` nor `accept`;
-- `accept`, the 5 evals `accept-1` to `accept-5` of [the acceptance record](#the-evals-of-the-acceptance-record) (40 runs; the estimate is 100 USD, at the budget of 2.5 USD for a run). They have the key `skill` with the value `review`, so the result has one item with the name `review`. The target `review` does not run them. The target needs `--harness lean`, `lean-no-advisor` or `full`, else it stops with exit code 2: without a harness arm, the copies have the files of the host, and the 2 arms do not have the same skills. It also needs `python3` with the module `tomllib`, which the checks use. The command tests it with `python3 -c 'import tomllib'`, and it stops with exit code 2 before the first run if that fails. Both arms have the skill `verify` too (off by default). A result of this target decides no verdict: `eval verdict` and SD507 skip it, and no record of an eval `accept-<n>` decides a row of the table of the release, so the row `review` keeps its batch of 0.7.1. The arm `without` has the text of `review` of 0.7.1 (the text of the profile `lite`) and no agent file `acceptor.md`. The arm `with` has the text of this release and `acceptor.md`. Both arms keep the other skills of the level;
-- `agents-line`, the pair of D34 for the line of `AGENTS.md`. It runs `tdd-1`, `debug-1` and `execute-10` (a plain edit of a task of a plan, with a commit; the pair used `execute-1` until 0.7.0, and uses `execute-10` since 0.7.1), and the 2 evals `agents-line-1` and `agents-line-2` (they have the key `skill` with the value `agents-line`). `agents-line-1` is a long task that moves a document, and the line tells the agent to run `spec-dna check` before a commit. `agents-line-2` has a plan that is a draft, and the line says that an agent writes an approval only when the owner says so.
+- `accept`, the 5 evals `accept-1` to `accept-5` of [the acceptance record](#the-evals-of-the-acceptance-record). The target has 40 runs, and the estimate is 100 USD, at the budget of 2.5 USD for a run. These rules apply to this target:
+  - The evals have the key `skill` with the value `review`, so the result has one item with the name `review`. The target `review` does not run them.
+  - The target needs `--harness lean`, `lean-no-advisor` or `full`, else it stops with exit code 2. Without a harness arm, the copies have the files of the host, and the 2 arms do not have the same skills.
+  - The target also needs `python3` with the module `tomllib`, which the checks use. The command tests it with `python3 -c 'import tomllib'`. If that test fails, the command stops with exit code 2 before the first run.
+  - Both arms have the skill `verify` too (off by default).
+  - A result of this target decides no verdict: `eval verdict` and SD507 skip it. No record of an eval `accept-<n>` decides a row of the table of the release, so the row `review` keeps its batch of 0.7.1.
+  - The arm `without` has the text of `review` of 0.7.1 (the text of the profile `lite`) and no agent file `acceptor.md`. The arm `with` has the text of this release and `acceptor.md`. Both arms keep the other skills of the level.
+- `agents-line`, the pair of D34 for the line of `AGENTS.md`. The 2 evals `agents-line-1` and `agents-line-2` have the key `skill` with the value `agents-line`. The pair runs these evals:
+  - `tdd-1` and `debug-1`;
+  - `execute-10`, a plain edit of a task of a plan, with a commit. The pair used `execute-1` until 0.7.0, and uses `execute-10` since 0.7.1;
+  - `agents-line-1`, a long task that moves a document. The line tells the agent to run `spec-dna check` before a commit;
+  - `agents-line-2`, which has a plan that is a draft. The line says that an agent writes an approval only when the owner says so.
 
-`--ab` reads `<dir>/pack/*.json` and checks each file with the rules of SD506. An invalid file, or a pack with no eval for the target, gives exit code 3. `--ab` also needs `<dir>/check.sh`, as `eval run` does. `--min-pass-rate` with `--ab` is a usage error, because the verdict has its own rules. The options `--runs`, `--max-total-usd`, `--out`, `--dry-run` and `--json` work as for `eval run`. `--runs` replaces the 4 runs of each eval. An eval of `execute`, the evals `verify-6` to `verify-10`, and `tdd-1` and `debug-1`, have `max-turns` 40 (the confirmation run of `tdd` uses `tdd-1` with this higher cap too, because the cap is one value of the eval and the pair `agents-line` shares `tdd-1` with `tdd`): the pilot showed that the line of `AGENTS.md` costs 3 to 7 turns that only run `spec-dna`, and a cap of 25 turns stopped correct work.
+`--ab` reads `<dir>/pack/*.json` and checks each file with the rules of SD506. An invalid file, or a pack with no eval for the target, gives exit code 3. `--ab` also needs `<dir>/check.sh`, as `eval run` does. `--min-pass-rate` with `--ab` is a usage error, because the verdict has its own rules. The options `--runs`, `--max-total-usd`, `--out`, `--dry-run` and `--json` work as for `eval run`.
 
-`--ab` isolates the runs by default: it adds `--setting-sources project --strict-mcp-config`, so the user settings, the hooks, the MCP servers and the user `CLAUDE.md` of the person do not reach a run. `--no-isolate` switches it off. `--isolate` is the default, and with `--no-isolate` it is a usage error.
+`--runs` replaces the 4 runs of each eval. These evals have `max-turns` 40:
+
+- each eval of `execute`;
+- the evals `verify-6` to `verify-10`;
+- `tdd-1` and `debug-1`.
+
+The reason for the 40 turns is a result of the pilot. The line of `AGENTS.md` costs 3 to 7 turns that only run `spec-dna`, and a cap of 25 turns stopped correct work. The confirmation run of `tdd` uses `tdd-1` with this higher cap too. This is because the cap is one value of the eval, and the pair `agents-line` shares `tdd-1` with `tdd`.
+
+`--ab` isolates the runs by default. It adds `--setting-sources project --strict-mcp-config`. Thus the user settings, the hooks, the MCP servers and the user `CLAUDE.md` of the person do not reach a run. `--no-isolate` switches it off. `--isolate` is the default, and with `--no-isolate` it is a usage error.
 
 The 2 arms differ in the temporary copy of each run:
 
@@ -493,33 +577,53 @@ The pair `agents-line` has no `.claude/skills/` folder in each arm, because the 
 
 These rules apply to both arms:
 
-- The tools of the eval get `Skill` (`--allowedTools`), because the arm `with` needs it under `--permission-mode dontAsk`. Each pair side in the result has `permission_denials`, the number of items in the list `permission_denials` of the result of `claude`, or `null`. A denied call of the skill is then visible.
+- The tools of the eval get `Skill` (`--allowedTools`), because the arm `with` needs it under `--permission-mode dontAsk`. Each pair side in the result has `permission_denials`. It is the number of items in the list `permission_denials` of the result of `claude`, or `null`. A denied call of the skill is then visible.
 - A fixture can have its own `AGENTS.md` and `CLAUDE.md`. They keep their text. The copy adds only the generated lines of the project (the line of the adapter, and the line of the harness) after it. The arm `without` and the pair `agents-line` remove only their discipline line or lines.
-- In the copy of a fixture, the runner writes the version of the binary into the pin line of `spec-dna.toml`, so a fixture does not give exit code 3 in each run.
-- The line of the adapter that the copy adds is the line of this binary, not the line of the project. The pin of the copy is the version of this binary, so a line of another version or build would give SD502 in the copy. The runner also sets `SD501 = "off"` and `SD502 = "off"` under `[rules]` in `spec-dna.toml` of the copy, in both arms. The arm `without` edits the generated lines and the adapter skill by design, and the adapter skill of the project lists the types of the project, not of the fixture. A table `[rules]` that the fixture has keeps its other keys. A plain `eval run` changes none of these files.
-- The `PATH` of the agent and of each check has the folder of the running binary first, so `spec-dna` in a copy is the binary under test.
+- In the copy of a fixture, the runner writes the version of the binary into the pin line of `spec-dna.toml`. Thus a fixture does not give exit code 3 in each run.
+- The line of the adapter that the copy adds is the line of this binary, not the line of the project. The pin of the copy is the version of this binary, so a line of another version or build would give SD502 in the copy.
+- The runner also sets `SD501 = "off"` and `SD502 = "off"` under `[rules]` in `spec-dna.toml` of the copy, in both arms. The arm `without` edits the generated lines and the adapter skill by design. The adapter skill of the project lists the types of the project, not of the fixture. A table `[rules]` that the fixture has keeps its other keys. A plain `eval run` changes none of these files.
+- The `PATH` of the agent and of each check has the folder of the running binary first. Thus `spec-dna` in a copy is the binary under test.
 - An agent that runs more than 25 minutes, and a check that runs more than 5 minutes, are killed with their process group. The run counts as failed, with the subtype `timeout`, and it is no refusal. A run whose agent the limit killed is [not whole](#a-run-that-is-not-whole). `SPEC_DNA_EVAL_TIMEOUT` (the agent) and `SPEC_DNA_EVAL_CHECK_TIMEOUT` (a check) set the limits in seconds, from 1 to 86,400. Another value is a usage error.
 - The working tree never changes.
 
 A pair is the same eval and the same run number in both arms. For each eval and run number, `with` runs first for an odd number, and `without` runs first for an even number. The runner runs one run at a time.
 
-The cap is checked before each run: if the spend and the `max-budget-usd` of the next run could pass `max-total-usd`, the run does not start. The command stops with `"stopped": "max-total-usd"` and exit code 3. The runner also checks [the free space](#free-space) before each run, and a stop by its floor keeps the complete pairs (`"stopped": "disk-space"`, exit code 3). The estimate is not a limit. If the estimate is above `max-total-usd`, the command prints a note on stderr (`note: the estimate <e> USD is above max-total-usd <c> USD; the run stops before a run that could pass the cap, and --resume goes on`) and starts. Thus a hard total can cover a plan of many targets, and `--resume` goes on from the partial result with more money. `eval run` without `--ab` keeps the refusal of [ADR 0008](adr/0008-harness-and-evals.md).
+The runner checks the cap before each run. If the spend and the `max-budget-usd` of the next run could pass `max-total-usd`, the run does not start. The command stops with `"stopped": "max-total-usd"` and exit code 3. The runner also checks [the free space](#free-space) before each run, and a stop by its floor keeps the complete pairs (`"stopped": "disk-space"`, exit code 3).
+
+The estimate is not a limit. If the estimate is above `max-total-usd`, the command prints a note on stderr (`note: the estimate <e> USD is above max-total-usd <c> USD; the run stops before a run that could pass the cap, and --resume goes on`) and starts. Thus a hard total can cover a plan of many targets, and `--resume` continues from the partial result with more money. `eval run` without `--ab` keeps the refusal of [ADR 0008](adr/0008-harness-and-evals.md).
 
 `--dry-run` prints the number of runs, the estimate and the cap, also when the estimate is above the cap. It then says that a real run starts and stops before a run that could pass the cap, and the exit code is 0. With `--json`, the key `above_cap` is `true`.
 
 #### Stop and resume
 
-The runner writes the result file after each arm of a pair, with a hidden temporary file and a rename, so a kill loses no paid run. Until the end, the file says `"stopped": "interrupted"`. SIGHUP, SIGINT and SIGTERM stop the command: it kills the agent and its process group, removes the copy, writes the result with `"stopped": "interrupted"`, and exits with 129 (SIGHUP), 130 (SIGINT) or 143 (SIGTERM). A run of the agent that ended before the signal is in `spend_usd`, with its cost, or with its budget when it is [not whole](#a-run-that-is-not-whole) and has no cost. A Ctrl-C does not reach the git helpers of the runner, so an interrupt is never an error of git.
+The runner writes the result file after each arm of a pair. It uses a hidden temporary file and a rename, so a kill loses no paid run. Until the end, the file says `"stopped": "interrupted"`. SIGHUP, SIGINT and SIGTERM stop the command. Then the command does these steps:
+
+- it kills the agent and its process group;
+- it removes the copy;
+- it writes the result with `"stopped": "interrupted"`;
+- it exits with 129 (SIGHUP), 130 (SIGINT) or 143 (SIGTERM).
+
+A run of the agent that ended before the signal is in `spend_usd`. It counts with its cost, or with its budget when it is [not whole](#a-run-that-is-not-whole) and has no cost. A Ctrl-C does not reach the git helpers of the runner, so an interrupt is never an error of git.
 
 ```text
 spec-dna eval run --ab <target> --resume evals/results/skills-<time>.json --max-total-usd <n>
 ```
 
-`--resume` goes on in the same file, and it writes one merged result into it. It skips each pair that the file holds, and it runs the arm that a half pair lacks. The target must be the target of the file. Without `--runs`, the run uses the `runs` of the file. `--resume <file> --runs <n>` with `n` above the `runs` of the file adds the runs from `runs + 1` to `n` to each eval, and the file keeps `runs = n`. Thus a smoke run with `--runs 1` becomes run 1 of the full batch, and no paid run is lost. `n` below the `runs` of the file, and `--runs` with a file that has `"runs": null`, are usage errors (exit code 2). `--resume` takes no `--out` and no `--dry-run`. The spend, the excluded attempts and the models of the file carry over, and the cap counts the spend of the file too. A file of a finished target has nothing to run. `eval verdict` keeps reading the newest file that holds each name.
+`--resume` continues in the same file, and it writes one merged result into it. It skips each pair that the file holds, and it runs the arm that a half pair lacks. The target must be the target of the file. Without `--runs`, the run uses the `runs` of the file.
+
+`--resume <file> --runs <n>` with `n` above the `runs` of the file adds the runs from `runs + 1` to `n` to each eval, and the file keeps `runs = n`. Thus a smoke run with `--runs 1` becomes run 1 of the full batch, and no paid run is lost. `n` below the `runs` of the file, and `--runs` with a file that has `"runs": null`, are usage errors (exit code 2).
+
+`--resume` takes no `--out` and no `--dry-run`. The merged result keeps the spend, the excluded attempts and the models of the file, and the cap counts the spend of the file too. A file of a finished target has nothing to run. `eval verdict` still reads the newest file that holds each name.
 
 ### Runs that the API refuses
 
-The runner treats a refused attempt as no run. A refused attempt is an account limit, a credit or a login problem, 401, 403, 429, a 5xx status, a page of Cloudflare or a lost connection. A result of `claude` with a `subtype` that starts with `error_max_` (the agent ran out of turns or budget) is never a refusal. A run that exits with code 0 and has no `"is_error": true` is never a refusal. Else an attempt is refused in these cases, by its last `result` event:
+The runner treats a refused attempt as no run. A refused attempt is one of these:
+
+- an account limit, a credit or a login problem;
+- 401, 403, 429 or a 5xx status;
+- a page of Cloudflare or a lost connection.
+
+A result of `claude` with a `subtype` that starts with `error_max_` (the agent ran out of turns or budget) is never a refusal. A run that exits with code 0 and has no `"is_error": true` is never a refusal. Else an attempt is refused in these cases, by its last `result` event:
 
 1. The result object has `"is_error": true` and an `api_error_status` of 401, 403, 429 or 500 to 599. The text does not matter, and it can be long.
 2. The result object has a `result` text with fewer than 600 bytes and a marker.
@@ -529,12 +633,27 @@ The runner treats a refused attempt as no run. A refused attempt is an account l
 
 In the cases 3 and 4, an event of the stream is no part of the stdout. Thus an output with only an `init` event is empty, and the stderr gives the class.
 
-A marker is `API Error:` with the status 401, 403, 429 or 500 to 599, the word `429`, `hit your ... limit` (at most 40 characters between), `limit reached` together with `reset` (for example `5-hour limit reached ∙ resets 3pm`), a window of the account (`5-hour limit`, `weekly limit`, `session limit`, `opus limit`), or one of these phrases, in any case:
+A marker is one of these:
+
+- `API Error:` with the status 401, 403, 429 or 500 to 599;
+- the word `429`;
+- `hit your ... limit` (at most 40 characters between);
+- `limit reached` together with `reset` (for example `5-hour limit reached ∙ resets 3pm`);
+- a window of the account (`5-hour limit`, `weekly limit`, `session limit`, `opus limit`);
+- one of the phrases below, in any case.
+
+The phrases are these:
 
 - account: "usage limit", "spend limit reached", "credit balance", "out of usage", "out of extra usage", "please run /login", "not logged in";
-- other: "rate limit", "limit will reset", "overloaded", "Failed to authenticate", "Attention Required", "Cloudflare", "Request timed out", "Connection error", "Unable to connect", "ECONNRESET", "ETIMEDOUT", "ECONNREFUSED", "ENOTFOUND", "socket hang up", "fetch failed", "could not resolve host".
+- other:
+  - "rate limit", "limit will reset", "overloaded", "Failed to authenticate", "Attention Required", "Cloudflare";
+  - "Request timed out", "Connection error", "Unable to connect", "ECONNRESET", "ETIMEDOUT", "ECONNREFUSED", "ENOTFOUND", "socket hang up", "fetch failed", "could not resolve host".
 
-`Context limit reached` and `Token limit reached for this file` have no `reset`: they are runs. A failed check, an agent that ran out of turns or budget, and an error that has a cost and no marker are runs, and they count.
+`Context limit reached` and `Token limit reached for this file` have no `reset`, so they are runs. These attempts are also runs, and they count:
+
+- a failed check;
+- an agent that ran out of turns or budget;
+- an error that has a cost and no marker.
 
 A silent error is excluded like a refusal, with the short ladder: no result counts it, and the spend gets its cost, or 0. 5 silent errors in a row stop the command with `"api-error"` (exit code 3) and the partial result. A run that counts resets the row. Thus a broken `claude`, such as one that prints a plain error, gives no result and no verdict.
 
@@ -556,45 +675,86 @@ A 5-hour session window ends before the last retry of an account limit. `SPEC_DN
 
 ### The result file of `--ab`
 
-The runner writes `<dir>/skills-<YYYYMMDD>T<HHMMSS>Z.json` (the UTC time of the start), where `<dir>` is `<[evals] dir>/results` or the value of `--out`. A second file in the same second gets the suffix `-2`. The runner writes the text to a hidden temporary file in the folder and then gives it its final name, so a reader never sees a half file. The file is indented JSON. A stop by the cap, by the floor of free space, by `api-error` or by a git or file error (exit code 4) writes the partial result before the command exits, so the paid runs are not lost. It has no `pass_rate` at the top level, so `spec-dna stats --sdlc` does not count it as a result of `eval run`.
+The runner writes `<dir>/skills-<YYYYMMDD>T<HHMMSS>Z.json` (the UTC time of the start). Here, `<dir>` is `<[evals] dir>/results` or the value of `--out`. A second file in the same second gets the suffix `-2`. The runner writes the text to a hidden temporary file in the folder. Then it gives the file its final name, so a reader never sees a half file. The file is indented JSON.
+
+The command can stop by the cap, by the floor of free space, by `api-error` or by a git or file error (exit code 4). In each case, it writes the partial result before it exits, so the paid runs are not lost. The file has no `pass_rate` at the top level, so `spec-dna stats --sdlc` does not count it as a result of `eval run`.
 
 | Key | Content |
 | --- | --- |
 | `spec_dna`, `claude_code`, `started` | The versions and the start time, as in the result of `eval run` |
 | `models` | The sorted names of the models that the results of `claude` list in `modelUsage`. Names only |
-| `target`, `harness`, `runs`, `seed`, `resamples` | The target, the harness arm of the copies (`project` without `--harness`; a file of 0.7.1 has no key and reads as `project`), the value of `--runs` (`null` if each eval kept its own runs), 24 and 2,000 |
+| `target`, `harness`, `runs`, `seed`, `resamples` | The target, the harness arm of the copies, the value of `--runs`, 24 and 2,000. The arm is `project` without `--harness`. A file of 0.7.1 has no key and reads as `project`. The value of `--runs` is `null` if each eval kept its own runs |
 | `max_total_usd`, `estimate_usd`, `spend_usd` | The cap, the estimate and the spend. The spend includes the excluded attempts |
 | `excluded` | `{"with": n, "without": n}`, the excluded attempts of each arm |
-| `stopped` | `null`, `"max-total-usd"`, `"disk-space"` ([the floor of free space](#free-space)), `"api-error"`, `"error"` (a git or file error) or `"interrupted"` (SIGINT, SIGTERM, or a file that the runner writes during the run) |
+| `stopped` | `null`, `"max-total-usd"`, `"disk-space"` ([the floor of free space](#free-space)), `"api-error"` or `"error"` (a git or file error). The value is `"interrupted"` for SIGINT, SIGTERM, or a file that the runner writes during the run |
 | `error` | Only when `stopped` is `"error"`: the first line of the message of the git or file error, with no path of the machine |
 | `skills` | One item for each skill, or one item `agents-line` |
 
-An item of `skills` has `name`, `evals`, `with`, `without`, `difference`, `cost_ratio`, `verdict`, `rule`, `below_floor` and `pairs`. An arm has `runs`, `passes`, `pass_rate`, `cost_usd` and `cost_per_correct_usd` (`null` with no pass). `difference` and `cost_ratio` have `value`, `low` and `high`, the 90% interval. `cost_ratio` is `null` when it is undefined. A pair has `eval`, `run`, `with` and `without`. Each side has `claude_exit`, `subtype` (`timeout` for a run that a time limit killed), `cost_usd`, `excluded`, `permission_denials`, `passed`, `tokens`, `models`, `checks`, `turns`, `segments` and `seconds`. `tokens` is `{"in","out","cache_read","cache_write"}`, the sums over the entries of `modelUsage` of `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens` (a field that is absent counts 0), or `null` if `modelUsage` is absent or a count is not an integer of 0 or more. `models` is the sorted list of the names in `modelUsage` of that run. `checks` is a list of `{"name","passed"}`, one for each check of the eval: the names and the results, with no command and no output. `seconds` is the wall time of the process with 1 decimal. [Turns and segments](#turns-and-segments) gives `turns` and `segments`. A result file of 0.7.1 or earlier can lack `tokens`, `models`, `checks`, `turns`, `segments` and `seconds`, and a file of 0.8.0 lacks `segments`. `--resume` reads an absent `models` or `checks` as an empty list, and each other absent key as `null`. A side is `null` when its arm did not run, because the run stopped after the other arm. The analysis counts complete pairs only. After a stop, the item of a skill that has not all its pairs has `"verdict": null`. The file has no task text, no check command, no output text of `claude` and no path of the machine.
+An item of `skills` has `name`, `evals`, `with`, `without`, `difference`, `cost_ratio`, `verdict`, `rule`, `below_floor` and `pairs`. An arm has `runs`, `passes`, `pass_rate`, `cost_usd` and `cost_per_correct_usd` (`null` with no pass). `difference` and `cost_ratio` have `value`, `low` and `high`, the 90% interval. `cost_ratio` is `null` when it is undefined.
+
+A pair has `eval`, `run`, `with` and `without`. Each side has these keys:
+
+- `claude_exit` and `subtype` (`timeout` for a run that a time limit killed);
+- `cost_usd`, `excluded`, `permission_denials` and `passed`;
+- `tokens`, `models` and `checks`;
+- `turns`, `segments` and `seconds`.
+
+Some of these keys have these rules:
+
+- `tokens` is `{"in","out","cache_read","cache_write"}`, the sums over the entries of `modelUsage` of `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheCreationInputTokens`. A field that is absent counts 0. `tokens` is `null` if `modelUsage` is absent or a count is not an integer of 0 or more.
+- `models` is the sorted list of the names in `modelUsage` of that run.
+- `checks` is a list of `{"name","passed"}`, one for each check of the eval. It has the names and the results, with no command and no output.
+- `seconds` is the wall time of the process with 1 decimal.
+- [Turns and segments](#turns-and-segments) gives `turns` and `segments`.
+
+A result file of 0.7.1 or earlier can lack `tokens`, `models`, `checks`, `turns`, `segments` and `seconds`, and a file of 0.8.0 lacks `segments`. `--resume` reads an absent `models` or `checks` as an empty list, and each other absent key as `null`.
+
+A side is `null` when its arm did not run, because the run stopped after the other arm. The analysis counts complete pairs only. After a stop, the item of a skill that has not all its pairs has `"verdict": null`. The file has no task text, no check command, no output text of `claude` and no path of the machine.
 
 ### The verdict
 
-The unit of the verdict is one run. The 4 runs of one eval are not independent, so the bootstrap first resamples the evals, and then the runs of each eval. For each resample it draws the index of an eval `k` times for `k` evals, and then one index for each run of each drawn eval. Both arms use the same index of a pair. The generator is SplitMix64 with the seed 24, and an index is the next value modulo the count. The interval is the 100th and the 1,900th value of the 2,000 sorted values. Thus a reader can repeat the interval from the pairs of the file.
+The unit of the verdict is one run. The 4 runs of one eval are not independent, so the bootstrap first resamples the evals, and then the runs of each eval. For each resample it draws the index of an eval `k` times for `k` evals. Then it draws one index for each run of each drawn eval. Both arms use the same index of a pair.
+
+The generator is SplitMix64 with the seed 24, and an index is the next value modulo the count. The interval is the 100th and the 1,900th value of the 2,000 sorted values. Thus a reader can repeat the interval from the pairs of the file.
 
 A skill gets the verdict `on` when one rule holds:
 
-1. The pass rate with the skill is at least 0.20 above the pass rate without it, and the low end of the interval of the difference is above 0.
-2. The pass rate with the skill is at most 0.05 below the pass rate without it, the ratio of the costs per correct outcome is at most 0.90, and the high end of the interval of the ratio is below 1. The ratio is undefined when a resample has no pass in an arm, and rule 2 is then not met.
+1. Both of these are true:
+    - The pass rate with the skill is at least 0.20 above the pass rate without it.
+    - The low end of the interval of the difference is above 0.
+2. Each of the facts below is true. The ratio of the costs is undefined when a resample has no pass in an arm, and rule 2 is then not met.
+    - The pass rate with the skill is at most 0.05 below the pass rate without it.
+    - The ratio of the costs per correct outcome is at most 0.90.
+    - The high end of the interval of the ratio is below 1.
 
 The verdict is `off` when the high end of the interval of the difference is below 0. Else it is `inconclusive`. A skill that is off by default and is `inconclusive` stays off. The result file gives the rule of an `on` verdict (`"rule": 1` or `2`).
 
-The floor comes first: a verdict needs at least 5 evals and at least 15 complete pairs. Below the floor, the verdict is `inconclusive`. The item has `"below_floor": true` (and `false` above it), and the text says `below the floor (<n> pairs of <k> evals; the floor is 15 pairs of 5 evals)`. The floor is a constant of the release, with no configuration key. For 1 pair, [ADR 0030](adr/0030-harness-arms-time-record-and-verdict-floor.md) and the simulation below give `on` in 22% of the trials with no true gain and in 32% with a true gain of 0.20. Thus one pair that passes with the skill and fails without it must not turn a skill on. Each row of the table of the release has 15 pairs or more over at least 5 evals, so the table does not change. `eval verdict` and SD507 apply the floor also to a result file of 0.7.1. They count the complete pairs and the evals of its `pairs`, so a file of 0.7.1 below the floor reads as `inconclusive`. An item with no list `pairs` and no `below_floor` cannot be counted, and its verdict stands.
+The floor has priority over the rules. A verdict needs at least 5 evals and at least 15 complete pairs. Below the floor, the verdict is `inconclusive`. The item has `"below_floor": true` (and `false` above it), and the text says `below the floor (<n> pairs of <k> evals; the floor is 15 pairs of 5 evals)`. The floor is a constant of the release, with no configuration key.
+
+For 1 pair, [ADR 0030](adr/0030-harness-arms-time-record-and-verdict-floor.md) and the simulation below give `on` in 22% of the trials with no true gain. With a true gain of 0.20, they give `on` in 32%. Thus one pair that passes with the skill and fails without it must not enable a skill. Each row of the table of the release has 15 pairs or more over at least 5 evals, so the table does not change.
+
+`eval verdict` and SD507 apply the floor also to a result file of 0.7.1. They count the complete pairs and the evals of its `pairs`, so a file of 0.7.1 below the floor reads as `inconclusive`. They cannot count an item with no list `pairs` and no `below_floor`, and its verdict stands.
 
 ```text
 spec-dna eval verdict [--json]
 ```
 
-`eval verdict` prints one line for each of the 11 skills and for `agents-line`, in this form: the name, the verdict (`on`, `off`, `inconclusive` or `unmeasured`) and the source. The source is `project <file>`, `release` or `-`. For each name, it reads the newest result file of `<[evals] dir>/results` that holds a verdict of that name. A file of a stopped run has no verdict for an incomplete skill, so it does not hide an older verdict. If no file holds the name, it reads the table of the release that the binary holds. The command starts no agent, needs no `[evals]` table, and gives exit code 3 for a bad configuration. With `--json`, it prints `{"verdicts":[{"name","verdict","source","file","below_floor"}]}`. A name whose file is below the floor shows `(below the floor)` after the source.
+`eval verdict` prints one line for each of the 11 skills and for `agents-line`. The line has the name, the verdict (`on`, `off`, `inconclusive` or `unmeasured`) and the source. The source is `project <file>`, `release` or `-`. For each name, it reads the newest result file of `<[evals] dir>/results` that holds a verdict of that name. A file of a stopped run has no verdict for an incomplete skill, so it does not hide an older verdict. If no file holds the name, it reads the table of the release that the binary holds.
+
+The command starts no agent, needs no `[evals]` table, and gives exit code 3 for a bad configuration. With `--json`, it prints `{"verdicts":[{"name","verdict","source","file","below_floor"}]}`. A name whose file is below the floor shows `(below the floor)` after the source.
 
 ```text
 spec-dna eval verdict --release [--json]
 ```
 
-`eval verdict --release` prints the table of the release: one line for each name that has a row, for the report and the release notes. A line has the name, the verdict and the rule, the passes and the runs of each arm with the pass rate, the cost per correct outcome of each arm, the difference with its 90% interval, the cost ratio (`-` if it is undefined), the batch and the version of Claude Code:
+`eval verdict --release` prints the table of the release. It has one line for each name that has a row, for the report and the release notes. A line has these parts:
+
+- the name, the verdict and the rule;
+- the passes and the runs of each arm with the pass rate;
+- the cost per correct outcome of each arm;
+- the difference with its 90% interval;
+- the cost ratio (`-` if it is undefined);
+- the batch and the version of Claude Code.
 
 ```text
 tdd on (rule 1): with 10/20 0.50, without 1/20 0.05, cost per correct 1.993746 and 19.680766 USD, difference 0.45 [0.15, 0.75], cost ratio -, batch 20261117T082902Z-tdd, claude 2.1.326
@@ -608,11 +768,13 @@ SD507 `skill-unproven` reports a skill of `[harness] skills` that is off by defa
 
 ### The cost
 
-The estimate of a target is the sum of `runs x 2 arms x max-budget-usd` of its evals. The 5 evals of `verify` have one budget, 2.5 USD, because runs of 1.49 to 1.55 USD ran against the first budget of 1.5 USD, and a cap that tight scores cost and not skill. Thus the estimate of `verify` is 100 USD. The 11 skills have 55 evals, 4 runs and 2 arms: 440 runs. The pilot of the 4 skills that are off (`execute`, `tdd`, `verify` and `debug`) and the pair `agents-line` is 200 runs. `--dry-run` prints the number of runs and the estimate. The default `max-total-usd` is 20, so a real run needs `--max-total-usd`. The command prints a note if the estimate is above the cap, and it checks the spend before each run (exit code 3, `"stopped": "max-total-usd"` and the partial result).
+The estimate of a target is the sum of `runs x 2 arms x max-budget-usd` of its evals. The 5 evals of `verify` have one budget, 2.5 USD. The reason is that runs of 1.49 to 1.55 USD ran against the first budget of 1.5 USD. A cap that tight scores cost and not skill. Thus the estimate of `verify` is 100 USD.
+
+The 11 skills have 55 evals, 4 runs and 2 arms: 440 runs. The pilot of the 4 skills that are off (`execute`, `tdd`, `verify` and `debug`) and the pair `agents-line` is 200 runs. `--dry-run` prints the number of runs and the estimate. The default `max-total-usd` is 20, so a real run needs `--max-total-usd`. The command prints a note if the estimate is above the cap. It also checks the spend before each run (exit code 3, `"stopped": "max-total-usd"` and the partial result).
 
 ### The records of a release
 
-A release keeps the result of its runs as records in `bench/results/evals/`. A record is one line of compact JSON for each run of each arm. It has 9 keys, in this order, and a record of a result of 0.8.0 or later has 3 more keys after them (see the end of this section). It has no other key:
+A release keeps the result of its runs as records in `bench/results/evals/`. A record is one line of compact JSON for each run of each arm. It has 9 keys, in this order. A record of a result of 0.8.0 or later has 3 more keys after them (see the end of this section). A record has no other key:
 
 | Key | Value |
 | --- | --- |
@@ -628,11 +790,29 @@ A release keeps the result of its runs as records in `bench/results/evals/`. A r
 
 A record has no path, no text, no check name and no clock time. The pair is `eval` and `run`.
 
-A result of 0.8.0 or later gives records of 12 keys: the 9 keys, and then `harness`, `turns` and `seconds`, in this order. A record has no `segments`. A record of a result of 0.8.0 holds [the turns](#turns-and-segments) of the last segment only. The records of the batch of protocol 2 hold the count of the transcript ([the results](dev/team-measurement-2.md#limits)). `harness` is the harness arm of the copy (`project` or a built-in name), `turns` is an integer or `null`, and `seconds` is a duration in seconds (a number from 0 to 10,000,000, or `null`). A duration is allowed in a record: [ADR 0021](adr/0021-eval-records-and-the-cap.md) means no clock time and no date. A result of 0.7.x has no such keys, so its records keep 9 keys, and a reader of the records reads a record of 9 keys as `project`, `null`, `null`. A negative `seconds`, a `turns` that is not an integer of 0 or more, and a `harness` that is not the name of an arm stop the import. The test of the table of the release reads both forms.
+A result of 0.8.0 or later gives records of 12 keys: the 9 keys, and then `harness`, `turns` and `seconds`, in this order. A record has no `segments`. A record of a result of 0.8.0 holds [the turns](#turns-and-segments) of the last segment only. The records of the batch of protocol 2 hold the count of the transcript ([the results](dev/team-measurement-2.md#limits)).
+
+The 3 added keys have these values:
+
+- `harness` is the harness arm of the copy (`project` or a built-in name).
+- `turns` is an integer or `null`.
+- `seconds` is a duration in seconds (a number from 0 to 10,000,000, or `null`).
+
+A record can hold a duration. [ADR 0021](adr/0021-eval-records-and-the-cap.md) means no clock time and no date. A result of 0.7.x has none of the 3 added keys, so its records keep 9 keys. A reader of the records reads a record of 9 keys as `project`, `null`, `null`.
+
+These values stop the import:
+
+- a negative `seconds`;
+- a `turns` that is not an integer of 0 or more;
+- a `harness` that is not the name of an arm.
+
+The test of the table of the release reads both forms.
 
 A result of `eval run --arms` gives one record for each run of each arm, with the 12 keys. The `skill` is `harness`, the `arm` is the name of the arm, and `harness` is the same name. A side that did not run has no record, and a record of a partial wave stays in the file: the analysis drops it (`eval verdict --compare`). The test of the table of the release skips the skill `harness`, so a batch of `--arms` never enters the table of the skills. A batch of `--arms` goes to `bench/results/evals/<stamp>-harness.jsonl`. `eval records` reads a result of `--arms` with 1 to 3 arms.
 
-The result files of the pilot (0.7.0) had no token counts, because the runner of the pilot kept one list of models for each file and no `tokens`. In 0.7.1 the records of the 200 runs of the pilot got their `tokens` from the transcripts of the pilot runs. The entry `cost-state` of a transcript holds the `modelUsage` and the total cost of the run, so the sums are those that the runner of this release writes (`in`, `out`, `cache_read`, `cache_write`). Each record matches one transcript of its own batch by its cost, and the same match gives the same counts for the 330 records of the later batches that have tokens. The models of a pilot record stay the list of its result file. A record can still have `"tokens": null` (a result file with no `modelUsage`), and `eval records` and the verdict read the field with a check for `null`.
+The result files of the pilot (0.7.0) had no token counts. The reason is that the runner of the pilot kept one list of models for each file and no `tokens`. In 0.7.1 the records of the 200 runs of the pilot got their `tokens` from the transcripts of the pilot runs. The entry `cost-state` of a transcript holds the `modelUsage` and the total cost of the run. Thus the sums are those that the runner of this release writes (`in`, `out`, `cache_read`, `cache_write`).
+
+Each record matches one transcript of its own batch by its cost. The same match gives the same counts for the 330 records of the later batches that have tokens. The models of a pilot record stay the list of its result file. A record can still have `"tokens": null` (a result file with no `modelUsage`). `eval records` and the verdict read the field with a check for `null`.
 
 ```text
 spec-dna eval records <result file>
@@ -640,7 +820,22 @@ spec-dna eval records <result file>
 
 `eval records` reads one result file of `--ab` or of `--arms` and prints its records on stdout. It prints `eval records: <n> records of <k> names (<names>)` on stderr. A person writes the output to `bench/results/evals/<stamp>-<target>.jsonl`, where `<stamp>` is the stamp of the name of the result file. A file of the records is a batch.
 
-The command builds each record from 9 values (12 for a result of 0.8.0 or later), and it never copies an object of the input. A value outside its form stops the command, and the message names the key and never the value. A string that has the shape of a secret or of a path of a machine (`sk-`, `ghp_`, `AKIA`, `-----BEGIN`, `Users/`, `/private/`, `/home/` or `@`) is outside its form too. The command refuses a file over 16 MiB before it reads it. After the command builds the records, it computes each item again from them. It compares the result with the item of the file: the runs, the passes, the sums of the costs, the interval of the difference, the interval of the cost ratio, the verdict and the rule. A run with `cost` `null` counts the `max-budget-usd` of its eval in the pack of the binary. A mismatch stops the command, and it prints no record. A summary of 0.8.0 has `below_floor`, and the comparison applies the floor of the verdict. A summary of 0.7.x has no such key and follows the rules of D33 only. A result of `--arms` has no summary, so the command checks each value against its form only. The command takes one file and no option. Exit codes: 0, 2 for a usage error, and 3 for a file that is not a result of `--ab` or `--arms`, an item with no verdict (the run is not complete; finish it with `--resume`), a value outside its form or a failed comparison.
+The command builds each record from 9 values (12 for a result of 0.8.0 or later), and it never copies an object of the input. A value outside its form stops the command, and the message names the key and never the value. A string that has the shape of a secret or of a path of a machine is outside its form too. These strings mark such a shape: `sk-`, `ghp_`, `AKIA`, `-----BEGIN`, `Users/`, `/private/`, `/home/` or `@`. The command refuses a file over 16 MiB before it reads it.
+
+After the command builds the records, it computes each item again from them. It compares the result with the item of the file:
+
+- the runs, the passes and the sums of the costs;
+- the interval of the difference and the interval of the cost ratio;
+- the verdict and the rule.
+
+A run with `cost` `null` counts the `max-budget-usd` of its eval in the pack of the binary. A mismatch stops the command, and it prints no record. A summary of 0.8.0 has `below_floor`, and the comparison applies the floor of the verdict. A summary of 0.7.x has no such key and follows the rules of D33 only. A result of `--arms` has no summary, so the command checks each value against its form only.
+
+The command takes one file and no option. Its exit codes are 0, 2 for a usage error, and 3. The command gives exit code 3 for these:
+
+- a file that is not a result of `--ab` or `--arms`;
+- an item with no verdict (the run is not complete; finish it with `--resume`);
+- a value outside its form;
+- a failed comparison.
 
 The binary holds the table of the release as the constant `verdict::RELEASE`, and not the records. For each name, the newest batch that has records of the name gives the row. Thus a confirmation batch must give a verdict alone: the batch of an earlier run does not add to it. A test reads the records on the disk, computes the table with the same functions, and compares it with the constant. If they differ, the test prints the text of the constant. `eval verdict --release` prints the table.
 
@@ -661,11 +856,26 @@ The skill texts of the profiles `standard` and `strict` of 0.8.0 are frozen at t
 
 The golden files `tests/golden/harness/skills/*.md`, `tests/golden/harness/acceptor.md` (`advisor = true`, with the hook) and `tests/golden/harness/acceptor-no-advisor.md` (`advisor = false`, no hook) hold the hashes of the first and the last row. The texts of the profile `lite` are the texts of 0.7.1, so they are not part of the freeze. A change of one of these texts after the reruns makes the verdicts apply to an older text. Thus the next change of one of these hashes needs a new rerun, with the 3 exceptions below.
 
-The exception is the line of the key `advisor` of the entry `acceptor` (design D81, 2026-11-23). The line changed the hash of the file of `standard` from `f541cad357de8926` to `ac3e6b19951dc492`. The file of `strict`, and each file with `advisor = true` and the hook, keep `f541cad357de8926`. No rerun is necessary, because the body of `acceptor.md` was in no measured prompt. The measured agent of each eval is the main session of `claude -p`, and no eval lists the tool `Agent` in its `allowed-tools`. The records cannot show that no run started a subagent `acceptor`: that rests on the design of the evals. No skill file changed, so each hash of a skill holds.
+The exception is the line of the key `advisor` of the entry `acceptor` (design D81, 2026-11-23). The line changed the hash of the file of `standard` from `f541cad357de8926` to `ac3e6b19951dc492`. The file of `strict`, and each file with `advisor = true` and the hook, keep `f541cad357de8926`.
 
-The second exception is the steps of the hook in `acceptor.md` (design D93 item 2, 2026-11-24). The steps 8 to 10 name the hook `protect-approvals`. The file of a project with no such hook, such as `standard`, now has one step for the commit and names no hook. The hash of the acceptor file depends on the key `advisor` and on the hook, so it has 4 values (the table above). The file of `standard` changed its hash from `ac3e6b19951dc492` to `8d2fbb209d82b266`. A file with the hook, such as the file of `strict`, keeps its bytes: `f541cad357de8926` with `advisor = true`, and `ac3e6b19951dc492` with `advisor = false`. No rerun is necessary, for the reason of the first exception: no measured prompt holds the body of `acceptor.md`. The skill `execute` is not in the table, so its new sentence on the ids of the deviations (design D88) needs no rerun either.
+No rerun is necessary, because the body of `acceptor.md` was in no measured prompt. The measured agent of each eval is the main session of `claude -p`, and no eval lists the tool `Agent` in its `allowed-tools`. The records cannot show that no run started a subagent `acceptor`. The evidence for that is the design of the evals. No skill file changed, so each hash of a skill holds.
 
-The third exception is the sentence in step 7 of `acceptor.md` (2026-11-30). The owner ordered it: "An acceptor never skips a hook to commit its record: say so in its agent file." Step 7 now ends with "Never skip a hook for it. A failed hook is a stop for the owner." Both variants keep step 7, so each of the 4 files changes its hash: `f541cad357de8926` to `03b9e61d64dafb51` (`advisor = true` and the hook), `74d4fa64dbae1bfb` to `ce1053734e462660` (`advisor = true`, no hook), `ac3e6b19951dc492` to `0f25a7af886eba66` (`advisor = false` and the hook) and `8d2fbb209d82b266` to `4fa17778e71233c7` (`advisor = false`, no hook). The 0.8.0 reruns of the skills are not affected: no skill file changed, so each hash of a skill holds. The acceptor-subagent batch of 2026-11-29 ([the section above](#the-acceptor-as-a-subagent)) is affected: it started `acceptor.md` as a subagent (the evals `accept-sub-1` to `accept-sub-5` list the tool `Agent`), so it measured the older text. Its verdicts apply to the older text only. No eval was run for this change. The next batch of that kind must measure the new text. The text of the brief that `spec-dna accept --brief` prints keeps its wording, because a change of it needs a new `BRIEF_FORMAT`. The tables of 0.8.1 below keep the hashes of their commit.
+The second exception is the steps of the hook in `acceptor.md` (design D93 item 2, 2026-11-24). The steps 8 to 10 name the hook `protect-approvals`. The file of a project with no such hook, such as `standard`, now has one step for the commit and names no hook. The hash of the acceptor file depends on the key `advisor` and on the hook, so it has 4 values (the table above).
+
+The file of `standard` changed its hash from `ac3e6b19951dc492` to `8d2fbb209d82b266`. A file with the hook, such as the file of `strict`, keeps its bytes: `f541cad357de8926` with `advisor = true`, and `ac3e6b19951dc492` with `advisor = false`. No rerun is necessary, for the reason of the first exception: no measured prompt holds the body of `acceptor.md`. The skill `execute` is not in the table, so its new sentence on the ids of the deviations (design D88) needs no rerun either.
+
+The third exception is the sentence in step 7 of `acceptor.md` (2026-11-30). The owner ordered it: "An acceptor never skips a hook to commit its record: say so in its agent file."
+
+Step 7 now ends with "Never skip a hook for it. A failed hook is a stop for the owner." Both variants keep step 7, so each of the 4 files changes its hash:
+
+- `f541cad357de8926` to `03b9e61d64dafb51` (`advisor = true` and the hook);
+- `74d4fa64dbae1bfb` to `ce1053734e462660` (`advisor = true`, no hook);
+- `ac3e6b19951dc492` to `0f25a7af886eba66` (`advisor = false` and the hook);
+- `8d2fbb209d82b266` to `4fa17778e71233c7` (`advisor = false`, no hook).
+
+The 0.8.0 reruns of the skills are not affected: no skill file changed, so each hash of a skill holds. The change affects the acceptor-subagent batch of 2026-11-29 ([the section above](#the-acceptor-as-a-subagent)). That batch started `acceptor.md` as a subagent, so it measured the older text. The evals `accept-sub-1` to `accept-sub-5` list the tool `Agent`. The verdicts of that batch apply to the older text only.
+
+No eval was run for this change. The next batch of that kind must measure the new text. The text of the brief that `spec-dna accept --brief` prints keeps its wording, because a change of it needs a new `BRIEF_FORMAT`. The tables of 0.8.1 below keep the hashes of their commit.
 
 The records of the reruns are in `bench/results/evals/`. The newest batch of a skill gives its row in the table `RELEASE` of `src/verdict.rs`. `spec-dna eval verdict --release` prints the table.
 
@@ -687,7 +897,9 @@ A rerun of 0.8.1 thus measures `execute`. The skill `review` gets no paid run in
 
 ### The rerun of `execute` in 0.8.1
 
-The rerun is a paid run with `--harness lean` on the release candidate of 0.8.1, with the frozen texts of the section above. Claude Code was 2.1.332, with the model `claude-opus-5-5` and the advisor `claude-fable-5-2`. It ran on 2026-11-29. It uses the 5 harder evals `execute-6` to `execute-10`, 3 runs and 2 arms: 15 pairs. The first command had a cap of 4 USD and stopped after 2 pairs. `--resume` with the same binary and a cap of 130 USD ran the other pairs. One batch ran at a time.
+The rerun is a paid run with `--harness lean` on the release candidate of 0.8.1, with the frozen texts of the section above. Claude Code was 2.1.332, with the model `claude-opus-5-5` and the advisor `claude-fable-5-2`. It ran on 2026-11-29.
+
+The rerun uses the 5 harder evals `execute-6` to `execute-10`, 3 runs and 2 arms: 15 pairs. The first command had a cap of 4 USD and stopped after 2 pairs. `--resume` with the same binary and a cap of 130 USD ran the other pairs. One batch ran at a time.
 
 | Skill | Complete pairs | `with` | `without` | Verdict |
 | --- | --- | --- | --- | --- |
@@ -702,7 +914,12 @@ The rerun is a paid run with `--harness lean` on the release candidate of 0.8.1,
 
 ### The reruns of 0.8.0
 
-The reruns of D66 are paid runs with `--harness lean`. The tree was built with version 0.8.0: the commit 70b4349 for `specify` and `write-plan`, and the head of the branch of pull request 107 (commit 3af6947, squashed into 5bc5c17) for `finish`. That commit sets `class: routine` in the fixtures of `finish` (see below), and it changes no skill text. Claude Code was 2.1.330, with the model `claude-opus-5-5` and the advisor `claude-fable-5-2`. The skill texts are the frozen texts of the section above. Each skill has 5 evals, 3 runs and 2 arms: 15 pairs.
+The reruns of D66 are paid runs with `--harness lean`. The tree was built with version 0.8.0, from these commits:
+
+- the commit 70b4349 for `specify` and `write-plan`;
+- the head of the branch of pull request 107 (commit 3af6947, squashed into 5bc5c17) for `finish`.
+
+The commit for `finish` sets `class: routine` in the fixtures of `finish` (see below), and it changes no skill text. Claude Code was 2.1.330, with the model `claude-opus-5-5` and the advisor `claude-fable-5-2`. The skill texts are the frozen texts of the section above. Each skill has 5 evals, 3 runs and 2 arms: 15 pairs.
 
 The batches ran on 2026-11-22. The batches of `write-plan` and `finish` stopped at the cost caps of their files before the 15th pair. On 2026-11-23, the owner allowed 15 USD more (Q55 of the design). Each of the 2 result files was resumed with `--resume`, with the same binary and the frozen texts. One batch ran at a time, and no other eval process ran.
 
@@ -712,17 +929,27 @@ The batches ran on 2026-11-22. The batches of `write-plan` and `finish` stopped 
 | `write-plan` | 15 | 15 of 15 (22.67 USD) | 11 of 15 (21.85 USD) | `on` (rule 2) |
 | `finish` | 15 | 14 of 15 (13.35 USD) | 14 of 15 (14.91 USD) | `inconclusive` |
 
-- `specify`: the batch `20261122T103356Z-specify.jsonl` has 30 records. The 6 failed runs of `without` are: 3 stopped by the turn limit (`error_max_turns`), 1 stopped by the cost limit and 2 ended with failed checks. The 3 runs that stopped at the turn limit passed each check. Thus the `on` rests on them: if they counted as passes, the arm `without` would have 12 of 15.
-- `write-plan`: the batch `20261122T103358Z-write-plan.jsonl` has 30 records. The difference is 0.267, with the interval 0 to 0.533, so rule 1 does not hold. The ratio of the costs per correct outcome is 0.761, with the interval 0.458 to 0.993, so rule 2 gives `on`. The high end is near 1, so the `on` rests on the cost. The 4 failed runs of `without` failed the checks `task-paths-in-files`, `proof-covers`, `tasks-small` and `task-form`. The result file counts 1 excluded attempt of the arm `with`.
-- `finish`: the batch `20261122T113622Z-finish.jsonl` has 30 records. The difference is 0, with the interval -0.2 to 0.133. The cost ratio is 0.895, with the interval 0.710 to 1.125. Its high end is above 1, so no rule holds. The failed run of `with` is `finish-5` run 3, which stopped at the turn limit. The failed run of `without` is `finish-5` run 2, which stopped at the cost limit. The result file counts 1 excluded attempt of the arm `without`. This row replaces the row `on` (rule 2) of the batch `20261118T161747Z`, which measured an older text. `finish` and `write-plan` are skills of the design set D2, so each stays on by default unless its verdict is `off` ([ADR 0023](adr/0023-default-skills-from-the-release-table.md)). Thus the new row of `finish` changes no default.
+- `specify`: the batch `20261122T103356Z-specify.jsonl` has 30 records. Of the 6 failed runs of `without`, the turn limit (`error_max_turns`) stopped 3, and the cost limit stopped 1. The other 2 ended with failed checks. The 3 runs that stopped at the turn limit passed each check. Thus the `on` depends on them: if they counted as passes, the arm `without` would have 12 of 15.
+- `write-plan`: the batch `20261122T103358Z-write-plan.jsonl` has 30 records. The difference is 0.267, with the interval 0 to 0.533, so rule 1 does not hold. The ratio of the costs per correct outcome is 0.761, with the interval 0.458 to 0.993, so rule 2 gives `on`. The high end is near 1, so the `on` depends on the cost. The 4 failed runs of `without` failed the checks `task-paths-in-files`, `proof-covers`, `tasks-small` and `task-form`. The result file counts 1 excluded attempt of the arm `with`.
+- `finish`: the batch `20261122T113622Z-finish.jsonl` has 30 records. The difference is 0, with the interval -0.2 to 0.133. The cost ratio is 0.895, with the interval 0.710 to 1.125. Its high end is above 1, so no rule holds.
+  - The failed run of `with` is `finish-5` run 3, which stopped at the turn limit. The failed run of `without` is `finish-5` run 2, which stopped at the cost limit. The result file counts 1 excluded attempt of the arm `without`.
+  - The row of this batch replaces the row `on` (rule 2) of the batch `20261118T161747Z`, which measured an older text. `finish` and `write-plan` are skills of the design set D2, so each stays on by default unless its verdict is `off` ([ADR 0023](adr/0023-default-skills-from-the-release-table.md)). Thus the new row of `finish` changes no default.
 - `execute`: it was not rerun (D66).
 - `review`: the merged skill was not rerun. The accept evals measure it ([the evals of the acceptance record](#the-evals-of-the-acceptance-record)), and they decide no row.
 
 The newest batch of a skill gives its row in `RELEASE`, so these 3 batches give the rows of `specify`, `write-plan` and `finish`. The committed records hold passes, costs, turns and seconds, but no stop reason and no names of the failed checks. The result files of the tool give them, and they are not committed. An excluded attempt is an attempt that the API refused, and no result counts it.
 
-The folder `bench/results/evals/below-floor/` now holds only the result file of the invalid batch of `finish`. No loader reads the folder. The first batch of `finish`, `below-floor/20261122T103357Z-finish-invalid-fixture-class.json`, is INVALID. The fixtures of `finish-1` to `finish-5` had `class: higher-risk`. At pin 0.8.0, `finish` then stopped at SD927, so no run could pass. The batch has 4 complete pairs with 0 passes, and a ninth run of one side only. Since the change of this slice that sets `class: routine` in the fixtures of the `finish` evals, the fixtures are `class: routine`. Do not use this file for a row.
+The folder `bench/results/evals/below-floor/` now holds only the result file of the invalid batch of `finish`. No loader reads the folder. The first batch of `finish`, `below-floor/20261122T103357Z-finish-invalid-fixture-class.json`, is INVALID.
 
-On 2026-11-22 the reruns cost 139.79 USD of the cap of 140 USD. This sum includes 26.02 USD for runs that 2 processes did on the same result file (an error of the operator). It also includes 13.96 USD for the invalid batch and a canary. The other 99.81 USD is the `spend_usd` of the 3 valid result files on that day: 38.10 for `specify`, 42.82 for `write-plan` and 18.89 for `finish`. The invalid batch (12.24 USD) is in a committed file. The duplicate runs (26.02 USD, from 14.09 plus 11.93) and the canary (1.72 USD) come from the notes and logs of the operator, and from no committed file. The sum is 99.81 + 26.02 + 13.96 = 139.79.
+The fixtures of `finish-1` to `finish-5` had `class: higher-risk`. At pin 0.8.0, `finish` then stopped at SD927, so no run could pass. The batch has 4 complete pairs with 0 passes, and a ninth run of one side only. Since the change of this slice that sets `class: routine` in the fixtures of the `finish` evals, the fixtures are `class: routine`. Do not use this file for a row.
+
+On 2026-11-22 the reruns cost 139.79 USD of the cap of 140 USD. This sum includes these parts:
+
+- 26.02 USD for runs that 2 processes did on the same result file (an error of the operator);
+- 13.96 USD for the invalid batch and a canary;
+- 99.81 USD, the `spend_usd` of the 3 valid result files on that day: 38.10 for `specify`, 42.82 for `write-plan` and 18.89 for `finish`.
+
+The invalid batch (12.24 USD) is in a committed file. The duplicate runs (26.02 USD, from 14.09 plus 11.93) and the canary (1.72 USD) come from the notes and logs of the operator. No committed file gives them. The sum is 99.81 + 26.02 + 13.96 = 139.79.
 
 On 2026-11-23 the resume cost 11.48 USD of the 15 USD: 1.80 USD for `write-plan` and 9.68 USD for `finish`. Thus the reruns cost 151.27 USD in all. The `spend_usd` of the 2 result files is now 44.62 USD and 28.57 USD. The committed records give 44.52 USD and 28.26 USD, because a record has no excluded attempt.
 
@@ -742,7 +969,9 @@ Lessons:
 
 ### The simulation of the rules
 
-The rules are strict on purpose. A simulation on the bootstrap above gives the share of trials that get the verdict `on`. Each trial draws 5 evals of 4 runs for each arm, with the true pass rate 0.8 with the skill and 0.6 without it (a gain of 0.20). The runs are independent, and each run costs the same. Thus the ratio of the costs per correct outcome is the passes without the skill over the passes with it. 10,000 trials give these shares:
+The rules are strict on purpose. A simulation on the bootstrap above gives the share of trials that get the verdict `on`.
+
+Each trial draws 5 evals of 4 runs for each arm. The true pass rate is 0.8 with the skill and 0.6 without it (a gain of 0.20). The runs are independent, and each run costs the same. Thus the ratio of the costs per correct outcome is the passes without the skill over the passes with it. 10,000 trials give these shares:
 
 | Share of trials | Value |
 | --- | --- |
@@ -752,7 +981,7 @@ The rules are strict on purpose. A simulation on the bootstrap above gives the s
 
 Rule 2 adds almost nothing to rule 1 when the runs cost the same. The run is `cargo test --release --bin spec-dna simulation_of_d33 -- --ignored --nocapture`. A real eval has clusters of runs, so the shares of a real result can be lower. Thus only a large gain gives the verdict `on`, and a smaller gain stays `inconclusive`.
 
-A second simulation, `simulation_of_the_floor`, runs the same bootstrap for the sizes of the floor. The pass rate of the control is drawn from 0.2 to 0.8 for each eval, and the arms are independent. A run of 600 trials (20,000 for the row of 1 pair) gives the share of `on` with no true gain and with a true gain of 0.20. The row of 1 pair is exact for this model, `E[b(1 - b)] = 0.22` and `E[(b + 0.2)(1 - b)] = 0.32`, and the test asserts it:
+A second simulation, `simulation_of_the_floor`, runs the same bootstrap for the sizes of the floor. The simulation draws the pass rate of the control from 0.2 to 0.8 for each eval, and the arms are independent. A run of 600 trials (20,000 for the row of 1 pair) gives these shares. They are the share of `on` with no true gain and with a true gain of 0.20. The row of 1 pair is exact for this model, `E[b(1 - b)] = 0.22` and `E[(b + 0.2)(1 - b)] = 0.32`, and the test asserts it:
 
 | Evals x runs | Pairs | `on`, no gain | `on`, gain 0.20 |
 | --- | --- | --- | --- |
