@@ -42,7 +42,7 @@ This page gives the sources of the comparison table of the [README](../README.md
 ## Control of growth
 
 - Spec Kit: archive and deletion are "team-owned policies, not automatic" ([persisting specs](https://github.com/github/spec-kit/blob/main/docs/how-to/persisting-specs.md)).
-- OpenSpec: `archive` moves a change to a dated folder, and a long requirement gets a warning ([CLI](https://github.com/Fission-AI/OpenSpec/blob/main/docs/cli.md)).
+- OpenSpec: `archive` moves a change to a dated folder ([CLI](https://github.com/Fission-AI/OpenSpec/blob/main/docs/cli.md)). A requirement over 500 characters gets a warning ([the validator](https://github.com/Fission-AI/OpenSpec/blob/main/src/core/validation/validator.ts), [its limits](https://github.com/Fission-AI/OpenSpec/blob/main/src/core/validation/constants.ts)).
 - Superpowers: it deletes its work folder after the last review ([subagent development](https://github.com/obra/superpowers/blob/main/skills/subagent-driven-development/SKILL.md)).
 - spec-dna: size budgets, a limit of started changes, summaries that go stale, and the deletion of finished folders ([concepts](concepts.md)).
 
@@ -60,7 +60,7 @@ This page gives the sources of the comparison table of the [README](../README.md
 - Superpowers: its README lists 16 harnesses ([README](https://github.com/obra/superpowers/blob/main/README.md)).
 - spec-dna: any agent that runs a shell command. The hooks work with Claude Code only ([agents](agents.md)).
 
-## No model in the checks
+## Checks of the work
 
 - Spec Kit: `analyze` and `converge` are instructions that the model of the agent follows ([analyze](https://github.com/github/spec-kit/blob/main/templates/commands/analyze.md)).
 - OpenSpec: `validate` is code, and `verify` runs in the agent ([CLI](https://github.com/Fission-AI/OpenSpec/blob/main/docs/cli.md)).

@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -89,14 +89,43 @@ fn the_stage_table_names_real_skills_and_commands() {
     let (_, help, _) = r.run(&["--help"]);
     let (code, list, err) = r.run(&["skill", "list"]);
     assert_eq!(code, 0, "{err}");
-    let skills: BTreeSet<&str> = list
+    // A line is `<name>  stage <stage> ...`, or `<name>  event - ...`.
+    let skills: BTreeMap<&str, &str> = list
         .lines()
-        .filter_map(|l| l.split_whitespace().next())
+        .filter_map(|l| {
+            let mut words = l.split_whitespace();
+            let name = words.next()?;
+            let kind = words.next()?;
+            let stage = words.next()?;
+            Some((name, if kind == "event" { "event" } else { stage }))
+        })
         .collect();
-    let mut named = BTreeSet::new();
-    for row in table.lines().filter(|l| l.starts_with("| ")).skip(1) {
+    // The table leaves `debug` out: the text under it names that skill.
+    let mut named = BTreeSet::from(["debug"]);
+    for row in table
+        .lines()
+        .filter(|l| l.starts_with("| ") && !l.starts_with("| ---"))
+        .skip(1)
+    {
         let cells: Vec<&str> = row.split('|').map(str::trim).collect();
-        named.extend(spans(cells[2], ""));
+        let allowed: &[&str] = match cells[1] {
+            "Plan" => &["plan"],
+            "Design" => &["design"],
+            "Build" => &["build"],
+            "Test" => &["test"],
+            // `finish` closes a change, and the Deploy stage ends there.
+            "Deploy" => &["deploy", "closed"],
+            "Maintain" => &["event"],
+            other => panic!("no stage `{other}`"),
+        };
+        for skill in spans(cells[2], "") {
+            assert!(
+                skills.get(skill).is_some_and(|s| allowed.contains(s)),
+                "`{skill}` is not a skill of the stage {}",
+                cells[1]
+            );
+            named.insert(skill);
+        }
         for command in spans(cells[3], "") {
             let name = command.split_whitespace().next().unwrap();
             assert!(
@@ -106,7 +135,8 @@ fn the_stage_table_names_real_skills_and_commands() {
             );
         }
     }
-    assert_eq!(named, skills);
+    assert!(table.contains("`debug`"));
+    assert_eq!(named, skills.keys().copied().collect());
 }
 
 /// `init` runs with no terminal, so it takes its defaults. The other commands of

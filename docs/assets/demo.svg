@@ -41,7 +41,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','
 <text class="c" x="20" y="256" textLength="121.52" xml:space="preserve">  [skill: tdd]</text>
 <text class="c" x="20" y="276" textLength="651.00" xml:space="preserve">[ ] add `covers: requirements/valves#sensor-timeout` in a test file [skill:</text>
 <text class="c" x="20" y="296" textLength="52.08" xml:space="preserve">  tdd]</text>
-<text class="d" x="20" y="336" textLength="598.92" xml:space="preserve"><tspan fill="#59636e"># The agent adds a test. The change is higher-risk, and finish stops.</tspan></text>
+<text class="d" x="20" y="336" textLength="624.96" xml:space="preserve"><tspan fill="#59636e"># The agent links the test. The change is higher-risk, and finish stops.</tspan></text>
 <text class="d" x="20" y="356" textLength="277.76" xml:space="preserve"><tspan fill="#1a7f37">$</tspan> spec-dna finish sensor-timeout</text>
 <text class="e" x="20" y="376" textLength="494.76" xml:space="preserve">docs/intent/sensor-timeout/acceptance.toml:1: <tspan fill="#cf222e">error SD927</tspan></text>
 <text class="e" x="20" y="396" textLength="598.92" xml:space="preserve">  acceptance-missing: the change `sensor-timeout` needs an acceptance</text>

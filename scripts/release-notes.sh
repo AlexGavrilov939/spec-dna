@@ -48,7 +48,6 @@ spec-dna upgrade
 \`\`\`
 
 A project with SHA-256 sums in \`spec-dna.toml\` needs \`--pin-file\`. [The update steps]($base/docs/install.md#update) say how a branch on an older pin keeps working.
-
 EOF
 
 # An anchor alone points into CHANGELOG.md. A target with a scheme, such as

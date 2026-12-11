@@ -94,7 +94,7 @@ base 05012c9f21fd
 [ ] add `covers: requirements/valves#sensor-timeout` in a test file [skill: tdd]
 ```
 
-**5. `finish` stops without a second agent.** The change is higher-risk, so it needs an acceptance record:
+**5. `finish` stops with no acceptance record.** The change is higher-risk, so it needs one:
 
 ```console
 $ spec-dna finish sensor-timeout
@@ -102,7 +102,7 @@ $ spec-dna finish sensor-timeout
 spec-dna: finish `sensor-timeout` stopped at step 5: the change needs an acceptance record, and the folder has none; nothing changed
 ```
 
-**6. A second agent accepts it.** It did not write the code. It reads the brief of `spec-dna accept sensor-timeout --brief`, tries to break the change and writes the record.
+**6. A second agent accepts it.** It did not write the code. It reads the brief of `spec-dna accept sensor-timeout --brief`, tries to break the change and writes the record. The record cannot prove who wrote it, so look at who did.
 
 **7. `finish` closes the change.** It writes the requirement into `docs/` and deletes the working folder:
 

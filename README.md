@@ -27,7 +27,7 @@ spec-dna takes a coding agent through each change, from the idea to a requiremen
 3. The plan gives the files, the order, the risks and the proof.
 4. The agent builds, with the test first.
 5. A passed test case proves each requirement, when you turn the test reports on.
-6. A second agent accepts a higher-risk change (`standard` and `strict`).
+6. A second agent accepts a higher-risk change in `standard`, and each change with a plan in `strict`.
 7. `finish` writes the requirements into the source of truth and deletes the working folder.
 
 | Stage | Skills | Commands | `check` and `finish` stop or report | Hooks (Claude Code) |
@@ -35,11 +35,11 @@ spec-dna takes a coding agent through each change, from the idea to a requiremen
 | Plan | `brainstorm` | `new intent`, `next` | a class that is too low (SD917) | `protect-approvals` |
 | Design | `specify`, `clarify` | `new spec` | an invalid delta (SD914), an open concern (SD919) | `protect-approvals` |
 | Build | `write-plan`, `execute` | `new plan`, `context` | code before the approval of its plan (SD910), a file outside the plan (SD913) | `subagent-card`, `return-state` |
-| Test | `tdd`, `verify`, `debug` | `evidence run`, `check --reports` | no test (SD608), a failed test (SD624) | `protect-tests`, `fix-limit` |
-| Deploy | `review`, `finish` | `accept`, `finish` | an open task, no acceptance record (SD927) | none |
-| Maintain | `post-mortem` | `status`, `stats` | a change with no commit for a long time (SD911) | none |
+| Test | `tdd` | `evidence run`, `check --reports` | no test (SD608), a failed test (SD624) | `protect-tests`, `fix-limit` |
+| Deploy | `review`, `verify`, `finish` | `accept`, `finish` | an open task, no acceptance record (SD927) | none |
+| Maintain | `post-mortem` | `status`, `stats` | a change with no commit for a long time (SD911, with `check --all`) | none |
 
-The hooks `context-meter` and `fanout-cap` work in each stage, and `protect-approvals` comes with `strict` only. `init` turns on the skills for the profile; `execute`, `verify` and `debug` are off by default. Some stages are thin. spec-dna does not deploy: its Deploy stage ends at `finish` and the merge. For Maintain, it lists the follow-ups of an incident and gives numbers, and nothing watches your service.
+The hooks `context-meter` and `fanout-cap` work in each stage, and `protect-approvals` comes with `strict` only. `init` turns on the skills for the profile; `execute`, `verify` and `debug` are off by default. `debug` is for a failure in any stage. In `lite`, most of these codes are off. Some stages are thin. spec-dna does not deploy: its Deploy stage ends at `finish` and the merge. The binary prints no Maintain stage: that row gives the commands for the work after a release, and nothing watches your service.
 
 ## See it
 
@@ -86,20 +86,28 @@ Then tell your agent what to build, for example: "Close the valve when a sensor 
 
 ## Why a gate
 
-Instructions ask an agent to behave. A gate is a program: it has no model, so no argument changes its answer.
+Instructions ask an agent to behave. A gate is a program with no model: it reads your files, not the words of the agent. It checks fixed rules.
 
 | The agent tries to | What stops it | Profiles |
 | --- | --- | --- |
-| edit an accepted decision | SD405 | each one |
-| change code of a plan that nobody approved | SD910 | `standard`, `strict`; a warning in `lite` |
-| claim a requirement with a failed test | SD624 | `standard`, `strict`, with test reports on |
+| edit the locked text of an accepted decision | SD405 | each one |
+| change a file of a plan that nobody approved | SD910 | `standard`, `strict`; a warning in `lite` |
+| prove a requirement with a failed test | SD624, from `check --reports` after the tests | `standard`, `strict` |
 | run `finish` with open tasks | `finish` stops | each one |
 | finish a higher-risk change with no acceptance record | SD927 | `standard`, `strict` |
 | turn a rule off in the same change | SD503 | each one |
 
-The gate works where something runs it. `init` writes the CI job in a repository with GitHub Actions; elsewhere, add `spec-dna check --base origin/main` yourself. A change with no intent and no plan passes the checks of the change process. Only an edit of a requirement then gives SD921, a warning in `standard` and an error in `strict`.
+The gate works where something runs it. `init` writes a CI job that runs `check` in a repository with GitHub Actions; elsewhere, add it yourself. That job runs no tests. For SD624, a job must run your tests and then `spec-dna check --reports --all` ([turn reports on](docs/guides/test-reports.md)).
 
-Some rules rest on text. The agent commits with your identity, so spec-dna cannot prove who approved a change or who wrote an acceptance record. The code host is the control for approvals. "Test first" and "cause first" are words in a skill. With Claude Code, hooks cover a part; [agents](docs/agents.md#the-controls-of-the-claude-code-adapter) lists each one.
+The gate does not catch everything:
+
+- An agent can reverse a decision in an amendment, or remove one through the front matter in 2 pull requests. A review must catch both.
+- Work with no intent and no plan passes the checks of the change process. A file outside a plan is at most a warning (SD913). An edit of a requirement with no intent gives SD921: a warning in `standard`, an error in `strict`.
+- A requirement can name its proof with a `verified-by` marker, which runs no test.
+- No record proves who wrote it. The agent commits with your identity, so the code host is the control for approvals.
+- "Test first" and "cause first" are words in a skill.
+
+With Claude Code, hooks cover a part; [agents](docs/agents.md#the-controls-of-the-claude-code-adapter) lists each one.
 
 ## The documents stay in order
 
@@ -121,7 +129,7 @@ Some rules rest on text. The agent commits with your identity, so spec-dna canno
 | Control of growth | budgets, limits, deletion | a team policy | archive | clean-up of a workspace |
 | Agent team and hooks | Claude Code only | extension hooks | not enforced | subagents, 1 hook |
 | Works with any agent | yes, hooks only for Claude Code | yes | yes | 16 harnesses |
-| No model in the checks | yes | no | `validate` yes, `verify` no | no |
+| Checks of the work | no model | a model | `validate`: no model; `verify`: a model | reviews by a model |
 
 We read the pages of the other tools on 2026-12-11. [The comparison](docs/comparison.md) gives the sources of each cell.
 

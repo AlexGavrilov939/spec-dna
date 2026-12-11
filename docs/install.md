@@ -60,7 +60,8 @@ An agent follows these steps for the person.
 A branch that still pins an older version (0.8.0 or later) keeps working when that binary is installed beside the new one. This command installs it there:
 
 ```sh
-sh install.sh --version 0.9.1 --dir "$HOME/.local/share/spec-dna/versions/0.9.1/bin"
+d="${SPEC_DNA_VERSIONS:-${XDG_DATA_HOME:-$HOME/.local/share}/spec-dna/versions}/0.9.1/bin"
+sh install.sh --version 0.9.1 --dir "$d"
 ```
 
 [Keep 2 versions](quickstart.md#keep-2-versions) gives the folder on each platform and the rules.

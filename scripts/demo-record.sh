@@ -54,7 +54,7 @@ awk '
       if (++finishes == 1) {
         step = "stop"; slot = "e"
         print "gap"
-        print "note d The agent adds a test. The change is higher-risk, and finish stops."
+        print "note d The agent links the test. The change is higher-risk, and finish stops."
         print "cmd d " $0
       } else {
         step = "done"; slot = "g"
