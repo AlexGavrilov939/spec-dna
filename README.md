@@ -52,11 +52,11 @@ By default, `init` also adds a change process, a harness for Claude Code and eva
 ## What it does
 
 - **Fails only for new problems.** `check` compares your change with its base, so an old repository can start today ([the gate](docs/concepts.md#the-gate)).
-- **Gives an agent the context of a file.** `context` returns the rules and sections for that file. Where the project has summaries of its areas, they come before most of the detail ([context](docs/commands.md#context)).
+- **Gives an agent the rules for a file.** `context` returns the rules and sections for that file. Where the project has summaries of its areas, they come before most of the detail ([context](docs/commands.md#context)).
 - **Runs an optional change process.** An intent and a plan, and a spec for a higher-risk change. `finish` applies the requirement edits of the spec ([the change guide](docs/guides/change.md)).
-- **Takes proof from test reports.** A `covers:` tag counts when its test case passed. In `standard` and `strict`, a failed case is an error ([turn reports on](docs/guides/test-reports.md)).
-- **Asks for a second look.** In `standard` and `strict`, `finish` needs an acceptance record for a higher-risk change, and a second agent writes it ([the record](docs/config.md#the-acceptance-record)).
-- **Keeps summaries honest.** A summary pins what it rests on. In `standard` and `strict`, `check` fails when that text changes ([roll-up](docs/diagnostics.md#roll-up-sd641-to-sd649)).
+- **Reads your test reports.** A `covers:` tag counts when its test case passed. In `standard` and `strict`, a failed case is an error ([turn reports on](docs/guides/test-reports.md)).
+- **Requires an acceptance record.** In `standard` and `strict`, `finish` needs an acceptance record for a higher-risk change, and a second agent writes it ([the record](docs/config.md#the-acceptance-record)).
+- **Detects a stale summary.** A summary pins the text that it summarizes. In `standard` and `strict`, `check` fails when that text changes ([roll-up](docs/diagnostics.md#roll-up-sd641-to-sd649)).
 - **Proposes the class of a change.** `classify` reads the diff and writes nothing ([classify](docs/commands.md#classify)).
 - **Works with any agent.** One line in `AGENTS.md` for each agent that runs shell commands, and skills, hooks and roles for Claude Code ([agents](docs/agents.md)).
 
@@ -71,7 +71,7 @@ spec-dna does not check what the code does. Its checks use no model and no netwo
 
 Your documents stay Markdown files in git, and the folder gives the type. A requirement is a list item with a bold key, and a test links to it with a `covers:` comment. [Concepts](docs/concepts.md) explains the model.
 
-## Where it fits
+## Spec Kit and OpenSpec
 
 [Spec Kit](https://github.com/github/spec-kit) and [OpenSpec](https://github.com/Fission-AI/OpenSpec) help an agent write specifications. spec-dna checks the documents on each change. You can keep the files of either tool, or import them.
 
