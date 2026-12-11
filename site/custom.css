@@ -18,10 +18,13 @@
 .content .figure img { display: block; max-width: 100%; height: auto; }
 .on-dark, .coal .on-light, .navy .on-light, .ayu .on-light { display: none !important; }
 .coal .on-dark, .navy .on-dark, .ayu .on-dark { display: block !important; }
+/* The link around a hidden image takes no space. */
+.content .figure a:has(.on-dark), .coal .figure a:has(.on-light), .navy .figure a:has(.on-light), .ayu .figure a:has(.on-light) { display: none; }
+.coal .content .figure a:has(.on-dark), .navy .content .figure a:has(.on-dark), .ayu .content .figure a:has(.on-dark) { display: inline; }
 .coal .mark .on-dark, .navy .mark .on-dark, .ayu .mark .on-dark { display: inline !important; }
 
-/* On a narrow screen, a large figure keeps a size that a person can read. */
+/* On a narrow screen, the cells of a table take less space. */
 @media (max-width: 700px) {
-  .content .figure { overflow-x: auto; }
-  .content .figure img { max-width: none; width: 660px; }
+  .content table th, .content table td { padding: 4px 6px; }
+  .content table code { overflow-wrap: anywhere; }
 }

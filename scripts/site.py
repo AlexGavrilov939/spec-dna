@@ -218,12 +218,12 @@ def themed(text):
     def both(m):
         dark, alt, light, more = m.groups()
         kind = "mark" if "width=" in more else "figure"
-        return (
-            f'<div class="{kind}">\n'
-            f'<img class="on-light" alt="{alt}" src="{light}"{more}>\n'
-            f'<img class="on-dark" alt="{alt}" src="{dark}"{more}>\n'
-            "</div>"
-        )
+        images = []
+        for theme, src in (("on-light", light), ("on-dark", dark)):
+            image = f'<img class="{theme}" alt="{alt}" src="{src}"{more}>'
+            # A large figure opens in full size, for a narrow screen.
+            images.append(image if kind == "mark" else f'<a href="{src}">{image}</a>')
+        return "\n".join([f'<div class="{kind}">', *images, "</div>"])
 
     return PICTURE.sub(both, text)
 
@@ -379,6 +379,10 @@ def build(out):
             )
         else:
             body = records(themed(SKIP.sub("", body_of(read(page)))))
+            if page == "CHANGELOG.md":
+                # The menu of the page lists the versions, not 100 times
+                # "Added", "Changed" and "Fixed".
+                body = re.sub(r"(?m)^### (.+)$", r"**\1**", body)
         write(staged(page), rewrite(page, body, pages, assets, folders))
     write("SUMMARY.md", re.sub(
         r"\]\(([^)]+)\)", lambda m: f"]({staged(m.group(1))})", text))
