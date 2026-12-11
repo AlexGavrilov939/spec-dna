@@ -142,8 +142,10 @@ render() {
     # One line of the screen. `textLength` gives each font the same columns.
     function put(kind, slot, s) {
       if (s != "") {
-        body = body sprintf("<text class=\"%s\" x=\"%d\" y=\"%d\" textLength=\"%s\" xml:space=\"preserve\">%s</text>\n", \
-          slot, left, top + rows * lh, px(length(s) * cw), paint(kind, s))
+        # A renderer with no CSS shows the first screen only: each line of
+        # another screen is hidden by an attribute, which the animation wins.
+        body = body sprintf("<text class=\"%s\"%s x=\"%d\" y=\"%d\" textLength=\"%s\" xml:space=\"preserve\">%s</text>\n", \
+          slot, at[slot] > 0 ? " opacity=\"0\"" : "", left, top + rows * lh, px(length(s) * cw), paint(kind, s))
       }
       rows++
     }
@@ -192,8 +194,8 @@ render() {
       printf "<title>%s</title>\n", label
       print "<style>"
       printf "text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,\047DejaVu Sans Mono\047,\047Liberation Mono\047,monospace;font-size:14px;fill:%s;white-space:pre}\n", fg
-      # Without animation, the first screen shows.
-      print ".d,.e,.f,.g{opacity:0}"
+      # Without animation, also with reduced motion, the first screen shows. The
+      # other screens do not fit its height.
       for (i = 1; i <= length(slots); i++) {
         s = substr(slots, i, 1)
         printf "@keyframes %s{", s

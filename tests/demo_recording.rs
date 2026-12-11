@@ -51,10 +51,18 @@ fn the_committed_recording_is_the_output_of_the_script() {
                 "{file}: the slot {slot} does not show in the first frame"
             );
         }
-        assert!(!made.contains("@keyframes tb{"), "{file}: the first command types");
-        // The other screens are hidden without the animation, so no 2 screens
-        // lie on each other.
-        assert!(made.contains(".d,.e,.f,.g{opacity:0}"), "{file}");
+        assert!(
+            !made.contains("@keyframes tb{"),
+            "{file}: the first command types"
+        );
+        // Each line of another screen is hidden with no CSS too, so no 2
+        // screens lie on each other.
+        for line in made.lines().filter(|l| l.starts_with("<text class=\"")) {
+            let first = ["a", "b", "c"]
+                .iter()
+                .any(|s| line.starts_with(&format!("<text class=\"{s}\"")));
+            assert_eq!(line.contains(" opacity=\"0\""), !first, "{file}: {line}");
+        }
         let committed =
             std::fs::read_to_string(root.join("docs/assets").join(file)).unwrap_or_default();
         assert!(

@@ -95,11 +95,11 @@ The gate does not catch everything: an agent can reverse a decision in an amendm
 | One spec set | yes | team choice | yes |
 | Fails CI | yes | own files | spec form |
 | Test proof | opt-in | bug flow | agent looks |
-| Sign-off | a record | not stated | advisory |
+| 2nd-agent check | record needed | not stated | advice |
 | Limits growth | yes | team rule | archive |
-| Hooks | Claude only | add-ons | not forced |
+| Hooks | Claude Code only | add-ons | not forced |
 | Any agent | yes | yes | yes |
-| Checks use a model | no | yes | verify only |
+| Model judges work | no | yes | in a skill |
 
 We read the pages of the other tools on 2026-12-11. [The comparison](docs/comparison.md) gives the full cells, their sources and a 4th tool, Superpowers. To move from Spec Kit or OpenSpec, run `spec-dna init`, then `spec-dna import speckit` or `spec-dna import openspec` ([the guide](docs/guides/existing-repo.md#spec-kit-and-openspec)). There is no import from Superpowers. To keep another tool and take only the gate, map its folder as a root.
 
