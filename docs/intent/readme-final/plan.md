@@ -19,12 +19,12 @@ status: approved
 
 ## Order
 
-- [ ] t1: Write the page of the stages and the list of the limits. Files: `docs/lifecycle.md`, `docs/concepts.md`. Verify: `scripts/site.py links`.
-- [ ] t2: Move the profiles and the results to their pages. Files: `docs/quickstart.md`, `docs/evidence.md`. Verify: `scripts/site.py links`.
-- [ ] t3: Write the front page and its test. Files: `README.md`, `tests/readme.rs`. Verify: `cargo test --test readme`.
-- [ ] t4: Put the new page into the map and the navigation. Files: `docs/README.md`, `site/SUMMARY.md`, `CONTRIBUTING.md`. Verify: `scripts/site.py build`.
-- [ ] t5: Set the metadata of the crate. Files: `Cargo.toml`. Verify: `cargo package --list`.
-- [ ] t6: Add the line of the change. Files: `CHANGELOG.md`. Verify: `cargo test --test changelog`.
+- [x] t1: Write the page of the stages and the list of the limits. Files: `docs/lifecycle.md`, `docs/concepts.md`. Verify: `scripts/site.py links`.
+- [x] t2: Move the profiles and the results to their pages. Files: `docs/quickstart.md`, `docs/evidence.md`. Verify: `scripts/site.py links`.
+- [x] t3: Write the front page and its test. Files: `README.md`, `tests/readme.rs`. Verify: `cargo test --test readme`.
+- [x] t4: Put the new page into the map and the navigation. Files: `docs/README.md`, `site/SUMMARY.md`, `CONTRIBUTING.md`. Verify: `scripts/site.py build`.
+- [x] t5: Set the metadata of the crate. Files: `Cargo.toml`. Verify: `cargo package --list`.
+- [x] t6: Add the line of the change. Files: `CHANGELOG.md`. Verify: `cargo test --test changelog`.
 
 ## Risks
 
