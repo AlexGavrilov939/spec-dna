@@ -309,6 +309,7 @@ CHANGELOG.md                         REL: the file and the release sections. The
 README.md                            DOC: the language. REL: the version. ARC: the rest (OWN)
 AGENTS.md, CONTRIBUTING.md           ARC (OWN). COR: the dependency table in CONTRIBUTING.md (OWN)
 SECURITY.md                          ARC (OWN)
+SUPPORT.md, CODE_OF_CONDUCT.md       ARC (OWN)
 .editorconfig, .gitattributes        ARC (OWN)
 .gitignore, .markdownlint-cli2.yaml  ARC (OWN)
 _typos.toml                          ARC (OWN)
