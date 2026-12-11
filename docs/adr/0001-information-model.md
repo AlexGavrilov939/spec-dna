@@ -342,7 +342,7 @@ This amends "Growth controls". A change of `spec-dna.toml` alone hid new errors 
 In 2 pull requests, `was-type`, a new `type`, a move or a status took a decision, a requirement or a rule out of force, and `check` gave a warning at most (issue 257). An agent could also delete the folder of a change with an open task and never run `finish` (issue 263). This amends "Identifiers", "Lifecycle" and the amendment of 2026-11-30. It also amends [ADR 0009](0009-upgrade-from-0-5.md), "Deletion proposals, `init` and rollback".
 
 - A document is in force when its layer has `keep = "forever"` and it is a `decision` that is `accepted`, or a `rule`, `requirements`, `interface` or `procedure` that is `active` or `deprecated`.
-- A document in force in the base resolves in the head, by its id or by one alias, to a document in force of the same type. Each requirement of such a document resolves to a requirement of a document in force. If not, the change uses the way of the type:
+- A document in force in the base resolves in the head, by its id or by one alias, to a document in force of the same type. Each requirement of such a document resolves to a requirement of a document in force of the same type. If not, the change uses the way of the type, with its approval where `[change] approval` says:
   - A decision: the status `superseded`, and an `accepted` successor names it in `supersedes` (SD402).
   - A requirement: a `REMOVE` line of the `approved` spec of a change that is not `closed`, or a move with its alias (`spec-dna mv`).
   - A document with no requirement left, and a procedure: the status `retired`, or `superseded` with a successor.

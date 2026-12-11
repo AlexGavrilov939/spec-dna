@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD205 reports a document in force that ends with no way of its type: spec
 
@@ -13,15 +13,15 @@ Rule 2 (in force): a document is in force in a tree when its layer has `keep = "
 
 Rule 3 (the head document): `check` finds the document of the head by the id of the base document, else by one alias, as `transitions` does. An id that 2 documents hold gives SD201 and no SD205. An absent document gives SD202 and no SD205, except under rule 8.
 
-Rule 4 (the ends): SD205 reports a document in force in the base in 3 cases, with no way of rule 5. (a) The document of the head has another type. (b) It is in a layer that does not keep documents forever. (c) A requirement of the base document resolves, after the aliases, to no requirement of a document in force of the head. One diagnostic names the requirements of one document. SD205 does not report a status that SD304, SD401 or SD402 reports, and it does not apply case (c) to a document that SD202 reports. A file of the `intent` layer in the diff does not clear SD205, also not a `draft` intent.
+Rule 4 (the ends): SD205 reports a document in force in the base in 3 cases, with no way of rule 5. (a) The document of the head has another type. (b) It is in a layer that does not keep documents forever. (c) A requirement of the base document resolves, after the aliases, to no requirement of a document in force of the same type in the head. One diagnostic names the requirements of one document. SD205 stays silent about a status that SD304, SD401 or SD402 reports while that code is on. A requirement that leaves still gives SD205 beside it. SD205 does not apply case (c) to a document that SD202 reports. While SD202 is off, a deletion gives no SD205. A file of the `intent` layer in the diff does not clear SD205, also not a `draft` intent.
 
-Rule 5 (the way of a requirement): a `REMOVE` line of the section `Delta` names the requirement, after the aliases. The spec has the status `approved`, and the intent of its change is not `closed`. The spec is in the head tree, or in the base tree for a folder that the diff deletes. SD205 does not read the hash: SD914 does. A move with `spec-dna mv <id>#<key>` keeps the alias, so case (c) does not apply to it. A type has no way: to replace a document with a document of another type, write the new document and end the old one in its way.
+Rule 5 (the way of a requirement): a `REMOVE` line of the section `Delta` names the requirement, after the aliases. The spec has the status `approved`, and the intent of its change is not `closed`. The approval is read where `[change] approval` says, and not from the text of the branch alone. With `approval = "base"`, the spec is `approved` in the base tree. With `approval = "branch"`, it is `approved` in the base tree, or an approval commit of an approver (ADR 0012) approves it before the work. The `REMOVE` line is in the spec of the head, or of the base for a folder that the diff deletes. SD205 does not read the hash: SD914 does. A move with `spec-dna mv <id>#<key>` to a document of the same type keeps the alias, so case (c) does not apply to it. A type has no way: to replace a document with a document of another type, write the new document and end the old one in its way.
 
 Rule 6 (`policy = "none"`): with `[change] policy = "none"`, case (c) does not run. A project there has no delta, and SD921 does not run, so each requirement can already change. A document with requirements then ends with the status `retired`, or `superseded` with a successor, as a procedure does. Cases (a) and (b) run with each policy.
 
 Rule 7 (`was-type`): SD202 reads `was-type: note` or `was-type: change` only on a base document whose type is `research`. The field on a document of another type lifts nothing. The meaning of SD202 in `docs/diagnostics.md` and the module text of `tests/sd202.rs` say so.
 
-Rule 8 (the configuration): when `spec-dna.toml` differs from its text in the base and the pin is the same, SD205 also reads the base with the configuration of the base, as the base diagnostics do (ADR 0001, amendment of 2026-11-30). A document in force under that configuration gives SD205 when the head does not hold it in force under the configuration of the head, as the amendment of ADR 0001 of 2026-12-11 says. This includes a decision or a procedure that a `status-map` or the status of a root takes out of force. A document that SD202 reports gives no SD205. With another pin, or with a base configuration that does not parse, rule 8 does not apply.
+Rule 8 (the configuration): when `spec-dna.toml` differs from its text in the base and the pin is the same, the base as its own configuration reads it (ADR 0001, amendment of 2026-11-30) replaces the other reading for SD205. A document in force under that configuration gives SD205 when the head does not hold it in force under the configuration of the head, as the amendment of ADR 0001 of 2026-12-11 says. This includes a decision or a procedure that a `status-map` or the status of a root takes out of force. A status that the diff itself writes stays a way, also when the diff edits the configuration. A `status-map` that takes out a document with requirements gives the end of case (c). A document that SD202 reports gives no SD205. With another pin, or with a base configuration that does not parse, rule 8 does not apply.
 
 Rule 9 (message): ``"`<id>` is in force in the base (`<type>`, `<status>`), and the head <end>; <way>"``. The 4 ends are ``gives it the type `<type>` ``, ``puts it in the layer `<layer>`, which does not keep documents forever``, ``takes the requirements <keys> out of force`` and ``does not hold it after the change of spec-dna.toml``. The way follows the type and the policy of the project. For case (c) with a delta, it gives at most 3 lines ``REMOVE <id>#<key>@<hash>`` with the hash of the base, then `and <n> more`, and names `spec-dna mv <id>#<key>`. For a type, it says to restore the type, or to write a new document and end this one in its way. The target is the base id. The line is 1, of the head document, or of the base path under rule 8.
 
@@ -29,9 +29,11 @@ Rule 10 (new): each SD205 is new, as each finding of `transitions` is. `check --
 
 Rule 11 (proof of `upgrade`): the proof of a plan of `upgrade` counts an error of SD205 as it counts an error of SD202. `upgrade` reads the base with its plan, so a type that its plan changes gives no SD205.
 
-Rule 12 (note of `upgrade`): `upgrade` to 0.9.3 prints a note for each document with `was-type` whose type is not `research`. The note names the path, says that from 0.9.3 its deletion gives SD202, and gives the clear: keep the document and set an end status, or move it with `spec-dna mv`. A project with no such document gets no note.
+Rule 12 (note of `upgrade`): `upgrade` to 0.9.3 prints a note for each document of a `forever` layer with `was-type` whose type is not `research`. The note names the path, says that from 0.9.3 its deletion gives SD202, and gives the clear: keep the document and set an end status, or move it with `spec-dna mv`. A project with no such document gets no note.
 
-Rule 13 (cost): rules 1 to 8 start no git program.
+Rule 13 (cost): a diff in which no document in force ends starts no new git program. Where one ends with a `REMOVE` line and `approval = "branch"`, rule 5 reads the approval commits.
+
+Rule 14 (`import`): `import` of an unfinished feature of a tool can change a document in force into a document of a change under the same id. SD205 reports it, because `check` cannot tell this from a hand edit. The owner chose this on 2026-12-11. `import` prints 1 note for each such document: it names the path, says that `check` reports SD205 for it in this change, and gives the way to pass: set `SD205 = "warning"` in `[rules]` in a change of its own, merge the import, then remove the rule.
 
 ## Interfaces
 
