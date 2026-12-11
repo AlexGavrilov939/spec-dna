@@ -57,3 +57,7 @@ ADR 0025 and ADR 0032 are accepted. When the owner accepts this ADR, these rules
 - ADR 0032, amendment of 2026-12-08, "Bad: a base commit that changes any line of a listed file still costs both": it costs a base follow-up, until the limits.
 
 ## Amendments
+
+### 2026-12-11: what the brief holds of the invariants
+
+The section "Decision Outcome" says that the brief holds the invariants. This is true only with `[change] invariants = true` and an item in the section `Invariants` of the spec. The brief then holds the pin of each invariant, not the text of a rule. With the key off, the default, the brief holds no invariant. This is a correction of the text, and 0.9.2 behaves as this amendment says.

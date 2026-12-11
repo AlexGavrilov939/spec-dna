@@ -1499,7 +1499,7 @@ pub fn lone_base_reason(why: &[String]) -> bool {
 }
 
 /// True if [`stale_reasons`] gives one reason only, and it is that no commit of the
-/// branch holds the tree of the record (a rebase, or a record that the base has).
+/// branch holds the tree of the record (a rebase, or a record that the base holds already).
 pub fn lone_no_commit_reason(why: &[String]) -> bool {
     matches!(why, [one] if one.contains(NO_COMMIT_MARK))
 }
@@ -2062,6 +2062,16 @@ pub fn tip_note(
     let slug = &rec.change;
     let end = if after_finish {
         "fetch first; the fix of SD929 applies after the merge of the base".to_string()
+    } else if matches!(found, RecordCommit::OnBase)
+        && rec
+            .paths
+            .iter()
+            .all(|p| entry_of(&now, p) == entry_of(&at_base, p))
+    {
+        // A base follow-up needs the record on the branch, so `next` has no
+        // shorter step to name after the merge. A branch edit of a listed file
+        // can still get a note follow-up.
+        "fetch first; the record merged with the work, so a full acceptance is due after the merge of the base".to_string()
     } else {
         format!("fetch first, then merge the base, then run `spec-dna next {slug}`")
     };
