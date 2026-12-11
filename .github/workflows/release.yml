@@ -65,11 +65,9 @@ jobs:
         with:
           subject-path: dist/*
 
-      # The notes are the section of the version in CHANGELOG.md.
+      # The notes are the entry of the version in CHANGELOG.md.
       - name: Write the release notes
-        run: |
-          awk -v h="## $VERSION " 'index($0, h) == 1 { s = 1; next } s && /^## / { exit } s' CHANGELOG.md > notes.md
-          [ -s notes.md ] || { echo "CHANGELOG.md has no section for $VERSION" >&2; exit 1; }
+        run: scripts/release-notes.sh "$VERSION" > notes.md
 
       # The repository has immutable releases: after the publication, nobody can
       # change the assets. Thus the job uploads all assets to a draft first,

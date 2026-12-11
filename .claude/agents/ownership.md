@@ -57,14 +57,14 @@ These roles have no row in the matrix:
 | Prose in ASD-STE100 | - | c | c | c | c | c | c | c | - | R/A | c | - | - |
 | Conventions: `AGENTS.md`, `CONTRIBUTING.md`, the PR template, lint and editor configs | A | R | I | I | I | I | I | I | I | C | C | I | I |
 | Agent team: `.claude/` and `CLAUDE.md` | A | R | I | I | I | I | I | I | I | C | I | I | I |
-| `CHANGELOG.md` and the version | A | C | r | r | r | r | r | r | - | C | R | - | - |
+| `CHANGELOG.md`, the release pages and the version | A | C | r | r | r | r | r | r | - | C | R | - | - |
 | CI, hooks, Dependabot, cross-builds | I | A | - | - | - | - | - | - | C | - | R | - | - |
 | A new dependency | A | R | R | c | c | c | c | c | - | c | I | - | - |
 | The cause of a failure | - | A | c | c | c | c | c | c | c | - | c | R | - |
 | Verification of finished work | A | I | i | i | i | i | i | i | i | i | i | - | R |
 | Approval of a step that leaves the working tree | R/A | I | - | - | - | - | - | - | - | - | C | - | C |
 
-In the `CHANGELOG.md` row, the responsible agent of a change writes its entry, and `release-engineer` edits the file and the release sections. In the last row, the owner approves or does each commit, push, pull request, merge, tag and release. The main session makes a commit or a pull request only after that approval.
+In the `CHANGELOG.md` row, the responsible agent of a change writes its line under `## [Unreleased]`, and `release-engineer` edits the file, the release entries and the release pages. In the last row, the owner approves or does each commit, push, pull request, merge, tag and release. The main session makes a commit or a pull request only after that approval.
 
 ## Change sets
 
@@ -97,8 +97,8 @@ If a change needs a new ADR or an amendment, the row "Information model" also ap
 | Import | `src/import.rs`, `src/import_config.rs`, `src/import_docs.rs`, `src/import_speckit.rs`, `src/import_openspec.rs` and `src/import_proof.rs`; `tests/common/import.rs` and `tests/import_*.rs`; the `import` section of `docs/commands.md`; the term import in `docs/glossary.md`; `CHANGELOG.md` | ARC | INI (the command), COR (the configuration), HYG (the documents, the readers and the proof) | DIA, TST | DOC, REL |
 | New dependency | `Cargo.toml` and `Cargo.lock`; the dependency table of `CONTRIBUTING.md` | OWN | ARC (the assessment), COR (the change) | REL | All |
 | Convention | `AGENTS.md`, `CONTRIBUTING.md`, `README.md` and `.github/pull_request_template.md`; lint and editor configs | OWN | ARC | DOC, REL | All |
-| Release | `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`; the version in `README.md`, `docs/quickstart.md` and `docs/config.md`; the checkout SHA and the Claude Code version that `init` writes into a workflow (`src/init.rs`, `src/skeleton.rs`); the tag. The pin in `spec-dna.toml` of this repository moves in the release pull request, in the same commit as the version in `Cargo.toml` (ADR 0013): the tree binary does not count the pin line for SD503 | OWN | REL | ARC, TST | All |
-| CI or hooks | `.github/` except the PR template, `.pre-commit-config.yaml`, `scripts/cross-build.sh`, `scripts/smoke.sh`, `scripts/release-assets.sh`, `scripts/verify-release.sh`, `tests/release_check.rs` and `src/release.rs` | ARC | REL | TST | OWN |
+| Release | `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `docs/releases/<version>.md` and `docs/releases/README.md`; the version in `README.md`, `docs/quickstart.md` and `docs/config.md`; the checkout SHA and the Claude Code version that `init` writes into a workflow (`src/init.rs`, `src/skeleton.rs`); the tag. The pin in `spec-dna.toml` of this repository moves in the release pull request, in the same commit as the version in `Cargo.toml` (ADR 0013): the tree binary does not count the pin line for SD503 | OWN | REL | ARC, TST | All |
+| CI or hooks | `.github/` except the PR template, `.pre-commit-config.yaml`, `scripts/cross-build.sh`, `scripts/smoke.sh`, `scripts/release-assets.sh`, `scripts/verify-release.sh`, `scripts/release-notes.sh`, `tests/release_check.rs`, `tests/changelog.rs`, `tests/fixtures/changelog/` and `src/release.rs` | ARC | REL | TST | OWN |
 | Agent team | `.claude/` and `CLAUDE.md`; the pointers in `AGENTS.md` and `CONTRIBUTING.md` | OWN | ARC | DOC | All |
 
 ## Lifecycle of a change
@@ -112,7 +112,7 @@ If a change needs a new ADR or an amendment, the row "Information model" also ap
 | 5. Build | The responsible agent, or the main session | ARC | TST | The diff, with its tests |
 | 6. Docs | The responsible agent | DOC | - | Docs that agree with the code, in STE |
 | 7. Verify | CHK | OWN | - | The report of `checker` |
-| 8. Record | The responsible agent, then REL | OWN | - | The `CHANGELOG.md` entry |
+| 8. Record | The responsible agent, then REL | OWN | - | The `CHANGELOG.md` line under `## [Unreleased]` |
 | 9. Commit and pull request | The main session | OWN | CHK | A commit or a pull request, after the approval |
 | 10. Merge, tag, release | OWN | OWN | REL | The release |
 
@@ -301,11 +301,14 @@ scripts/smoke.sh                     REL
 scripts/release-assets.sh            REL
 scripts/verify-release.sh            REL
 tests/release_check.rs               REL
+scripts/release-notes.sh             REL
+tests/changelog.rs, tests/fixtures/changelog/   REL
 .github/pull_request_template.md     ARC (OWN)
 .github/                             REL: the other files
 .pre-commit-config.yaml              REL
 Cargo.toml, Cargo.lock               COR: a dependency (OWN). REL: the version (OWN)
-CHANGELOG.md                         REL: the file and the release sections. The agent of a change: its entry (OWN)
+CHANGELOG.md                         REL: the file and the release entries. The agent of a change: its line under `[Unreleased]` (OWN)
+docs/releases/                       REL
 README.md                            DOC: the language. REL: the version. ARC: the rest (OWN)
 AGENTS.md, CONTRIBUTING.md           ARC (OWN). COR: the dependency table in CONTRIBUTING.md (OWN)
 SECURITY.md                          ARC (OWN)

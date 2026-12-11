@@ -1999,7 +1999,7 @@ The report lists these items:
 - the changes of behavior in the list below, for a project of 0.5 or earlier only;
 - the count of each error code of `check --all` on the new tree, without SD506. The check uses the new tree as its own base, as `check --all` does after the commit of the upgrade. Thus an old excess of a budget (SD702) is not an error. The check of a pull request compares with the merge base, so it can report other new findings.
 
-For a project of 0.5 or earlier, `upgrade` reports these changes of behavior, and the CHANGELOG records them. The report of a 0.6 project does not list them. The field `behavior` of `--json` is the same for each source:
+For a project of 0.5 or earlier, `upgrade` reports these changes of behavior, and the [release page of 0.6.0](releases/0.6.0.md) records them. The report of a 0.6 project does not list them. The field `behavior` of `--json` is the same for each source:
 
 - A former `note` is now `research`, with `keep = "forever"`. SD202 allows the deletion of a document that has `was-type: note` or `was-type: change`, as 0.5 did. This is the only exemption in a `forever` layer.
 - `context` listed incidents and notes. It now counts them in one line.

@@ -53,4 +53,5 @@ This page lists each page of the documentation. The [README](../README.md) gives
 - [Design of 0.9.0](design/0.9.0.md): the skills and instructions of any agent, a Claude Code plugin, the proposal of the class of a change, the pilot of a semantic audit, the carry-over of 0.8.2, and the slices of the release.
 - [Design of 0.9.2](design/0.9.2.md): a base follow-up for a record of merged work, the carry of an acknowledgement, a line that names a finished folder (SD906), the notes of 0.9.1, and the slices of the release.
 - [Research matrix](research/matrix.md): standards and prior art.
+- [Release notes](releases/README.md): one page for each release, with the long notes.
 - [Changelog](../CHANGELOG.md), [Contributing](../CONTRIBUTING.md), [Security](../SECURITY.md).

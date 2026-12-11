@@ -47,7 +47,7 @@ The golden outputs of the integration tests are in `tests/golden/`. After an int
 | `scripts/` | The cross-build, the run test, the release assets and the demo replay |
 | `bench/` | Benchmarks, retrieval measurements and the prototypes of the language decision |
 | `AGENTS.md` | Rules for AI agents that work in this repository. `CLAUDE.md` imports it. |
-| `CHANGELOG.md` | The changes of each version |
+| `CHANGELOG.md` | A short entry for each version. [docs/releases/](docs/releases/README.md) holds the long notes |
 | `SECURITY.md` | How to report a vulnerability |
 | `SUPPORT.md` | Where to ask a question |
 | `CODE_OF_CONDUCT.md` | The conduct rules (Contributor Covenant 2.1) |
@@ -151,11 +151,22 @@ This repository uses its own change process ([ADR 0006](docs/adr/0006-change-lif
 
 ## Releases
 
-1. In a pull request, set the new version in `Cargo.toml` and `Cargo.lock`. Set the pin in `spec-dna.toml` to the same version in the same commit. Add its section to `CHANGELOG.md`, in the form `## <version> - <date>`.
+1. In a pull request, set the new version in `Cargo.toml` and `Cargo.lock`. Set the pin in `spec-dna.toml` to the same version in the same commit. Write the notes of the version, as the list below says.
 2. Merge the pull request when CI passes. CI builds the 7 targets and runs each binary on a runner of its platform.
 3. Push a signed tag `v<version>` on that commit of `master`.
 
-The tag starts `.github/workflows/release.yml`. The workflow compares the tag with the version. It builds and runs the binaries again. It publishes the binaries, `SHA256SUMS` and `spec-dna-pin.toml` with build-provenance attestations. The notes of the release are the section of the version in `CHANGELOG.md`.
+The tag starts `.github/workflows/release.yml`. The workflow compares the tag with the version. It builds and runs the binaries again. It publishes the binaries, `SHA256SUMS` and `spec-dna-pin.toml` with build-provenance attestations. The notes of the release are the entry of the version in `CHANGELOG.md`, as `scripts/release-notes.sh <version>` prints it. The script fails when the entry or the page of the version is missing.
+
+`CHANGELOG.md` has the form of [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). A change adds its line under `## [Unreleased]`. The pull request of a release does these steps:
+
+- Write the long notes in `docs/releases/<version>.md`, with the H1 `<version> - <date>`.
+- Add the page to `docs/releases/README.md`.
+- Replace the lines under `## [Unreleased]` with the entry `## [<version>] - <date>`.
+- Write 5 to 15 lines in the entry. Count the heading and each line with text.
+- Give the entry what changed for a user, the breaking changes, the upgrade line and a link to the page.
+- Update the link lines at the end of the file.
+
+`tests/changelog.rs` checks the form.
 
 The repository has immutable releases. After the publication, nobody can change the assets or the tag of a release. To correct a release, publish a new version.
 
