@@ -11,7 +11,7 @@ Version 0.7.0 replaces the 4 stage skills of 0.6 with a workflow pack of 11 skil
 - **Plans.** A task of `Order` can have the labels `Hours:` and `Skip:` ([types.md](../types.md#tasks-of-a-plan)). `finish` adds the hours of the tasks that are not skipped, and prints the line `Hours: <total>`. The type `plan` has no default budget. A heading below `Order` (`### Part two`) groups tasks, and the tasks under it count, as do the code spans after the first in a `Files` item ([types.md](../types.md#sections-that-carry-list-items)). A plan that groups its tasks under headings can therefore show open tasks after the upgrade, and SD923 or SD924 can report them.
 - **Evidence.** A tag `covers: partial <doc-id>#<key>` records a test that proves a part of a requirement. It is not evidence ([config.md](../config.md#a-partial-tag)).
 - **Checks.** 0.7.0 adds 6 codes and changes others. [The new checks](#the-new-checks) lists them.
-- **Cache and output.** The cache has a new format, so each project rebuilds its cache once. Some `--json` outputs have new fields, and the field `class` can be `null`. The section 0.7.0 of the [changelog](../../CHANGELOG.md) lists each change of the output.
+- **Cache and output.** The cache has a new format, so each project rebuilds its cache once. Some `--json` outputs have new fields, and the field `class` can be `null`. The [release page of 0.7.0](../releases/0.7.0.md) lists each change of the output.
 
 The new commands:
 

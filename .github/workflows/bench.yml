@@ -146,7 +146,8 @@ jobs:
           SIZE: ${{ inputs.size }}
 
       # This step also runs after a failed check, so that a person can read
-      # the result. The medians are a table to copy into CHANGELOG.md.
+      # the result. The medians are a table to copy into the release page in
+      # docs/releases/.
       - name: Write the summary
         if: ${{ !cancelled() }}
         run: |

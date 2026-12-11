@@ -595,8 +595,8 @@ pub fn prove(tree: &Tree, plan: &Plan) -> Result<Proof, Fatal> {
 
 // --- the report ---
 
-/// The changes of behavior that `upgrade` reports and the CHANGELOG records
-/// (design 0.6.0, "Upgrade").
+/// The changes of behavior that `upgrade` reports and `docs/releases/0.6.0.md`
+/// records (design 0.6.0, "Upgrade").
 pub const BEHAVIOR: [&str; 5] = [
     "A former `note` is now `research`, with `keep = \"forever\"`. SD202 allows the deletion of a document that has `was-type: note` or `was-type: change`, as 0.5 did. This is the only exemption in a `forever` layer.",
     "`context` listed incidents and notes. It now counts them in one line.",
