@@ -614,15 +614,18 @@ fn check_links(
     }
 }
 
-/// Item 5: no error of the groups `references` and `ids` is new. SD202 needs 2
-/// trees, so the proof asks for it as the gate does (`check::transitions`).
+/// Item 5: no error of the groups `references` and `ids` is new. SD202 and
+/// SD205 need 2 trees, so the proof asks for them as the gate does
+/// (`check::transitions`).
 fn check_errors(proof: &mut Proof, fin: &Config, before: &Corpus, after: &Corpus) {
     let codes = guarded_codes();
     for d in split::new_error_diags(fin, before, after, Some(&codes)) {
         proof.failures.push(format!("a new error: {}", d.text()));
     }
     for d in check::transitions(fin, before, after) {
-        if d.code == Code::IdRemoved && d.severity == crate::diag::Severity::Error {
+        if matches!(d.code, Code::IdRemoved | Code::InForceEnded)
+            && d.severity == crate::diag::Severity::Error
+        {
             proof.failures.push(format!("a new error: {}", d.text()));
         }
     }
