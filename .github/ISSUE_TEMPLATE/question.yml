@@ -1,0 +1,17 @@
+name: Question
+description: Ask how to do something with spec-dna.
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What you want to do, and what you read or ran before.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, agent and its version, and the output of `spec-dna --version`.

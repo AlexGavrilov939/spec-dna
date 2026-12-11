@@ -13,7 +13,8 @@ spec-dna is a small project with 1 maintainer. Nobody promises an answer time.
 
 | You have | Do this |
 | --- | --- |
-| a question or a bug | Open an [issue](https://github.com/AlexGavrilov939/spec-dna/issues/new/choose). Give the output of `spec-dna --version` and the command that you ran. |
+| a question | Open an [issue](https://github.com/AlexGavrilov939/spec-dna/issues/new/choose) with the question form. |
+| a bug | Open an issue with the bug form. Give the output of `spec-dna --version` and the command that you ran. |
 | an idea | Open an [issue](https://github.com/AlexGavrilov939/spec-dna/issues/new/choose) with the feature form. |
 | a vulnerability | Use [SECURITY.md](SECURITY.md). Do not open a public issue. |
 | a problem with conduct | Read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). |

@@ -36,7 +36,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at the private report form of this repository: [Report privately](https://github.com/AlexGavrilov939/spec-dna/security/advisories/new). The form is made for vulnerabilities, and it also takes a conduct report: start the title with `Conduct:`. Only the maintainer sees the report. All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at the private report form of this repository: [Report privately](https://github.com/AlexGavrilov939/spec-dna/security/advisories/new). GitHub made the form for vulnerabilities, but use it for conduct too, and start the title with `Conduct:`. The report is private. All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 
