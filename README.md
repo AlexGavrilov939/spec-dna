@@ -77,7 +77,7 @@ Instructions ask an agent to behave. A gate is a program with no model: it reads
 
 The gate works where something runs it. `init` writes a CI job that runs `check` in a repository with GitHub Actions; elsewhere, add it yourself. That job runs no tests: SD624 needs a test job ([turn reports on](docs/guides/test-reports.md)).
 
-The gate does not catch everything: an agent can reverse a decision in an amendment, remove one through its front matter in 2 pull requests ([issue 257](https://github.com/AlexGavrilov939/spec-dna/issues/257)), or, in `lite` and `standard`, delete the folder of a change by hand and skip `finish`. Read [what the gate does not catch](docs/concepts.md#what-the-gate-does-not-catch) before you rely on it.
+The gate does not catch everything: an agent can reverse a decision in an amendment, remove one through its front matter in 2 pull requests ([issue 257](https://github.com/AlexGavrilov939/spec-dna/issues/257)), or, in `lite` and `standard`, delete the folder of a routine change by hand and skip `finish`. Read [what the gate does not catch](docs/concepts.md#what-the-gate-does-not-catch) before you rely on it.
 
 ## The documents stay in order
 
