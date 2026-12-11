@@ -1,5 +1,6 @@
-//! Checks the claims of README.md that a test can check: the limits of its
-//! form, its codes, skills and commands, its quickstart and its numbers.
+//! Checks the claims of README.md and docs/lifecycle.md that a test can check:
+//! the limits of the form, the codes, skills and commands, the quickstart and
+//! the numbers.
 
 mod common;
 
@@ -34,22 +35,28 @@ fn spans<'a>(text: &'a str, prefix: &'a str) -> impl Iterator<Item = &'a str> {
 }
 
 #[test]
-fn the_front_page_stays_short_and_starts_with_the_lifecycle() {
+fn the_front_page_stays_short_and_keeps_its_order() {
     let readme = read("README.md");
     assert!(
-        readme.lines().count() <= 170,
+        readme.lines().count() <= 130,
         "{} lines",
         readme.lines().count()
     );
     let badges = readme.lines().filter(|l| l.starts_with("[![")).count();
     assert!(badges <= 3, "{badges} badges");
     let order = [
-        "## One change, from the idea to `finish`",
+        "src=\"docs/assets/demo.svg\"",
+        "## Install",
         "## Quickstart",
+        "## One change, from the idea to `finish`",
         "## Why a gate",
         "## The documents stay in order",
         "## Compared with other tools",
         "## Update",
+        "## Status and evidence",
+        "## Documentation",
+        "## Contributing",
+        "## License",
     ];
     let at: Vec<usize> = order
         .iter()
@@ -66,12 +73,12 @@ fn the_headline_is_the_same_in_each_place() {
 }
 
 #[test]
-fn each_code_of_the_readme_is_a_diagnostic() {
-    let readme = read("README.md");
+fn each_code_of_the_front_pages_is_a_diagnostic() {
+    let pages = read("README.md") + &read("docs/lifecycle.md");
     let diagnostics = read("docs/diagnostics.md");
-    let codes: BTreeSet<&str> = readme
+    let codes: BTreeSet<&str> = pages
         .match_indices("SD")
-        .filter_map(|(i, _)| readme.get(i..i + 5))
+        .filter_map(|(i, _)| pages.get(i..i + 5))
         .filter(|c| c[2..].bytes().all(|b| b.is_ascii_digit()))
         .collect();
     assert!(codes.len() >= 12, "{codes:?}");
@@ -84,7 +91,8 @@ fn each_code_of_the_readme_is_a_diagnostic() {
 /// column of the commands is a command of the binary.
 #[test]
 fn the_stage_table_names_real_skills_and_commands() {
-    let table = section(&read("README.md"), "One change, from the idea to `finish`");
+    let page = read("docs/lifecycle.md");
+    let table = section(&page, "The stages");
     let r = Repo::new();
     let (_, help, _) = r.run(&["--help"]);
     let (code, list, err) = r.run(&["skill", "list"]);
@@ -135,7 +143,7 @@ fn the_stage_table_names_real_skills_and_commands() {
             );
         }
     }
-    assert!(table.contains("`debug`"));
+    assert!(page.contains("`debug`"));
     assert_eq!(named, skills.keys().copied().collect());
 }
 
@@ -169,4 +177,42 @@ fn the_numbers_of_the_evidence_agree() {
         assert!(status.contains(part), "README.md: {part}");
         assert!(evidence.contains(part), "docs/evidence.md: {part}");
     }
+}
+
+/// The verdicts of docs/evidence.md and of the status section are those of the
+/// table of the release.
+#[test]
+fn the_skill_verdicts_agree_with_the_release_table() {
+    let r = Repo::new();
+    let (code, out, err) = r.run(&["eval", "verdict", "--release"]);
+    assert_eq!(code, 0, "{err}");
+    let status = section(&read("README.md"), "Status and evidence");
+    let skills = section(&read("docs/evidence.md"), "The skill evals");
+    let mut count = 0;
+    for line in out.lines() {
+        // `<name> <verdict>[ (rule <n>)]: with <passes>/<runs> ...`
+        let (head, rest) = line.split_once(": with ").unwrap();
+        let mut words = head.split(' ');
+        let (name, verdict) = (words.next().unwrap(), words.next().unwrap());
+        if name == "agents-line" {
+            continue;
+        }
+        count += 1;
+        let with = rest.split_whitespace().next().unwrap().replace('/', " of ");
+        let row = skills
+            .lines()
+            .find(|l| l.starts_with(&format!("| `{name}` | {with} / ")))
+            .unwrap_or_else(|| panic!("docs/evidence.md: no row of `{name}` with {with}"));
+        assert!(row.contains(&format!("| `{verdict}` |")), "{row}");
+        // The first sentences name the skills with a gain, the rest of the
+        // line names the skills with no verdict.
+        let line = status
+            .lines()
+            .find(|l| l.contains("evals of the skills"))
+            .expect("the line of the skills");
+        let (gain, none) = line.split_once("passed run. ").expect("2 groups");
+        let group = if verdict == "on" { gain } else { none };
+        assert!(group.contains(&format!("`{name}`")), "README.md: {name}");
+    }
+    assert_eq!(count, 11);
 }

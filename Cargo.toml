@@ -7,7 +7,10 @@ description = "Spec-driven development for coding agents, with a gate they canno
 license = "Apache-2.0"
 repository = "https://github.com/AlexGavrilov939/spec-dna"
 readme = "README.md"
-include = ["src/**", "schema/**", "Cargo.toml", "Cargo.lock", "README.md", "CHANGELOG.md", "LICENSE"]
+keywords = ["spec-driven", "coding-agents", "ai-agents", "specification", "requirements"]
+categories = ["development-tools", "command-line-utilities"]
+# A leading `/` takes the file of the root only.
+include = ["/src/**", "/schema/**", "/Cargo.toml", "/Cargo.lock", "/README.md", "/CHANGELOG.md", "/LICENSE"]
 
 # `cargo binstall` takes the binary of the release: a bare file, not an archive.
 [package.metadata.binstall]

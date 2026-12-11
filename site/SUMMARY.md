@@ -27,6 +27,7 @@
 # Concepts
 
 - [Concepts](docs/concepts.md)
+- [The lifecycle](docs/lifecycle.md)
 - [Glossary](docs/glossary.md)
 
 # Reference

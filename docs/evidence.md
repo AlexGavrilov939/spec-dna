@@ -18,6 +18,32 @@ This page gives the results of the agent experiments that shaped spec-dna, and t
 | Does the gate keep the documents small and consistent as the project grows? | Synthetic project grown by 80 agent tasks in each of 3 arms | All 240 tasks passed. With the gate, the documents were about one third smaller, and drift and broken code citations occurred about half as often. The tasks cost about 14% less. The accuracy of spot questions about the project did not change by more than the noise (118, 114 and 113 of 120). |
 | Does it help on a mature real repository? | A private product repository with about 2,300 Markdown documents; real and replayed changes | The light configuration has the gate as a hint, the skill, and the project conventions first. With it, agents gave more correct results in 2 of 3 comparisons and the same number in the third. The cost of one correct result stayed about the same. With the gate, the agents made no more edits of the outcome of accepted decisions. |
 
+## The skill evals
+
+Each skill ran with and without its text, in small fixture projects. Most skills had 5 tasks of 3 runs in each arm, and `debug` had 5 tasks of 4 runs. The table of the release holds these verdicts, and `spec-dna eval verdict --release` prints it. [The verdict](evals.md#the-verdict) gives the rules.
+
+| Skill | Passed with / without | Verdict | The gain |
+| --- | --- | --- | --- |
+| `specify` | 15 of 15 / 9 of 15 | `on` | more runs passed the checks |
+| `tdd` | 11 of 15 / 0 of 15 | `on` | more runs passed the checks |
+| `post-mortem` | 7 of 15 / 0 of 15 | `on` | more runs passed the checks |
+| `brainstorm` | 13 of 15 / 11 of 15 | `on` | a lower cost for each passed run |
+| `clarify` | 15 of 15 / 12 of 15 | `on` | a lower cost for each passed run |
+| `write-plan` | 15 of 15 / 11 of 15 | `on` | a lower cost for each passed run |
+| `execute` | 15 of 15 / 12 of 15 | `inconclusive` | none that the rules accept |
+| `review` | 12 of 15 / 10 of 15 | `inconclusive` | none that the rules accept |
+| `verify` | 15 of 15 / 14 of 15 | `inconclusive` | none that the rules accept |
+| `finish` | 14 of 15 / 14 of 15 | `inconclusive` | none |
+| `debug` | 15 of 20 / 13 of 20 | `inconclusive` | none that the rules accept |
+
+The checks of `tdd` include a test commit before the code, so they measure the procedure too. 3 runs of `specify` without the skill stopped at the turn limit and passed each check. Counted as passes, that arm has 12 of 15.
+
+A verdict describes the text of the skill that its batch measured, and later releases changed some texts. The line that `init` adds to `AGENTS.md` has the verdict `on`, with 15 of 15 against 6 of 15.
+
+## The model team
+
+The measurement asked if the Claude Code team of spec-dna 0.8.0, with a second model as advisor, pays for its cost. It compared that team with the same team with no advisor, and with no team. The result is `inconclusive` by the rule of its protocol: a pattern for leaks marks 34 of the 45 runs, and the runs that are left give no verdict. On all runs, the verdict is `no-gain-at-cost`. The team with the advisor cost 1.5 times as much as the team with none, and 1.9 times as much as no team. It showed no gain on the main measure. [The measurement](dev/team-measurement-2.md) gives the method and the data.
+
 ## What is not proven
 
 - spec-dna does not reduce tokens by itself. On the synthetic project, the median input of a run was 42% to 101% higher with the tool. The gain is in correct results per cost, not in tokens.

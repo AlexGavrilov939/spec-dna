@@ -37,6 +37,16 @@ harness = "none"
 evals = "none"
 ```
 
+With the default answers, the profile sets what `init` writes in a new project:
+
+| `init` writes | `lite` | `standard` | `strict` |
+| --- | --- | --- | --- |
+| Classes of a change | routine, higher-risk | small fix, routine, higher-risk | small fix, routine, higher-risk |
+| Skills for Claude Code | 3 | 8 | 8 |
+| Roles and hooks for Claude Code | roles, 2 hooks | roles, 6 hooks | roles, 7 hooks |
+| `REVIEW.md` and eval files | no | yes | yes |
+| A gate on the change process | warns | blocks | blocks |
+
 `init` writes these files:
 
 - `spec-dna.toml`, with the pinned version, the profile, the layer graph, the change policy and the document roots. A new project gets one mixed root (`docs`, or the directory of `--root <dir>`) and no `default-type`. The folder of a layer gives the type of a document, so `docs/requirements/loans.md` is a `requirements` document. [docs/config.md](config.md) gives all keys.
@@ -50,7 +60,7 @@ evals = "none"
 
 A new project gets the change process. Questions 4 and 5 propose the policy `three-class` and the gate `block`, and `init` writes the table `[change]`. Answer `none` to question 4 if you do not want the change process. `init` prints the line `docs/intent/*/spec.md @OWNER` for your `CODEOWNERS` file. It does not write that file. [docs/init.md](init.md) gives the details.
 
-The profile sets which diagnostics fail `check`. The profiles are `lite` (only warnings, for adoption), `standard` (the default) and `strict`. [docs/profiles.md](profiles.md) gives the table.
+The profile sets which diagnostics fail `check`. The profiles are `lite` (mostly warnings, for adoption), `standard` (the default) and `strict`. [docs/profiles.md](profiles.md) gives the table.
 
 ### Pin the sums
 
