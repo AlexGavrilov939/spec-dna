@@ -1,0 +1,58 @@
+//! Runs `scripts/demo-record.sh` with the built binary and compares the result
+//! with the recording in `docs/assets/`. Thus the recording cannot show output
+//! that the current version does not give.
+#![cfg(unix)]
+
+use std::path::PathBuf;
+use std::process::Command;
+
+const FILES: [&str; 2] = ["demo.svg", "demo-dark.svg"];
+
+/// Parts of the recording that an empty or a broken run does not have. The
+/// text is in its XML form.
+const PARTS: [&str; 5] = [
+    "error SD405 decision-locked",
+    "</tspan> spec-dna check<",
+    "</tspan> spec-dna context src/cancel.py<",
+    "&lt;!-- requirements/orders#requirements h:",
+    "**cancel-window**",
+];
+
+#[test]
+fn the_committed_recording_is_the_output_of_the_script() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let made_dir = std::env::temp_dir().join(format!("spec-dna-demo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&made_dir);
+    let out = Command::new("bash")
+        .arg(root.join("scripts/demo-record.sh"))
+        .arg(&made_dir)
+        .env("SPEC_DNA", env!("CARGO_BIN_EXE_spec-dna"))
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .expect("bash runs");
+    assert!(
+        out.status.success(),
+        "scripts/demo-record.sh failed:\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for file in FILES {
+        let made = std::fs::read_to_string(made_dir.join(file)).expect("the script writes UTF-8");
+        for part in PARTS {
+            assert!(made.contains(part), "{file} does not contain `{part}`");
+        }
+        let committed =
+            std::fs::read_to_string(root.join("docs/assets").join(file)).unwrap_or_default();
+        assert!(
+            made == committed,
+            "docs/assets/{file} differs from the recording of the current binary. To rebuild the \
+            2 files, run this in the repository root:\n\n  cargo build && \
+            SPEC_DNA=target/debug/spec-dna scripts/demo-record.sh\n\n\
+            With CARGO_TARGET_DIR, give the path of the binary in that folder. Then look at the \
+            images before you commit them."
+        );
+    }
+    let _ = std::fs::remove_dir_all(&made_dir);
+}
