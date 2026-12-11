@@ -4,6 +4,9 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- The note of the local tip of the base names a full acceptance for a record that merged with the work.
+- With 2 or more merge bases, no message says that the base and the branch both changed a file.
+
 ## [0.9.2] - 2026-12-10
 
 0.9.2 makes the second acceptance of merged work cheap. It also closes 3 issues of 0.9.1 (#215, #216, #217). [Full notes](docs/releases/0.9.2.md).
