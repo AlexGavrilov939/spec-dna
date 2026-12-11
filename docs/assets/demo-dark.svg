@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 598" width="840" height="598" role="img" aria-label="A recording of spec-dna in a terminal. An agent renames a cited function and rewrites an accepted decision. spec-dna check reports error SD405 and stops the change. After the fix, spec-dna context gives the agent the section that applies to the file.">
-<title>A recording of spec-dna in a terminal. An agent renames a cited function and rewrites an accepted decision. spec-dna check reports error SD405 and stops the change. After the fix, spec-dna context gives the agent the section that applies to the file.</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 598" width="840" height="598" role="img" aria-label="A recording of spec-dna in a terminal. An agent renames a cited function and rewrites an accepted decision. spec-dna check reports error SD405 and stops the change. After the fix, spec-dna context gives the agent the sections for the file.">
+<title>A recording of spec-dna in a terminal. An agent renames a cited function and rewrites an accepted decision. spec-dna check reports error SD405 and stops the change. After the fix, spec-dna context gives the agent the sections for the file.</title>
 <style>
 text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;font-size:14px;fill:#e6edf3;white-space:pre}
 @keyframes a{0%{opacity:0}2.08%{opacity:1}96.66%,100%{opacity:0}}

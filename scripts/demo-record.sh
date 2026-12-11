@@ -6,8 +6,9 @@
 #
 # The binary is $SPEC_DNA, or else the spec-dna on PATH. The text comes from a
 # run of examples/first-project/run.sh and from `context` in the repository
-# that the run leaves. The script leaves out only whole lines, and it shows
-# `...` there. It leaves out each line with a version or a commit id. Thus the
+# that the run leaves. It shows the failed check and the title of the fix, not
+# the other steps. In an output that it shows, it leaves out only whole lines,
+# and it shows `...` there. It leaves out each line with a version or a commit id. Thus the
 # same recording stays correct after a release.
 set -euo pipefail
 export LC_ALL=C
@@ -39,7 +40,10 @@ fi
 # The same git settings as examples/lib.sh.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-(cd "$tmp/work/repo" && "$tmp/bin/spec-dna" context src/cancel.py) >"$tmp/context.txt"
+# The recording shows this command line, so the 2 cannot differ.
+context="context src/cancel.py"
+# shellcheck disable=SC2086 # The 2 words are 2 arguments.
+(cd "$tmp/work/repo" && "$tmp/bin/spec-dna" $context) >"$tmp/context.txt"
 
 # The story: one line `<kind> <text>` for each line of the recording. The
 # kinds are note, cmd, out and gap. The second word of a note or of a command
@@ -72,7 +76,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
       print "note e " fix
     }
   ' "$tmp/run.txt"
-  echo 'cmd f $ spec-dna context src/cancel.py'
+  echo "cmd f \$ spec-dna $context"
   # The first section of the result. The header line holds the version.
   awk '
     NR == 1 { print "out g ..."; next }
@@ -178,7 +182,7 @@ render() {
     END {
       width = 840
       height = top + (rows - 1) * lh + 22
-      label = "A recording of spec-dna in a terminal. An agent renames a cited function and rewrites an accepted decision. spec-dna check reports error SD405 and stops the change. After the fix, spec-dna context gives the agent the section that applies to the file."
+      label = "A recording of spec-dna in a terminal. An agent renames a cited function and rewrites an accepted decision. spec-dna check reports error SD405 and stops the change. After the fix, spec-dna context gives the agent the sections for the file."
       printf "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 %d %d\" width=\"%d\" height=\"%d\" role=\"img\" aria-label=\"%s\">\n", width, height, width, height, label
       printf "<title>%s</title>\n", label
       print "<style>"
