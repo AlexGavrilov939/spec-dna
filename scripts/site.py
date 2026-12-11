@@ -123,7 +123,7 @@ def check_links():
     errors = []
     pages = sorted(
         f for f in files
-        if f.endswith(".md") and not f.startswith(("tests/", "bench/", "playground", "site/"))
+        if f.endswith(".md") and not f.startswith(("tests/", "playground", "site/"))
     )
     for page in pages:
         for number, line, masked in prose(read(page)):

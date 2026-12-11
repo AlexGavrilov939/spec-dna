@@ -1,6 +1,6 @@
 # The acceptor as a subagent: the protocol
 
-This page is the protocol of the measurement of issue #115 (D96 of [the design of 0.8.1](../../docs/design/0.8.1-a-lifecycle-and-harness.md)). It fixes the rules before the first paid run. After that run, do not change a rule of this page. If a rule is wrong, stop and tell the owner.
+This page is the protocol of the measurement of issue #115 (D96 of [the design of 0.8.1](../../docs/dev/0.8.1-a-lifecycle-and-harness.md)). It fixes the rules before the first paid run. After that run, do not change a rule of this page. If a rule is wrong, stop and tell the owner.
 
 ## Protocol 2
 
