@@ -1813,11 +1813,12 @@ fn in_force_ended(
                             };
                             // A requirement stays in force in a document in force
                             // of the same type. One that an alias or a move
-                            // brings counts only with the hash of the base.
+                            // brings counts only with the text of the base, without the
+                            // destinations of its links (`mv` rewrites a relative link).
                             let in_place =
                                 std::ptr::eq(holder, h) && holder.parsed.reqs[hri].key == r.key;
                             let kept = if holder.ty == b.ty && in_force(config, holder) {
-                                in_place || holder.parsed.reqs[hri].hash == r.hash
+                                in_place || holder.parsed.reqs[hri].frozen == r.frozen
                             } else {
                                 !in_force(config, holder)
                                     && status_reported(config, (read, head), was, holder)

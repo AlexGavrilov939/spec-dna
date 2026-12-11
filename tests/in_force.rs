@@ -2085,3 +2085,65 @@ fn guard_a_status_that_sd401_reports_gives_one_sd205_for_the_document() {
     }
     f.done();
 }
+
+// --- a move across folder depths rewrites a relative link (F5) ---
+
+/// A document with one requirement that links `tank.md`, next to `TANK`.
+const GAUGE: Doc = Doc {
+    id: "requirements/gauge",
+    ty: "requirements",
+    status: "active",
+    layer: "requirements",
+    body: "# Gauge\n\n## Requirements\n\n- **read**: The gauge SHALL show the level of the [tank](tank.md) at 90 percent.\n",
+};
+
+/// Moves the requirement `read` of `GAUGE` into a new document one folder
+/// deeper. `mv` rewrites the link to `../tank.md`. `edit` changes the text of
+/// the moved requirement after the move.
+fn move_deeper(profile: &'static str, edit: impl Fn(&str) -> String) -> (i32, String) {
+    let mut files = files_of(&ALL);
+    files.push((TANK.path(), TANK.text("")));
+    files.push((GAUGE.path(), GAUGE.text("")));
+    let r = project_with(&Config::new(profile), &files);
+    mv(
+        &r,
+        "requirements/gauge#read",
+        "requirements/deep/gauge-part",
+    );
+    let path = "docs/requirements/deep/gauge-part.md";
+    let text = r.read(path);
+    assert!(
+        text.contains("](../tank.md)"),
+        "the link is not rewritten: {text}"
+    );
+    r.write(path, &edit(&text));
+    gate(&r)
+}
+
+#[test]
+fn guard_mv_across_folder_depths_with_a_relative_link_passes() {
+    let mut f = Failures::default();
+    for profile in PROFILES {
+        let result = move_deeper(profile, str::to_string);
+        f.expect_way("mv across depths", profile, &result);
+    }
+    f.done();
+}
+
+#[test]
+fn a_moved_requirement_with_a_changed_word_or_number_gives_sd205() {
+    let mut f = Failures::default();
+    for (what, from, to) in [("word", "SHALL show", "SHALL hide"), ("number", "90", "91")] {
+        for profile in PROFILES {
+            let result = move_deeper(profile, |t| t.replacen(from, to, 1));
+            f.expect_sd205(
+                &format!("moved, changed {what}"),
+                profile,
+                &result,
+                &GAUGE,
+                &["takes the requirements `read` out of force"],
+            );
+        }
+    }
+    f.done();
+}
