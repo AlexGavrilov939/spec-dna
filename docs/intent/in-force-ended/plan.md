@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD205 reports a document in force that ends with no way of its type: plan
 
@@ -22,7 +22,11 @@ status: approved
 - `docs/profiles.md` The row of the group `ids`, and a paragraph on SD205, as for SD624.
 - `docs/types.md` The section "Statuses" names the way of each type.
 - `docs/config.md` The text of `keep = "forever"`.
-- `docs/commands.md` The note of `upgrade`.
+- `docs/commands.md` The note of `upgrade`, and the note of `import`.
+- `src/import.rs` The note of `import` for a document that becomes a change (rule 14).
+- `tests/import_init.rs` The case of `import` after `init`, and the way to pass.
+- `docs/dev/0.9.3.md` The design, as the spec revises it.
+- `docs/adr/0001-information-model.md` The amendment of 2026-12-11, as the spec revises it.
 - `docs/concepts.md` The limits of item 1 in "What the gate does not catch".
 - `README.md` The row of SD205 in "Why a gate".
 - `CHANGELOG.md` The line of the change.
