@@ -105,15 +105,16 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 
 - The document of the head has another type.
 - The document of the head is in a layer that does not keep documents forever.
-- A requirement of the base document resolves, after the aliases, to no requirement of a document in force of the head. With `[change] policy = "none"`, SD205 does not report this case.
+- A requirement of the base document resolves, after the aliases, to no requirement of a document in force of the same type in the head. With `[change] policy = "none"`, SD205 does not report this case.
 - After a change of `spec-dna.toml`, the head does not hold the document in force ([the gate](#the-gate)).
 
 These rules apply:
 
 - An id that 2 documents hold gives SD201 and no SD205.
 - A deletion gives SD202 and no SD205. With SD202 off, it gives neither. A deletion that only the new `spec-dna.toml` allows gives SD205.
-- SD205 does not report a status that SD304, SD401 or SD402 reports. With that code off, SD205 reports the requirements that the status takes out of force.
-- SD205 reads a `REMOVE` line in the head tree, or in the base tree for a folder that the diff deletes. It does not read the hash of the line: SD914 does.
+- SD205 does not report a status that SD304, SD401 or SD402 reports. With that code off, SD205 reports the requirements that the status takes out of force. A requirement that leaves the document gives SD205 also then.
+- A `REMOVE` line clears SD205 only in the approved text of an `approved` spec, of a change whose intent is not `closed` in the base tree and in the head tree. The text is the text of the base tree. With `[change] approval = "branch"`, it is also the text at the approval commit of an approver, when that commit comes before the work.
+- A line that the branch adds after the approval does not count. The status `approved` that only the head holds does not count either. SD205 does not read the hash of the line: SD914 does.
 - A file of the `intent` layer does not clear SD205 only because the diff has it. This is so also for a `draft` intent. In such a file, only a `REMOVE` line of an `approved` spec is a way.
 - One diagnostic names all the requirements that one document takes out of force. It gives at most 3 `REMOVE` lines to copy, with the hash of the base.
 - The diagnostic is on line 1 of the document of the head. If the head does not hold the document, it has the path of the base.

@@ -97,11 +97,12 @@ A document in force and each of its requirements end only in the way of the type
 | What ends | Its way |
 | --- | --- |
 | A `decision` | The status `superseded`, with an `accepted` successor that names it in `supersedes` |
-| A requirement of a `rule`, `requirements` or `interface` document | A `REMOVE` line in the `Delta` of an `approved` spec, of a change that is not `closed`. As an alternative, a move with `spec-dna mv <id>#<key>` to a document in force |
+| A requirement of a `rule`, `requirements` or `interface` document | A `REMOVE` line in the `Delta` of an `approved` spec, of a change that is not `closed`. The line is in the approved text, so a line that the branch adds after the approval does not count ([SD205](diagnostics.md#ids-and-keys-sd201-to-sd205)). As an alternative, a move with `spec-dna mv <id>#<key>` to a document in force of the same type |
 | A `rule`, `requirements` or `interface` document with no requirement left, and a `procedure` | The status `retired`, or `superseded` with a successor |
 
 - With `[change] policy = "none"`, a project has no delta. A requirement can then leave with no line. A document can then get its end status while it still has requirements.
 - A deletion is never a way. SD202 reports it.
+- `spec-dna mv` of a requirement into a new document gives the new document the type of the source. A move into a document of another type is no way.
 - A document does not change its type. To replace it with a document of another type, write the new document and end the old one in its way.
 
 For another end, `check` gives [SD205](diagnostics.md#ids-and-keys-sd201-to-sd205), or the code of a status that is not valid (SD304, SD401 or SD402).

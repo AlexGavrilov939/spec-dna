@@ -127,9 +127,8 @@ The gate checks fixed rules on files and git. It does not read the meaning of a 
   - A pull request that changes only `spec-dna.toml` can turn a code off, set `profile = "lite"` or set `[change] policy = "none"`. A later pull request can then pass. The review of `spec-dna.toml` is the control.
   - A pull request that moves the pin reads the base with the configuration of the head. Thus SD205 does not see what a new `spec-dna.toml` takes out of force there.
   - A successor decision can be `accepted` in the pull request that supersedes the old one. The merge accepts it.
-  - SD205 trusts the status `approved` of a spec, also when the same pull request sets it. Review each `REMOVE` line.
+  - With `[change] approval = "branch"`, an approval commit of an approver clears the `REMOVE` lines of its spec. A commit of an agent with the identity of an approver counts too.
   - With `[change] policy = "none"`, a requirement can leave with no `REMOVE` line.
-  - `spec-dna mv <id>#<key>` keeps a requirement in force through its alias, also out of a layer of `high-risk-layers`. SD205 does not report that move. SD917 does not report a move that keeps the text.
 - An agent can delete the folder of a change by hand, with open tasks, and never run `finish`. In `lite` and `standard`, `check` reports nothing for a routine change when the same diff edits a file of the plan.
 - Work with no intent and no plan passes the checks of the change process.
 - A file outside a plan is at most a warning (SD913).

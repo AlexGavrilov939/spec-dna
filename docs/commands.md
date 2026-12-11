@@ -2619,7 +2619,7 @@ If the plan writes a file that holds an older advisor rule, one `note:` line nam
 
   Markdown files, `spec-dna.toml` and the files below `.spec-dna/` do not count. The search reads words, not a parsed command, so read each file that the note names. With an empty plan, the note does not show.
 
-`upgrade` also prints one `note:` line for each document that has `was-type` and whose type is not `research`. It does so for a project that pins a release before 0.9.3. The note names the path, and says that from 0.9.3 SD202 reports the deletion of the document. It says to keep the document and end it in the way of its type, or to move it with `spec-dna mv`. A project with no such document gets no note.
+`upgrade` also prints one `note:` line for each document of a `forever` layer that has `was-type` and whose type is not `research`. It does so for a project that pins a release before 0.9.3. The note names the path, and says that from 0.9.3 SD202 reports the deletion of the document. It says to keep the document and end it in the way of its type, or to move it with `spec-dna mv`. A project with no such document gets no note.
 
 The report lists these items:
 
@@ -2721,6 +2721,12 @@ The import changes no sentence. A line that the target rejects stops the proof. 
 A link that is broken in the source gives SD102, and it stays broken. The plan edits each relative link of a moved or written file so that it goes to the same file. It also edits each link of a document of the project to a moved file. A link of a file that is no document stays, and the report counts it.
 
 The plan can need a change of `spec-dna.toml` (the legacy key `FR-{n}`, an area of `--areas`, or a type that the `types` list lacks). In this case, the first run writes only that file, because SD503 rejects it together with other files. Commit it in a pull request of its own, and run the command again. An open feature or an open change becomes a draft intent, spec and plan. A draft needs no approval, so it gives no SD910.
+
+After `init`, the folder of an unfinished feature can be a root of the type `requirements`, so its documents are in force. The plan then turns such a document into a document of a change under the same id. SD205 reports it, because `check` cannot tell this from a hand edit. `import` prints one `note:` line for each such document. The note names the path of the document before the import, and says that `check` reports SD205 for it in this change. To pass:
+
+1. Set `SD205 = "warning"` in `[rules]`, in a change of its own.
+2. Merge the import.
+3. Remove the rule.
 
 ### The proof
 

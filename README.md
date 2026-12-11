@@ -69,7 +69,7 @@ Instructions ask an agent to behave. A gate is a program with no model: it reads
 | The agent tries to | What stops it | Profiles |
 | --- | --- | --- |
 | edit the locked text of an accepted decision | SD405 | each one |
-| remove, retype or retire an accepted decision, a requirement or a rule | SD202, SD205 | `standard`, `strict`; a warning in `lite` |
+| remove or retype an accepted decision, a requirement or a rule, or retire a requirement or a rule | SD202, SD205 | `standard`, `strict`; a warning in `lite` |
 | change a file of a plan that nobody approved | SD910 | `standard`, `strict`; a warning in `lite` |
 | prove a requirement with a failed test | SD624, from `check --reports` after the tests | `standard`, `strict` |
 | run `finish` with open tasks | `finish` stops | each one |
