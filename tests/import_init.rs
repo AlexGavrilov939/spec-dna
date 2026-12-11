@@ -62,18 +62,10 @@ fn sd205_notes(out: &str) -> Vec<&str> {
 }
 
 /// The 2 documents of the unfinished feature that `import` changes into a
-/// change: the id, the path before the run and the path after it.
-const BECOME_A_CHANGE: [(&str, &str, &str); 2] = [
-    (
-        "003-album-export/spec",
-        "specs/003-album-export/spec.md",
-        "docs/intent/album-export/intent.md",
-    ),
-    (
-        "003-album-export/tasks",
-        "specs/003-album-export/tasks.md",
-        "docs/intent/album-export/plan.md",
-    ),
+/// change: the id, and the path that it has before the run (rule 14).
+const BECOME_A_CHANGE: [(&str, &str); 2] = [
+    ("003-album-export/spec", "specs/003-album-export/spec.md"),
+    ("003-album-export/tasks", "specs/003-album-export/tasks.md"),
 ];
 
 #[test]
@@ -93,7 +85,7 @@ fn speckit_after_init_reports_sd205_for_the_2_documents_that_become_a_change() {
     let errors: Vec<&str> = out.lines().filter(|l| l.contains(": error ")).collect();
     assert_eq!(errors.len(), 2, "{out}");
     assert!(out.contains(" 2 new errors"), "{out}");
-    for (id, _, _) in BECOME_A_CHANGE {
+    for (id, _) in BECOME_A_CHANGE {
         let want = format!(": error SD205 in-force-ended: `{id}` is in force in the base");
         assert_eq!(
             errors.iter().filter(|l| l.contains(&want)).count(),
@@ -105,11 +97,8 @@ fn speckit_after_init_reports_sd205_for_the_2_documents_that_become_a_change() {
     // 1 note for each document, with the path, the code and the way to pass.
     let notes = sd205_notes(&done.last_out);
     assert_eq!(notes.len(), 2, "{}", done.last_out);
-    for (id, before, after) in BECOME_A_CHANGE {
-        let named: Vec<&&str> = notes
-            .iter()
-            .filter(|n| n.contains(before) || n.contains(after))
-            .collect();
+    for (id, before) in BECOME_A_CHANGE {
+        let named: Vec<&&str> = notes.iter().filter(|n| n.contains(before)).collect();
         assert_eq!(named.len(), 1, "{id}: {}", done.last_out);
         assert!(named[0].contains("SD205 = \"warning\""), "{}", named[0]);
     }

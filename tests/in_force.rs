@@ -1292,6 +1292,15 @@ const LIMIT_SPEC: &str = "docs/intent/limit/spec.md";
 /// status `spec`, with the `REMOVE` line of the requirement that `ends` takes
 /// out. An approval commit changes the `status` line of that spec only.
 fn project_with_a_change(c: &Config, ends: Ends, spec: &str) -> Repo {
+    project_with_a_spec(c, ends, spec, true)
+}
+
+/// The text of a `Delta` line that the spec has before the branch adds its own.
+const OTHER_LINE: &str = "- ADD interfaces/bus#ack: The bus SHALL acknowledge each frame.";
+
+/// Like `project_with_a_change`. With `line` false, the approved text has no
+/// `REMOVE` line, only another line of the `Delta`.
+fn project_with_a_spec(c: &Config, ends: Ends, spec: &str, line: bool) -> Repo {
     let mut files = files_of(&ALL);
     files.push((TANK.path(), TANK.text("")));
     // The hash comes from a first project with the same documents.
@@ -1300,12 +1309,14 @@ fn project_with_a_change(c: &Config, ends: Ends, spec: &str) -> Repo {
         LIMIT_INTENT.into(),
         "---\nstatus: accepted\nclass: higher-risk\n---\n# Limit\n\n## Intent\n\nText.\n".into(),
     ));
+    let delta = if line {
+        format!("- REMOVE {}@{h}", ends.requirement())
+    } else {
+        OTHER_LINE.to_string()
+    };
     files.push((
         LIMIT_SPEC.into(),
-        format!(
-            "---\nstatus: {spec}\n---\n# Limit\n\n## Delta\n\n- REMOVE {}@{h}\n",
-            ends.requirement()
-        ),
+        format!("---\nstatus: {spec}\n---\n# Limit\n\n## Delta\n\n{delta}\n"),
     ));
     project_with(c, &files)
 }
@@ -1676,4 +1687,73 @@ fn guard_a_deletion_with_sd202_off_gives_no_sd205() {
         }
     }
     f.done();
+}
+
+// --- a line that the branch adds after the approval does not count (rule 5) ---
+
+/// The `REMOVE` line of the requirement that `ends` takes out, as the spec of
+/// the head has it.
+fn add_the_remove_line(r: &Repo, ends: Ends) {
+    let h = hash(r, ends.requirement());
+    let text = r.read(LIMIT_SPEC);
+    r.write(
+        LIMIT_SPEC,
+        &format!("{text}- REMOVE {}@{h}\n", ends.requirement()),
+    );
+}
+
+/// The spec is approved, in the base or by an approval commit of the approver.
+/// A later commit adds the `REMOVE` line, takes the requirement out and ends
+/// the way. With `in_the_text`, the line was in the approved text.
+fn late_line(branch: bool, in_the_text: bool) -> Failures {
+    let mut f = Failures::default();
+    for ends in [Ends::Retired, Ends::OneRequirement] {
+        for &profile in profiles(branch) {
+            let mut c = Config::new(profile);
+            c.branch = branch;
+            let spec = if branch { "draft" } else { "approved" };
+            let r = project_with_a_spec(&c, ends, spec, in_the_text);
+            if branch {
+                approve_the_spec(&r);
+                r.commit_env("approve the spec", &[("GIT_AUTHOR_EMAIL", OWNER)]);
+            }
+            if !in_the_text {
+                add_the_remove_line(&r, ends);
+            }
+            ends.write(&r);
+            // A file of the change is in the diff, so SD921 does not fire.
+            let intent = r.read(LIMIT_INTENT);
+            r.write(LIMIT_INTENT, &format!("{intent}\nThe limit goes.\n"));
+            let result = gate(&r);
+            let label = format!("late line, branch {branch}");
+            if in_the_text {
+                f.expect_way(&label, profile, &result);
+            } else {
+                f.expect_sd205(
+                    &label,
+                    profile,
+                    &result,
+                    ends.doc(),
+                    &["takes the requirements ", " out of force"],
+                );
+            }
+        }
+    }
+    f
+}
+
+#[test]
+fn a_remove_line_added_after_the_approval_in_the_base_does_not_clear_sd205() {
+    late_line(false, false).done();
+}
+
+#[test]
+fn a_remove_line_added_after_an_approval_commit_does_not_clear_sd205() {
+    late_line(true, false).done();
+}
+
+#[test]
+fn guard_a_remove_line_in_the_approved_text_passes() {
+    late_line(false, true).done();
+    late_line(true, true).done();
 }
