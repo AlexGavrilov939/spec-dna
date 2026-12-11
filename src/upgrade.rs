@@ -21,6 +21,7 @@ use crate::git::Git;
 use crate::harness::{self, Level, Mode, Model, Role};
 use crate::init::{self, Adapter, HOOK_FILES};
 use crate::json::{self, Obj};
+use crate::layer::Keep;
 use crate::model::{Corpus, DocType, LinkRes, Res};
 use crate::mv;
 use crate::parse::{ParsedDoc, RefKind, parse};
@@ -1394,8 +1395,10 @@ fn failed_case_note(tree: &Tree) -> Option<String> {
 /// only.
 const WAS_TYPE_SINCE: config::Version = config::Version(0, 9, 3);
 
-/// A note for each document whose `was-type` lifted SD202 before and does not
-/// now. A project that pins 0.9.3 or later gets none.
+/// A note for each document of a layer that keeps documents forever, whose
+/// `was-type` lifted SD202 before and does not now. A document of a layer with
+/// `keep = "until-finished"` gets no note: its deletion is allowed. A project
+/// that pins 0.9.3 or later gets none.
 fn was_type_notes(tree: &Tree, plan: &Plan) -> Vec<String> {
     let pin = tree_text(tree, config::FILE_NAME)
         .ok()
@@ -1413,6 +1416,10 @@ fn was_type_notes(tree: &Tree, plan: &Plan) -> Vec<String> {
         .docs
         .iter()
         .filter(|d| d.was_type.is_some() && d.ty != DocType::Research)
+        .filter(|d| {
+            check::doc_layer(&plan.fin, d)
+                .is_some_and(|l| plan.fin.layers.layers()[l].keep == Keep::Forever)
+        })
         .map(|d| {
             format!(
                 "`{}` has `was-type`, and its type is not `research`: from 0.9.3, SD202 reports its deletion; keep it and end it in the way of its type, or move it with `spec-dna mv`",
