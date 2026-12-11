@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Present the repository to a new visitor
 
