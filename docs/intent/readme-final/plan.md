@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Finish the front page
 
