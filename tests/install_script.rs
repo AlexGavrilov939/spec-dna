@@ -163,8 +163,20 @@ fn an_asset_with_no_line_in_the_sums_installs_nothing() {
 fn it_selects_the_target_of_the_platform() {
     for (name, target, os, arch, libc) in [
         ("mac-arm", "aarch64-apple-darwin", "Darwin", "arm64", ""),
-        ("linux-arm", "aarch64-unknown-linux-gnu", "Linux", "aarch64", "ldd (GNU libc) 2.39"),
-        ("musl", "x86_64-unknown-linux-musl", "Linux", "x86_64", "musl libc (x86_64)"),
+        (
+            "linux-arm",
+            "aarch64-unknown-linux-gnu",
+            "Linux",
+            "aarch64",
+            "ldd (GNU libc) 2.39",
+        ),
+        (
+            "musl",
+            "x86_64-unknown-linux-musl",
+            "Linux",
+            "x86_64",
+            "musl libc (x86_64)",
+        ),
     ] {
         let r = Release::new(name, target, os, arch, libc);
         let out = r.run(&["--version", VERSION]);
@@ -178,7 +190,11 @@ fn an_unknown_platform_or_option_stops_before_a_download() {
     let r = Release::new("bsd", "none", "FreeBSD", "x86_64", "");
     let out = r.run(&["--version", VERSION]);
     assert!(!out.status.success());
-    assert!(text(&out).contains("no binary for FreeBSD"), "{}", text(&out));
+    assert!(
+        text(&out).contains("no binary for FreeBSD"),
+        "{}",
+        text(&out)
+    );
     let out = linux("option").run(&["--sudo"]);
     assert!(!out.status.success());
     assert!(text(&out).contains("unknown option"), "{}", text(&out));
@@ -227,7 +243,10 @@ fn a_folder_with_a_space_and_an_end_slash_gives_a_command_to_copy() {
     let all = text(&out);
     assert!(out.status.success(), "{all}");
     assert!(
-        all.contains(&format!("gh attestation verify '{}/spec-dna'", dir.display())),
+        all.contains(&format!(
+            "gh attestation verify '{}/spec-dna'",
+            dir.display()
+        )),
         "{all}"
     );
     assert!(!all.contains("//spec-dna"), "{all}");
