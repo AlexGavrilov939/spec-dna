@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD205 reports a document in force that ends with no way of its type: spec
 
@@ -15,7 +15,7 @@ Rule 3 (the head document): `check` finds the document of the head by the id of 
 
 Rule 4 (the ends): SD205 reports a document in force in the base in 3 cases, with no way of rule 5. (a) The document of the head has another type. (b) It is in a layer that does not keep documents forever. (c) A requirement of the base document resolves, after the aliases, to no requirement of a document in force of the same type in the head. One diagnostic names the requirements of one document. SD205 stays silent about a status that SD304, SD401 or SD402 reports while that code is on. A requirement that leaves still gives SD205 beside it. SD205 does not apply case (c) to a document that SD202 reports. While SD202 is off, a deletion gives no SD205. A file of the `intent` layer in the diff does not clear SD205, also not a `draft` intent.
 
-Rule 5 (the way of a requirement): a `REMOVE` line of the section `Delta` names the requirement, after the aliases. The spec has the status `approved`, and the intent of its change is not `closed`. The approval is read where `[change] approval` says, and not from the text of the branch alone. With `approval = "base"`, the spec is `approved` in the base tree. With `approval = "branch"`, it is `approved` in the base tree, or an approval commit of an approver (ADR 0012) approves it before the work. The `REMOVE` line is in the spec of the head, or of the base for a folder that the diff deletes. SD205 does not read the hash: SD914 does. A move with `spec-dna mv <id>#<key>` to a document of the same type keeps the alias, so case (c) does not apply to it. A type has no way: to replace a document with a document of another type, write the new document and end the old one in its way.
+Rule 5 (the way of a requirement): a `REMOVE` line of the section `Delta` names the requirement, after the aliases. The spec has the status `approved`, and the intent of its change is not `closed`. The approval is read where `[change] approval` says, and not from the text of the branch alone. With `approval = "base"`, the spec is `approved` in the base tree. With `approval = "branch"`, it is `approved` in the base tree, or an approval commit of an approver (ADR 0012) approves it before the work. The `REMOVE` line is in the approved text of the spec: its text in the base tree, or, with `approval = "branch"`, its text at the approval commit. A line that the branch adds after the approval does not count. SD205 does not read the hash: SD914 does. A move with `spec-dna mv <id>#<key>` to a document of the same type keeps the alias, so case (c) does not apply to it. A type has no way: to replace a document with a document of another type, write the new document and end the old one in its way.
 
 Rule 6 (`policy = "none"`): with `[change] policy = "none"`, case (c) does not run. A project there has no delta, and SD921 does not run, so each requirement can already change. A document with requirements then ends with the status `retired`, or `superseded` with a successor, as a procedure does. Cases (a) and (b) run with each policy.
 
@@ -33,7 +33,7 @@ Rule 12 (note of `upgrade`): `upgrade` to 0.9.3 prints a note for each document 
 
 Rule 13 (cost): a diff in which no document in force ends starts no new git program. Where one ends with a `REMOVE` line and `approval = "branch"`, rule 5 reads the approval commits.
 
-Rule 14 (`import`): `import` of an unfinished feature of a tool can change a document in force into a document of a change under the same id. SD205 reports it, because `check` cannot tell this from a hand edit. The owner chose this on 2026-12-11. `import` prints 1 note for each such document: it names the path, says that `check` reports SD205 for it in this change, and gives the way to pass: set `SD205 = "warning"` in `[rules]` in a change of its own, merge the import, then remove the rule.
+Rule 14 (`import`): `import` of an unfinished feature of a tool can change a document in force into a document of a change under the same id. SD205 reports it, because `check` cannot tell this from a hand edit. The owner chose this on 2026-12-11. `import` prints 1 note for each such document: it names the path that the document has before the import, says that `check` reports SD205 for it in this change, and gives the way to pass: set `SD205 = "warning"` in `[rules]` in a change of its own, merge the import, then remove the rule.
 
 ## Interfaces
 
