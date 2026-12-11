@@ -49,6 +49,7 @@
 # Evidence and limits
 
 - [Evidence](docs/evidence.md)
+- [Compared with other tools](docs/comparison.md)
 
 # Project
 

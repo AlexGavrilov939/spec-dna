@@ -60,6 +60,65 @@ Then run `spec-dna upgrade --pin-file ../spec-dna-pin.toml`. The command adds th
 
 With the sums, the CI job below downloads the release binary and verifies it. The message of a version mismatch gives the URL and the sum of the pinned binary. `check` validates the table. Each key must be an asset of the pinned version. Each sum must have 64 lowercase hexadecimal characters.
 
+## The first hour
+
+This section shows one higher-risk change, from your first sentence to `finish`. The commands and the outputs are real: they come from the example [One change](../examples/one-change/README.md). A script stands in for the agent and for you, so your agent writes other text.
+
+First, run `spec-dna init` and commit what it wrote. `init` prints the `git add` command. By default it also writes the CI job, when the repository has GitHub Actions.
+
+**1. You say what you want.** For example: "Close the valve of a bed when its sensor times out. Use the spec-dna change process." The agent runs `spec-dna new intent sensor-timeout` and writes what you want and why. You read it. To approve it, you set `status: accepted` and merge.
+
+**2. The agent asks what is next.** `next` names the open step and the skill for it:
+
+```console
+$ spec-dna next sensor-timeout
+change sensor-timeout (higher-risk), stage design
+base 2da207d0d59e
+[x] the intent is accepted [skill: brainstorm]
+[ ] write `docs/intent/sensor-timeout/spec.md` with `spec-dna new spec sensor-timeout` [skill: specify]
+```
+
+**3. The spec and the plan.** The spec lists the requirements that the change adds. The plan lists the files and the tasks. You approve each one. Until then, code of the plan gives the error SD910.
+
+**4. The build.** The agent writes the test and the code. `next` shows what still has no proof:
+
+```console
+$ spec-dna next sensor-timeout
+change sensor-timeout (higher-risk), stage test
+base 05012c9f21fd
+[x] the intent is accepted [skill: brainstorm]
+[x] the spec is approved [skill: specify]
+[x] the plan is approved [skill: write-plan]
+[x] a file of `Files` differs from the base [skill: execute]
+[ ] 1 of 1 requirement(s) that the change adds or changes have no evidence [skill: tdd]
+[ ] add `covers: requirements/valves#sensor-timeout` in a test file [skill: tdd]
+```
+
+**5. `finish` stops with no acceptance record.** The change is higher-risk, so it needs one:
+
+```console
+$ spec-dna finish sensor-timeout
+...
+spec-dna: finish `sensor-timeout` stopped at step 5: the change needs an acceptance record, and the folder has none; nothing changed
+```
+
+**6. A second agent accepts it.** It did not write the code. It reads the brief of `spec-dna accept sensor-timeout --brief`, tries to break the change and writes the record. The record cannot prove who wrote it, so look at who did.
+
+**7. `finish` closes the change.** It writes the requirement into `docs/` and deletes the working folder:
+
+```console
+$ spec-dna finish sensor-timeout
+wrote .spec-dna/accepted/sensor-timeout.toml
+wrote docs/requirements/valves.md
+removed docs/intent/sensor-timeout/acceptance.toml
+removed docs/intent/sensor-timeout/intent.md
+removed docs/intent/sensor-timeout/plan.md
+removed docs/intent/sensor-timeout/spec.md
+...
+```
+
+Your requirements in `docs/` now describe the new behavior, and git keeps the history. A smaller change has fewer steps: [the change guide](guides/change.md#choose-the-class).
+
 ## Layers and areas
 
 A layer is a named set of documents. It has a folder (`requirements/`, `decisions/`) and the types of the documents in it. Question 2 of `init` chooses the layers:

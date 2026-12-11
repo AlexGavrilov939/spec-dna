@@ -167,6 +167,8 @@ The tag starts `.github/workflows/release.yml`. The workflow compares the tag wi
 - Give the entry what changed for a user, the breaking changes, the upgrade line and a link to the page.
 - Update the link lines at the end of the file.
 
+`scripts/release-notes.sh` is the template of the release notes. It prints the commands to install and to update first, then the entry. Do not add these commands to the entry.
+
 `tests/changelog.rs` checks the form.
 
 The repository has immutable releases. After the publication, nobody can change the assets or the tag of a release. To correct a release, publish a new version.

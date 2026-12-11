@@ -5,7 +5,7 @@
 
 # spec-dna
 
-**spec-dna is a linter for the documents that your AI agents work from.**
+**Spec-driven development for coding agents, with a gate they cannot talk their way past.**
 
 <!-- site: skip -->
 [![CI](https://github.com/AlexGavrilov939/spec-dna/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/AlexGavrilov939/spec-dna/actions/workflows/ci.yml)
@@ -13,17 +13,39 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 <!-- site: end -->
 
-An agent reads your requirements and decisions, and it does what they say. But the documents become wrong:
+spec-dna takes a coding agent through each change, from the idea to a requirement in your repository. It is for a developer or a team that lets agents write the code and wants the project to stay in order.
 
-- The code changes, and the text stays old.
-- An agent rewrites a decision, so that it agrees with the new code.
-- The documents grow, and the agent does not find the rule for its file.
+## One change, from the idea to `finish`
 
-spec-dna checks each change. It stops a rewrite of an accepted decision and a broken link. It warns when a change removes a file or a function that a document names. Before an edit, it gives the agent only the rules and sections for that file.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-dark.svg">
+  <img alt="One change: the intent, the spec for a higher-risk change, the plan, the build with tests first, the proof from test reports, the acceptance by a second agent, and finish. check stands over each step. finish writes the requirements into docs/ and deletes the working folder." src="docs/assets/how-it-works.svg">
+</picture>
+
+1. The idea becomes an intent: what you want, and why.
+2. A higher-risk change gets a spec: the requirements that it adds, changes or removes.
+3. The plan gives the files, the order, the risks and the proof.
+4. The agent builds, with the test first.
+5. A passed test case proves each requirement, when you turn the test reports on.
+6. A second agent accepts a higher-risk change in `standard`, and each change with a plan in `strict`.
+7. `finish` writes the requirements into the source of truth and deletes the working folder.
+
+| Stage | Skills | Commands | `check` and `finish` stop or report | Hooks (Claude Code) |
+| --- | --- | --- | --- | --- |
+| Plan | `brainstorm` | `new intent`, `next` | a class that is too low (SD917) | `protect-approvals` |
+| Design | `specify`, `clarify` | `new spec` | an invalid delta (SD914), an open concern (SD919) | `protect-approvals` |
+| Build | `write-plan`, `execute` | `new plan`, `context` | code before the approval of its plan (SD910), a file outside the plan (SD913) | `subagent-card`, `return-state` |
+| Test | `tdd` | `evidence run`, `check --reports` | no test (SD608), a failed test (SD624) | `protect-tests`, `fix-limit` |
+| Deploy | `review`, `verify`, `finish` | `accept`, `finish` | an open task, no acceptance record (SD927) | none |
+| Maintain | `post-mortem` | `status`, `stats` | a change with no commit for a long time (SD911, with `check --all`) | none |
+
+The hooks `context-meter` and `fanout-cap` work in each stage, and `protect-approvals` comes with `strict` only. `init` turns on the skills for the profile; `execute`, `verify` and `debug` are off by default. `debug` is for a failure in any stage. In `lite`, most of these codes are off. Some stages are thin. spec-dna does not deploy: its Deploy stage ends at `finish` and the merge. The binary prints no Maintain stage: that row gives the commands for the work after a release, and nothing watches your service.
+
+## See it
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.svg">
-  <img alt="A terminal recording: spec-dna check stops a change that rewrote an accepted decision, then spec-dna context gives the section for one file" src="docs/assets/demo.svg">
+  <img alt="A terminal recording of one change: next shows the missing proof, finish stops with no acceptance record, then finish writes the requirement and deletes the folder" src="docs/assets/demo.svg">
 </picture>
 
 ## Install
@@ -34,59 +56,93 @@ On macOS and Linux:
 curl -fsSL https://raw.githubusercontent.com/AlexGavrilov939/spec-dna/master/install.sh | sh
 ```
 
-To read the script before you run it:
+The script installs to `~/.local/bin` after the SHA-256 sum agrees, and it never uses `sudo`. [Install](docs/install.md) gives the 2-step form, Windows, `cargo binstall`, the build from source and the check of the build provenance.
 
-```sh
-curl -fsSLO https://raw.githubusercontent.com/AlexGavrilov939/spec-dna/master/install.sh
-sh install.sh
+### Install with your agent
+
+Paste this into your coding agent, in the repository:
+
+```text
+Install spec-dna in this repository. Follow
+https://raw.githubusercontent.com/AlexGavrilov939/spec-dna/master/docs/install.md
+section "The steps for the agent". Ask me each question there, and wait.
 ```
-
-The script installs the binary to `~/.local/bin` after its SHA-256 sum agrees, and it never uses `sudo`. [Install](docs/install.md) gives Windows, `cargo binstall`, the build from source and the check of the build provenance.
 
 ## Quickstart
 
-In your git repository:
-
 ```sh
-spec-dna init                   # asks first, in a terminal
-spec-dna check --all            # checks the whole tree
-spec-dna context src/app.py     # the rules for 1 file, before an edit
+spec-dna init     # in a terminal: asks, shows a preview, then writes
 ```
 
-By default, `init` also adds a change process, a harness for Claude Code and eval files. The [quickstart](docs/quickstart.md) shows how to take the checks only.
+| `init` writes | `lite` | `standard` | `strict` |
+| --- | --- | --- | --- |
+| Classes of a change | routine, higher-risk | small fix, routine, higher-risk | small fix, routine, higher-risk |
+| Skills for Claude Code | 3 | 8 | 8 |
+| Roles and hooks for Claude Code | roles, 2 hooks | roles, 6 hooks | roles, 7 hooks |
+| `REVIEW.md` and eval files | no | yes | yes |
+| A gate on the change process | warns | blocks | blocks |
 
-## What it does
+Then tell your agent what to build, for example: "Close the valve when a sensor times out. Use the spec-dna change process." The agent runs `spec-dna new intent`, and `spec-dna next` names each step after it. You approve the intent, the spec and the plan. [The first hour](docs/quickstart.md#the-first-hour) shows each step with its real output.
 
-- **Fails only for new problems.** `check` compares your change with its base, so an old repository can start today ([the gate](docs/concepts.md#the-gate)).
-- **Gives an agent the rules for a file.** `context` returns the rules and sections for that file. Where the project has summaries of its areas, they come before most of the detail ([context](docs/commands.md#context)).
-- **Runs an optional change process.** An intent and a plan, and a spec for a higher-risk change. `finish` applies the requirement edits of the spec ([the change guide](docs/guides/change.md)).
-- **Reads your test reports.** A `covers:` tag counts when its test case passed. In `standard` and `strict`, a failed case is an error ([turn reports on](docs/guides/test-reports.md)).
-- **Requires an acceptance record.** In `standard` and `strict`, `finish` needs an acceptance record for a higher-risk change, and a second agent writes it ([the record](docs/config.md#the-acceptance-record)).
-- **Detects a stale summary.** A summary pins the text that it summarizes. In `standard` and `strict`, `check` fails when that text changes ([roll-up](docs/diagnostics.md#roll-up-sd641-to-sd649)).
-- **Proposes the class of a change.** `classify` reads the diff and writes nothing ([classify](docs/commands.md#classify)).
-- **Works with any agent.** One line in `AGENTS.md` for each agent that runs shell commands, and skills, hooks and roles for Claude Code ([agents](docs/agents.md)).
+## Why a gate
 
-spec-dna does not check what the code does. Its checks use no model and no network ([limits](docs/concepts.md#what-spec-dna-does-not-do)).
+Instructions ask an agent to behave. A gate is a program with no model: it reads your files, not the words of the agent. It checks fixed rules.
 
-## How it works
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-dark.svg">
-  <img alt="An agent writes one change: intent.md, spec.md for a higher-risk change only, plan.md, then code and tests, and a second agent accepts a higher-risk change. finish applies the delta to the requirements in docs/ and deletes the folder. check tests the pull request of each step. context gives the agent only the sections that its task needs." src="docs/assets/how-it-works.svg">
-</picture>
-
-Your documents stay Markdown files in git, and the folder gives the type. A requirement is a list item with a bold key, and a test links to it with a `covers:` comment. [Concepts](docs/concepts.md) explains the model.
-
-## Spec Kit and OpenSpec
-
-[Spec Kit](https://github.com/github/spec-kit) and [OpenSpec](https://github.com/Fission-AI/OpenSpec) help an agent write specifications. spec-dna checks the documents on each change. You can keep the files of either tool, or import them.
-
-| Tool | Keep its files | Import |
+| The agent tries to | What stops it | Profiles |
 | --- | --- | --- |
-| Spec Kit 1.5.0 | test links as `covers: <feature>/spec#FR-001`, renamed cited files, `context` | `spec-dna import speckit` |
-| OpenSpec 2.3.0 | links, renamed cited files, `context`; no `covers:` tag, because a requirement is a heading | `spec-dna import openspec` |
+| edit the locked text of an accepted decision | SD405 | each one |
+| change a file of a plan that nobody approved | SD910 | `standard`, `strict`; a warning in `lite` |
+| prove a requirement with a failed test | SD624, from `check --reports` after the tests | `standard`, `strict` |
+| run `finish` with open tasks | `finish` stops | each one |
+| finish a higher-risk change with no acceptance record | SD927 | `standard`, `strict` |
+| turn a rule off in the same change | SD503 | each one |
 
-Tested on 2026-12-11 with a small project of each tool. [The adoption guide](docs/guides/existing-repo.md#spec-kit-and-openspec) gives the configuration and its limits.
+The gate works where something runs it. `init` writes a CI job that runs `check` in a repository with GitHub Actions; elsewhere, add it yourself. That job runs no tests. For SD624, a job must run your tests and then `spec-dna check --reports --all` ([turn reports on](docs/guides/test-reports.md)).
+
+The gate does not catch everything:
+
+- An agent can reverse a decision in an amendment, or remove one through the front matter in 2 pull requests. A review must catch both.
+- Work with no intent and no plan passes the checks of the change process. A file outside a plan is at most a warning (SD913). An edit of a requirement with no intent gives SD921: a warning in `standard`, an error in `strict`.
+- A requirement can name its proof with a `verified-by` marker, which runs no test.
+- No record proves who wrote it. The agent commits with your identity, so the code host is the control for approvals.
+- "Test first" and "cause first" are words in a skill.
+
+With Claude Code, hooks cover a part; [agents](docs/agents.md#the-controls-of-the-claude-code-adapter) lists each one.
+
+## The documents stay in order
+
+- A change has a working folder, and `finish` deletes it. git keeps the history.
+- `check` reports a 4th started change by default (SD912: a warning in `standard`, an error in `strict`).
+- Each document has a size budget. Over the hard budget is an error (SD702; a warning in `lite`).
+- A summary pins the text that it summarizes. When that text changes, `check` fails (SD641, `standard` and `strict`). You add the summaries with `spec-dna layer add summaries`.
+- `context <file>` gives an agent the sections for a file, from the top: stable layers first, and summaries before most of the detail.
+
+## Compared with other tools
+
+| | spec-dna | Spec Kit | OpenSpec | Superpowers |
+| --- | --- | --- | --- | --- |
+| Writes the spec with the agent | yes | yes | yes | yes, as a design document |
+| One current set of requirements | yes | a team choice | yes | not stated |
+| A program that fails CI | yes | for its own files | for the form of a spec | not stated |
+| Proof from test results | yes, opt-in reports | in the bug process | the agent looks for tests | a task runs its test |
+| Independent acceptance | a record that `finish` needs | not stated | advisory | review subagents |
+| Control of growth | budgets, limits, deletion | a team policy | archive | clean-up of a workspace |
+| Agent team and hooks | Claude Code only | extension hooks | not enforced | subagents, 1 hook |
+| Works with any agent | yes, hooks only for Claude Code | yes | yes | 16 harnesses |
+| Checks of the work | no model | a model | `validate`: no model; `verify`: a model | reviews by a model |
+
+We read the pages of the other tools on 2026-12-11. [The comparison](docs/comparison.md) gives the sources of each cell.
+
+To move from Spec Kit or OpenSpec, run `spec-dna init`, then `spec-dna import speckit` or `spec-dna import openspec` ([the guide](docs/guides/existing-repo.md#spec-kit-and-openspec)). There is no import from Superpowers. To keep another tool and take only the gate, map its folder as a root.
+
+## Update
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AlexGavrilov939/spec-dna/master/install.sh | sh
+spec-dna upgrade     # on a clean tree; commit the paths that it prints
+```
+
+A project with SHA-256 sums in `spec-dna.toml` needs `--pin-file`. A branch on an older pin (0.8.0 or later) keeps working when that older binary is installed beside the new one ([keep 2 versions](docs/quickstart.md#keep-2-versions)).
 
 ## Status and evidence
 
@@ -94,27 +150,10 @@ Tested on 2026-12-11 with a small project of each tool. [The adoption guide](doc
 - 2 private projects used it through several releases. That use found problems around approval, acceptance and merged work, which later releases fixed. It did not measure whether agents work better there.
 - In experiments on a synthetic project, 15 of 15 runs were correct with spec-dna, and 6 of 15 without it. The agents read more tokens with it. [Evidence](docs/evidence.md) gives the method and the limits.
 
-## Commands
-
-| Command | Use it to |
-| --- | --- |
-| `spec-dna check` | find new problems, before a commit |
-| `spec-dna context <file>` | get the sections for a file, before an edit |
-| `spec-dna new intent <slug>` | start a change |
-| `spec-dna next <slug>` | see the next step of a change |
-| `spec-dna finish <slug>` | apply a change and delete its folder |
-
-[Commands](docs/commands.md) gives each command and option.
-
 <!-- site: skip -->
 ## Documentation
 
-The [documentation site](https://alexgavrilov939.github.io/spec-dna/) has search. The same pages are in [docs/](docs/README.md).
-
-- [Examples](examples/README.md): 3 scripts with their real output.
-- [Troubleshooting](docs/troubleshooting.md) and [Diagnostics](docs/diagnostics.md): each code and its fix.
-- [Changelog](CHANGELOG.md) and [Decisions](docs/adr/).
-- [Support](SUPPORT.md): where to ask a question.
+The [documentation site](https://alexgavrilov939.github.io/spec-dna/) has search. The same pages are in [docs/](docs/README.md): [examples](examples/README.md), [commands](docs/commands.md), [diagnostics](docs/diagnostics.md), [changelog](CHANGELOG.md) and [support](SUPPORT.md).
 
 ## Contributing
 

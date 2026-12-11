@@ -1,71 +1,72 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 534" width="760" height="534" role="img" aria-label="An agent writes one change: intent.md, spec.md for a higher-risk change only, plan.md, then code and tests, and a second agent accepts a higher-risk change. finish applies the delta to the requirements in docs/ and deletes the folder. check tests the pull request of each step. context gives the agent only the sections that its task needs.">
-<title>An agent writes one change: intent.md, spec.md for a higher-risk change only, plan.md, then code and tests, and a second agent accepts a higher-risk change. finish applies the delta to the requirements in docs/ and deletes the folder. check tests the pull request of each step. context gives the agent only the sections that its task needs.</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 614" width="760" height="614" role="img" aria-label="One change: the intent, the spec for a higher-risk change, the plan, the build with the test first, the proof from a passed test case, the acceptance by a second agent for a higher-risk change, and finish. check runs on each pull request. finish writes the requirements into docs/ and deletes the folder of the change. context gives the agent the sections for its task.">
+<title>One change: the intent, the spec for a higher-risk change, the plan, the build with the test first, the proof from a passed test case, the acceptance by a second agent for a higher-risk change, and finish. check runs on each pull request. finish writes the requirements into docs/ and deletes the folder of the change. context gives the agent the sections for its task.</title>
 <rect x="20" y="10" width="720" height="62" rx="8" fill="#0c2d6b" stroke="#1f6feb" stroke-width="1.2"/>
 <text x="380" y="36" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" fill="#4493f8" text-anchor="middle" font-weight="600">spec-dna check --base origin/main</text>
-<text x="380" y="59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#4493f8" text-anchor="middle">on the pull request of each step: it reports only the problems that the change adds</text>
-<line x1="118" y1="72" x2="118" y2="100" stroke="#4493f8" stroke-width="1.6" stroke-dasharray="4 4"/>
-<path d="M118,100 l-4.5,-7 h9 z" fill="#4493f8"/>
-<line x1="292" y1="72" x2="292" y2="100" stroke="#4493f8" stroke-width="1.6" stroke-dasharray="4 4"/>
-<path d="M292,100 l-4.5,-7 h9 z" fill="#4493f8"/>
-<line x1="468" y1="72" x2="468" y2="100" stroke="#4493f8" stroke-width="1.6" stroke-dasharray="4 4"/>
-<path d="M468,100 l-4.5,-7 h9 z" fill="#4493f8"/>
-<line x1="643" y1="72" x2="643" y2="100" stroke="#4493f8" stroke-width="1.6" stroke-dasharray="4 4"/>
-<path d="M643,100 l-4.5,-7 h9 z" fill="#4493f8"/>
-<rect x="20" y="102" width="720" height="160" rx="8" fill="#151b23" stroke="#9198a1" stroke-width="1.2" stroke-dasharray="5 4"/>
+<text x="380" y="59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#4493f8" text-anchor="middle">on each pull request: it reports only the problems that the change adds</text>
+<line x1="380" y1="72" x2="380" y2="100" stroke="#4493f8" stroke-width="1.6" stroke-dasharray="4 4"/>
+<path d="M380,100 l-4.5,-7 h9 z" fill="#4493f8"/>
+<rect x="20" y="102" width="720" height="244" rx="8" fill="#151b23" stroke="#9198a1" stroke-width="1.2" stroke-dasharray="5 4"/>
 <text x="40" y="128" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#e6edf3" text-anchor="start" font-weight="600">One change</text>
-<text x="720" y="128" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="end">spec.md: for a higher-risk change only</text>
-<rect x="40" y="142" width="155" height="62" rx="8" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
-<text x="117.5" y="169" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#e6edf3" text-anchor="middle">intent.md</text>
-<text x="117.5" y="190" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">Plan</text>
-<line x1="195" y1="173" x2="215" y2="173" stroke="#e6edf3" stroke-width="1.6"/>
-<path d="M215,173 l-7,-4.5 v9 z" fill="#e6edf3"/>
-<rect x="215" y="142" width="155" height="62" rx="8" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
-<text x="292.5" y="169" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#e6edf3" text-anchor="middle">spec.md</text>
-<text x="292.5" y="190" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">Design</text>
-<line x1="370" y1="173" x2="390" y2="173" stroke="#e6edf3" stroke-width="1.6"/>
-<path d="M390,173 l-7,-4.5 v9 z" fill="#e6edf3"/>
-<rect x="390" y="142" width="155" height="62" rx="8" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
-<text x="467.5" y="169" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#e6edf3" text-anchor="middle">plan.md</text>
-<text x="467.5" y="190" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">Build</text>
-<line x1="545" y1="173" x2="565" y2="173" stroke="#e6edf3" stroke-width="1.6"/>
-<path d="M565,173 l-7,-4.5 v9 z" fill="#e6edf3"/>
-<rect x="565" y="142" width="155" height="62" rx="8" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
-<text x="642.5" y="169" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#e6edf3" text-anchor="middle">code + tests</text>
-<text x="642.5" y="190" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">Build, Test</text>
-<polyline points="42,212 42,220 543,220 543,212" fill="none" stroke="#9198a1" stroke-width="1.2"/>
-<text x="292" y="242" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#9198a1" text-anchor="middle">docs/intent/&lt;slug&gt;/</text>
-<text x="642" y="232" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">higher-risk: a second</text>
-<text x="642" y="249" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">agent accepts</text>
-<rect x="40" y="312" width="160" height="62" rx="8" fill="#0c2d6b" stroke="#1f6feb" stroke-width="1.2"/>
-<text x="120" y="339" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#e6edf3" text-anchor="middle" font-weight="600">AI agent</text>
-<text x="120" y="360" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">any tool</text>
-<line x1="120" y1="312" x2="120" y2="264" stroke="#e6edf3" stroke-width="1.6"/>
-<path d="M120,264 l-4.5,7 h9 z" fill="#e6edf3"/>
-<text x="132" y="292" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="start">writes</text>
-<rect x="480" y="312" width="160" height="62" rx="8" fill="#0f2a1a" stroke="#2ea043" stroke-width="1.2"/>
-<text x="560" y="349" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" fill="#3fb950" text-anchor="middle" font-weight="600">finish</text>
-<line x1="560" y1="262" x2="560" y2="310" stroke="#e6edf3" stroke-width="1.6"/>
-<path d="M560,310 l-4.5,-7 h9 z" fill="#e6edf3"/>
-<line x1="560" y1="374" x2="560" y2="428" stroke="#3fb950" stroke-width="1.6"/>
-<path d="M560,428 l-4.5,-7 h9 z" fill="#3fb950"/>
-<text x="574" y="398" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#3fb950" text-anchor="start">applies the delta,</text>
-<text x="574" y="415" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#3fb950" text-anchor="start">deletes the folder</text>
-<rect x="20" y="430" width="720" height="94" rx="8" fill="#0f2a1a" stroke="#2ea043" stroke-width="1.2"/>
-<text x="380" y="456" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#3fb950" text-anchor="middle" font-weight="600">docs/: the stable layers</text>
-<rect x="34" y="470" width="110" height="40" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
-<text x="89" y="495" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="middle">foundation</text>
-<rect x="150" y="470" width="110" height="40" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
-<text x="205" y="495" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="middle">rules</text>
-<rect x="266" y="470" width="110" height="40" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
-<text x="321" y="495" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="middle">requirements</text>
-<rect x="382" y="470" width="110" height="40" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
-<text x="437" y="495" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="middle">interfaces</text>
-<rect x="498" y="470" width="110" height="40" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
-<text x="553" y="495" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="middle">decisions</text>
-<rect x="614" y="470" width="110" height="40" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
-<text x="669" y="495" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="middle">procedures</text>
-<line x1="120" y1="430" x2="120" y2="376" stroke="#e6edf3" stroke-width="1.6"/>
-<path d="M120,376 l-4.5,7 h9 z" fill="#e6edf3"/>
-<text x="132" y="398" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="start" font-weight="600">spec-dna context &lt;file&gt;</text>
-<text x="132" y="416" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="start">only the sections that the task needs</text>
+<text x="720" y="128" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="end">you approve the intent, the spec and the plan</text>
+<rect x="40" y="142" width="200" height="62" rx="8" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
+<text x="140" y="169" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#e6edf3" text-anchor="middle">intent.md</text>
+<text x="140" y="190" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">what and why</text>
+<line x1="240" y1="173" x2="280" y2="173" stroke="#e6edf3" stroke-width="1.6"/>
+<path d="M280,173 l-7,-4.5 v9 z" fill="#e6edf3"/>
+<rect x="280" y="142" width="200" height="62" rx="8" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
+<text x="380" y="169" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#e6edf3" text-anchor="middle">spec.md</text>
+<text x="380" y="190" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">higher-risk: the requirements</text>
+<line x1="480" y1="173" x2="520" y2="173" stroke="#e6edf3" stroke-width="1.6"/>
+<path d="M520,173 l-7,-4.5 v9 z" fill="#e6edf3"/>
+<rect x="520" y="142" width="200" height="62" rx="8" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
+<text x="620" y="169" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#e6edf3" text-anchor="middle">plan.md</text>
+<text x="620" y="190" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">files, order, proof</text>
+<rect x="40" y="240" width="200" height="62" rx="8" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
+<text x="140" y="267" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#e6edf3" text-anchor="middle">build</text>
+<text x="140" y="288" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">the test first</text>
+<line x1="240" y1="271" x2="280" y2="271" stroke="#e6edf3" stroke-width="1.6"/>
+<path d="M280,271 l-7,-4.5 v9 z" fill="#e6edf3"/>
+<rect x="280" y="240" width="200" height="62" rx="8" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
+<text x="380" y="267" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#e6edf3" text-anchor="middle">proof</text>
+<text x="380" y="288" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">a passed test case</text>
+<line x1="480" y1="271" x2="520" y2="271" stroke="#e6edf3" stroke-width="1.6"/>
+<path d="M520,271 l-7,-4.5 v9 z" fill="#e6edf3"/>
+<rect x="520" y="240" width="200" height="62" rx="8" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
+<text x="620" y="267" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#e6edf3" text-anchor="middle">acceptance</text>
+<text x="620" y="288" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">higher-risk: a second agent</text>
+<polyline points="620,204 620,222 140,222 140,236" fill="none" stroke="#e6edf3" stroke-width="1.6"/>
+<path d="M140,240 l-4.5,-7 h9 z" fill="#e6edf3"/>
+<text x="380" y="330" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">the files of the change live in docs/intent/&lt;slug&gt;/</text>
+<rect x="40" y="392" width="160" height="62" rx="8" fill="#0c2d6b" stroke="#1f6feb" stroke-width="1.2"/>
+<text x="120" y="419" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#e6edf3" text-anchor="middle" font-weight="600">AI agent</text>
+<text x="120" y="440" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="middle">any tool</text>
+<line x1="120" y1="392" x2="120" y2="348" stroke="#e6edf3" stroke-width="1.6"/>
+<path d="M120,348 l-4.5,7 h9 z" fill="#e6edf3"/>
+<text x="132" y="374" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="start">writes</text>
+<rect x="520" y="392" width="160" height="62" rx="8" fill="#0f2a1a" stroke="#2ea043" stroke-width="1.2"/>
+<text x="600" y="429" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" fill="#3fb950" text-anchor="middle" font-weight="600">finish</text>
+<line x1="600" y1="346" x2="600" y2="390" stroke="#e6edf3" stroke-width="1.6"/>
+<path d="M600,390 l-4.5,-7 h9 z" fill="#e6edf3"/>
+<line x1="600" y1="454" x2="600" y2="508" stroke="#3fb950" stroke-width="1.6"/>
+<path d="M600,508 l-4.5,-7 h9 z" fill="#3fb950"/>
+<text x="588" y="478" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#3fb950" text-anchor="end">writes the requirements,</text>
+<text x="588" y="495" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#3fb950" text-anchor="end">deletes the folder</text>
+<rect x="20" y="510" width="720" height="94" rx="8" fill="#0f2a1a" stroke="#2ea043" stroke-width="1.2"/>
+<text x="380" y="536" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#3fb950" text-anchor="middle" font-weight="600">docs/: the source of truth</text>
+<rect x="34" y="550" width="110" height="40" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
+<text x="89" y="575" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="middle">foundation</text>
+<rect x="150" y="550" width="110" height="40" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
+<text x="205" y="575" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="middle">rules</text>
+<rect x="266" y="550" width="110" height="40" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
+<text x="321" y="575" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="middle">requirements</text>
+<rect x="382" y="550" width="110" height="40" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
+<text x="437" y="575" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="middle">interfaces</text>
+<rect x="498" y="550" width="110" height="40" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
+<text x="553" y="575" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="middle">decisions</text>
+<rect x="614" y="550" width="110" height="40" rx="6" fill="#0d1117" stroke="#3d444d" stroke-width="1.2"/>
+<text x="669" y="575" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="middle">procedures</text>
+<line x1="120" y1="510" x2="120" y2="456" stroke="#e6edf3" stroke-width="1.6"/>
+<path d="M120,456 l-4.5,7 h9 z" fill="#e6edf3"/>
+<text x="132" y="478" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#e6edf3" text-anchor="start" font-weight="600">spec-dna context &lt;file&gt;</text>
+<text x="132" y="496" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9198a1" text-anchor="start">the sections for the task</text>
 </svg>

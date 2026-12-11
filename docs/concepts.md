@@ -1,6 +1,6 @@
 # Concepts
 
-This page explains how spec-dna works and why. It gives the model, not each option. Each section ends with links to the reference pages that give the details. [glossary.md](glossary.md) gives the meaning of each term.
+spec-dna is spec-driven development for coding agents, with a gate: a process for each change, and a program that checks each step. This page explains how it works and why. It gives the model, not each option. Each section ends with links to the reference pages that give the details. [glossary.md](glossary.md) gives the meaning of each term.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.svg">
@@ -18,7 +18,7 @@ When AI agents write a large part of the code, the specifications are the main i
 3. Documents grow. Each task adds text, and nobody removes it. An agent reads whole long files to find one rule, and each task costs more tokens.
 4. Proposals and plans stay in the tree after the work. An agent cannot tell them from the current truth.
 
-spec-dna treats the specifications as code. Each document has a type and a stable id. Each requirement has a key and a hash. A check compares each change with its base, as a linter does for code. A change has its own folder, and `finish` deletes the folder when the change is complete.
+spec-dna gives each change a process and treats the specifications as code. Each document has a type and a stable id. Each requirement has a key and a hash. A check compares each change with its base and reports the change that breaks a rule. The profile says if it also stops it. A change has its own folder, and `finish` deletes the folder when the change is complete.
 
 ## Documents and types
 

@@ -41,6 +41,7 @@ This page lists each page of the documentation. The [README](../README.md) gives
 ## Project
 
 - [Evidence](evidence.md): the experiments and their limits.
+- [Comparison](comparison.md): spec-dna, Spec Kit, OpenSpec and Superpowers, with the sources.
 - [Decisions](adr/): the ADRs of the project.
 - [Internal material](dev/README.md): the design of each version, the measurement pages and the research notes. A user of the tool does not need it.
 - [Release notes](releases/README.md): one page for each release, with the long notes.

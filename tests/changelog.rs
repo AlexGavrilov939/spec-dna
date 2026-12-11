@@ -263,8 +263,9 @@ fn the_release_notes_of_this_version_are_its_entry_with_absolute_links() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     let notes = text(&out.stdout);
 
+    // The commands of the template stand first, and the entry ends the notes.
     let body = entry.text.split_once('\n').unwrap().1;
-    assert_eq!(normalize(&notes), normalize(body));
+    assert!(normalize(&notes).ends_with(&normalize(body)), "{notes}");
     assert!(
         notes.contains(&format!("]({BLOB}/v{VERSION}/docs/releases/{VERSION}.md)")),
         "{notes}"
@@ -356,4 +357,30 @@ fn the_script_keeps_a_whole_entry_and_each_link() {
         assert!(notes.contains(part), "no `{part}` in:\n{notes}");
     }
     assert!(!notes.contains("example.com/tag"), "{notes}");
+}
+
+/// The body of a release starts with the commands to install and to update,
+/// then the entry of the changelog.
+#[test]
+fn the_release_notes_start_with_the_commands() {
+    let out = Command::new("sh")
+        .arg(root().join("scripts/release-notes.sh"))
+        .arg(VERSION)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let notes = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        notes.starts_with("Install:\n\n```sh\ncurl -fsSL "),
+        "{notes}"
+    );
+    for part in [
+        format!("/spec-dna/v{VERSION}/install.sh | sh -s -- --version {VERSION}\n"),
+        "spec-dna upgrade".to_string(),
+        format!("{BLOB}/v{VERSION}/docs/install.md#update)"),
+    ] {
+        assert!(notes.contains(&part), "no `{part}` in:\n{notes}");
+    }
+    let entry = notes.find("[Full notes]").expect("the entry");
+    assert!(notes.find("spec-dna upgrade").unwrap() < entry, "{notes}");
 }

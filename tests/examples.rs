@@ -336,6 +336,22 @@ fn each_console_block_of_the_readme_comes_from_an_example() {
     }
 }
 
+/// The section "The first hour" of the quickstart shows the output of the
+/// example of one change.
+#[test]
+fn each_console_block_of_the_first_hour_comes_from_the_one_change_example() {
+    let page = read(&root().join("docs/quickstart.md"));
+    let from = page.find("## The first hour").expect("the section");
+    let section = &page[from..];
+    let section = &section[..section.find("\n## Layers").expect("the next section")];
+    let consoles = blocks(section, &["console"]);
+    assert!(consoles.len() >= 4, "{}", consoles.len());
+    let at = EXAMPLES.iter().position(|n| *n == "one-change").unwrap();
+    if let Err(why) = check_blocks(&consoles, &outputs()[at]) {
+        panic!("docs/quickstart.md: {why}");
+    }
+}
+
 #[test]
 fn mask_hides_versions_and_commit_ids_only() {
     assert_eq!(
