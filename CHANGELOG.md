@@ -35,6 +35,8 @@ Upgrade from 0.9.0: install 0.9.1, run `spec-dna upgrade --pin-file <spec-dna-pi
 - `approve` ends with exit code 0 only when it made a commit (and for `--help` and `--version`). An artifact that had the approval already now gives 1.
 - With an empty `[evidence] reports`, `evidence run` runs the program, stamps nothing, warns and ends with the exit code of the program. In 0.9.0 it ended with 3.
 - A record of merged work can now stay fresh when the base only added lines to its files.
+- `approve` refuses on a detached `HEAD`.
+- The field `next` of `status --json` and `next --json` gives the record item while it is open in the stage `deploy`.
 
 ### Fixed
 
@@ -76,6 +78,9 @@ Upgrade from 0.8.1: install 0.8.2, run `spec-dna upgrade --pin-file <spec-dna-pi
 - In a project with `[evidence] reports`, a failed bound test case is now the error SD624 in `standard` and `strict`. To set it down, add `SD624 = "warning"` to `[rules]`.
 - A change of `spec-dna.toml` that keeps the pin now makes its findings new.
 - `transcript --cost --json` gives the string `unassigned` where 0.8.1 had `null`.
+- 0.8.1 reads the new stamp of `evidence stamp` as SD615, so one tree needs one binary.
+- `context <target>` reads a missing file as a code path, where 0.8.1 gave exit code 5.
+- With agent files of your own, those agents lose the card. To keep it, set `card-agents = ["*"]`.
 
 ### Fixed
 
@@ -95,6 +100,7 @@ Upgrade from 0.8.0: install 0.8.1, run `spec-dna upgrade --pin-file <spec-dna-pi
 ### Changed
 
 - With `[evidence] reports`, a `check` or `finish` that passed can fail. Run `spec-dna check --reports --all` to find the tags.
+- A change of 0.7.1 that has an acceptance record now gets the check of that record at `finish`.
 - `eval run` needs 2,048 MiB of free space (`[evals] min-free-mib`), and a new `lite` or `standard` project gets no advisor.
 
 ### Fixed
@@ -156,6 +162,7 @@ Upgrade from 0.6: install 0.7.0, run `spec-dna upgrade --pin-file <spec-dna-pin.
 - The skill names `intent`, `spec` and `plan` end with no alias. `upgrade` renames them.
 - `class` in the `--json` of `next` and `status` can be `null`.
 - SD910 no longer reports a `spec.md` or a `plan.md` with the status `draft`.
+- Check your scripts: the text of `log`, the rows of `stats --json` and the message of SD910 changed.
 
 ## [0.6.1] - 2026-11-16
 
@@ -191,6 +198,10 @@ Upgrade from 0.4.0 or later: run `spec-dna upgrade --pin-file <spec-dna-pin.toml
 - Breaking: document types are renamed, for example `spec` is `requirements` and `change` is `intent`.
 - Breaking: a change is a folder `intent/<slug>/`, and the statuses of an `intent` are `draft`, `accepted` and `closed`.
 - Breaking: the role `reviewer` is `verifier`, the role `spec-writer` ended, and the SD405 and SD611 names changed.
+- Breaking: the place of a file gives its type, `new` writes at that place, and SD202 follows the layer graph.
+- Breaking: `context` orders the layers by level, and it serves no document of an on-request layer unless a target names it.
+- Breaking: `init` no longer moves a pin (exit code 3), and the answers key `types` is now `graph`.
+- A change of the `Status` section of an accepted decision gives no SD405. `upgrade` keeps the 0.5 behavior in your roots.
 
 ## [0.5.0] - 2026-11-14
 

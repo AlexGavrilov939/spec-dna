@@ -317,3 +317,43 @@ fn the_release_notes_fail_without_an_entry_or_a_page() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert!(text(&out.stdout).contains("- A fix."));
 }
+
+/// A link definition inside an entry does not end the notes, and a relative
+/// target with a colon or in angle brackets becomes an absolute link.
+#[test]
+fn the_script_keeps_a_whole_entry_and_each_link() {
+    let dir = std::env::temp_dir().join(format!("spec-dna-notes-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    for sub in ["scripts", "docs/releases"] {
+        fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    fs::copy(
+        root().join("scripts/release-notes.sh"),
+        dir.join("scripts/release-notes.sh"),
+    )
+    .unwrap();
+    fs::write(dir.join("docs/releases/1.0.0.md"), "# 1.0.0\n").unwrap();
+    fs::write(
+        dir.join("CHANGELOG.md"),
+        "# Changelog\n\n## [1.0.0] - 2027-01-01\n\n[a](docs/a:b.md) [b](<docs/c.md>) [c](https://example.com/x) [d](#top)\n\n[ref]: docs/ref.md\n\n### Fixed\n\n- x\n\n[1.0.0]: https://example.com/tag\n",
+    )
+    .unwrap();
+    let out = Command::new("sh")
+        .arg(dir.join("scripts/release-notes.sh"))
+        .arg("1.0.0")
+        .output()
+        .unwrap();
+    let notes = String::from_utf8_lossy(&out.stdout).to_string();
+    let _ = fs::remove_dir_all(&dir);
+    assert!(out.status.success(), "{notes}");
+    for part in [
+        &format!("[a]({BLOB}/v1.0.0/docs/a:b.md)"),
+        &format!("[b]({BLOB}/v1.0.0/docs/c.md)"),
+        "[c](https://example.com/x)",
+        &format!("[d]({BLOB}/v1.0.0/CHANGELOG.md#top)"),
+        "### Fixed",
+    ] {
+        assert!(notes.contains(part), "no `{part}` in:\n{notes}");
+    }
+    assert!(!notes.contains("example.com/tag"), "{notes}");
+}

@@ -15,10 +15,11 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 page=docs/releases/$version.md
 base=https://github.com/AlexGavrilov939/spec-dna/blob/v$version
 
-# The entry ends at the next entry or at the link lines of the file.
+# The entry ends at the next entry or at the link lines of the file. Another
+# link definition of an entry stays in it.
 notes=$(awk -v h="## [$version] " '
     index($0, h) == 1 { s = 1; next }
-    s && (/^## / || /^\[[^]]*\]: /) { exit }
+    s && (/^## / || /^\[(Unreleased|[0-9]+\.[0-9]+\.[0-9]+)\]: /) { exit }
     s
 ' "$root/CHANGELOG.md")
 
@@ -31,6 +32,12 @@ if [ ! -f "$root/$page" ]; then
     exit 1
 fi
 
-# A target with a colon has a scheme. An anchor alone points into CHANGELOG.md.
+# An anchor alone points into CHANGELOG.md. A target with a scheme, such as
+# `https:`, stays: it is marked with a line of control, then restored.
+mark=$(printf '\001')
 printf '%s\n' "$notes" |
-    sed -e 's|](#|](CHANGELOG.md#|g' -e "s|](\\([^):]*\\))|]($base/\\1)|g"
+    sed -e 's|](<\([^>]*\)>)|](\1)|g' \
+        -e 's|](#|](CHANGELOG.md#|g' \
+        -e "s|](\\([A-Za-z][A-Za-z0-9+.-]*:\\)|]$mark\\1|g" \
+        -e "s|](\\([^)]*\\))|]($base/\\1)|g" \
+        -e "s|]$mark|](|g"
