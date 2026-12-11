@@ -983,6 +983,43 @@ fn next_finish_and_check_print_the_note_of_the_local_tip() {
     assert_eq!(err.matches(&note).count(), 1, "{err}");
 }
 
+/// The record merged with the work, so a merge of the base cannot keep it. The
+/// note of the local tip does not ask for `next` after that merge.
+#[test]
+fn the_note_of_the_local_tip_names_a_full_acceptance_for_a_record_on_the_base() {
+    let r = merged("");
+    accept(&r);
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&["merge", "-q", "--ff-only", "feature"]);
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "feature"]);
+    on_main(&r, |r| set_key(r, 3, "7"));
+    let note = tip_note(&r).replace(
+        &format!("fetch first, then merge the base, then run `spec-dna next {SLUG}`"),
+        "fetch first; the record merged with the work, so a full acceptance is due after the merge of the base",
+    );
+    let out = next(&r);
+    assert!(out.contains(&format!("note: {note}")), "{out}");
+}
+
+/// The branch changes a listed file after the record merged. Then `next` after
+/// the merge can offer a follow-up, so the note keeps its end.
+#[test]
+fn the_note_of_the_local_tip_keeps_its_end_when_the_branch_changes_a_listed_file() {
+    let r = merged("");
+    accept(&r);
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&["merge", "-q", "--ff-only", "feature"]);
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "feature"]);
+    set_key(&r, 11, "5");
+    r.commit("a branch edit");
+    on_main(&r, |r| set_key(r, 3, "7"));
+    let note = tip_note(&r);
+    let out = next(&r);
+    assert!(out.contains(&format!("note: {note}")), "{out}");
+}
+
 /// Guard: no note when the tip only adds lines, or changes other files.
 #[test]
 fn a_tip_that_does_not_make_the_record_stale_gives_no_note() {
@@ -1435,14 +1472,51 @@ fn a_base_edit_of_a_file_of_open_work_names_the_shared_path() {
     assert_both_changed(&r);
 }
 
+/// With 2 merge bases of the record commit and the base, `git diff` reads 1 of
+/// them, so a message cannot say which edit of the base the record saw. No
+/// message names a path that the base changed (as a base follow-up, it fails
+/// closed).
+#[test]
+fn with_2_merge_bases_no_message_says_that_the_base_changed_the_path() {
+    let r = merged("");
+    set_key(&r, 6, "7");
+    r.commit("a second edit of the branch");
+    let first = r.git_out(&["rev-parse", "HEAD"]);
+    on_main(&r, |r| set_key(r, 10, "9"));
+    merge_main(&r);
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge the branch", &first]);
+    r.git(&["checkout", "-q", "feature"]);
+    origin_head(&r.dir, "main");
+    assert_eq!(
+        r.git_out(&["merge-base", "--all", "HEAD", "main"])
+            .lines()
+            .count(),
+        2
+    );
+    accept(&r);
+    // The record saw both edits. The base then changes another file only.
+    on_main(&r, |r| r.write("README.md", "# Project, on the base\n"));
+    merge_main(&r);
+    set_key(&r, 11, "5");
+    r.commit("a branch edit");
+    let out = next(&r);
+    assert!(record_item(&out).contains("is stale"), "{out}");
+    assert!(!record_item(&out).contains("both changed"), "{out}");
+}
+
 /// Guard: an edit of the branch alone does not name the base.
 #[test]
 fn a_branch_edit_alone_does_not_say_that_the_base_changed_the_path() {
     let r = merged("");
     accept(&r);
+    // The record saw both edits. The base then changes another file only.
+    on_main(&r, |r| r.write("README.md", "# Project, on the base\n"));
+    merge_main(&r);
     set_key(&r, 11, "5");
     r.commit("a branch edit");
     let out = next(&r);
+    assert!(record_item(&out).contains("is stale"), "{out}");
     assert!(!record_item(&out).contains("both changed"), "{out}");
     let (code, _, err) = r.run(&["accept", SLUG, "--follow-up", "--brief"]);
     assert_eq!(code, 1, "{err}");

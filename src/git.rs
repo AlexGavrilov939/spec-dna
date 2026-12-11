@@ -1396,7 +1396,9 @@ impl Git {
     }
 
     /// The literal paths that `to` changes against the merge base of `from` and
-    /// `to` (`git diff from...to`). It runs one git command.
+    /// `to` (`git diff from...to`). It runs one git command. With 2 or more
+    /// merge bases it gives no path: git reads 1 of them and says so on stderr,
+    /// so the answer would depend on that choice.
     pub fn changed_from_fork(
         &self,
         from: &str,
@@ -1415,8 +1417,24 @@ impl Git {
             "--",
         ];
         args.extend(specs.iter().map(String::as_str));
-        Ok(self
-            .run(&args)?
+        let out = self
+            .cmd(&args)
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|e| format!("cannot run git: {e}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "git {} failed: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        // `LC_ALL=C` keeps the text of git.
+        if String::from_utf8_lossy(&out.stderr).contains("multiple merge bases") {
+            return Ok(Vec::new());
+        }
+        Ok(out
+            .stdout
             .split(|b| *b == 0)
             .filter(|p| !p.is_empty())
             .map(|p| String::from_utf8_lossy(p).into_owned())
