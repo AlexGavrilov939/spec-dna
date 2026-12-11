@@ -44,6 +44,7 @@ The golden outputs of the integration tests are in `tests/golden/`. After an int
 | `docs/adr/` | The decisions of the project (ADRs) |
 | `docs/research/` | Standards and prior art |
 | `examples/` | Example scripts and their pages. `tests/examples.rs` runs each script and compares its output with the pages |
+| `install.sh` | The install in one line. `tests/install_script.rs` runs it |
 | `scripts/` | The cross-build, the run test, the release assets, the demo replay, and `demo-record.sh`, which writes the demo images `docs/assets/demo*.svg` |
 | `bench/` | Benchmarks, retrieval measurements and the prototypes of the language decision |
 | `AGENTS.md` | Rules for AI agents that work in this repository. `CLAUDE.md` imports it. |

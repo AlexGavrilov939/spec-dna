@@ -21,4 +21,4 @@ spec-dna reads the files of a local git repository and runs the `git` command li
 
 ## Verify a release binary
 
-Each release has the file `SHA256SUMS` and a GitHub artifact attestation for each binary. [docs/quickstart.md](docs/quickstart.md#install) gives the commands to verify them.
+Each release has the file `SHA256SUMS` and a GitHub artifact attestation for each binary. [docs/install.md](docs/install.md#by-hand) gives the commands to verify them.
