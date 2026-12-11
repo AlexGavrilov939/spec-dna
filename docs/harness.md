@@ -1,17 +1,17 @@
 # Agent harness
 
-This page is the reference of the Claude Code adapter of the harness: models, the 11 skills of the workflow pack, a review policy and up to 7 hooks. It is for people who configure or check the files that `spec-dna init` writes for Claude Code. [Agents](agents.md) describes the other agents.
+This page is the reference of the Claude Code adapter of the harness. The harness has models, the 11 skills of the workflow pack, a review policy and up to 7 hooks. This page is for people who configure or check the files that `spec-dna init` writes for Claude Code.
 
-One model builds. A stronger model advises. A verifier checks finished work. A small model searches. The skills of the workflow pack carry the steps of a change ([change guide](guides/change.md)). `spec-dna check` reports a generated file that differs from the configuration.
+One model builds. A stronger model advises. A verifier checks finished work. A small model searches. The skills of the workflow pack hold the steps of a change ([change guide](guides/change.md)). `spec-dna check` reports a generated file that differs from the configuration.
 
-The decisions are [ADR 0004](adr/0004-harness.md), [ADR 0008](adr/0008-harness-and-evals.md), [ADR 0010](adr/0010-workflow-pack.md) and [ADR 0011](adr/0011-entry-points.md).
+[Agents](agents.md) describes the other agents. The decisions are [ADR 0004](adr/0004-harness.md), [ADR 0008](adr/0008-harness-and-evals.md), [ADR 0010](adr/0010-workflow-pack.md) and [ADR 0011](adr/0011-entry-points.md).
 
 The harness is optional. `init` asks for a level.
 
 | Level | What `init` writes |
 | --- | --- |
 | `none` | Nothing |
-| `lean` | The main model and its effort, `verifier`, `Explore`, the default model of other subagents, 2 hooks, a model-team line in `CLAUDE.md` and a page for people. With [the advisor](#the-advisor-of-the-team) on, also the advisor and `fallback-advisor`. The keys `skills`, `review-md` and `protect-tests` add the skills, `REVIEW.md` and a third hook. A new configuration sets all 3 keys. The keys `subagent-card` and `fix-limit` add 3 more hooks, and a new configuration of `standard` or `strict` turns them on. It proposes the skills that are on by default (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)) |
+| `lean` | The main model and its effort, `verifier`, `Explore` and the default model of other subagents. It also writes 2 hooks, a model-team line in `CLAUDE.md` and a page for people. With [the advisor](#the-advisor-of-the-team) on, also the advisor and `fallback-advisor`. The keys `skills`, `review-md` and `protect-tests` add the skills, `REVIEW.md` and a third hook. A new configuration sets all 3 keys. The keys `subagent-card` and `fix-limit` add 3 more hooks, and a new configuration of `standard` or `strict` turns them on. It proposes the skills that are on by default (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)) |
 | `full` | `lean`, and `implementer` and `code-simplifier`. It proposes the 11 skills, also the skills that are off by default. The profile `lite` writes no agent `acceptor` at any level |
 
 A new configuration gets `lean` by default. A configuration from spec-dna 0.4 or older has no `[harness]` table, so an upgrade adds no harness. Run `spec-dna init --reconfigure` to add it.
@@ -38,7 +38,14 @@ Notes:
 - To use an agent of your own with the name `Explore`, set the same value and write your file. Without it, `init` refuses to replace your file.
 - In `standard` and `strict`, `Explore` and the adapter skill name [`spec-dna outline`](commands.md#outline). `Explore` runs it first for a code file, and then it reads only the lines that it needs. The adapter skill asks for it before the agent reads a long code file. In `lite`, the 2 files keep the text of 0.7.1.
 - The `verifier` file has the tools `Read` and `Bash`. Its text says "Do not fix anything; report only."
-- The `acceptor` file has the tools `Read`, `Grep`, `Glob`, `Bash` and `Write`. Its prompt is one line that `next` prints: `cd '<root>' && spec-dna accept <slug> --brief` (or the same with `--follow-up`). The agent runs it and reads its output as its brief. The text of the file gives these rules: start each shell call with that `cd '<root>' &&`, stop when the `cd` fails, put each test repository under the scratch folder, commit with the path of the record, never skip a hook for that commit (a failed hook is a stop for the owner), write only `acceptance.toml` and fix no defect. `init` and `upgrade` write the file only with the skill `review`, where the acceptance is on, so the profile `lite` gets neither. Without `review` in `skills`, `[harness.roles]` has no row `acceptor`, and `init` writes none. The key `advisor` of that row sets one more rule of the file: see [The advisor of the acceptor](#the-advisor-of-the-acceptor).
+- The `acceptor` file has the tools `Read`, `Grep`, `Glob`, `Bash` and `Write`. Its prompt is one line that `next` prints: `cd '<root>' && spec-dna accept <slug> --brief` (or the same with `--follow-up`). The agent runs it and reads its output as its brief. The text of the file gives these rules:
+  - start each shell call with that `cd '<root>' &&`;
+  - stop when the `cd` fails;
+  - put each test repository under the scratch folder;
+  - commit with the path of the record;
+  - never skip a hook for that commit (a failed hook is a stop for the owner);
+  - write only `acceptance.toml` and fix no defect.
+- `init` and `upgrade` write the `acceptor` file only with the skill `review`, where the acceptance is on, so the profile `lite` gets neither. Without `review` in `skills`, `[harness.roles]` has no row `acceptor`, and `init` writes none. The key `advisor` of that row sets one more rule of the file: see [The advisor of the acceptor](#the-advisor-of-the-acceptor).
 - The model of a role is a default. An Agent tool call with a `model` parameter overrides it.
 - The `helper` default is `haiku`. The `CLAUDE.md` line tells the main session to give `sonnet` or `opus` to a subagent that writes code or reviews work.
 - spec-dna 0.6 renames the role `reviewer` to `verifier`, and its file `checker.md` to `verifier.md`. The role `spec-writer` ended, and `code-simplifier` is new at level `full`. [Upgrade from 0.5](#upgrade-from-05) gives the steps.
@@ -53,11 +60,13 @@ If the role is on, the model-team line of `CLAUDE.md` has these sentences:
 Consult the advisor only in a change of class `higher-risk` (the `class` of its `intent.md`): before you choose an approach, before you say that a task is done, and when the same error occurs twice. In other work, do not consult it. This rule is text: no gate checks it. Each consult sends the whole context at the advisor price, so consult before the context grows large.
 ```
 
-This is a rule of text: no hook and no check enforces it, and no check reads it. `spec-dna transcript --cost` reports the advisor calls by the class of the change, so a person can see whether the rule holds ([transcript.md](transcript.md#advisor-calls-by-class)). Claude Code 2.1.330 runs no hook on the advisor tool ([The advisor of the acceptor](#the-advisor-of-the-acceptor)). Each subagent gets the advisor of its session. In `standard` and `strict`, the section "Advisor" of `model-team.md` says the same. In `lite`, that page keeps the text of 0.7.1, and the line of `CLAUDE.md` has the sentences above. One exception: with no advisor, the section "Check after a restart" of that page has no step on the advisor, in each profile ([ADR 0032](adr/0032-acceptance-in-one-pass.md)). A project that has the older line gets SD502 until `init` or `upgrade` writes the line again.
+This is a rule of text: no hook and no check enforces it, and no check reads it. `spec-dna transcript --cost` reports the advisor calls by the class of the change, so a person can see whether the rule holds ([transcript.md](transcript.md#advisor-calls-by-class)). Claude Code 2.1.330 runs no hook on the advisor tool ([The advisor of the acceptor](#the-advisor-of-the-acceptor)). Each subagent gets the advisor of its session.
+
+In `standard` and `strict`, the section "Advisor" of `model-team.md` says the same. In `lite`, that page keeps the text of 0.7.1, and the line of `CLAUDE.md` has the sentences above. One exception: with no advisor, the section "Check after a restart" of that page has no step on the advisor, in each profile ([ADR 0032](adr/0032-acceptance-in-one-pass.md)). A project that has the older line gets SD502 until `init` or `upgrade` writes the line again.
 
 ### The advisor of the acceptor
 
-The key `advisor` of the entry `acceptor` decides if `acceptor.md` has a rule on the advisor. [config.md](config.md#the-key-advisor-of-the-entry-acceptor) gives the key, its default for each profile and its rules.
+The key `advisor` of the entry `acceptor` decides if `acceptor.md` has a rule on the advisor. The page [config.md](config.md#the-key-advisor-of-the-entry-acceptor) gives the key, its default for each profile and its rules.
 
 With `advisor = false`, the file has this line. It comes after "Write only `acceptance.toml`. Report each defect as a finding. Do not fix it." and before "Scratch folder:".
 
@@ -81,7 +90,7 @@ Only the whole session can turn the advisor off: run `/advisor off`, or set `CLA
 CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 claude --agent acceptor '<prompt>'
 ```
 
-With `--agent`, rule D of the hook sees its calls ([`protect-approvals`](#spec-dna-hook-protect-approvals)). [evals.md](evals.md#the-measured-cost-of-one-acceptance-pass) gives the cost of one pass with and with no advisor, and the limits of that measure.
+With `--agent`, rule D of the hook sees its calls ([`protect-approvals`](#spec-dna-hook-protect-approvals)). The page [evals.md](evals.md#the-measured-cost-of-one-acceptance-pass) gives the cost of one pass with and with no advisor, and the limits of that measure.
 
 ## Configuration
 
@@ -114,11 +123,11 @@ helper = { claude-code = "haiku" }
 sonnet = "high"
 ```
 
-A key that the file does not have adds nothing: no skill, no `REVIEW.md` and no `protect-tests` hook. A new configuration from `spec-dna init` has all 3 keys. It has the skills that are on by default (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)) if the change policy is not `none` (the level `full` has all 11), `review-md = true` and `protect-tests = "fix-branches"`. The profile `lite` has fewer skills, no `REVIEW.md` and `protect-tests = "off"`. [init.md](init.md#parts-of-the-harness) gives the defaults.
+A key that the file does not have adds nothing: no skill, no `REVIEW.md` and no `protect-tests` hook. A new configuration from `spec-dna init` has all 3 keys. It has the skills that are on by default (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)) if the change policy is not `none` (the level `full` has all 11). It also has `review-md = true` and `protect-tests = "fix-branches"`. The profile `lite` has fewer skills, no `REVIEW.md` and `protect-tests = "off"`. [init.md](init.md#parts-of-the-harness) gives the defaults.
 
 The keys `subagent-card` and `fix-limit` follow the same rule: a file with no key gets no hook of them. `init` writes the 2 keys in a new configuration only: `true` and `3` for `standard` and `strict`, and `false` and `0` for `lite`. `init --reconfigure` and `spec-dna upgrade` keep the keys of the file, and add none. In a new `lite` project, `spec-dna.toml` has the 2 lines, and the keys change no other generated file. A key that you set to `true` in `lite` writes the hooks, because the key decides and not the profile.
 
-The keys `card-agents` and `return-states` follow the same rule: a file with no key has the effect of 0.8.1, so each generated byte is the byte of 0.8.1. `init` writes them in a new configuration only, and `init --reconfigure` keeps the keys of the file and adds none. `spec-dna upgrade` adds them only for a project that has [agent files of its own](#agent-files-of-the-project):
+The keys `card-agents` and `return-states` follow the same rule. A file with no key has the effect of 0.8.1, so each generated byte is the byte of 0.8.1. `init` writes them in a new configuration only, and `init --reconfigure` keeps the keys of the file and adds none. `spec-dna upgrade` adds them only for a project that has [agent files of its own](#agent-files-of-the-project):
 
 | Key | `init`, a new configuration, no agent file of the project | `init`, a new configuration, agent files of the project | `upgrade`, no agent file of the project | `upgrade`, agent files of the project |
 | --- | --- | --- | --- | --- |
@@ -139,7 +148,7 @@ Each of the 2 additions of `upgrade` has a `note:` line that names the number of
 | `protect-approvals` | `true` or `false`. `true` adds the hook that denies an approval by an agent. See [`spec-dna hook protect-approvals`](#spec-dna-hook-protect-approvals). `init` writes `true` for the profile `strict`. A file with no key has the same effect as `false` |
 | `subagent-card` | `true` or `false`. `true` adds the hooks [`spec-dna hook subagent-card`](#spec-dna-hook-subagent-card) and [`spec-dna hook return-state`](#spec-dna-hook-return-state), and the section "Subagent card" of the team page. A file with no key has the same effect as `false`. `card-agents` limits the agents, and `return-states` sets the state lines |
 | `card-agents` | A list of 1 to 32 entries. `*` is each agent, and it stands alone. `spec-dna` is each agent whose file the configuration writes, and `general-purpose`. Any other entry is an agent name of 1 to 64 characters of `A` to `Z`, `a` to `z`, `0` to `9`, `_` and `-`. The hooks `subagent-card` and `return-state` act only for an `agent_type` of the list. With no key, the list is `["*"]`. `[]` gives exit code 3: set `subagent-card = false` to turn the card off. The commands of the 2 hooks carry the names as `--agent` flags |
-| `return-states` | A list of 4 lines in the order of the 4 meanings: complete, complete with concerns, needs context, blocked. With no key, the lines are the 4 lines `State: ...` of 0.8.1. `[]` turns the states off. Each line has 1 to 40 bytes of `A` to `Z`, `a` to `z`, `0` to `9`, a space, `_`, `-`, `:` and `.`, with no space at its 2 ends. The 4 lines are different and have 80 bytes or fewer together, so the card of `acceptor` has 800 bytes or fewer. This character set keeps each line safe in a quoted word of a shell command. Another value gives exit code 3. See [Return states](#return-states) |
+| `return-states` | A list of 4 lines in the order of the 4 meanings: complete, complete with concerns, needs context, blocked. With no key, the lines are the 4 lines `State: ...` of 0.8.1. `[]` turns the states off. Each line has 1 to 40 bytes of `A` to `Z`, `a` to `z`, `0` to `9`, a space, `_`, `-`, `:` and `.`. A line has no space at its 2 ends. The 4 lines are different and have 80 bytes or fewer together, so the card of `acceptor` has 800 bytes or fewer. This character set keeps each line safe in a quoted word of a shell command. Another value gives exit code 3. See [Return states](#return-states) |
 | `fix-limit` | A number of failed fixes. A number above `0` adds the hook [`spec-dna hook fix-limit`](#spec-dna-hook-fix-limit), and `0` adds no hook. A file with no key has the same effect as `0` |
 | `context-meter` | The context sizes, in tokens, at which the main session gets a message. `[]` disables the meter for the main session |
 | `subagent-meter` | The context size at which a subagent gets a message. `0` disables it |
@@ -199,11 +208,16 @@ spec-dna writes the settings file again with a 2-space indent. A number form suc
 
 A key that spec-dna writes into can have a value of the wrong type, for example `permissions.deny` as a string. Then `init` refuses and names the JSON path, and `check` reports SD505. spec-dna never deletes a key or a deny entry of the owner. If a new configuration no longer sets a key, `init` reports it. Remove the key manually.
 
-One key is different. `init --reconfigure` removes `advisorModel` when it turns off the role `advisor` (the model `none`, or the level `none`) and the value is the advisor model of the old configuration ([ADR 0032](adr/0032-acceptance-in-one-pass.md)). With the key, Claude Code keeps an advisor that the configuration and the model-team line no longer name. The preview shows the removal in the diff of the file, and the note of the file has `advisorModel removed`. A key that `init` took from an existing settings file when it wrote the configuration ([init.md](init.md)) has that model, so it goes too. These rules apply:
+One key is different. `init --reconfigure` removes `advisorModel` when both of these are true ([ADR 0032](adr/0032-acceptance-in-one-pass.md)):
+
+- it turns off the role `advisor` (the model `none`, or the level `none`);
+- the value is the advisor model of the old configuration.
+
+With the key `advisorModel`, Claude Code keeps an advisor that the configuration and the model-team line no longer name. The preview shows the removal in the diff of the file, and the note of the file has `advisorModel removed`. A key that `init` took from an existing settings file when it wrote the configuration ([init.md](init.md)) has that model, so it goes too. These rules apply:
 
 - Another value stays, with its `kept` line, because a person set it.
 - `init` with no `--reconfigure`, `upgrade` and `eval run` remove nothing.
-- If you set the role to `none` by hand before you run `init`, the key stays with no line, because `init` has no old configuration with that advisor.
+- If you set the role to `none` by hand before you run `init`, the key stays with no line. The reason is that `init` has no old configuration with that advisor.
 - `init` does not read `advisorModel` of the user settings.
 
 spec-dna finds its hook handlers by the command prefix `spec-dna hook <name>`. It changes or removes only these handlers.
@@ -255,12 +269,20 @@ The workflow pack has 11 skills ([ADR 0010](adr/0010-workflow-pack.md)). A stage
 
 The floor is a check that fails when the artifact is wrong. It does not check what the skill adds, such as the order of a test and its code. Where the floor is `None`, the text of the skill is the only control.
 
-- The Default column is the default of 0.8.0, from the table of the release ([ADR 0023](adr/0023-default-skills-from-the-release-table.md)). The 7 skills of the design (D2) are the 2 that replace `spec-dna-intent` and `spec-dna-review` of 0.6, and 5 whose artifact a check reads. The acceptance is part of the skill `review` ([ADR 0032](adr/0032-acceptance-in-one-pass.md)), so it has no skill of its own. A skill of D2 is on unless its verdict is `off`, and no verdict is `off` in 0.8.0. The 4 other skills have no check of what they add, so each needs the verdict `on`: only `tdd` has it. `execute`, `verify` and `debug` have no verdict `on`, so they are off by default. `init` writes a skill only when `skills` lists it, and the level `full` proposes the 11. `spec-dna skill show <name>` prints the text of a skill that is off.
-- `tdd` gives one way for the commit of the red test: the subject `test: <what the test checks> (red)`, and a skip of only the hook that runs the tests, named in the body of the commit. The green commit runs all hooks. `write-plan` tells an agent to write no task for `spec-dna finish`. If the owner reviews the code before `finish`, the plan ends with the task `Review by the owner` (`Files: none`), which a person ticks after the review and before `spec-dna finish` runs. Only the review of the owner ends this task: `write-plan` and `execute` tell an agent never to tick it and never to write `Skip:` for it.
-- Each body has 5 parts in this order: when to use the skill, the commands, the artifact, the check, and the action when the check fails.
+- The Default column is the default of 0.8.0, from the table of the release ([ADR 0023](adr/0023-default-skills-from-the-release-table.md)). The 7 skills of the design (D2) are the 2 that replace `spec-dna-intent` and `spec-dna-review` of 0.6, and 5 whose artifact a check reads. The acceptance is part of the skill `review` ([ADR 0032](adr/0032-acceptance-in-one-pass.md)), so it has no skill of its own. A skill of D2 is on unless its verdict is `off`, and no verdict is `off` in 0.8.0.
+- The 4 other skills have no check of what they add, so each needs the verdict `on`: only `tdd` has it. `execute`, `verify` and `debug` have no verdict `on`, so they are off by default. `init` writes a skill only when `skills` lists it, and the level `full` proposes the 11. `spec-dna skill show <name>` prints the text of a skill that is off.
+- `tdd` gives one way for the commit of the red test. The subject is `test: <what the test checks> (red)`. The commit skips only the hook that runs the tests, and the body of the commit names that hook. The green commit runs all hooks.
+- `write-plan` tells an agent to write no task for `spec-dna finish`. If the owner reviews the code before `finish`, the plan ends with the task `Review by the owner` (`Files: none`). A person ticks it after the review and before `spec-dna finish` runs. Only the review of the owner ends this task. `write-plan` and `execute` tell an agent never to tick it and never to write `Skip:` for it.
+- Each body has 5 parts in this order:
+  - when to use the skill;
+  - the commands;
+  - the artifact;
+  - the check;
+  - the action when the check fails.
 - Step 1 of `verify` (`standard` and `strict`) asks for each command of `Proof` that `spec-dna next <slug>` asks for. Where `next` marks a command `optional`, the agent reads the command first and runs no command that acts on a shared environment. Step 3 names each command that the agent did not run. The profile `lite` keeps the step of 0.7.1: it asks for each command of `Proof`.
 - The text of a skill is static. It holds no value of the configuration, so the file is the same in each project of one profile. The binary holds the text, so the pin fixes it.
-- The profile `lite` keeps the text of 0.7.1. Each generated skill file of a `lite` project has the bytes of 0.7.1 above the marker line, and `spec-dna skill show` prints that text. The skill `review` of `lite` has no step of the record, and `lite` writes no agent `acceptor`. The same holds for the agent files: a `lite` project gets the agent files of 0.7.1 at each level, with the bodies of `Explore` and `code-simplifier` of 0.7.1. The other profiles get the text of this release. A golden test fixes each text to the file of 0.7.1 ([ADR 0032](adr/0032-acceptance-in-one-pass.md)).
+- The profile `lite` keeps the text of 0.7.1. Each generated skill file of a `lite` project has the bytes of 0.7.1 above the marker line, and `spec-dna skill show` prints that text. The skill `review` of `lite` has no step of the record, and `lite` writes no agent `acceptor`.
+- The same holds for the agent files. A `lite` project gets the agent files of 0.7.1 at each level, with the bodies of `Explore` and `code-simplifier` of 0.7.1. The other profiles get the text of this release. A golden test fixes each text to the file of 0.7.1 ([ADR 0032](adr/0032-acceptance-in-one-pass.md)).
 - A skill never sets `accepted` or `approved`. The skill `review` limits the first sentence to the `status` line of an artifact, because its acceptor sets `result = "accepted"` in the record. An agent writes an approval commit only when the owner says so explicitly in the chat, and that commit changes only the `status` line. A skill also never adds an entry to `acknowledged-by` of an acceptance record. The line of `AGENTS.md` has the first 2 sentences of the rule, with the same words, and not the third sentence. [The change guide](guides/change.md#choose-the-class) gives who approves each document.
 - `review` tells the builder to run `spec-dna next <slug>` and to read the item `review`:
   - With a prompt, the builder starts one agent `acceptor` with that prompt (`cd '<root>' && spec-dna accept <slug> --brief`). It adds no word of its own.
@@ -326,15 +348,25 @@ Claude Code does not load `REVIEW.md` for a task, so the file adds no bytes to a
 
 Each hook is a subcommand of the spec-dna binary. A hook reads the event of Claude Code from stdin. It does not read `spec-dna.toml`, so the generated command contains the values. It never fails: an error gives no output and exit code 0. The command ends with `2>/dev/null || true`, so a teammate with an older spec-dna, or without spec-dna, gets no error and no hook.
 
-Each teammate needs spec-dna 0.5.0 or later on `PATH` for the hooks. The hook `protect-tests` needs 0.6.0 or later, and the hook `protect-approvals` needs 0.7.0 or later. The hooks `subagent-card`, `return-state` and `fix-limit` need 0.8.1 or later. The flags `--state`, `--agent` and `--blocked` need 0.8.2 or later. The commands write them as `--flag=value`, so a line or a name that starts with `-` stays a value. A hook of 0.8.1 ignores them, so it uses the lines of 0.8.1 and acts for each agent. The command uses POSIX shell syntax. On Windows, Claude Code must run hooks in a POSIX shell, such as Git Bash.
+Each teammate needs spec-dna 0.5.0 or later on `PATH` for the hooks. The hook `protect-tests` needs 0.6.0 or later, and the hook `protect-approvals` needs 0.7.0 or later. The hooks `subagent-card`, `return-state` and `fix-limit` need 0.8.1 or later. The flags `--state`, `--agent` and `--blocked` need 0.8.2 or later. The commands write them as `--flag=value`, so a line or a name that starts with `-` stays a value. A hook of 0.8.1 ignores them, so it uses the lines of 0.8.1 and acts for each agent.
 
-A live check on Claude Code 2.1.332 tested some facts that the hooks `subagent-card`, `return-state` and `fix-limit` need. It used 2 headless sessions (`claude -p`) with the model `haiku`. Its hooks did not run spec-dna. They recorded names, the presence of keys and the length of a report, and they printed nothing. In the first session, the command `false` failed and the command `true` passed. The session also started an agent of the project and the built-in `general-purpose`. The live check recorded no tool call of these 2 agents. The second session started with `--agent <name>` and ran the command `true`. The live check showed nothing about the effect of an output of a hook.
+The command uses POSIX shell syntax. On Windows, Claude Code must run hooks in a POSIX shell, such as Git Bash.
 
-A live test on the same version then ran the 3 hooks of spec-dna in headless sessions with the model `haiku`, with no `--agent` and with `--agent <name>`. The settings had the entries that `init` writes for these hooks, with the path of the build in place of the name `spec-dna`. The test removed the generated agent files, skills, team page and `REVIEW.md`. It also removed the file `CLAUDE.md`, which held only generated lines. So only a hook could give the card or the message of the fix limit. The sections of the 3 hooks say what the live check and the live test showed. Another version or mode of Claude Code can differ.
+A live check on Claude Code 2.1.332 tested some facts that the hooks `subagent-card`, `return-state` and `fix-limit` need. It used 2 headless sessions (`claude -p`) with the model `haiku`. Its hooks did not run spec-dna. They recorded names, the presence of keys and the length of a report, and they printed nothing.
+
+In the first session, the command `false` failed and the command `true` passed. The session also started an agent of the project and the built-in `general-purpose`. The live check recorded no tool call of these 2 agents. The second session started with `--agent <name>` and ran the command `true`. The live check showed nothing about the effect of an output of a hook.
+
+A live test on the same version then ran the 3 hooks of spec-dna in headless sessions with the model `haiku`. It ran them with no `--agent` and with `--agent <name>`. The settings had the entries that `init` writes for these hooks, with the path of the build in place of the name `spec-dna`.
+
+The test removed the generated agent files, skills, team page and `REVIEW.md`. It also removed the file `CLAUDE.md`, which held only generated lines. So only a hook could give the card or the message of the fix limit. The sections of the 3 hooks say what the live check and the live test showed. Another version or mode of Claude Code can differ.
 
 ### `spec-dna hook context-meter`
 
-An agent cannot see the size of its context, and each request sends the whole context again. After each tool call, the hook reads the last token count of the transcript. The count of a line is the sum of the 3 input token fields of the last iteration of type `message` in `usage.iterations` that has one of them. If the line has no such iteration, the count is the sum of the same fields of `usage`. The hook does not count a line of the model `<synthetic>`: it reads the line before it. When the context reaches a level for the first time, the hook adds a message to the context of the agent:
+An agent cannot see the size of its context, and each request sends the whole context again. After each tool call, the hook reads the last token count of the transcript.
+
+The count of a line comes from the last iteration of type `message` in `usage.iterations` that has one of the 3 input token fields. It is the sum of the 3 input token fields of that iteration. If the line has no such iteration, the count is the sum of the same fields of `usage`. The hook does not count a line of the model `<synthetic>`: it reads the line before it.
+
+When the context reaches a level for the first time, the hook adds a message to the context of the agent:
 
 - The first level: delegate long searches and long reads to a subagent.
 - A higher level: save the state of the task in a file, and tell the user that a new session can continue from it.
@@ -378,47 +410,83 @@ The hook runs `git` only for a path that matches a glob, and at most 2 times. Th
 
 ### `spec-dna hook protect-approvals`
 
-Only a person approves a document. An agent that works in the repository commits with the e-mail and the key of the person, so `check` cannot tell its approval commit from a commit of the person. The default rule of each project is the sentence of the generated line of `AGENTS.md`: an agent writes an approval commit only when the owner says so explicitly in the chat. The hook makes the rule stricter. It runs on `PreToolUse` of `Bash`, and it denies the call.
+Only a person approves a document. An agent that works in the repository commits with the e-mail and the key of the person. Thus `check` cannot tell its approval commit from a commit of the person.
+
+The default rule of each project is the sentence of the generated line of `AGENTS.md`. By that sentence, an agent writes an approval commit only when the owner says so explicitly in the chat. The hook makes the rule stricter. It runs on `PreToolUse` of `Bash`, and it denies the call.
 
 Set `protect-approvals = true` in `[harness]` (the profile `strict` has it). A person then runs `spec-dna approve <slug> <artifact>` in a terminal of their own ([commands.md](commands.md#approve)). The hook denies these calls of an agent:
 
 - a call that runs `spec-dna approve`, also on the word of the owner, and also inside `sh -c`;
 - a call that writes the word `accepted` or `approved` and runs `git commit`. The hook cannot read the edit in that case, so the reason says to run the edit and the commit as 2 calls;
-- a `git commit` while the working tree or the index holds an artifact of a change (`intent.md`, `spec.md` or `plan.md`) with its approval status (`accepted` for an intent, `approved` for a spec or a plan), and the old tree does not. The old tree is `HEAD`, or `HEAD~1` for `--amend`. A new file counts;
-- a `git commit` while the working tree or the index holds the record `acceptance.toml` of a change folder with an entry in `acknowledged-by` that the old tree does not have ([commands.md](commands.md#accept)). An agent never acknowledges a record. Only a person does. The commit of `finish` passes, because it deletes the record of the folder and adds the same content under `.spec-dna/accepted/`.
+- a `git commit` while the working tree or the index holds an artifact of a change with its approval status, and the old tree does not. The artifacts are `intent.md`, `spec.md` and `plan.md`. The approval status is `accepted` for an intent, and `approved` for a spec or a plan. The old tree is `HEAD`, or `HEAD~1` for `--amend`. A new file counts;
+- a `git commit` while the working tree or the index holds a new entry in `acknowledged-by` of the record `acceptance.toml` of a change folder. A new entry is one that the old tree does not have ([commands.md](commands.md#accept)). An agent never acknowledges a record. Only a person does. The commit of `finish` passes, because it deletes the record of the folder and adds the same content under `.spec-dna/accepted/`.
 - a `git commit` in a call of the agent `acceptor` (rule D, below);
-- a `git commit` while the working tree or the index holds a new file under `.spec-dna/accepted/` whose content is not that of a record that the same commit deletes from a change folder (line ends CRLF and LF count the same, so `core.autocrlf` changes no result), and a `git commit` that changes a file under `.spec-dna/accepted/` that the old tree has. A delete of such a file passes, so a person can revert the commit of `finish`.
+- a `git commit` while the working tree or the index holds a new file under `.spec-dna/accepted/` with content that is not that of a deleted record. A deleted record is a record that the same commit deletes from a change folder. Line ends CRLF and LF count the same, so `core.autocrlf` changes no result;
+- a `git commit` that changes a file under `.spec-dna/accepted/` that the old tree has. A delete of such a file passes, so a person can revert the commit of `finish`.
 
 The test is that a status moves to the approval value, not that the commit changes only the status line. With `strict`, `approval` is `base`, and a commit that sets the status and edits the text becomes an approval at the merge. The hook has no exception for a routine plan: a person approves each artifact.
 
-The command that `init` writes has one `--intent '<dir>'` for each folder of the `intent` layer, from the root of the repository, for example `docs/intent`. The hook reads no `spec-dna.toml`. It runs `git` only for a command whose `git` has the subcommand `commit` (`git log --grep commit` is no commit; options such as `-C <dir>` and `-c <name=value>` can come before the subcommand), and then 3 times, and 2 more times for each artifact file that the tree changes (3 more times for each record). Bad JSON, no git, a git error and a path that it cannot read give no output and exit code 0.
+The command that `init` writes has one `--intent '<dir>'` for each folder of the `intent` layer, from the root of the repository, for example `docs/intent`. The hook reads no `spec-dna.toml`. It runs `git` only for a command whose `git` has the subcommand `commit`. Thus `git log --grep commit` is no commit. Options such as `-C <dir>` and `-c <name=value>` can come before the subcommand.
 
-Rule D (design 0.8.0, D75 item 5) runs for a `Bash` call whose input has `agent_type = "acceptor"`. This is a subagent of that name, or a session that starts with `claude --agent acceptor`. A session that starts without `--agent` has no `agent_type`, so rule D does not run for it. The rule does not interpret a shell. It reads a call when the text of the call has the word `commit`, or the word `git` and a dynamic construct outside single quotes (`$`, a backtick, `*`, `?`, `[` or `{`). The scan ignores the case, and it removes a backslash before a line feed, then `'`, `"` and `\`, so `GIT`, `g''it`, `c\ommit` and `comm\<line feed>it` count. A word counts also inside a quote, a `bash -c` script, an `eval` or a here-document. A call with neither (for example `git log`, `git diff -- src/a.rs` or `git status`) is not read, and rule D allows it. Then the whole call that the hook reads must match one fixed grammar, and the hook denies each other call. The reason names the one allowed shape:
+For a commit, the hook runs `git` 3 times. It runs `git` 2 more times for each artifact file that the tree changes (3 more times for each record). Bad JSON, no git, a git error and a path that it cannot read give no output and exit code 0.
+
+Rule D (design 0.8.0, D75 item 5) runs for a `Bash` call whose input has `agent_type = "acceptor"`. This is a subagent of that name, or a session that starts with `claude --agent acceptor`. A session that starts without `--agent` has no `agent_type`, so rule D does not run for it.
+
+The rule does not interpret a shell. It reads a call when the text of the call has one of these:
+
+- the word `commit`;
+- the word `git` and a dynamic construct outside single quotes (`$`, a backtick, `*`, `?`, `[` or `{`).
+
+The scan ignores the case, and it removes a backslash before a line feed, then `'`, `"` and `\`. Thus `GIT`, `g''it`, `c\ommit` and `comm\<line feed>it` count. A word counts also inside a quote, a `bash -c` script, an `eval` or a here-document. The rule does not read a call that has neither item of the list above, and rule D allows it. Examples are `git log`, `git diff -- src/a.rs` and `git status`.
+
+The whole call that the hook reads must then match one fixed grammar, and the hook denies each other call. The reason names the one allowed shape:
 
 ```text
 call := [ cd <absolute path> && ] [ git [-C <path>] add <record> && ]
         git [-C <path>] commit <options> [<record>]
 ```
 
-- Only `&&` joins the parts. A `;`, a line feed, `||`, `|`, `&`, `(`, `)`, `{`, `}`, `<`, `>`, `$`, a backtick, `#`, `~`, `*`, `?`, `[`, `]` or `\` outside a quoted word is denied, and so is a `$`, a backtick or a `\` inside a double-quoted word. A word in single quotes is plain text. The one use of a backslash that passes is the sequence `'\''` between 2 single-quoted parts: it puts a `'` in the word, and `spec-dna next` writes a root with a `'` so. So a message is one word, and it is never read as an option, a path or a pattern.
-- A part that is not `cd`, `git add` or `git commit` is denied: another command (`pushd`, `bash`, `sh`, `eval`, `xargs`, `env`), a second `cd` or a `cd` that is not first, a `cd` option or a relative `cd`, any `git` option other than `-C <path>` (`--git-dir`, `--work-tree`, `-c`), another `git` verb (`git stage`, `git status`), and more than one `git add` or `git commit`.
+- Only `&&` joins the parts. The hook denies these characters:
+  - outside a quoted word: `;`, a line feed, `||`, `|`, `&`, `(`, `)`, `{`, `}`, `<` and `>`;
+  - also outside a quoted word: `$`, a backtick, `#`, `~`, `*`, `?`, `[`, `]` and `\`;
+  - inside a double-quoted word: `$`, a backtick and `\`.
+- A word in single quotes is plain text. The one use of a backslash that passes is the sequence `'\''` between 2 single-quoted parts. It puts a `'` in the word, and `spec-dna next` writes a root with a `'` in this way. Thus a message is one word, and the hook never reads it as an option, a path or a pattern.
+- The hook denies a part that is not `cd`, `git add` or `git commit`. The denied cases are these:
+  - another command (`pushd`, `bash`, `sh`, `eval`, `xargs`, `env`);
+  - a second `cd`, or a `cd` that is not first;
+  - a `cd` option or a relative `cd`;
+  - any `git` option other than `-C <path>` (`--git-dir`, `--work-tree`, `-c`);
+  - another `git` verb (`git stage`, `git status`);
+  - more than one `git add` or `git commit`.
 - `git add` names the literal path of one `acceptance.toml` of a change folder (the `--intent` folders), with no option.
-- `git commit` allows only the options `-m`, `--message`, `-s`, `--signoff`, `-n`, `--no-verify` and `--` (git accepts an abbreviated long option, so only the exact names pass), and at most one path: the literal path of the record. A glob, a pathspec with `:`, a folder or another file is denied.
+- `git commit` allows only the options `-m`, `--message`, `-s`, `--signoff`, `-n`, `--no-verify` and `--`. Git accepts an abbreviated long option, so only the exact names pass. `git commit` also allows at most one path: the literal path of the record. The hook denies a glob, a pathspec with `:`, a folder or another file.
 - The index must not hold a path other than the record, and not two records. This applies also when the commit has no path argument. The hook reads the index at the time of the call.
-- The `cd` folder and each `-C` folder must be literal paths (a glob character is denied, also in a quoted folder), exist and be in a git repository. The rule guards the repository of the project (the repository of the `cwd` of the event and of `CLAUDE_PROJECT_DIR`, with its linked worktrees). If the folder is in another repository, such as a scratch repository of the agent, rule D reads no part of the call there (the grammar still applies). A folder that is in no repository is denied.
+- The `cd` folder and each `-C` folder must be literal paths, exist and be in a git repository. The hook denies a glob character, also in a quoted folder.
+- The rule guards the repository of the project, with its linked worktrees. That is the repository of the `cwd` of the event and of `CLAUDE_PROJECT_DIR`. If the `cd` folder or a `-C` folder is in another repository, rule D reads no part of the call there. A scratch repository of the agent is such a repository. The grammar still applies. A folder that is in no repository is denied.
 
 A commit of the record alone, with its path, passes. For a new record, the call is `git add <path> && git commit -m '<text>' <path>`, because `git commit <path>` refuses a path that git does not track. The commit of the record is part of the task of the acceptor. It is no approval commit, so the rule of the status line does not apply to it.
 
-Rule D reads the text of the command only, with this grammar. It denies what it cannot read. A command that is built only from variables or escapes, with neither the literal word `git` nor the literal word `commit` in the text, is not read: this is a residual limit, because the hook is a text filter and no proof. It does not see a commit in a script file, through an alias or a git hook, a commit of another tool, an index that `git update-index` or another command changes, a commit in another repository, or a write of a file. Nothing in spec-dna limits the folder that a shell call or the tool `Write` of the acceptor writes to. A script can write into another checkout. The `cd '<root>' &&` of the prompt lowers the risk, and so does the rule that each test repository goes under the scratch folder of the agent. Neither enforces the limit.
+Rule D reads the text of the command only, with this grammar. It denies what it cannot read. A command can be built only from variables or escapes. The rule does not read it if the text has neither the literal word `git` nor the literal word `commit`. This is a residual limit, because the hook is a text filter and no proof.
+
+The rule does not see these:
+
+- a commit in a script file, or through an alias or a git hook;
+- a commit of another tool;
+- an index that `git update-index` or another command changes;
+- a commit in another repository;
+- a write of a file.
+
+Nothing in spec-dna limits the folder that a shell call or the tool `Write` of the acceptor writes to. A script can write into another checkout. The `cd '<root>' &&` of the prompt lowers the risk, and so does the rule that each test repository goes under the scratch folder of the agent. Neither enforces the limit.
 
 Without the key `protect-approvals`, no hook runs, and the text of the brief is the only rule. In CI, SD932 checks each record commit with `approval = "branch"`, also with no hook. With `base`, nothing in CI checks that a record commit is alone.
 
 These limits apply:
 
 - The hook reads the text of the command. It is not a shell parser. It does not see an edit and a commit in one call that has no word `accepted` or `approved` (a variable, a script file). It does not see git plumbing (`commit-tree`, `update-ref`), `cherry-pick`, `rebase`, `merge`, `am` or a git alias.
-- The same scan can deny a call that only names the words, for example `grep "spec-dna approve" docs/` or a commit message with the line `spec-dna approve` in a heredoc. The agent then runs the call in another form.
-- The hook expands `~`, `$PWD` and `$CLAUDE_PROJECT_DIR` (also with braces) at the start of the dir of a `cd` or `git -C`. It cannot read another dir with `$` or `~`. The hook then fails closed: it inspects the repository of the `cwd` of the event and of `CLAUDE_PROJECT_DIR` too, and it denies the call if one of them has a pending approval. A commit in a third repository, behind such a dir, passes.
-- The word test of the second rule is on each word before `git commit` in the call. A file or a folder name with `accepted` or `approved`, such as `git add x-approved.md && git commit`, gives a deny. The path `.spec-dna/accepted/`, where `finish` writes the archive file of an acceptance record, is the one exception. The test ignores it, so `git add .spec-dna/accepted/<slug>.toml docs/intent && git commit` passes in one call. The state test of the first rule then checks the archive file against the record. For any other `git add` that names such a word, run the `git add` and the `git commit` as 2 calls. The acceptor commits `acceptance.toml` alone, in a call of its own after the write. This commit is part of its task and is no approval commit, so it needs no go-ahead of the owner. The skill `review` and the file `acceptor.md` say so.
+- The same scan can deny a call that only names the words. Examples are `grep "spec-dna approve" docs/` and a commit message with the line `spec-dna approve` in a heredoc. The agent then runs the call in another form.
+- The hook expands `~`, `$PWD` and `$CLAUDE_PROJECT_DIR` (also with braces) at the start of the dir of a `cd` or `git -C`. It cannot read another dir with `$` or `~`. The hook then fails closed. It also inspects the repository of the `cwd` of the event and of `CLAUDE_PROJECT_DIR`. It denies the call if one of them has a pending approval. A commit in a third repository, behind such a dir, passes.
+- The word test of the second rule is on each word before `git commit` in the call. A file or a folder name with `accepted` or `approved`, such as `git add x-approved.md && git commit`, gives a deny. The path `.spec-dna/accepted/`, where `finish` writes the archive file of an acceptance record, is the one exception. The test ignores it, so `git add .spec-dna/accepted/<slug>.toml docs/intent && git commit` passes in one call. The state test of the first rule then checks the archive file against the record. For any other `git add` that names such a word, run the `git add` and the `git commit` as 2 calls.
+- The acceptor commits `acceptance.toml` alone, in a call of its own after the write. This commit is part of its task and is no approval commit, so it needs no go-ahead of the owner. The skill `review` and the file `acceptor.md` say so.
 - The hook reads at most 1 MiB of the event. A longer event gives no output (it fails open).
 - It denies a commit that has nothing to do with an approval while the working tree holds a status that a person set by hand. The person commits that status, or runs `spec-dna approve`.
 - It denies a move of a change folder whose artifacts are `accepted` or `approved`, because the new path has an approval status. The person makes the move.
@@ -445,17 +513,21 @@ Subagent card. Your agent file and your brief have priority over this card.
 
 For the agent `acceptor`, line 3 is ``3. Commit only `acceptance.toml`, and do not push.``, and the card has 791 bytes. The team page prints the card, so a pull request shows each change of it. The card adds nothing to the output of `spec-dna accept --brief`.
 
-The key `return-states` changes line 6. With 4 lines, line 6 is ``6. End the report with one line: `<line 1>`, `<line 2>`, `<line 3>` or `<line 4>`.``. The 4 lines have 80 bytes or fewer together, so the card of `acceptor` has 800 bytes or fewer. With `[]`, the card has no line 6, and line 5 says ``add `Lessons:` at the end of the report`` in place of ``add `Lessons:` before the last line``. The command then has one empty `--state=''`.
+The key `return-states` changes line 6. With 4 lines, line 6 is ``6. End the report with one line: `<line 1>`, `<line 2>`, `<line 3>` or `<line 4>`.``. The 4 lines have 80 bytes or fewer together, so the card of `acceptor` has 800 bytes or fewer.
+
+With `[]`, the card has no line 6. Also, line 5 says ``add `Lessons:` at the end of the report`` in place of ``add `Lessons:` before the last line``. The command then has one empty `--state=''`.
 
 The key `card-agents` limits the hook. The command has one `--agent=<name>` for each name of the list, and the hook gives no output for another `agent_type`. The name `spec-dna` becomes the names of the agents whose file the configuration writes, and `general-purpose`. A file of the project with the name of a role that is off, such as an unmarked `verifier.md`, gets no card. With `["*"]`, the command has no flag, and each agent gets the card.
 
-The hook reads `agent_type` of the input, and it gives no output for an empty or absent one. In the [live check](#hooks), the input of `SubagentStart` had the keys `agent_type` and `agent_id`. The event occurred for the agent of the project and for `general-purpose`, and `agent_type` was the name of the agent. A hook with the matcher `.+` ran for both. In the live test, a subagent copied a sentence and the form of a lesson line from the card. Its task, its agent file and the files of the project did not hold them, and the test recorded no tool call of that subagent. So the card reached its context. The hooks reference of Claude Code states that a `SubagentStart` hook cannot block, and that it can add `additionalContext`.
+The hook reads `agent_type` of the input, and it gives no output for an empty or absent one. In the [live check](#hooks), the input of `SubagentStart` had the keys `agent_type` and `agent_id`. The event occurred for the agent of the project and for `general-purpose`, and `agent_type` was the name of the agent. A hook with the matcher `.+` ran for both.
+
+In the live test, a subagent copied a sentence and the form of a lesson line from the card. Its task, its agent file and the files of the project did not hold them, and the test recorded no tool call of that subagent. So the card reached its context. The hooks reference of Claude Code states that a `SubagentStart` hook cannot block, and that it can add `additionalContext`.
 
 The hook cannot prove these things:
 
 - That a subagent obeys the card. The card is text in its context.
 - That an agent other than Claude Code gets the card. That agent gets it only when the main session pastes it into the task brief.
-- That the main agent of a session with `--agent <name>` gets the card. In the live check and in the live test, such a session gave no `SubagentStart` and no `SubagentStop` event for its main agent. So do not rely on the card, or on `return-state`, for an agent that you start in this way, such as an acceptor in a session of its own.
+- That the main agent of a session with `--agent <name>` gets the card. In the live check and in the live test, such a session gave no `SubagentStart` and no `SubagentStop` event for its main agent. So do not rely on the card, or on `return-state`, for an agent that you start in this way. An acceptor in a session of its own is such an agent.
 - That it skips each internal agent of Claude Code. The live check and the live test saw no event of an internal agent, also not with `--agent`. Only the hooks reference states the `agent_type` of an internal agent. It is empty, which the matcher `.+` skips, or it is the name of the `--agent` of the session. So an internal agent of a session that starts with `--agent <name>` can get the card, and one block from `return-state`.
 
 Each subagent gets 800 bytes or fewer in its context, and each of its requests sends them again from the cache. The request of the main session gets no byte.
@@ -468,7 +540,7 @@ The hook runs on `SubagentStop`. It reads the last line of the report that is no
 spec-dna return state: end your report with one line: `State: COMPLETE`, `State: COMPLETE_WITH_CONCERNS`, `State: NEEDS_CONTEXT` or `State: BLOCKED`.
 ```
 
-With the key `return-states`, the command has 4 `--state=<line>` flags, and the reason and the check use these 4 lines in place of the lines of 0.8.1. With `[]`, the harness writes no entry for this hook. With `card-agents`, the command has the same `--agent` flags as `subagent-card`, and the hook gives no output for another `agent_type`.
+With the key `return-states`, the command has 4 `--state=<line>` flags. The reason and the check use these 4 lines in place of the lines of 0.8.1. With `[]`, the harness writes no entry for this hook. With `card-agents`, the command has the same `--agent` flags as `subagent-card`, and the hook gives no output for another `agent_type`.
 
 The hook blocks only when `stop_hook_active` is `false`. Thus it adds one request at most. It also gives no output for an empty `agent_type`, or for an input that it cannot read. It stores nothing and prints no text of the report.
 
@@ -476,25 +548,27 @@ In the [live check](#hooks), the input of `SubagentStop` had the keys `agent_typ
 
 In the live test, a subagent gave a report with no state line. At its first `SubagentStop`, `stop_hook_active` was the boolean `false`, and the hook blocked. The subagent then gave one more report, which ended with a state line. At the second `SubagentStop`, `stop_hook_active` was the boolean `true`, the hook printed nothing, and the subagent ended. So the block gave the subagent one more instruction.
 
-The hooks reference of Claude Code states that with the tool `SubagentHandback`, the report is the `message` input of that tool. After such a call, the hook reads the `message` of the last call in the transcript of the subagent. It reads from the end of the file, 4 MiB at most. A subagent can give a later report in plain text. So if an assistant text follows the last call in the transcript, a state line at the end of `last_assistant_message` also passes. A final text with no state line does not replace the message of the call. The live check and the live test showed no call of `SubagentHandback`, so no live run confirmed this form of the transcript.
+The hooks reference of Claude Code states that with the tool `SubagentHandback`, the report is the `message` input of that tool. After such a call, the hook reads the `message` of the last call in the transcript of the subagent. It reads from the end of the file, 4 MiB at most.
+
+A subagent can give a later report in plain text. So if an assistant text follows the last call in the transcript, a state line at the end of `last_assistant_message` also passes. A final text with no state line does not replace the message of the call. The live check and the live test showed no call of `SubagentHandback`, so no live run confirmed this form of the transcript.
 
 The hook cannot prove these things:
 
 - That it blocks on each version of Claude Code. It blocks only when `stop_hook_active` is the boolean `false`. If a version sends another form, the hook never blocks, and it gives no message.
 - That the second report has a state line. A subagent can give none again, and the hook then lets it end.
 - That the state is true. A subagent can write `COMPLETE` for work that fails. The verifier and the acceptance record stay the controls.
-- That one more request is useful. A subagent with a structured output, such as an agent of a workflow with a schema, can get it, because its last text has no state line.
+- That one more request is useful. A subagent with a structured output, such as an agent of a workflow with a schema, can get it. The reason is that its last text has no state line.
 
 `Explore`, `verifier`, `fallback-advisor` and `acceptor` keep the report form of their agent files, which have priority over the card. Line 6 of the card still asks each of them for a state line. A report with no state line costs one more request over the whole context of the subagent.
 
 ### `spec-dna hook fix-limit`
 
-An agent can fix a failure by guesses, one after the other, and each try makes its context larger. The skill `debug` tells an agent to stop at 3 failed fixes. This hook counts them and speaks at the time of the failure.
+An agent can fix a failure by guesses, one after the other, and each try makes its context larger. The skill `debug` tells an agent to stop at 3 failed fixes. This hook counts them and gives its message at the time of the failure.
 
 - The same problem is the same shell command that fails again. Each run of white space in the command counts as one space.
 - A failed fix is a failure of that command after the same agent made an edit since its last failure. The first failure is the problem and not a fix, so a red test run does not count.
 - One edit counts for one failure only. A run with no edit between 2 failures counts nothing.
-- An input of `PostToolUseFailure` with `is_interrupt` set to the boolean `true` is no failure, because an abort tells nothing about a fix: the hook changes no state, so the edit mark stays, and it gives no message.
+- An input of `PostToolUseFailure` with `is_interrupt` set to the boolean `true` is no failure, because an abort tells nothing about a fix. The hook changes no state, so the edit mark stays. It also gives no message.
 - When the command passes, the hook deletes its count, and the file of its message.
 - An edit below a folder of the layer `intent` is no fix. So the record of the acceptor and an edit of `plan.md` count nothing.
 - A relative path of an edit starts at the `cwd` of the event. For a path with `.` or `..`, the system resolves the folder of the file, also through a link. Another path below the root is compared as text, so the hook does not follow a link in it. An edit with a path that the hook cannot resolve counts.
@@ -514,7 +588,13 @@ In the [live check](#hooks), the command `false` gave `PostToolUseFailure` and n
 
 In the live test, one command failed again and again, with a `Write` call between 2 failures. The hook printed the message at the failure after the third `Write`, and not at the next failure. The last reply of the agent held 2 phrases that only the message has, so the message reached its context. Each of these failures had `is_interrupt` with the boolean `false`. In a subagent, the inputs of `PreToolUse` and `PostToolUse` of a `Bash` call had `agent_id` and `agent_type`.
 
-The state is one file for each count, one for each edit mark and one for each message, in `<temporary directory>/spec-dna-fix/`. A count file holds a number, and the other files are empty. Only the call that creates the file of a message can print the message. That call then looks for the count. If a pass removed the count, the call removes its file and prints nothing. A pass removes the count first and the file of the message second. So failures that run at the same time, with no pass, print one message. The cases with a pass are below. The name of a file has the session id and the agent. The name of a count also has the first 8 bytes of SHA-256 of the session id, a zero byte and the command. The files hold no text of a command. The session id salts the hash, but a person who has the session id can test a guess of a short command. The hook removes a file that is older than 3 days ([ADR 0004](adr/0004-harness.md)). It uses the folder only if it is a folder, and no symlink, that your user owns. No write follows a symlink.
+The state is one file for each count, one for each edit mark and one for each message, in `<temporary directory>/spec-dna-fix/`. A count file holds a number, and the other files are empty.
+
+Only the call that creates the file of a message can print the message. That call then looks for the count. If a pass removed the count, the call removes its file and prints nothing. A pass removes the count first and the file of the message second. So failures that run at the same time, with no pass, print one message. The cases with a pass are below.
+
+The name of a file has the session id and the agent. The name of a count also has the first 8 bytes of SHA-256 of the session id, a zero byte and the command. The files hold no text of a command. The session id salts the hash, but a person who has the session id can test a guess of a short command.
+
+The hook removes a file that is older than 3 days ([ADR 0004](adr/0004-harness.md)). It uses the folder `spec-dna-fix` only if it is a folder, and no symlink, that your user owns. No write follows a symlink.
 
 The hook cannot prove these things:
 
@@ -573,7 +653,14 @@ A subagent ends its report with one line: `State: <state>`. The key `return-stat
 | `NEEDS_CONTEXT` | The subagent stopped, because it does not have a fact. The report names the fact | Gives the fact, then starts the task again |
 | `BLOCKED` | The subagent cannot complete the task. For example, a check fails outside the scope, the agent host denies a tool, the [fix limit](#spec-dna-hook-fix-limit) occurs, or the task needs more scope | Does not send the same task brief again. Removes the cause, or asks the person |
 
-The skill `execute`, line 6 of the card, the hook `return-state` and the message of `fix-limit` use the 4 lines of the key. With `[]`, step 3 of the skill is ``3. Read the report, and act on it by the rules of the agent file of the subagent. Do not send the same brief again.``, the card has no line 6, the harness writes no entry for `return-state`, and the message of `fix-limit` has no last sentence. `init` and `upgrade` remove the entry of `return-state` that an earlier configuration wrote, in each mode, and `check` gives SD502 for it until they run. `init` and `upgrade` write `return-states = []` for a project that has [agent files of its own](#agent-files-of-the-project). To use your own words there, set the 4 lines in `spec-dna.toml` and run `spec-dna init --reconfigure`.
+The skill `execute`, line 6 of the card, the hook `return-state` and the message of `fix-limit` use the 4 lines of the key. With `[]`, these rules apply:
+
+- step 3 of the skill is ``3. Read the report, and act on it by the rules of the agent file of the subagent. Do not send the same brief again.``;
+- the card has no line 6;
+- the harness writes no entry for `return-state`;
+- the message of `fix-limit` has no last sentence.
+
+`init` and `upgrade` remove the entry of `return-state` that an earlier configuration wrote, in each mode, and `check` gives SD502 for it until they run. `init` and `upgrade` write `return-states = []` for a project that has [agent files of its own](#agent-files-of-the-project). To use your own words there, set the 4 lines in `spec-dna.toml` and run `spec-dna init --reconfigure`.
 
 `init` and `upgrade` remove the handlers of a hook that is off from `.claude/settings.json`. If the list of an event is then empty, they remove the key of the event. This removes the `"SubagentStop": []` that 0.8.2 left. The object `hooks` stays.
 
@@ -588,7 +675,7 @@ Lessons:
 - Target: <file>. Text: <the sentence to add>. Evidence: <what happened>.
 ```
 
-A subagent that has a lesson adds this part before its state line. At the end of a change, the main session lists the lessons of the change, with the lessons of its subagents, and puts them in the body of the pull request. After a success, `spec-dna finish` prints [a note](commands.md#finish) that asks for this list in `standard` and `strict`. Thus no lesson file is in the repository.
+A subagent that has a lesson adds this part before its state line. At the end of a change, the main session lists the lessons of the change, with the lessons of its subagents. It puts them in the body of the pull request. After a success, `spec-dna finish` prints [a note](commands.md#finish) that asks for this list in `standard` and `strict`. Thus no lesson file is in the repository.
 
 The person accepts or rejects each lesson in the chat. No lesson enters the repository before that. An agent never edits a target on its own initiative. An accepted lesson enters by the class of its target:
 
@@ -610,8 +697,8 @@ The lessons cannot prove these things:
 
 | Code | Finding |
 | --- | --- |
-| SD504 | A generated file or the `CLAUDE.md` line is absent. A generated file is an agent file, a skill, `REVIEW.md` or the team page. With `agents-skills = true`, an absent copy in `.agents/skills/` also gives SD504, also at the level `none`. A file with no marker at the path of a generated file also gives SD504, because spec-dna does not replace it. The message gives the ways to fix it: move the file, set the role of an agent file to `none`, remove the skill from `skills`, or set `review-md = false` |
-| SD501 | A generated file or line was edited by hand, or has text after its marker. Delete the file or the line and run `spec-dna init`. A copy in `.agents/skills/` that has an edit also gives SD501. The same code covers a file with a marker that the configuration does not generate (an old `checker.md`, or a skill, a copy or `REVIEW.md` that you turned off) and that has an edit. Delete the file, or delete its marker line to keep it as a file of the project |
+| SD504 | A generated file or the `CLAUDE.md` line is absent. A generated file is an agent file, a skill, `REVIEW.md` or the team page. With `agents-skills = true`, an absent copy in `.agents/skills/` also gives SD504, also at the level `none`. A file with no marker at the path of a generated file also gives SD504, because spec-dna does not replace it. The message gives the ways to fix it. Move the file, or set the role of an agent file to `none`. Or remove the skill from `skills`, or set `review-md = false` |
+| SD501 | A generated file or line was edited by hand, or has text after its marker. Delete the file or the line and run `spec-dna init`. A copy in `.agents/skills/` that has an edit also gives SD501. The same code covers an edited file with a marker that the configuration does not generate. Such a file is an old `checker.md`, or a skill, a copy or `REVIEW.md` that you turned off. Delete the file, or delete its marker line to keep it as a file of the project |
 | SD502 | `CLAUDE.md` has a second model-team line. Delete it. A generated file, the line or a settings entry differs from what this version generates for the configuration. This includes a second `spec-dna hook <name>` handler with another command. A file with a marker that the configuration does not generate, and that has no edit, also gives SD502. Run `spec-dna init --reconfigure` to remove it. The scan covers `.claude/agents/`, `.claude/skills/` and `REVIEW.md`, and with the key `agents-skills` also `.agents/skills/`. It does not cover the adapter skill of `.claude/skills/` |
 | SD505 | `.claude/settings.json` is not valid JSON, or a key that spec-dna writes into has a value of the wrong type |
 
@@ -640,7 +727,8 @@ An eval tests the agent setup of a project: its instruction files, skills, agent
 
 - The main model sets the cost of each request. `opus` at `xhigh` costs more than `sonnet` at `high`.
 - With [the advisor](#the-advisor-of-the-team) on, it sends the whole context to the advisor model at each consult, at the price of that model. The advisor model `fable` is an experimental feature. It needs the Anthropic API or Claude Platform on AWS, access to Fable and, on some plans, a one-time approval of billing to usage credits. To get access, run `/model fable` and approve. Then run `/model opus` to select the main model again. Without access, Claude Code shows a notice, and the main session briefs `fallback-advisor`.
-- `verifier`, `acceptor`, `Explore`, `implementer` and `code-simplifier` cost nothing until the main session uses them. Their descriptions are part of each request. A run of the `acceptor` is the review of a change that needs a record. A run on a slice of this repository took 13 to 25 minutes and about 190,000 to 250,000 tokens, and a `routine` change in `standard` has none. [evals.md](evals.md#the-measured-cost-of-one-acceptance-pass) gives the measured cost of one pass and its limits.
+- `verifier`, `acceptor`, `Explore`, `implementer` and `code-simplifier` cost nothing until the main session uses them. Their descriptions are part of each request.
+- A run of the `acceptor` is the review of a change that needs a record. A `routine` change in `standard` has none. A run on a slice of this repository took 13 to 25 minutes and about 190,000 to 250,000 tokens. The page [evals.md](evals.md#the-measured-cost-of-one-acceptance-pass) gives the measured cost of one pass and its limits.
 - The `CLAUDE.md` line is part of each request. In a `standard` project at the level `lean`, the model-team line has about 500 bytes with no advisor and about 1,100 bytes with it. The line of `AGENTS.md` has 400 bytes or fewer, so it adds about 100 tokens.
 - The descriptions of the skills are part of each request. They have 1,250 bytes or fewer for the 7 skills of the design (D2), and 1,900 bytes or fewer for the 11 skills. The body of a skill loads only when Claude Code uses the skill. `REVIEW.md` adds nothing to a request.
 - `init` prints the bytes that the harness adds to each request, with the skill descriptions in the sum.
@@ -665,7 +753,9 @@ These options make each request smaller. `init` does not write them, because the
 - Change: edit `[harness]`, or run `spec-dna init --reconfigure`. The preview shows each file before `init` writes it. `init --reconfigure` also offers the parts that a project does not have yet.
 - Upgrade: install the new version, and run `spec-dna upgrade`. It moves the pin. It writes the generated files that you did not edit and the settings entries that changed. It keeps a file that you edited, and `check` reports it.
 - Removal: run `spec-dna init --reconfigure` and choose `none`. `init` removes the generated agent files, skill files and `REVIEW.md` that you did not edit, the `CLAUDE.md` line and the hook handlers. It keeps the other settings keys and tells you which ones it no longer sets. With `agents-skills = true`, the level `none` keeps the copies in `.agents/skills/`.
-- Fewer skills: `spec-dna init --reconfigure` also removes an unedited skill file or `REVIEW.md` that the configuration no longer generates. It keeps an edited file and names it. Plain `init` removes no file, with 2 exceptions: an unedited skill file of 0.6 for a name that ended (see [Upgrade from 0.6](#upgrade-from-06)), and each unedited copy in `.agents/skills/` when `agents-skills` is `false`.
+- Fewer skills: `spec-dna init --reconfigure` also removes an unedited skill file or `REVIEW.md` that the configuration no longer generates. It keeps an edited file and names it. Plain `init` removes no file, with 2 exceptions:
+  - an unedited skill file of 0.6 for a name that ended (see [Upgrade from 0.6](#upgrade-from-06));
+  - each unedited copy in `.agents/skills/` when `agents-skills` is `false`.
 
 ### Upgrade from 0.5
 
@@ -700,6 +790,14 @@ A 0.6 project that lists the skills `intent`, `spec` or `plan` in `[harness] ski
 | Skill `plan` | `write-plan` |
 | Skill `review` | `review`, with a new text |
 
-`spec-dna upgrade` renames these names in `[harness] skills` before it reads the file. It changes only the value of `skills`, not the type names `intent`, `spec` and `plan` in other keys. It puts the names in the order of the table, and it adds a name only once. It adds a new name only if the name is on by default (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)). For each name that it leaves out, the report has a line with the name and the fix: add the name to `skills`. A valid name of the list, such as `review`, stays, also when it is off by default. A list that is not empty also gets each skill that is new in 0.7.0 (`tdd`, `execute`, `verify`, `finish`, `debug` and `post-mortem`) and that `init` proposes for the profile and the level of the project. 0.8.0 adds no skill name. The agent file `acceptor.md` comes with the skill `review`, and `lite` gets none. After `upgrade` alone, a project of 0.7.1 gets no new diagnostic from the skill or the agent. An empty list stays empty, and the report names each skill that `upgrade` adds. `upgrade` applies no other part of the preset of a profile: use `init --reconfigure` for the other parts. A second run changes nothing. Only `upgrade` renames: `init` gives exit code 3 for an old name in `skills`, and exit code 2 for an old name in an answer. Its message names the new name. A list of many lines that the rename would change in length stays. Then `upgrade` stops with exit code 3 and prints the list that you write by hand.
+`spec-dna upgrade` renames these names in `[harness] skills` before it reads the file. It changes only the value of `skills`, not the type names `intent`, `spec` and `plan` in other keys. It puts the names in the order of the table, and it adds a name only once.
+
+It adds a new name only if the name is on by default (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)). For each name that it leaves out, the report has a line with the name and the fix: add the name to `skills`. A valid name of the list, such as `review`, stays, also when it is off by default.
+
+A list that is not empty also gets each new skill of 0.7.0 that `init` proposes for the profile and the level of the project. The new skills of 0.7.0 are `tdd`, `execute`, `verify`, `finish`, `debug` and `post-mortem`. 0.8.0 adds no skill name. The agent file `acceptor.md` comes with the skill `review`, and `lite` gets none. After `upgrade` alone, a project of 0.7.1 gets no new diagnostic from the skill or the agent.
+
+An empty list stays empty, and the report names each skill that `upgrade` adds. `upgrade` applies no other part of the preset of a profile. Use `init --reconfigure` for the other parts. A second run changes nothing.
+
+Only `upgrade` renames: `init` gives exit code 3 for an old name in `skills`, and exit code 2 for an old name in an answer. Its message names the new name. A list of many lines that the rename would change in length stays. Then `upgrade` stops with exit code 3 and prints the list that you write by hand.
 
 `init` and `upgrade` remove the unedited file of each old skill: `.claude/skills/spec-dna-intent/SKILL.md`, `.claude/skills/spec-dna-spec/SKILL.md` and `.claude/skills/spec-dna-plan/SKILL.md`. They keep an edited file and name it, and `check` reports SD501. `spec-dna upgrade` writes the files of the new names that the list has. A skill that is off by default stays off until `skills` lists it.

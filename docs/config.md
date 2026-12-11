@@ -179,31 +179,31 @@ sonnet = "high"
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `spec-dna` | string | required | The pinned version. If the binary has a different version, `check`, `classify`, `finish`, `accept`, `approve`, `refresh`, `evidence stamp`, `evidence run`, `eval run`, `import`, `init`, `status` and `next` do not run. They print the install command and exit with code 3. The other commands print a warning. If the pin is 0.8.0 or later and older than the binary, and the binary of the pin is installed in `<versions>/<pin>/bin/`, each command but `upgrade` runs that binary instead ([Keep 2 versions](quickstart.md#keep-2-versions)). To move the pin, run `spec-dna upgrade`. In the checkout of spec-dna itself (a tree binary), SD503 does not count a change of the pin line. See [the tree binary](diagnostics.md#files-that-sd503-counts). |
+| `spec-dna` | string | required | The pinned version. The item `spec-dna` under "Details of keys" says what a binary of a different version does. To move the pin, run `spec-dna upgrade`. |
 | `spec-dna-sha256` | table | none | The SHA-256 sums of the release assets of the pin. Each key is an asset name: `spec-dna-<version>-<target>`, with the suffix `.exe` for a Windows target. Each value is its sum. See [The table `spec-dna-sha256`](#the-table-spec-dna-sha256). |
 | `profile` | string | `"standard"` | The default severity of each diagnostic code: `"lite"`, `"standard"` or `"strict"`. [docs/profiles.md](profiles.md) gives the table. |
-| `rules` | table | `{}` | Severity overrides for every root. A key is a rule group (`references`, `ids`, `budgets`, `area-budget`, `drift`, `evidence`, `reports`, `proof`, `acceptance`, `rollup`, `lint`, `layers`, `changes`) or a code (`SD704`). A value is `"off"`, `"warning"` or `"error"`. A code rule has priority over a group rule. The group `evidence` holds SD103, SD105 and SD608. The group `reports` holds SD613 to SD617 and SD621 to SD624. A rule for the group `reports`, or for SD624, sets the error of a failed bound test case down (SD624). When `spec-dna.toml` changes and the pin does not, `check` reads the base with the rules of the base, so a rule that turns a finding on makes it new ([the gate](diagnostics.md#the-gate)). The group `proof` holds SD618 to SD620. The group `acceptance` holds SD927 to SD942. The group `rollup` holds SD641 to SD649. The group `area-budget` holds SD705 to SD707. A rule for the group `budgets` does not change the groups `rollup` and `area-budget`. No rule for the group `evidence` changes the groups `reports` and `proof`. No rule for the group `changes` changes the group `acceptance`. The group `layers` holds SD901 to SD904. The group `changes` holds SD905 and SD910 to SD926. The word `rules` in `[layers.rules]` is a layer name, not the `[rules]` table: the key path shows which one. |
-| `language` | string | `"en"` | The language of the normative text: a BCP 47 language tag, such as `en`, `en-GB` or `de`. It is a top-level key only. The form is a primary subtag of 2 or 3 letters, then subtags of 1 to 8 letters or digits, separated by `-`. spec-dna does not check a tag against the language registry. A tag in another form, such as `english`, `en_GB` or `x-private`, is an error (exit code 3). The primary subtag `en` (in any case) means English. Another primary subtag disables the checks that read English word lists (SD801 to SD805 and SD904). |
+| `rules` | table | `{}` | Severity overrides for every root. A key is a rule group or a code (`SD704`). A value is `"off"`, `"warning"` or `"error"`. A code rule has priority over a group rule. The item `rules` under "Details of keys" gives the groups and their codes. |
+| `language` | string | `"en"` | The language of the normative text: a BCP 47 language tag, such as `en`, `en-GB` or `de`. It is a top-level key only. The item `language` under "Details of keys" gives the form of a tag and its effect. |
 | `change` | table | none | The change process. See [The table `change`](#the-table-change). |
 | `change.policy` | string | required in the table | `"three-class"`, `"two-class"` or `"none"`. Without the `[change]` table the policy is `"none"`. With `"none"`, the codes SD905 and SD910 to SD926 are off, and no rule can enable them. |
 | `change.gate` | string | none | `"block"`, `"warn"` or `"off"`. It sets the severity of SD910: error, warning or off. Without the key, SD910 takes the severity of the profile. A rule of `[rules]` for SD910 has priority. |
 | `change.high-risk-layers` | array of strings | `["interfaces", "rules"]`, without the names that the graph does not have | The layers whose documents make a change higher-risk. Each name must be a layer of the graph, or the exit code is 3. |
 | `change.high-risk-paths` | array of strings | `[]` | Globs from the repository root. A path that matches one of them makes a change higher-risk. A glob is not empty, is not absolute, and has no `.` or `..` segment. |
-| `change.shared-paths` | array of strings | `[]` | Globs from the repository root, in the form of `high-risk-paths`: the documents that each change can edit, such as a roadmap or a list of open questions. SD913 does not report a path that matches one of them. `spec-dna accept` also adds each glob to `scope` of the acceptance record, so a code file that a glob matches is in `paths` ([accept](commands.md#accept)). Use the key for a root file that has no `/`, no `.` and no `*` in its name, such as `Makefile`: the plan cannot put such a name in `scope`. No other check reads the key. An empty glob is an error (exit code 3). |
-| `change.large-change` | table | none | The size of the diff of a change above which the change gets the proposal `higher-risk` (the row `size`). The form is `{ files = <n>, lines = <n> }`. Both keys are necessary, and each value is an integer from 1 to 1000000, or the exit code is 3. With no key, the row never applies. `init` writes `{ files = 100, lines = 10000 }` in a new configuration of `standard` and `strict`. `init --reconfigure` and `upgrade` add no key. See [The class floor](#the-class-floor). |
-| `change.watch-paths` | array of strings | `[]` | Globs from the repository root, in the form of `high-risk-paths`. A path of the diff of a change of the branch that matches one of them gives the proposal `higher-risk` (the row `watch`). At the moment `plan`, an item of `Files` that matches one of them gives it too. With no key, the row never applies. `init` writes the detected test gates and rule files as globs, such as `**/AGENTS.md`, in a new configuration of `standard` and `strict`. `init --reconfigure` and `upgrade` add no key, so a project with a configuration sets it by hand. See [The class floor](#the-class-floor). |
+| `change.shared-paths` | array of strings | `[]` | Globs from the repository root, in the form of `high-risk-paths`. They name the documents that each change can edit, such as a roadmap or a list of open questions. SD913 does not report a path that matches one of them. The item `shared-paths` under "The table `change`" gives more rules. |
+| `change.large-change` | table | none | A change with a diff above this size gets the proposal `higher-risk` (the row `size`). The form is `{ files = <n>, lines = <n> }`. Both keys are necessary, and each value is an integer from 1 to 1000000, or the exit code is 3. With no key, the row never applies. See [The class floor](#the-class-floor). |
+| `change.watch-paths` | array of strings | `[]` | Globs from the repository root, in the form of `high-risk-paths`. A match in the diff of a change of the branch gives the proposal `higher-risk` (the row `watch`). At the moment `plan`, an item of `Files` that matches also gives it. With no key, the row never applies. See [The class floor](#the-class-floor). |
 | `change.max-fanout` | integer | `8` | The most requirement documents that one change can touch before SD905. |
 | `change.max-task-files` | integer | `3` | The most paths that one task of an approved plan lists in its label `Files:` before SD924. An integer from 1 to 20, or the exit code is 3. |
 | `change.acceptance-for` | string | `"all"` in `strict`; `"higher-risk"` in `standard` and `lite` | The changes that need an acceptance record: `"none"`, `"higher-risk"` or `"all"`. Another value is exit code 3. The profile gives the default at run time, and `init` writes nothing. A key in the file replaces the default. See [the acceptance record](#the-acceptance-record). |
 | `change.higher-risk-acceptors` | integer | `1` | The acceptor entries that the acceptance record of a `higher-risk` change needs (SD933). An integer from 1 to 3, or the exit code is 3. A `routine` change needs 1 entry. `init` writes `2` in the profile `strict`. See [the acceptance record](#the-acceptance-record). |
-| `change.invariants` | boolean | `false` | Turns on the invariants of a spec ([types.md](types.md#invariants)). With `true`, `spec-dna new spec` writes the section `Invariants` with the item `none`. A spec lists there the rules that the change must keep true as `<doc-id>#<key>@<hash>`. SD936 and SD937 check the items. `accept` writes one `[[invariant]]` entry for each item, and SD938 asks for its answer. Without the key, a section `Invariants` is plain text, and SD936 and SD937 are off in each profile, also with a rule for the group `acceptance`. Another type than a boolean is an error (exit code 3). `init` writes `true` in the profile `strict`, and `--reconfigure` keeps the value that the file sets. See [the acceptance record](#the-acceptance-record). |
-| `change.base` | string | none | The name of a local branch, such as `"main"`. It is the base of the change checks when `--base` and `origin/HEAD` give none, as in a repository with no remote. The name is not empty. It has no space and no `..`, and none of `~ ^ : ? * [ \`. It does not start with `-` or `/`, and it does not end with `/` or `.lock`. A bad name is exit code 3. |
-| `change.approval` | string | `"base"` | `"base"` or `"branch"`. With `"branch"`, an approval commit of an approver in the branch also counts, if it comes before the work that it approves. It needs a full git history and a not empty `change.approvers`. With `profile = "strict"` it is an error (exit code 3): `strict` reads the approvals of the base only. |
-| `change.approvers` | array of strings | none | The author e-mails of the approval commits that count with `approval = "branch"`. The compare ignores case. An item is an e-mail: it is not empty, has no `*` and has an `@`. With `approval = "branch"` the list is not empty, or the exit code is 3. |
+| `change.invariants` | boolean | `false` | Enables the invariants of a spec ([types.md](types.md#invariants)). Without the key, a section `Invariants` is plain text. `init` writes `true` in the profile `strict`. The item `invariants` in [the acceptance record](#the-acceptance-record) gives the rules. |
+| `change.base` | string | none | The name of a local branch, such as `"main"`. It is the base of the change checks when `--base` and `origin/HEAD` give none, as in a repository with no remote. A bad name is exit code 3. The item `base` under "The table `change`" gives the rules of a name. |
+| `change.approval` | string | `"base"` | `"base"` or `"branch"`. With `"branch"`, an approval commit of an approver in the branch also counts, if it comes before the work that it approves. It needs a full git history and a `change.approvers` that is not empty. With `profile = "strict"` it is an error (exit code 3): `strict` reads the approvals of the base only. |
+| `change.approvers` | array of strings | none | The author e-mails of the approval commits that count with `approval = "branch"`. The comparison ignores case. An item is an e-mail: it is not empty, has no `*` and has an `@`. With `approval = "branch"` the list is not empty, or the exit code is 3. |
 | `owners` | table | `{}` | The agent roles that must review a change that edits a path. See [The table `owners`](#the-table-owners). |
 | `owners."<glob>"` | list of strings | none | The role names for the glob. A glob has the form of `change.high-risk-paths`. A role name is `[a-z][a-z0-9-]*` with 40 characters or fewer. An entry `@<login>` or an e-mail names a person: it gives a warning and has no effect in 0.8.0. Each other entry gives exit code 3. |
 | `types` | list of strings | all types | The document types of the project. A document of another type is an error (SD303), and `spec-dna new` does not accept it. |
-| `areas` | list of strings | `[]` | The areas of the project: the names of the folders of `requirements/`. Each name is one folder name, and a name is not listed twice. Two names that differ only in case (`valves` and `Valves`) are an error (exit code 3), because a file system that ignores case gives one folder for both. The compare changes only the letters A to Z. `new` and `mv` stop with exit code 2 for a path whose area differs from a name of `areas` only in case. |
+| `areas` | list of strings | `[]` | The areas of the project: the names of the folders of `requirements/`. The section "Areas and groups" gives the rules of a name. |
 | `groups` | table | `{}` | Named sets of areas. A key is a group name. A value is a list of areas. Each area must be in `areas`, or the file is an error (exit code 3). An area can be in more than one group. |
 | `layers` | table | the default graph | The layer graph: one table for each layer. A project with no `[layers]` table gets the [default graph](#default-graph) without the layer `summaries`. See [The table `layers`](#the-table-layers). |
 | `layers.<name>.types` | list of strings | `[]` | The document types of the layer. A type is in one layer at most. |
@@ -239,8 +239,8 @@ sonnet = "high"
 | `roots.required-sections` | table | see [docs/types.md](types.md) | For each type, its required sections, in any language. See [Required sections](#required-sections). |
 | `roots.amendment-sections` | table | `{ decision = ["Amendments"] }` | For each type, the names of its amendment sections, in any language. See [Amendment sections](#amendment-sections). |
 | `roots.history-sections` | table | `{}` | For each type, the names of its history sections, such as `Iteration log`, `Discussion` or `Superseded notes`. They match as amendment sections do. `spec-dna history <id>` moves them, and the amendment sections of a decision, into a `research` document. In a decision, a history section is not locked text. |
-| `roots.companion-sections` | table | `{}` | For each type, the names of the sections that belong to the requirements, such as a coverage table or an evidence table. A table row of such a section belongs to the requirement keys in its first cell. A list item belongs to the keys in its lead. When `mv` moves requirements, their rows move with them into the section of the destination that matches the same name, or into a new section. If a row has a key that moves and a key that stays, `mv` stops and changes nothing. |
-| `roots.live-sections` | table | `{ decision = ["Status"] }` | For each type, the names of its live sections, such as `Status` or `Progress`, in any language. A list for a type replaces the default of that type, so `{ decision = [] }` disables it. They match as amendment sections do. A live section records a current state, so its text can change in place. In a decision, a live section is not locked text. New text in it gives no SD605. `mv` and `history` do not move it. |
+| `roots.companion-sections` | table | `{}` | For each type, the names of the sections that belong to the requirements, such as a coverage table or an evidence table. The item `roots.companion-sections` under "Details of keys" gives the rules. |
+| `roots.live-sections` | table | `{ decision = ["Status"] }` | For each type, the names of its live sections, such as `Status` or `Progress`, in any language. A live section records a current state, so its text can change in place. The item `roots.live-sections` under "Details of keys" gives the rules. |
 | `roots.enforce-budgets` | boolean | `true` | If `false`, a document over its hard budget gives the warning SD704 and never the error SD702. |
 | `roots.profile` | string | the project profile | The profile of the documents of this root. |
 | `roots.rules` | table | `{}` | Severity overrides for this root, with the keys of `rules`. They have priority over `[rules]` and over every profile. |
@@ -262,24 +262,77 @@ sonnet = "high"
 | `evals.min-free-mib` | integer | `2048` | The free space, in MiB, that each run of `eval run` needs. An integer of 0 or more. `0` turns the check off. `init` does not write the key for a new project. `init --reconfigure` keeps a value that is not the default. See [evals.md](evals.md#free-space). |
 | `conventions` | table | `{}` | For each type, pointers to the sections of project documents that state the conventions for documents of that type. See [Conventions](#conventions). |
 | `harness` | table | none | The agent harness. No table is the same as level `none`. See [The table `harness`](#the-table-harness). |
-| `harness.level` | string | required in the table | `none` installs nothing. `lean` installs the orchestrator, the advisor (unless its role is `none`), the verifier, the researcher and the helper, and the acceptor when `skills` has `review` (the profile `lite` has no acceptor). `full` also installs the implementer and the code-simplifier. With `none`, spec-dna reads the other keys and ignores them. |
+| `harness.level` | string | required in the table | `none` installs nothing. `lean` installs the orchestrator, the verifier, the researcher and the helper. It also installs the advisor, unless its role is `none`. It installs the acceptor when `skills` has `review`, but the profile `lite` has no acceptor. `full` also installs the implementer and the code-simplifier. With `none`, spec-dna reads the other keys and ignores them. |
 | `harness.deny` | list of strings | `[]` | Claude Code adapter. Tool names. spec-dna removes each one from the `tools` list of every generated agent, and adds it to `permissions.deny` of `.claude/settings.json`. A rule for the whole tool, `<Tool>(*)` or `<Tool>(**)`, counts as the tool name. A list that removes each tool of a generated agent is an error that names the agent. |
 | `harness.context-meter` | list of integers | `[300000, 600000]` | The context sizes, in tokens, at which the hook `context-meter` tells the main session its size. The values are greater than 0 and in ascending order. `[]` disables the main-session meter. |
 | `harness.subagent-meter` | integer | `250000` | The context size of a subagent, in tokens, for the same hook. `0` disables it. |
 | `harness.fanout-cap` | integer | `10` | The number of agents that a workflow can start before the hook `fanout-cap` asks the person. `0` disables the hook. |
-| `harness.skills` | list of strings | `[]` | The skills of the workflow pack that `init` writes. Each value is one of the 11 names `brainstorm`, `specify`, `clarify`, `write-plan`, `execute`, `tdd`, `review`, `verify`, `finish`, `debug` and `post-mortem`, and each is listed once. The name `accept` is no skill, because the acceptance is part of `review`: the key gives exit code 3 for it. The skill `review` brings the agent `acceptor` where the acceptance is on. The order of the list does not matter: spec-dna uses the order of this sentence. Each skill is the file `.claude/skills/spec-dna-<skill>/SKILL.md`. The names `intent`, `spec` and `plan` of 0.6 give exit code 3, and `spec-dna upgrade` renames them. With `none`, spec-dna reads the key and ignores it. |
+| `harness.skills` | list of strings | `[]` | The skills of the workflow pack that `init` writes. With `none`, spec-dna reads the key and ignores it. The item `harness.skills` under "The table `harness`" gives the names and the rules. |
 | `harness.review-md` | boolean | `false` | `true`: `init` writes `REVIEW.md`, the review policy. With `none`, spec-dna reads the key and ignores it. |
-| `harness.agents-skills` | boolean | none | `true`: `init` and `upgrade` write `.agents/skills/spec-dna/SKILL.md` and a copy of each skill of `skills` in `.agents/skills/`, with the bytes of `.claude/skills/`. Codex and Gemini CLI read this folder. `false`: they remove each copy that has no hand edit. With no key, they write no file in `.agents/`, and `check` does not read the folder. The key also works at the level `none`, where the skills go into `.agents/skills/` only. A value that is not a boolean gives exit code 3. The key decides, not the profile. [agents.md](agents.md#the-copies-in-agentsskills) gives the rules and the limit. |
-| `harness.protect-tests` | string | `"off"` | When the hook `protect-tests` asks the person before an edit of a test file that git tracks: `"fix-branches"` (on a branch whose name starts with `fix/`), `"always"` or `"off"`. The test files are the globs of `[evidence] tests`. With `none`, spec-dna reads the key and ignores it. |
-| `harness.protect-approvals` | boolean | `false` | `true`: the harness writes the hook `protect-approvals`. The hook denies a `Bash` call that runs `spec-dna approve`, and a `git commit` that sets the status of an artifact of a change to its approval value ([harness.md](harness.md#spec-dna-hook-protect-approvals)). `init` writes `true` for `strict`, and it keeps the key of a file that has it. The hook needs a layer of the type `intent`. With `none`, spec-dna reads the key and ignores it. |
-| `harness.subagent-card` | boolean | none | `true`: the harness writes the hooks [`subagent-card`](harness.md#spec-dna-hook-subagent-card) and [`return-state`](harness.md#spec-dna-hook-return-state), and the section "Subagent card" of the team page. A file with no key has the effect of `false`. `init` writes the key in a new configuration only: `true` for `standard` and `strict`, and `false` for `lite` and for a project that has [agent files of its own](harness.md#agent-files-of-the-project). `init --reconfigure` and `spec-dna upgrade` keep the key of the file, and add none. `harness.card-agents` limits the agents, and `harness.return-states` sets the state lines. With `none`, spec-dna reads the key and ignores it. |
-| `harness.card-agents` | array of strings | none | The agents that get the card of `subagent-card` and the check of `return-state`. An entry is `*` (each agent; it stands alone), `spec-dna` (each agent whose file the configuration writes, and `general-purpose`) or an agent name of 1 to 64 characters of `A` to `Z`, `a` to `z`, `0` to `9`, `_` and `-`. The list has 1 to 32 entries. `[]` is exit code 3: set `subagent-card = false` to turn the card off. A file with no key has the effect of `["*"]`. `init` writes `["spec-dna"]` in a new configuration. `spec-dna upgrade` adds `["spec-dna"]` to a file that sets `subagent-card = true` and has no such key, if the project has [agent files of its own](harness.md#agent-files-of-the-project). `init --reconfigure` keeps the key of the file, and adds none. |
-| `harness.return-states` | array of strings | none | The 4 lines of the [return states](harness.md#return-states), in the order of their meanings: complete, complete with concerns, needs context, blocked. They replace the lines `State: ...` in step 3 of the skill `execute`, line 6 of the card, the hook `return-state` and the hook `fix-limit`. `[]` turns the states off in these 4 places. A line has 1 to 40 bytes of `A` to `Z`, `a` to `z`, `0` to `9`, a space, `_`, `-`, `:` and `.`, with no space at its 2 ends. The 4 lines are different and have 80 bytes or fewer together. Another value is exit code 3. A file with no key has the 4 lines of 0.8.1. `init` writes `[]` in a new configuration for a project that has [agent files of its own](harness.md#agent-files-of-the-project). `spec-dna upgrade` adds `[]` to a file that has no such key, for such a project. `init --reconfigure` keeps the key of the file, and adds none. |
-| `harness.fix-limit` | integer | none | A number above `0` writes the hook [`fix-limit`](harness.md#spec-dna-hook-fix-limit): after that number of failed fixes of one shell command, the hook tells the agent to stop. `0` writes no hook. A file with no key has the effect of `0`. `init` writes the key in a new configuration only: `3` for `standard` and `strict`, and `0` for `lite`. `init --reconfigure` and `spec-dna upgrade` keep the key of the file, and add none. With `none`, spec-dna reads the key and ignores it. |
+| `harness.agents-skills` | boolean | none | Writes copies of the skills into `.agents/skills/`, which Codex and Gemini CLI read. A value that is not a boolean gives exit code 3. The item `harness.agents-skills` under "The table `harness`" gives the effect of each value. [agents.md](agents.md#the-copies-in-agentsskills) gives the rules and the limit. |
+| `harness.protect-tests` | string | `"off"` | It selects when the hook `protect-tests` asks the person before an edit of a test file that git tracks. The values are `"fix-branches"` (on a branch whose name starts with `fix/`), `"always"` and `"off"`. The test files are the globs of `[evidence] tests`. With `none`, spec-dna reads the key and ignores it. |
+| `harness.protect-approvals` | boolean | `false` | `true`: the harness writes the hook `protect-approvals`. The hook denies a `Bash` call that runs `spec-dna approve`. It also denies a `git commit` that sets the status of an artifact of a change to its approval value ([harness.md](harness.md#spec-dna-hook-protect-approvals)). `init` writes `true` for `strict`, and it keeps the key of a file that has it. The hook needs a layer of the type `intent`. With `none`, spec-dna reads the key and ignores it. |
+| `harness.subagent-card` | boolean | none | `true`: the harness writes the hooks [`subagent-card`](harness.md#spec-dna-hook-subagent-card) and [`return-state`](harness.md#spec-dna-hook-return-state), and the section "Subagent card" of the team page. A file with no key has the effect of `false`. With `none`, spec-dna reads the key and ignores it. The item `harness.subagent-card` under "The table `harness`" says what `init` writes. |
+| `harness.card-agents` | array of strings | none | The agents that get the card of `subagent-card` and the check of `return-state`. A file with no key has the effect of `["*"]`. The item `harness.card-agents` under "The table `harness`" gives the entries. |
+| `harness.return-states` | array of strings | none | The 4 lines of the [return states](harness.md#return-states), in the order of their meanings: complete, complete with concerns, needs context, blocked. A file with no key has the 4 lines of 0.8.1. The item `harness.return-states` under "The table `harness`" gives the rules. |
+| `harness.fix-limit` | integer | none | A number above `0` writes the hook [`fix-limit`](harness.md#spec-dna-hook-fix-limit): after that number of failed fixes of one shell command, the hook tells the agent to stop. `0` writes no hook. A file with no key has the effect of `0`. With `none`, spec-dna reads the key and ignores it. The item `harness.fix-limit` under "The table `harness`" says what `init` writes. |
 | `harness.roles.<role>` | table | the default of the role | The model and the effort of a role. The role `acceptor` also has the key `advisor`. See [The table `harness`](#the-table-harness). |
 | `harness.efforts` | table | `{ sonnet = "high" }` | Claude Code adapter. The effort for each model alias or model id. Claude Code uses it when the person selects another model with `/model`. A value is `low`, `medium`, `high`, `xhigh` or `inherit`. A table in the file replaces the default. The effort of the orchestrator applies to its own model, so an entry for the main model has no effect, and `init` prints a warning. |
 
 ## Details of keys
+
+This section gives the details of the keys that need more than a table cell.
+
+**`spec-dna`.** If the binary has a different version, some commands do not run. These commands are `check`, `classify`, `finish`, `accept`, `approve`, `refresh`, `evidence stamp`, `evidence run`, `eval run`, `import`, `init`, `status` and `next`. They print the install command and exit with code 3. The other commands print a warning.
+
+Each command but `upgrade` runs the binary of the pin instead, when each of these is true ([Keep 2 versions](quickstart.md#keep-2-versions)):
+
+- The pin is 0.8.0 or later.
+- The pin is older than the binary.
+- The binary of the pin is installed in `<versions>/<pin>/bin/`.
+
+In the checkout of spec-dna itself (a tree binary), SD503 does not count a change of the pin line. See [the tree binary](diagnostics.md#files-that-sd503-counts).
+
+**`rules`.** The rule groups are `references`, `ids`, `budgets`, `area-budget`, `drift`, `evidence`, `reports`, `proof`, `acceptance`, `rollup`, `lint`, `layers` and `changes`. The codes of some groups are:
+
+- `evidence`: SD103, SD105 and SD608
+- `reports`: SD613 to SD617 and SD621 to SD624
+- `proof`: SD618 to SD620
+- `acceptance`: SD927 to SD942
+- `rollup`: SD641 to SD649
+- `area-budget`: SD705 to SD707
+- `layers`: SD901 to SD904
+- `changes`: SD905 and SD910 to SD926
+
+Some rules do not change other groups:
+
+- A rule for the group `budgets` does not change the groups `rollup` and `area-budget`.
+- No rule for the group `evidence` changes the groups `reports` and `proof`.
+- No rule for the group `changes` changes the group `acceptance`.
+
+A rule for the group `reports`, or for SD624, can lower the severity of a failed bound test case (SD624). When `spec-dna.toml` changes and the pin does not, `check` reads the base with the rules of the base. Thus a rule that enables a finding makes the finding new ([the gate](diagnostics.md#the-gate)). The word `rules` in `[layers.rules]` is a layer name, not the `[rules]` table: the key path shows which one.
+
+**`language`.** A tag has this form:
+
+- a primary subtag of 2 or 3 letters
+- then subtags of 1 to 8 letters or digits
+- a `-` between 2 subtags
+
+spec-dna does not check a tag against the language registry. A tag in another form, such as `english`, `en_GB` or `x-private`, is an error (exit code 3). The primary subtag `en` (in any case) means English. Another primary subtag disables the checks that read English word lists (SD801 to SD805 and SD904).
+
+**`roots.companion-sections`.**
+
+- A table row of such a section belongs to the requirement keys in its first cell.
+- A list item belongs to the keys in its lead.
+- When `mv` moves requirements, their rows move with them. The rows go into the section of the destination that matches the same name, or into a new section.
+- If a row has a key that moves and a key that stays, `mv` stops and changes nothing.
+
+**`roots.live-sections`.**
+
+- A list for a type replaces the default of that type, so `{ decision = [] }` disables it.
+- The names match as the names of amendment sections do.
+- In a decision, a live section is not locked text. New text in it gives no SD605.
+- `mv` and `history` do not move it.
 
 ### Legacy keys
 
@@ -330,7 +383,7 @@ The value of a type is a list of pointers. Each pointer names a section of a pro
 
 - A pointer is a document id or a path, with an optional `#<anchor>`. Without an anchor, it names the whole document.
 - A path can also name a Markdown file that is not a document. Examples are a file outside every root, and a file that an `exclude` glob removes, such as a `README.md`. No check, budget or id applies to such a file. spec-dna reads it only for the conventions.
-- A pointer gives SD106 if it names no document, no file of the git tree or no section. A file that git ignores is not in the tree. With `--base`, a file that git does not track is not in the tree. spec-dna does not read a symlink whose target is outside the repository.
+- A pointer gives SD106 if it names no document, no file of the git tree or no section. A file that git ignores is not in the tree. With `--base`, a file that git does not track is not in the tree. Also, spec-dna does not read a symlink whose target is outside the repository.
 
 When a target of `context` is a document of that type, `context` serves these sections first. The sections of files that are not documents come before the sections of documents (`"type": "file"` in `--json`). `show --conventions <type>` prints the sections. `show <path>#<anchor>` prints one section of such a file.
 
@@ -357,7 +410,9 @@ The level of a layer is the number of edges on its longest `moves-to` path to a 
 
 A document belongs to the first layer in the file whose `paths` match it. If no `paths` match, it belongs to the layer that has its type. `spec-dna layer list` shows which rule put each document in its layer: `paths`, `files` (a top file of the layer of its type) or `type`.
 
-A project with no `[layers]` table gets the [default graph](#default-graph) without the layer `summaries`. Reason: a project of 0.7.1 can have a folder `summaries/` with documents of another type, and a new place type would change their type. `spec-dna layer add summaries` adds the layer. If the project sets `types`, the graph keeps only the layers that hold one of these types. It drops the edges to the other layers. A project with a `[layers]` table gets only the layers that it writes. A project with a `[layers]` table and a `summary` document, but with no layer that has the type, gets SD303, and the message names `spec-dna layer add summaries`.
+A project with no `[layers]` table gets the [default graph](#default-graph) without the layer `summaries`. Reason: a project of 0.7.1 can have a folder `summaries/` with documents of another type, and a new place type would change their type. `spec-dna layer add summaries` adds the layer.
+
+If the project sets `types`, the graph keeps only the layers that hold one of these types. It drops the edges to the other layers. A project with a `[layers]` table gets only the layers that it writes. A project with a `[layers]` table and a `summary` document, but with no layer that has the type, gets SD303, and the message names `spec-dna layer add summaries`.
 
 ### The key `rolls-up`
 
@@ -376,7 +431,14 @@ These break the rules of the key. Each one is a configuration error (exit code 3
 - A named layer has none of the types `requirements`, `interface`, `rule`, `decision` and `research`.
 - The folder of a source layer is inside the folder of another source layer. `requirements` and `requirements/interfaces` are an example. `requirements` and `requirements-api` are not.
 
-An empty list is valid: the summaries then have no source layer. A project opts in by hand, because `init` writes no key. A project that opts in rewrites its summaries once. The new items make each summary stale, and `refresh` refuses a summary whose text is the text of the base, so edit the text of each summary to cover the new items, then run `spec-dna refresh <id>` (or `spec-dna refresh --all` after the edits). To write the pins with no edit, run `spec-dna refresh <id> --holds` for each summary: that is the claim that the text still holds, and SD645 shows it. `refresh --all` takes no `--holds`. Each pin adds about 60 bytes to the front matter of a summary, and no byte goes into `context`.
+An empty list is valid: the summaries then have no source layer.
+
+A project enables the key by hand, because `init` writes no key. A project that enables it rewrites its summaries once. The new items make each summary stale, and `refresh` refuses a summary whose text is the text of the base. Thus do these steps:
+
+1. Edit the text of each summary to cover the new items.
+2. Run `spec-dna refresh <id>` (or `spec-dna refresh --all` after the edits).
+
+To write the pins with no edit, run `spec-dna refresh <id> --holds` for each summary. With that flag, you claim that the text still holds, and SD645 shows the claim. `refresh --all` takes no `--holds`. Each pin adds about 60 bytes to the front matter of a summary, and no byte goes into `context`.
 
 ### Keep and context
 
@@ -408,7 +470,7 @@ An empty list is valid: the summaries then have no source layer. A project opts 
 | `pending` | `roadmap`, `questions` (`files`) | `intent`, `decisions` | `intent`, `requirements`, `decisions` | `forever` | `on-request` | `max-docs = 2` | 2 |
 | `summaries` | `summary` | none | none | `forever` | `always` | none | 0 |
 
-The layer `summaries` holds the summary of each area of the layer `requirements` ([Roll-up](types.md#summary)). Its folder is `summaries/`, and the path `summaries/<area>.md` is the summary of the folder `requirements/<area>/`. `spec-dna layer add summaries` adds it to a project that has no such layer. A project of 0.7.1 with no summary has no new diagnostic: SD303 reports a `summary` document only in a project that has a `[layers]` table and no layer with the type.
+The layer `summaries` holds the summary of each area of the layer `requirements` ([Roll-up](types.md#summary)). Its folder is `summaries/`, and the path `summaries/<area>.md` is the summary of the folder `requirements/<area>/`. `spec-dna layer add summaries` adds it to a project that has no such layer. A project of 0.7.1 with no summary has no new diagnostic. SD303 reports a `summary` document only in a project that has a `[layers]` table and no layer with the type.
 
 A layer at level 0 needs no `linked-from`, because no layer is more stable than it. `research` and `incidents` keep `linked-from` entries, because a decision, a rule or a procedure names its source. `pending` lists `requirements` and `decisions`, because a requirement can name an open question and a decision can name the roadmap (SD901).
 
@@ -441,6 +503,14 @@ reporting = ["reports"]
 `[budgets.area]` sets the size budget of an area ([Area budget](#area-budget)). The budget reads the folders, not the key `areas`.
 
 A project has no group by default, and `init` never proposes one. A group is a view. The options `--group <name>` of `status`, `stats` and `context` read it. A group never makes a folder, an id or a requirement key.
+
+**Names of `areas`.** Each name has these rules:
+
+- It is one folder name.
+- A name is not listed twice.
+- Two names that differ only in case (`valves` and `Valves`) are an error (exit code 3). The reason is that a file system that ignores case gives one folder for both.
+
+The comparison changes only the letters A to Z. `new` and `mv` stop with exit code 2 for a path whose area differs from a name of `areas` only in case.
 
 ## The table `change`
 
@@ -475,7 +545,9 @@ base = "main"
 
 The table `[change]` sets the change process: the change classes that the project uses, and the strictness of the gate. [The change guide](guides/change.md) gives the process. The key `policy` is required in the table. A project with no `[change]` table has the policy `none`, so an upgrade adds no new gate.
 
-`spec-dna init` writes the table with the 6 keys `policy`, `gate`, `high-risk-layers`, `high-risk-paths`, `shared-paths` and `max-fanout` for a new project (policy `three-class`, gate `block`), and `init --reconfigure` keeps their values ([init.md](init.md)). It also writes `approval` and `approvers`: see [Approval in the branch](#approval-in-the-branch). In a new configuration of `standard` and `strict`, it also writes `large-change` and `watch-paths` ([init.md](init.md#questions)). In the profile `strict` it also writes `higher-risk-acceptors = 2`. `init` never proposes the key `base`, but `init --reconfigure` keeps it. An unknown key is an error (exit code 3).
+For a new project, `spec-dna init` writes the table with the policy `three-class` and the gate `block`. The table has the 6 keys `policy`, `gate`, `high-risk-layers`, `high-risk-paths`, `shared-paths` and `max-fanout`. `init --reconfigure` keeps their values ([init.md](init.md)). `init` also writes `approval` and `approvers`: see [Approval in the branch](#approval-in-the-branch). In a new configuration of `standard` and `strict`, it also writes `large-change` and `watch-paths` ([init.md](init.md#questions)).
+
+In the profile `strict`, `init` also writes `higher-risk-acceptors = 2`. `init` never proposes the key `base`, but `init --reconfigure` keeps it. An unknown key is an error (exit code 3).
 
 `policy` has these values:
 
@@ -485,7 +557,12 @@ The table `[change]` sets the change process: the change classes that the projec
 | `two-class` | `routine`, `higher-risk` | Each change has an intent. It runs the same checks as `three-class`. |
 | `none` | none | No change process: the layers and their checks only. |
 
-With `policy = "none"`, the codes of the group `changes` (SD905 and SD910 to SD926) and of the group `acceptance` (SD927 to SD942) are off. spec-dna disables them before it reads `[rules]`, so a rule of the file cannot enable them. SD921 (a requirement of a `forever` layer changed with no intent folder) is one of them. In `lite` it is off by default, so a project that sets a policy and runs `lite` can enable it with `[rules] changes = "warning"`.
+With `policy = "none"`, 2 groups of codes are off:
+
+- the group `changes` (SD905 and SD910 to SD926)
+- the group `acceptance` (SD927 to SD942)
+
+spec-dna disables them before it reads `[rules]`, so a rule of the file cannot enable them. SD921 (a requirement of a `forever` layer changed with no intent folder) is one of them. In `lite` it is off by default. Thus a project that sets a policy and runs `lite` can enable it with `[rules] changes = "warning"`.
 
 The key `gate` sets the severity of SD910. The order of the sources for SD910 is:
 
@@ -496,28 +573,54 @@ The key `gate` sets the severity of SD910. The order of the sources for SD910 is
 
 With `gate = "block"`, a change to the artifact of a stage needs the approval of the earlier artifact. With `approval = "base"`, the base tree must show it. With `approval = "branch"`, an approval commit of an approver in the branch also counts.
 
-`high-risk-layers` and `high-risk-paths` set the minimum class of a change. SD917 reads them. `large-change` and `watch-paths` set the proposal of the class, and SD917 reads them too ([The class floor](#the-class-floor)). `shared-paths` lists the documents that SD913 does not report: a path that no change owns, such as a roadmap, is not outside the plan of a change. `max-fanout` is the limit of SD905. `max-task-files` is the limit of SD924, and it is the size of a task that a person can review. `init` does not write it, and `init --reconfigure` keeps the value that the file has. An absent key means 3.
+The keys have these effects:
+
+- `high-risk-layers` and `high-risk-paths` set the minimum class of a change. SD917 reads them.
+- `large-change` and `watch-paths` set the proposal of the class, and SD917 reads them too ([The class floor](#the-class-floor)).
+- `shared-paths` lists the documents that SD913 does not report. A path that no change owns, such as a roadmap, is not outside the plan of a change.
+- `max-fanout` is the limit of SD905.
+- `max-task-files` is the limit of SD924, and it is the size of a task that a person can review. `init` does not write it, and `init --reconfigure` keeps the value that the file has. An absent key means 3.
+
+**`shared-paths`.** `spec-dna accept` also adds each glob to `scope` of the acceptance record. Thus a code file that a glob matches is in `paths` ([accept](commands.md#accept)). Use the key for a root file that has no `/`, no `.` and no `*` in its name, such as `Makefile`. The plan cannot put such a name in `scope`. No other check reads the key. An empty glob is an error (exit code 3).
 
 ### The class floor
 
-[`classify`](commands.md#classify) prints the proposal of the class of a change. SD917 reads the same proposal. 2 keys of `[change]` turn on the rows `watch` and `size`. With no key, the row never applies. The checks read both keys from the configuration of the head, and not from the base.
+[`classify`](commands.md#classify) prints the proposal of the class of a change. SD917 reads the same proposal. 2 keys of `[change]` enable the rows `watch` and `size`. With no key, the row never applies. The checks read both keys from the configuration of the head, and not from the base.
 
 The rows `watch` and `size` apply only to a change of the branch ([The change of the branch](commands.md#the-change-of-the-branch)). Another change whose `Files` match a path of the diff gets neither row. The reason of the row `size` is in [SD917](diagnostics.md#checks-of-the-change-lifecycle).
 
 `watch-paths` is a list of globs, with the rules and the messages of `high-risk-paths`. A path of the diff that belongs to the change of the branch and that matches a glob gives the row `watch`. At the moment `plan`, an item of `Files` that matches a glob gives it too. At the moment `code`, the items of `Files` do not count, so an item that the diff does not touch gives no row. An empty list is the same as no key.
 
-`large-change` is an inline table `{ files = <n>, lines = <n> }`. Both keys are necessary, and each value is an integer from 1 to 1000000. Another form is an error of the configuration (exit code 3), and the message names `change.large-change`. The row `size` applies at the moment `code`, when the diff of the change has more files or more lines than the table. Equal to the limit is not more. With no key, the row does not apply. `init` writes the key only in a new configuration.
+In a new configuration of `standard` and `strict`, `init` writes the detected test gates and rule files as globs, such as `**/AGENTS.md`. `init --reconfigure` and `upgrade` add no key, so a project with a configuration sets it by hand.
+
+`large-change` is an inline table `{ files = <n>, lines = <n> }`. Both keys are necessary, and each value is an integer from 1 to 1000000. Another form is an error of the configuration (exit code 3), and the message names `change.large-change`.
+
+The row `size` applies at the moment `code`, when the diff of the change has more files or more lines than the table. Equal to the limit is not more. With no key, the row does not apply. `init` writes the key only in a new configuration. In a new configuration of `standard` and `strict`, it writes `{ files = 100, lines = 10000 }`. `init --reconfigure` and `upgrade` add no key.
 
 - The files are the paths of the diff that belong to the change of the branch and that count (see below). A move is 2 paths, a deletion and an addition.
 - The lines are the added and the deleted lines of these paths, with the lines of both paths of a move. They come from `git diff --numstat` with no detection of renames. An untracked file adds its lines. A binary file adds 0 lines.
-- The diff is the working tree against the base. With `classify --head`, it is the commit of `--head` against the base. A merged change that waits for `finish` has no path in the diff of the default branch, so `classify --head` reads the size of its pull request ([A merged pull request](commands.md#a-merged-pull-request)).
+- The diff is the working tree against the base. With `classify --head`, it is the commit of `--head` against the base. A merged change that waits for `finish` has no path in the diff of the default branch. Thus `classify --head` reads the size of its pull request ([A merged pull request](commands.md#a-merged-pull-request)).
 
 The rows `watch` and `size` skip the files that the tool writes, because a person does not edit them:
 
-- A path that `init` writes whole never counts. These paths are `spec-dna.toml`, the skill `.claude/skills/spec-dna/SKILL.md`, the 6 agent files of the harness in `.claude/agents/` (`fallback-advisor.md`, `verifier.md`, `acceptor.md`, `Explore.md`, `implementer.md` and `code-simplifier.md`), `.claude/agents/model-team.md`, the 11 files `.claude/skills/spec-dna-<skill>/SKILL.md`, the 12 paths of the copies in `.agents/skills/` when the configuration of the head or of the base sets `agents-skills = true` (the adapter copy `.agents/skills/spec-dna/SKILL.md` and the 11 files `.agents/skills/spec-dna-<skill>/SKILL.md`), `.github/workflows/spec-dna.yml`, and the starter files of the evals when the head has `[evals]`. `REVIEW.md` is in this list when the harness of the head writes it: a level other than `none`, and `review-md` on.
-- `AGENTS.md` and `CLAUDE.md` count only when their text without the generated lines (the adapter line and the model-team line, each line as `init` writes it for the head, with its marker; the version in the marker can be older) differs from the text of the base without them.
-- `.claude/settings.json` counts only when its JSON without the entries of spec-dna differs from the JSON of the base without them. The entries of spec-dna are each hook handler that is exactly `{"type": "command", "command": <c>}` with a command `c` that the harness of the head writes (another command, type or field counts), each hook group that holds only such handlers and has the matcher of the harness (another matcher or field counts), and each value of `permissions.deny` that the harness of the head sets. A text that is not valid JSON counts, and so does a text with a key twice in an object.
-- `.pre-commit-config.yaml` and `.husky/pre-commit` count only when their text without the hook of spec-dna differs from the text of the base without it. The hook of spec-dna is the local hook with `id: spec-dna` and the `entry` that `init` writes (a hook with another entry or another key counts), and a line `spec-dna check --staged` or `spec-dna check`.
+- A path that `init` writes whole never counts. These paths are:
+  - `spec-dna.toml`
+  - the skill `.claude/skills/spec-dna/SKILL.md`
+  - the 6 agent files of the harness in `.claude/agents/` (`fallback-advisor.md`, `verifier.md`, `acceptor.md`, `Explore.md`, `implementer.md` and `code-simplifier.md`)
+  - `.claude/agents/model-team.md`
+  - the 11 files `.claude/skills/spec-dna-<skill>/SKILL.md`
+  - the 12 paths of the copies in `.agents/skills/`, when the configuration of the head or of the base sets `agents-skills = true`. These are the adapter copy `.agents/skills/spec-dna/SKILL.md` and the 11 files `.agents/skills/spec-dna-<skill>/SKILL.md`
+  - `.github/workflows/spec-dna.yml`
+  - the starter files of the evals, when the head has `[evals]`
+  - `REVIEW.md`, when the harness of the head writes it: a level other than `none`, and `review-md` on
+- `AGENTS.md` and `CLAUDE.md` count only when their text differs from the text of the base. The comparison removes the generated lines from both texts. These are the adapter line and the model-team line, each line as `init` writes it for the head, with its marker. The version in the marker can be older.
+- `.claude/settings.json` counts only when its JSON differs from the JSON of the base. The comparison removes the entries of spec-dna from both. A text that is not valid JSON counts, and so does a text with a key twice in an object. The entries of spec-dna are:
+  - each hook handler that is exactly `{"type": "command", "command": <c>}` with a command `c` that the harness of the head writes (another command, type or field counts)
+  - each hook group that holds only such handlers and has the matcher of the harness (another matcher or field counts)
+  - each value of `permissions.deny` that the harness of the head sets
+- `.pre-commit-config.yaml` and `.husky/pre-commit` count only when their text differs from the text of the base. The comparison removes the hook of spec-dna from both. The hook of spec-dna is each of these:
+  - the local hook with `id: spec-dna` and the `entry` that `init` writes (a hook with another entry or another key counts)
+  - a line `spec-dna check --staged` or `spec-dna check`
 - An item of `Files` counts as its text. An item that names a file of the first point does not count. An item that names `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json`, `.pre-commit-config.yaml` or `.husky/pre-commit` does not count either: for these files, only their text in the diff counts.
 - Each other path counts, also a path whose name starts with `spec-dna` and that `init` does not write, such as `schema/spec-dna.schema.json`.
 
@@ -526,16 +629,24 @@ Thus an `upgrade` commit that changes only the generated lines gives no row `wat
 These limits stay in 0.9.2:
 
 - If a change deletes the line `spec-dna check --staged` of a hook file, or the whole hook `spec-dna`, no row and no other code reports it.
-- If a harness change is followed by `init`, then `CLAUDE.md`, `AGENTS.md` and `.claude/settings.json` count, because the lines and the entries are no longer the ones of the base.
+- If `init` runs after a harness change, `CLAUDE.md`, `AGENTS.md` and `.claude/settings.json` count. The reason is that the lines and the entries are no longer the ones of the base.
 - If `init` rewrites the adapter line of an older release than 0.7.0, the file counts once.
 
 Only the rows `layer-delta`, `layer-diff` and `path` set the class for the acceptance ([the acceptance record](#the-acceptance-record)). A field `implements:` of the intent lifts SD917 for the rows `watch` and `size` ([Fields of an intent](types.md#fields-of-an-intent)).
 
 ### The acceptance record
 
-A change that needs an acceptance record needs it before `finish`: one TOML file in which an agent that did not write the code says what it tried and what it found ([the command `accept`](commands.md#accept) writes the skeleton, and [the glossary](glossary.md) names the terms). The codes SD927 to SD942 are in the rule group `acceptance`. They are off in `lite`. In `standard` and `strict`, SD942 is a warning and each other code is an error ([profiles.md](profiles.md)).
+Some changes need an acceptance record before `finish`. The record is one TOML file. In it, an agent that did not write the code says what it tried and what it found. The skeleton comes from [the command `accept`](commands.md#accept), and [the glossary](glossary.md) names the terms.
 
-`acceptance-for` selects the changes that need a record. With `"none"`, no change needs one by this key. With `"higher-risk"`, a change needs one when its class for the acceptance is `higher-risk`. With `"all"`, each change that has a plan needs one. The default depends on the profile: `"all"` in `strict`, and `"higher-risk"` in `standard` and `lite`. `init` writes the key in no profile, so a change of `profile` also changes the default. In `lite` the codes are off, so the key has an effect only with a rule that turns on the group `acceptance`. Another value than the 3 is an error of the configuration (exit code 3).
+The codes SD927 to SD942 are in the rule group `acceptance`. They are off in `lite`. In `standard` and `strict`, SD942 is a warning and each other code is an error ([profiles.md](profiles.md)).
+
+`acceptance-for` selects the changes that need a record:
+
+- `"none"`: no change needs one by this key.
+- `"higher-risk"`: a change needs one when its class for the acceptance is `higher-risk`.
+- `"all"`: each change that has a plan needs one.
+
+The default depends on the profile: `"all"` in `strict`, and `"higher-risk"` in `standard` and `lite`. `init` writes the key in no profile, so a change of `profile` also changes the default. In `lite` the codes are off, so the key has an effect only with a rule that enables the group `acceptance`. Another value than the 3 is an error of the configuration (exit code 3).
 
 The class of a change for the acceptance is `higher-risk` when one of these is true. Else it is `routine`:
 
@@ -543,19 +654,45 @@ The class of a change for the acceptance is `higher-risk` when one of these is t
 - The intent in the tree of the base has `class: higher-risk`.
 - A commit of the branch has an intent with `class: higher-risk`.
 - A shallow clone cuts the branch. `check` and `finish` then give the stricter result and name `fetch-depth: 0`.
-- The minimum class of SD917 is `higher-risk`. This is the case of the rows `layer-delta`, `layer-diff` and `path` of [the class floor](#the-class-floor): a path of the diff or of `Files` matches `[change] high-risk-paths`, or the delta or the diff names a requirement of a layer of `high-risk-layers`. The rows `watch` and `size` do not count here.
+- The minimum class of SD917 is `higher-risk`. This is the case of the rows `layer-delta`, `layer-diff` and `path` of [the class floor](#the-class-floor). The rows `watch` and `size` do not count here. These 3 rows apply in these cases:
+  - A path of the diff or of `Files` matches `[change] high-risk-paths`.
+  - The delta or the diff names a requirement of a layer of `high-risk-layers`.
 
-Where the diff deletes the folder of the change, the head has no intent. Then the newest intent of the change (at the last commit of the branch that has the folder, else in the base tree) takes the place of the intent of the head in the first point, so an absent or invalid class there is `higher-risk` too, and `check` after `finish` reads the class that `finish` read. The history of the branch counts only an explicit `higher-risk`.
+Where the diff deletes the folder of the change, the head has no intent. Then the newest intent of the change takes the place of the intent of the head in the first point. The newest intent is at the last commit of the branch that has the folder, else in the base tree. Thus an absent or invalid class there is `higher-risk` too, and `check` after `finish` reads the class that `finish` read. The history of the branch counts only an explicit `higher-risk`.
 
 Thus a branch cannot lower or remove the class to skip the record. A change that a person merged into the base as `routine` stays `routine`.
 
-A plan that a commit added when `spec-dna.toml` pinned a version before 0.8.0 needs no record. `next` and `finish` print one note for it, and the note names the prompt of the acceptor. To opt in, start the acceptor with the prompt of the note. When the folder of the change has `acceptance.toml`, the change needs its record as a change of 0.8.0 does: `finish` checks the record at step 5.2. The note is only for a change that would need a record if its plan were new, while its folder has no record. A change in `lite`, and a `routine` change in `standard`, get no note.
+A plan that a commit added when `spec-dna.toml` pinned a version before 0.8.0 needs no record. `next` and `finish` print one note for it, and the note names the prompt of the acceptor. To use a record for such a change, start the acceptor with the prompt of the note.
 
-A branch can edit `spec-dna.toml`, so the rule reads each value of the configuration as the stricter of the head and the tree of the base. The acceptance is on when SD927 is on in the head or in the base. `acceptance-for` is the stricter of the 2 values, each with the default of its own profile (`all` before `higher-risk`, and `higher-risk` before `none`). `high-risk-paths` and `high-risk-layers` are the union of the 2 lists. `higher-risk-acceptors` is the larger value. When the head turns off a code of the group `acceptance` that the base has on, the record checks (SD927 to SD935 and SD938) use the severities of the base. `finish` also reads the codes SD936, SD937, SD939 and SD940 with the base. `next` and `accept` read these 4 codes and SD942 in the same way. In `check`, these 5 codes follow the head. A base tree with no `spec-dna.toml` (a pull request that adopts spec-dna) has nothing to lower, so the head decides. A base `spec-dna.toml` that does not parse gives the strictest values: the acceptance on and `acceptance-for = "all"`. The commits between the base and the head add nothing, because they cannot lower the base. A pull request that lowers a value and merges is the act of a person, so the next change reads the new value.
+When the folder of the change has `acceptance.toml`, the change needs its record as a change of 0.8.0 does. `finish` checks the record at step 5.2. The note is only for a change whose folder has no record and that would need a record with a new plan. A change in `lite`, and a `routine` change in `standard`, get no note.
 
-`higher-risk-acceptors` is the number of `[[acceptor]]` entries that the record of a `higher-risk` change needs. The class is the class for the acceptance. A `routine` change needs 1 entry. The default is 1. It is an integer from 1 to 3, and another value is an error of the configuration (exit code 3). `init` writes `2` in the profile `strict`, and `init --reconfigure` keeps the value that the file sets. A project that never runs `accept` meets the key only when it sets it.
+A branch can edit `spec-dna.toml`. Thus the rule reads each value of the configuration as the stricter of the head and the tree of the base:
 
-`invariants` is a boolean. With `true`, a spec declares the rules that its change must keep true in a section `Invariants`, and the record answers each one (SD938). The default is `false`. A project that upgrades from 0.7.1 gets no new error without this key, because `upgrade` does not write it. `init` writes `true` in the profile `strict`. A spec that a commit added when `spec-dna.toml` pinned a version before 0.8.0 keeps its section `Invariants` as plain text ([the codes](diagnostics.md#invariants-and-deviations-sd936-to-sd940)). The section `Deviations` of a plan needs no key: the record holds the deviations, so they are on where the acceptance is on.
+- The acceptance is on when SD927 is on in the head or in the base.
+- `acceptance-for` is the stricter of the 2 values, each with the default of its own profile (`all` before `higher-risk`, and `higher-risk` before `none`).
+- `high-risk-paths` and `high-risk-layers` are the union of the 2 lists.
+- `higher-risk-acceptors` is the larger value.
+
+The head can disable a code of the group `acceptance` that the base has on. Then the record checks (SD927 to SD935 and SD938) use the severities of the base. `finish` also reads the codes SD936, SD937, SD939 and SD940 with the base. `next` and `accept` read these 4 codes and SD942 in the same way. In `check`, these 5 codes follow the head.
+
+A base tree with no `spec-dna.toml` (a pull request that adopts spec-dna) has nothing to lower, so the head decides. A base `spec-dna.toml` that does not parse gives the strictest values: the acceptance on and `acceptance-for = "all"`. The commits between the base and the head add nothing, because they cannot lower the base. A pull request that lowers a value and merges is the act of a person, so the next change reads the new value.
+
+`higher-risk-acceptors` is the number of `[[acceptor]]` entries that the record of a `higher-risk` change needs. The class is the class for the acceptance. A `routine` change needs 1 entry. The default is 1. It is an integer from 1 to 3, and another value is an error of the configuration (exit code 3).
+
+`init` writes `2` in the profile `strict`, and `init --reconfigure` keeps the value that the file sets. A project that never runs `accept` meets the key only when it sets it.
+
+**`invariants`.** The key is a boolean, and the default is `false`. With `true`, a spec declares the rules that its change must keep true in a section `Invariants`, and the record answers each one (SD938).
+
+- With `true`, `spec-dna new spec` writes the section `Invariants` with the item `none`.
+- A spec lists there the rules that the change must keep true as `<doc-id>#<key>@<hash>`. SD936 and SD937 check the items.
+- `accept` writes one `[[invariant]]` entry for each item, and SD938 asks for its answer.
+- `init` writes `true` in the profile `strict`, and `--reconfigure` keeps the value that the file sets.
+
+Without the key, a section `Invariants` is plain text. SD936 and SD937 are then off in each profile, also with a rule for the group `acceptance`. Another type than a boolean is an error (exit code 3).
+
+A project that upgrades from 0.7.1 gets no new error without this key, because `upgrade` does not write it. A spec that a commit added when `spec-dna.toml` pinned a version before 0.8.0 keeps its section `Invariants` as plain text ([the codes](diagnostics.md#invariants-and-deviations-sd936-to-sd940)).
+
+The section `Deviations` of a plan needs no key: the record holds the deviations, so they are on where the acceptance is on.
 
 The lifecycle checks compare the head with the merge base of a base revision and `HEAD`. The base revision is the first of these:
 
@@ -563,7 +700,19 @@ The lifecycle checks compare the head with the merge base of a base revision and
 2. `refs/remotes/origin/HEAD`. `git remote set-head origin <branch>` sets it.
 3. `refs/heads/<base>`, where `<base>` is the key `base`.
 
-spec-dna never guesses a branch: it reads only the branch that the file names, and it uses no network. A repository with no remote has no `origin/HEAD`, so set `base` there. If the branch does not exist and there is no `origin/HEAD`, the base is unknown. This is not an error, because a CI clone often has no local branch. If the branch exists but has no common history with `HEAD`, the note says so. The commands print a note, `check` runs only the checks of one tree, and `--base <rev>` gives the base. `status`, `next`, `finish` and `check` read the key. `finish` reads it for each policy.
+spec-dna never guesses a branch: it reads only the branch that the file names, and it uses no network. A repository with no remote has no `origin/HEAD`, so set `base` there.
+
+If the branch does not exist and there is no `origin/HEAD`, the base is unknown. This is not an error, because a CI clone often has no local branch. If the branch exists but has no common history with `HEAD`, the note says so. The commands print a note, `check` runs only the checks of one tree, and `--base <rev>` gives the base.
+
+`status`, `next`, `finish` and `check` read the key. `finish` reads it for each policy.
+
+**`base`.** A name of a branch has these rules, and a bad name is exit code 3:
+
+- It is not empty.
+- It has no space and no `..`.
+- It has none of `~ ^ : ? * [ \`.
+- It does not start with `-` or `/`.
+- It does not end with `/` or `.lock`.
 
 The later merge base with `origin/HEAD` replaces an older `--base`. The key `base` does not start this rule ([commands.md](commands.md#check)).
 
@@ -578,11 +727,13 @@ A change of `base` edits `spec-dna.toml`, so SD503 applies: make it a change of 
 | `base` | Only the base tree holds approvals. This is the default and the rule of 0.6. |
 | `branch` | An approval commit of an approver in the branch also counts, if it comes before the work that it approves. |
 
-`approvers` lists the author e-mails of such a commit. The compare ignores case and needs an exact match, so a person who hides an e-mail on the code host lists the `noreply` address too. List persons only. The address of an agent or a bot, such as `noreply@anthropic.com` or an address that ends with `[bot]@users.noreply.github.com`, gives the warning SD926 (`approver-agent`), because a commit of that author can come from an agent. An e-mail is not a proof of identity. [ADR 0012](adr/0012-approval-in-the-branch.md) states the limit: the code host is the control.
+`approvers` lists the author e-mails of such a commit. The comparison ignores case and needs an exact match. Thus a person who hides an e-mail on the code host lists the `noreply` address too.
+
+List persons only. The address of an agent or a bot gives the warning SD926 (`approver-agent`), because a commit of that author can come from an agent. Examples are `noreply@anthropic.com` and an address that ends with `[bot]@users.noreply.github.com`. An e-mail is not a proof of identity. [ADR 0012](adr/0012-approval-in-the-branch.md) states the limit: the code host is the control.
 
 With `approval = "branch"`, a record that has a deviation needs the acknowledgement of an approver (SD934). The command `spec-dna approve <slug> acceptance` adds the e-mail of its author to `acknowledged-by` of the record and commits the record alone. SD932 checks each commit that adds or edits the record ([the acknowledgement](diagnostics.md#the-acknowledgement-with-branch)). With `base`, the merge of the pull request acknowledges the deviations, and spec-dna does not use SD932 or SD934. Both codes read `approval` as the stricter of the head and the base tree.
 
-With `approval = "branch"`, the word of the owner for a third acceptance run is a new approval commit of `plan.md` by an approver: SD941 stops the third record until then ([the stop rule](diagnostics.md#the-stop-rule)). The rule reads `approval` as the stricter of the head and the base tree, so a branch cannot turn it off with its own `spec-dna.toml`.
+With `approval = "branch"`, the owner permits a third acceptance run with a new approval commit of `plan.md` by an approver. SD941 stops the third record until then ([the stop rule](diagnostics.md#the-stop-rule)). The rule reads `approval` as the stricter of the head and the base tree, so a branch cannot disable it with its own `spec-dna.toml`.
 
 These values are an error (exit code 3):
 
@@ -592,7 +743,15 @@ These values are an error (exit code 3):
 
 `approval = "branch"` needs the full history of the branch. A shallow clone gives the result of `base`, and when the merge base is not reachable SD910 reports reason 5. Use `fetch-depth: 0` in a workflow that runs `check`.
 
-`init` writes `approval = "branch"` for `lite` and `standard`. The approvers come from `--approver <e-mail>` (it can repeat), the key `approvers` of an answers file, or the answer to the approvers prompt of question 5. If none of them gives a list, `init` uses your `git config user.email`, but never the address of an agent or a bot. It writes `approval = "base"` for `strict`. If there is no person to list (git has no `user.email`, or its e-mail is the address of an agent or a bot), it writes `approval = "base"` and no `approvers`, and it prints a note. An address of an agent or a bot in `--approver` or in the answers gives exit code 2. An upgraded project keeps `base`. A change of these keys edits `spec-dna.toml`, so SD503 applies.
+`init` writes `approval = "branch"` for `lite` and `standard`, and `approval = "base"` for `strict`. The approvers come from these sources:
+
+- `--approver <e-mail>` (it can repeat)
+- the key `approvers` of an answers file
+- the answer to the approvers prompt of question 5
+
+If none of them gives a list, `init` uses your `git config user.email`, but never the address of an agent or a bot. There is no person to list when git has no `user.email`, or when its e-mail is the address of an agent or a bot. Then `init` writes `approval = "base"` and no `approvers`, and it prints a note.
+
+An address of an agent or a bot in `--approver` or in the answers gives exit code 2. An upgraded project keeps `base`. A change of these keys edits `spec-dna.toml`, so SD503 applies.
 
 ## The table `owners`
 
@@ -640,7 +799,7 @@ max-total-usd = 20
 min-free-mib = 2048
 ```
 
-An eval is a task with checks that tests the agent setup of a project ([ADR 0008](adr/0008-harness-and-evals.md)). An eval is a file `<dir>/<id>.json`. The table is optional: with no table, there are no evals. The table enables `spec-dna eval run`, SD506 and SD918. `init` writes the table for a new project, unless the harness level or the answer to question 14 is `none`. [evals.md](evals.md) gives the eval file and the runner.
+An eval is a task with checks that tests the agent setup of a project ([ADR 0008](adr/0008-harness-and-evals.md)). An eval is a file `<dir>/<id>.json`. The table is optional: with no table, there are no evals. The table enables `spec-dna eval run`, SD506 and SD918. `init` writes the table for a new project, unless the harness level or the answer to question 14 is `none`. For the eval file and the runner, see [evals.md](evals.md).
 
 - `dir` is a path relative to the repository root. spec-dna drops a leading `./` and a final `/`. An absolute path, a `..` or `.` segment, a `\` and a `:` are errors (exit code 3).
 - `dir` and `templates.dir` must not overlap: one folder is not the other folder, and it is not inside the other folder. If they overlap, the exit code is 3.
@@ -654,17 +813,80 @@ The table `[harness]` configures the harness of the Claude Code adapter of spec-
 
 An unknown key in `[harness]` is an error, as in the rest of the file. `spec-dna init` writes the table, and `spec-dna check` compares the generated files with it (SD501, SD502, SD504 and SD505).
 
+**`harness.skills`.** Each value is one of these 11 names: `brainstorm`, `specify`, `clarify`, `write-plan`, `execute`, `tdd`, `review`, `verify`, `finish`, `debug` and `post-mortem`. Each name is listed once.
+
+- The name `accept` is no skill, because the acceptance is part of `review`: the key gives exit code 3 for it.
+- The skill `review` brings the agent `acceptor` where the acceptance is on.
+- The order of the list does not matter: spec-dna uses the order of the 11 names above.
+- Each skill is the file `.claude/skills/spec-dna-<skill>/SKILL.md`.
+- The names `intent`, `spec` and `plan` of 0.6 give exit code 3, and `spec-dna upgrade` renames them.
+
+**`harness.agents-skills`.**
+
+- `true`: `init` and `upgrade` write `.agents/skills/spec-dna/SKILL.md` and a copy of each skill of `skills` in `.agents/skills/`, with the bytes of `.claude/skills/`.
+- `false`: they remove each copy that has no hand edit.
+- With no key, they write no file in `.agents/`, and `check` does not read the folder.
+- The key also works at the level `none`, where the skills go into `.agents/skills/` only.
+- The key decides, not the profile.
+
+**`harness.subagent-card`.**
+
+- `init` writes the key in a new configuration only.
+- It writes `true` for `standard` and `strict`.
+- It writes `false` for `lite` and for a project that has [agent files of its own](harness.md#agent-files-of-the-project).
+- `init --reconfigure` and `spec-dna upgrade` keep the key of the file, and add none.
+- `harness.card-agents` limits the agents, and `harness.return-states` sets the state lines.
+
+**`harness.card-agents`.** An entry is one of these:
+
+- `*`: each agent. It stands alone.
+- `spec-dna`: each agent whose file the configuration writes, and `general-purpose`.
+- An agent name of 1 to 64 characters of `A` to `Z`, `a` to `z`, `0` to `9`, `_` and `-`.
+
+The list has 1 to 32 entries. `[]` is exit code 3: to disable the card, set `subagent-card = false`. `init` writes `["spec-dna"]` in a new configuration. `init --reconfigure` keeps the key of the file, and adds none.
+
+`spec-dna upgrade` adds `["spec-dna"]` to a file when each of these is true:
+
+- The file sets `subagent-card = true`.
+- The file has no such key.
+- The project has [agent files of its own](harness.md#agent-files-of-the-project).
+
+**`harness.return-states`.** The 4 lines replace the lines `State: ...` in these 4 places:
+
+- step 3 of the skill `execute`
+- line 6 of the card
+- the hook `return-state`
+- the hook `fix-limit`
+
+`[]` disables the states in these 4 places. The lines have these rules, and another value is exit code 3:
+
+- A line has 1 to 40 bytes of `A` to `Z`, `a` to `z`, `0` to `9`, a space, `_`, `-`, `:` and `.`.
+- A line has no space at its 2 ends.
+- The 4 lines are different.
+- The 4 lines have 80 bytes or fewer together.
+
+For a project that has [agent files of its own](harness.md#agent-files-of-the-project), `init` writes `[]` in a new configuration. For such a project, `spec-dna upgrade` adds `[]` to a file that has no such key. `init --reconfigure` keeps the key of the file, and adds none.
+
+**`harness.fix-limit`.** `init` writes the key in a new configuration only: `3` for `standard` and `strict`, and `0` for `lite`. `init --reconfigure` and `spec-dna upgrade` keep the key of the file, and add none.
+
 ### Parts
 
 These keys select the parts of the harness that `init` writes besides the agents. `check` compares each generated file with them (SD501, SD502 and SD504). A value that is not in the lists of the table is an error (exit code 3). `init` writes the 3 keys. A file that has none of them gets no skill, no `REVIEW.md` and no hook entry.
 
 | Key | Values | Meaning |
 | --- | --- | --- |
-| `skills` | a list of the 11 names | The skills of the workflow pack ([harness.md](harness.md#the-workflow-pack-and-reviewmd)). Each one is the file `.claude/skills/spec-dna-<name>/SKILL.md`. `[]` writes none. `init` proposes the skills that are on by default (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)) when `[change] policy` is not `none` (all 11 at the level `full`, and 3 at most for the profile `lite` at the level `lean`), and `[]` when it is `none`. `upgrade` renames an old name to the new names that are on by default. An old name `intent`, `spec` or `plan` is an error (exit code 3): the message names the new names and `spec-dna upgrade`. |
+| `skills` | a list of the 11 names | The skills of the workflow pack ([harness.md](harness.md#the-workflow-pack-and-reviewmd)). Each one is the file `.claude/skills/spec-dna-<name>/SKILL.md`. `[]` writes none. The item `skills` below the table gives the default and the old names. |
 | `review-md` | `true` or `false` | `true` writes `REVIEW.md` in the repository root. |
 | `protect-tests` | `"fix-branches"`, `"always"` or `"off"` | It selects when the hook `protect-tests` asks before an edit of a tracked test file. `"fix-branches"` asks only on a branch that starts with `fix/`. `"always"` removes the branch test. `"off"` writes no hook. An empty `[evidence] tests` list also writes no hook. |
 
 `init --reconfigure` keeps a part that the file sets. A part with no key gets the default of a new project.
+
+**`skills`.**
+
+- When `[change] policy` is not `none`, `init` proposes skills (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)). At the level `lean`, it proposes the skills that are on by default. It proposes all 11 at the level `full`, and 3 at most for the profile `lite` at the level `lean`.
+- When the policy is `none`, `init` proposes `[]`.
+- `upgrade` renames an old name to the new names that are on by default.
+- An old name `intent`, `spec` or `plan` is an error (exit code 3): the message names the new names and `spec-dna upgrade`.
 
 ### Roles
 
@@ -699,7 +921,7 @@ A role that the level does not include is an error, for example `harness.roles.i
 - The orchestrator cannot be `none`, and its effort cannot be `max`. The advisor model cannot be `inherit`, and cannot be `haiku` in any letter case.
 - A value in `[harness.efforts]` cannot be `max`.
 - For `modelSettings`, spec-dna maps an alias to a model id. A value with a context suffix, such as `opus[1m]`, and the values `opusplan`, `default` and `best` have no id. For such a main model, spec-dna writes no effort, and `init` reports it.
-- The advisor should not be a weaker model than the orchestrator. If it is weaker, the configuration is still valid, and `init` prints a warning. spec-dna ranks the known aliases from strong to weak: `fable`, `opus`, `sonnet`, `haiku`.
+- The advisor should not be a weaker model than the orchestrator. If it is weaker, the configuration is still valid, and `init` prints a warning. The rank of the known aliases, from strong to weak, is `fable`, `opus`, `sonnet`, `haiku`.
 - The advisor can be on while `[change] policy` is `none`. Then `init` prints a warning, because the model-team line asks for a consult only in a change of class `higher-risk` ([init.md](init.md#the-preset-of-a-profile)).
 
 ### The key `advisor` of the entry `acceptor`
@@ -708,7 +930,7 @@ A role that the level does not include is an error, for example `harness.roles.i
 
 `false` adds one line to `.claude/agents/acceptor.md`: the agent must not consult the advisor. `true` adds no line, so the acceptor follows the instructions of the project. [harness.md](harness.md#the-advisor-of-the-acceptor) gives the line.
 
-A key that the file does not have gets the default of the profile. The key has an effect only where the role `acceptor` is on: the skill `review`, a level other than `none`, and a `claude-code` value other than `none`.
+A key that the file does not have gets the default of the profile. The key has an effect only where the role `acceptor` is on. This needs the skill `review`, a level other than `none`, and a `claude-code` value other than `none`.
 
 | Profile | Value with no key | What `init` writes for a new project |
 | --- | --- | --- |
@@ -723,7 +945,7 @@ A key that the file does not have gets the default of the profile. The key has a
 - `upgrade` writes no key. From 0.7.1, it adds `acceptor.md` where the role exists: the file has the line in `standard` and no line in `strict`.
 - A change of the key with no `init` gives SD502 for `acceptor.md`. A hand edit of the line gives SD501.
 
-The line is a soft rule: the agent can still consult the advisor. [harness.md](harness.md#the-advisor-of-the-acceptor) gives the tests and the way to turn the advisor off for a session. [evals.md](evals.md#the-measured-cost-of-one-acceptance-pass) gives the cost of a pass with and with no advisor, and the limits of that measure.
+The line is a soft rule: the agent can still consult the advisor. For the tests and the way to disable the advisor for a session, see [harness.md](harness.md#the-advisor-of-the-acceptor). For the cost of a pass with and with no advisor, and the limits of that measure, see [evals.md](evals.md#the-measured-cost-of-one-acceptance-pass).
 
 ## The table `spec-dna-sha256`
 
@@ -762,11 +984,15 @@ The default budgets are (soft and hard, in characters):
 - `decision`: 7,000 and 14,000
 - `rule` and `summary`: 3,000 and 6,000
 - `incident` and `intent`: 6,000 and 12,000
-- `research` and `plan`: none. A plan of small tasks grows with the size of the change, and `finish` deletes it. `[budgets.plan]` sets a budget
+- `research` and `plan`: none. A plan of small tasks grows with the size of the change, and `finish` deletes it. `[budgets.plan]` sets a budget.
 
 A budget counts the Unicode characters of the body, without front matter and code blocks. The text of amendment sections counts.
 
-`soft = 0` turns off SD701 and SD703 for a type. `hard = 0` turns off SD702 and SD704, and it needs `soft = 0`, because a `hard` below `soft` is a configuration error (exit code 3). So `soft = 0` and `hard = 0` give a type no budget. `[budgets.plan]` with 2 values above 0 gives a plan the rules of SD701 to SD704. A `[budgets.plan]` table with one key only takes the other key from the default of 0.6.1 (6,000 for `soft`, 12,000 for `hard`). An explicit `soft` above 12,000 gives `hard` the same value, and an explicit `hard` below 6,000 gives `soft` the same value, so the table is never a configuration error. A project that has an explicit `[budgets.plan]` keeps it. Delete the table to take the new default.
+`soft = 0` disables SD701 and SD703 for a type. `hard = 0` disables SD702 and SD704, and it needs `soft = 0`, because a `hard` below `soft` is a configuration error (exit code 3). So `soft = 0` and `hard = 0` give a type no budget.
+
+`[budgets.plan]` with 2 values above 0 gives a plan the rules of SD701 to SD704. A `[budgets.plan]` table with one key only takes the other key from the default of 0.6.1 (6,000 for `soft`, 12,000 for `hard`). An explicit `soft` above 12,000 gives `hard` the same value. An explicit `hard` below 6,000 gives `soft` the same value. Thus the table is never a configuration error.
+
+A project that has an explicit `[budgets.plan]` keeps it. Delete the table to take the new default.
 
 A document over the soft budget gives a warning (SD701). If it also grew against the base, it gives SD703. The hard budget compares the document with the base ([ADR 0001](adr/0001-information-model.md), "Amendments"). These rules apply:
 
@@ -828,12 +1054,12 @@ A `verified-by` path that is not in the git tree gives SD103. A tag that names n
 
 ### A partial tag
 
-The word `partial` comes first after `covers:` (in any ASCII case, with or without one colon after it), and it applies to each id of the tag: `# covers: partial loans#renew, loans#fines`. The word `partial` after an id is not this form: it ends the tag, as any other word, and the tag stays full.
+The word `partial` comes first after `covers:`. It can be in any ASCII case, with or without one colon after it. It applies to each id of the tag: `# covers: partial loans#renew, loans#fines`. The word `partial` after an id is not this form: it ends the tag, as any other word, and the tag stays full.
 
 - Alone, a partial tag does not clear SD608 or SD916, and it does not clear the stage `test` of `next` and `status`. The messages name it.
 - A full tag or a `verified-by` of the same requirement is evidence, also next to a partial tag.
 - A partial tag that names no requirement gives SD105, as a full tag does.
-- `show` lists the partial tags apart from the sources, `status` gives the token `partial <n>`, and `stats --sdlc` gives the share of requirements that have a partial tag and no full evidence.
+- `show` lists the partial tags apart from the sources, and `status` gives the token `partial <n>`. `stats --sdlc` gives the share of requirements that have a partial tag and no full evidence.
 - A binary before 0.7.0 reads no id after the word `partial`, so it reads no evidence from such a tag.
 
 ### Test reports
@@ -857,14 +1083,22 @@ A link with a scheme (`https:`) or a `//` prefix is external, unless it starts w
 
 A document is a `.md` or `.markdown` file under a root and outside every exclude. It can be a tracked or an untracked file, but not an ignored file. `check --base <rev>` reads tracked files only, as CI does. An untracked document is not part of that gate until you run `git add`. Its id is its path under the root, without the extension.
 
-No root reads a file that `init` or `upgrade` writes whole, whatever the keys of the configuration. These are the adapter skill `.claude/skills/spec-dna/SKILL.md`, the files of the workflow skills, the 12 copies in `.agents/skills/`, the generated agent files in `.claude/agents/` and the team page `model-team.md`. The paths of 0.5 and 0.6 for these files also count. A `REVIEW.md` that `[harness]` writes stays out of each root, as in 0.8.2. A link to such a file still resolves. In a root `.`, an agent file of the project at another path stays a document.
+No root reads a file that `init` or `upgrade` writes whole, whatever the keys of the configuration. These files are:
+
+- the adapter skill `.claude/skills/spec-dna/SKILL.md`
+- the files of the workflow skills
+- the 12 copies in `.agents/skills/`
+- the generated agent files in `.claude/agents/`
+- the team page `model-team.md`
+
+The paths of 0.5 and 0.6 for these files also count. A `REVIEW.md` that `[harness]` writes stays out of each root, as in 0.8.2. A link to such a file still resolves. In a root `.`, an agent file of the project at another path stays a document.
 
 `AGENTS.md`, `CLAUDE.md` and `REVIEW.md` in the top folder are documents in 2 cases only:
 
 - The front matter of the file has the key `type`.
 - A pointer of `[conventions]` names the file, for example `rule = ["AGENTS.md#rules"]` ([Conventions](#conventions)). Then the file is the one source of the conventions of its type.
 
-Else `check` leaves the file out of the corpus, with no finding. `init` writes `AGENTS.md` and `CLAUDE.md` with no front matter, so the commit of `init` passes its own `check` in a root `.`. A project that used an untyped file of these 3 as a document, through `default-type` or a root of one type, must add `type` to its front matter.
+Else `check` does not put the file in the corpus, and it gives no finding. `init` writes `AGENTS.md` and `CLAUDE.md` with no front matter, so the commit of `init` passes its own `check` in a root `.`. A project that used an untyped file of these 3 as a document must add `type` to its front matter. This applies to a document through `default-type` or a root of one type.
 
 `check`, `status`, `finish` and the proofs of `upgrade` and `import` build the corpus in the same way. A command that sees only a path keeps the view of 0.8.2 for these 3 files.
 
