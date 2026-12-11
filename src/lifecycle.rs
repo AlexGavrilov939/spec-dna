@@ -721,14 +721,18 @@ pub fn tree_checks(
 
 /// The `REMOVE` lines that the approval commits of the branch approve (rule 5 of
 /// the change `in-force-ended`), with `approval = "branch"`. The walk of the
-/// commits (`Branch`) runs on the first call only.
+/// commits (`Branch`) runs on the first call only, and each text that it reads
+/// from git is read once.
 pub struct BranchWays<'a> {
     config: &'a Config,
     git: &'a Git,
-    rev: &'a str,
-    base: &'a Corpus,
-    head: &'a Corpus,
+    /// The base revision, the base tree and the head tree. `None` if the walk
+    /// cannot run: the clone has no base for it.
+    tree: Option<(&'a str, &'a Corpus, &'a Corpus)>,
     walk: OnceCell<Branch>,
+    /// The texts of a path at a commit, as git gives them.
+    texts: std::cell::RefCell<HashMap<(String, String), Option<String>>>,
+    specs: OnceCell<Vec<String>>,
 }
 
 impl<'a> BranchWays<'a> {
@@ -740,78 +744,169 @@ impl<'a> BranchWays<'a> {
         head: &'a Corpus,
     ) -> Self {
         BranchWays {
-            config,
-            git,
-            rev,
-            base,
-            head,
-            walk: OnceCell::new(),
+            tree: Some((rev, base, head)),
+            ..Self::unavailable(config, git)
         }
     }
 
-    /// The lines of the specs whose approval comes before each commit that
-    /// changes one of `paths`, as the text at the approval commit has them. A
-    /// spec that the base tree approves is no part of it: the text of the base
-    /// gives its lines. A walk that stops gives no line.
-    pub fn lines(&self, paths: &[&str]) -> Vec<Delta> {
+    /// For a clone with no base to walk from: it gives no line, and its note
+    /// says why where the clone is shallow.
+    pub fn unavailable(config: &'a Config, git: &'a Git) -> Self {
+        BranchWays {
+            config,
+            git,
+            tree: None,
+            walk: OnceCell::new(),
+            texts: std::cell::RefCell::new(HashMap::new()),
+            specs: OnceCell::new(),
+        }
+    }
+
+    fn walk(&self) -> Option<&Branch> {
+        let (rev, base, head) = self.tree?;
+        Some(
+            self.walk
+                .get_or_init(|| Branch::read(self.config, self.git, rev, base, head)),
+        )
+    }
+
+    /// Why no approval commit of the branch counts, or `None`: a shallow clone,
+    /// or another stop of the walk (ADR 0012).
+    pub fn note(&self) -> Option<String> {
         if self.config.change_approval != config::Approval::Branch {
+            return None;
+        }
+        match self.walk() {
+            Some(walk) => walk.stopped().map(Fail::sentence),
+            None => self
+                .git
+                .is_shallow()
+                .then(|| Fail::new(Reason::Shallow).sentence()),
+        }
+    }
+
+    /// The texts of the paths at the commits, in one read of git for the texts
+    /// that no earlier call read.
+    fn texts(&self, wanted: &[(String, String)]) -> Vec<Option<String>> {
+        let mut cache = self.texts.borrow_mut();
+        let missing: Vec<(String, String)> = wanted
+            .iter()
+            .filter(|w| !cache.contains_key(*w))
+            .cloned()
+            .collect();
+        if !missing.is_empty()
+            && let Ok(read) = self.git.read_at(&missing)
+        {
+            for (w, t) in missing.into_iter().zip(read) {
+                cache.insert(w, t.map(|t| String::from_utf8_lossy(&t).into_owned()));
+            }
+        }
+        wanted
+            .iter()
+            .map(|w| cache.get(w).cloned().flatten())
+            .collect()
+    }
+
+    /// The paths of the specs of the changes that are not `closed`, in the head
+    /// and, for a folder that the head does not have, in the base.
+    fn specs(&self, base: &Corpus, head: &Corpus) -> &[String] {
+        self.specs.get_or_init(|| {
+            let in_head = change::collect(head);
+            let in_base = change::collect(base);
+            let mut specs: Vec<String> = Vec::new();
+            for (tree, list, is_base) in [(head, &in_head, false), (base, &in_base, true)] {
+                for ch in list {
+                    let Some(spec) = &ch.spec else { continue };
+                    if ch.intent_status() == "closed"
+                        || (is_base && in_head.iter().any(|h| h.dir == ch.dir))
+                    {
+                        continue;
+                    }
+                    specs.push(tree.docs[spec.doc as usize].path.clone());
+                }
+            }
+            specs
+        })
+    }
+
+    /// True if the document at `path`, as `text` has it, holds the requirement
+    /// `key` in force.
+    fn holds(&self, path: &str, text: &str, key: &str) -> bool {
+        let docs = vec![(path.to_string(), Arc::new(parse(text)))];
+        let corpus = Corpus::build(self.config, vec![path.to_string()], docs);
+        corpus
+            .docs
+            .iter()
+            .any(|d| crate::check::in_force(self.config, d) && d.req(key).is_some())
+    }
+
+    /// The index of the first commit of the walk that takes the requirement
+    /// `key` out of the document at one of `paths`. With one commit that changes
+    /// the document, it is that commit, and git reads nothing. The working tree
+    /// has the index after the last commit.
+    fn removed_at(&self, walk: &Branch, paths: &[&str], key: &str, head: &Corpus) -> usize {
+        let mut touches: Vec<usize> = paths.iter().flat_map(|p| walk.touched_at(p)).collect();
+        touches.sort_unstable();
+        touches.dedup();
+        let last = touches.last().copied().unwrap_or(0);
+        if touches.len() < 2 {
+            return last;
+        }
+        let wanted: Vec<(String, String)> = touches
+            .iter()
+            .filter_map(|&i| walk.commit_at(i))
+            .flat_map(|c| paths.iter().map(move |p| (c.to_string(), p.to_string())))
+            .collect();
+        let texts = self.texts(&wanted);
+        let text_of = |commit: &str, path: &str| {
+            wanted
+                .iter()
+                .position(|(c, p)| c == commit && p == path)
+                .and_then(|k| texts[k].as_deref())
+        };
+        for &i in &touches {
+            let holds = match walk.commit_at(i) {
+                Some(c) => paths
+                    .iter()
+                    .any(|p| text_of(c, p).is_some_and(|t| self.holds(p, t, key))),
+                None => paths.iter().any(|p| {
+                    head.by_path.get(*p).is_some_and(|&d| {
+                        let d = &head.docs[d as usize];
+                        crate::check::in_force(self.config, d) && d.req(key).is_some()
+                    })
+                }),
+            };
+            if !holds {
+                return i;
+            }
+        }
+        last
+    }
+
+    /// The lines of the specs that an approval commit approves before the commit
+    /// that takes the requirement `key` out of the document at one of `paths`, as
+    /// the text at that approval commit has them. A spec that the base tree
+    /// approves is no part of it: the text of the base gives its lines. A walk
+    /// that stops gives no line.
+    pub fn lines(&self, paths: &[&str], key: &str) -> Vec<Delta> {
+        let (Some(walk), Some((_, base, head))) = (self.walk(), self.tree) else {
+            return Vec::new();
+        };
+        if self.config.change_approval != config::Approval::Branch || walk.stopped().is_some() {
             return Vec::new();
         }
-        let walk = self
-            .walk
-            .get_or_init(|| Branch::read(self.config, self.git, self.rev, self.base, self.head));
-        if walk.stopped().is_some() {
-            return Vec::new();
-        }
-        let in_head = change::collect(self.head);
-        let in_base = change::collect(self.base);
-        let mut specs: Vec<String> = Vec::new();
-        for (tree, list, is_base) in [(self.head, &in_head, false), (self.base, &in_base, true)] {
-            for ch in list {
-                let Some(spec) = &ch.spec else { continue };
-                if ch.intent_status() == "closed"
-                    || (is_base && in_head.iter().any(|h| h.dir == ch.dir))
-                {
-                    continue;
-                }
-                specs.push(tree.docs[spec.doc as usize].path.clone());
+        let at = self.removed_at(walk, paths, key, head);
+        let mut wanted: Vec<(String, String)> = Vec::new();
+        for spec in self.specs(base, head) {
+            if let Ok(Source::Branch(a)) = walk.approval_before(spec, at) {
+                wanted.push((a.commit, spec.clone()));
             }
         }
-        let mut out: Vec<Delta> = Vec::new();
-        for spec in specs {
-            let mut used: Vec<Approval> = Vec::new();
-            let mut held = true;
-            for p in paths {
-                match walk.artifact(p, &spec, "approved") {
-                    Ok(u) => used.extend(u),
-                    Err(_) => held = false,
-                }
-            }
-            let mut commits: Vec<String> = used.iter().map(|a| a.commit.clone()).collect();
-            commits.sort();
-            commits.dedup();
-            if !held || commits.is_empty() {
-                continue;
-            }
-            let wanted: Vec<(String, String)> =
-                commits.iter().map(|c| (c.clone(), spec.clone())).collect();
-            let Ok(texts) = self.git.read_at(&wanted) else {
-                continue;
-            };
-            let mut sets = texts.iter().map(|t| match t {
-                Some(t) => remove_lines_of(&String::from_utf8_lossy(t)),
-                None => Vec::new(),
-            });
-            let Some(mut lines) = sets.next() else {
-                continue;
-            };
-            // A line counts if each approval has it.
-            for other in sets {
-                lines.retain(|l| other.iter().any(|o| o.target() == l.target()));
-            }
-            out.extend(lines);
-        }
-        out
+        self.texts(&wanted)
+            .iter()
+            .flatten()
+            .flat_map(|t| remove_lines_of(t))
+            .collect()
     }
 }
 

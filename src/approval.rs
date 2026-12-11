@@ -463,6 +463,23 @@ impl Branch {
             .max()
     }
 
+    /// The indexes of the commits that changed `path`, the oldest first. A path
+    /// that no commit changed has the index of the working tree only.
+    pub fn touched_at(&self, path: &str) -> Vec<usize> {
+        self.touches_of(path)
+    }
+
+    /// The commit at the index `i` of the walk, or `None` for the working tree.
+    pub fn commit_at(&self, i: usize) -> Option<&str> {
+        self.commits.get(i).map(String::as_str)
+    }
+
+    /// Where the approval of the artifact `path` is before the commit `i`: the
+    /// base tree, or an approval commit of the branch that the head still holds.
+    pub fn approval_before(&self, path: &str, i: usize) -> Result<Source, Fail> {
+        self.need(path, "approved", i)
+    }
+
     /// The reason that stops the rule, or `None`.
     pub fn stopped(&self) -> Option<&Fail> {
         self.stop.as_ref()

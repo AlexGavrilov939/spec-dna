@@ -1588,7 +1588,7 @@ fn transitions_from(
 
 /// True if a document is in force in the tree. `config` is the configuration
 /// that read the tree.
-fn in_force(config: &Config, d: &Doc) -> bool {
+pub(crate) fn in_force(config: &Config, d: &Doc) -> bool {
     let status = match d.ty {
         DocType::Decision => d.status_str() == "accepted",
         DocType::Rule | DocType::Requirements | DocType::Interface | DocType::Procedure => {
@@ -1693,7 +1693,7 @@ enum End<'a> {
 
 /// The message of SD205 after the name of the base document: the end, then the
 /// way of the type under the policy of the project.
-fn ended_message(config: &Config, b: &Doc, end: &End) -> String {
+fn ended_message(config: &Config, b: &Doc, end: &End, note: Option<&str>) -> String {
     let delta = config.change_policy != ChangePolicy::None && !b.reqs.is_empty();
     let way = match b.ty {
         DocType::Decision => {
@@ -1731,10 +1731,11 @@ fn ended_message(config: &Config, b: &Doc, end: &End) -> String {
                 n => format!(" and {n} more"),
             };
             format!(
-                "takes the requirements {} out of force; restore them, or name them in the `Delta` of a spec that is approved before this change (in the base, or by an approval commit), as {}{more}, or move each one with `spec-dna mv {}#<key>`",
+                "takes the requirements {} out of force; restore them, or name them in the `Delta` of a spec that is approved before this change (in the base, or by an approval commit), as {}{more}, or move each one with `spec-dna mv {}#<key>`{}",
                 keys.join(", "),
                 lines.join(", "),
-                b.id
+                b.id,
+                note.map_or(String::new(), |n| format!("; {n}"))
             )
         }
     }
@@ -1757,7 +1758,6 @@ fn in_force_ended(
         if !in_force(base_config, b) {
             continue;
         }
-        let approved = std::cell::OnceCell::new();
         // The same file, as the head configuration reads it.
         let same = read.by_path.get(&b.path).map(|&i| &read.docs[i as usize]);
         let h = match head.lookup.get(&canonical(&b.id)).map(Vec::as_slice) {
@@ -1827,16 +1827,11 @@ fn in_force_ended(
                                 continue;
                             }
                         }
+                        // A line names the requirement itself, as the base resolves
+                        // it. Another requirement that the same name reaches in
+                        // the head is no way for this one.
                         let names = |line: &change::Delta| {
-                            let target = line.target();
-                            req_at(base, &target) == Some((bi as u32, ri))
-                                || (now.is_some() && req_at(head, &target) == now)
-                                || (line.key == r.key
-                                    && matches!(
-                                        head.resolve(&line.id),
-                                        Res::Found(i, None, _)
-                                            if std::ptr::eq(&head.docs[i as usize], h)
-                                    ))
+                            req_at(base, &line.target()) == Some((bi as u32, ri))
                         };
                         // The walk of the branch runs only for a requirement
                         // that the text of the base does not name.
@@ -1845,10 +1840,7 @@ fn in_force_ended(
                             .iter()
                             .any(names)
                             || ways.is_some_and(|w| {
-                                approved
-                                    .get_or_init(|| w.lines(&[&b.path, &h.path]))
-                                    .iter()
-                                    .any(names)
+                                w.lines(&[&b.path, &h.path], &r.key).iter().any(names)
                             });
                         if !named {
                             lost.push(r);
@@ -1890,7 +1882,15 @@ fn in_force_ended(
                 b.id,
                 b.ty.name(),
                 b.status_str(),
-                ended_message(config, b, &end)
+                ended_message(
+                    config,
+                    b,
+                    &end,
+                    // Why the approval commits of the branch do not count.
+                    ways.filter(|_| matches!(end, End::Requirements(_)))
+                        .and_then(BranchWays::note)
+                        .as_deref()
+                )
             ),
         });
     }

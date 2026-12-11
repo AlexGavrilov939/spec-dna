@@ -79,6 +79,14 @@ fn stale_with_a_note_on(note: &str) -> Repo {
 /// The number of `git` programs that the command starts. The program `git` in
 /// `shim` logs one line for each call and then runs the real one.
 fn git_calls(r: &Repo, args: &[&str]) -> (usize, String) {
+    let (calls, code, out, err) = git_calls_any(r, args);
+    assert_eq!(code, 0, "{out}{err}");
+    (calls, out)
+}
+
+/// Like `git_calls`, for a command that can exit with code 1. It returns the
+/// number of programs, the exit code, stdout and stderr.
+fn git_calls_any(r: &Repo, args: &[&str]) -> (usize, i32, String, String) {
     // Outside the repository, so that the program and its log are no untracked file
     // of the tree that the command reads.
     // The name of the repository keeps 2 tests of this binary apart.
@@ -107,10 +115,9 @@ fn git_calls(r: &Repo, args: &[&str]) -> (usize, String) {
     let _ = std::fs::remove_file(&log);
     let path = path_with(&shim);
     let (code, out, err) = r.run_env(args, &[("PATH", &path)], &[]);
-    assert_eq!(code, 0, "{out}{err}");
     let calls = std::fs::read_to_string(&log).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&aux);
-    (calls.lines().count(), out)
+    (calls.lines().count(), code, out, err)
 }
 
 /// The cost of the state with a stale record, in git programs. A change that adds
@@ -221,3 +228,91 @@ fn a_diff_that_ends_no_document_costs_check_no_new_git_program() {
 
 const CHECK_TEXT: usize = 22;
 const CHECK_CONFIG: usize = 26;
+
+/// A project with `docs` documents of 2 requirements each. A change `drop` has a
+/// `draft` spec with a line `REMOVE` for the first requirement of each one. With
+/// `approval = "branch"`, an approver approves the spec, and then one commit
+/// drops the first requirement of each document (`ended` documents).
+fn ended_requirements(docs: usize, ended: bool) -> Repo {
+    let owner = "owner@example.org";
+    let r = Repo::with_config(&format!(
+        "profile = \"standard\"\n\n[change]\npolicy = \"three-class\"\napproval = \"branch\"\napprovers = [\"{owner}\"]\n\n[rules]\nSD608 = \"off\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[layers.requirements]\ntypes = [\"requirements\"]\n\n[layers.intent]\ntypes = [\"intent\", \"spec\", \"plan\"]\nmoves-to = [\"requirements\"]\nkeep = \"until-finished\"\n"
+    ));
+    let doc = |n: usize, first: bool| {
+        let one = format!("- **one-{n}**: The pump {n} SHALL run.\n");
+        let two = format!("- **two-{n}**: The pump {n} SHALL stop.\n");
+        format!(
+            "---\nstatus: active\n---\n# Pump {n}\n\n## Requirements\n\n{}{two}",
+            if first { one } else { String::new() }
+        )
+    };
+    for n in 1..=docs {
+        r.write(&format!("docs/requirements/pump-{n}.md"), &doc(n, true));
+    }
+    r.commit("documents");
+    let mut lines = String::new();
+    for n in 1..=docs {
+        let id = format!("requirements/pump-{n}#one-{n}");
+        let (code, out, err) = r.run(&["show", &id, "--json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let hash = out.split("\"hash\":\"").nth(1).unwrap();
+        lines.push_str(&format!(
+            "- REMOVE {id}@{}\n",
+            hash.split('"').next().unwrap()
+        ));
+    }
+    r.write(
+        "docs/intent/drop/intent.md",
+        "---\nstatus: accepted\nclass: routine\n---\n# Drop\n\n## Intent\n\nDrop.\n",
+    );
+    r.write(
+        "docs/intent/drop/spec.md",
+        &format!("---\nstatus: draft\n---\n# Drop\n\n## Delta\n\n{lines}"),
+    );
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "work"]);
+    let spec = r.read("docs/intent/drop/spec.md");
+    r.write(
+        "docs/intent/drop/spec.md",
+        &spec.replacen("status: draft", "status: approved", 1),
+    );
+    r.commit_env("approve the spec", &[("GIT_AUTHOR_EMAIL", owner)]);
+    if ended {
+        for n in 1..=docs {
+            r.write(&format!("docs/requirements/pump-{n}.md"), &doc(n, false));
+        }
+    } else {
+        r.write(
+            "docs/intent/drop/intent.md",
+            &format!("{}\nMore.\n", r.read("docs/intent/drop/intent.md")),
+        );
+    }
+    r.commit("work");
+    r
+}
+
+/// The cost of `check` where documents end under `approval = "branch"`: the texts
+/// of the approved spec are read once for all of them, not once for each one.
+#[test]
+fn ended_requirements_under_approval_branch_cost_few_git_programs() {
+    let (none, _, _, _) =
+        git_calls_any(&ended_requirements(8, false), &["check", "--base", "main"]);
+    let r = ended_requirements(8, true);
+    let (few, code, out, err) = git_calls_any(&r, &["check", "--base", "main"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("SD205"), "{out}");
+    let (many, code, out, err) =
+        git_calls_any(&ended_requirements(16, true), &["check", "--base", "main"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // The ended documents add a constant number of programs: the walk of the
+    // commits and one read of the texts (37 against 29 when this test was written).
+    assert!(
+        few <= none + 8,
+        "8 ended documents run {few} programs, no ended document {none}"
+    );
+    assert!(
+        many <= few,
+        "16 ended documents run {many} programs, 8 run {few}"
+    );
+}

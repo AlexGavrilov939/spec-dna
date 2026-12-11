@@ -2147,3 +2147,158 @@ fn a_moved_requirement_with_a_changed_word_or_number_gives_sd205() {
     }
     f.done();
 }
+
+// --- a line clears the requirement that it names, and the reason of a stop ---
+
+/// A requirements document `BRAKE` whose requirement `stop` has another text
+/// than the one of `R`.
+const BRAKE: Doc = Doc {
+    id: "requirements/brake",
+    ty: "requirements",
+    status: "active",
+    layer: "requirements",
+    body: "# Brake\n\n## Requirements\n\n- **stop**: The brake SHALL NOT stop the pump.\n",
+};
+
+/// The base has an approved spec with `REMOVE requirements/brake#stop`. The
+/// change deletes `requirements/pump#stop` and gives `brake#stop` the alias
+/// `requirements/pump#stop`. The line names `brake#stop` only, so the loss of
+/// `pump#stop` has no way.
+#[test]
+fn a_line_that_names_another_requirement_does_not_clear_the_lost_one() {
+    let mut f = Failures::default();
+    for profile in PROFILES {
+        let c = Config::new(profile);
+        let mut files = files_of(&ALL);
+        files.push((BRAKE.path(), BRAKE.text("")));
+        let h = hash(&project_with(&c, &files), "requirements/brake#stop");
+        files.push((
+            LIMIT_INTENT.into(),
+            "---\nstatus: accepted\nclass: higher-risk\n---\n# Limit\n\n## Intent\n\nText.\n"
+                .into(),
+        ));
+        files.push((
+            LIMIT_SPEC.into(),
+            format!(
+                "---\nstatus: approved\n---\n# Limit\n\n## Delta\n\n- REMOVE requirements/brake#stop@{h}\n"
+            ),
+        ));
+        let r = project_with(&c, &files);
+        r.write(&R.path(), &R.without_requirement());
+        let text = BRAKE.text("").replace(
+            "pump.\n",
+            "pump. <!-- aliases: requirements/pump#stop -->\n",
+        );
+        r.write(&BRAKE.path(), &text);
+        let intent = r.read(LIMIT_INTENT);
+        r.write(LIMIT_INTENT, &format!("{intent}\nThe limit goes.\n"));
+        let result = gate(&r);
+        f.expect_sd205(
+            "swap",
+            profile,
+            &result,
+            &R,
+            &["takes the requirements `stop` out of force"],
+        );
+    }
+    f.done();
+}
+
+/// The first line of a spec with one more line, by the approver, after a step
+/// back: approve, work that drops `fill`, draft, add the line for `drain`,
+/// approve, work that drops `drain`.
+#[test]
+fn a_rework_with_2_approval_commits_passes() {
+    let mut f = Failures::default();
+    for profile in BRANCH_PROFILES {
+        let mut c = Config::new(profile);
+        c.branch = true;
+        let r = project_with_a_spec_for(&c, "requirements/tank#fill");
+        let drain = hash(&r, "requirements/tank#drain");
+        approve_the_spec(&r);
+        r.commit_env("approve the spec", &[("GIT_AUTHOR_EMAIL", OWNER)]);
+        let tank = |keys: &[&str]| {
+            let lines: String = keys
+                .iter()
+                .map(|k| format!("- **{k}**: The tank SHALL {k} in 5 minutes.\n"))
+                .collect();
+            format!("---\nstatus: active\n---\n# Tank\n\n## Requirements\n\n{lines}")
+        };
+        r.write(&TANK.path(), &tank(&["drain"]));
+        r.commit("work: drop fill");
+        let text = r.read(LIMIT_SPEC);
+        r.write(
+            LIMIT_SPEC,
+            &text.replacen("status: approved", "status: draft", 1),
+        );
+        r.commit("rework: draft");
+        let text = r.read(LIMIT_SPEC);
+        r.write(
+            LIMIT_SPEC,
+            &format!("{text}- REMOVE requirements/tank#drain@{drain}\n"),
+        );
+        r.commit("rework: add the line");
+        approve_the_spec(&r);
+        r.commit_env("approve the spec again", &[("GIT_AUTHOR_EMAIL", OWNER)]);
+        r.write(&TANK.path(), &tank(&[]));
+        let intent = r.read(LIMIT_INTENT);
+        r.write(LIMIT_INTENT, &format!("{intent}\nThe limit goes.\n"));
+        let result = gate(&r);
+        f.expect_way("rework", profile, &result);
+    }
+    f.done();
+}
+
+/// A project with the `accepted` intent `limit` and its `draft` spec with the
+/// one line `REMOVE <target>`, and the document `TANK`.
+fn project_with_a_spec_for(c: &Config, target: &str) -> Repo {
+    let mut files = files_of(&ALL);
+    files.push((TANK.path(), TANK.text("")));
+    let h = hash(&project_with(c, &files), target);
+    files.push((
+        LIMIT_INTENT.into(),
+        "---\nstatus: accepted\nclass: higher-risk\n---\n# Limit\n\n## Intent\n\nText.\n".into(),
+    ));
+    files.push((
+        LIMIT_SPEC.into(),
+        format!("---\nstatus: draft\n---\n# Limit\n\n## Delta\n\n- REMOVE {target}@{h}\n"),
+    ));
+    project_with(c, &files)
+}
+
+/// The `check` of a shallow clone says why no approval commit counts.
+#[test]
+fn a_shallow_clone_gives_the_reason_with_the_sd205() {
+    let mut f = Failures::default();
+    for depth in [1, 2] {
+        let mut c = Config::new("standard");
+        c.branch = true;
+        let src = project_with_a_spec_for(&c, "requirements/pump#stop");
+        approve_the_spec(&src);
+        src.commit_env("approve the spec", &[("GIT_AUTHOR_EMAIL", OWNER)]);
+        src.write(&R.path(), &R.without_requirement());
+        src.commit("work");
+        let dst = Repo::empty();
+        shallow_clone(&src.dir, &dst.dir, depth);
+        let tip = src.git_out(&["rev-parse", "main"]);
+        dst.git(&[
+            "fetch",
+            "-q",
+            "--depth",
+            "1",
+            "origin",
+            &format!("{tip}:refs/remotes/origin/main"),
+        ]);
+        origin_head(&dst.dir, &tip);
+        let (code, out, err) = dst.run(&["check", "--base", "origin/main"]);
+        let result = (code, format!("{out}{err}"));
+        f.expect_sd205(
+            &format!("shallow {depth}"),
+            "standard",
+            &result,
+            &R,
+            &["fetch-depth: 0", "shallow"],
+        );
+    }
+    f.done();
+}
