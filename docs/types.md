@@ -96,8 +96,8 @@ A document in force and each of its requirements end only in the way of the type
 
 | What ends | Its way |
 | --- | --- |
-| A `decision` | The status `superseded`, with an `accepted` successor that names it in `supersedes` |
-| A requirement of a `rule`, `requirements` or `interface` document | A `REMOVE` line in the `Delta` of an `approved` spec, of a change that is not `closed`. The line is in the approved text, so a line that the branch adds after the approval does not count ([SD205](diagnostics.md#ids-and-keys-sd201-to-sd205)). As an alternative, a move with `spec-dna mv <id>#<key>` to a document in force of the same type |
+| A `decision` | The status `superseded`, with an `accepted` decision that names it in `supersedes`. That decision is in a layer with `keep = "forever"`: an intent is no successor |
+| A requirement of a `rule`, `requirements` or `interface` document | A `REMOVE` line in the `Delta` of an `approved` spec, of a change that is not `closed`. The line is in the approved text, so a line that the branch adds after the approval does not count ([SD205](diagnostics.md#ids-and-keys-sd201-to-sd205)). As an alternative, a move with `spec-dna mv <id>#<key>` to a document in force of the same type. The moved text must keep the hash of the base. For an `interface`, the layer `intent` must list `interfaces` in `moves-to`, or SD914 reports the line |
 | A `rule`, `requirements` or `interface` document with no requirement left, and a `procedure` | The status `retired`, or `superseded` with a successor |
 
 - With `[change] policy = "none"`, a project has no delta. A requirement can then leave with no line. A document can then get its end status while it still has requirements.
