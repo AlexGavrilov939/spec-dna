@@ -2302,3 +2302,262 @@ fn a_shallow_clone_gives_the_reason_with_the_sd205() {
     }
     f.done();
 }
+
+// --- the findings of the first acceptance ---
+
+/// `LEGACY`: a second root with its own profile.
+const LEGACY_ROOT: &str = "\n[[roots]]\npath = \"legacy\"\ntype = \"mixed\"\nprofile = \"lite\"\n";
+
+/// A project whose root `legacy` sets `profile = "lite"`. The base has a
+/// document of the root `legacy`, so the root is no empty folder.
+fn with_a_lite_root(profile: &'static str, extra: &[(String, String)]) -> Repo {
+    let mut c = Config::new(profile);
+    c.more_roots = LEGACY_ROOT.to_string();
+    let mut files = files_of(&ALL);
+    files.push((
+        "legacy/notes.md".into(),
+        "---\ntype: research\n---\n# Notes\n\nText.\n".into(),
+    ));
+    files.extend(extra.iter().cloned());
+    project_with(&c, &files)
+}
+
+/// A hand move of `d` into `to`, with its id as an alias and the type `research`.
+fn hand_move_to_research(r: &Repo, d: &Doc, to: &str) {
+    remove(r, &d.path());
+    r.write(
+        to,
+        &format!(
+            "---\ntype: research\nstatus: active\naliases:\n  - {}\n---\n{}",
+            d.id, d.body
+        ),
+    );
+}
+
+#[test]
+fn a_move_into_a_root_with_a_lite_profile_gives_an_error_sd205() {
+    let mut f = Failures::default();
+    for (profile, d) in [("standard", &D), ("strict", &R)] {
+        let r = with_a_lite_root(profile, &[]);
+        hand_move_to_research(&r, d, "legacy/old/moved.md");
+        let result = gate(&r);
+        // The base root sets the severity: the stricter one counts.
+        f.expect_sd205(
+            "second root, lite",
+            profile,
+            &result,
+            d,
+            &["gives it the type `research`"],
+        );
+    }
+    f.done();
+}
+
+#[test]
+fn guard_a_move_out_of_a_root_with_a_lite_profile_gives_an_error_sd205() {
+    let mut f = Failures::default();
+    // The document is in force in the root `legacy`, and it moves to `docs`.
+    let moved = Doc {
+        id: "old/pump-kind",
+        ty: "decision",
+        status: "accepted",
+        layer: "decisions",
+        body: D.body,
+    };
+    let r = with_a_lite_root(
+        "standard",
+        &[(
+            "legacy/old/pump-kind.md".into(),
+            "---\ntype: decision\nstatus: accepted\n---\n# Pump kind\n\n## Decision Outcome\n\nUse a diaphragm pump.\n".into(),
+        )],
+    );
+    remove(&r, "legacy/old/pump-kind.md");
+    r.write(
+        "docs/research/pump-kind.md",
+        &format!(
+            "---\ntype: research\nstatus: active\naliases:\n  - {}\n---\n{}",
+            moved.id, moved.body
+        ),
+    );
+    let result = gate(&r);
+    f.expect_sd205(
+        "move out of a lite root",
+        "standard",
+        &result,
+        &moved,
+        &["gives it the type `research`"],
+    );
+    f.done();
+}
+
+#[test]
+fn guard_the_same_move_in_a_lite_project_stays_a_warning() {
+    let mut f = Failures::default();
+    for d in [&D, &R] {
+        let r = with_a_lite_root("lite", &[]);
+        hand_move_to_research(&r, d, "legacy/old/moved.md");
+        let result = gate(&r);
+        f.expect_sd205(
+            "lite project",
+            "lite",
+            &result,
+            d,
+            &["gives it the type `research`"],
+        );
+    }
+    f.done();
+}
+
+/// The 2 steps of a retype that keeps the old id as an alias of a scratch file.
+/// The first pull request gives the type `research` and `was-type`.
+fn retype_with_a_holder(c: &Config) -> (i32, String) {
+    let r = project(c);
+    r.write(
+        &D.path(),
+        &format!(
+            "---\ntype: research\nwas-type: note\nstatus: active\n---\n{}",
+            D.body
+        ),
+    );
+    r.write(
+        "docs/scratch/holder.md",
+        &format!(
+            "---\ntype: research\naliases:\n  - {}\n---\n# Holder\n\nText.\n",
+            D.id
+        ),
+    );
+    gate(&r)
+}
+
+#[test]
+fn a_new_sd201_that_a_rule_sets_to_a_warning_does_not_silence_sd205() {
+    let mut c = Config::new("standard");
+    c.rules = "SD201 = \"warning\"\n".to_string();
+    let result = retype_with_a_holder(&c);
+    let mut f = Failures::default();
+    f.expect_sd205(
+        "SD201 warning",
+        "standard",
+        &result,
+        &D,
+        &["gives it the type `research`"],
+    );
+    if lines_of(&result.1, "SD201")
+        .iter()
+        .any(|l| !l.contains(": warning SD201 "))
+    {
+        f.push("SD201 warning", "SD201 is no warning".into(), &result.1);
+    }
+    f.done();
+}
+
+#[test]
+fn a_status_code_that_a_rule_sets_to_a_warning_does_not_silence_sd205() {
+    let mut f = Failures::default();
+    // The status takes the requirements out of force, and the code that
+    // reports it is a warning.
+    for (code, status) in [
+        ("SD401", "draft"),
+        ("SD304", "dormant"),
+        ("SD402", "superseded"),
+    ] {
+        let mut c = Config::new("standard");
+        c.rules = format!("{code} = \"warning\"\n");
+        let r = project(&c);
+        r.write(
+            &R.path(),
+            &R.text("")
+                .replacen("status: active", &format!("status: {status}"), 1),
+        );
+        let result = gate(&r);
+        f.expect_sd205(
+            &format!("{code} warning"),
+            "standard",
+            &result,
+            &R,
+            &["takes the requirements "],
+        );
+        let reported = lines_of(&result.1, code);
+        if reported.len() != 1 || !reported[0].contains(": warning ") {
+            f.push(code, format!("{code} is no 1 warning"), &result.1);
+        }
+    }
+    f.done();
+}
+
+#[test]
+fn guard_a_new_sd201_error_still_silences_the_duplicate_sd205() {
+    let mut f = Failures::default();
+    let result = retype_with_a_holder(&Config::new("standard"));
+    let both = lines_of(&result.1, "SD201").len() + lines_of(&result.1, "SD205").len();
+    if lines_of(&result.1, "SD201").is_empty() || both != lines_of(&result.1, "SD201").len() {
+        f.push("SD201 error", "SD205 beside SD201".into(), &result.1);
+    }
+    if !result.1.contains(": error SD201 ") || result.0 != 1 {
+        f.push("SD201 error", "no error SD201".into(), &result.1);
+    }
+    f.done();
+}
+
+/// A project whose base has the `approved` spec of the change `limit`, with the
+/// line `REMOVE` for `target` and the hash of `of`.
+fn project_with_a_hash(c: &Config, target: &str, of: &str) -> Repo {
+    let mut files = files_of(&ALL);
+    files.push((TANK.path(), TANK.text("")));
+    let h = hash(&project_with(c, &files), of);
+    files.push((
+        LIMIT_INTENT.into(),
+        "---\nstatus: accepted\nclass: higher-risk\n---\n# Limit\n\n## Intent\n\nText.\n".into(),
+    ));
+    files.push((
+        LIMIT_SPEC.into(),
+        format!("---\nstatus: approved\n---\n# Limit\n\n## Delta\n\n- REMOVE {target}@{h}\n"),
+    ));
+    project_with(c, &files)
+}
+
+/// The requirement of `R` leaves, and the spec stays as it is.
+fn drop_without_the_spec(r: &Repo) -> (i32, String) {
+    r.write(&R.path(), &R.without_requirement());
+    // A file of the change is in the diff, so SD921 does not fire.
+    let intent = r.read(LIMIT_INTENT);
+    r.write(LIMIT_INTENT, &format!("{intent}\nThe limit goes.\n"));
+    gate(r)
+}
+
+#[test]
+fn a_remove_line_with_another_hash_does_not_clear_sd205() {
+    let mut f = Failures::default();
+    for profile in PROFILES {
+        // The hash of another requirement of the base.
+        let r = project_with_a_hash(
+            &Config::new(profile),
+            "requirements/pump#stop",
+            "interfaces/bus#frame",
+        );
+        let result = drop_without_the_spec(&r);
+        f.expect_sd205(
+            "another hash",
+            profile,
+            &result,
+            &R,
+            &["takes the requirements "],
+        );
+    }
+    f.done();
+}
+
+#[test]
+fn guard_a_remove_line_with_the_hash_of_the_base_clears_sd205() {
+    let mut f = Failures::default();
+    for profile in PROFILES {
+        let r = project_with_a_hash(
+            &Config::new(profile),
+            "requirements/pump#stop",
+            "requirements/pump#stop",
+        );
+        let result = drop_without_the_spec(&r);
+        f.expect_way("the hash of the base", profile, &result);
+    }
+    f.done();
+}
