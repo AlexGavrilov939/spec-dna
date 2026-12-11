@@ -1601,22 +1601,47 @@ fn in_force(config: &Config, d: &Doc) -> bool {
     status && doc_layer(config, d).is_some_and(|l| config.layers.layers()[l].keep == Keep::Forever)
 }
 
-/// True if SD304, SD401 or SD402 reports the status of the head document `h`.
-/// `was` is the document of the base that SD401 compares `h` with.
-fn status_reported(config: &Config, head: &Corpus, was: Option<&Doc>, h: &Doc) -> bool {
+/// True if SD304, SD401 or SD402 reports the status of the head document `h` as
+/// a new finding of this run. `was` is the document of the base that SD401
+/// compares `h` with, and `base` is its tree. A defect that the base has
+/// already is no new finding, so it does not count.
+fn status_reported(
+    config: &Config,
+    (base, head): (&Corpus, &Corpus),
+    was: Option<&Doc>,
+    h: &Doc,
+) -> bool {
     let on = |code| config.severity(code, config.root_of(&h.path)).is_some();
-    let invalid = h.ty.has_status() && !h.type_failed && !h.ty.statuses().contains(&h.status_str());
+    let invalid =
+        |d: &Doc| d.ty.has_status() && !d.type_failed && !d.ty.statuses().contains(&d.status_str());
+    let no_successor = |c: &Corpus, d: &Doc| d.status_str() == "superseded" && !has_successor(c, d);
     let step_back = was.filter(|b| b.ty == h.ty).is_some_and(|b| {
         matches!(
             (b.status.as_deref(), h.status.as_deref()),
             (Some(from), Some(to)) if !transition_ok(h.ty, from, to)
         )
     });
-    (invalid && on(Code::StatusInvalid))
+    (invalid(h)
+        && on(Code::StatusInvalid)
+        && !was.is_some_and(|w| invalid(w) && w.status == h.status))
         || (step_back && on(Code::StatusTransition))
-        || (h.status_str() == "superseded"
+        || (no_successor(head, h)
             && on(Code::SupersededWithoutSuccessor)
-            && !has_successor(head, h))
+            && !was.is_some_and(|w| no_successor(base, w)))
+}
+
+/// True if a decision that is `accepted`, in a layer that keeps documents
+/// forever, names `d` in `supersedes` (the way of a decision). An intent is no
+/// such decision.
+fn has_decision_successor(config: &Config, head: &Corpus, d: &Doc) -> bool {
+    head.docs.iter().any(|s| {
+        s.ty == DocType::Decision
+            && s.status_str() == "accepted"
+            && doc_layer(config, s).is_some_and(|l| config.layers.layers()[l].keep == Keep::Forever)
+            && s.supersedes
+                .iter()
+                .any(|(t, _)| found(head.resolve(t)) == head.by_path.get(&d.path).copied())
+    })
 }
 
 /// The requirement that `target` names, as indices of the document and of the
@@ -1661,6 +1686,9 @@ enum End<'a> {
     Layer(&'a str),
     Requirements(Vec<&'a Req>),
     Configuration,
+    /// A decision that has the status `superseded` and no decision that
+    /// supersedes it.
+    NoSuccessor(&'a str),
 }
 
 /// The message of SD205 after the name of the base document: the end, then the
@@ -1669,10 +1697,10 @@ fn ended_message(config: &Config, b: &Doc, end: &End) -> String {
     let delta = config.change_policy != ChangePolicy::None && !b.reqs.is_empty();
     let way = match b.ty {
         DocType::Decision => {
-            "set the status `superseded`, with an accepted successor that names it in `supersedes`"
+            "set the status `superseded`, with an `accepted` decision, in a layer that keeps documents forever, that names it in `supersedes`"
         }
         _ if delta => {
-            "take out each requirement with a `REMOVE` line of an approved delta or with `spec-dna mv`, then set the status `retired`, or `superseded` with a successor"
+            "take out each requirement with a `REMOVE` line in a spec that is approved before the change, or with `spec-dna mv`, then set the status `retired`, or `superseded` with a successor"
         }
         _ => "set the status `retired`, or `superseded` with a successor",
     };
@@ -1688,6 +1716,9 @@ fn ended_message(config: &Config, b: &Doc, end: &End) -> String {
         End::Configuration => format!(
             "does not hold it after the change of spec-dna.toml; restore spec-dna.toml, or first end the document in its way: {way}"
         ),
+        End::NoSuccessor(status) => format!(
+            "ends it with the status `{status}` and no `accepted` decision that names it in `supersedes`; {way}"
+        ),
         End::Requirements(lost) => {
             let keys: Vec<String> = lost.iter().map(|r| format!("`{}`", r.key)).collect();
             let lines: Vec<String> = lost
@@ -1700,7 +1731,7 @@ fn ended_message(config: &Config, b: &Doc, end: &End) -> String {
                 n => format!(" and {n} more"),
             };
             format!(
-                "takes the requirements {} out of force; restore them, or add to the `Delta` of an approved spec {}{more}, or move each one with `spec-dna mv {}#<key>`",
+                "takes the requirements {} out of force; restore them, or name them in the `Delta` of a spec that is approved before this change (in the base, or by an approval commit), as {}{more}, or move each one with `spec-dna mv {}#<key>`",
                 keys.join(", "),
                 lines.join(", "),
                 b.id
@@ -1731,8 +1762,30 @@ fn in_force_ended(
         let same = read.by_path.get(&b.path).map(|&i| &read.docs[i as usize]);
         let h = match head.lookup.get(&canonical(&b.id)).map(Vec::as_slice) {
             Some([i]) => Some(&head.docs[*i as usize]),
-            // SD201 reports the 2 documents.
-            Some(_) => continue,
+            // SD201 reports the id that 2 documents hold, and SD205 stays silent
+            // about it. A defect of the base does not silence SD205: the document
+            // with that id of its own is the head document.
+            Some(many) => {
+                let own: Vec<&Doc> = many
+                    .iter()
+                    .map(|&i| &head.docs[i as usize])
+                    .filter(|d| canonical(&d.id) == canonical(&b.id))
+                    .collect();
+                let old = base
+                    .lookup
+                    .get(&canonical(&b.id))
+                    .is_some_and(|v| v.len() > 1);
+                match own.as_slice() {
+                    [d] if old
+                        || config
+                            .severity(Code::DuplicateId, config.root_of(&d.path))
+                            .is_none() =>
+                    {
+                        Some(*d)
+                    }
+                    _ => continue,
+                }
+            }
             None if deleted.contains(b.path.as_str()) => continue,
             None => None,
         };
@@ -1749,11 +1802,9 @@ fn in_force_ended(
                     for &ri in &b.reqs {
                         let r = &b.parsed.reqs[ri];
                         let name = format!("{}#{}", b.id, r.key);
-                        if matches!(head.resolve(&name), Res::Ambiguous(_)) {
-                            continue;
-                        }
+                        // A name that 2 documents hold as an alias is lost.
                         let now = req_at(head, &name);
-                        if let Some((d, _)) = now {
+                        if let Some((d, hri)) = now {
                             let holder = &head.docs[d as usize];
                             let was = if std::ptr::eq(holder, h) {
                                 same
@@ -1761,11 +1812,17 @@ fn in_force_ended(
                                 head_to_base(read, holder)
                             };
                             // A requirement stays in force in a document in force
-                            // of the same type.
-                            if (holder.ty == b.ty && in_force(config, holder))
-                                || (!in_force(config, holder)
-                                    && status_reported(config, head, was, holder))
-                            {
+                            // of the same type. One that an alias or a move
+                            // brings counts only with the hash of the base.
+                            let in_place =
+                                std::ptr::eq(holder, h) && holder.parsed.reqs[hri].key == r.key;
+                            let kept = if holder.ty == b.ty && in_force(config, holder) {
+                                in_place || holder.parsed.reqs[hri].hash == r.hash
+                            } else {
+                                !in_force(config, holder)
+                                    && status_reported(config, (read, head), was, holder)
+                            };
+                            if kept {
                                 continue;
                             }
                         }
@@ -1805,9 +1862,15 @@ fn in_force_ended(
                     // Only the configuration: the file of the base is out of
                     // force too. A status that the diff writes is a way.
                     && !same.is_some_and(|d| in_force(config, d))
-                    && !status_reported(config, head, same, h)
+                    && !status_reported(config, (read, head), same, h)
                 {
                     End::Configuration
+                } else if b.ty == DocType::Decision
+                    && h.status_str() == "superseded"
+                    && !has_decision_successor(config, head, h)
+                    && !status_reported(config, (read, head), same, h)
+                {
+                    End::NoSuccessor(h.status_str())
                 } else {
                     continue;
                 }
