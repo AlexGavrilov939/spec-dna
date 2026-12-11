@@ -298,6 +298,7 @@ bench/git-access/, bench/run.py      ARC
 bench/README.md, bench/.gitignore    ARC
 scripts/demo-replay.sh               INI
 scripts/demo-record.sh, tests/demo_recording.rs   INI: the demo recording of the README
+site/, scripts/site.py, tests/docs_links.rs   DOC: the pages and the navigation. REL: the workflow
 scripts/cross-build.sh               REL
 scripts/smoke.sh                     REL
 scripts/release-assets.sh            REL
