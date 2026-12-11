@@ -116,6 +116,24 @@ A profile (`lite`, `standard` or `strict`) gives the default severity of each co
 
 Reference: [commands.md](commands.md#check), [diagnostics.md](diagnostics.md), [profiles.md](profiles.md), [config.md](config.md#the-pin-comes-first).
 
+## What the gate does not catch
+
+The gate checks fixed rules on files and git. It does not read the meaning of a change. It also works only where something runs it.
+
+- An agent can reverse a decision in an amendment. `check` allows an amendment, because it is the place for a change after acceptance. A review must read each amendment.
+- 2 pull requests can remove a decision, a requirement or a rule through its front matter ([issue 257](https://github.com/AlexGavrilov939/spec-dna/issues/257)). For a decision, `check` reports nothing in each profile. For a requirement or a rule, SD921 reports the deletion, but not in `lite`, and it fails `check` only in `strict`. Until a fix, reject a pull request that adds `was-type` to such a document.
+- An agent can delete the folder of a change by hand, with open tasks, and never run `finish`. In `lite` and `standard`, `check` reports nothing for a routine change when the same diff edits a file of the plan.
+- Work with no intent and no plan passes the checks of the change process.
+- A file outside a plan is at most a warning (SD913).
+- An edit of a requirement with no intent gives SD921: nothing in `lite`, a warning in `standard`, an error in `strict`.
+- A requirement can name its proof with a `verified-by` marker, which runs no test.
+- The CI job that `init` writes runs `check` and no tests. For SD624, a job must run your tests and then `spec-dna check --reports --all` ([turn reports on](guides/test-reports.md)).
+- The profile `lite` turns most codes of the change process into warnings or turns them off. No change in `lite` needs an acceptance record.
+- No record proves who wrote it. The agent commits with your identity, so the code host is the control for approvals.
+- "Test first" and "cause first" are words in a skill. No diagnostic checks the order.
+
+With Claude Code, hooks cover a part of this list. [Agents](agents.md#the-controls-of-the-claude-code-adapter) lists each one.
+
 ## The change lifecycle
 
 A change is a folder `docs/intent/<slug>/`. It holds these documents:

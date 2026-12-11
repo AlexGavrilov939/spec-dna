@@ -12,7 +12,8 @@ This page lists each page of the documentation. The [README](../README.md) gives
 
 ## Concepts
 
-- [Concepts](concepts.md): how spec-dna works. Types, ids, layers, the gate, the change lifecycle, context and the harness.
+- [Concepts](concepts.md): how spec-dna works. Types, ids, layers, the gate and its limits, the change lifecycle, context and the harness.
+- [The lifecycle](lifecycle.md): the skills, commands, codes and hooks of each stage of a change.
 - [Glossary](glossary.md): each term and its meaning.
 
 ## Guides
