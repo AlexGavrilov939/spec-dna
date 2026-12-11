@@ -37,7 +37,7 @@ The script installs the binary to `~/.local/bin` after its SHA-256 sum agrees, a
 
 ## Quickstart
 
-In your repository, with git 2.32 or later:
+In your git repository:
 
 ```sh
 spec-dna init                   # shows a preview, then writes
@@ -50,9 +50,9 @@ By default, `init` also adds a change process, a harness for Claude Code and eva
 ## What it does
 
 - **Fails only for new problems.** `check` compares your change with its base, so an old repository can start today ([the gate](docs/concepts.md#the-gate)).
-- **Gives an agent the context of a file.** `context` returns the rules and sections for that file, and the summaries of its areas first when the project has them ([context](docs/commands.md#context)).
+- **Gives an agent the context of a file.** `context` returns the rules and sections for that file. Where the project has summaries of its areas, they come before most of the detail ([context](docs/commands.md#context)).
 - **Runs an optional change process.** An intent, a spec and a plan, then `finish` applies the requirement edits ([the change guide](docs/guides/change.md)).
-- **Takes proof from test reports.** A `covers:` tag counts when its test case passed, and a failed case is an error ([turn reports on](docs/guides/test-reports.md)).
+- **Takes proof from test reports.** A `covers:` tag counts when its test case passed. In `standard` and `strict`, a failed case is an error ([turn reports on](docs/guides/test-reports.md)).
 - **Asks for an independent acceptance.** A higher-risk change needs a record from an agent that did not build it ([the record](docs/config.md#the-acceptance-record)).
 - **Keeps summaries honest.** A summary pins what it rests on, and `check` fails when that text changes ([roll-up](docs/diagnostics.md#roll-up-sd641-to-sd649)).
 - **Proposes the class of a change.** `classify` reads the diff and writes nothing ([classify](docs/commands.md#classify)).
