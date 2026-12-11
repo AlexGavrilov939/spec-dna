@@ -59,7 +59,8 @@ On macOS and Linux, use these commands. They download the binary of your target,
 v=0.9.2 t=aarch64-apple-darwin
 base=https://github.com/AlexGavrilov939/spec-dna/releases/download/v$v
 curl -fsSLO "$base/spec-dna-$v-$t" -fsSLO "$base/SHA256SUMS"
-shasum -a 256 -c --ignore-missing SHA256SUMS     # Linux: sha256sum -c --ignore-missing SHA256SUMS
+# Linux: sha256sum -c --ignore-missing SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS
 mkdir -p ~/.local/bin && install -m 755 "spec-dna-$v-$t" ~/.local/bin/spec-dna
 spec-dna --version
 ```
@@ -98,8 +99,10 @@ cargo install --locked --git https://github.com/AlexGavrilov939/spec-dna --tag v
 A team can also build from a local or a private clone. Give its git URL to `--git`. A path without `file://` does not work.
 
 ```sh
-cargo install --locked --git file:///srv/git/spec-dna --tag v0.9.2            # a local clone
-cargo install --locked --git ssh://git@git.example.org/tools/spec-dna.git --tag v0.9.2  # a private host
+# a local clone
+cargo install --locked --git file:///srv/git/spec-dna --tag v0.9.2
+# a private host
+cargo install --locked --git ssh://git@git.example.org/tools/spec-dna.git --tag v0.9.2
 ```
 
 Put the same URL into `spec-dna.toml` as `install-source = "<url>"`. Then the message of a version mismatch shows your source. The [CI job](quickstart.md#ci) of the quickstart also builds from it.

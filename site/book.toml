@@ -14,6 +14,9 @@ create-missing = false
 smart-punctuation = false
 default-theme = "light"
 preferred-dark-theme = "navy"
+additional-css = ["custom.css"]
+# The numbers of the chapters repeat the numbers of the decisions.
+no-section-label = true
 git-repository-url = "https://github.com/AlexGavrilov939/spec-dna"
 site-url = "/spec-dna/"
 

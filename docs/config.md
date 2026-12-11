@@ -7,12 +7,15 @@ An unknown key is an error (exit code 3), so a typo cannot disable a rule withou
 ```toml
 spec-dna = "0.9.2"              # required: the pinned version
 profile = "standard"            # "lite", "standard" (default) or "strict"
-types = ["requirements", "decision", "rule", "procedure", "incident", "research"]  # default: all 16
+# default: all 16
+types = ["requirements", "decision", "rule", "procedure", "incident", "research"]
 exclude = ["**/vendor/**"]      # repository globs that are never documents
 self-urls = ["https://example.org/acme/specs/blob/*/"]  # URLs of this repository
-install-source = "ssh://git@example.org/tools/spec-dna.git"  # where `cargo install` gets spec-dna
+# where `cargo install` gets spec-dna
+install-source = "ssh://git@example.org/tools/spec-dna.git"
 areas = ["valves", "sensors", "reports"]  # the folders of requirements/
-language = "en"                 # the language of the normative text: a BCP 47 tag (default "en")
+# the language of the normative text: a BCP 47 tag (default "en")
+language = "en"
 
 [layers.intent]                 # one table for each layer (see "The table `layers`")
 types = ["intent", "spec", "plan"]
@@ -30,47 +33,66 @@ types = ["decision"]
 [groups]                        # named sets of areas
 operations = ["valves", "sensors"]
 
-[spec-dna-sha256]               # optional: the release assets of the pin, and their SHA-256 sums
+# optional: the release assets of the pin, and their SHA-256 sums
+[spec-dna-sha256]
 "spec-dna-0.9.2-x86_64-unknown-linux-gnu" = "<64 lowercase hexadecimal characters>"
 
 [rules]                         # severity overrides (profiles.md)
 drift = "error"                 # a rule group, or a code such as SD704
 
 [change]                        # optional: without it the policy is "none"
-policy = "three-class"          # required in the table: "three-class", "two-class" or "none"
+# required in the table: "three-class", "two-class" or "none"
+policy = "three-class"
 gate = "block"                  # "block", "warn" or "off"
-high-risk-layers = ["interfaces", "rules"]  # a delta in these layers makes a change higher-risk (default)
+# a delta in these layers makes a change higher-risk (default)
+high-risk-layers = ["interfaces", "rules"]
 high-risk-paths = []            # globs from the repository root (default: none)
-large-change = { files = 100, lines = 10000 }  # a diff with more files or more lines gets a higher-risk proposal (default: none)
-watch-paths = ["CONTRIBUTING.md"]  # a change that edits a match gets a higher-risk proposal (default: none)
-shared-paths = []               # documents that each change can edit (SD913) (default: none)
+# a diff with more files or more lines gets a higher-risk proposal (default: none)
+large-change = { files = 100, lines = 10000 }
+# a change that edits a match gets a higher-risk proposal (default: none)
+watch-paths = ["CONTRIBUTING.md"]
+# documents that each change can edit (SD913) (default: none)
+shared-paths = []
 max-fanout = 8                  # documents that one change can touch before SD905 (default)
-acceptance-for = "higher-risk"  # "none", "higher-risk" or "all": the changes that need a record (default: by profile)
-higher-risk-acceptors = 1       # the acceptors that a higher-risk change needs, from 1 to 3 (default 1)
-invariants = false              # a spec lists the rules that the change must keep true (default: false)
-approval = "base"               # "base" or "branch": where an approval can be (default: "base")
-approvers = []                  # the author e-mails of the approval commits, with approval = "branch"
+# "none", "higher-risk" or "all": the changes that need a record (default: by profile)
+acceptance-for = "higher-risk"
+# the acceptors that a higher-risk change needs, from 1 to 3 (default 1)
+higher-risk-acceptors = 1
+# a spec lists the rules that the change must keep true (default: false)
+invariants = false
+# "base" or "branch": where an approval can be (default: "base")
+approval = "base"
+# the author e-mails of the approval commits, with approval = "branch"
+approvers = []
 
 [templates]
 dir = ".spec-dna/templates"     # project templates (default); not a root
 
 [evidence]
 tests = ["tests/**", "**/*_test.go"]  # test files with `covers:` tags
-reports = ["reports/*.xml"]     # test reports that a tag needs (default: none, so a tag alone proves a requirement)
-# reliable-runs = 3             # the passes of a case for the level `reliable`, from 2 to 20 (default 3)
-# reliable-for = "higher-risk"  # the changes that need `reliable`: "none" (default), "higher-risk" or "all"; needs `reports`
+# test reports that a tag needs (default: none, so a tag alone proves a requirement)
+reports = ["reports/*.xml"]
+# the passes of a case for the level `reliable`, from 2 to 20 (default 3)
+# reliable-runs = 3
+# the changes that need `reliable`: "none" (default), "higher-risk" or "all"; needs `reports`
+# reliable-for = "higher-risk"
 
 [evals]                         # optional: the agent evals (see "The table `evals`")
 dir = "evals"                   # the folder of the evals (default "evals")
-min-pass-rate = 0.8             # the share of evals that must pass, from 0 to 1 (default 0.8)
-runs = 3                        # the runs of an eval that sets no `runs`, from 1 to 100 (default 3)
+# the share of evals that must pass, from 0 to 1 (default 0.8)
+min-pass-rate = 0.8
+# the runs of an eval that sets no `runs`, from 1 to 100 (default 3)
+runs = 3
 max-total-usd = 20              # the maximum spend of `eval run`, above 0 (default 20)
-min-free-mib = 2048             # the free space that each run needs, in MiB; 0 turns the check off (default 2048)
+# the free space that each run needs, in MiB; 0 turns the check off (default 2048)
+min-free-mib = 2048
 
 [[roots]]                       # required: one table per document root
 path = "docs"
-type = "mixed"                  # one type of a root (not intent, spec or plan), or "mixed" (default)
-default-type = "requirements"   # mixed root: the type of a document with no `type` and no type from its place (no default)
+# one type of a root (not intent, spec or plan), or "mixed" (default)
+type = "mixed"
+# mixed root: the type of a document with no `type` and no type from its place (no default)
+default-type = "requirements"
 status = "draft"                # the status of a default-type document with no `status`
 exclude = ["drafts/**"]         # globs relative to the root
 legacy-ids = ["ADR-{n}", { alias = "KEP-{n}", file = "{n}-*" }]
@@ -78,27 +100,33 @@ legacy-keys = ["R-{n}"]
 status-map = { released = "active", wip = "draft" }            # legacy status words
 required-sections = { decision = ["Decision Outcome", "Decision"], incident = [["Summary"], ["Root cause"]] }
 amendment-sections = { decision = ["Amendments", "Nachtrag"] }  # amendment headings
-history-sections = { procedure = ["Iteration log"], decision = ["Discussion"] }  # history headings
-companion-sections = { requirements = ["Coverage table"] }  # sections with a row per requirement
-live-sections = { decision = ["Status", "Progress"] }  # sections that change in place; the default is Status
+# history headings
+history-sections = { procedure = ["Iteration log"], decision = ["Discussion"] }
+# sections with a row per requirement
+companion-sections = { requirements = ["Coverage table"] }
+# sections that change in place; the default is Status
+live-sections = { decision = ["Status", "Progress"] }
 enforce-budgets = true          # false: the hard budget gives warnings only
 profile = "lite"                # the profile of this root
 rules = { lint = "off" }        # severity overrides for this root
 
 [budgets]
-growth = 4000                   # characters that a document over its hard budget can grow in one change
+# characters that a document over its hard budget can grow in one change
+growth = 4000
 
 [budgets.requirements]          # characters of body text, per type
 soft = 10000
 hard = 20000
 
-[budgets.area]                  # characters of the documents of an area (SD705 to SD707); no table, no area budget
+# characters of the documents of an area (SD705 to SD707); no table, no area budget
+[budgets.area]
 soft = 60000
 hard = 120000
 
 [lint]
 max-words = 30                  # the word limit of a requirement sentence, before a warning
-history-terms = ["formerly", "vormals"]  # the phrases of SD903; they replace the default phrases
+# the phrases of SD903; they replace the default phrases
+history-terms = ["formerly", "vormals"]
 
 [context]
 budget = 8000                   # default character budget of `spec-dna context`
@@ -115,22 +143,31 @@ level = "lean"                  # required in the table: "none", "lean" or "full
 deny = ["NotebookEdit"]         # tools that no generated agent gets (default [])
 context-meter = [300000, 600000]  # context sizes of the main session for the hook; [] = off
 subagent-meter = 250000         # context size of a subagent for the hook; 0 = off
-fanout-cap = 10                 # agents that a workflow can start before the hook asks; 0 = off
-skills = ["brainstorm", "specify", "clarify", "write-plan", "review", "finish", "post-mortem"]  # the skills to write (default [])
+# agents that a workflow can start before the hook asks; 0 = off
+fanout-cap = 10
+# the skills to write (default [])
+skills = ["brainstorm", "specify", "clarify", "write-plan", "review", "finish", "post-mortem"]
 review-md = true                # write REVIEW.md (default false)
-agents-skills = true            # also write the skills into .agents/skills/ (no key = no copy)
+# also write the skills into .agents/skills/ (no key = no copy)
+agents-skills = true
 protect-tests = "fix-branches"  # "fix-branches", "always" or "off" (default "off")
-protect-approvals = true        # the hook `protect-approvals` denies an approval by an agent (default false)
-subagent-card = true            # the hooks `subagent-card` and `return-state` (no key = off)
-fix-limit = 3                   # failed fixes of one command before the hook `fix-limit` speaks; 0 or no key = off
+# the hook `protect-approvals` denies an approval by an agent (default false)
+protect-approvals = true
+# the hooks `subagent-card` and `return-state` (no key = off)
+subagent-card = true
+# failed fixes of one command before the hook `fix-limit` speaks; 0 or no key = off
+fix-limit = 3
 card-agents = ["spec-dna"]      # the agents that get the card; no key = ["*"] (each agent)
-# return-states = ["Done", "Done with notes", "Needs info", "Stuck"]  # your 4 state lines; [] = off; no key = the 4 lines `State: ...`
+# your 4 state lines; [] = off; no key = the 4 lines `State: ...`
+# return-states = ["Done", "Done with notes", "Needs info", "Stuck"]
 
 [harness.roles]                 # a role that is not here takes its default
 orchestrator = { claude-code = "opus", effort = "xhigh", fallback = ["opus", "sonnet"] }
-advisor = { claude-code = "fable", agent = "opus", effort = "xhigh" }  # init writes "none" in a new project of `lite` and `standard`
+# init writes "none" in a new project of `lite` and `standard`
+advisor = { claude-code = "fable", agent = "opus", effort = "xhigh" }
 verifier = { claude-code = "opus", effort = "high" }
-acceptor = { claude-code = "opus", effort = "high", advisor = false }  # only with the skill `review`; no role in `lite`
+# only with the skill `review`; no role in `lite`
+acceptor = { claude-code = "opus", effort = "high", advisor = false }
 researcher = { claude-code = "haiku", effort = "high" }
 helper = { claude-code = "haiku" }
 
@@ -411,19 +448,29 @@ A project has no group by default, and `init` never proposes one. A group is a v
 [change]
 policy = "three-class"                      # "three-class", "two-class" or "none"
 gate = "block"                              # "block", "warn" or "off"
-high-risk-layers = ["interfaces", "rules"]  # layers whose documents make a change higher-risk
+# layers whose documents make a change higher-risk
+high-risk-layers = ["interfaces", "rules"]
 high-risk-paths = []                        # globs from the repository root
-large-change = { files = 100, lines = 10000 }  # a diff with more files or more lines gets a higher-risk proposal
-watch-paths = ["CONTRIBUTING.md"]            # a change that edits a match gets a higher-risk proposal
+# a diff with more files or more lines gets a higher-risk proposal
+large-change = { files = 100, lines = 10000 }
+# a change that edits a match gets a higher-risk proposal
+watch-paths = ["CONTRIBUTING.md"]
 shared-paths = ["docs/roadmap.md"]          # documents that each change can edit (SD913)
-max-fanout = 8                              # documents that one change can touch before SD905
-max-task-files = 3                          # paths that one task of an approved plan lists before SD924 (1 to 20)
-acceptance-for = "higher-risk"              # "none", "higher-risk" or "all": the changes that need a record
-higher-risk-acceptors = 1                   # the acceptors that a higher-risk change needs (1 to 3)
-invariants = true                           # a spec lists the rules that the change must keep true (SD936, SD937)
-approval = "branch"                         # "base" or "branch": where an approval can be (default: "base")
+# documents that one change can touch before SD905
+max-fanout = 8
+# paths that one task of an approved plan lists before SD924 (1 to 20)
+max-task-files = 3
+# "none", "higher-risk" or "all": the changes that need a record
+acceptance-for = "higher-risk"
+# the acceptors that a higher-risk change needs (1 to 3)
+higher-risk-acceptors = 1
+# a spec lists the rules that the change must keep true (SD936, SD937)
+invariants = true
+# "base" or "branch": where an approval can be (default: "base")
+approval = "branch"
 approvers = ["owner@example.test"]          # the author e-mails of the approval commits
-base = "main"                               # a local branch, for a repository with no remote (default: none)
+# a local branch, for a repository with no remote (default: none)
+base = "main"
 ```
 
 The table `[change]` sets the change process: the change classes that the project uses, and the strictness of the gate. [The change guide](guides/change.md) gives the process. The key `policy` is required in the table. A project with no `[change]` table has the policy `none`, so an upgrade adds no new gate.

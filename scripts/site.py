@@ -38,6 +38,15 @@ ATTRIBUTE = re.compile(r"\b(?:src|srcset|href)=[\"']([^\"']*)[\"']")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
+# A part of a page that GitHub shows and the site does not.
+SKIP = re.compile(r"<!-- site: skip -->\n.*?<!-- site: end -->\n?", re.S)
+PICTURE = re.compile(
+    r'<picture>\s*<source media="\(prefers-color-scheme: dark\)" srcset="([^"]+)">\s*'
+    r'<img alt="([^"]*)" src="([^"]+)"([^>]*)>\s*</picture>'
+)
+SEPARATOR = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*(?::?-+:?)?\s*$")
+# A table with a longer cell than this is not readable as a table.
+LONG_CELL = 30
 
 
 def read(path):
@@ -202,6 +211,81 @@ def body_of(text):
     return text
 
 
+def themed(text):
+    """`<picture>` follows the setting of the computer, and a reader of the site
+    selects a theme. Thus the site gets 2 images, and the style sheet shows 1."""
+
+    def both(m):
+        dark, alt, light, more = m.groups()
+        kind = "mark" if "width=" in more else "figure"
+        images = []
+        for theme, src in (("on-light", light), ("on-dark", dark)):
+            image = f'<img class="{theme}" alt="{alt}" src="{src}"{more}>'
+            # A large figure opens in full size, for a narrow screen.
+            images.append(image if kind == "mark" else f'<a href="{src}">{image}</a>')
+        return "\n".join([f'<div class="{kind}">', *images, "</div>"])
+
+    return PICTURE.sub(both, text)
+
+
+def cells(line):
+    line = line.strip().removeprefix("|")
+    line = line[:-1] if line.endswith("|") and not line.endswith("\\|") else line
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)]
+
+
+def record(header, body, row):
+    """One row of a table: the first cell as a title line with the short cells,
+    then the cell of the column `body` as a paragraph. Each other cell keeps the
+    name of its column, so a row reads the same way as the next one."""
+    title = row[0] if body else ""
+    # A long first cell is not set in bold.
+    head = f"**{title}**" if 0 < len(title.split()) <= 12 else title
+    for i, value in enumerate(row):
+        if i not in (0, body) and value:
+            head += f" · {header[i]}: {value}"
+    text = row[body]
+    if text and len(header) > 2:
+        text = f"*{header[body]}:* {text}"
+    return ['<div class="record">', "", head, "", text, "", "</div>"]
+
+
+def records(text):
+    """Writes each table that has a long cell as records. GitHub keeps the table."""
+    lines = text.split("\n")
+    inside = {number for number, _, _ in prose(text)}
+    out, i = [], 0
+    while i < len(lines):
+        table = (
+            i in inside
+            and lines[i].startswith("|")
+            and i + 1 < len(lines)
+            and SEPARATOR.match(lines[i + 1])
+        )
+        if not table:
+            out.append(lines[i])
+            i += 1
+            continue
+        end = i + 2
+        # A row can omit its first pipe. A blank line ends the table.
+        while end < len(lines) and lines[end].strip() and "|" in lines[end]:
+            end += 1
+        header = cells(lines[i])
+        rows = [(cells(r) + [""] * len(header))[: len(header)] for r in lines[i + 2 : end]]
+        if any(len(c.split()) > LONG_CELL for r in rows for c in r):
+            # One column of text for the whole table: the longest after the first.
+            columns = range(1, len(header)) or range(1)
+            body = max(columns, key=lambda c: sum(len(r[c].split()) for r in rows))
+            out.append("")
+            for row in rows:
+                out += record(header, body, row)
+            out.append("")
+        else:
+            out += lines[i:end]
+        i = end
+    return "\n".join(out)
+
+
 def rewrite(page, text, pages, assets, folders):
     """The text of a page with the links of the site."""
     lines = text.split("\n")
@@ -303,14 +387,20 @@ def build(out):
                 for adr in numbered("docs/adr", lambda n: n)
             )
         else:
-            body = body_of(read(page))
+            body = records(themed(SKIP.sub("", body_of(read(page)))))
+            if page == "CHANGELOG.md":
+                # The menu of the page lists the versions, not 100 times
+                # "Added", "Changed" and "Fixed".
+                body = re.sub(r"(?m)^### (.+)$", r"**\1**", body)
         write(staged(page), rewrite(page, body, pages, assets, folders))
     write("SUMMARY.md", re.sub(
         r"\]\(([^)]+)\)", lambda m: f"]({staged(m.group(1))})", text))
     for asset in sorted(assets):
         os.makedirs(os.path.dirname(os.path.join(src, asset)), exist_ok=True)
         shutil.copyfile(os.path.join(ROOT, asset), os.path.join(src, asset))
-    shutil.copyfile(os.path.join(ROOT, "site/book.toml"), os.path.join(out, "book.toml"))
+    for name in ("book.toml", "custom.css"):
+        shutil.copyfile(os.path.join(ROOT, "site", name), os.path.join(out, name))
+    shutil.copytree(os.path.join(ROOT, "site/theme"), os.path.join(out, "theme"), dirs_exist_ok=True)
     mdbook = os.environ.get("MDBOOK", "mdbook")
     book = os.path.join(out, "book")
     subprocess.run([mdbook, "build", out, "--dest-dir", book], check=True)

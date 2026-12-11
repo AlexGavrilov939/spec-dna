@@ -211,7 +211,8 @@ A tag is a claim of the author. With `[evidence] reports`, a tag proves a requir
 3. Run `spec-dna check --reports --base origin/HEAD` after the stamp. A skipped test, a failed test and a tag that binds to no test case now give SD617 when the pull request finishes the change.
 
 ```sh
-spec-dna evidence run -- cargo nextest run --profile ci   # the runner writes the JUnit XML report, and spec-dna stamps it
+# the runner writes the JUnit XML report, and spec-dna stamps it
+spec-dna evidence run -- cargo nextest run --profile ci
 spec-dna check --reports --base origin/HEAD
 ```
 
@@ -354,7 +355,8 @@ A small fix has no folder and no stage. It is a pull request only. It must keep 
 ```sh
 spec-dna status                 # each change, its class, its stage and its next gate
 spec-dna next sensor-timeout    # the checklist to the next gate of one change
-spec-dna log                    # the finished and the closed changes, with their hours, from the git history
+# the finished and the closed changes, with their hours, from the git history
+spec-dna log
 ```
 
 The last line of `next` gives the edit or the command that ends the current stage.

@@ -33,68 +33,102 @@ This page gives each command of spec-dna, its options, its behavior and the exit
 | `eval run` | Run the evals with a headless agent | [eval](#eval) |
 
 ```sh
-spec-dna init                       # detection, up to 14 questions, a preview, then spec-dna.toml, the adapters and the harness
-spec-dna init --dry-run             # the preview only (also --non-interactive, --answers <file>, --reconfigure)
-spec-dna upgrade --dry-run --pin-file ../spec-dna-pin.toml   # the diff of the move from 0.5 to 0.6; writes nothing
-spec-dna upgrade --pin-file ../spec-dna-pin.toml             # write the move, then commit it as one change
-spec-dna import speckit --dry-run   # the plan and the proof of the move from Spec Kit; writes nothing (also openspec)
+# detection, up to 14 questions, a preview, then spec-dna.toml, the adapters and the harness
+spec-dna init
+# the preview only (also --non-interactive, --answers <file>, --reconfigure)
+spec-dna init --dry-run
+# the diff of the move from 0.5 to 0.6; writes nothing
+spec-dna upgrade --dry-run --pin-file ../spec-dna-pin.toml
+# write the move, then commit it as one change
+spec-dna upgrade --pin-file ../spec-dna-pin.toml
+# the plan and the proof of the move from Spec Kit; writes nothing (also openspec)
+spec-dna import speckit --dry-run
 spec-dna import openspec --skip-open   # the move from OpenSpec, with no open change
 spec-dna new decision pump-choice   # a new document from the template of its type
 spec-dna new intent sensor-timeout --template prd   # the first document of a change
 spec-dna next sensor-timeout        # the checklist to the next gate of a change
-spec-dna approve sensor-timeout intent   # a person: set the status of the intent and commit that file alone
-spec-dna accept sensor-timeout --brief   # the brief for the acceptor: the acceptor runs this command, so the builder pastes nothing
-spec-dna accept sensor-timeout --session "$ID"   # the acceptor: write the skeleton of acceptance.toml
+# a person: set the status of the intent and commit that file alone
+spec-dna approve sensor-timeout intent
+# the brief for the acceptor: the acceptor runs this command, so the builder pastes nothing
+spec-dna accept sensor-timeout --brief
+# the acceptor: write the skeleton of acceptance.toml
+spec-dna accept sensor-timeout --session "$ID"
 spec-dna skill list                 # the 11 skills, their kind, stage, state and default
 spec-dna skill show write-plan      # the text of a skill, also if the skill is off
-spec-dna finish sensor-timeout --dry-run   # the diff of the finish of a change, and nothing written
+# the diff of the finish of a change, and nothing written
+spec-dna finish sensor-timeout --dry-run
 spec-dna finish sensor-timeout      # apply the delta, delete the folder, stage the paths
 spec-dna status                     # each change, its class, its stage and its next gate
 spec-dna status --group operations  # the changes of a group of areas
-spec-dna classify sensor-timeout    # the proposal of the class of a change, with its reasons
+# the proposal of the class of a change, with its reasons
+spec-dna classify sensor-timeout
 spec-dna classify --json            # the proposal of each change of the diff, as JSON
 spec-dna classify --base M^1 --head M  # a merged pull request, from its merge commit M
-spec-dna log                        # the finished and the closed changes, from the history of git
+# the finished and the closed changes, from the history of git
+spec-dna log
 spec-dna log --since v0.6.0         # only the changes that finished after a revision
 spec-dna stats --sdlc               # the indicators of the playbook, from git and the files
 spec-dna stats --sdlc --group operations   # the same for the changes of a group of areas
-spec-dna layer add interfaces --types interface --moved-from intent   # a new layer in spec-dna.toml
+# a new layer in spec-dna.toml
+spec-dna layer add interfaces --types interface --moved-from intent
 spec-dna layer list                 # each layer, its level and its documents
 spec-dna context src/valves.rs      # the sections that cite a code file
-spec-dna context src/valves.rs --group operations   # the same, with no document of an area outside the group
+# the same, with no document of an area outside the group
+spec-dna context src/valves.rs --group operations
 spec-dna check                      # new diagnostics against HEAD; exit 1 on a new error
 spec-dna check --base origin/master # in CI: new diagnostics against the merge base
 spec-dna check --all                # every diagnostic
 spec-dna check --lint               # also list each prose lint warning (any profile)
 spec-dna check --staged             # check the git index, as a pre-commit hook does
-spec-dna check --reports --base origin/master   # in CI after the tests: also read the stamped test reports
+# in CI after the tests: also read the stamped test reports
+spec-dna check --reports --base origin/master
 spec-dna evidence run -- pytest -q  # run the tests, and stamp the reports of the run
-spec-dna evidence stamp             # after the tests: write <report>.stamp for each test report
+# after the tests: write <report>.stamp for each test report
+spec-dna evidence stamp
 spec-dna context requirements/valves/closing --path src/valves.rs
 spec-dna context requirements/valves/closing --query "close a valve after a sensor timeout"
 spec-dna show requirements/valves/closing#sensor-timeout
-spec-dna outline src/valves.rs                       # the definitions of a code file with their line ranges
-spec-dna new summary valves                # the summary of requirements/valves/, with the pins of its requirements
-spec-dna refresh summaries/valves            # write the pins again, after the text of the summary changed
-spec-dna refresh summaries/valves --holds    # the same, with the claim that the text still holds
+# the definitions of a code file with their line ranges
+spec-dna outline src/valves.rs
+# the summary of requirements/valves/, with the pins of its requirements
+spec-dna new summary valves
+# write the pins again, after the text of the summary changed
+spec-dna refresh summaries/valves
+# the same, with the claim that the text still holds
+spec-dna refresh summaries/valves --holds
 spec-dna refresh --all                       # each roll-up document that has a finding
-spec-dna mv requirements/valves/closing requirements/valves/shutoff   # the old id becomes an alias
+# the old id becomes an alias
+spec-dna mv requirements/valves/closing requirements/valves/shutoff
 spec-dna mv requirements/valves/closing#sensor-timeout requirements/sensors/timeouts
-spec-dna mv requirements/valves/closing#flush requirements/valves/closing#sensor-timeout requirements/sensors/timeouts   # several keys
-spec-dna mv requirements/valves/closing#drip requirements/valves/drip-lines   # a whole section into a new document
-spec-dna mv procedures/deploy#rollback procedures/rollback --type procedure   # a section of a procedure into a new procedure
-spec-dna history decisions/cache docs/history/cache.md   # the amendment and history sections into a research document
-spec-dna index docs/incidents --replace         # a generated index in place of a hand-kept list
-spec-dna mv procedures/old procedures/new --stub    # a stub at the old path for tools that read by path
-spec-dna eval run --dry-run         # the evals, their runs and the estimate; no process starts
-spec-dna eval run                   # run each eval with a headless agent; exit 1 below min-pass-rate
-spec-dna eval run example --runs 1 --out evals/results   # one eval, one run, and a result file
-spec-dna transcript ~/.claude/projects/<project> --expect requirements/valves/closing   # a Claude Code session
-spec-dna hook context-meter --levels 300000,600000 --subagent 250000   # a hook of a coding agent
+# several keys
+spec-dna mv requirements/valves/closing#flush requirements/valves/closing#sensor-timeout requirements/sensors/timeouts
+# a whole section into a new document
+spec-dna mv requirements/valves/closing#drip requirements/valves/drip-lines
+# a section of a procedure into a new procedure
+spec-dna mv procedures/deploy#rollback procedures/rollback --type procedure
+# the amendment and history sections into a research document
+spec-dna history decisions/cache docs/history/cache.md
+# a generated index in place of a hand-kept list
+spec-dna index docs/incidents --replace
+# a stub at the old path for tools that read by path
+spec-dna mv procedures/old procedures/new --stub
+# the evals, their runs and the estimate; no process starts
+spec-dna eval run --dry-run
+# run each eval with a headless agent; exit 1 below min-pass-rate
+spec-dna eval run
+# one eval, one run, and a result file
+spec-dna eval run example --runs 1 --out evals/results
+# a Claude Code session
+spec-dna transcript ~/.claude/projects/<project> --expect requirements/valves/closing
+# a hook of a coding agent
+spec-dna hook context-meter --levels 300000,600000 --subagent 250000
 spec-dna hook fanout-cap --cap 10   # a hook of a coding agent
-spec-dna hook protect-tests --mode fix-branches --test '**/tests/**'   # a hook of a coding agent: ask before an edit of a test file
-spec-dna hook protect-approvals --intent docs/intent   # a hook of a coding agent: deny an approval by the agent
-spec-dna --help                     # commands and options (-h); --version (-V) prints the version
+# a hook of a coding agent: ask before an edit of a test file
+spec-dna hook protect-tests --mode fix-branches --test '**/tests/**'
+# a hook of a coding agent: deny an approval by the agent
+spec-dna hook protect-approvals --intent docs/intent
+# commands and options (-h); --version (-V) prints the version
+spec-dna --help
 spec-dna mv --help                  # the help of one command
 ```
 
@@ -766,14 +800,18 @@ A base follow-up checks less than a full acceptance. [What a base follow-up does
 ```toml
 format = 2
 change = "sensor-timeout"
-scope = ["src/sensors.rs", "src/valves/**", "tests/test_valves.py"]   # the plan scope and [change] shared-paths
-paths = ["src/sensors.rs", "tests/test_valves.py"]                    # the code paths of the diff in scope (or document paths: see below)
-tree = "3f2a9c1b7e0d4a11"                                             # the hash of the content of paths
+# the plan scope and [change] shared-paths
+scope = ["src/sensors.rs", "src/valves/**", "tests/test_valves.py"]
+# the code paths of the diff in scope (or document paths: see below)
+paths = ["src/sensors.rs", "tests/test_valves.py"]
+# the hash of the content of paths
+tree = "3f2a9c1b7e0d4a11"
 result = "pending"                                                    # accepted or rejected
 acknowledged-by = []
 
 [[acceptor]]
-roles = ["acceptor"]             # the sorted role names of the entry: the roles of [owners] that match, or "acceptor"
+# the sorted role names of the entry: the roles of [owners] that match, or "acceptor"
+roles = ["acceptor"]
 brief = "pending"                # the hash on the last line of the brief
 session = "6c0e2f1a"             # a claim: the value of --session, or "unknown"
 agent = "unknown"                # a claim: the agent id of a subagent, or "unknown"

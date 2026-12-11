@@ -2,7 +2,7 @@
 <!-- markdownlint-disable MD025 -->
 # Summary
 
-[spec-dna](README.md)
+[Overview](README.md)
 
 # Start
 
