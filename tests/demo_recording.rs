@@ -43,6 +43,18 @@ fn the_committed_recording_is_the_output_of_the_script() {
         for part in PARTS {
             assert!(made.contains(part), "{file} does not contain `{part}`");
         }
+        // The first frame shows the first command and its output: the 3 slots of
+        // the first screen show from the start, with no typing.
+        for slot in ["a", "b", "c"] {
+            assert!(
+                made.contains(&format!("@keyframes {slot}{{0%{{opacity:1}}")),
+                "{file}: the slot {slot} does not show in the first frame"
+            );
+        }
+        assert!(!made.contains("@keyframes tb{"), "{file}: the first command types");
+        // The other screens are hidden without the animation, so no 2 screens
+        // lie on each other.
+        assert!(made.contains(".d,.e,.f,.g{opacity:0}"), "{file}");
         let committed =
             std::fs::read_to_string(root.join("docs/assets").join(file)).unwrap_or_default();
         assert!(

@@ -41,7 +41,9 @@ CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
 # A part of a page that GitHub shows and the site does not.
 SKIP = re.compile(r"<!-- site: skip -->\n.*?<!-- site: end -->\n?", re.S)
 PICTURE = re.compile(
-    r'<picture>\s*<source media="\(prefers-color-scheme: dark\)" srcset="([^"]+)">\s*'
+    r'<picture>\s*(?:<source media="\(max-width: 600px\) and \(prefers-color-scheme: dark\)" srcset="([^"]+)">\s*'
+    r'<source media="\(max-width: 600px\)" srcset="([^"]+)">\s*)?'
+    r'<source media="\(prefers-color-scheme: dark\)" srcset="([^"]+)">\s*'
     r'<img alt="([^"]*)" src="([^"]+)"([^>]*)>\s*</picture>'
 )
 SEPARATOR = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*(?::?-+:?)?\s*$")
@@ -216,11 +218,14 @@ def themed(text):
     selects a theme. Thus the site gets 2 images, and the style sheet shows 1."""
 
     def both(m):
-        dark, alt, light, more = m.groups()
-        kind = "mark" if "width=" in more else "figure"
+        narrow_dark, narrow_light, dark, alt, light, more = m.groups()
+        # A width in pixels makes a small mark, such as the logo.
+        kind = "mark" if re.search(r'width="\d+"', more) else "figure"
         images = []
-        for theme, src in (("on-light", light), ("on-dark", dark)):
+        for theme, src, narrow in (("on-light", light, narrow_light), ("on-dark", dark, narrow_dark)):
             image = f'<img class="{theme}" alt="{alt}" src="{src}"{more}>'
+            if narrow:
+                image = f'<picture><source media="(max-width: 600px)" srcset="{narrow}">{image}</picture>'
             # A large figure opens in full size, for a narrow screen.
             images.append(image if kind == "mark" else f'<a href="{src}">{image}</a>')
         return "\n".join([f'<div class="{kind}">', *images, "</div>"])

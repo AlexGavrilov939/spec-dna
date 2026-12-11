@@ -17,17 +17,16 @@ A coding agent can rewrite what your team agreed. Specifications drift and grow,
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.svg">
-  <img alt="A terminal recording of one change: next shows the missing proof, finish stops with no acceptance record, then finish writes the requirement and deletes the folder" src="docs/assets/demo.svg">
+  <img alt="A terminal recording of one change: next shows the missing proof, finish stops with no acceptance record, then finish writes the requirement and deletes the folder" src="docs/assets/demo.svg" width="100%">
 </picture>
 
 ## Install
 
 ```sh
-# macOS and Linux
 curl -fsSL https://raw.githubusercontent.com/AlexGavrilov939/spec-dna/master/install.sh | sh
 ```
 
-The script checks the SHA-256 sum, installs to `~/.local/bin` and never uses `sudo`. [Install](docs/install.md) gives Windows, `cargo binstall`, the build from source and the check of the provenance.
+The script, for macOS and Linux, checks the SHA-256 sum, installs to `~/.local/bin` and never uses `sudo`. [Install](docs/install.md) gives Windows, `cargo binstall`, the build from source and the check of the provenance.
 
 Or paste this into your coding agent, in the repository:
 
@@ -48,6 +47,7 @@ Then tell your agent what to build, for example: "Close the valve when a sensor 
 ## One change, from the idea to `finish`
 
 <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-narrow-dark.svg"><source media="(max-width: 600px)" srcset="docs/assets/how-it-works-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-dark.svg">
   <img alt="One change: the intent, the spec for a higher-risk change, the plan, the build with tests first, the proof from test reports, the acceptance by a second agent, and finish. check stands over each step. finish writes the requirements into docs/ and deletes the working folder." src="docs/assets/how-it-works.svg">
 </picture>
@@ -89,19 +89,19 @@ The gate does not catch everything: an agent can reverse a decision in an amendm
 
 ## Compared with other tools
 
-| | spec-dna | Spec Kit | OpenSpec | Superpowers |
-| --- | --- | --- | --- | --- |
-| Writes the spec with the agent | yes | yes | yes | yes, as a design document |
-| One current set of requirements | yes | a team choice | yes | not stated |
-| A program that fails CI | yes | for its own files | for the form of a spec | not stated |
-| Proof from test results | yes, opt-in reports | in the bug process | the agent looks for tests | a task runs its test |
-| Independent acceptance | a record that `finish` needs | not stated | advisory | review subagents |
-| Control of growth | budgets, limits, deletion | a team policy | archive | clean-up of a workspace |
-| Agent team and hooks | Claude Code only | extension hooks | not enforced | subagents, 1 hook |
-| Works with any agent | yes, hooks only for Claude Code | yes | yes | 16 harnesses |
-| Checks of the work | no model | a model | `validate`: no model; `verify`: a model | reviews by a model |
+| | spec-dna | Spec Kit | Open­Spec |
+| --- | --- | --- | --- |
+| Writes specs | yes | yes | yes |
+| One spec set | yes | team choice | yes |
+| Fails CI | yes | own files | spec form |
+| Test proof | opt-in | bug flow | agent looks |
+| Sign-off | a record | not stated | advisory |
+| Limits growth | yes | team rule | archive |
+| Hooks | Claude only | add-ons | not forced |
+| Any agent | yes | yes | yes |
+| Checks use a model | no | yes | verify only |
 
-We read the pages of the other tools on 2026-12-11. [The comparison](docs/comparison.md) gives the sources of each cell. To move from Spec Kit or OpenSpec, run `spec-dna init`, then `spec-dna import speckit` or `spec-dna import openspec` ([the guide](docs/guides/existing-repo.md#spec-kit-and-openspec)). There is no import from Superpowers. To keep another tool and take only the gate, map its folder as a root.
+We read the pages of the other tools on 2026-12-11. [The comparison](docs/comparison.md) gives the full cells, their sources and a 4th tool, Superpowers. To move from Spec Kit or OpenSpec, run `spec-dna init`, then `spec-dna import speckit` or `spec-dna import openspec` ([the guide](docs/guides/existing-repo.md#spec-kit-and-openspec)). There is no import from Superpowers. To keep another tool and take only the gate, map its folder as a root.
 
 ## Update
 

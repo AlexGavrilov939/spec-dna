@@ -96,18 +96,23 @@ render() {
   awk -v bg="$1" -v border="$2" -v fg="$3" -v muted="$4" \
     -v red="$5" -v yellow="$6" -v green="$7" -v blue="$8" '
     BEGIN {
-      cols = 76      # characters in one line: a phone can read this width
+      cols = 64      # characters in one line: a phone can read this width
       cw = 868       # width of a character, in 1/100 px
       lh = 20        # line height in px
       left = 20
       top = 56       # baseline of the first line
       period = 24000 # one loop, in ms
-      clear = 23500  # the screen empties here, before the next loop
-      # The time at which each slot appears, in ms.
-      # The first slot shows from the start, so no frame is empty.
-      at["a"] = 0; at["b"] = 700; at["c"] = 1900; at["d"] = 5500
-      at["e"] = 7000; at["f"] = 11500; at["g"] = 13000
-      typed["b"] = 900; typed["d"] = 1100; typed["f"] = 1100
+      # The recording has 3 screens at one place, so no screen has a large
+      # blank area. The time at which each slot appears and leaves, in ms. The
+      # first screen shows its command and its output from the start.
+      at["a"] = 0; at["b"] = 0; at["c"] = 0
+      at["d"] = 7000; at["e"] = 9000
+      at["f"] = 15500; at["g"] = 17500
+      to["a"] = 7000; to["b"] = 7000; to["c"] = 7000
+      to["d"] = 15500; to["e"] = 15500
+      to["f"] = period; to["g"] = period
+      typed["d"] = 1100; typed["f"] = 1100
+      start["d"] = 7500; start["f"] = 16000
       slots = "abcdefg"
     }
     function px(v) { return sprintf("%d.%02d", int(v / 100), v % 100) }
@@ -159,7 +164,8 @@ render() {
       }
       put(kind, slot, s)
     }
-    $0 == "gap" { rows++; next }
+    # A gap starts the next screen at the top of the terminal.
+    $0 == "gap" { if (rows > most) most = rows; rows = 0; next }
     {
       kind = $1
       slot = $2
@@ -168,32 +174,40 @@ render() {
       else if (kind == "cmd") {
         if (rows > 0 && slot == "b") rows++
         # The cover hides the command and moves off one character at a time.
-        n = length(text) - 2
-        covers = covers sprintf("<rect class=\"t%s\" x=\"%s\" y=\"%d\" width=\"%s\" height=\"%d\" fill=\"%s\" opacity=\"0\"/>\n", \
-          slot, px(left * 100 + 2 * cw), top + rows * lh - 15, px(n * cw), lh, bg)
-        chars[slot] = n
+        if (slot in typed) {
+          n = length(text) - 2
+          covers = covers sprintf("<rect class=\"t%s\" x=\"%s\" y=\"%d\" width=\"%s\" height=\"%d\" fill=\"%s\" opacity=\"0\"/>\n", \
+            slot, px(left * 100 + 2 * cw), top + rows * lh - 15, px(n * cw), lh, bg)
+          chars[slot] = n
+        }
         put(kind, slot, text)
       } else wrap(kind, slot, text, "", "  ")
     }
     END {
       width = 2 * left + int(cols * cw / 100 + 0.99)
-      height = top + (rows - 1) * lh + 22
+      if (rows > most) most = rows
+      height = top + (most - 1) * lh + 22
       label = "A recording of one change in a terminal. spec-dna next shows that a requirement has no proof. spec-dna finish stops with the error SD927, because no second agent accepted the change. Then finish writes the requirement into docs and deletes the folder of the change."
       printf "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 %d %d\" width=\"%d\" height=\"%d\" role=\"img\" aria-label=\"%s\">\n", width, height, width, height, label
       printf "<title>%s</title>\n", label
       print "<style>"
       printf "text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,\047DejaVu Sans Mono\047,\047Liberation Mono\047,monospace;font-size:14px;fill:%s;white-space:pre}\n", fg
-      # Without animation, each line shows: the final state.
+      # Without animation, the first screen shows.
+      print ".d,.e,.f,.g{opacity:0}"
       for (i = 1; i <= length(slots); i++) {
         s = substr(slots, i, 1)
-        if (at[s] > 0) printf "@keyframes %s{0%%{opacity:0}%s{opacity:1}%s,100%%{opacity:0}}\n", s, pct(at[s]), pct(clear)
-        else printf "@keyframes %s{0%%{opacity:1}%s,100%%{opacity:0}}\n", s, pct(clear)
+        printf "@keyframes %s{", s
+        if (at[s] > 0) printf "0%%{opacity:0}%s{opacity:1}", pct(at[s])
+        else printf "0%%{opacity:1}"
+        if (to[s] < period) printf "%s,100%%{opacity:0}}\n", pct(to[s])
+        else printf "100%%{opacity:1}}\n"
         printf ".%s{animation:%s %ds step-end infinite}\n", s, s, period / 1000
         if (!(s in chars)) continue
         w = px(chars[s] * cw)
-        end = at[s] + typed[s]
-        printf "@keyframes t%s{0%%{opacity:0;transform:translateX(0)}%s{opacity:1;transform:translateX(0);animation-timing-function:steps(%d,end)}%s{opacity:1;transform:translateX(%spx)}%s,100%%{opacity:0;transform:translateX(%spx)}}\n", \
-          s, pct(at[s]), chars[s], pct(end), w, pct(end + 20), w
+        end = start[s] + typed[s]
+        # The cover hides the command until the typing starts.
+        printf "@keyframes t%s{0%%{opacity:0;transform:translateX(0)}%s{opacity:1;transform:translateX(0)}%s{opacity:1;transform:translateX(0);animation-timing-function:steps(%d,end)}%s{opacity:1;transform:translateX(%spx)}%s,100%%{opacity:0;transform:translateX(%spx)}}\n", \
+          s, pct(at[s]), pct(start[s]), chars[s], pct(end), w, pct(end + 20), w
         printf ".t%s{animation:t%s %ds step-end infinite}\n", s, s, period / 1000
       }
       print "@media (prefers-reduced-motion: reduce){*{animation:none!important}}"
