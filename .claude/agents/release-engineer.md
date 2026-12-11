@@ -34,7 +34,7 @@ Reads: read a file of more than about 1,000 lines by symbol or by line range: fi
 
 1. Make sure that the branch is not `master`, and that the tree has only the release changes.
 2. Set the version in `Cargo.toml`. Run `cargo build` to update `Cargo.lock`.
-3. Write the page, the index line, the entry and the link lines, as `CONTRIBUTING.md`, section "Releases", says. Update the version in `README.md`, `docs/quickstart.md` and `docs/config.md`.
+3. Write the page, the index line, the entry and the link lines, as `CONTRIBUTING.md`, section "Releases", says. Update the version in `README.md`, `docs/install.md`, `docs/quickstart.md` and `docs/config.md`.
 4. Compare the price table of `src/prices.rs` with the public price page. Put each new or changed row in the release pull request for the owner.
 5. Run the commands of `AGENTS.md`, section "Done means checked", and `scripts/demo-replay.sh`.
 6. Give the owner the diff, the commands and their results. Wait for the approval.

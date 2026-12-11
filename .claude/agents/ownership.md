@@ -97,7 +97,7 @@ If a change needs a new ADR or an amendment, the row "Information model" also ap
 | Import | `src/import.rs`, `src/import_config.rs`, `src/import_docs.rs`, `src/import_speckit.rs`, `src/import_openspec.rs` and `src/import_proof.rs`; `tests/common/import.rs` and `tests/import_*.rs`; the `import` section of `docs/commands.md`; the term import in `docs/glossary.md`; `CHANGELOG.md` | ARC | INI (the command), COR (the configuration), HYG (the documents, the readers and the proof) | DIA, TST | DOC, REL |
 | New dependency | `Cargo.toml` and `Cargo.lock`; the dependency table of `CONTRIBUTING.md` | OWN | ARC (the assessment), COR (the change) | REL | All |
 | Convention | `AGENTS.md`, `CONTRIBUTING.md`, `README.md` and `.github/pull_request_template.md`; lint and editor configs | OWN | ARC | DOC, REL | All |
-| Release | `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `docs/releases/<version>.md` and `docs/releases/README.md`; the version in `README.md`, `docs/quickstart.md` and `docs/config.md`; the checkout SHA and the Claude Code version that `init` writes into a workflow (`src/init.rs`, `src/skeleton.rs`); the tag. The pin in `spec-dna.toml` of this repository moves in the release pull request, in the same commit as the version in `Cargo.toml` (ADR 0013): the tree binary does not count the pin line for SD503 | OWN | REL | ARC, TST | All |
+| Release | `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `docs/releases/<version>.md` and `docs/releases/README.md`; the version in `README.md`, `docs/install.md`, `docs/quickstart.md` and `docs/config.md`; the checkout SHA and the Claude Code version that `init` writes into a workflow (`src/init.rs`, `src/skeleton.rs`); the tag. The pin in `spec-dna.toml` of this repository moves in the release pull request, in the same commit as the version in `Cargo.toml` (ADR 0013): the tree binary does not count the pin line for SD503 | OWN | REL | ARC, TST | All |
 | CI or hooks | `.github/` except the PR template, `.pre-commit-config.yaml`, `scripts/cross-build.sh`, `scripts/smoke.sh`, `scripts/release-assets.sh`, `scripts/verify-release.sh`, `scripts/release-notes.sh`, `tests/release_check.rs`, `tests/changelog.rs`, `tests/fixtures/changelog/` and `src/release.rs` | ARC | REL | TST | OWN |
 | Agent team | `.claude/` and `CLAUDE.md`; the pointers in `AGENTS.md` and `CONTRIBUTING.md` | OWN | ARC | DOC | All |
 
@@ -302,6 +302,7 @@ scripts/cross-build.sh               REL
 scripts/smoke.sh                     REL
 scripts/release-assets.sh            REL
 scripts/verify-release.sh            REL
+install.sh, tests/install_script.rs  REL
 tests/release_check.rs               REL
 scripts/release-notes.sh             REL
 tests/changelog.rs, tests/fixtures/changelog/   REL

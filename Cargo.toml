@@ -9,6 +9,11 @@ repository = "https://github.com/AlexGavrilov939/spec-dna"
 readme = "README.md"
 include = ["src/**", "schema/**", "Cargo.toml", "Cargo.lock", "README.md", "CHANGELOG.md", "LICENSE"]
 
+# `cargo binstall` takes the binary of the release: a bare file, not an archive.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ version }-{ target }{ binary-ext }"
+pkg-fmt = "bin"
+
 [[bin]]
 name = "spec-dna"
 path = "src/main.rs"

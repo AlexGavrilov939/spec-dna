@@ -71,3 +71,27 @@ jobs:
 
       - name: Check this repository
         run: target/debug/spec-dna check --base origin/master
+
+  # install.sh against the latest release, in a temporary home. The test
+  # tests/install_script.rs covers the script with a local release.
+  install:
+    name: Install script
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the latest release into a temporary home
+        run: |
+          home=$(mktemp -d)
+          HOME="$home" sh install.sh
+          "$home/.local/bin/spec-dna" --version

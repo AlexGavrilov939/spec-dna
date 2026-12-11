@@ -4,6 +4,7 @@ This page lists each page of the documentation. The [README](../README.md) gives
 
 ## Start
 
+- [Install](install.md): the install script, `cargo binstall`, the steps by hand and the check of a release.
 - [Quickstart](quickstart.md): install, the first run of `init`, daily use, the CI job, upgrade and uninstall.
 - [Demo](demo.md): the steps of the quickstart on a small example project.
 - [Examples](../examples/README.md): 3 scripts that run spec-dna in a scratch repository, with their real output.
