@@ -183,3 +183,60 @@ fn an_unknown_platform_or_option_stops_before_a_download() {
     assert!(!out.status.success());
     assert!(text(&out).contains("unknown option"), "{}", text(&out));
 }
+
+/// A `--dir` that holds a folder `spec-dna` would take the binary into that
+/// folder.
+#[test]
+fn a_folder_in_the_place_of_the_binary_stops_the_install() {
+    let r = linux("in-the-place");
+    fs::create_dir_all(r.installed()).unwrap();
+    let out = r.run(&["--version", VERSION]);
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("is a folder"), "{}", text(&out));
+    assert_eq!(fs::read_dir(r.installed()).unwrap().count(), 0);
+}
+
+/// A binary of the wrong target does not start. The old binary stays.
+#[test]
+fn a_binary_that_does_not_start_installs_nothing() {
+    let r = linux("no-start");
+    let asset = format!("spec-dna-{VERSION}-x86_64-unknown-linux-gnu");
+    let broken = "#!/no/such/loader\n";
+    fs::write(r.root.join("release").join(&asset), broken).unwrap();
+    let sum: String = Sha256::digest(broken.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    r.sums(&format!("{sum}  {asset}\n"));
+    fs::create_dir_all(r.installed().parent().unwrap()).unwrap();
+    fs::write(r.installed(), "the old binary").unwrap();
+    let out = r.run(&["--version", VERSION]);
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("does not start"), "{}", text(&out));
+    assert_eq!(fs::read_to_string(r.installed()).unwrap(), "the old binary");
+    let left = fs::read_dir(r.installed().parent().unwrap()).unwrap();
+    assert_eq!(left.count(), 1);
+}
+
+#[test]
+fn a_folder_with_a_space_and_an_end_slash_gives_a_command_to_copy() {
+    let r = linux("slash");
+    let dir = r.root.join("a b");
+    let given = format!("{}/", dir.display());
+    let out = r.run(&["--version", VERSION, "--dir", &given]);
+    let all = text(&out);
+    assert!(out.status.success(), "{all}");
+    assert!(
+        all.contains(&format!("gh attestation verify '{}/spec-dna'", dir.display())),
+        "{all}"
+    );
+    assert!(!all.contains("//spec-dna"), "{all}");
+}
+
+#[test]
+fn a_mirror_needs_a_version() {
+    let r = linux("mirror");
+    let out = r.run(&[]);
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("give --version"), "{}", text(&out));
+}

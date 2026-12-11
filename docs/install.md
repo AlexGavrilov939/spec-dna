@@ -10,7 +10,7 @@ On macOS and Linux:
 curl -fsSL https://raw.githubusercontent.com/AlexGavrilov939/spec-dna/master/install.sh | sh
 ```
 
-The script [`install.sh`](../install.sh) finds the target of your computer. It downloads the binary and `SHA256SUMS`. It installs the binary only when the 2 SHA-256 sums agree. It never uses `sudo`.
+The script [`install.sh`](../install.sh) finds the target of your computer. It downloads the binary and `SHA256SUMS`. It installs the binary only when the 2 SHA-256 sums agree and the binary starts. It never uses `sudo`.
 
 To read the script before you run it, use 2 steps:
 
@@ -102,4 +102,4 @@ cargo install --locked --git file:///srv/git/spec-dna --tag v0.9.2            # 
 cargo install --locked --git ssh://git@git.example.org/tools/spec-dna.git --tag v0.9.2  # a private host
 ```
 
-Put the same URL into `spec-dna.toml` as `install-source = "<url>"`. Then the message of a version mismatch shows your source. The CI job below also builds from it.
+Put the same URL into `spec-dna.toml` as `install-source = "<url>"`. Then the message of a version mismatch shows your source. The [CI job](quickstart.md#ci) of the quickstart also builds from it.
