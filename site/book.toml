@@ -2,7 +2,7 @@
 # site/SUMMARY.md into target/site/src and builds that folder.
 [book]
 title = "spec-dna"
-description = "A linter for the documents that your AI agents work from."
+description = "Spec-driven development for coding agents, with a gate they cannot talk their way past."
 language = "en"
 src = "src"
 

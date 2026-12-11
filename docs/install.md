@@ -26,6 +26,45 @@ sh install.sh
 
 For example: `sh install.sh --version 0.9.2 --dir ~/bin`.
 
+## With your coding agent
+
+Paste this into your coding agent, in the repository:
+
+```text
+Install spec-dna in this repository. Follow
+https://raw.githubusercontent.com/AlexGavrilov939/spec-dna/master/docs/install.md
+section "The steps for the agent". Ask me each question there, and wait.
+```
+
+## The steps for the agent
+
+An agent follows these steps for the person.
+
+1. Download `https://raw.githubusercontent.com/AlexGavrilov939/spec-dna/master/install.sh` into a temporary folder. Read it, then run `sh install.sh`. It installs only when the SHA-256 sum agrees. If it fails, stop and show the message.
+2. Run `spec-dna --version`. If the shell does not find it, use `~/.local/bin/spec-dna` in each step below.
+3. Ask the person these 3 questions, and wait for the answers:
+    - Which profile: `lite`, `standard` or `strict`? `lite` warns, `standard` blocks, `strict` blocks more.
+    - Do you want the change process (intent, plan, `finish`)?
+    - Do you use Claude Code, and do you want its roles, skills and hooks?
+4. Write a file outside the repository with the answers. The first line is `profile = "<the profile>"`. For no change process, add `change-policy = "none"`. For no Claude Code parts, add `harness = "none"` and `evals = "none"`.
+5. Run `spec-dna init --answers <the file> --dry-run`. Show the person the list of files, and wait for a yes.
+6. Run `spec-dna init --answers <the file>`, then `spec-dna check`.
+7. Report these facts: the version, the folder of the binary, each file that `init` wrote and the result of `check`. Do not commit. Give the person the `git add` command that `init` printed.
+
+## Update
+
+1. Install the new binary: run `install.sh` again.
+2. In the repository, on a clean tree, run `spec-dna upgrade`. A project with SHA-256 sums in `spec-dna.toml` gives `--pin-file <spec-dna-pin.toml>` of the release.
+3. Commit the paths that `upgrade` prints.
+
+A branch that still pins an older version (0.8.0 or later) keeps working when that binary is installed beside the new one. This command installs it there:
+
+```sh
+sh install.sh --version 0.9.1 --dir "$HOME/.local/share/spec-dna/versions/0.9.1/bin"
+```
+
+[Keep 2 versions](quickstart.md#keep-2-versions) gives the folder on each platform and the rules.
+
 ## cargo binstall
 
 [`cargo binstall`](https://github.com/cargo-bins/cargo-binstall) downloads the binary of the release. The crate is not on crates.io, so give the git URL:

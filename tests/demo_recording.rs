@@ -11,11 +11,11 @@ const FILES: [&str; 2] = ["demo.svg", "demo-dark.svg"];
 /// Parts of the recording that an empty or a broken run does not have. The
 /// text is in its XML form.
 const PARTS: [&str; 5] = [
-    "error SD405 decision-locked",
-    "</tspan> spec-dna check<",
-    "</tspan> spec-dna context src/cancel.py<",
-    "&lt;!-- requirements/orders#requirements h:",
-    "**cancel-window**",
+    "</tspan> spec-dna next sensor-timeout<",
+    "</tspan> spec-dna finish sensor-timeout<",
+    "error SD927",
+    "wrote docs/requirements/valves.md",
+    "removed docs/intent/sensor-timeout/intent.md",
 ];
 
 #[test]

@@ -5,11 +5,11 @@
 # Usage: demo-record.sh [output folder]
 #
 # The binary is $SPEC_DNA, or else the spec-dna on PATH. The text comes from a
-# run of examples/first-project/run.sh and from `context` in the repository
-# that the run leaves. It shows the failed check and the title of the fix, not
-# the other steps. In an output that it shows, it leaves out only whole lines,
-# and it shows `...` there. It leaves out each line with a version or a commit id. Thus the
-# same recording stays correct after a release.
+# run of examples/one-change/run.sh: 1 higher-risk change. The recording shows
+# `next` before the proof, `finish` with no acceptance record and `finish`
+# after it. In an output that it shows, it leaves out only whole lines, and it
+# shows `...` there. It leaves out each line with a version or a commit id. Thus
+# the same recording stays correct after a release.
 set -euo pipefail
 export LC_ALL=C
 
@@ -32,63 +32,58 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin"
 ln -s "$spec" "$tmp/bin/spec-dna"
 
-if ! PATH=$tmp/bin:$PATH bash "$root/examples/first-project/run.sh" "$tmp/work" >"$tmp/run.txt" 2>&1; then
+if ! PATH=$tmp/bin:$PATH bash "$root/examples/one-change/run.sh" "$tmp/work" >"$tmp/run.txt" 2>&1; then
   cat "$tmp/run.txt" >&2
   exit 1
 fi
 
-# The same git settings as examples/lib.sh.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-# The recording shows this command line, so the 2 cannot differ.
-context="context src/cancel.py"
-# shellcheck disable=SC2086 # The 2 words are 2 arguments.
-(cd "$tmp/work/repo" && "$tmp/bin/spec-dna" $context) >"$tmp/context.txt"
-
 # The story: one line `<kind> <text>` for each line of the recording. The
 # kinds are note, cmd, out and gap. The second word of a note or of a command
-# line is the time slot of the render step.
-{
-  # The failed `check` of the example, between its 2 explanations.
-  awk '
-    function leave_out() { if (!cut) print "out c ..."; cut = 1 }
-    /^== / {
-      if (bad) { fix = substr($0, 4); exit }
-      cap = substr($0, 4); cmd = ""; next
+# line is the time slot of the render step. The steps of the script output
+# start with `$ `, and a part of the story starts with `== `.
+awk '
+  function leave_out() { if (!cut) print "out " slot " ..."; cut = 1 }
+  /^\$ / {
+    step = ""
+    if ($0 == "$ spec-dna next sensor-timeout" && ++nexts == 2) {
+      step = "next"; slot = "c"
+      print "note a The intent, the spec and the plan are approved. The agent wrote the code."
+      print "cmd b " $0
     }
-    /^\$ / { cmd = $0; next }
-    cmd == "$ spec-dna check" && !bad && / error SD405 / {
-      bad = 1
-      print "note a " cap
-      print "cmd b " cmd
-    }
-    bad && $0 != "" {
-      if ($0 ~ /^SD[0-9]+ fix:/ || $0 ~ /^spec-dna check:/) leave_out()
-      else { print "out c " $0; cut = 0 }
-    }
-    END {
-      if (!bad || fix == "") {
-        print "demo-record: the example has no failed check with SD405" > "/dev/stderr"
-        exit 1
+    if ($0 == "$ spec-dna finish sensor-timeout") {
+      if (++finishes == 1) {
+        step = "stop"; slot = "e"
+        print "gap"
+        print "note d The agent adds a test. The change is higher-risk, and finish stops."
+        print "cmd d " $0
+      } else {
+        step = "done"; slot = "g"
+        print "gap"
+        print "note f A second agent accepts the change. finish closes it."
+        print "cmd f " $0
       }
-      print "note d check exits with code 1, so a commit hook or CI stops the change."
-      print "gap"
-      print "note e " fix
     }
-  ' "$tmp/run.txt"
-  echo "cmd f \$ spec-dna $context"
-  # The first section of the result. The header line holds the version.
-  awk '
-    NR == 1 { print "out g ..."; next }
-    /^<!-- / { if (++sections > 1) exit }
-    sections && $0 == "" { blank++; next }
-    sections {
-      for (; blank > 0; blank--) print "out g "
-      print "out g " $0
+    cut = 0
+    next
+  }
+  /^== / { step = ""; next }
+  step == "" || $0 == "" { next }
+  step == "next" {
+    if ($0 ~ /^base /) leave_out(); else { print "out " slot " " $0; cut = 0 }
+  }
+  step == "stop" {
+    if ($0 ~ /^SD[0-9]+ fix:/) leave_out(); else { print "out " slot " " $0; cut = 0 }
+  }
+  step == "done" {
+    if ($0 ~ /^(wrote|removed) /) { print "out " slot " " $0; cut = 0 } else leave_out()
+  }
+  END {
+    if (nexts < 2 || finishes < 2) {
+      print "demo-record: the example has no longer the 3 steps of the story" > "/dev/stderr"
+      exit 1
     }
-    END { print "out g ..." }
-  ' "$tmp/context.txt"
-} >"$tmp/story.txt"
+  }
+' "$tmp/run.txt" >"$tmp/story.txt"
 
 if grep -q '[^ -~]' "$tmp/story.txt"; then
   echo "demo-record: the output is not ASCII, so the line wrap is not correct" >&2
@@ -110,9 +105,9 @@ render() {
       clear = 23500  # the screen empties here, before the next loop
       # The time at which each slot appears, in ms.
       # The first slot shows from the start, so no frame is empty.
-      at["a"] = 0; at["b"] = 400; at["c"] = 1700; at["d"] = 4500
-      at["e"] = 7500; at["f"] = 9000; at["g"] = 11000
-      typed["b"] = 900; typed["f"] = 1400
+      at["a"] = 0; at["b"] = 700; at["c"] = 1900; at["d"] = 5500
+      at["e"] = 7000; at["f"] = 11500; at["g"] = 13000
+      typed["b"] = 900; typed["d"] = 1100; typed["f"] = 1100
       slots = "abcdefg"
     }
     function px(v) { return sprintf("%d.%02d", int(v / 100), v % 100) }
@@ -135,7 +130,7 @@ render() {
       t = esc(s)
       if (kind == "cmd") return span(green, "$") substr(t, 2)
       if (kind == "note" || s == "..." || s ~ /^<!-- /) return span(muted, t)
-      t = mark(t, "error SD[0-9]+ [a-z-]+", red)
+      t = mark(t, "error SD[0-9]+( [a-z]+-[a-z-]+)?", red)
       t = mark(t, "warning SD[0-9]+ [a-z-]+", yellow)
       return mark(t, "^SD[0-9]+ fix:", blue)
     }
@@ -171,7 +166,7 @@ render() {
       text = substr($0, length(kind) + length(slot) + 3)
       if (kind == "note") wrap(kind, slot, text, "# ", "# ")
       else if (kind == "cmd") {
-        if (rows > 0 && slot == "f") rows++
+        if (rows > 0 && slot == "b") rows++
         # The cover hides the command and moves off one character at a time.
         n = length(text) - 2
         covers = covers sprintf("<rect class=\"t%s\" x=\"%s\" y=\"%d\" width=\"%s\" height=\"%d\" fill=\"%s\" opacity=\"0\"/>\n", \
@@ -183,7 +178,7 @@ render() {
     END {
       width = 2 * left + int(cols * cw / 100 + 0.99)
       height = top + (rows - 1) * lh + 22
-      label = "A recording of spec-dna in a terminal. An agent renames a cited function and rewrites an accepted decision. spec-dna check reports error SD405 and stops the change. After the fix, spec-dna context gives the agent the sections for the file."
+      label = "A recording of one change in a terminal. spec-dna next shows that a requirement has no proof. spec-dna finish stops with the error SD927, because no second agent accepted the change. Then finish writes the requirement into docs and deletes the folder of the change."
       printf "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 %d %d\" width=\"%d\" height=\"%d\" role=\"img\" aria-label=\"%s\">\n", width, height, width, height, label
       printf "<title>%s</title>\n", label
       print "<style>"
