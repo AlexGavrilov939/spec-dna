@@ -30,15 +30,15 @@ status: approved
 
 ## Order
 
-- [ ] t1: Write the front page and its test. Files: `README.md`, `tests/readme.rs`, `docs/comparison.md`. Verify: `cargo test --test readme`.
-- [ ] t2: Link the comparison and give the other pages the same frame. Files: `docs/README.md`, `docs/concepts.md`, `site/SUMMARY.md`. Verify: `scripts/site.py links`.
-- [ ] t3: Put the headline into the descriptions and the preview image. Files: `Cargo.toml`, `site/book.toml`, `.github/social-preview.png`. Verify: the image shows the headline.
-- [ ] t4: Redraw the diagram of one change. Files: `docs/assets/how-it-works.svg`, `docs/assets/how-it-works-dark.svg`. Verify: a look at both files on a desktop and a phone.
-- [ ] t5: Record the loop and its gate from the real binary. Files: `scripts/demo-record.sh`, `docs/assets/demo.svg`, `docs/assets/demo-dark.svg`. Verify: `cargo test --test demo_recording`.
-- [ ] t6: Change the test of the recording. Files: `tests/demo_recording.rs`. Verify: `cargo test --test demo_recording`.
-- [ ] t7: Write the first hour and the install with an agent. Files: `docs/quickstart.md`, `docs/install.md`, `tests/examples.rs`. Verify: `cargo test --test examples`, and one run of the prompt with an agent.
-- [ ] t8: Start the release notes with the install and update commands. Files: `scripts/release-notes.sh`, `tests/changelog.rs`, `CONTRIBUTING.md`. Verify: `cargo test --test changelog`.
-- [ ] t9: Add the line of the change. Files: `CHANGELOG.md`. Verify: `cargo test --test changelog`.
+- [x] t1: Write the front page and its test. Files: `README.md`, `tests/readme.rs`, `docs/comparison.md`. Verify: `cargo test --test readme`.
+- [x] t2: Link the comparison and give the other pages the same frame. Files: `docs/README.md`, `docs/concepts.md`, `site/SUMMARY.md`. Verify: `scripts/site.py links`.
+- [x] t3: Put the headline into the descriptions and the preview image. Files: `Cargo.toml`, `site/book.toml`, `.github/social-preview.png`. Verify: the image shows the headline.
+- [x] t4: Redraw the diagram of one change. Files: `docs/assets/how-it-works.svg`, `docs/assets/how-it-works-dark.svg`. Verify: a look at both files on a desktop and a phone.
+- [x] t5: Record the loop and its gate from the real binary. Files: `scripts/demo-record.sh`, `docs/assets/demo.svg`, `docs/assets/demo-dark.svg`. Verify: `cargo test --test demo_recording`.
+- [x] t6: Change the test of the recording. Files: `tests/demo_recording.rs`. Verify: `cargo test --test demo_recording`.
+- [x] t7: Write the first hour and the install with an agent. Files: `docs/quickstart.md`, `docs/install.md`, `tests/examples.rs`. Verify: `cargo test --test examples`, and one run of the prompt with an agent.
+- [x] t8: Start the release notes with the install and update commands. Files: `scripts/release-notes.sh`, `tests/changelog.rs`, `CONTRIBUTING.md`. Verify: `cargo test --test changelog`.
+- [x] t9: Add the line of the change. Files: `CHANGELOG.md`. Verify: `cargo test --test changelog`.
 
 ## Risks
 
