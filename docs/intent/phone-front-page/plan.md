@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Make the front page readable on a phone
 
