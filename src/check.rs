@@ -11,6 +11,7 @@ use crate::evidence::{
 };
 use crate::hash::hex;
 use crate::layer::Keep;
+use crate::lifecycle::BranchWays;
 use crate::lint::Phrases;
 use crate::model::{Corpus, Doc, DocType, LinkRes, Res, canonical};
 use crate::parse::{FLAG_BCP14, FLAG_REQUIREMENT, FLAG_STATUS_WORD, RefKind, Req};
@@ -1441,7 +1442,7 @@ fn deletion_allowed(config: &Config, b: &Doc) -> bool {
 /// Returns the diagnostics that compare the base tree with the head tree. All
 /// of them are new by definition.
 pub fn transitions(config: &Config, base: &Corpus, head: &Corpus) -> Vec<Diag> {
-    transitions_from(config, base, head, (config, base))
+    transitions_from(config, base, head, (config, base), None)
 }
 
 /// Like `transitions`. SD205 finds the documents in force in `force`: the base
@@ -1451,6 +1452,7 @@ fn transitions_from(
     base: &Corpus,
     head: &Corpus,
     force: (&Config, &Corpus),
+    ways: Option<&BranchWays>,
 ) -> Vec<Diag> {
     let mut out = Vec::new();
     for b in &base.docs {
@@ -1577,7 +1579,7 @@ fn transitions_from(
         .filter(|d| d.code == Code::IdRemoved)
         .map(|d| d.path.as_str())
         .collect();
-    let ended = in_force_ended(force, base, (config, head), &deleted);
+    let ended = in_force_ended(force, base, (config, head), &deleted, ways);
     out.extend(ended);
     let mut out = apply_severity(config, out);
     out.sort();
@@ -1626,25 +1628,29 @@ fn req_at(c: &Corpus, target: &str) -> Option<(u32, usize)> {
     }
 }
 
-/// The `REMOVE` lines that are a way: those of an `approved` spec of a change
-/// that is not `closed`, in the head or in a folder that the diff deletes.
+/// The `REMOVE` lines that are a way: those of the text of the base tree, in an
+/// `approved` spec of a change that is not `closed`. The head can close the
+/// change. A line that the branch adds is not here: the approved text is the
+/// text of the base. With `approval = "branch"`, `BranchWays` adds the lines of
+/// an approval commit.
 fn remove_lines(base: &Corpus, head: &Corpus) -> Vec<change::Delta> {
+    let in_head = change::collect(head);
     let mut out = Vec::new();
-    for (tree, is_base) in [(head, false), (base, true)] {
-        for ch in change::collect(tree) {
-            if (is_base && head.dirs.contains(&ch.dir))
-                || ch.intent_status() == "closed"
-                || ch.spec.as_ref().is_none_or(|s| s.status != "approved")
-            {
-                continue;
-            }
-            out.extend(
-                ch.delta(tree)
-                    .into_iter()
-                    .filter_map(|l| l.parsed.ok())
-                    .filter(|d| d.verb == change::Verb::Remove),
-            );
+    for ch in change::collect(base) {
+        if ch.intent_status() == "closed"
+            || ch.spec.as_ref().is_none_or(|s| s.status != "approved")
+            || in_head
+                .iter()
+                .any(|h| h.dir == ch.dir && h.intent_status() == "closed")
+        {
+            continue;
         }
+        out.extend(
+            ch.delta(base)
+                .into_iter()
+                .filter_map(|l| l.parsed.ok())
+                .filter(|d| d.verb == change::Verb::Remove),
+        );
     }
     out
 }
@@ -1712,6 +1718,7 @@ fn in_force_ended(
     read: &Corpus,
     (config, head): (&Config, &Corpus),
     deleted: &HashSet<&str>,
+    ways: Option<&BranchWays>,
 ) -> Vec<Diag> {
     let mut out = Vec::new();
     let removed = std::cell::OnceCell::new();
@@ -1719,6 +1726,7 @@ fn in_force_ended(
         if !in_force(base_config, b) {
             continue;
         }
+        let approved = std::cell::OnceCell::new();
         // The same file, as the head configuration reads it.
         let same = read.by_path.get(&b.path).map(|&i| &read.docs[i as usize]);
         let h = match head.lookup.get(&canonical(&b.id)).map(Vec::as_slice) {
@@ -1752,27 +1760,38 @@ fn in_force_ended(
                             } else {
                                 head_to_base(read, holder)
                             };
-                            if in_force(config, holder)
-                                || status_reported(config, head, was, holder)
+                            // A requirement stays in force in a document in force
+                            // of the same type.
+                            if (holder.ty == b.ty && in_force(config, holder))
+                                || (!in_force(config, holder)
+                                    && status_reported(config, head, was, holder))
                             {
                                 continue;
                             }
                         }
-                        let named =
-                            removed
-                                .get_or_init(|| remove_lines(base, head))
-                                .iter()
-                                .any(|line| {
-                                    let target = line.target();
-                                    req_at(base, &target) == Some((bi as u32, ri))
-                                        || (now.is_some() && req_at(head, &target) == now)
-                                        || (line.key == r.key
-                                            && matches!(
-                                                head.resolve(&line.id),
-                                                Res::Found(i, None, _)
-                                                    if std::ptr::eq(&head.docs[i as usize], h)
-                                            ))
-                                });
+                        let names = |line: &change::Delta| {
+                            let target = line.target();
+                            req_at(base, &target) == Some((bi as u32, ri))
+                                || (now.is_some() && req_at(head, &target) == now)
+                                || (line.key == r.key
+                                    && matches!(
+                                        head.resolve(&line.id),
+                                        Res::Found(i, None, _)
+                                            if std::ptr::eq(&head.docs[i as usize], h)
+                                    ))
+                        };
+                        // The walk of the branch runs only for a requirement
+                        // that the text of the base does not name.
+                        let named = removed
+                            .get_or_init(|| remove_lines(base, head))
+                            .iter()
+                            .any(names)
+                            || ways.is_some_and(|w| {
+                                approved
+                                    .get_or_init(|| w.lines(&[&b.path, &h.path]))
+                                    .iter()
+                                    .any(names)
+                            });
                         if !named {
                             lost.push(r);
                         }
@@ -2623,7 +2642,7 @@ pub fn gate(
     lifecycle: Option<&Corpus>,
     head: &Corpus,
 ) -> Outcome {
-    gate_read(config, base, lifecycle, head, &BaseRead::Head)
+    gate_read(config, base, lifecycle, head, &BaseRead::Head, None)
 }
 
 /// Like `gate`. `read` tells how the base diagnostics read the base.
@@ -2633,6 +2652,7 @@ pub fn gate_read(
     lifecycle: Option<&Corpus>,
     head: &Corpus,
     read: &BaseRead,
+    ways: Option<&BranchWays>,
 ) -> Outcome {
     let mut head_diags = diagnose_against(config, head, lifecycle.or(base));
     let mut budget: Vec<(Diag, bool)> = hard_budget(config, base, head)
@@ -2720,8 +2740,8 @@ pub fn gate_read(
         new.push(n);
     }
     let trans = match read {
-        BaseRead::Head => transitions(config, base, head),
-        BaseRead::Own(own, corpus) => transitions_from(config, base, head, (own, corpus)),
+        BaseRead::Head => transitions_from(config, base, head, (config, base), ways),
+        BaseRead::Own(own, corpus) => transitions_from(config, base, head, (own, corpus), ways),
     };
     new.extend(std::iter::repeat_n(true, trans.len()));
     head_diags.extend(trans);

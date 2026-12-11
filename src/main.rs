@@ -2093,7 +2093,15 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                     || b.severity == diag::Severity::Error)
         })
     };
-    let mut outcome = check::gate_read(&cfg, base, life, head, &base_read);
+    // The approval commits of the branch can approve the way of a requirement
+    // (rule 5 of SD205). The walk of the commits runs only if a document ends.
+    let ways = match (&change_base, life) {
+        (Some(rev), Some(life)) if !tip_base => {
+            Some(lifecycle::BranchWays::new(&cfg, &repo.git, rev, life, head))
+        }
+        _ => None,
+    };
+    let mut outcome = check::gate_read(&cfg, base, life, head, &base_read, ways.as_ref());
     // SD914 and SD937 are errors only for a spec that the diff touches (design,
     // K3 and 0.8.0 D6). With no lifecycle base, no spec is touched.
     {

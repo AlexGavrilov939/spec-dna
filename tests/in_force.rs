@@ -1471,7 +1471,26 @@ fn mv_into_another_type_gives_sd205(cases: &[(&Doc, &str)]) {
 
 #[test]
 fn mv_of_a_rule_requirement_into_a_requirements_document_gives_sd205() {
-    mv_into_another_type_gives_sd205(&[(&U, R.id), (&U, "requirements/shut-part")]);
+    mv_into_another_type_gives_sd205(&[(&U, R.id)]);
+}
+
+#[test]
+fn guard_mv_of_a_rule_requirement_into_a_new_document_keeps_the_type_rule() {
+    // `mv` writes `type: rule` into the new document, also in the folder
+    // `requirements`. The document is in force and has the type of the source,
+    // so the requirement stays in force.
+    let mut f = Failures::default();
+    for profile in PROFILES {
+        let r = project(&Config::new(profile));
+        mv(&r, "rules/valve#shut", "requirements/shut-part");
+        assert!(
+            r.read("docs/requirements/shut-part.md")
+                .contains("type: rule")
+        );
+        let result = gate(&r);
+        f.expect_way("mv into a new document", profile, &result);
+    }
+    f.done();
 }
 
 #[test]

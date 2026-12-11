@@ -719,6 +719,113 @@ pub fn tree_checks(
     out
 }
 
+/// The `REMOVE` lines that the approval commits of the branch approve (rule 5 of
+/// the change `in-force-ended`), with `approval = "branch"`. The walk of the
+/// commits (`Branch`) runs on the first call only.
+pub struct BranchWays<'a> {
+    config: &'a Config,
+    git: &'a Git,
+    rev: &'a str,
+    base: &'a Corpus,
+    head: &'a Corpus,
+    walk: OnceCell<Branch>,
+}
+
+impl<'a> BranchWays<'a> {
+    pub fn new(
+        config: &'a Config,
+        git: &'a Git,
+        rev: &'a str,
+        base: &'a Corpus,
+        head: &'a Corpus,
+    ) -> Self {
+        BranchWays {
+            config,
+            git,
+            rev,
+            base,
+            head,
+            walk: OnceCell::new(),
+        }
+    }
+
+    /// The lines of the specs whose approval comes before each commit that
+    /// changes one of `paths`, as the text at the approval commit has them. A
+    /// spec that the base tree approves is no part of it: the text of the base
+    /// gives its lines. A walk that stops gives no line.
+    pub fn lines(&self, paths: &[&str]) -> Vec<Delta> {
+        if self.config.change_approval != config::Approval::Branch {
+            return Vec::new();
+        }
+        let walk = self
+            .walk
+            .get_or_init(|| Branch::read(self.config, self.git, self.rev, self.base, self.head));
+        if walk.stopped().is_some() {
+            return Vec::new();
+        }
+        let in_head = change::collect(self.head);
+        let in_base = change::collect(self.base);
+        let mut specs: Vec<String> = Vec::new();
+        for (tree, list, is_base) in [(self.head, &in_head, false), (self.base, &in_base, true)] {
+            for ch in list {
+                let Some(spec) = &ch.spec else { continue };
+                if ch.intent_status() == "closed"
+                    || (is_base && in_head.iter().any(|h| h.dir == ch.dir))
+                {
+                    continue;
+                }
+                specs.push(tree.docs[spec.doc as usize].path.clone());
+            }
+        }
+        let mut out: Vec<Delta> = Vec::new();
+        for spec in specs {
+            let mut used: Vec<Approval> = Vec::new();
+            let mut held = true;
+            for p in paths {
+                match walk.artifact(p, &spec, "approved") {
+                    Ok(u) => used.extend(u),
+                    Err(_) => held = false,
+                }
+            }
+            let mut commits: Vec<String> = used.iter().map(|a| a.commit.clone()).collect();
+            commits.sort();
+            commits.dedup();
+            if !held || commits.is_empty() {
+                continue;
+            }
+            let wanted: Vec<(String, String)> =
+                commits.iter().map(|c| (c.clone(), spec.clone())).collect();
+            let Ok(texts) = self.git.read_at(&wanted) else {
+                continue;
+            };
+            let mut sets = texts.iter().map(|t| match t {
+                Some(t) => remove_lines_of(&String::from_utf8_lossy(t)),
+                None => Vec::new(),
+            });
+            let Some(mut lines) = sets.next() else {
+                continue;
+            };
+            // A line counts if each approval has it.
+            for other in sets {
+                lines.retain(|l| other.iter().any(|o| o.target() == l.target()));
+            }
+            out.extend(lines);
+        }
+        out
+    }
+}
+
+/// The `REMOVE` lines of a spec text.
+fn remove_lines_of(text: &str) -> Vec<Delta> {
+    parse(text)
+        .items
+        .iter()
+        .filter(|i| i.section == ItemSection::Delta)
+        .filter_map(|i| change::parse_delta(i).ok())
+        .filter(|d| d.verb == Verb::Remove)
+        .collect()
+}
+
 /// The names of the layers that the `intent` layer moves into (its `moves-to`
 /// list), or `None` if the project has no `intent` layer. A delta line must
 /// target a document of one of them.
