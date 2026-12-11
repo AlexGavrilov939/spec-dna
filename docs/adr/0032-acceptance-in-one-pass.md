@@ -29,7 +29,7 @@ Constraints: `check` has no network ([ADR 0006](0006-change-lifecycle.md)). The 
 
 ## Decision Outcome
 
-Options 1, (a), (i) and (x). [Section 15 of design 0.8.0](../design/0.8.0.md#15-acceptance-in-one-pass) (D70 to D79) gives the detail.
+Options 1, (a), (i) and (x). [Section 15 of design 0.8.0](../dev/0.8.0.md#15-acceptance-in-one-pass) (D70 to D79) gives the detail.
 
 - The need. `[change] acceptance-for` (`none`, `higher-risk`, `all`; the default is `all` in `strict`, else `higher-risk`) or a matched role of `[owners]` asks for a record. Each value is the stricter of the head and the base configuration. The class is `higher-risk` when the head, the base or a commit of the branch says so. It is also `higher-risk` when no class is set, or when SD917 says so.
 - One pass. The skill `review` holds the steps of the record, and the agent `acceptor` reviews and writes it. `next` has one item.
@@ -79,7 +79,7 @@ ADR 0017, ADR 0025 and ADR 0027 are accepted and locked, so this ADR does not ed
 
 ### 2026-11-23: the advisor of the acceptor
 
-The answer to Q54 adds the key `advisor` to the entry `acceptor` of `[harness.roles]`. Its default is `false` in `standard` and `true` in `strict`, and `init` writes it. With `false`, `acceptor.md` has one more line: do not consult the advisor. A subagent gets the advisor of its session, and no setting of an agent file removes it, so the line is a soft rule. The profile thus selects a third thing, also for ADR 0017. [D81](../design/0.8.0.md#d81-the-advisor-of-the-acceptor-q54) gives the detail.
+The answer to Q54 adds the key `advisor` to the entry `acceptor` of `[harness.roles]`. Its default is `false` in `standard` and `true` in `strict`, and `init` writes it. With `false`, `acceptor.md` has one more line: do not consult the advisor. A subagent gets the advisor of its session, and no setting of an agent file removes it, so the line is a soft rule. The profile thus selects a third thing, also for ADR 0017. [D81](../dev/0.8.0.md#d81-the-advisor-of-the-acceptor-q54) gives the detail.
 
 ### 2026-11-25: a team with no advisor
 

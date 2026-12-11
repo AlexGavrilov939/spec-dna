@@ -1,4 +1,4 @@
-//! The layer graph (ADR 0005, docs/design/0.6.0.md "Layer graph").
+//! The layer graph (ADR 0005, docs/dev/0.6.0.md "Layer graph").
 //!
 //! A layer is a named set of documents. The `moves-to` edges join the layers
 //! into a graph without a cycle. The level of a layer comes from the edges.

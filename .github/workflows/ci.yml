@@ -42,7 +42,7 @@ jobs:
           # The local guard that stops commits to master does not apply to CI.
           SKIP: no-commit-to-branch
 
-  # D20 of docs/design/0.7.0.md and ADR 0013. The binary of this tree checks the
+  # D20 of docs/dev/0.7.0.md and ADR 0013. The binary of this tree checks the
   # documents of this repository. One command serves both events. In a pull
   # request, the merge base of origin/master and HEAD is the base of the change
   # checks. After a push to master, the merge base is HEAD, so the change checks

@@ -6,7 +6,7 @@ status: accepted
 
 ## Context and Problem Statement
 
-[ADR 0016](0016-skill-evals.md) gives each skill a verdict: `on`, `off` or `inconclusive`. [D33](../design/0.7.0.md#d33-when-a-skill-is-on-by-default) keeps a skill of D2 on unless its verdict is `off`. The owner review of 0.7.0 part A says that a skill is on by default only with a passing verdict. The 2 rules differ for a skill of D2 with no verdict or with `inconclusive`. The verdicts come from the full eval run, after the build.
+[ADR 0016](0016-skill-evals.md) gives each skill a verdict: `on`, `off` or `inconclusive`. [D33](../dev/0.7.0.md#d33-when-a-skill-is-on-by-default) keeps a skill of D2 on unless its verdict is `off`. The owner review of 0.7.0 part A says that a skill is on by default only with a passing verdict. The 2 rules differ for a skill of D2 with no verdict or with `inconclusive`. The verdicts come from the full eval run, after the build.
 
 [ADR 0017](0017-profiles.md) lets `init` expand a profile into keys. Its table names fixed skill lists, and it writes the eval pack for `strict`. How do `init`, `upgrade`, `skill list` and SD507 get one default from the verdicts, so that the choice of the rule is one small edit after the run?
 

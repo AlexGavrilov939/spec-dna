@@ -150,7 +150,7 @@ ADR 0001, ADR 0005 and ADR 0017 are accepted and locked, so this ADR does not ed
 
 ### 2026-11-24: the tier `summary` and the source layers (0.8.1)
 
-Status: accepted by the owner's word of 2026-11-24. The design is D83 and D84 of [part A of 0.8.1, evidence and context](../design/0.8.1-a-evidence-and-context.md).
+Status: accepted by the owner's word of 2026-11-24. The design is D83 and D84 of [part A of 0.8.1, evidence and context](../dev/0.8.1-a-evidence-and-context.md).
 
 These rules apply in place of the named text.
 

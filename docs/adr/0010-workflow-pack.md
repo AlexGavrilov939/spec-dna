@@ -6,7 +6,7 @@ status: accepted
 
 ## Context and Problem Statement
 
-Since 0.6.0, `next` names a skill for each step of a change, but spec-dna ships only 4 stage skills ([ADR 0008](0008-harness-and-evals.md)). 0.7.0 adds a skill for each stage of the playbook ([The workflow pack](../design/0.7.0.md#3-the-workflow-pack)). 3 tools already give such skills: Superpowers v7.0.2 (2026-11-03), Spec Kit v1.4.1 (2026-11-16) and OpenSpec v2.0.0 (2026-11-11). Each has the MIT licence. Does spec-dna ship its own skills, or adapters over the skills of an installed plugin?
+Since 0.6.0, `next` names a skill for each step of a change, but spec-dna ships only 4 stage skills ([ADR 0008](0008-harness-and-evals.md)). 0.7.0 adds a skill for each stage of the playbook ([The workflow pack](../dev/0.7.0.md#3-the-workflow-pack)). 3 tools already give such skills: Superpowers v7.0.2 (2026-11-03), Spec Kit v1.4.1 (2026-11-16) and OpenSpec v2.0.0 (2026-11-11). Each has the MIT licence. Does spec-dna ship its own skills, or adapters over the skills of an installed plugin?
 
 Constraints:
 
@@ -17,7 +17,7 @@ Constraints:
 - Since 0.6.0, `next` names 9 fixed skills: `brainstorm`, `specify`, `clarify`, `write-plan`, `execute`, `tdd`, `review`, `verify` and `finish`. A test fixes them, and agents read them.
 - The description of each skill is in each request. Thus each byte of a description has a cost.
 
-Evidence ([Evidence and sources](../design/0.7.0.md#1-evidence-and-sources); the data stays outside this repository):
+Evidence ([Evidence and sources](../dev/0.7.0.md#1-evidence-and-sources); the data stays outside this repository):
 
 - The gate against the base gave the measured gain. In corpus A (mature product, about 2.3k documents), edits of the locked `Decision` text of accepted ADRs stopped when the gate ran. A synthetic project gave 15 of 15 correct runs with the gate and 6 of 15 without it.
 - Agents search the repository and seldom follow a tree of links. A reorganization of large documents gave no gain.
@@ -36,11 +36,11 @@ Evidence ([Evidence and sources](../design/0.7.0.md#1-evidence-and-sources); the
 
 ## Decision Outcome
 
-Option 2 ([D1](../design/0.7.0.md#d1-own-skills-bound-to-the-artifacts-of-spec-dna)). Only a skill that spec-dna owns writes the artifact that the gate reads, follows the pin and binds to a check. The design page gives the tables and the detail of D2 to D6. This ADR gives the reasons.
+Option 2 ([D1](../dev/0.7.0.md#d1-own-skills-bound-to-the-artifacts-of-spec-dna)). Only a skill that spec-dna owns writes the artifact that the gate reads, follows the pin and binds to a check. The design page gives the tables and the detail of D2 to D6. This ADR gives the reasons.
 
 ### The 11 skills
 
-A stage skill binds to a step that `next` names. An event skill binds to an event: a failure or an incident. The floor is the deterministic check that holds the result of a skill, if one exists ([D2](../design/0.7.0.md#d2-the-11-skills)).
+A stage skill binds to a step that `next` names. An event skill binds to an event: a failure or an incident. The floor is the deterministic check that holds the result of a skill, if one exists ([D2](../dev/0.7.0.md#d2-the-11-skills)).
 
 | Skill | Kind | Artifact | Floor | Default |
 | --- | --- | --- | --- | --- |
@@ -59,24 +59,24 @@ A stage skill binds to a step that `next` names. An event skill binds to an even
 - Each skill has 5 parts in this order: when to use it, the commands, the artifact, the check, and the action when the check fails. Thus each skill ends at a check, not at a claim of the agent.
 - A skill never sets `accepted` or `approved`. The change guide names the approver ([ADR 0006](0006-change-lifecycle.md)).
 - `execute` starts one fresh subagent for each task, with 2 review passes after it: compliance, then quality. It uses the roles of 0.6, so it adds no role.
-- `write-plan` uses the task form of 0.6.0. The time of 2 to 5 minutes for a task is a goal in its text. SD924 checks a proxy: at most `max-task-files` exact paths ([D40](../design/0.7.0.md#d40-new-keys-commands-and-codes)).
+- `write-plan` uses the task form of 0.6.0. The time of 2 to 5 minutes for a task is a goal in its text. SD924 checks a proxy: at most `max-task-files` exact paths ([D40](../dev/0.7.0.md#d40-new-keys-commands-and-codes)).
 - 7 skills are on by default. `brainstorm` and `review` replace `spec-dna-intent` and `spec-dna-review` of 0.6, so an upgrade keeps them on.
-- `execute`, `tdd`, `verify` and `debug` stay off until an eval gives a verdict `on` ([ADR 0016](0016-skill-evals.md), [Q4](../design/0.7.0.md#14-owner-questions)). `init` proposes them only at the level `full`.
+- `execute`, `tdd`, `verify` and `debug` stay off until an eval gives a verdict `on` ([ADR 0016](0016-skill-evals.md), [Q4](../dev/0.7.0.md#14-owner-questions)). `init` proposes them only at the level `full`.
 
 ### Disciplines
 
-[D3](../design/0.7.0.md#d3-the-disciplines) gives 5 disciplines: test first, cause first, proof before done, review is data, and isolated work. Each rule is one line of 140 bytes or fewer. The adapter skill `spec-dna` holds the 5 lines in one block of 700 bytes or fewer. Each line names the skill that holds the detail. Thus a skill that is off still has a pointer, and `spec-dna skill show` prints its text ([ADR 0011](0011-entry-points.md)).
+[D3](../dev/0.7.0.md#d3-the-disciplines) gives 5 disciplines: test first, cause first, proof before done, review is data, and isolated work. Each rule is one line of 140 bytes or fewer. The adapter skill `spec-dna` holds the 5 lines in one block of 700 bytes or fewer. Each line names the skill that holds the detail. Thus a skill that is off still has a pointer, and `spec-dna skill show` prints its text ([ADR 0011](0011-entry-points.md)).
 
 ### Delivery and names
 
-- The folder is `.claude/skills/spec-dna-<name>/SKILL.md`, with the harness marker of 0.5. `next` prints the bare name, as in 0.6 ([D4](../design/0.7.0.md#d4-delivery-and-names)).
+- The folder is `.claude/skills/spec-dna-<name>/SKILL.md`, with the harness marker of 0.5. `next` prints the bare name, as in 0.6 ([D4](../dev/0.7.0.md#d4-delivery-and-names)).
 - The text of each skill is a constant in the binary. Thus the pin fixes the text, and an agent with no skill folder gets the same text from `spec-dna skill show`.
 - `[harness] skills` lists the new names. The 0.6 names `intent`, `spec` and `plan` end with no runtime alias, and `review` stays, as [ADR 0009](0009-upgrade-from-0-5.md) requires. An old name gives exit code 3, and `upgrade` rewrites it.
 - `init` removes an unedited file of an old skill folder, and keeps an edited one. `check` reports SD501 for a kept file.
 
 ### Another workflow plugin
 
-A project can also have Superpowers. Then 2 skills of the same stage compete ([D5](../design/0.7.0.md#d5-another-workflow-plugin-in-the-same-project)).
+A project can also have Superpowers. Then 2 skills of the same stage compete ([D5](../dev/0.7.0.md#d5-another-workflow-plugin-in-the-same-project)).
 
 - The description of each spec-dna skill starts with "In a spec-dna project".
 - The adapter skill states that a spec-dna skill replaces a general skill of the same stage. For `write-plan`, it replaces `writing-plans`.
@@ -85,13 +85,13 @@ A project can also have Superpowers. Then 2 skills of the same stage compete ([D
 
 ### Budgets
 
-[D6](../design/0.7.0.md#d6-budgets) keeps the limits of 0.6: 160 characters for a description and 2,500 bytes for a body. All descriptions together, as the skill listing shows them, have 1,900 bytes or fewer for the 11 skills, and 1,250 bytes or fewer for the 7 skills that are on. The discipline block has 700 bytes or fewer. The line of `AGENTS.md` has 400 bytes or fewer. A test fixes each limit.
+[D6](../dev/0.7.0.md#d6-budgets) keeps the limits of 0.6: 160 characters for a description and 2,500 bytes for a body. All descriptions together, as the skill listing shows them, have 1,900 bytes or fewer for the 11 skills, and 1,250 bytes or fewer for the 7 skills that are on. The discipline block has 700 bytes or fewer. The line of `AGENTS.md` has 400 bytes or fewer. A test fixes each limit.
 
 ### Credit and notice
 
 The ideas of 4 rules come from Superpowers. They are a fresh subagent for each task with a review after it, and a test that fails before the code. They are also the cause before the fix, and the proof before the word "done".
 
-The names `brainstorm`, `write-plan` and `tdd` come from Superpowers. The names `specify` and `clarify` come from Spec Kit. spec-dna writes its own text, and `docs/research/matrix.md` gives the credit ([Q8](../design/0.7.0.md#14-owner-questions)). If a later build copies text of a tool, it adds the MIT notice of the copyright holder to `docs/research/matrix.md` in the same pull request.
+The names `brainstorm`, `write-plan` and `tdd` come from Superpowers. The names `specify` and `clarify` come from Spec Kit. spec-dna writes its own text, and `docs/research/matrix.md` gives the credit ([Q8](../dev/0.7.0.md#14-owner-questions)). If a later build copies text of a tool, it adds the MIT notice of the copyright holder to `docs/research/matrix.md` in the same pull request.
 
 ### Rejected
 
@@ -124,7 +124,7 @@ The names `brainstorm`, `write-plan` and `tdd` come from Superpowers. The names 
 
 ## Amends
 
-ADR 0003 is accepted, and its text is locked. Read its amendment "Adapters" with this change. The one line that `init` writes into a root instruction file names the 5 disciplines of [D3](../design/0.7.0.md#d3-the-disciplines) and the command `spec-dna skill show`. It has 400 bytes or fewer. It is still one line, and it still imports no file.
+ADR 0003 is accepted, and its text is locked. Read its amendment "Adapters" with this change. The one line that `init` writes into a root instruction file names the 5 disciplines of [D3](../dev/0.7.0.md#d3-the-disciplines) and the command `spec-dna skill show`. It has 400 bytes or fewer. It is still one line, and it still imports no file.
 
 ADR 0008 is accepted, and its text is locked. Read it with this change:
 
@@ -134,4 +134,4 @@ ADR 0008 is accepted, and its text is locked. Read it with this change:
 
 ### 2026-11-16: the floor of `clarify`
 
-The floor of `clarify` also has SD925 (`checkbox-missing`): an item of `Concerns` or `Open questions` with no task box. SD919 and SD922 cannot see if such an item is open. [Section 15 of the design](../design/0.7.0.md#15-deviations-during-the-build) gives the reason.
+The floor of `clarify` also has SD925 (`checkbox-missing`): an item of `Concerns` or `Open questions` with no task box. SD919 and SD922 cannot see if such an item is open. [Section 15 of the design](../dev/0.7.0.md#15-deviations-during-the-build) gives the reason.

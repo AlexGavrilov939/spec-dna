@@ -15,7 +15,7 @@ Constraints:
 - The core works with any agent. Each byte in each request has a cost.
 - The binary holds the text of each skill, so the pin fixes it (ADR 0010).
 
-Evidence ([Evidence and sources](../design/0.7.0.md#1-evidence-and-sources)):
+Evidence ([Evidence and sources](../dev/0.7.0.md#1-evidence-and-sources)):
 
 - A short `CLAUDE.md` core gave a difference inside the noise. Only the decrease of the first request is firm. Thus text in each request needs a reason.
 - Agents search the repository and seldom follow a tree of links. Thus an entry gives a command that prints the text, not a link to it.
@@ -29,7 +29,7 @@ Evidence ([Evidence and sources](../design/0.7.0.md#1-evidence-and-sources)):
 
 ## Decision Outcome
 
-Option 1. The design gives the detail in [The entry points](../design/0.7.0.md#5-the-entry-points) and [D4](../design/0.7.0.md#d4-delivery-and-names).
+Option 1. The design gives the detail in [The entry points](../dev/0.7.0.md#5-the-entry-points) and [D4](../dev/0.7.0.md#d4-delivery-and-names).
 
 - `next` stays the one entry of an agent (D7). The 9 names of 0.6.0, and the step of each name, do not change. Each line has `[skill: <name>]`, and each item of `--json` has the field `skill`. A test fixes the list.
 - `status` stays the entry of a person (D8). It also names the skill `post-mortem` for an incident with an open follow-up. For each change, it shows the source of each approval: `base` or `branch <short sha>` ([ADR 0012](0012-approval-in-the-branch.md)).

@@ -8,7 +8,7 @@ status: accepted
 
 spec-dna must keep specifications small, correct and cheap for agents to load. This applies to any repository, from a greenfield project to a mature system with thousands of documents. Which document model, identifiers, lifecycle and controls give this result with the least extra work? The answer must also not make the CI of a mature repository fail on the day that the repository adopts the tool.
 
-The decision uses this evidence (the details are in [the research matrix](../research/matrix.md); consumer findings stay outside this repository):
+The decision uses this evidence (the details are in [the research matrix](../dev/matrix.md); consumer findings stay outside this repository):
 
 - Corpus A is a mature product with about 2.3k Markdown docs (about 39 MB), mixed languages and about 14 months of history. Its main problems are size and accretion. There are almost no exact duplicates, and most normative docs are 4 link hops or fewer from the entry files. Feature specs and decision records grow far past any budget for reads. Most repeated reads by agents are page reads of the same large file. Some sequential numbers belong to several files. Citations to ids that do not exist accumulate. The project removed a gate on human-typed dates after false alarms. Some mandatory gates depend on agent tooling that is not in the repository.
 - Corpus B (public proposal process, about 700 proposals): typed metadata with enums, cross-field rules and supersede links works at this scale. The process validates this metadata only on changed files.

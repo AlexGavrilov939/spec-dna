@@ -6,7 +6,7 @@ status: proposed
 
 ## Context and Problem Statement
 
-This ADR applies only if the owner answers Q15 of [the design of 0.9.0](../design/0.9.0.md) with (b). The design recommends (a): the reports guide gives a recipe of 2 pull requests, and the owner rejects this ADR.
+This ADR applies only if the owner answers Q15 of [the design of 0.9.0](../dev/0.9.0.md) with (b). The design recommends (a): the reports guide gives a recipe of 2 pull requests, and the owner rejects this ADR.
 
 [ADR 0001](0001-information-model.md), "Configuration changes": "A change that edits `spec-dna.toml` together with documents or code is an error (SD503). A configuration change is a change of its own, by the owner." SD503 has 2 exceptions: the pin line in a tree binary, and the edit of `upgrade`.
 

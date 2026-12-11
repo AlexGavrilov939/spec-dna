@@ -32,7 +32,7 @@ Evidence (the data of earlier versions stays outside this repository):
 
 ## Decision Outcome
 
-Option 5. The design page holds the tables and the detail: [Upgrade](../design/0.6.0.md#upgrade), [Mapping from 0.5](../design/0.6.0.md#mapping-from-05), [Names and aliases](../design/0.6.0.md#names-and-aliases), [Configuration](../design/0.6.0.md#configuration) and [Checks](../design/0.6.0.md#checks). This ADR gives the rules and their reasons.
+Option 5. The design page holds the tables and the detail: [Upgrade](../dev/0.6.0.md#upgrade), [Mapping from 0.5](../dev/0.6.0.md#mapping-from-05), [Names and aliases](../dev/0.6.0.md#names-and-aliases), [Configuration](../dev/0.6.0.md#configuration) and [Checks](../dev/0.6.0.md#checks). This ADR gives the rules and their reasons.
 
 ### Source versions
 
@@ -47,13 +47,13 @@ Option 5. The design page holds the tables and the detail: [Upgrade](../design/0
 
 ### Configuration
 
-- `upgrade` keeps the comments and the order of keys in `spec-dna.toml`, so the diff shows only the renames and the new tables. The method is [open point 9](../design/0.6.0.md#open-points-for-the-owner).
+- `upgrade` keeps the comments and the order of keys in `spec-dna.toml`, so the diff shows only the renames and the new tables. The method is [open point 9](../dev/0.6.0.md#open-points-for-the-owner).
 - It renames each 0.5 type and each `change` status. When 2 old types merge into one, it keeps the weaker value of each key.
 - It writes an explicit key where a 0.6 default would change a 0.5 document: its type, required sections, live sections or budget.
 - A `note` root becomes a `mixed` root with `default-type = "research"`, because a `research` root adds a namespace to each id (ADR 0001, amendment of 0.3.0).
 - It writes `[change] policy = "none"`, and `[layers]` for the types in use with no limit keys. Without `[layers]`, the project would get the limits of the default graph.
 - It writes no `[evals]`, so an upgraded project keeps the evals `none`. `init` proposes `skeleton` only for a new project.
-- No new code gives an upgraded project an error ([Checks](../design/0.6.0.md#checks)).
+- No new code gives an upgraded project an error ([Checks](../dev/0.6.0.md#checks)).
 
 ### Documents, harness and layout
 
@@ -80,7 +80,7 @@ If one item fails, `upgrade` writes nothing. It names each failure and exits wit
 - The base of the first pull request after the upgrade has a pin before 0.6.0. Its documents use 0.5 types and statuses, which 0.6 rejects, so a direct comparison gives false findings. Thus `check` runs the plan of `upgrade` on the base tree in memory, without `--layout`. Then it compares the head with the result, as usual.
 - A finding that the upgrade made is in both trees, so it is not new. A moved document keeps its old id as an alias, so the fingerprints match after a move too.
 - SD503 does not apply in this case, so one pull request holds the configuration and the documents. The gate still compares each document.
-- A base pin before 0.4.0, or a base that the plan cannot upgrade, stops `check` with exit code 3. Thus CI checks the upgrade with only the binary, git and 2 trees. The [test plan](../design/0.6.0.md#test-plan) proves this case.
+- A base pin before 0.4.0, or a base that the plan cannot upgrade, stops `check` with exit code 3. Thus CI checks the upgrade with only the binary, git and 2 trees. The [test plan](../dev/0.6.0.md#test-plan) proves this case.
 
 ### Names and aliases
 

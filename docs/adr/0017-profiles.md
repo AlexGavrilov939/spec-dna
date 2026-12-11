@@ -14,12 +14,12 @@ Constraints:
 
 - The binary reads keys. The same `spec-dna.toml` and the same commits give the same result on each machine ([ADR 0006](0006-change-lifecycle.md)).
 - `profile` keeps its meaning of 0.6, so a current configuration keeps each severity.
-- An upgraded project gets no new gate and no new workflow ([ADR 0009](0009-upgrade-from-0-5.md), [D41](../design/0.7.0.md#d41-the-migration-from-06)).
+- An upgraded project gets no new gate and no new workflow ([ADR 0009](0009-upgrade-from-0-5.md), [D41](../dev/0.7.0.md#d41-the-migration-from-06)).
 - spec-dna claims no part of another tool that the design does not give.
 
 Evidence:
 
-- [Section 4](../design/0.7.0.md#4-the-count-of-pull-requests) of the design: the routine change of 0.6.1 took 4 pull requests (#34, #35, #37, #40). The rules of D11 to D17 give 2 for `lite` and `standard`, and 3 for `strict`. These numbers come from the rules, not from a measurement of the product.
+- [Section 4](../dev/0.7.0.md#4-the-count-of-pull-requests) of the design: the routine change of 0.6.1 took 4 pull requests (#34, #35, #37, #40). The rules of D11 to D17 give 2 for `lite` and `standard`, and 3 for `strict`. These numbers come from the rules, not from a measurement of the product.
 - Corpus A (mature product, about 2.3k documents): the gate against the base tree held the accepted decisions. Edits of their locked `Decision` text stopped when the gate ran. `strict` keeps this gate on the base tree.
 - OpenSpec 2.0.0 has profiles. Its core profile has a short loop from `explore` and `propose` to `apply`, `update`, `sync` and `archive`. An expanded set adds `new`, `continue`, `ff`, `verify`, `bulk-archive` and `onboard`. The machine keeps the profile, and `openspec update` applies it to each project (openspec.dev, page "Profiles", 2026-11-16).
 - The [AI-native SDLC playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook) has 6 stages: Plan, Design, Build, Test, Deploy and Maintain. ADR 0006 maps a change to them.
@@ -28,7 +28,7 @@ Evidence:
 ## Considered Options
 
 1. Four or more profiles.
-2. A new key `preset`, separate from `profile` (rejected by the owner in [Q7](../design/0.7.0.md#14-owner-questions)).
+2. A new key `preset`, separate from `profile` (rejected by the owner in [Q7](../dev/0.7.0.md#14-owner-questions)).
 3. Profiles with runtime effects: the binary reads the name of the profile and changes the rules of the workflow.
 4. `lite` with `policy = "none"`.
 5. One key `profile`: it keeps the severity table, and `init` expands it into the keys of the workflow.
@@ -37,7 +37,7 @@ Evidence:
 
 Option 5. A profile is a preset. The answer to the profile question of `init` sets the defaults of the later questions, and `init` writes each key. The binary reads only the keys.
 
-At run time, the profile sets the severity of each code, as in 0.6. It has one more effect: `profile = "strict"` with `approval = "branch"` is an error, exit code 3 ([D14](../design/0.7.0.md#d14-strict-keeps-the-base), ADR 0012). The design gives the detail in [D37 to D39](../design/0.7.0.md#d37-a-profile-is-a-preset-that-init-expands).
+At run time, the profile sets the severity of each code, as in 0.6. It has one more effect: `profile = "strict"` with `approval = "branch"` is an error, exit code 3 ([D14](../dev/0.7.0.md#d14-strict-keeps-the-base), ADR 0012). The design gives the detail in [D37 to D39](../dev/0.7.0.md#d37-a-profile-is-a-preset-that-init-expands).
 
 ### What `init` writes
 
@@ -52,7 +52,7 @@ At run time, the profile sets the severity of each code, as in 0.6. It has one m
 | Checks that this profile turns on | The codes of 0.6 `lite` | SD923 and SD924 as warnings | SD923 and SD924 as errors, and SD507 as a warning |
 | Pull requests of a routine change, with the gate on | 2 | 2 | 3 |
 
-With `approval = "branch"`, `init` also writes `approvers` with the git `user.email` of the person ([D15](../design/0.7.0.md#d15-keys)). The person can change each answer before `init` writes the file.
+With `approval = "branch"`, `init` also writes `approvers` with the git `user.email` of the person ([D15](../dev/0.7.0.md#d15-keys)). The person can change each answer before `init` writes the file.
 
 ### The 3 paths
 
@@ -74,7 +74,7 @@ With `approval = "branch"`, `init` also writes `approvers` with the git `user.em
 | End | None | archive | `finishing-a-development-branch` | `finish` |
 | Corpus control | None | `validate` | None | `check`, the gate, `context` |
 
-[D38](../design/0.7.0.md#d38-what-each-part-of-the-3-tools-maps-to) gives this table. The column of spec-dna names only parts of the design. A match in a row means the same need, not the same behavior.
+[D38](../dev/0.7.0.md#d38-what-each-part-of-the-3-tools-maps-to) gives this table. The column of spec-dna names only parts of the design. A match in a row means the same need, not the same behavior.
 
 ### Harness level
 
@@ -121,7 +121,7 @@ The build adds the section "What `init` writes for each profile" to [docs/profil
 
 ### 2026-11-16: SD925
 
-SD925 (`checkbox-missing`) joins SD923 and SD924 in the row "Checks that this profile turns on": it is off in `lite`, a warning in `standard` and an error in `strict`. Thus the profile adds the severities of SD923, SD924, SD925 and SD507. [Section 15 of the design](../design/0.7.0.md#15-deviations-during-the-build) gives the reason.
+SD925 (`checkbox-missing`) joins SD923 and SD924 in the row "Checks that this profile turns on": it is off in `lite`, a warning in `standard` and an error in `strict`. Thus the profile adds the severities of SD923, SD924, SD925 and SD507. [Section 15 of the design](../dev/0.7.0.md#15-deviations-during-the-build) gives the reason.
 
 ### 2026-11-17
 
@@ -141,7 +141,7 @@ SD646 (`summary-rests-on-nothing`) is a warning in `strict`, as in `standard`, a
 
 Status: accepted under the owner's word of 2026-11-25 for "ADR amendments that the fixes below need" (item 7 of part B of 0.8.1).
 
-This rule refines "At run time, the profile sets the severity of each code". In `strict`, with no rule for SD621 or for the group `reports`, the severity of SD621 depends on the weak bind. It is an error only where a documented setting of the runner gives a strong bind, that is, where the setting gives each weak case of the bind a full locator. Elsewhere it is a warning. A rule for SD621 or for the group `reports` gives its severity to each line, as for each other code. [Section 4 of the design](../design/0.8.1-b-binding.md#4-item-7-the-level-of-sd621-in-strict) gives the closed list of the settings, and [Test reports](../test-report.md) gives the table for users.
+This rule refines "At run time, the profile sets the severity of each code". In `strict`, with no rule for SD621 or for the group `reports`, the severity of SD621 depends on the weak bind. It is an error only where a documented setting of the runner gives a strong bind, that is, where the setting gives each weak case of the bind a full locator. Elsewhere it is a warning. A rule for SD621 or for the group `reports` gives its severity to each line, as for each other code. [Section 4 of the design](../dev/0.8.1-b-binding.md#4-item-7-the-level-of-sd621-in-strict) gives the closed list of the settings, and [Test reports](../test-report.md) gives the table for users.
 
 Consequences:
 

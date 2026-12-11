@@ -13,7 +13,7 @@ Constraints:
 - spec-dna must work for any repository, any stack and any document language. The language of normative text is an `init` choice.
 - A type is a contract: statuses, a layer, a place, budgets, required sections and checks. Each new type needs a release and a step in `upgrade`, and agents must learn it.
 - A gate needs only spec-dna and git ([ADR 0001](0001-information-model.md)). `new` must need no network and no second runtime.
-- spec-dna ships only text that it can bundle: its own words, and MADR under its MIT licence ([matrix](../research/matrix.md), section 2).
+- spec-dna ships only text that it can bundle: its own words, and MADR under its MIT licence ([matrix](../dev/matrix.md), section 2).
 - The placeholder `{{text}}` and SD306 (an error for a placeholder that stays in a document) are contracts of 0.5.
 
 Evidence (the details stay outside this repository):
@@ -48,7 +48,7 @@ Chosen option: 4.
 - A standard document with parts of different lifetimes splits. Each part goes to the type of its lifetime. For example, a threat model is `research`, and each mitigation is a `rule`.
 - A standard document that differs from a type only by its sections is a template of that type. Its sections never make a new type. Its headings map by `required-sections`, as the headings of a Nygard ADR do.
 - This ADR adds no type. A later type needs an ADR that names its lifecycle, its layer, or a check that no root key can give.
-- The [mapping table](../design/0.6.0.md#mapping-of-standard-documents) of the design page holds the rows.
+- The [mapping table](../dev/0.6.0.md#mapping-of-standard-documents) of the design page holds the rows.
 
 ### Runbook, PRD and RFC
 
@@ -61,7 +61,7 @@ Chosen option: 4.
 
 ### Shipped templates
 
-- spec-dna embeds the templates of the [Templates table](../design/0.6.0.md#templates). Each type that `new` writes has one default template.
+- spec-dna embeds the templates of the [Templates table](../dev/0.6.0.md#templates). Each type that `new` writes has one default template.
 - Each shipped template is in the words of spec-dna. `madr` adapts the minimal template of MADR 4.0.0 under its MIT licence. No template copies share-alike or paid text.
 - A shipped template stays small, because each new document starts from it. A test parses each shipped template as its type, and checks its required sections and its size.
 
@@ -69,7 +69,7 @@ Chosen option: 4.
 
 - `[templates] dir` (default `.spec-dna/templates`) holds the project templates. The folder is outside every root, or an `exclude` glob removes it, as for a convention file (ADR 0001, amendment of 2026-11-13 for 0.3.3).
 - A project template is a file `<name>.md` whose front matter names its `type`. A project file with the name of a shipped template replaces it.
-- The [Templates](../design/0.6.0.md#templates) section gives the exit codes and the edits that `new` makes to the copy.
+- The [Templates](../dev/0.6.0.md#templates) section gives the exit codes and the edits that `new` makes to the copy.
 - `new` removes `was-type` from the copy, because SD202 allows the deletion of a document with that field.
 - spec-dna does not check a project template. The document that `new` writes gets the usual checks, such as SD305 and SD306.
 
@@ -81,7 +81,7 @@ Chosen option: 4.
 
 ### Documents that `finish` writes
 
-- For an `ADD` line to a `requirements` document that does not exist, `finish` writes a minimal document with no placeholder, not a template copy. [Finish](../design/0.6.0.md#finish), step 4, gives its content.
+- For an `ADD` line to a `requirements` document that does not exist, `finish` writes a minimal document with no placeholder, not a template copy. [Finish](../dev/0.6.0.md#finish), step 4, gives its content.
 - `new` starts a document that a person writes. Thus it has placeholders and the first status of the type, and SD306 stops the gate until the author replaces them.
 - `finish` writes only text that an approved spec holds. Thus it reads no template, and a project template cannot add a placeholder to the result.
 
@@ -95,9 +95,9 @@ Chosen option: 4.
 ### Post-mortem template and evals
 
 - `post-mortem` has an `Eval` section with a placeholder, so SD306 stops the gate until the author replaces the placeholder. The author links the eval file in `[evals] dir` (SD102 checks the path), or writes why the incident has no eval.
-- SD918 ([ADR 0006](0006-change-lifecycle.md)) warns about a change that adds an incident and no eval ([Incidents](../design/0.6.0.md#incidents)).
+- SD918 ([ADR 0006](0006-change-lifecycle.md)) warns about a change that adds an incident and no eval ([Incidents](../dev/0.6.0.md#incidents)).
 - These rules apply the owner decision that every incident adds an eval.
-- `Follow-ups` is a task list. An open item puts the incident in the Maintain stage, and a lesson moves up by an intent with `from:` ([Stage derivation](../design/0.6.0.md#stage-derivation)).
+- `Follow-ups` is a task list. An open item puts the incident in the Maintain stage, and a lesson moves up by an intent with `from:` ([Stage derivation](../dev/0.6.0.md#stage-derivation)).
 
 ### Rejected
 

@@ -124,7 +124,7 @@ impl GraphChoice {
 const SMALL_LIMIT: usize = 30;
 
 /// The questions of `init` with their numbers in the design
-/// (docs/design/0.6.0.md, "Init questions"), and the name that the preview
+/// (docs/dev/0.6.0.md, "Init questions"), and the name that the preview
 /// shows. Question 12 has a second prompt for the parts of the harness, with
 /// the same number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

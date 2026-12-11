@@ -23,9 +23,9 @@ Constraints:
 
 Evidence (the data stays outside this repository):
 
-- A lab test: the 0.6.1 binary exits with code 3 on an unknown top-level table `[dev]`, with the message `unknown key dev` ([D18](../design/0.7.0.md#d18-the-tree-binary)).
+- A lab test: the 0.6.1 binary exits with code 3 on an unknown top-level table `[dev]`, with the message `unknown key dev` ([D18](../dev/0.7.0.md#d18-the-tree-binary)).
 - Thus a key cannot start a mode in the release that adds it. The pinned binary of the previous release stops on the key first.
-- The change of 0.6.1 had 4 pull requests (#34, #35, #37, #40). The last one, #40, only moved the pin ([Evidence from earlier versions](../design/0.7.0.md#evidence-from-earlier-versions)).
+- The change of 0.6.1 had 4 pull requests (#34, #35, #37, #40). The last one, #40, only moved the pin ([Evidence from earlier versions](../dev/0.7.0.md#evidence-from-earlier-versions)).
 
 ## Considered Options
 
@@ -39,7 +39,7 @@ Evidence (the data stays outside this repository):
 
 ## Decision Outcome
 
-Option 7. The design page gives the detail in [The checkout of spec-dna itself](../design/0.7.0.md#7-the-checkout-of-spec-dna-itself), D18 to D20. This ADR gives the rules and their reasons.
+Option 7. The design page gives the detail in [The checkout of spec-dna itself](../dev/0.7.0.md#7-the-checkout-of-spec-dna-itself), D18 to D20. This ADR gives the rules and their reasons.
 
 ### The tree binary
 
@@ -54,15 +54,15 @@ The binary is a tree binary when both facts are true:
 
 ### The pin line and SD503
 
-- In a tree binary, SD503 does not count a change of the line `spec-dna = "..."` of `spec-dna.toml` ([D19](../design/0.7.0.md#d19-the-pin-line-and-sd503)). A change of any other line counts as before.
+- In a tree binary, SD503 does not count a change of the line `spec-dna = "..."` of `spec-dna.toml` ([D19](../dev/0.7.0.md#d19-the-pin-line-and-sd503)). A change of any other line counts as before.
 - Thus the release pull request changes `Cargo.toml` and the pin together, and the tree binary equals the pin. The pull request of the pin after the release ends. A local run between a commit of the version and a commit of the pin stops with exit code 3, so a person makes one commit.
 - To find a change of the pin line only, SD503 compares the base text and the head text of `spec-dna.toml`. It does this only in a tree binary.
 
 ### The self-check in CI
 
-- CI gets a job that builds the tree binary and runs `check --base origin/master` on this repository, with `fetch-depth: 0` ([D20](../design/0.7.0.md#d20-the-self-check-in-ci)).
+- CI gets a job that builds the tree binary and runs `check --base origin/master` on this repository, with `fetch-depth: 0` ([D20](../dev/0.7.0.md#d20-the-self-check-in-ci)).
 - The full history also serves the approval rule of [ADR 0012](0012-approval-in-the-branch.md).
-- The job is slice 1 of the build ([The slices](../design/0.7.0.md#the-slices)). Thus each later pull request of 0.7.0 runs the new rules on the documents of this repository.
+- The job is slice 1 of the build ([The slices](../dev/0.7.0.md#the-slices)). Thus each later pull request of 0.7.0 runs the new rules on the documents of this repository.
 
 ### Rejected
 

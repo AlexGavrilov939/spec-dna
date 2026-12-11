@@ -12,7 +12,7 @@ A rule that compares the places of diff hunks is unsound: a diff can place a cha
 
 How does a record get a short and honest check of the base edits? How does it keep the acknowledgement of a person where nothing that the person read changed?
 
-Constraints: `check` has no network ([ADR 0006](0006-change-lifecycle.md)). The trust root stays the person who merges or acknowledges. A branch must not lower a rule with its own commits. The record keeps `format = 2`, and a record of 0.9.1 stays valid. ADR 0025 and ADR 0032 are at their hard budgets, so this ADR holds the rules. [The design of 0.9.2](../design/0.9.2.md) gives the detail (D137 to D141).
+Constraints: `check` has no network ([ADR 0006](0006-change-lifecycle.md)). The trust root stays the person who merges or acknowledges. A branch must not lower a rule with its own commits. The record keeps `format = 2`, and a record of 0.9.1 stays valid. ADR 0025 and ADR 0032 are at their hard budgets, so this ADR holds the rules. [The design of 0.9.2](../dev/0.9.2.md) gives the detail (D137 to D141).
 
 ## Considered Options
 

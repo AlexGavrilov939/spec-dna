@@ -26,10 +26,10 @@ Constraints:
 Evidence:
 
 - These 4 items are 4 of the 6 "Known limits" of 0.6.1 in `CHANGELOG.md`. The fifth is a commit of `finish` that adds a near copy of an intent, with its id as an alias. Conditions 2 and 3 of D31 close it, except for a folder that holds only `intent.md`, where the alias stays a gap. The sixth is `layer add` with a `types` list on many lines, and it stays.
-- The reproduction of [item 9 of 0.6.1](../design/0.6.1.md#9-a-routine-change-with-no-files) had the text "None: this change is research." under `Files`. D23 accepted a list item or a paragraph. The build dropped the paragraph, because the parser kept list items only ([changes during the build](../design/0.6.1.md#changes-during-the-build)).
+- The reproduction of [item 9 of 0.6.1](../dev/0.6.1.md#9-a-routine-change-with-no-files) had the text "None: this change is research." under `Files`. D23 accepted a list item or a paragraph. The build dropped the paragraph, because the parser kept list items only ([changes during the build](../dev/0.6.1.md#changes-during-the-build)).
 - `PARSER_VERSION` is 13 in 0.6.1.
 - D42 of 0.6.1 compares the target paths of `upgrade` in lowercase ASCII, because macOS and Windows fold the case of a name. The open item of the build names the stop of `index` and the case of area names.
-- In 0.6.1, a move out of the intent folder needs a rename record and the old id in `aliases` ([D9 and D10](../design/0.6.1.md#3-log-and-a-move-out-of-the-intent-layer)). In a scratch repository, git paired a deletion by `finish` with a research note that copied the intent (`R078`).
+- In 0.6.1, a move out of the intent folder needs a rename record and the old id in `aliases` ([D9 and D10](../dev/0.6.1.md#3-log-and-a-move-out-of-the-intent-layer)). In a scratch repository, git paired a deletion by `finish` with a research note that copied the intent (`R078`).
 
 ## Considered Options
 
@@ -40,7 +40,7 @@ Evidence:
 
 ## Decision Outcome
 
-For each limit, the last option. The design holds the detail: [D28](../design/0.7.0.md#d28-a-paragraph-under-files), [D29](../design/0.7.0.md#d29-index-on-a-layer-with-a-status), [D30](../design/0.7.0.md#d30-area-names-that-differ-only-in-case) and [D31](../design/0.7.0.md#d31-git-mv-of-an-intent-with-no-alias). This ADR gives the rules and their reasons.
+For each limit, the last option. The design holds the detail: [D28](../dev/0.7.0.md#d28-a-paragraph-under-files), [D29](../dev/0.7.0.md#d29-index-on-a-layer-with-a-status), [D30](../dev/0.7.0.md#d30-area-names-that-differ-only-in-case) and [D31](../dev/0.7.0.md#d31-git-mv-of-an-intent-with-no-alias). This ADR gives the rules and their reasons.
 
 ### A paragraph under `Files`
 
@@ -56,7 +56,7 @@ Reason: a person writes prose first, as the reproduction of 0.6.1 shows. D23 of 
 - `index` never writes a document that `check` rejects.
 - Assume that the types of the layer need a status, and the index document has none. Then `index` writes the first status of the type that the place gives. `mv` uses the same rule since 0.6.1 (D6).
 - If `index` cannot name such a status, it stops with exit code 2 and names the layer. `history` stops in the same way when no layer has the type `research`.
-- The cause of the empty target of SD304 is not proven. `failure-analyst` proves it with a reproduction first ([slice 7](../design/0.7.0.md#13-the-test-plan-and-the-build)). This ADR states the contract only, so the fix follows the cause.
+- The cause of the empty target of SD304 is not proven. `failure-analyst` proves it with a reproduction first ([slice 7](../dev/0.7.0.md#13-the-test-plan-and-the-build)). This ADR states the contract only, so the fix follows the cause.
 
 Reason: a generated file must pass the check that reads it. One rule for the status of a place serves both `mv` and `index`.
 
@@ -99,7 +99,7 @@ Reason: a person can use `git mv` in place of `spec-dna mv`. Git already records
 
 ### Consequences
 
-- Good: each limit gets a contract and a test ([test plan](../design/0.7.0.md#13-the-test-plan-and-the-build)). No diagnostic code and no key is new.
+- Good: each limit gets a contract and a test ([test plan](../dev/0.7.0.md#13-the-test-plan-and-the-build)). No diagnostic code and no key is new.
 - Good: the prose that a person writes first under `Files` now works, and `index` writes no file that `check` rejects.
 - Bad: `PARSER_VERSION` 14 makes each project rebuild its cache once.
 - Bad: the cause of the stop of `index` is not proven. If the reproduction shows another cause, the build records the change of D29 in section 15 of the design.

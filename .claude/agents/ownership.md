@@ -222,8 +222,7 @@ docs/demo.md                         INI
 docs/transcript.md                   TRN
 docs/evidence.md                     ARC (OWN)
 docs/adr/                            ARC (OWN)
-docs/design/                         ARC (OWN)
-docs/research/                       ARC
+docs/dev/                            ARC (OWN): the designs, the measurement pages and the research notes
 docs/README.md, docs/concepts.md     ARC: the facts. DOC: the language
 docs/glossary.md, docs/guides/       ARC: the facts. DOC: the language
 docs/assets/                         ARC (OWN)

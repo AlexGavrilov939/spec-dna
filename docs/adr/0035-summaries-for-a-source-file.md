@@ -6,7 +6,7 @@ status: accepted
 
 ## Context and Problem Statement
 
-[ADR 0028](0028-roll-up-and-summaries.md) gives `context` the tier `summary`. The main use of `context` is a file that an agent edits. For such a request, `context <file>` serves no section of the tier at the budgets 4,000, 8,000, 12,000 and 20,000 on the fixture of D101, a project with a mature layer graph ([D101 of part B of 0.8.1](../design/0.8.1-b.md#d101-the-best-detail-section-then-the-tier-then-the-rest)). A request with no document target has no entry. Thus the tier comes after the rules and after each citing section in the packing order, and these sections fill the budget.
+[ADR 0028](0028-roll-up-and-summaries.md) gives `context` the tier `summary`. The main use of `context` is a file that an agent edits. For such a request, `context <file>` serves no section of the tier at the budgets 4,000, 8,000, 12,000 and 20,000 on the fixture of D101, a project with a mature layer graph ([D101 of part B of 0.8.1](../dev/0.8.1-b.md#d101-the-best-detail-section-then-the-tier-then-the-rest)). A request with no document target has no entry. Thus the tier comes after the rules and after each citing section in the packing order, and these sections fill the budget.
 
 ADR 0028 has 13 characters of room under its hard budget of 14,000. On 2026-11-27 the owner chose a new ADR for the new rules. Thus ADR 0028 keeps its text, and the budgets do not change.
 

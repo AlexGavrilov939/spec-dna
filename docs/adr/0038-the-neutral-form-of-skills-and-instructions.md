@@ -14,7 +14,7 @@ The Agent Skills specification defines `SKILL.md` and the rule that `name` equal
 
 ADR 0003 is over the hard budget of 14,000 characters, ADR 0004 has 17 characters of room, and ADR 0010 has 919. As in [ADR 0036](0036-limits-of-0-8-1.md), this ADR holds the new rules, and these ADRs keep their text. Where does the neutral form go, how does it stay equal to the Claude Code form, and what does an agent with no hooks lose?
 
-[The design of 0.9.0](../design/0.9.0.md) gives the facts (F1 to F40, F64 to F68) and the detail (D107 to D111).
+[The design of 0.9.0](../dev/0.9.0.md) gives the facts (F1 to F40, F64 to F68) and the detail (D107 to D111).
 
 ## Considered Options
 

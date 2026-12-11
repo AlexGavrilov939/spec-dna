@@ -10,7 +10,7 @@ status: proposed
 
 The owner asked for `spec-dna audit`: the binary prepares the task and checks the answer, and the agent on the machine calls the model. The core makes no network call and starts no agent ([ADR 0011](0011-entry-points.md)). An acceptance record is a gate of `finish` ([ADR 0025](0025-independent-acceptance.md)), and an audit must never be one. What does the command read, what does it write, and how does it check an answer?
 
-[The design of 0.9.0](../design/0.9.0.md) gives the detail (D125 to D127, D135).
+[The design of 0.9.0](../dev/0.9.0.md) gives the detail (D125 to D127, D135).
 
 ## Considered Options
 

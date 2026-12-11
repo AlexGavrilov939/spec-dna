@@ -1,6 +1,10 @@
+---
+aliases:
+  - team-measurement-2
+---
 # Measurement of the model team: protocol 2, real slices from the history
 
-This page gives the result of protocol 2 in [ADR 0033](adr/0033-protocol-2-of-the-model-team-measurement.md). It is for the owner, who decides the default harness level, the advisor rule of 0.8.1 and the advisor gate. The gate of the ADR first stopped the work after the 3 probes. On 2026-11-23 the owner raised the cap to 700 USD (the ADR is at its hard budget of 14,000 characters, so it keeps its text and this page records the change), and the batch follows. The section [Rules before the batch](#rules-before-the-batch) gives the rules that were set before its first run. The sections after it give the result.
+This page gives the result of protocol 2 in [ADR 0033](../adr/0033-protocol-2-of-the-model-team-measurement.md). It is for the owner, who decides the default harness level, the advisor rule of 0.8.1 and the advisor gate. The gate of the ADR first stopped the work after the 3 probes. On 2026-11-23 the owner raised the cap to 700 USD (the ADR is at its hard budget of 14,000 characters, so it keeps its text and this page records the change), and the batch follows. The section [Rules before the batch](#rules-before-the-batch) gives the rules that were set before its first run. The sections after it give the result.
 
 ## What ran
 

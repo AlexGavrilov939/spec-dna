@@ -4,7 +4,7 @@ status: proposed
 
 # 0026. Approval through the code host
 
-Moved to 0.8.1. On 2026-11-19 the owner moved the mode `review` and the persons of `[owners]` from 0.8.0 to 0.8.1. 0.8.0 does not depend on this ADR. The status stays `proposed`. The [design note of 0.8.1](../design/0.8.1-note.md) keeps the detail.
+Moved to 0.8.1. On 2026-11-19 the owner moved the mode `review` and the persons of `[owners]` from 0.8.0 to 0.8.1. 0.8.0 does not depend on this ADR. The status stays `proposed`. The [design note of 0.8.1](../dev/0.8.1-note.md) keeps the detail.
 
 ## Context and Problem Statement
 
@@ -19,7 +19,7 @@ Constraints:
 - The same commits and the same reviews give the same result.
 - `base` and `branch` keep their rules.
 
-Evidence ([design note of 0.8.1](../design/0.8.1-note.md#2-evidence)):
+Evidence ([design note of 0.8.1](../dev/0.8.1-note.md#2-evidence)):
 
 - gh 2.101.0 fills `{owner}` and `{repo}` from the remote, and `gh api --paginate --slurp` gives one JSON array (F18).
 - A review of the REST API has `user.login`, `state` and `commit_id`. The documentation of the host says: "Pull request authors cannot approve their own pull requests" (F19).
@@ -34,7 +34,7 @@ Evidence ([design note of 0.8.1](../design/0.8.1-note.md#2-evidence)):
 
 ## Decision Outcome
 
-Option 2. The design note of 0.8.1 gives the detail in [D4](../design/0.8.1-note.md#d4-approval-through-a-review-of-the-host).
+Option 2. The design note of 0.8.1 gives the detail in [D4](../dev/0.8.1-note.md#d4-approval-through-a-review-of-the-host).
 
 ### The mode
 
@@ -55,7 +55,7 @@ Option 2. The design note of 0.8.1 gives the detail in [D4](../design/0.8.1-note
 - The items that need an approval come from the git diff of the merge base and the head commit:
   - each artifact whose approval status the diff sets needs an approver;
   - the acceptance record, when it needs an acknowledgement ([ADR 0025](0025-independent-acceptance.md)), needs an approver;
-  - each group of persons of `[owners]` that matches a touched path needs one person of the group (D5 of the [design note of 0.8.1](../design/0.8.1-note.md#4-the-persons-of-owners-item-5-of-080)).
+  - each group of persons of `[owners]` that matches a touched path needs one person of the group (D5 of the [design note of 0.8.1](../dev/0.8.1-note.md#4-the-persons-of-owners-item-5-of-080)).
 - For each login, the last review with the state `APPROVED`, `CHANGES_REQUESTED` or `DISMISSED` is its state. It counts when it is `APPROVED` and its `commit_id` is the head commit. A review of the author of the pull request never counts.
 - Exit codes, in the table of the commands:
   - 0: each approval is present.

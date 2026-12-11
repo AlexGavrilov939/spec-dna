@@ -22,7 +22,7 @@ A plugin is the same for each project, but the output of `init` is a function of
 
 ADR 0003 is over the hard budget of 14,000 characters, ADR 0004 has 17 characters of room, ADR 0008 has 185, and ADR 0010 has 919. As in [ADR 0036](0036-limits-of-0-8-1.md), this ADR holds the new rules, and these ADRs keep their text. Which parts can a plugin carry, how does it follow the pin, and what does `check` see?
 
-[The design of 0.9.0](../design/0.9.0.md) gives the facts (F1 to F40, F64 to F68) and the detail (D112 to D118).
+[The design of 0.9.0](../dev/0.9.0.md) gives the facts (F1 to F40, F64 to F68) and the detail (D112 to D118).
 
 ## Considered Options
 

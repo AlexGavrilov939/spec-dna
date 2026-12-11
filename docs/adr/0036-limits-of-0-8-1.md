@@ -22,7 +22,7 @@ ADR 0024 has 9 characters of room under the hard budget of 14,000, ADR 0004 has 
 
 ## Decision Outcome
 
-Option 1 for the stamp, option 3 for the pin, and option 1 for the card. [The design of 0.8.2](../design/0.8.2.md) gives the detail in D102 to D105.
+Option 1 for the stamp, option 3 for the pin, and option 1 for the card. [The design of 0.8.2](../dev/0.8.2.md) gives the detail in D102 to D105.
 
 ### The stamp
 
@@ -81,8 +81,8 @@ A real project (trial A) found that the rule of the minor line stops the mechani
 
 - The condition. In the first bullet of "The pin", "of the minor line of the binary, and older" becomes "0.8.0 or later, and older than the binary". The other 3 conditions stay. In the second bullet, "a pin of another minor line" becomes "a pin before 0.8.0", and "exit code 3 or its warning" follows the bullet on `status` and `next` below. Thus the binary of 0.9.0 runs the installed binary of 0.8.0, 0.8.1 or 0.8.2, and a binary of 1.x runs the binary of an older pin of 0.x from 0.8.0. A pin before 0.8.0 runs no other binary. 0.8.0 is the floor that the owner set, and the checks of the list below start at it.
 - The commands do not change. `init`, `import` and each read command run the binary of the pin, as before. `upgrade` runs no other binary, because it moves the pin to this binary. `hook`, `outline`, `skill show` and `eval records` read no pin.
-- `status` and `next`. When they run no binary of the pin, and the pin differs from the binary, they stop with exit code 3 and the message of a different pin, as `check` and `classify` do. This replaces Q17 (a) of [the design of 0.9.0](../design/0.9.0.md) (D134) for these 2 commands. In ADR 0040, "the pin rule of the read commands" of `classify` is this rule. The other read commands keep the warning of D134.
-- The message. For a pin from 0.8.0 that is older than the binary, the message of exit code 3 names the install as `<versions>/<pin>/bin/spec-dna`: the download with its sum, or `cargo install` with `--root "<versions>/<pin>"`. It names no command that writes the binary on `PATH`, such as `cargo install --force`. The text is the same when the file exists and does not run, for a tree binary or for the guard of the loop. This replaces the line "Or install it in" of D104 of [the design of 0.8.2](../design/0.8.2.md), and the bullet "Pin mismatch" of the ADR 0003 amendment of 2026-11-13 for such a pin. A newer pin, a pin before 0.8.0 and a pin that is not 3 numbers keep the message of 0.8.2. The anchor `docs/quickstart.md#keep-2-versions` stays, because the message of 0.8.2 names it.
+- `status` and `next`. When they run no binary of the pin, and the pin differs from the binary, they stop with exit code 3 and the message of a different pin, as `check` and `classify` do. This replaces Q17 (a) of [the design of 0.9.0](../dev/0.9.0.md) (D134) for these 2 commands. In ADR 0040, "the pin rule of the read commands" of `classify` is this rule. The other read commands keep the warning of D134.
+- The message. For a pin from 0.8.0 that is older than the binary, the message of exit code 3 names the install as `<versions>/<pin>/bin/spec-dna`: the download with its sum, or `cargo install` with `--root "<versions>/<pin>"`. It names no command that writes the binary on `PATH`, such as `cargo install --force`. The text is the same when the file exists and does not run, for a tree binary or for the guard of the loop. This replaces the line "Or install it in" of D104 of [the design of 0.8.2](../dev/0.8.2.md), and the bullet "Pin mismatch" of the ADR 0003 amendment of 2026-11-13 for such a pin. A newer pin, a pin before 0.8.0 and a pin that is not 3 numbers keep the message of 0.8.2. The anchor `docs/quickstart.md#keep-2-versions` stays, because the message of 0.8.2 names it.
 - The guard of the loop and the tree binary do not change. Each binary that runs the binary of one pin starts the same file, and that file has the version of the pin, so it runs no other binary. A binary of 0.8.0 or 0.8.1 has no dispatch, so it does not read the variable. A binary of 0.8.2 runs no other binary for its own pin. A wrong binary in the folder runs no third binary. It gives the result of a different pin by its own rules: exit code 3 for a gate, and for a read the warning of its version. The install step compares the sum, so the folder holds the binary of its name.
 
 A later release must keep these contracts with each release from 0.8.0, because the binary of the pin is an older release:
@@ -110,7 +110,7 @@ Status: accepted by the owner on 2026-12-08, in chat, for 0.9.1.
 
 A real project had a build target that called `evidence run` while `[evidence] reports` was empty. The command ended with code 3 before the program started, so the build failed.
 
-- With an absent or empty `[evidence] reports`, steps 2 to 7 of D102 of [the design of 0.8.2](../design/0.8.2.md) do not apply, and neither does the sentence of "The stamp" about a run that wrote no report. `evidence run` runs the program, stamps nothing, warns, and ends with the exit code of the program. A signal that ends the program gives 1, and a program that cannot start gives 4.
+- With an absent or empty `[evidence] reports`, steps 2 to 7 of D102 of [the design of 0.8.2](../dev/0.8.2.md) do not apply, and neither does the sentence of "The stamp" about a run that wrote no report. `evidence run` runs the program, stamps nothing, warns, and ends with the exit code of the program. A signal that ends the program gives 1, and a program that cannot start gives 4.
 - `evidence stamp` does not change: with no key it ends with code 3.
 - Contract 4 of the amendment of 2026-12-07: in this one case, the codes 0 to 5 are the codes of the program.
 

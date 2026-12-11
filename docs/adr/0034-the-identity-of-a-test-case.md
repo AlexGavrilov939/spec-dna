@@ -24,7 +24,7 @@ The identity of a case is its locator and its head. The head is the name without
 - The built name of a call has the forms that the runners write with their defaults: a space before the title of a test outside a group, and the 3 joins of the titles. A `classname` that equals a title reading of the test is a title.
 - A failed case never proves a requirement, in any profile. A case leaves the set only by one verdict of a closed list, and for each documented shape a runner writes the case of the test under the tag so that no verdict applies. The design gives the list and the proof.
 
-The work of a tag does not grow with the cases of another file or another full name: 2,000 tags on one title add at most 1 s to a check. The detail is in [the design of part B](../design/0.8.1-b-binding.md).
+The work of a tag does not grow with the cases of another file or another full name: 2,000 tags on one title add at most 1 s to a check. The detail is in [the design of part B](../dev/0.8.1-b-binding.md).
 
 ## Consequences
 
@@ -45,9 +45,9 @@ ADR 0024 is accepted, and its amendments name the design of part A. When the own
 
 ### 2026-11-28: a case leaves its set only by a test in another file
 
-Status: accepted by the answer of the owner of 2026-11-28 to question Q4 of [section 8.8 of the design](../design/0.8.1-b-binding.md#88-questions-for-the-owner).
+Status: accepted by the answer of the owner of 2026-11-28 to question Q4 of [section 8.8 of the design](../dev/0.8.1-b-binding.md#88-questions-for-the-owner).
 
-Probes of the build found false proofs through the first rule of "Decision Outcome": templates of jest-junit, a class of minitest in a module, and the forms `def` and `func` of other languages ([section 8.1](../design/0.8.1-b-binding.md#81-the-evidence)). These rules apply in place of that rule:
+Probes of the build found false proofs through the first rule of "Decision Outcome": templates of jest-junit, a class of minitest in a module, and the forms `def` and `func` of other languages ([section 8.1](../dev/0.8.1-b-binding.md#81-the-evidence)). These rules apply in place of that rule:
 
 - A case leaves its set by its locator only when spec-dna finds its test in another file. The locator names a file of the code tree other than the tag file, and a definition of that file builds the head of the case. A word, `.` and a title name no such file. When the locator names the tag file, more than one file, no file of the code tree, or a file whose test spec-dna cannot read, the case stays in the set as a weak link (SD621).
 - A field of the row of the tag that differs makes the case another test only for a tag file of the language of the runner of the row: `.py` for pytest, `.rs` for nextest, `.go` for Go, and `.java`, `.kt` and `.cs` for the JVM and .NET. For another tag file, the rule above decides.
@@ -61,7 +61,7 @@ Consequences:
 
 ### 2026-11-28: a weak pass and a failed case of the same name
 
-Status: accepted by the answer of the owner of 2026-11-28 to question Q6 of [section 8.10 of the design](../design/0.8.1-b-binding.md#810-the-shapes-that-still-break-the-invariant-2026-11-28), and by the answer of the same day that a skipped case of the name reads skipped.
+Status: accepted by the answer of the owner of 2026-11-28 to question Q6 of [section 8.10 of the design](../dev/0.8.1-b-binding.md#810-the-shapes-that-still-break-the-invariant-2026-11-28), and by the answer of the same day that a skipped case of the name reads skipped.
 
 - Where the set of a tag alone gives passed and has no passed own case, the tag reads failed when a case that names its test failed. It reads skipped when such a case was skipped and none failed. This counts each such case of the reports, also one that left the set. A tag with a passed own case, and a tag that binds no case, keep the earlier rule.
 - A passed own case: a case of the set that has the built identity, where that identity is unique, and that passed (for one identity in more than one report: a pass and no fail).
@@ -76,7 +76,7 @@ Consequences:
 
 ### 2026-11-28: a test that runs again under another name, and a separator of jest-junit
 
-Status: accepted by the answers of the owner of 2026-11-28 to questions Q7 and Q8 of [section 8.12 of the design](../design/0.8.1-b-binding.md#812-the-findings-of-the-checker-2026-11-28).
+Status: accepted by the answers of the owner of 2026-11-28 to questions Q7 and Q8 of [section 8.12 of the design](../dev/0.8.1-b-binding.md#812-the-findings-of-the-checker-2026-11-28).
 
 - A test of a class runs again in each subclass, and in Python a test also runs again in a module that imports it. spec-dna reads the test files of the code tree for 2 kinds of lines: a class whose bases name the class of the test, also through more subclasses (pytest, JUnit, Kotlin, xUnit and PHPUnit), and a Python `from` import of the test function or its class from the module of the test. Each gives a second full name of the test. A failed case of a second name makes the tag read failed, also when its own case passed. A passed or a skipped case of a second name changes nothing, so a second name never proves a tag. A class of the same name in another module counts too: it can give a false fail, never a false pass. An alias, a class that the code makes at run time, a plugin, a base outside the code tree and an interface stay limits.
 - A case of a call in a chain of 2 or more groups also names its test when its name is the titles of the chain joined by one separator (with no letter and no digit), then one space and the title of the test. It counts as the amendment above says.
@@ -91,7 +91,7 @@ Consequences:
 
 Status: accepted under the owner's word of 2026-11-25 for "ADR amendments that the fixes below need".
 
-This corrects the amendment above. Its sentence "Each gives a second full name of the test" is not true for a class or a module that defines the test itself: such a subclass runs its own test, and question Q7 was about the same test that runs again under another name. [Section 8.14 of the design](../design/0.8.1-b-binding.md#814-the-second-check-of-the-second-names-2026-11-28) gives the detail.
+This corrects the amendment above. Its sentence "Each gives a second full name of the test" is not true for a class or a module that defines the test itself: such a subclass runs its own test, and question Q7 was about the same test that runs again under another name. [Section 8.14 of the design](../dev/0.8.1-b-binding.md#814-the-second-check-of-the-second-names-2026-11-28) gives the detail.
 
 - A subclass that defines the test itself, and each class below it, gives no second name: in Python a definition or a binding of the name in its body, in Java, Kotlin and C# a method of the name with the parameter types of the test, and in PHP a function of the name. A method with other parameter types keeps the second name.
 - An import gives a second name only at the module level, and only when no later line of that module binds the name again.

@@ -12,7 +12,7 @@ The owner asked for `spec-dna audit`: the binary prepares the task and checks th
 
 No data shows yet that such an audit finds these defects, or that a first step that turns each rule into checkable rules adds value. An ADR has one status, and acceptance locks its whole text. So this ADR holds only the protocol of the pilot, and the owner accepts it before the first paid run. [ADR 0043](0043-the-command-audit.md) holds the command. It waits for the verdict. How does the pilot decide whether 0.9.0 builds the command, and in which form?
 
-[The design of 0.9.0](../design/0.9.0.md) gives the facts (F56 to F60) and the detail (D124).
+[The design of 0.9.0](../dev/0.9.0.md) gives the facts (F56 to F60) and the detail (D124).
 
 ## Considered Options
 

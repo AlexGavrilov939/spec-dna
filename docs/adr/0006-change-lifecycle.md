@@ -19,7 +19,7 @@ Constraints:
 - The terms follow the playbook. Where the playbook names nothing, spec-dna uses a plain STE word.
 - An upgraded project gets no new gate.
 
-Evidence: the facts of earlier versions in [Goal](../design/0.6.0.md#goal). A mature corpus also removed a gate on human-typed dates after false alarms (ADR 0001, "Context and Problem Statement").
+Evidence: the facts of earlier versions in [Goal](../dev/0.6.0.md#goal). A mature corpus also removed a gate on human-typed dates after false alarms (ADR 0001, "Context and Problem Statement").
 
 ## Considered Options
 
@@ -30,27 +30,27 @@ Evidence: the facts of earlier versions in [Goal](../design/0.6.0.md#goal). A ma
 
 ## Decision Outcome
 
-Option 4. The design page gives the tables and the steps in [Change lifecycle](../design/0.6.0.md#change-lifecycle), [Checks](../design/0.6.0.md#checks) and [Commands](../design/0.6.0.md#commands).
+Option 4. The design page gives the tables and the steps in [Change lifecycle](../dev/0.6.0.md#change-lifecycle), [Checks](../dev/0.6.0.md#checks) and [Commands](../dev/0.6.0.md#commands).
 
 ### Artifacts
 
-- A change is a folder `docs/intent/<slug>/` with `intent.md`, `spec.md` and `plan.md` ([Artifacts](../design/0.6.0.md#artifacts)), in the `intent` layer of [ADR 0005](0005-layout-and-layers.md). A status moves only forward (SD401).
+- A change is a folder `docs/intent/<slug>/` with `intent.md`, `spec.md` and `plan.md` ([Artifacts](../dev/0.6.0.md#artifacts)), in the `intent` layer of [ADR 0005](0005-layout-and-layers.md). A status moves only forward (SD401).
 - An approved spec or plan stays `approved` after a text edit, because the playbook asks for the edit of `plan.md` in the commit of the work (Stage 3).
 - A `routine` change has no `spec.md` and no delta. Its author edits the requirements in the pull request of the code.
 
 ### Stages
 
-The stage has no field. `status` and `next` derive it from the artifacts, their statuses and git ([Stage derivation](../design/0.6.0.md#stage-derivation)). As the playbook says, a stage ends with the commit of an artifact, which starts the next stage. A breach in production writes the next `intent.md` (section "Plays").
+The stage has no field. `status` and `next` derive it from the artifacts, their statuses and git ([Stage derivation](../dev/0.6.0.md#stage-derivation)). As the playbook says, a stage ends with the commit of an artifact, which starts the next stage. A breach in production writes the next `intent.md` (section "Plays").
 
 ### Approval and merge
 
-- To approve is to set `accepted` or `approved` in a commit. The approval counts when the base tree, the merge base with the default branch, has it ([Approval and merge](../design/0.6.0.md#approval-and-merge)).
+- To approve is to set `accepted` or `approved` in a commit. The approval counts when the base tree, the merge base with the default branch, has it ([Approval and merge](../dev/0.6.0.md#approval-and-merge)).
 - A squash merge or a rebase merge writes a new commit, so a gate reads the base tree, not the history. Thus an approval in the pull request of the work does not count.
 - spec-dna reads no review findings, because the code host holds them. The playbook says that findings do not approve or block a pull request on their own (Stage 5). Thus Deploy needs only the delta, the evidence and the deletion of the folder.
 
 ### Gates and scope
 
-- `[change] gate` sets the severity of SD910 ([Gates](../design/0.6.0.md#gates)). SD910 reports an artifact that changes before the base tree approves the artifact before it. It also reports a change under `Files` of a plan that the base tree does not approve. Thus code waits for its plan, also when the diff does not touch the folder.
+- `[change] gate` sets the severity of SD910 ([Gates](../dev/0.6.0.md#gates)). SD910 reports an artifact that changes before the base tree approves the artifact before it. It also reports a change under `Files` of a plan that the base tree does not approve. Thus code waits for its plan, also when the diff does not touch the folder.
 - A `small-fix` touches no intent folder and no `Files` path. SD921 reports one that changes, adds or removes a requirement in `rules`, `requirements` or `interfaces`.
 - When the diff deletes the folder, each check reads the artifacts from the base tree. Thus an edit of the spec or the plan in that pull request cannot change the approved scope in the review of the code.
 - SD913 is a warning, because a plan can omit a file and the review decides.
@@ -59,26 +59,26 @@ The stage has no field. `status` and `next` derive it from the artifacts, their 
 
 - The owner decision: the agent approves a `routine` plan, and the owner approves a `higher-risk` plan. The playbook gives a routine approval to the engineer (Stage 3), so for `routine` the agent sets the status, not a person.
 - spec-dna does not check the identity of the approver. The code host enforces who may merge.
-- A path rule cannot find the class of a plan, so the repository process must require the owner for a `higher-risk` plan ([Change classes](../design/0.6.0.md#change-classes)).
+- A path rule cannot find the class of a plan, so the repository process must require the owner for a `higher-risk` plan ([Change classes](../dev/0.6.0.md#change-classes)).
 
 ### Change classes and policy
 
 - The playbook defines no change classes. `routine` and `higher-risk` come from Stage 3. `small-fix` names the small, well-bounded fix of Stage 6, a pull request with no `intent.md`.
-- `[change] policy` selects `three-class`, `two-class` or `none` ([Change classes](../design/0.6.0.md#change-classes)). A project with no `[change]` table gets `none`, which sets SD910 to SD921 to `off`.
+- `[change] policy` selects `three-class`, `two-class` or `none` ([Change classes](../dev/0.6.0.md#change-classes)). A project with no `[change]` table gets `none`, which sets SD910 to SD921 to `off`.
 - Under `two-class`, SD921 reports only a changed requirement with no intent folder, because a diff alone does not show a fix from a change.
 - SD917 reports a `class` below the minimum class from the delta, the diff and the high-risk keys of `[change]`.
 - ADR 0003 starts a new rule as a warning in a minor release. SD905 and SD910 to SD921 can be errors from the start, as in ADR 0004, because they apply only to a project with a `[change]` table and a policy other than `none`.
 
 ### Delta
 
-- A delta line names a requirement id. A `CHANGE` or `REMOVE` line also names its hash of ADR 0001 ("Change-risk classes") ([The spec](../design/0.6.0.md#the-spec)). `context` and `show` print the hash, so an agent copies it and does not compute it.
+- A delta line names a requirement id. A `CHANGE` or `REMOVE` line also names its hash of ADR 0001 ("Change-risk classes") ([The spec](../dev/0.6.0.md#the-spec)). `context` and `show` print the hash, so an agent copies it and does not compute it.
 - The hash fixes the text that the author read. If the requirement changed after the spec, SD914 stops `finish`, and the author corrects the line in its own pull request.
 - `check` reports SD914 as an error only for a spec that the diff touches, so an edit of a target on the default branch does not fail other changes.
 - A `[[id#key@hash]]` reference still ignores its hash (ADR 0001). Only a delta line checks it.
 
 ### Finish
 
-- `spec-dna finish <slug>` checks the change, applies the delta, checks the evidence and deletes the folder. It stops at the first failure ([Finish](../design/0.6.0.md#finish)).
+- `spec-dna finish <slug>` checks the change, applies the delta, checks the evidence and deletes the folder. It stops at the first failure ([Finish](../dev/0.6.0.md#finish)).
 - `finish` runs in the pull request of the code, so the review sees the code and the new current truth in one diff. It does not commit.
 - A link into the folder from unlocked text stops `finish`. A link in the locked text of a decision does not, because that text cannot change ([Amends](#amends)).
 - To drop a started change, one pull request sets `closed`, and a later one runs `finish`.
@@ -92,7 +92,7 @@ The stage has no field. `status` and `next` derive it from the artifacts, their 
 
 ### Log and history
 
-- A squash merge writes only the net diff, so the folder must reach the default branch before the code ([Log and history](../design/0.6.0.md#log-and-history)). `gate = "block"` makes this the normal path, because code under `Files` waits for an approved plan.
+- A squash merge writes only the net diff, so the folder must reach the default branch before the code ([Log and history](../dev/0.6.0.md#log-and-history)). `gate = "block"` makes this the normal path, because code under `Files` waits for an approved plan.
 
 ### Incidents
 
@@ -127,7 +127,7 @@ The stage has no field. `status` and `next` derive it from the artifacts, their 
 - Bad: with `gate = "block"`, a `routine` change needs 3 pull requests: intent, plan, and code with `finish`. A `higher-risk` change needs 4. A correction of a delta or of `Files`, and the close of a dropped change, each add 1 more.
 - Bad: spec-dna cannot prove who approved. The gate trusts the base that CI gives with `--base`.
 - Bad: SD911 and `log` need the history. A shallow clone can hide a stale change but never reports a false one, and `log` sees only the fetched commits.
-- Bad: spec-dna does not see review findings, so the indicators that need them print `n/a` ([Indicators](../design/0.6.0.md#indicators)).
+- Bad: spec-dna does not see review findings, so the indicators that need them print `n/a` ([Indicators](../dev/0.6.0.md#indicators)).
 - Neutral: an upgraded project keeps `policy = "none"` until the owner selects a policy.
 
 ## Amends

@@ -18,7 +18,7 @@ Constraints:
 - SD608 and SD916 keep their meaning: no tag and no `verified-by`.
 - The core has no flaky-test machinery: no retry, no quarantine and no statistics.
 
-Evidence ([design 0.8.0](../design/0.8.0.md#1-evidence-and-sources)):
+Evidence ([design 0.8.0](../dev/0.8.0.md#1-evidence-and-sources)):
 
 - A tag is a path, a line and an id (F1). Only the markers `aliases` and `verified-by` leave the hash of a requirement (F3).
 - pytest writes the attribute `file` on a test case only with `junit_family = xunit1`. Many runners write only `classname` and `name` (F20). A bind by file alone fails for them.
@@ -40,7 +40,7 @@ For "passes reliably":
 
 ## Decision Outcome
 
-Option 3, and option (a) for "passes reliably". The design page gives the detail in [D1](../design/0.8.0.md#d1-the-test-report-as-evidence) and [D2](../design/0.8.0.md#d2-the-proof-levels-and-the-proof-debt).
+Option 3, and option (a) for "passes reliably". The design page gives the detail in [D1](../dev/0.8.0.md#d1-the-test-report-as-evidence) and [D2](../dev/0.8.0.md#d2-the-proof-levels-and-the-proof-debt).
 
 ### The code tree
 
@@ -129,7 +129,7 @@ ADR 0001 and ADR 0006 are accepted and locked, so this ADR does not edit them. W
 
 ### 2026-11-24: the bind of a tag and the code tree (0.8.1)
 
-Status: accepted by the owner's word of 2026-11-24. The design is D82 and D85 of [part A of 0.8.1, evidence and context](../design/0.8.1-a-evidence-and-context.md).
+Status: accepted by the owner's word of 2026-11-24. The design is D82 and D85 of [part A of 0.8.1, evidence and context](../dev/0.8.1-a-evidence-and-context.md).
 
 These rules apply in place of the named text.
 
@@ -141,6 +141,6 @@ These rules apply in place of the named text.
 
 Status: accepted by the owner's answer of 2026-11-25 to a question that described the rule. The owner did not read this text before the answer.
 
-- The amendment of 2026-11-24, "The bind of a tag": its first sentence and the one on no test, a group or a template stay. [The rule of the identity](../design/0.8.1-a-evidence-and-context.md#amendment-of-the-build-2026-11-24) replaces the others.
+- The amendment of 2026-11-24, "The bind of a tag": its first sentence and the one on no test, a group or a template stay. [The rule of the identity](../dev/0.8.1-a-evidence-and-context.md#amendment-of-the-build-2026-11-24) replaces the others.
 - Its "The code tree": the bind also reads the paths of untracked test files to find a twin.
 - Its "Consequences": a missed case gives `no-case`, or a weak bind that counts (SD621) when a case of another test passed. `case:` ends only the cause `no-identity`.

@@ -41,19 +41,7 @@ This page lists each page of the documentation. The [README](../README.md) gives
 ## Project
 
 - [Evidence](evidence.md): the experiments and their limits.
-- [Model team measurement](team-measurement.md): the pilot of the measurement of the model team, and why the batch did not run.
-- [Model team measurement, protocol 2](team-measurement-2.md): the probes and the batch on real slices from the history, and the result.
 - [Decisions](adr/): the ADRs of the project.
-- [Designs](design/): the design of a version, with the deviations of each step.
-- [Design note of 0.8.1](design/0.8.1-note.md): the start of the design of 0.8.1, with the parts that moved from the design of 0.8.0.
-- [Design of 0.8.1, part A: evidence and context](design/0.8.1-a-evidence-and-context.md): the binding of a test tag, the summary tier of `context`, the pins of the roll-up and the untracked tests.
-- [Design of 0.8.1, part A: lifecycle and harness](design/0.8.1-a-lifecycle-and-harness.md): the friction of the change process, the context meter, the default harness and the eval runner.
-- [Harness additions of 0.8.1](design/0.8.1-harness-additions.md): the design of 5 harness additions: the subagent card, the limit of failed fixes, lessons, the cost report and `outline`.
-- [Design of 0.8.1, part B](design/0.8.1-b.md): the summaries of the areas in `context` for a source file (D101).
-- [Design of 0.8.1, part B: the holes of the bind](design/0.8.1-b-binding.md): the identity of a test case, many tags on one title, the notes of the acceptor, the level of SD621 in `strict`, and the tests on reports of real runners.
-- [Design of 0.8.2](design/0.8.2.md): `evidence run` and the kind of a stamp, the binary of the pin, the keys of the return states and of the card, a tag above a group, and the slices of the release.
-- [Design of 0.9.0](design/0.9.0.md): the skills and instructions of any agent, a Claude Code plugin, the proposal of the class of a change, the pilot of a semantic audit, the carry-over of 0.8.2, and the slices of the release.
-- [Design of 0.9.2](design/0.9.2.md): a base follow-up for a record of merged work, the carry of an acknowledgement, a line that names a finished folder (SD906), the notes of 0.9.1, and the slices of the release.
-- [Research matrix](research/matrix.md): standards and prior art.
+- [Internal material](dev/README.md): the design of each version, the measurement pages and the research notes. A user of the tool does not need it.
 - [Release notes](releases/README.md): one page for each release, with the long notes.
 - [Changelog](../CHANGELOG.md), [Contributing](../CONTRIBUTING.md), [Security](../SECURITY.md).

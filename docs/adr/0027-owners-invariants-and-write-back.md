@@ -21,7 +21,7 @@ Constraints:
 - `check` has no network.
 - An absent table or section keeps the behavior of 0.7.1.
 
-Evidence ([design 0.8.0](../design/0.8.0.md#1-evidence-and-sources)):
+Evidence ([design 0.8.0](../dev/0.8.0.md#1-evidence-and-sources)):
 
 - A requirement id `<doc-id>#<key>` is stable: SD202 and the aliases keep it after a move.
 - [ADR 0006](0006-change-lifecycle.md), "Delta": a reference with `@<hash>` still ignores its hash, and only a delta line checks it.
@@ -50,7 +50,7 @@ For the deviations:
 
 ## Decision Outcome
 
-Option 1, option (a) and option (i). The design page gives the detail in [D5](../design/0.8.0.md#d5-owners-by-path), [D6](../design/0.8.0.md#d6-invariants-with-ids) and [D7](../design/0.8.0.md#d7-write-back-of-deviations).
+Option 1, option (a) and option (i). The design page gives the detail in [D5](../dev/0.8.0.md#d5-owners-by-path), [D6](../dev/0.8.0.md#d6-invariants-with-ids) and [D7](../dev/0.8.0.md#d7-write-back-of-deviations).
 
 ### Owners by path
 
@@ -113,7 +113,7 @@ ADR 0001 and ADR 0006 are accepted and locked, so this ADR does not edit them. W
 
 ### 2026-11-21
 
-[ADR 0032](0032-acceptance-in-one-pass.md) amends these items of this ADR. [D77 of design 0.8.0](../design/0.8.0.md#d70-to-d79-the-acceptance-in-one-pass) gives the detail.
+[ADR 0032](0032-acceptance-in-one-pass.md) amends these items of this ADR. [D77 of design 0.8.0](../dev/0.8.0.md#d70-to-d79-the-acceptance-in-one-pass) gives the detail.
 
 - "Owners by path", item 1: an entry `@<login>` or an e-mail gives a warning and needs nothing in 0.8.0. It is no exit code 3.
 - "Owners by path", item 3: a role reads the role paths. They add a code path of the diff that no `scope` matches. With only `finish`, they add the paths since the commit that added the plan.
