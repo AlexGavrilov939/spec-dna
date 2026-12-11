@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 598" width="840" height="598" role="img" aria-label="A recording of spec-dna in a terminal. An agent renames a cited function and rewrites an accepted decision. spec-dna check reports error SD405 and stops the change. After the fix, spec-dna context gives the agent the section that applies to the file.">
+<title>A recording of spec-dna in a terminal. An agent renames a cited function and rewrites an accepted decision. spec-dna check reports error SD405 and stops the change. After the fix, spec-dna context gives the agent the section that applies to the file.</title>
+<style>
+text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;font-size:14px;fill:#e6edf3;white-space:pre}
+@keyframes a{0%{opacity:0}2.08%{opacity:1}96.66%,100%{opacity:0}}
+.a{animation:a 24s step-end infinite}
+@keyframes b{0%{opacity:0}8.33%{opacity:1}96.66%,100%{opacity:0}}
+.b{animation:b 24s step-end infinite}
+@keyframes tb{0%{opacity:0;transform:translateX(0)}8.33%{opacity:1;transform:translateX(0);animation-timing-function:steps(14,end)}12.50%{opacity:1;transform:translateX(121.52px)}12.58%,100%{opacity:0;transform:translateX(121.52px)}}
+.tb{animation:tb 24s step-end infinite}
+@keyframes c{0%{opacity:0}14.16%{opacity:1}96.66%,100%{opacity:0}}
+.c{animation:c 24s step-end infinite}
+@keyframes d{0%{opacity:0}25.00%{opacity:1}96.66%,100%{opacity:0}}
+.d{animation:d 24s step-end infinite}
+@keyframes e{0%{opacity:0}41.66%{opacity:1}96.66%,100%{opacity:0}}
+.e{animation:e 24s step-end infinite}
+@keyframes f{0%{opacity:0}47.91%{opacity:1}96.66%,100%{opacity:0}}
+.f{animation:f 24s step-end infinite}
+@keyframes tf{0%{opacity:0;transform:translateX(0)}47.91%{opacity:1;transform:translateX(0);animation-timing-function:steps(30,end)}54.16%{opacity:1;transform:translateX(260.40px)}54.25%,100%{opacity:0;transform:translateX(260.40px)}}
+.tf{animation:tf 24s step-end infinite}
+@keyframes g{0%{opacity:0}56.25%{opacity:1}96.66%,100%{opacity:0}}
+.g{animation:g 24s step-end infinite}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+<rect x="0.5" y="0.5" width="839" height="597" rx="8" fill="#151b23" stroke="#3d444d"/>
+<circle cx="20" cy="16" r="5" fill="#3d444d"/>
+<circle cx="38" cy="16" r="5" fill="#3d444d"/>
+<circle cx="56" cy="16" r="5" fill="#3d444d"/>
+<path d="M1,32 H839" stroke="#3d444d"/>
+<text class="a" x="20" y="56" textLength="763.84" xml:space="preserve"><tspan fill="#9198a1"># The agent renames the function and the file. It also rewrites the accepted decision to</tspan></text>
+<text class="a" x="20" y="76" textLength="164.92" xml:space="preserve"><tspan fill="#9198a1"># match a new idea.</tspan></text>
+<text class="b" x="20" y="96" textLength="138.88" xml:space="preserve"><tspan fill="#3fb950">$</tspan> spec-dna check</text>
+<text class="c" x="20" y="116" textLength="798.56" xml:space="preserve">docs/decisions/storage.md:1: <tspan fill="#ff7b72">error SD405 decision-locked</tspan>: the text outside the amendment and</text>
+<text class="c" x="20" y="136" textLength="477.40" xml:space="preserve">  live sections changed after the decision was accepted</text>
+<text class="c" x="20" y="156" textLength="798.56" xml:space="preserve">docs/requirements/orders.md:8: <tspan fill="#d29922">warning SD606 cited-path-removed</tspan>: `src/orders.py` was removed</text>
+<text class="c" x="20" y="176" textLength="685.72" xml:space="preserve">  in this change (renamed to `src/cancel.py`), but this document still cites it</text>
+<text class="c" x="20" y="196" textLength="737.80" xml:space="preserve">docs/requirements/orders.md:8: <tspan fill="#d29922">warning SD607 cited-symbol-removed</tspan>: `cancel_order` was</text>
+<text class="c" x="20" y="216" textLength="685.72" xml:space="preserve">  removed from `src/cancel.py` in this change, but this document still cites it</text>
+<text class="c" x="20" y="236" textLength="729.12" xml:space="preserve"><tspan fill="#4493f8">SD405 fix:</tspan> Restore the accepted text and write the change in a new amendment section</text>
+<text class="c" x="20" y="256" textLength="763.84" xml:space="preserve">  (`amendment-sections`, default `## Amendments`). Only a live section (`live-sections`,</text>
+<text class="c" x="20" y="276" textLength="798.56" xml:space="preserve">  default `Status`) can change in place. As an alternative, write a decision that supersedes</text>
+<text class="c" x="20" y="296" textLength="95.48" xml:space="preserve">  this one.</text>
+<text class="c" x="20" y="316" textLength="26.04" xml:space="preserve"><tspan fill="#9198a1">...</tspan></text>
+<text class="d" x="20" y="336" textLength="581.56" xml:space="preserve"><tspan fill="#9198a1"># check exits with code 1, so a commit hook or CI stops the change.</tspan></text>
+<text class="e" x="20" y="376" textLength="763.84" xml:space="preserve"><tspan fill="#9198a1"># The fix: restore the accepted text, write the new fact in an amendment, and update the</tspan></text>
+<text class="e" x="20" y="396" textLength="95.48" xml:space="preserve"><tspan fill="#9198a1"># citation.</tspan></text>
+<text class="f" x="20" y="436" textLength="277.76" xml:space="preserve"><tspan fill="#3fb950">$</tspan> spec-dna context src/cancel.py</text>
+<text class="g" x="20" y="456" textLength="26.04" xml:space="preserve"><tspan fill="#9198a1">...</tspan></text>
+<text class="g" x="20" y="476" textLength="746.48" xml:space="preserve"><tspan fill="#9198a1">&lt;!-- requirements/orders#requirements h:03ea55238b37f620 requirements/active cites --&gt;</tspan></text>
+<text class="g" x="20" y="496" textLength="130.20" xml:space="preserve">## Requirements</text>
+<text class="g" x="20" y="536" textLength="772.52" xml:space="preserve">- **cancel-window**: The service SHALL accept a cancellation only in the first 30 minutes</text>
+<text class="g" x="20" y="556" textLength="555.52" xml:space="preserve">  after the order. The check is in `src/cancel.py` (`cancel()`).</text>
+<text class="g" x="20" y="576" textLength="26.04" xml:space="preserve"><tspan fill="#9198a1">...</tspan></text>
+<rect class="tb" x="37.36" y="81" width="121.52" height="20" fill="#151b23" opacity="0"/>
+<rect class="tf" x="37.36" y="421" width="260.40" height="20" fill="#151b23" opacity="0"/>
+</svg>

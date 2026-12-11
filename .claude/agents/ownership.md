@@ -227,6 +227,7 @@ docs/research/                       ARC
 docs/README.md, docs/concepts.md     ARC: the facts. DOC: the language
 docs/glossary.md, docs/guides/       ARC: the facts. DOC: the language
 docs/assets/                         ARC (OWN)
+docs/assets/demo.svg, docs/assets/demo-dark.svg   INI (OWN): scripts/demo-record.sh writes them
 tests/cli.rs                         The agent of each command: its cases. TST: the structure and the shared helpers
 tests/config_layers.rs, tests/place.rs, tests/new_place.rs, tests/layer_cmd.rs, tests/templates_new.rs   COR
 tests/sd202.rs                       DIA
@@ -296,6 +297,7 @@ bench/go/, bench/rust/, bench/gen/   ARC
 bench/git-access/, bench/run.py      ARC
 bench/README.md, bench/.gitignore    ARC
 scripts/demo-replay.sh               INI
+scripts/demo-record.sh, tests/demo_recording.rs   INI: the demo recording of the README
 scripts/cross-build.sh               REL
 scripts/smoke.sh                     REL
 scripts/release-assets.sh            REL
