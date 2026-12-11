@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Present spec-dna as a development process with a gate
 
