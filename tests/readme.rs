@@ -24,7 +24,11 @@ fn section(text: &str, name: &str) -> String {
 #[test]
 fn the_readme_stays_short() {
     let readme = read("README.md");
-    assert!(readme.lines().count() <= 150, "{} lines", readme.lines().count());
+    assert!(
+        readme.lines().count() <= 150,
+        "{} lines",
+        readme.lines().count()
+    );
     let badges = readme.lines().filter(|l| l.starts_with("[![")).count();
     assert!(badges <= 3, "{badges} badges");
     let commands = section(&readme, "Commands");
