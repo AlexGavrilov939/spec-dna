@@ -41,13 +41,13 @@ section "The steps for the agent". Ask me each question there, and wait.
 An agent follows these steps for the person.
 
 1. Download `https://raw.githubusercontent.com/AlexGavrilov939/spec-dna/master/install.sh` into a temporary folder. Read it, then run `sh install.sh`. It installs only when the SHA-256 sum agrees. If it fails, stop and show the message.
-2. Run `spec-dna --version`. If the shell does not find it, use `~/.local/bin/spec-dna` in each step below.
+2. Use the path that `install.sh` printed after `installed:` in each step below, also when the shell finds another `spec-dna` first. Run it with `--version`.
 3. Ask the person these 3 questions, and wait for the answers:
     - Which profile: `lite`, `standard` or `strict`? `lite` warns, `standard` blocks, `strict` blocks more.
     - Do you want the change process (intent, plan, `finish`)?
     - Do you use Claude Code, and do you want its roles, skills and hooks?
 4. Write a file outside the repository with the answers. The first line is `profile = "<the profile>"`. For no change process, add `change-policy = "none"`. For no Claude Code parts, add `harness = "none"` and `evals = "none"`.
-5. Run `spec-dna init --answers <the file> --dry-run`. Show the person the list of files, and wait for a yes.
+5. Run `spec-dna init --answers <the file> --dry-run`. The output holds the diff of each file. Show the person the names of the files only, each name once, and wait for a yes.
 6. Run `spec-dna init --answers <the file>`, then `spec-dna check`.
 7. Report these facts: the version, the folder of the binary, each file that `init` wrote and the result of `check`. Do not commit. Give the person the `git add` command that `init` printed.
 
