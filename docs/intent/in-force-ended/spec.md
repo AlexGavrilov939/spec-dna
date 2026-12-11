@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD205 reports a document in force that ends with no way of its type: spec
 
@@ -21,7 +21,7 @@ Rule 6 (`policy = "none"`): with `[change] policy = "none"`, case (c) does not r
 
 Rule 7 (`was-type`): SD202 reads `was-type: note` or `was-type: change` only on a base document whose type is `research`. The field on a document of another type lifts nothing. The meaning of SD202 in `docs/diagnostics.md` and the module text of `tests/sd202.rs` say so.
 
-Rule 8 (the configuration): when `spec-dna.toml` differs from its text in the base and the pin is the same, SD205 also reads the base with the configuration of the base, as the base diagnostics do (ADR 0001, amendment of 2026-11-30). A document in force under that configuration gives SD205 when the head does not have it, or when rule 4 reports it under the configuration of the head. A document that SD202 reports gives no SD205. With another pin, or with a base configuration that does not parse, rule 8 does not apply.
+Rule 8 (the configuration): when `spec-dna.toml` differs from its text in the base and the pin is the same, SD205 also reads the base with the configuration of the base, as the base diagnostics do (ADR 0001, amendment of 2026-11-30). A document in force under that configuration gives SD205 when the head does not hold it in force under the configuration of the head, as the amendment of ADR 0001 of 2026-12-11 says. This includes a decision or a procedure that a `status-map` or the status of a root takes out of force. A document that SD202 reports gives no SD205. With another pin, or with a base configuration that does not parse, rule 8 does not apply.
 
 Rule 9 (message): ``"`<id>` is in force in the base (`<type>`, `<status>`), and the head <end>; <way>"``. The 4 ends are ``gives it the type `<type>` ``, ``puts it in the layer `<layer>`, which does not keep documents forever``, ``takes the requirements <keys> out of force`` and ``does not hold it after the change of spec-dna.toml``. The way follows the type and the policy of the project. For case (c) with a delta, it gives at most 3 lines ``REMOVE <id>#<key>@<hash>`` with the hash of the base, then `and <n> more`, and names `spec-dna mv <id>#<key>`. For a type, it says to restore the type, or to write a new document and end this one in its way. The target is the base id. The line is 1, of the head document, or of the base path under rule 8.
 
