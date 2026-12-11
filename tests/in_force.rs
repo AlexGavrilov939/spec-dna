@@ -6,7 +6,8 @@
 //!
 //! Each project is on a branch `main` with one document in force of each of 5
 //! types, so each route also shows that the other documents give no diagnostic.
-//! Each test runs in the 3 profiles, and it reports each profile that differs.
+//! Each test runs in the 3 profiles, or in the 2 that allow `approval =
+//! "branch"`, and it reports each profile that differs.
 
 mod common;
 
@@ -14,6 +15,11 @@ use common::*;
 use std::fs;
 
 const PROFILES: [&str; 3] = ["lite", "standard", "strict"];
+/// The profiles that allow `approval = "branch"`: `strict` reads the base only.
+const BRANCH_PROFILES: [&str; 2] = ["lite", "standard"];
+/// The authors of a commit with `approval = "branch"`.
+const OWNER: &str = "owner@example.org";
+const AGENT: &str = "agent@example.org";
 
 /// A document in force of the base.
 struct Doc {
@@ -115,6 +121,8 @@ struct Config {
     more_roots: String,
     /// A layer whose `keep` is `until-finished`.
     not_kept: &'static str,
+    /// `approval = "branch"` with `OWNER` as the approver, else `"base"`.
+    branch: bool,
 }
 
 impl Config {
@@ -127,6 +135,7 @@ impl Config {
             root: String::new(),
             more_roots: String::new(),
             not_kept: "",
+            branch: false,
         }
     }
 
@@ -137,8 +146,13 @@ impl Config {
             ("", _) => "three-class",
             (p, _) => p,
         };
+        let approval = if self.branch {
+            format!("approval = \"branch\"\napprovers = [\"{OWNER}\"]")
+        } else {
+            "approval = \"base\"".to_string()
+        };
         let mut t = format!(
-            "profile = \"{}\"\n{}\n[change]\npolicy = \"{policy}\"\napproval = \"base\"\nhigh-risk-layers = [\"rules\"]\n",
+            "profile = \"{}\"\n{}\n[change]\npolicy = \"{policy}\"\n{approval}\nhigh-risk-layers = [\"rules\"]\n",
             self.profile, self.top
         );
         // No test has a `covers:` tag, so SD608 is off.
@@ -1210,6 +1224,455 @@ fn guard_row_15_an_id_of_2_documents_gives_sd201_and_no_sd205() {
                 f.push(&format!("{label} {profile}"), "no SD201".into(), &result.1);
             }
             f.expect_no(&label, profile, &result, &["SD205"]);
+        }
+    }
+    f.done();
+}
+
+// --- a way that the change writes itself (rule 5: where `approval` says) ---
+
+/// A document with 2 requirements, so it stays when one of them leaves.
+const TANK: Doc = Doc {
+    id: "requirements/tank",
+    ty: "requirements",
+    status: "active",
+    layer: "requirements",
+    body: "# Tank\n\n## Requirements\n\n- **fill**: The tank SHALL fill in 5 minutes.\n- **drain**: The tank SHALL drain in 5 minutes.\n",
+};
+
+/// The 2 ways to end: `R` loses its one requirement and is retired, or `TANK`
+/// loses one requirement and stays.
+#[derive(Clone, Copy)]
+enum Ends {
+    Retired,
+    OneRequirement,
+}
+
+impl Ends {
+    fn doc(self) -> &'static Doc {
+        match self {
+            Ends::Retired => &R,
+            Ends::OneRequirement => &TANK,
+        }
+    }
+
+    /// The requirement that leaves.
+    fn requirement(self) -> &'static str {
+        match self {
+            Ends::Retired => "requirements/pump#stop",
+            Ends::OneRequirement => "requirements/tank#drain",
+        }
+    }
+
+    /// Writes the head text of the document.
+    fn write(self, r: &Repo) {
+        match self {
+            Ends::Retired => r.write(
+                &R.path(),
+                &R.without_requirement()
+                    .replacen("status: active", "status: retired", 1),
+            ),
+            Ends::OneRequirement => {
+                let text: String = TANK
+                    .text("")
+                    .lines()
+                    .filter(|l| !l.starts_with("- **drain**"))
+                    .map(|l| format!("{l}\n"))
+                    .collect();
+                r.write(&TANK.path(), &text);
+            }
+        }
+    }
+}
+
+const LIMIT_INTENT: &str = "docs/intent/limit/intent.md";
+const LIMIT_SPEC: &str = "docs/intent/limit/spec.md";
+
+/// A project whose base has the `accepted` intent `limit` and its spec in the
+/// status `spec`, with the `REMOVE` line of the requirement that `ends` takes
+/// out. An approval commit changes the `status` line of that spec only.
+fn project_with_a_change(c: &Config, ends: Ends, spec: &str) -> Repo {
+    let mut files = files_of(&ALL);
+    files.push((TANK.path(), TANK.text("")));
+    // The hash comes from a first project with the same documents.
+    let h = hash(&project_with(c, &files), ends.requirement());
+    files.push((
+        LIMIT_INTENT.into(),
+        "---\nstatus: accepted\nclass: higher-risk\n---\n# Limit\n\n## Intent\n\nText.\n".into(),
+    ));
+    files.push((
+        LIMIT_SPEC.into(),
+        format!(
+            "---\nstatus: {spec}\n---\n# Limit\n\n## Delta\n\n- REMOVE {}@{h}\n",
+            ends.requirement()
+        ),
+    ));
+    project_with(c, &files)
+}
+
+fn approve_the_spec(r: &Repo) {
+    let text = r.read(LIMIT_SPEC);
+    r.write(
+        LIMIT_SPEC,
+        &text.replacen("status: draft", "status: approved", 1),
+    );
+}
+
+/// How the pull request approves its own spec.
+#[derive(Clone, Copy)]
+enum Approval {
+    /// One commit of the work sets the status too.
+    InTheWork,
+    /// An approval commit of an author who is no approver, before the work.
+    ByAnother,
+    /// An approval commit of the approver, after the work.
+    AfterTheWork,
+}
+
+/// The profiles of a run with `approval = "branch"` or `"base"`.
+fn profiles(branch: bool) -> &'static [&'static str] {
+    if branch { &BRANCH_PROFILES } else { &PROFILES }
+}
+
+/// The pull request writes its own way: it gives SD205 in each profile, for
+/// the retirement and for the one requirement.
+fn own_way_gives_sd205(label: &str, branch: bool, approval: Approval) {
+    let mut f = Failures::default();
+    for ends in [Ends::Retired, Ends::OneRequirement] {
+        for &profile in profiles(branch) {
+            let mut c = Config::new(profile);
+            c.branch = branch;
+            let r = project_with_a_change(&c, ends, "draft");
+            match approval {
+                Approval::InTheWork => {
+                    approve_the_spec(&r);
+                    ends.write(&r);
+                }
+                Approval::ByAnother => {
+                    approve_the_spec(&r);
+                    r.commit_env("approve the spec", &[("GIT_AUTHOR_EMAIL", AGENT)]);
+                    ends.write(&r);
+                }
+                Approval::AfterTheWork => {
+                    ends.write(&r);
+                    r.commit("work");
+                    approve_the_spec(&r);
+                    r.commit_env("approve the spec", &[("GIT_AUTHOR_EMAIL", OWNER)]);
+                }
+            }
+            let result = gate(&r);
+            let d = ends.doc();
+            f.expect_sd205(
+                label,
+                profile,
+                &result,
+                d,
+                &["takes the requirements ", " out of force"],
+            );
+        }
+    }
+    f.done();
+}
+
+#[test]
+fn a_spec_that_the_change_approves_does_not_clear_sd205_with_approval_base() {
+    own_way_gives_sd205("approval base", false, Approval::InTheWork);
+}
+
+#[test]
+fn a_spec_with_no_approval_commit_does_not_clear_sd205_with_approval_branch() {
+    own_way_gives_sd205("no approval commit", true, Approval::InTheWork);
+}
+
+#[test]
+fn an_approval_commit_of_another_author_does_not_clear_sd205() {
+    own_way_gives_sd205("not an approver", true, Approval::ByAnother);
+}
+
+#[test]
+fn an_approval_commit_after_the_work_does_not_clear_sd205() {
+    own_way_gives_sd205("after the work", true, Approval::AfterTheWork);
+}
+
+#[test]
+fn guard_an_approval_commit_of_an_approver_before_the_work_passes() {
+    let mut f = Failures::default();
+    for ends in [Ends::Retired, Ends::OneRequirement] {
+        for profile in BRANCH_PROFILES {
+            let mut c = Config::new(profile);
+            c.branch = true;
+            let r = project_with_a_change(&c, ends, "draft");
+            approve_the_spec(&r);
+            r.commit_env("approve the spec", &[("GIT_AUTHOR_EMAIL", OWNER)]);
+            ends.write(&r);
+            let result = gate(&r);
+            f.expect_way(
+                &format!("approval commit, {}", ends.doc().id),
+                profile,
+                &result,
+            );
+        }
+    }
+    f.done();
+}
+
+#[test]
+fn guard_a_spec_that_is_approved_in_the_base_passes() {
+    let mut f = Failures::default();
+    for branch in [false, true] {
+        for ends in [Ends::Retired, Ends::OneRequirement] {
+            for &profile in profiles(branch) {
+                let mut c = Config::new(profile);
+                c.branch = branch;
+                let r = project_with_a_change(&c, ends, "approved");
+                ends.write(&r);
+                // A file of the change is in the diff, so SD921 does not fire.
+                let intent = r.read(LIMIT_INTENT);
+                r.write(LIMIT_INTENT, &format!("{intent}\nThe limit goes.\n"));
+                let result = gate(&r);
+                f.expect_way(
+                    &format!("approved in the base, branch {branch}, {}", ends.doc().id),
+                    profile,
+                    &result,
+                );
+            }
+        }
+    }
+    f.done();
+}
+
+// --- a requirement that moves to a document of another type (rule 4 (c)) ---
+
+/// Moves the first requirement of `d` into `to`, with `mv`.
+fn mv_into_another_type_gives_sd205(cases: &[(&Doc, &str)]) {
+    let mut f = Failures::default();
+    for &(d, to) in cases {
+        for profile in PROFILES {
+            let r = project(&Config::new(profile));
+            mv(&r, &format!("{}#{}", d.id, d.key()), to);
+            let result = gate(&r);
+            let keys = format!("takes the requirements `{}` out of force", d.key());
+            f.expect_sd205(&format!("mv to {to}"), profile, &result, d, &[&keys]);
+        }
+    }
+    f.done();
+}
+
+#[test]
+fn mv_of_a_rule_requirement_into_a_requirements_document_gives_sd205() {
+    mv_into_another_type_gives_sd205(&[(&U, R.id), (&U, "requirements/shut-part")]);
+}
+
+#[test]
+fn mv_of_an_interface_requirement_into_a_requirements_document_gives_sd205() {
+    mv_into_another_type_gives_sd205(&[(&I, R.id)]);
+}
+
+#[test]
+fn guard_mv_of_a_section_to_a_document_of_the_same_type_passes() {
+    let valves = Doc {
+        id: "requirements/valves",
+        ty: "requirements",
+        status: "active",
+        layer: "requirements",
+        body: "# Valves\n\n## Requirements\n\n### Levels\n\n- **level**: The valve SHALL open at 40 percent.\n- **limit**: The valve SHALL close at 90 percent.\n\n### Alarms\n\n- **alarm**: The valve SHALL report a fault.\n",
+    };
+    let mut f = Failures::default();
+    for to in [R.id, "requirements/levels"] {
+        for profile in PROFILES {
+            let mut files = files_of(&ALL);
+            files.push((valves.path(), valves.text("")));
+            let r = project_with(&Config::new(profile), &files);
+            mv(&r, "requirements/valves#levels", to);
+            assert!(!r.read(&valves.path()).contains("**level**"));
+            let result = gate(&r);
+            f.expect_way(&format!("mv of a section to {to}"), profile, &result);
+        }
+    }
+    f.done();
+}
+
+// --- the configuration and the diff together (rule 8) ---
+
+#[test]
+fn guard_a_marker_of_an_index_then_a_type_change_gives_sd205() {
+    let mut f = Failures::default();
+    for profile in PROFILES {
+        let r = project(&Config::new(profile));
+        let marked = D.text("generated: spec-dna index 0123456789abcdef\n");
+        r.write(&D.path(), &marked);
+        r.commit("marker");
+        merge(&r);
+        r.write(
+            &D.path(),
+            &marked
+                .replacen("---\n", "---\ntype: requirements\n", 1)
+                .replacen("status: accepted", "status: active", 1),
+        );
+        let result = gate(&r);
+        f.expect_sd205(
+            "marker",
+            profile,
+            &result,
+            &D,
+            &["gives it the type `requirements`"],
+        );
+    }
+    f.done();
+}
+
+/// A change of `spec-dna.toml` that changes no value.
+fn edit_the_configuration(r: &Repo, c: &Config) {
+    write_config(r, c);
+    let text = r.read("spec-dna.toml");
+    r.write("spec-dna.toml", &format!("{text}\n# The roots stay.\n"));
+}
+
+#[test]
+fn guard_a_retirement_beside_a_configuration_edit_stays_a_way() {
+    let mut f = Failures::default();
+    for profile in PROFILES {
+        let c = Config::new(profile);
+        let r = project(&c);
+        r.write(
+            &P.path(),
+            &P.text("").replacen("status: active", "status: retired", 1),
+        );
+        edit_the_configuration(&r, &c);
+        // SD503 reports the 2 changes in one diff, so the exit code is not 0.
+        let result = gate(&r);
+        f.expect_no("procedure", profile, &result, &["SD202", "SD205"]);
+
+        let r = project(&c);
+        r.write(
+            &D.path(),
+            &D.text("")
+                .replacen("status: accepted", "status: superseded", 1),
+        );
+        r.write(
+            "docs/decisions/pump-kind-2.md",
+            &format!(
+                "---\nstatus: accepted\nsupersedes: [{}]\n---\n# Pump kind again\n\n## Decision Outcome\n\nUse a piston pump.\n",
+                D.id
+            ),
+        );
+        edit_the_configuration(&r, &c);
+        let result = gate(&r);
+        f.expect_no("decision", profile, &result, &["SD202", "SD205"]);
+    }
+    f.done();
+}
+
+#[test]
+fn guard_a_deletion_with_a_keep_change_gives_sd205() {
+    let mut f = Failures::default();
+    for d in ALL {
+        for profile in PROFILES {
+            let mut c = Config::new(profile);
+            let r = project(&c);
+            remove(&r, &d.path());
+            c.not_kept = d.layer;
+            write_config(&r, &c);
+            let result = gate(&r);
+            let label = format!("deletion with keep, {} {profile}", d.id);
+            // SD503 reports the 2 changes in one diff.
+            f.expect_no("deletion with keep", profile, &result, &["SD202"]);
+            let want = format!(
+                ": {} SD205 in-force-ended: `{}` is in force in the base",
+                severity(profile),
+                d.id
+            );
+            let found = lines_of(&result.1, "SD205");
+            if found.len() != 1
+                || !found[0].contains(&want)
+                || !found[0].contains("does not hold it after the change of spec-dna.toml")
+            {
+                f.push(&label, "not the one line of SD205".into(), &result.1);
+            }
+        }
+    }
+    f.done();
+}
+
+#[test]
+fn guard_a_status_map_to_retired_gives_sd205() {
+    let mut f = Failures::default();
+    for (d, end) in [
+        (&R, "takes the requirements `stop` out of force"),
+        (&P, "does not hold it after the change of spec-dna.toml"),
+    ] {
+        for profile in PROFILES {
+            let mut c = Config::new(profile);
+            c.root = "status-map = { live = \"active\" }\n".to_string();
+            let mut files = files_of(&ALL);
+            files.push((
+                d.path(),
+                d.text("").replacen("status: active", "status: live", 1),
+            ));
+            let r = project_with(&c, &files);
+            c.root = "status-map = { live = \"retired\" }\n".to_string();
+            write_config(&r, &c);
+            let result = gate(&r);
+            f.expect_sd205("status-map to retired", profile, &result, d, &[end]);
+        }
+    }
+    f.done();
+}
+
+// --- a code that is off, and a status that another code reports (rule 4) ---
+
+#[test]
+fn guard_a_requirement_that_leaves_gives_sd205_beside_a_status_step_back() {
+    let mut f = Failures::default();
+    let step_back = |text: String| text.replacen("status: active", "status: draft", 1);
+    for profile in PROFILES {
+        // SD401 reports the status, and the requirement that leaves still
+        // gives SD205.
+        let r = project(&Config::new(profile));
+        r.write(&R.path(), &step_back(R.without_requirement()));
+        let result = gate(&r);
+        let label = format!("SD401 on, {profile}");
+        let want = format!(
+            ": {} SD205 in-force-ended: `requirements/pump` ",
+            severity(profile)
+        );
+        if lines_of(&result.1, "SD401").len() != 1 || !result.1.contains(&want) {
+            f.push(&label, "not SD401 and SD205".into(), &result.1);
+        }
+        // With SD401 off, the status alone takes the requirement out of force.
+        let mut c = Config::new(profile);
+        c.rules = "SD401 = \"off\"\n".to_string();
+        let r = project(&c);
+        r.write(&R.path(), &step_back(R.text("")));
+        let result = gate(&r);
+        f.expect_sd205(
+            "SD401 off, the status",
+            profile,
+            &result,
+            &R,
+            &["takes the requirements "],
+        );
+    }
+    f.done();
+}
+
+#[test]
+fn guard_a_deletion_with_sd202_off_gives_no_sd205() {
+    let mut f = Failures::default();
+    for d in ALL {
+        for profile in PROFILES {
+            let mut c = Config::new(profile);
+            c.rules = "SD202 = \"off\"\n".to_string();
+            let r = project(&c);
+            remove(&r, &d.path());
+            // SD921 reports the requirements, so the exit code can be 1.
+            let result = gate(&r);
+            f.expect_no(
+                &format!("SD202 off, {}", d.id),
+                profile,
+                &result,
+                &["SD202", "SD205"],
+            );
         }
     }
     f.done();

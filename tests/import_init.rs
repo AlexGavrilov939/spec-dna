@@ -2,7 +2,9 @@
 //! (the documented path). The tree is the output of `init --non-interactive`
 //! for the files of a tool. The import runs until it has nothing to change,
 //! with a commit after each run, and `check` then gives no new error against
-//! the commit of `init`.
+//! the commit of `init`. One case differs (rule 14 of the change
+//! `in-force-ended`): an unfinished feature of Spec Kit changes 2 documents in
+//! force into documents of a change, and `check` reports SD205 for them.
 
 mod common;
 
@@ -50,8 +52,32 @@ fn no_new_error(repo: &Repo, base: &str) {
     assert!(out.contains("0 new errors"), "{out}");
 }
 
+/// The notes of `import` about SD205, with or without the indent of the
+/// report.
+fn sd205_notes(out: &str) -> Vec<&str> {
+    out.lines()
+        .map(str::trim_start)
+        .filter(|l| l.starts_with("note: ") && l.contains("SD205"))
+        .collect()
+}
+
+/// The 2 documents of the unfinished feature that `import` changes into a
+/// change: the id, the path before the run and the path after it.
+const BECOME_A_CHANGE: [(&str, &str, &str); 2] = [
+    (
+        "003-album-export/spec",
+        "specs/003-album-export/spec.md",
+        "docs/intent/album-export/intent.md",
+    ),
+    (
+        "003-album-export/tasks",
+        "specs/003-album-export/tasks.md",
+        "docs/intent/album-export/plan.md",
+    ),
+];
+
 #[test]
-fn speckit_after_init_ends_in_2_runs_and_check_gives_no_new_error() {
+fn speckit_after_init_reports_sd205_for_the_2_documents_that_become_a_change() {
     let (repo, _) = fx::speckit_after_init();
     let done = import_until_done(&repo, "speckit", &[]);
     // The first run adds the root for the types that no root holds.
@@ -60,7 +86,64 @@ fn speckit_after_init_ends_in_2_runs_and_check_gives_no_new_error() {
     assert!(repo.dir.join("docs/rules/constitution.md").exists());
     assert!(repo.dir.join("specs/photo-albums.md").exists());
     assert!(repo.dir.join("docs/intent/album-export/spec.md").exists());
-    no_new_error(&repo, &done.before_last);
+
+    // SD205 for exactly these 2 documents, and no other new error.
+    let (code, out, err) = repo.run(&["check", "--base", &done.before_last]);
+    assert_eq!(code, 1, "{out}{err}");
+    let errors: Vec<&str> = out.lines().filter(|l| l.contains(": error ")).collect();
+    assert_eq!(errors.len(), 2, "{out}");
+    assert!(out.contains(" 2 new errors"), "{out}");
+    for (id, _, _) in BECOME_A_CHANGE {
+        let want = format!(": error SD205 in-force-ended: `{id}` is in force in the base");
+        assert_eq!(
+            errors.iter().filter(|l| l.contains(&want)).count(),
+            1,
+            "{id}: {out}"
+        );
+    }
+
+    // 1 note for each document, with the path, the code and the way to pass.
+    let notes = sd205_notes(&done.last_out);
+    assert_eq!(notes.len(), 2, "{}", done.last_out);
+    for (id, before, after) in BECOME_A_CHANGE {
+        let named: Vec<&&str> = notes
+            .iter()
+            .filter(|n| n.contains(before) || n.contains(after))
+            .collect();
+        assert_eq!(named.len(), 1, "{id}: {}", done.last_out);
+        assert!(named[0].contains("SD205 = \"warning\""), "{}", named[0]);
+    }
+}
+
+/// The way that the note gives: the rule in a change of its own, the import,
+/// then no rule.
+#[test]
+fn guard_speckit_passes_with_sd205_as_a_warning_in_a_change_of_its_own() {
+    let (repo, _) = fx::speckit_after_init();
+    // The first run writes only `spec-dna.toml`.
+    let (code, out, err) = repo.run(&["import", "speckit"]);
+    assert_eq!(code, 0, "{out}{err}");
+    repo.commit("import: the configuration");
+    let config = repo.read("spec-dna.toml");
+    assert!(!config.contains("[rules]"), "{config}");
+    repo.write(
+        "spec-dna.toml",
+        &format!("{config}\n[rules]\nSD205 = \"warning\"\n"),
+    );
+    repo.commit("SD205 as a warning");
+    let before = repo.git_out(&["rev-parse", "HEAD"]);
+    let (code, out, err) = repo.run(&["import", "speckit"]);
+    assert_eq!(code, 0, "{out}{err}");
+    repo.commit("import");
+    assert!(repo.dir.join("docs/intent/album-export/spec.md").exists());
+    no_new_error(&repo, &before);
+    let (_, out, _) = repo.run(&["check", "--base", &before]);
+    assert_eq!(out.matches(": warning SD205 ").count(), 2, "{out}");
+    // After the merge of the import, the rule goes.
+    let merged = repo.git_out(&["rev-parse", "HEAD"]);
+    repo.write("spec-dna.toml", &config);
+    repo.commit("remove the rule");
+    no_new_error(&repo, &merged);
 }
 
 #[test]
@@ -68,6 +151,7 @@ fn openspec_after_init_ends_and_check_gives_no_new_error() {
     let (repo, init) = fx::openspec_after_init();
     let done = import_until_done(&repo, "openspec", &[]);
     assert_eq!(done.runs, 1);
+    assert!(sd205_notes(&done.last_out).is_empty(), "{}", done.last_out);
     // A root of the type takes the spec, and the ids of the old place stay.
     assert!(repo.dir.join("openspec/specs/auth.md").exists());
     assert!(!repo.dir.join("openspec/requirements").exists());

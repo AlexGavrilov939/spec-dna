@@ -3304,3 +3304,32 @@ fn guard_upgrade_gives_no_was_type_note_with_no_such_document() {
         assert!(was_type_notes(&out).is_empty(), "{out}");
     }
 }
+
+#[test]
+fn upgrade_prints_no_was_type_note_for_a_layer_that_does_not_keep_documents() {
+    let repo = Repo::new();
+    repo.write(
+        "spec-dna.toml",
+        "spec-dna = \"0.9.2\"\nprofile = \"standard\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[layers.decisions]\ntypes = [\"decision\"]\n\n[layers.intent]\ntypes = [\"intent\", \"spec\", \"plan\"]\nkeep = \"until-finished\"\n\n[layers.scratch]\npaths = [\"scratch/**\"]\nkeep = \"until-finished\"\n",
+    );
+    let decision = "---\ntype: decision\nwas-type: note\nstatus: accepted\n---\n# Timer\n\n## Decision Outcome\n\nUse a timer.\n";
+    repo.write("docs/decisions/timer.md", decision);
+    repo.write("docs/scratch/old-timer.md", decision);
+    repo.write(
+        "docs/intent/done/intent.md",
+        "---\nwas-type: change\nstatus: closed\nclass: routine\n---\n# Done\n\n## Intent\n\nText.\n",
+    );
+    repo.commit("project");
+    let (code, out, err) = upgrade(&repo, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let notes = was_type_notes(&out);
+    // The document of the `forever` layer gets the note, so the others are no
+    // empty case.
+    assert!(
+        notes.iter().any(|n| n.contains("docs/decisions/timer.md")),
+        "{out}"
+    );
+    for path in ["docs/scratch/old-timer.md", "docs/intent/done/intent.md"] {
+        assert!(notes.iter().all(|n| !n.contains(path)), "{path}: {out}");
+    }
+}
