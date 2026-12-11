@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Where to get help
+    url: https://github.com/AlexGavrilov939/spec-dna/blob/master/SUPPORT.md
+    about: The pages that answer frequent questions.
   - name: Security vulnerability
     url: https://github.com/AlexGavrilov939/spec-dna/security/advisories/new
     about: Report a vulnerability in private. Do not open a public issue.

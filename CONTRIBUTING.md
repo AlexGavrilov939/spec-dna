@@ -1,5 +1,16 @@
 # Contributing
 
+## Your first contribution
+
+1. For a typo, a broken link or a small bug, open a pull request. For a larger change, open an [issue](https://github.com/AlexGavrilov939/spec-dna/issues/new/choose) first.
+2. Fork the repository, then make a branch, for example `fix/readme-link`.
+3. Install Rust 1.88 or later and [pre-commit](https://pre-commit.com). Run `pre-commit install`.
+4. Make the change. For a change of behavior, write a test that fails first.
+5. Run `pre-commit run --all-files`.
+6. Run `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`.
+7. Sign your commit. The subject is a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/), for example `fix: name the file in SD606`.
+8. Open the pull request and complete its template. The sections below give the full rules.
+
 ## Setup
 
 You need Rust 1.88 or later, and [pre-commit](https://pre-commit.com) 4.x. You can also run pre-commit with [uv](https://docs.astral.sh/uv/): `uvx pre-commit ...`.
@@ -38,6 +49,8 @@ The golden outputs of the integration tests are in `tests/golden/`. After an int
 | `AGENTS.md` | Rules for AI agents that work in this repository. `CLAUDE.md` imports it. |
 | `CHANGELOG.md` | The changes of each version |
 | `SECURITY.md` | How to report a vulnerability |
+| `SUPPORT.md` | Where to ask a question |
+| `CODE_OF_CONDUCT.md` | The conduct rules (Contributor Covenant 2.1) |
 | `.claude/` | Claude Code settings, the agent team and its RACI matrix |
 | `.github/` | CI workflows, Dependabot, issue and pull request templates, code owners |
 

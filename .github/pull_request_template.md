@@ -10,4 +10,7 @@
 
 - [ ] PR title follows Conventional Commits: `type(scope): subject`
 - [ ] `pre-commit run --all-files` passes
-- [ ] If a convention changed, the PR updates `README.md`, `CONTRIBUTING.md` and `AGENTS.md`
+- [ ] A change that is not a small fix has an intent (`CONTRIBUTING.md`, "Changes")
+- [ ] A change that a user sees has a line under `[Unreleased]` in `CHANGELOG.md`
+- [ ] If a convention changed, the PR updates `CONTRIBUTING.md` and `AGENTS.md`
+- [ ] No text, path or name from a private repository
