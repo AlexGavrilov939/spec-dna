@@ -12,7 +12,7 @@ The run times are from an Apple silicon laptop.
 
 ## Run an example
 
-You need `spec-dna` on your `PATH` ([install](../README.md#try-it-in-1-minute)), git 2.32 or later, bash and perl. Run the script from a clone of this repository:
+You need `spec-dna` on your `PATH` ([install](../docs/install.md)), git 2.32 or later, bash and perl. Run the script from a clone of this repository:
 
 ```sh
 git clone --depth 1 https://github.com/AlexGavrilov939/spec-dna

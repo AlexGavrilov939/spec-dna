@@ -27,6 +27,14 @@ git commit -m "build: adopt spec-dna"
 
 `init` never edits a document. Without a terminal, or with `--non-interactive`, it uses the detected defaults. `--dry-run` shows the preview only.
 
+For the checks only, with no change process, harness or eval files, put these 3 lines into a file and run `spec-dna init --answers <file>`:
+
+```toml
+change-policy = "none"
+harness = "none"
+evals = "none"
+```
+
 `init` writes these files:
 
 - `spec-dna.toml`, with the pinned version, the profile, the layer graph, the change policy and the document roots. A new project gets one mixed root (`docs`, or the directory of `--root <dir>`) and no `default-type`. The folder of a layer gives the type of a document, so `docs/requirements/loans.md` is a `requirements` document. [docs/config.md](config.md) gives all keys.

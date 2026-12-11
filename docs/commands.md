@@ -2047,7 +2047,7 @@ These limits apply:
 spec-dna import speckit|openspec [--dry-run] [--skip-open] [--areas <file>] [--keep none|research] [--json]
 ```
 
-`import` moves a project of Spec Kit 1.4.1 or OpenSpec 2.0.0 into the layout of spec-dna, in one diff that a person can read. The reasons are in [ADR 0014](adr/0014-import.md). It needs a project that `init` made. Without `spec-dna.toml` it stops with exit code 3 and says `run spec-dna init first`. It reads the committed tree (`HEAD`), and it starts only from a clean tree, also with `--dry-run`. It computes the whole plan in memory, runs the proof, and then writes. It never deletes a file and never commits. A second run after the commit prints `spec-dna import: nothing to change`.
+`import` moves a project of Spec Kit or OpenSpec into the layout of spec-dna, in one diff that a person can read. It reads the layouts of Spec Kit 1.4.1 and OpenSpec 2.0.0. On 2026-12-11, it also imported a small project of Spec Kit 1.5.0 and of OpenSpec 2.3.0. The reasons are in [ADR 0014](adr/0014-import.md). It needs a project that `init` made. Without `spec-dna.toml` it stops with exit code 3 and says `run spec-dna init first`. It reads the committed tree (`HEAD`), and it starts only from a clean tree, also with `--dry-run`. It computes the whole plan in memory, runs the proof, and then writes. It never deletes a file and never commits. A second run after the commit prints `spec-dna import: nothing to change`.
 
 | Option | Meaning |
 | --- | --- |
