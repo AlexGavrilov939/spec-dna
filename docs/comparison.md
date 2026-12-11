@@ -4,6 +4,22 @@ This page gives the sources of the comparison table of the [README](../README.md
 
 "Not stated" means that we found no statement on the pages that we read. It does not mean that the tool cannot do it. If a cell is wrong, open an [issue](https://github.com/AlexGavrilov939/spec-dna/issues/new/choose).
 
+## The table
+
+The README shows 3 of these tools with short cells, so that the table fits a phone.
+
+| | spec-dna | Spec Kit | OpenSpec | Superpowers |
+| --- | --- | --- | --- | --- |
+| Writes the spec with the agent | yes | yes | yes | yes, as a design document |
+| One current set of requirements | yes | a team choice | yes | not stated |
+| A program that fails CI | yes | for its own files | for the form of a spec | not stated |
+| Proof from test results | yes, opt-in reports | in the bug process | the agent looks for tests | a task runs its test |
+| Independent acceptance | a record that `finish` needs | not stated | advisory | review subagents |
+| Control of growth | budgets, limits, deletion | a team policy | archive | clean-up of a workspace |
+| Agent team and hooks | Claude Code only | extension hooks | not enforced | subagents, 1 hook |
+| Works with any agent | yes, hooks only for Claude Code | yes | yes | 16 harnesses |
+| Checks of the work | no model | a model | `validate`: no model; `verify`: a model | reviews by a model |
+
 ## Writes the specification with the agent
 
 - Spec Kit: `specify` writes `spec.md` from a description, and `clarify` asks questions ([agentic SDD](https://github.com/github/spec-kit/blob/main/docs/reference/agentic-sdd.md)).

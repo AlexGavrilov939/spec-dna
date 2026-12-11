@@ -3,6 +3,7 @@
 spec-dna is spec-driven development for coding agents, with a gate: a process for each change, and a program that checks each step. This page explains how it works and why. It gives the model, not each option. Each section ends with links to the reference pages that give the details. [glossary.md](glossary.md) gives the meaning of each term.
 
 <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/how-it-works-narrow-dark.svg"><source media="(max-width: 600px)" srcset="assets/how-it-works-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.svg">
   <img alt="An agent writes one change: intent.md, spec.md for a higher-risk change only, plan.md, then code and tests. finish applies the delta to the requirements in docs/ and deletes the folder. check gates the pull request of each step. context gives the agent only the sections that its task needs." src="assets/how-it-works.svg">
 </picture>

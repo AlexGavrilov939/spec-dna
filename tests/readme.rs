@@ -216,3 +216,21 @@ fn the_skill_verdicts_agree_with_the_release_table() {
     }
     assert_eq!(count, 11);
 }
+
+/// On a narrow screen, the diagram has its vertical file, and the comparison
+/// table has 4 columns at most.
+#[test]
+fn the_front_page_fits_a_phone() {
+    let readme = read("README.md");
+    for file in ["how-it-works-narrow.svg", "how-it-works-narrow-dark.svg"] {
+        let source = format!("srcset=\"docs/assets/{file}\"");
+        assert!(readme.contains(&source), "README.md: {file}");
+        read(&format!("docs/assets/{file}"));
+    }
+    let table = section(&readme, "Compared with other tools");
+    let header = table
+        .lines()
+        .find(|l| l.starts_with('|'))
+        .expect("the table");
+    assert_eq!(header.trim().trim_matches('|').split('|').count(), 4);
+}

@@ -4,6 +4,7 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- The front page fits a phone: the comparison table has 4 columns, the diagram has a vertical file for a narrow screen, and the recording shows a command and its output from its first frame.
 - The front page is shorter. [The lifecycle](docs/lifecycle.md) holds the table of the stages, and [Concepts](docs/concepts.md#what-the-gate-does-not-catch) lists what the gate does not catch. The metadata of the crate has keywords and categories.
 - The front page presents spec-dna as spec-driven development for coding agents, with a gate. It compares the tool with Spec Kit, OpenSpec and Superpowers ([docs/comparison.md](docs/comparison.md)).
 - The release notes start with the commands to install and to update.
