@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD205 reports a document in force that ends with no way of its type: plan
 
@@ -15,6 +15,10 @@ status: approved
 - `src/diag.rs` The code SD205, its name and fix text, and the text of SD202.
 - `src/config.rs` The profile row and the group `ids`.
 - `src/check.rs` SD205 and the rule of `was-type` in `transitions`.
+- `src/lifecycle.rs` The read of the approval commits that give the way of a requirement.
+- `src/approval.rs` The readers of the commits that touch an ended document.
+- `docs/guides/existing-repo.md` The way to pass the SD205 of `import`.
+- `docs/guides/upgrade-0.5.md` The range of the proof of `upgrade`.
 - `src/main.rs` The base of rule 8 goes to SD205.
 - `src/upgrade_proof.rs` The proof counts SD205.
 - `src/upgrade.rs` The note of `upgrade`.
