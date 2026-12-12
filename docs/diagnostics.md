@@ -103,7 +103,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 
 `check` finds the document of the head by the id of the base document, else by one alias. SD205 reports these cases, when the change uses no way of the type:
 
-- The document of the head has another type, or no valid type, or its file is a symbolic link.
+- The document of the head has another type, or no valid type, or its file became a symbolic link.
 - The document of the head is in a layer that does not keep documents forever.
 - A requirement of the base document resolves, after the aliases, to no requirement of a document in force of the same type in the head. With `[change] policy = "none"`, SD205 does not report this case.
 - The document of the head has a status that is not in force and is not the way of its type. This includes an invalid status and no status. A decision with the status `superseded` needs an `accepted` decision, in a layer that keeps documents forever, that names it in `supersedes`: an intent as the successor does not count. Another type with the status `superseded` needs a document in force that names it.

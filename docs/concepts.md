@@ -126,7 +126,7 @@ The gate checks fixed rules on files and git. It does not read the meaning of a 
   - In `lite`, both are warnings, so they do not fail `check`.
   - A pull request that changes only `spec-dna.toml` can turn a code off or set `profile = "lite"`. A later pull request can then pass. The review of `spec-dna.toml` is the control.
   - A pull request that moves the pin reads the base with the configuration of the head. Thus SD205 does not see what a new `spec-dna.toml` takes out of force there, and takes its severity from that configuration only.
-  - `check` reads a symbolic link of a commit as the text of the link. It gates no change of a document that is a link in the base, or of its target.
+  - A document that is a symbolic link in the base is read as its target in both trees. A later change of the target, outside the roots, is not seen.
   - A successor decision can be `accepted` in the pull request that supersedes the old one. The merge accepts it.
   - A pull request can move a document in force, still in force, into a root where SD205 is weaker. A later pull request that ends it there gets the severity of that root.
   - With `[change] approval = "branch"`, an approval commit of an approver clears the `REMOVE` lines of its spec. A commit of an agent with the identity of an approver counts too.
