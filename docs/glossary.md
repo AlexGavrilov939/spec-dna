@@ -43,6 +43,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | diff risk | The class R0, R1 or R2 of a change of requirement text | change-risk class | [ADR 0001](adr/0001-information-model.md) |
 | discipline | A rule that applies to each task, in one line. spec-dna has 5: test first, cause first, proof before done, review is data and isolated work. Each rule names the skill that holds its detail | | [harness](harness.md#disciplines) |
 | document id | The path of a document in its root, without `.md` | | [concepts](concepts.md#ids-and-requirements) |
+| document in force | A document that its layer keeps forever, with one of these statuses: an `accepted` decision, or an `active` or `deprecated` rule, requirements, interface or procedure document. It and its requirements end only in the way of the type | | [types](types.md#a-document-in-force) |
 | eval | A task with checks that tests the agent setup of a project | | [evals](evals.md) |
 | event skill | A skill that an event starts: a failure (`debug`) or an incident (`post-mortem`). `next` does not name it | | [harness](harness.md#the-workflow-pack-and-reviewmd) |
 | evidence | A test with a `covers:` tag, or a `verified-by` path, that proves a requirement | | [config](config.md#evidence) |
@@ -115,6 +116,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | stable layer | A layer of level 0, such as `rules` or `decisions`. The current truth is in stable layers | | [concepts](concepts.md#layers-and-the-graph) |
 | stage | One of Plan, Design, Build, Test, Deploy and Closed. spec-dna derives the stage of a change from its files and git | | [change guide](guides/change.md) |
 | stage skill | A skill that `next` names for a step of a change, for example `write-plan`. The workflow pack has 9 stage skills | | [harness](harness.md#the-workflow-pack-and-reviewmd) |
+| started change | A change whose intent is `accepted`. It counts against `max-started`, and SD915 checks how its files leave the tree. To drop it, set the intent to `closed` | | [diagnostics](diagnostics.md#checks-of-the-change-lifecycle) |
 | standard document | A document form that a team already knows, such as an ADR or a PRD | | [types](types.md) |
 | subagent | An agent with its own context, which the main agent starts. The Claude Code adapter defines them in `.claude/agents/` | | [harness](harness.md) |
 | subagent card | One fixed text of 800 bytes or fewer that the hook `subagent-card` adds to the context of each subagent. The team page prints it | | [harness](harness.md#spec-dna-hook-subagent-card) |

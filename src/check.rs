@@ -1731,6 +1731,9 @@ enum End<'a> {
     /// A deletion that the new `spec-dna.toml` reports below an error.
     Deleted,
     Layer(&'a str),
+    /// As `Layer`, where spec-dna.toml takes the file of the base out of the
+    /// layers that keep documents: no move is the cause.
+    NotKept(&'a str),
     Requirements(Vec<&'a Req>),
     Configuration,
     /// A status that is not in force and is not the way of the type.
@@ -1768,6 +1771,9 @@ fn ended_message(delta: bool, b: &Doc, end: &End, note: Option<&str>) -> String 
         ),
         End::Layer(layer) => format!(
             "puts it in the layer `{layer}`, which does not keep documents forever; keep it in a layer with `keep = \"forever\"`, or first end it in its way: {way}"
+        ),
+        End::NotKept(layer) => format!(
+            "does not keep it after the change of spec-dna.toml: its layer `{layer}` does not keep documents forever; restore spec-dna.toml, or first end the document in its way: {way}"
         ),
         End::Configuration => format!(
             "does not hold it after the change of spec-dna.toml; restore spec-dna.toml, or first end the document in its way: {way}"
@@ -1940,7 +1946,16 @@ fn in_force_ended(
                     }
                 }
                 if let Some(l) = layer {
-                    End::Layer(&l.name)
+                    // The file of the base is in this layer too, at its old
+                    // path: no move put the document there.
+                    let configured = same
+                        .and_then(|d| doc_layer(config, d))
+                        .is_some_and(|i| config.layers.layers()[i].name == l.name);
+                    if configured {
+                        End::NotKept(&l.name)
+                    } else {
+                        End::Layer(&l.name)
+                    }
                 } else if !lost.is_empty() {
                     End::Requirements(lost)
                 } else if !in_force(config, h) && !status_reported(config, (read, head), same, h) {
