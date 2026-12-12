@@ -331,16 +331,20 @@ fn a_diff_that_deletes_no_change_folder_costs_check_no_new_git_program() {
 const CHECK_NO_DELETE: usize = 29;
 
 /// The same rule where the diff also changes `spec-dna.toml`: the base is read
-/// once with its own configuration, for SD205, and SD915 takes that reading.
+/// a second time only where an artifact of a started change leaves or changes
+/// its status. With no `--base`, and with a base that is not the merge base,
+/// SD915 cannot take the reading of SD205.
 #[test]
 fn an_edit_of_the_configuration_beside_a_document_costs_no_second_reading() {
-    let count = |with_doc: bool| {
+    let count = |args: &[&str], with_doc: bool| {
         let r = ended_requirements(2, false);
         // Merged, so the diff holds the edits of this test only.
         r.git(&["checkout", "-q", "main"]);
         r.git(&["merge", "-q", "--ff-only", "work"]);
         origin_head(&r.dir, "main");
         r.git(&["checkout", "-q", "work"]);
+        r.write("notes.txt", "a commit before the edit\n");
+        r.commit("before");
         let config = r.read("spec-dna.toml");
         r.write("spec-dna.toml", &format!("{config}\n# a comment\n"));
         if with_doc {
@@ -351,15 +355,24 @@ fn an_edit_of_the_configuration_beside_a_document_costs_no_second_reading() {
             r.write("docs/intent/drop/intent.md", &format!("{intent}\nMore.\n"));
         }
         r.commit("edit");
-        let (calls, _, out, err) = git_calls_any(&r, &["check", "--base", "main"]);
+        let (calls, _, out, err) = git_calls_any(&r, args);
         assert!(calls > 0, "no git program was counted: {out}{err}");
         calls
     };
-    let (alone, beside) = (count(false), count(true));
-    // SD503 reads the 2 texts of the configuration where documents change too,
-    // as in 0.9.2: 2 programs. A second reading of the base needs 12 more.
-    assert!(
-        beside <= alone + 2,
-        "the configuration alone runs {alone} git programs, with documents {beside}"
-    );
+    let mut wrong = Vec::new();
+    for args in [
+        &["check", "--base", "main"][..],
+        &["check", "--base", "HEAD~1"][..],
+        &["check"][..],
+    ] {
+        let (alone, beside) = (count(args, false), count(args, true));
+        // SD503 reads the 2 texts of the configuration where documents change
+        // too, as in 0.9.2: 2 programs. A second reading of the base needs more.
+        if beside > alone + 2 {
+            wrong.push(format!(
+                "{args:?}: the configuration alone runs {alone} git programs, with documents {beside}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

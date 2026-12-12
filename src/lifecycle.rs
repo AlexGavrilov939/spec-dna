@@ -4326,6 +4326,34 @@ fn record_checks(
     Ok(out)
 }
 
+/// False if no document of the diff leaves the tree or changes its status, read
+/// from the 2 trees that `check` holds, so it starts no git program. A started
+/// artifact does neither then, and the second reading of the base has nothing
+/// to find. Without the lifecycle base, the answer is true.
+pub fn may_end(diff: &Diff, base: Option<&Corpus>, head: &Corpus) -> bool {
+    let Some(base) = base else {
+        return true;
+    };
+    let status = |c: &Corpus, path: &str| {
+        c.by_path
+            .get(path)
+            .map(|&i| c.docs[i as usize].status_str().to_string())
+    };
+    diff.files
+        .iter()
+        .filter(|(path, _)| path.ends_with(".md"))
+        .any(|(path, change)| match change {
+            PathChange::Added => false,
+            PathChange::Deleted => true,
+            // A document that a configuration does not hold in both trees
+            // counts: its status is not read.
+            _ => {
+                let was = status(base, path);
+                was.is_none() || was != status(head, path)
+            }
+        })
+}
+
 /// A change of `spec-dna.toml` does not hide what comes with it: SD915 of a
 /// started change also runs with the configuration of the lifecycle base, on
 /// the base tree as that configuration reads it, and the stricter severity
@@ -4371,8 +4399,12 @@ pub fn stricter_finish(
         let same = found.iter_mut().find(|f| {
             f.code == d.code && f.path == d.path && f.target == d.target && f.line == d.line
         });
+        // The reading with the configuration of the base names the open tasks
+        // where the head one does not see the plan, so its message counts where
+        // it is as strict.
         match same {
-            Some(f) => f.severity = f.severity.min(d.severity),
+            Some(f) if d.severity <= f.severity => *f = d,
+            Some(_) => {}
             None => found.push(d),
         }
     }

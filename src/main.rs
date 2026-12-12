@@ -2192,7 +2192,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         };
         // Else the 2 configurations are one.
         let has = |end: &str| diff.files.iter().any(|(p, _)| p.ends_with(end));
-        if has(config::FILE_NAME) && has(".md") {
+        if has(config::FILE_NAME) && has(".md") && lifecycle::may_end(diff, life, head) {
             // Where the gate base is this commit, `own_base` has read the base
             // with its own configuration already, or has found no second one:
             // the 2 are equal, or the pin moves.

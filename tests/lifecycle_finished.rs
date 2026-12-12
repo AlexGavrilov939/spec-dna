@@ -1616,6 +1616,7 @@ fn a_moved_intent_layer_does_not_hide_a_folder_that_leaves() {
         finish(&r);
         let (code, out) = check_base(&r);
         assert_eq!(lines(&out, "SD915").len(), 1, "{head}\n{out}");
+        assert!(out.contains("open task(s) (t2)"), "{head}\n{out}");
         assert_eq!(code, 1, "{out}");
     }
 }
