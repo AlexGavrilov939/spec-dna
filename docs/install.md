@@ -24,7 +24,7 @@ sh install.sh
 | `--version <x.y.z>` | the latest release | the version to install |
 | `--dir <folder>` | `~/.local/bin` | the folder of the binary |
 
-For example: `sh install.sh --version 0.9.2 --dir ~/bin`.
+For example: `sh install.sh --version 0.9.3 --dir ~/bin`.
 
 ## With your coding agent
 
@@ -96,7 +96,7 @@ Each [release](https://github.com/AlexGavrilov939/spec-dna/releases) has these a
 On macOS and Linux, use these commands. They download the binary of your target, compare its sum with `SHA256SUMS`, and install it to `~/.local/bin`. They make the folder if it does not exist. Make sure that `~/.local/bin` is on your `PATH`:
 
 ```sh
-v=0.9.2 t=aarch64-apple-darwin
+v=0.9.3 t=aarch64-apple-darwin
 base=https://github.com/AlexGavrilov939/spec-dna/releases/download/v$v
 curl -fsSLO "$base/spec-dna-$v-$t" -fsSLO "$base/SHA256SUMS"
 # Linux: sha256sum -c --ignore-missing SHA256SUMS
@@ -110,7 +110,7 @@ Apple does not notarize the macOS binaries. `curl` does not set the quarantine a
 On Windows, use these commands in PowerShell:
 
 ```powershell
-$v = "0.9.2"; $t = "x86_64-pc-windows-gnu"
+$v = "0.9.3"; $t = "x86_64-pc-windows-gnu"
 $base = "https://github.com/AlexGavrilov939/spec-dna/releases/download/v$v"
 Invoke-WebRequest "$base/spec-dna-$v-$t.exe" -OutFile spec-dna.exe
 Invoke-WebRequest "$base/SHA256SUMS" -OutFile SHA256SUMS
@@ -133,16 +133,16 @@ The command prints nothing when its output goes to a file or a pipe, so check it
 On another platform, or if your policy does not allow downloaded binaries, build the version from its tag. You need Rust 1.88 or later. For v0.4.2 and later, the command needs no package name. For v0.4.1 and earlier, add `spec-dna` at the end, because those tags have other packages with binaries.
 
 ```sh
-cargo install --locked --git https://github.com/AlexGavrilov939/spec-dna --tag v0.9.2
+cargo install --locked --git https://github.com/AlexGavrilov939/spec-dna --tag v0.9.3
 ```
 
 A team can also build from a local or a private clone. Give its git URL to `--git`. A path without `file://` does not work.
 
 ```sh
 # a local clone
-cargo install --locked --git file:///srv/git/spec-dna --tag v0.9.2
+cargo install --locked --git file:///srv/git/spec-dna --tag v0.9.3
 # a private host
-cargo install --locked --git ssh://git@git.example.org/tools/spec-dna.git --tag v0.9.2
+cargo install --locked --git ssh://git@git.example.org/tools/spec-dna.git --tag v0.9.3
 ```
 
 Put the same URL into `spec-dna.toml` as `install-source = "<url>"`. Then the message of a version mismatch shows your source. The [CI job](quickstart.md#ci) of the quickstart also builds from it.
