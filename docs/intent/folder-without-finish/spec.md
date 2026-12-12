@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD915 reports a change folder that leaves the tree with an open task: spec
 
@@ -21,7 +21,7 @@ Rule 6 (message): one diagnostic on the intent of the base names all open tasks:
 
 Rule 7 (severity): SD915 keeps its code, its name, its group and its severities. 0.9.3 is a patch release, so the amendment of 2026-12-11 of [ADR 0001](../../adr/0001-information-model.md) names the wider rule as an exception to ADR 0003, and the release notes list it. For a folder of rule 1, each SD915 takes the stricter severity of the configuration of the lifecycle base and of the head, and it runs when either has a policy other than `none`. With `approval = "branch"` in both, rule 4 counts only an approval commit of an approver of the lifecycle base. That run reads the base tree with the configuration of the lifecycle base, so a moved `intent` layer hides no change. A pull request that moves the pin gets no such run, as for SD205. With the policy `none` in the head, it happens only where the gate base has another `spec-dna.toml`.
 
-Rule 8 (cost): the newest plan is read only for a folder of rule 1: 3 `git log` and 1 read. With `approval = "branch"`, rule 4 reads the text of the plan at its approval commit: at most one more read, when the branch has such a commit. A diff with no deleted folder starts no new git program.
+Rule 8 (cost): the newest plan is read only for a folder of rule 1: 3 `git log` and 1 read. With `approval = "branch"`, rule 4 reads the text of the plan at its approval commit: at most one more read, when the branch has such a commit. A diff with no deleted folder and no change of `spec-dna.toml` starts no new git program. With such a change, the second run of rule 7 happens only where an artifact of a started change leaves or changes its status, and `check --base` takes for it the base that SD205 reads.
 
 Rule 9 (a `finish` of 0.9.2): the result of a `finish` of 0.9.2, with each task closed in a commit before the deletion, passes.
 
