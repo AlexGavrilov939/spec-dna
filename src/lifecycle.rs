@@ -4390,14 +4390,15 @@ pub fn hidden_by_config(
     // The stricter severity of the 2 configurations.
     let mut strict = crate::check::apply_severity(base_config, hidden.clone());
     strict.extend(crate::check::apply_severity(config, hidden));
-    strict.sort_by(|a, b| a.path.cmp(&b.path).then(b.severity.cmp(&a.severity)));
+    // `Severity::Error` sorts first.
+    strict.sort_by(|a, b| a.path.cmp(&b.path).then(a.severity.cmp(&b.severity)));
     strict.dedup_by(|b, a| a.path == b.path);
     for d in strict {
         match found
             .iter_mut()
             .find(|f| f.code == d.code && f.path == d.path)
         {
-            Some(f) if d.severity > f.severity => *f = d,
+            Some(f) if d.severity < f.severity => *f = d,
             Some(_) => {}
             None => found.push(d),
         }

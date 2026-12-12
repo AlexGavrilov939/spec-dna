@@ -1867,3 +1867,33 @@ fn a_configuration_that_hides_no_started_change_gives_no_sd915() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// The stricter severity of the 2 configurations counts, in each direction.
+#[test]
+fn a_hidden_change_takes_the_stricter_severity_of_the_2_configurations() {
+    let mixed = "type = \"mixed\"\n";
+    let hide = "type = \"mixed\"\nexclude = [\"intent/**\"]\n";
+    let warn = "SD915 = \"warning\"\nSD503 = \"off\"\n";
+    let error = "SD915 = \"error\"\nSD503 = \"off\"\n";
+    let mut wrong = Vec::new();
+    for (name, base, head) in [
+        ("head down", "", warn),
+        ("base down, head up", warn, error),
+        ("base up, head down", error, warn),
+    ] {
+        let r = Fx {
+            rules: base,
+            order: Some(OPEN),
+            ..Fx::default()
+        }
+        .start();
+        head_config(&r, &config("standard", head).replacen(mixed, hide, 1));
+        r.commit("hide the change");
+        let (code, out) = check_base(&r);
+        let found = lines(&out, "SD915");
+        if found.is_empty() || !found.iter().all(|l| l.contains(": error SD915 ")) || code != 1 {
+            wrong.push(format!("{name}: exit {code}\n{out}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
