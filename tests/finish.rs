@@ -4106,3 +4106,30 @@ fn finish_names_sd906_in_its_warning() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(err.contains("SD906"), "{err}");
 }
+
+/// A task that the branch deletes from the approved plan stays open at step 0
+/// (rule 4 of the change `folder-without-finish`).
+#[test]
+fn a_task_that_the_branch_deletes_stops_finish_at_step_0() {
+    let r = Fx {
+        delta: &[CHANGE_CLOSE, ADD_FLUSH],
+        ..Fx::default()
+    }
+    .start();
+    let approved = PLAN_OPEN.replace("- [ ] t3: Write the docs.", "- [x] t3: Write the docs.");
+    r.write(PLAN, &approved);
+    r.commit("plan");
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&["merge", "-q", "--ff-only", "feature"]);
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "feature"]);
+    r.write(PLAN, &approved.replace("- [ ] t2: Test the code.\n", ""));
+    r.write("tests/test_valves.py", COVERS_CLOSE_FLUSH);
+    r.commit("work");
+    let before = tree(&r);
+    let (code, out, err) = fin(&r, &["--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("stopped at step 0"), "{err}");
+    assert!(err.contains("t2 (not in the plan of the branch)"), "{err}");
+    assert_eq!(tree(&r), before);
+}

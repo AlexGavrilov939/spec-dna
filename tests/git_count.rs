@@ -316,3 +316,16 @@ fn ended_requirements_under_approval_branch_cost_few_git_programs() {
         "16 ended documents run {many} programs, 8 run {few}"
     );
 }
+
+/// Rule 8 of the change `folder-without-finish`: a diff with no deleted change
+/// folder starts no new git program. The number is the number of `check` before
+/// the rule exists.
+#[test]
+fn a_diff_that_deletes_no_change_folder_costs_check_no_new_git_program() {
+    let r = ended_requirements(2, false);
+    let (calls, _, _, _) = git_calls_any(&r, &["check", "--base", "main"]);
+    assert!(calls > 0, "no git program was counted");
+    assert!(calls <= CHECK_NO_DELETE, "check runs {calls} git programs");
+}
+
+const CHECK_NO_DELETE: usize = 29;

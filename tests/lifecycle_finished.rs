@@ -64,6 +64,8 @@ struct Fx<'a> {
     order: Option<&'a str>,
     /// The text of `Files` of the plan, in place of the list of `files`.
     files_text: Option<&'a str>,
+    /// `approval = "branch"` in place of the default.
+    branch: bool,
 }
 
 impl Default for Fx<'_> {
@@ -78,6 +80,7 @@ impl Default for Fx<'_> {
             files: &["src/dose.py"],
             order: None,
             files_text: None,
+            branch: false,
         }
     }
 }
@@ -93,7 +96,15 @@ impl Fx<'_> {
     /// The base commit on `main`, `origin/HEAD` on it, and the branch
     /// `feature`.
     fn start(&self) -> Repo {
-        let r = Repo::with_config(&config(self.profile, self.rules));
+        let mut text = config(self.profile, self.rules);
+        if self.branch {
+            text = text.replacen(
+                "gate = \"block\"\n",
+                "gate = \"block\"\napproval = \"branch\"\napprovers = [\"owner@example.org\"]\n",
+                1,
+            );
+        }
+        let r = Repo::with_config(&text);
         r.write("docs/requirements/valves.md", VALVES);
         r.write("src/dose.py", "x = 1\n");
         r.write("tests/test_other.py", "# nothing\n");
@@ -424,8 +435,7 @@ fn an_open_task_with_no_edit_gives_sd915_with_the_ids() {
 }
 
 #[test]
-fn an_open_task_with_an_edit_of_files_passes_as_in_0_8_0() {
-    // Guard: the rule of 0.6 clears SD915 first.
+fn an_open_task_with_an_edit_of_files_gives_sd915() {
     let r = Fx {
         order: Some(OPEN),
         ..Fx::default()
@@ -434,8 +444,13 @@ fn an_open_task_with_an_edit_of_files_passes_as_in_0_8_0() {
     r.write("src/dose.py", "x = 2\n");
     finish(&r);
     let (code, out) = check(&r);
-    assert!(!has(&out, "SD915"), "{out}");
-    assert_eq!(code, 0, "{out}");
+    let found = lines(&out, "SD915");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].contains("its plan has 1 open task(s) (t2)"),
+        "{out}"
+    );
+    assert_eq!(code, 1, "{out}");
 }
 
 #[test]
@@ -1232,4 +1247,184 @@ fn check_reads_only_the_changes_that_a_dead_locked_link_names() {
     let _ = std::fs::remove_file(&trace);
     let reads = log.lines().filter(|l| l.contains("diff-tree")).count();
     assert_eq!(reads, 1, "{log}");
+}
+
+// SD915: a folder that leaves the tree without `finish` (the rows of item 2 of
+// the design of 0.9.3)
+
+const TICKED: &str = "- [x] t1: Edit the code. Files: `src/dose.py`.\n- [x] t2: Run the tests.";
+const SKIPPED: &str = "- [x] t1: Edit the code. Files: `src/dose.py`.\n- [ ] t2: Run the tests. Skip: no test runner here.";
+const ONE_TASK: &str = "- [x] t1: Edit the code. Files: `src/dose.py`.";
+
+/// The profiles with the severity word of SD915.
+const SEVERITIES: [(&str, &str); 3] = [
+    ("lite", "warning"),
+    ("standard", "error"),
+    ("strict", "error"),
+];
+
+/// Writes the plan of the change with the tasks `order`.
+fn replan(r: &Repo, order: &str) {
+    r.write(
+        "docs/intent/dose/plan.md",
+        &plan_of("- `src/dose.py`\n- `tests/test_valves.py`", order),
+    );
+}
+
+/// Runs `route` on a change with an open task in each profile, and expects 1
+/// line of SD915 that holds `words`. `lite` and `standard` also run with
+/// `approval = "branch"` where `branch` is true.
+fn route_gives_sd915(delta: &[&str], branch: bool, words: &str, route: impl Fn(&Repo)) {
+    let mut wrong = Vec::new();
+    for (profile, word) in SEVERITIES {
+        for approval in [false, true] {
+            if approval && (!branch || profile == "strict") {
+                continue;
+            }
+            let r = Fx {
+                profile,
+                delta,
+                order: Some(OPEN),
+                branch: approval,
+                ..Fx::default()
+            }
+            .start();
+            route(&r);
+            let (code, out) = check(&r);
+            let found = lines(&out, "SD915");
+            let want = i32::from(word == "error");
+            let ok = found.len() == 1
+                && found[0].contains(&format!(": {word} SD915 "))
+                && found[0].contains(words)
+                && (word != "error" || code == want);
+            if !ok {
+                wrong.push(format!("{profile} branch={approval}: exit {code}\n{out}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn row_a_open_tasks_with_the_code_give_sd915() {
+    route_gives_sd915(&[], true, "open task(s) (t2)", |r| {
+        r.write("src/dose.py", "x = 2\n");
+        finish(r);
+    });
+}
+
+#[test]
+fn row_d_a_delta_applied_by_hand_with_open_tasks_gives_sd915() {
+    route_gives_sd915(&[CHANGE_CLOSE], false, "open task(s) (t2)", |r| {
+        r.write("docs/requirements/valves.md", &valves_with(CLOSE_4));
+        finish(r);
+    });
+}
+
+#[test]
+fn row_h_a_task_that_the_branch_deletes_counts_as_open() {
+    route_gives_sd915(&[], true, "t2 (not in the plan of the branch)", |r| {
+        replan(r, ONE_TASK);
+        r.commit("drop the task");
+        r.write("src/dose.py", "x = 2\n");
+        finish(r);
+    });
+}
+
+#[test]
+fn row_j_a_moved_folder_with_open_tasks_gives_sd915() {
+    route_gives_sd915(&[], false, "open task(s) (t2)", |r| {
+        r.write("src/dose.py", "x = 2\n");
+        r.git(&["mv", FOLDER, "docs/intent/dose-2"]);
+        r.commit("move the folder");
+    });
+}
+
+#[test]
+fn row_l_the_ticks_and_the_deletion_in_one_commit_give_sd915() {
+    route_gives_sd915(&[], false, "open task(s) (t2)", |r| {
+        replan(r, TICKED);
+        r.write("src/dose.py", "x = 2\n");
+        finish(r);
+    });
+}
+
+/// Each way to close the tasks before the deletion passes.
+#[test]
+fn guard_rows_c_i_and_o_give_no_sd915() {
+    for profile in ["lite", "standard", "strict"] {
+        for (row, order) in [("c", TICKED), ("i", SKIPPED)] {
+            let r = Fx {
+                profile,
+                order: Some(OPEN),
+                ..Fx::default()
+            }
+            .start();
+            replan(&r, order);
+            r.write("src/dose.py", "x = 2\n");
+            r.commit("do the work");
+            finish(&r);
+            let (_, out) = check(&r);
+            assert!(!has(&out, "SD915"), "row {row} {profile}: {out}");
+        }
+    }
+    // Row o and rule 9: the program makes the deletion.
+    let r = Fx {
+        order: Some(OPEN),
+        ..Fx::default()
+    }
+    .start();
+    replan(&r, TICKED);
+    r.write("src/dose.py", "x = 2\n");
+    r.commit("do the work");
+    let (code, out, err) = r.run(&["finish", "dose"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("finish");
+    let (_, out) = check(&r);
+    assert!(!has(&out, "SD915"), "row o: {out}");
+}
+
+#[test]
+fn guard_row_g_a_draft_change_with_open_tasks_and_code_gives_no_sd915() {
+    let r = Fx {
+        status: "draft",
+        order: Some(OPEN),
+        ..Fx::default()
+    }
+    .start();
+    r.write("src/dose.py", "x = 2\n");
+    finish(&r);
+    let (_, out) = check(&r);
+    assert!(!has(&out, "SD915"), "{out}");
+}
+
+#[test]
+fn guard_row_e_ticked_tasks_and_a_delta_not_applied_give_sd915() {
+    let r = Fx {
+        delta: &[CHANGE_CLOSE],
+        order: Some(OPEN),
+        ..Fx::default()
+    }
+    .start();
+    replan(&r, TICKED);
+    r.commit("tick");
+    finish(&r);
+    let (code, out) = check(&r);
+    assert_eq!(lines(&out, "SD915").len(), 1, "{out}");
+    assert!(out.contains("the head does not have the result"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn guard_row_p_a_change_closed_before_gives_no_sd915() {
+    let r = Fx {
+        status: "closed",
+        order: Some(OPEN),
+        ..Fx::default()
+    }
+    .start();
+    r.write("src/dose.py", "x = 2\n");
+    finish(&r);
+    let (_, out) = check(&r);
+    assert!(!has(&out, "SD915"), "{out}");
 }
