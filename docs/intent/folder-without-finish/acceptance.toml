@@ -1,0 +1,62 @@
+format = 2
+change = "folder-without-finish"
+scope = ["CHANGELOG.md", "README.md", "docs/adr/0001-information-model.md", "docs/commands.md", "docs/concepts.md", "docs/dev/0.9.3.md", "docs/diagnostics.md", "docs/guides/change.md", "src/change.rs", "src/diag.rs", "src/finish.rs", "src/git.rs", "src/lifecycle.rs", "src/main.rs", "tests/finish.rs", "tests/git_count.rs", "tests/lifecycle_base.rs", "tests/lifecycle_finished.rs"]
+paths = ["src/change.rs", "src/diag.rs", "src/finish.rs", "src/git.rs", "src/lifecycle.rs", "src/main.rs", "tests/finish.rs", "tests/git_count.rs", "tests/lifecycle_base.rs", "tests/lifecycle_finished.rs"]
+tree = "b72fc9cd7a094b75"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "3bb7005f54556331"
+session = "2de65aec-0b90-43de-b530-ef8847df493c"
+agent = "claude-code"
+model = "claude-opus-5-5"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof 1: cargo test --test lifecycle_finished --test finish --test finish_sd913 --test git_count passes (53, 123, 17 and 6 tests)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof 3: pre-commit run --all-files, cargo fmt --check, cargo clippy --all-targets -- -D warnings and the full cargo test pass (104 test binaries, 4787 passed, 0 failed)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof 2: rows A, D, H, J and L of item 2 in new scratch repositories with the tree binary: one SD915 in each, a warning in lite and an error in standard and strict; rows A and H also with approval = branch in lite and standard. strict with approval = branch is refused by the configuration, as expected."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4 with approval = branch: an approver sets the plan to draft without t2 and then approves it: finish --dry-run passes and check gives no SD915. The same approval commit by a non-approver, an edit that drops t2 and keeps approved, a task t3 that an approval commit adds and a later commit drops, and a new approver that only the head config names: finish stops at step 0 and check gives SD915 with (not in the plan of the branch)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 7: the head sets SD915 off, sets profile lite, moves the dir of the intent layer, or (base lite) sets standard: SD915 stays an error. The head sets policy none: check --base main gives SD915; plain check gives none, as rule 7 says for a gate base with the same spec-dna.toml."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1 and rule 2: the intent set to closed in the same pull request as the deletion, plan.md removed alone, the intent set to rejected, the id t2 renamed to T2 and ticked, and an uncommitted deletion with no tick (also check --staged) each give SD915. A quoted status with the same value gives none. Ticks in a commit, then an uncommitted deletion, give none."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 8 with a counting git shim and check --no-cache, base binary eb9ac0f7 against the tree binary, a branch with a commit and then an edit of spec-dna.toml beside one other edit. With no change of spec-dna.toml the counts are equal in each case. With the edit of spec-dna.toml and no --base: alone 26 and 26, a requirement text edit 27 and 27, but a root README.md edit 26 and 29, an ADR from proposed to accepted 27 and 30, and the deletion of a requirements document 27 and 30. No artifact of a started change leaves or changes its status in these 3 cases. With --base HEAD~1 the counts are equal."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "spec-dna next folder-without-finish lists no stale summary. spec-dna context for the Files of src/ serves ADR text with no rule that the diff breaks. spec-dna finish folder-without-finish --dry-run passes step 0 (t9 and t10 name the command) and stops only on the missing record. README.md has 129 lines. Each file of the diff is in scope or in the folder of the change."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/lifecycle.rs"
+line = 4333
+text = "Rule 8 says that, with a change of spec-dna.toml, the second run of rule 7 (the reading of the base tree with the configuration of the lifecycle base) happens only where an artifact of a started change leaves or changes its status. may_end, which src/main.rs:2195 uses as the filter before config_texts, Snapshot::at and repo::load, is true for each deleted .md file (line 4347), for each document whose status changes, and for each .md file that the lifecycle corpus does not hold (line 4352). Measured with no --base, against eb9ac0f7: a root README.md edit beside the config edit runs 29 git programs (26 before), an ADR from proposed to accepted 30 (27), the deletion of a requirements document 30 (27). None of these is an artifact of a started change. The guard in tests/git_count.rs edits only documents that the corpus holds, with no status change, so it does not see it. Fix idea: limit may_end to the paths of the artifacts of the accepted changes of the lifecycle base, and to the .md paths that the base configuration can hold as an artifact."
