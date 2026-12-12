@@ -4326,17 +4326,18 @@ fn record_checks(
     Ok(out)
 }
 
+/// What SD915 reads of a document that stays: its status, its type and whether
+/// it is an artifact of a change.
+fn artifact_state(d: &Doc) -> (String, DocType, bool) {
+    (d.status_str().to_string(), d.ty, change::is_artifact(d))
+}
+
 /// False if the diff deletes no `intent.md`, `spec.md` or `plan.md`, changes
-/// the status of none, and changes none that one of the 2 trees does not hold.
+/// the status or the type of none, and changes none that one of the 2 trees does not hold.
 /// No started artifact can leave then, so the second reading of the base has
 /// nothing to find. It reads the 2 trees that `check` holds and starts no git
 /// program. Without the lifecycle base, such a file in the diff counts.
 pub fn may_end(diff: &Diff, base: Option<&Corpus>, head: &Corpus) -> bool {
-    let status = |c: &Corpus, path: &str| {
-        c.by_path
-            .get(path)
-            .map(|&i| c.docs[i as usize].status_str().to_string())
-    };
     diff.files.iter().any(|(path, change)| {
         let name = path.rsplit('/').next().unwrap_or(path);
         matches!(name, "intent.md" | "spec.md" | "plan.md")
@@ -4344,8 +4345,13 @@ pub fn may_end(diff: &Diff, base: Option<&Corpus>, head: &Corpus) -> bool {
                 PathChange::Added => false,
                 PathChange::Deleted => true,
                 _ => base.is_none_or(|base| {
-                    let (was, now) = (status(base, path), status(head, path));
-                    was.is_none() || was != now
+                    let state = |c: &Corpus| {
+                        c.by_path
+                            .get(path)
+                            .map(|&i| artifact_state(&c.docs[i as usize]))
+                    };
+                    let was = state(base);
+                    was.is_none() || was != state(head)
                 }),
             }
     })
@@ -4373,7 +4379,7 @@ pub fn stricter_finish(
         let was = &base.docs[doc as usize];
         head.by_path
             .get(&was.path)
-            .is_none_or(|&i| head.docs[i as usize].status_str() != was.status_str())
+            .is_none_or(|&i| artifact_state(&head.docs[i as usize]) != artifact_state(was))
     };
     let started: Vec<String> = change::collect(base)
         .into_iter()
@@ -4477,7 +4483,7 @@ pub fn approved_tasks(
 }
 
 /// SD915 for a started change that stays and loses its intent or an `approved`
-/// spec or plan, or takes one out of its status: only `finish` removes an artifact of
+/// spec or plan, or takes one out of its status or its type: only `finish` removes an artifact of
 /// a started change (0.9.3). Without this, the next pull request deletes the
 /// folder of a change with no task and no delta.
 fn artifact_removed(ctx: &Ctx) -> Vec<Diag> {
@@ -4506,15 +4512,26 @@ fn artifact_removed(ctx: &Ctx) -> Vec<Diag> {
                 // No rule of SD401 decides here: a pull request can set SD401
                 // down, and the next one deletes the folder.
                 let started = if intent { "accepted" } else { "approved" };
-                let left = d.status_str() == started
-                    && ctx.head.by_path.get(&d.path).is_some_and(|&i| {
-                        let now = ctx.head.docs[i as usize].status_str();
-                        now != started && !(intent && now == "closed")
-                    });
-                if !left {
+                if d.status_str() != started {
                     continue;
                 }
-                format!("the diff takes `{}` out of the status `{started}`", d.path)
+                let now = ctx
+                    .head
+                    .by_path
+                    .get(&d.path)
+                    .map(|&i| &ctx.head.docs[i as usize]);
+                match now {
+                    Some(n) if change::is_artifact(n) && n.ty == d.ty => {
+                        let now = n.status_str();
+                        if now == started || (intent && now == "closed") {
+                            continue;
+                        }
+                        format!("the diff takes `{}` out of the status `{started}`", d.path)
+                    }
+                    // The file stays and is no artifact of this kind: the next
+                    // pull request would delete a folder with no started change.
+                    _ => format!("the diff changes the type of `{}`", d.path),
+                }
             };
             out.push(crate::check::diag(
                 d,

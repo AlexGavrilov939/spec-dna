@@ -1724,3 +1724,39 @@ fn a_task_approved_in_the_branch_and_then_deleted_stays_open() {
         "{out}{err}"
     );
 }
+
+/// A new `type:` keeps the file and the status, and the document is no artifact
+/// of the change after it. The next pull request would delete a folder with no
+/// started change.
+#[test]
+fn an_artifact_that_gets_another_type_gives_sd915() {
+    let research = "[layers.research]\ntypes = [\"research\"]\n";
+    let quiet = "SD915 = \"off\"\nSD503 = \"off\"\n";
+    let mut wrong = Vec::new();
+    for name in ["intent.md", "spec.md", "plan.md"] {
+        for head_rules in [None, Some(quiet)] {
+            let r = Fx {
+                rules: research,
+                delta: &[CHANGE_CLOSE],
+                order: Some(OPEN),
+                ..Fx::default()
+            }
+            .start();
+            if let Some(rules) = head_rules {
+                head_config(&r, &config("standard", &format!("{rules}{research}")));
+            }
+            let path = format!("{FOLDER}/{name}");
+            let text = r
+                .read(&path)
+                .replacen("---\n", "---\ntype: research\nwas-type: note\n", 1);
+            r.write(&path, &text);
+            r.commit("another type");
+            let (code, out) = check_base(&r);
+            let found = lines(&out, "SD915");
+            if found.len() != 1 || !found[0].contains(&path) || code != 1 {
+                wrong.push(format!("{name} {head_rules:?}: exit {code}\n{out}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
