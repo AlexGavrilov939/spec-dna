@@ -2938,8 +2938,8 @@ fn an_approver_that_the_pull_request_adds_gives_no_way() {
     f.done();
 }
 
-/// A link that the base holds already reads as its target in both trees, as in
-/// 0.9.2: a change that leaves it alone gets no new finding.
+/// A change that leaves alone a link that the base holds already gets no new
+/// finding, as in 0.9.2.
 #[cfg(unix)]
 #[test]
 fn guard_a_link_that_the_base_holds_gives_no_new_finding() {
