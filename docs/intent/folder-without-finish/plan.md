@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD915 reports a change folder that leaves the tree with an open task: plan
 
@@ -25,7 +25,7 @@ status: approved
 The rules are the rules of [the spec](spec.md), and the rows are the rows of item 2 of the route table of [the design of 0.9.3](../../dev/0.9.3.md). `R:` names the responsible agent of each task. This change starts after the change `in-force-ended` merges. They share `README.md`, `docs/concepts.md`, `docs/diagnostics.md`, `src/diag.rs`, `tests/git_count.rs` and `CHANGELOG.md`: rebase on it first.
 
 - [ ] t1: Write a test for each route that the design closes, and commit the tests before the code: rows A, D, H, J and L of item 2, each in `lite` (a warning), `standard` and `strict` (an error), with `approval = "base"` and, for rows A and H, `approval = "branch"`. Change the guard test `an_open_task_with_an_edit_of_files_passes_as_in_0_8_0`: an open task with an edit of `Files` gives SD915. Add guards that pass before and after: rows C, I, O and P; row E for a `routine` change (SD915) and for a `higher-risk` change with no record (SD915 and SD927); and the result of a `finish` of 0.9.2 (rule 9). R: `test-engineer`. Files: `tests/lifecycle_finished.rs`. Verify: `cargo test --test lifecycle_finished` fails on each new case before t3.
-- [ ] t2: Write the test of rule 4 for `finish`: a branch that deletes an open task from the approved plan, then `finish --dry-run` stops at step 0. Add a case to `tests/git_count.rs`: `check` of a diff with no deleted folder starts the same git programs. R: `test-engineer`. Files: `tests/finish.rs`, `tests/git_count.rs`. Verify: `cargo test --test finish` fails on the new case before t4, and `cargo test --test git_count` passes.
+- [ ] t2: Write the test of rule 4 for `finish`: a branch that deletes an open task from the approved plan, then `finish --dry-run` stops at step 0. Add a case to `tests/git_count.rs`: `check` of a diff with no deleted folder starts the same git programs. R: `test-engineer`. Files: `tests/finish.rs`, `tests/git_count.rs`, `tests/lifecycle_base.rs`. Verify: `cargo test --test finish` fails on the new case before t4, and `cargo test --test git_count` passes.
 - [ ] t3: Write the rule in `finish_incomplete` and the shared filter (rules 1 to 6 and 8), and the fix text of SD915. R: `diagnostics-engineer`. Files: `src/lifecycle.rs`, `src/change.rs`, `src/diag.rs`. Verify: `cargo test --test lifecycle_finished --test git_count` passes.
 - [ ] t4: Give step 0 of `finish` the approved plan of its lifecycle base (rule 4). R: `hygiene-engineer`. Files: `src/finish.rs`. Verify: `cargo test --test finish --test finish_sd913` passes.
 - [ ] t5: Write the rules in the reference pages and the guide. The guide no longer says that a `Files` edit alone lets a pull request of `finish` pass. R: `docs-editor`. Files: `docs/diagnostics.md`, `docs/commands.md`, `docs/guides/change.md`. Verify: `pre-commit run --all-files` and `cargo test --test docs_links` pass.
