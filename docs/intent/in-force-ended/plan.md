@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # SD205 reports a document in force that ends with no way of its type: plan
 
