@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD915 reports a change folder that leaves the tree with an open task: spec
 
@@ -7,7 +7,7 @@ status: approved
 
 None. This repository has no layer of requirements. The change sets these rules. [The design of 0.9.3](../../dev/0.9.3.md) gives the reasons (D155 and D156).
 
-Rule 1 (trigger): the rules apply to a change whose folder the base tree has and the head tree has not, and whose intent has the status `accepted` in the base. A base intent `closed` gives nothing. A base intent `draft` keeps the rule of 0.9.2.
+Rule 1 (trigger): the rules apply to a change whose folder the base tree has and the head tree has not, and whose intent has the status `accepted` in the base. A base intent `closed` gives nothing. A base intent `draft` keeps the rule of 0.9.2. Rule 1 also applies when the diff removes the `intent.md` of a change whose intent is `accepted` in the base, or a `spec.md` or `plan.md` that is `approved` in the base, while another artifact of the change stays. Only `finish` removes an artifact of a started change, and a `draft` spec or plan can go. A change whose intent is `accepted` in the base and neither `accepted` nor `closed` in the head counts too, where SD401 is no error. These 2 cases give one SD915 for each artifact, on the artifact of the base: ``the diff removes `<path>` `` or ``the diff takes `<path>` out of the status `accepted` ``.
 
 Rule 2 (open task): each open task of the newest plan gives SD915, also when the diff changes a `Files` path or a requirement hash, and also for a change with a delta. A task is open by the filter of step 0 of `finish`: it is not done, it is not skipped with a reason, it is not a duplicate, and it does not name `spec-dna finish <slug>` (or `spec-dna accept <slug>`, where the record is on).
 
@@ -19,7 +19,7 @@ Rule 5 (the rules that stay): each delta line that the head does not apply gives
 
 Rule 6 (message): one diagnostic on the intent of the base names all open tasks: ``the diff deletes the change `<slug>`, its base status is `accepted`, and its plan has <n> open task(s) (<ids>); `finish` stops on an open task: do each task, or close it with `Skip: <reason>`, then run `spec-dna finish <slug>`; to drop the change, set the intent to `closed` in an earlier pull request``. A task of rule 4 shows as `<id> (not in the plan of the branch)`. The fix text of SD915 starts with "Do each open task, or close it with `Skip: <reason>`."
 
-Rule 7 (severity): SD915 keeps its code, its name, its group and its severities. 0.9.3 is a patch release, so the amendment of 2026-12-11 of [ADR 0001](../../adr/0001-information-model.md) names the wider rule as an exception to ADR 0003, and the release notes list it. For a folder of rule 1, each SD915 takes the stricter severity of the configuration of the lifecycle base and of the head, and it runs when either has a policy other than `none`. With `approval = "branch"` in both, rule 4 counts only an approval commit of an approver of the lifecycle base.
+Rule 7 (severity): SD915 keeps its code, its name, its group and its severities. 0.9.3 is a patch release, so the amendment of 2026-12-11 of [ADR 0001](../../adr/0001-information-model.md) names the wider rule as an exception to ADR 0003, and the release notes list it. For a folder of rule 1, each SD915 takes the stricter severity of the configuration of the lifecycle base and of the head, and it runs when either has a policy other than `none`. With `approval = "branch"` in both, rule 4 counts only an approval commit of an approver of the lifecycle base. That run reads the base tree with the configuration of the lifecycle base, so a moved `intent` layer hides no change. With the policy `none` in the head, it happens only where the gate base has another `spec-dna.toml`.
 
 Rule 8 (cost): the newest plan is read only for a folder of rule 1: 3 `git log` and 1 read. With `approval = "branch"`, rule 4 reads the text of the plan at its approval commit: at most one more read, when the branch has such a commit. A diff with no deleted folder starts no new git program.
 
