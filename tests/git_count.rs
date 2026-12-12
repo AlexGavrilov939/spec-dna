@@ -356,8 +356,10 @@ fn an_edit_of_the_configuration_beside_a_document_costs_no_second_reading() {
         calls
     };
     let (alone, beside) = (count(false), count(true));
+    // SD503 reads the 2 texts of the configuration where documents change too,
+    // as in 0.9.2: 2 programs. A second reading of the base needs 12 more.
     assert!(
-        beside <= alone,
+        beside <= alone + 2,
         "the configuration alone runs {alone} git programs, with documents {beside}"
     );
 }
