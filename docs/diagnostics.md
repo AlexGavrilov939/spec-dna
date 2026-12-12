@@ -862,6 +862,7 @@ A change whose intent has the status `closed` does not proceed, so its spec give
     - A task that is open in the approved plan and that the newest plan does not have, by its id, is open too. The message marks it `(not in the plan of the branch)`. The approved plan is the plan of the base tree. With `[change] approval = "branch"`, it is the text that an approval commit of the branch approves.
     - A change of `spec-dna.toml` does not hide the deletion that comes with it. For the folder of an `accepted` change, each SD915 takes the stricter severity of the configuration of the lifecycle base and of the head, and runs when either has a delta policy.
     - The diagnostic names the tasks. To pass, do each task or close it with `Skip: <reason>` in an earlier commit, then run `finish`. To drop the change, set the intent to `closed` in an earlier pull request.
+  - SD915 also reports an `accepted` change that stays and loses an artifact: its `intent.md`, or a `spec.md` or `plan.md` that is `approved` in the base. Only `finish` removes an artifact of a started change. A `draft` spec or plan can go. It reports an intent that leaves the status `accepted` for another one than `closed`, where SD401 is no error.
   - A change with no delta line and no task, or with no plan, gives the diagnostic when the diff changes none of these 2 items:
     - a requirement hash;
     - a path that the plan matches (outside the folder).

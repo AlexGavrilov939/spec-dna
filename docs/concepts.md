@@ -134,6 +134,8 @@ The gate checks fixed rules on files and git. It does not read the meaning of a 
   - `import` of an unfinished feature gives SD205 for the documents that it turns into a change. The way to pass sets `SD205 = "warning"` in a change of its own.
   - A pull request that sets only `[change] policy = "none"` lets a later pull request drop requirements. A project with no delta has no `REMOVE` line, and the end status is the way.
 - SD915 reports a change folder that leaves the tree and is not finished. It has these limits:
+  - The merge of a pull request approves the plan and the spec that it holds. A pull request that takes a task or a delta line out of them, and keeps the file, leaves nothing for a later deletion to find.
+  - A task box with no id is no task, so it never counts as open.
   - A deletion by hand that ticks each task, applies the delta and, where the change needs one, adds a valid acceptance record passes as a `finish`: `check` reads the effects of `finish`, and a tick is the word of the agent.
   - The status `closed` and then a deletion is the way to drop a change. It also drops the delta and the record of code that merged before.
   - A merge queue that squashes gives SD915 for a pull request that ticked its tasks and ran `finish`. Tick the tasks in an earlier pull request.
