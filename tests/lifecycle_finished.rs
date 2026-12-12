@@ -1471,7 +1471,7 @@ fn a_weaker_configuration_does_not_hide_a_folder_that_leaves() {
             head_config(&r, &head);
             r.write("src/dose.py", "x = 2\n");
             finish(&r);
-            let (code, out) = check(&r);
+            let (code, out) = check_base(&r);
             let found = lines(&out, "SD915");
             let ok = found.len() == 1
                 && found[0].contains(": error SD915 ")
@@ -1522,4 +1522,119 @@ fn an_approver_that_the_pull_request_adds_does_not_drop_a_task() {
         "{out}"
     );
     assert_eq!(code, 1, "{out}");
+}
+
+// An artifact that leaves before the folder does
+
+/// Merges `feature` into `main`, so the next commit is another pull request.
+fn merge_pr(r: &Repo) {
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&["merge", "-q", "--ff-only", "feature"]);
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "feature"]);
+}
+
+fn check_base(r: &Repo) -> (i32, String) {
+    let (code, out, _) = r.run(&["check", "--base", "main"]);
+    (code, out)
+}
+
+#[test]
+fn an_artifact_of_a_started_change_that_leaves_alone_gives_sd915() {
+    let mut wrong = Vec::new();
+    for (profile, word) in SEVERITIES {
+        for name in ["intent.md", "spec.md", "plan.md"] {
+            let r = Fx {
+                profile,
+                delta: &[CHANGE_CLOSE],
+                order: Some(OPEN),
+                ..Fx::default()
+            }
+            .start();
+            std::fs::remove_file(r.dir.join(format!("{FOLDER}/{name}"))).unwrap();
+            r.commit("remove one artifact");
+            let (code, out) = check_base(&r);
+            let found = lines(&out, "SD915");
+            let ok = found.len() == 1
+                && found[0].contains(&format!(": {word} SD915 "))
+                && found[0].contains(&format!("the diff removes `{FOLDER}/{name}`"))
+                && (word != "error" || code == 1);
+            if !ok {
+                wrong.push(format!("{profile} {name}: exit {code}\n{out}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A draft spec or plan is no promise yet, and `finish` removes each artifact.
+#[test]
+fn guard_a_draft_artifact_and_a_closed_change_can_lose_a_file() {
+    for (status, plan_status) in [("accepted", "draft"), ("closed", "approved")] {
+        let r = Fx {
+            status,
+            order: Some(OPEN),
+            ..Fx::default()
+        }
+        .start();
+        let plan = r.read("docs/intent/dose/plan.md");
+        r.write(
+            "docs/intent/dose/plan.md",
+            &plan.replacen("status: approved", &format!("status: {plan_status}"), 1),
+        );
+        r.commit("the plan");
+        merge_pr(&r);
+        std::fs::remove_file(r.dir.join("docs/intent/dose/plan.md")).unwrap();
+        r.commit("remove the plan");
+        let (_, out) = check_base(&r);
+        assert!(!has(&out, "SD915"), "{status} {plan_status}: {out}");
+    }
+}
+
+/// One pull request moves the layer of the changes and deletes the folder.
+#[test]
+fn a_moved_intent_layer_does_not_hide_a_folder_that_leaves() {
+    for head in [
+        config("standard", "SD503 = \"off\"\nSD202 = \"off\"\n").replacen(
+            "keep = \"until-finished\"\n",
+            "keep = \"until-finished\"\ndir = \"changes\"\n",
+            1,
+        ),
+        config("standard", "SD503 = \"off\"\nSD202 = \"off\"\n").replacen(
+            "types = [\"intent\", \"spec\", \"plan\"]",
+            "types = [\"spec\", \"plan\"]",
+            1,
+        ),
+    ] {
+        let r = Fx {
+            order: Some(OPEN),
+            ..Fx::default()
+        }
+        .start();
+        head_config(&r, &head);
+        r.write("src/dose.py", "x = 2\n");
+        finish(&r);
+        let (code, out) = check_base(&r);
+        assert_eq!(lines(&out, "SD915").len(), 1, "{head}\n{out}");
+        assert_eq!(code, 1, "{out}");
+    }
+}
+
+/// An intent that goes back to `draft` is no longer started. SD401 reports it
+/// as an error, and where a rule sets SD401 down, SD915 does.
+#[test]
+fn an_intent_that_goes_back_to_draft_with_sd401_off_gives_sd915() {
+    for (rules, sd915) in [("SD401 = \"off\"\nSD503 = \"off\"\n", 1), ("", 0)] {
+        let r = Fx {
+            rules,
+            order: Some(OPEN),
+            ..Fx::default()
+        }
+        .start();
+        r.write(INTENT, &intent("draft", "routine"));
+        r.commit("back to draft");
+        let (code, out) = check_base(&r);
+        assert_eq!(lines(&out, "SD915").len(), sd915, "{rules}\n{out}");
+        assert_eq!(code, 1, "{out}");
+    }
 }
