@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD205 reports a document in force that ends with no way of its type: plan
 
@@ -50,7 +50,7 @@ The rules are the rules of [the spec](spec.md), and the rows are the rows of ite
 - [x] t9: Print the note of `upgrade` (rule 12), in the form of the note of SD624. R: `init-engineer`. Files: `src/upgrade.rs`. Verify: `cargo test --test upgrade_cli` passes.
 - [x] t10: Write the rules in the reference pages. `docs/profiles.md` gets a paragraph on SD205, as for SD624: the group, the severities, the exception to ADR 0003 and the rule that sets it down. Keep the anchor of the section "Ids and keys", or change each link to it. R: `docs-editor`. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/types.md`. Verify: `pre-commit run --all-files` and `cargo test --test docs_links` pass.
 - [x] t11: Write the note of rule 12 in the page of the commands. R: `docs-editor`. Files: `docs/commands.md`. Verify: `pre-commit run --all-files` passes.
-- [x] t12: Write the limits and the row. In `docs/config.md`, the text of `keep = "forever"` names the way of each type. In `docs/concepts.md`, the item of issue 257 becomes the limits of item 1 of the design. In `README.md`, add the row ``| remove, retype or retire an accepted decision, a requirement or a rule | SD202, SD205 | `standard`, `strict`; a warning in `lite` |`` after the row of SD405, join the 2 paragraphs under the table into one, and remove the clause of issue 257. R: `docs-editor`; `architect` for the text of `README.md`. Files: `docs/config.md`, `docs/concepts.md`, `README.md`. Verify: `cargo test --test readme` passes, and `README.md` has 129 lines.
+- [x] t12: Write the limits and the row. In `docs/config.md`, the text of `keep = "forever"` names the way of each type. In `docs/concepts.md`, the item of issue 257 becomes the limits of item 1 of the design. In `README.md`, add the row ``| remove or retype an accepted decision, a requirement or a rule, or retire a requirement or a rule | SD202, SD205 | `standard`, `strict`; a warning in `lite` |`` after the row of SD405, join the 2 paragraphs under the table into one, and remove the clause of issue 257. R: `docs-editor`; `architect` for the text of `README.md`. Files: `docs/config.md`, `docs/concepts.md`, `README.md`. Verify: `cargo test --test readme` passes, and `README.md` has 129 lines.
 - [x] t13: Write the short line of the change under `## [Unreleased]`: the new code SD205 and the narrower exemption of SD202. The release page takes the long upgrade notes from the design. R: `diagnostics-engineer`. Files: `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
 - [x] t14: Run the paired benchmark against v0.9.2. R: `test-engineer`. Files: none: the result goes into the text of the pull request. Verify: the median ratio of `check`, `status`, `next` and `finish --dry-run` is 1.10 or less.
 - [x] t15: Run the independent check of the finished work with `checker`. It also looks for a route that the table does not have, and each route that it finds gets a test. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
