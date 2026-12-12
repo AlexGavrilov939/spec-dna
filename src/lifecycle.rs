@@ -4326,32 +4326,29 @@ fn record_checks(
     Ok(out)
 }
 
-/// False if no document of the diff leaves the tree or changes its status, read
-/// from the 2 trees that `check` holds, so it starts no git program. A started
-/// artifact does neither then, and the second reading of the base has nothing
-/// to find. Without the lifecycle base, the answer is true.
+/// False if the diff deletes no `intent.md`, `spec.md` or `plan.md`, changes
+/// the status of none, and changes none that one of the 2 trees does not hold.
+/// No started artifact can leave then, so the second reading of the base has
+/// nothing to find. It reads the 2 trees that `check` holds and starts no git
+/// program. Without the lifecycle base, such a file in the diff counts.
 pub fn may_end(diff: &Diff, base: Option<&Corpus>, head: &Corpus) -> bool {
-    let Some(base) = base else {
-        return true;
-    };
     let status = |c: &Corpus, path: &str| {
         c.by_path
             .get(path)
             .map(|&i| c.docs[i as usize].status_str().to_string())
     };
-    diff.files
-        .iter()
-        .filter(|(path, _)| path.ends_with(".md"))
-        .any(|(path, change)| match change {
-            PathChange::Added => false,
-            PathChange::Deleted => true,
-            // A document that a configuration does not hold in both trees
-            // counts: its status is not read.
-            _ => {
-                let was = status(base, path);
-                was.is_none() || was != status(head, path)
+    diff.files.iter().any(|(path, change)| {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        matches!(name, "intent.md" | "spec.md" | "plan.md")
+            && match change {
+                PathChange::Added => false,
+                PathChange::Deleted => true,
+                _ => base.is_none_or(|base| {
+                    let (was, now) = (status(base, path), status(head, path));
+                    was.is_none() || was != now
+                }),
             }
-        })
+    })
 }
 
 /// A change of `spec-dna.toml` does not hide what comes with it: SD915 of a
