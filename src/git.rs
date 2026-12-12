@@ -490,8 +490,14 @@ impl Git {
     /// Returns the paths and blob ids of the git index (stage 0, or the first
     /// stage of a conflicted path).
     pub fn ls_files(&self) -> Result<Vec<Entry>, String> {
+        Ok(self.ls_files_and_links()?.0)
+    }
+
+    /// Like `ls_files`, with the paths that the index has as symbolic links.
+    pub fn ls_files_and_links(&self) -> Result<(Vec<Entry>, HashSet<String>), String> {
         let out = self.run(&["ls-files", "-s", "-z"])?;
         let mut v: Vec<Entry> = Vec::new();
+        let mut links = HashSet::new();
         for rec in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
             let rec = String::from_utf8_lossy(rec);
             let Some((meta, path)) = rec.split_once('\t') else {
@@ -502,9 +508,12 @@ impl Git {
             if v.last().is_some_and(|l| l.0 == path) {
                 continue;
             }
+            if mode == "120000" {
+                links.insert(path.to_string());
+            }
             v.push((path.to_string(), oid.to_string(), mode == "160000"));
         }
-        Ok(v)
+        Ok((v, links))
     }
 
     /// Returns the entries of the git index as (mode, object id, path): the

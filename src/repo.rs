@@ -296,6 +296,10 @@ pub struct Snapshot {
     /// The overlay of a planned tree (D155): the text of each path that has no
     /// blob in git. A path with a text has priority over the blob of the path.
     pub texts: Option<Arc<HashMap<String, Vec<u8>>>>,
+    /// The paths that are symbolic links in the index of the working tree. The
+    /// blob of such a path is the text of the link, so it does not name the
+    /// text that spec-dna reads.
+    pub links: HashSet<String>,
 }
 
 /// A change of a snapshot of a commit: the base tree that `upgrade` plans in
@@ -323,14 +327,14 @@ impl Snapshot {
     pub fn worktree(repo: &Repo, paths: &[String], untracked: bool) -> Result<Snapshot, Fatal> {
         let (files, status) = std::thread::scope(|s| {
             let st = s.spawn(|| repo.git.status(paths, untracked));
-            let files = repo.git.ls_files();
+            let files = repo.git.ls_files_and_links();
             (
                 files,
                 st.join()
                     .unwrap_or_else(|_| Err("git status panicked".into())),
             )
         });
-        let files = files.map_err(Fatal::Io)?;
+        let (files, links) = files.map_err(Fatal::Io)?;
         let status = status.map_err(Fatal::Io)?;
         let mut out: Vec<Entry> = Vec::with_capacity(files.len() + status.untracked.len());
         for (path, oid, _) in files {
@@ -352,6 +356,7 @@ impl Snapshot {
             worktree: true,
             files: out,
             texts: None,
+            links,
         })
     }
 
@@ -383,6 +388,7 @@ impl Snapshot {
             worktree: false,
             files,
             texts: None,
+            links: HashSet::new(),
         })
     }
 
@@ -398,6 +404,7 @@ impl Snapshot {
                 })
                 .collect(),
             texts: None,
+            links: HashSet::new(),
         })
     }
 
@@ -427,7 +434,13 @@ impl Snapshot {
                 .map(|(path, blob)| Entry { path, blob })
                 .collect(),
             texts: Some(Arc::new(overlay.texts.clone())),
+            links: HashSet::new(),
         }
+    }
+
+    /// True if `path` of the working tree is a symbolic link of the index.
+    fn is_link(&self, path: &str) -> bool {
+        self.links.contains(path)
     }
 
     /// The overlay text of a path, if the snapshot has one.
@@ -537,7 +550,8 @@ pub fn load(
             .map(|e| (e, false))
             .chain(outs.iter().map(|e| (e, snap.worktree)));
         for (e, uncached) in items {
-            match &e.blob {
+            // The target of a link can change while its blob stays.
+            match e.blob.as_ref().filter(|_| !snap.is_link(&e.path)) {
                 Some(b) if !uncached => {
                     used.insert(b.clone());
                     if !index.entries.contains_key(b) && queued.insert(b.clone()) {
@@ -615,7 +629,7 @@ pub fn load(
     for (si, (snap, (docs, outs))) in snaps.iter().zip(per_snap).enumerate() {
         let files: Vec<String> = snap.files.iter().map(|e| e.path.clone()).collect();
         let parsed_of = |e: &Entry| -> (String, Arc<ParsedDoc>) {
-            let d = match &e.blob {
+            let d = match e.blob.as_ref().filter(|_| !snap.is_link(&e.path)) {
                 Some(b) => index.entries[b].clone(),
                 None => uncached[&(si, e.path.clone())].clone(),
             };
@@ -732,6 +746,7 @@ mod tests {
                 })
                 .collect(),
             texts: None,
+            links: HashSet::new(),
         }
     }
 
@@ -844,6 +859,7 @@ mod tests {
                 blob: None,
             }],
             texts: None,
+            links: HashSet::new(),
         };
         let base = snap(&[("docs/a.md", Some("aaaa"))]).overlaid(&overlay(
             &[],

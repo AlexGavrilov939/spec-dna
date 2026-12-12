@@ -2095,14 +2095,26 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     };
     // The approval commits of the branch can approve the way of a requirement
     // (rule 5 of SD205). The walk of the commits runs only if a document ends.
-    let ways =
-        (cfg.change_approval == config::Approval::Branch).then(|| match (&change_base, life) {
+    // The approvers are those of the base: a change cannot add one and use the
+    // approval in one step.
+    let ways = [&cfg, base_cfg]
+        .iter()
+        .all(|c| c.change_approval == config::Approval::Branch)
+        .then(|| match (&change_base, life) {
             (Some(rev), Some(life)) if !tip_base => {
-                lifecycle::BranchWays::new(&cfg, &repo.git, rev, life, head)
+                lifecycle::BranchWays::new(base_cfg, &repo.git, rev, life, head)
             }
-            _ => lifecycle::BranchWays::unavailable(&cfg, &repo.git),
+            _ => lifecycle::BranchWays::unavailable(base_cfg, &repo.git),
         });
-    let mut outcome = check::gate_read(&cfg, base, life, head, &base_read, ways.as_ref());
+    // A link of the working tree reads as its target. The index and a commit
+    // hold the text of the link, and it parses as no document in force.
+    let on_disk = !repo.git.is_staged() && !repo.git.head_is_commit();
+    let linked = |path: &str| {
+        on_disk
+            && std::fs::symlink_metadata(repo.root.join(path))
+                .is_ok_and(|m| m.file_type().is_symlink())
+    };
+    let mut outcome = check::gate_read(&cfg, base, life, head, &base_read, ways.as_ref(), &linked);
     // SD914 and SD937 are errors only for a spec that the diff touches (design,
     // K3 and 0.8.0 D6). With no lifecycle base, no spec is touched.
     {

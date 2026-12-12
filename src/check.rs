@@ -1442,7 +1442,7 @@ fn deletion_allowed(config: &Config, b: &Doc) -> bool {
 /// Returns the diagnostics that compare the base tree with the head tree. All
 /// of them are new by definition.
 pub fn transitions(config: &Config, base: &Corpus, head: &Corpus) -> Vec<Diag> {
-    transitions_from(config, base, head, (config, base), None)
+    transitions_from(config, base, head, (config, base), None, &|_| false)
 }
 
 /// Like `transitions`. SD205 finds the documents in force in `force`: the base
@@ -1453,6 +1453,7 @@ fn transitions_from(
     head: &Corpus,
     force: (&Config, &Corpus),
     ways: Option<&BranchWays>,
+    linked: &dyn Fn(&str) -> bool,
 ) -> Vec<Diag> {
     let mut out = Vec::new();
     for b in &base.docs {
@@ -1579,7 +1580,7 @@ fn transitions_from(
         .filter(|d| d.code == Code::IdRemoved)
         .map(|d| d.path.as_str())
         .collect();
-    let ended = in_force_ended(force, base, (config, head), &deleted, ways);
+    let ended = in_force_ended(force, base, (config, head), &deleted, ways, linked);
     let mut out = apply_severity(config, out);
     // SD205 has its severity already: the stricter one of the 2 roots.
     out.extend(ended);
@@ -1724,6 +1725,10 @@ fn remove_lines(base: &Corpus, head: &Corpus) -> Vec<change::Delta> {
 enum End<'a> {
     Type(DocType),
     NoType,
+    /// The file of the head is a symbolic link.
+    Link,
+    /// A deletion that the new `spec-dna.toml` reports below an error.
+    Deleted,
     Layer(&'a str),
     Requirements(Vec<&'a Req>),
     Configuration,
@@ -1733,8 +1738,8 @@ enum End<'a> {
 
 /// The message of SD205 after the name of the base document: the end, then the
 /// way of the type under the policy of the project.
-fn ended_message(config: &Config, b: &Doc, end: &End, note: Option<&str>) -> String {
-    let delta = config.change_policy != ChangePolicy::None && !b.reqs.is_empty();
+fn ended_message(delta: bool, b: &Doc, end: &End, note: Option<&str>) -> String {
+    let delta = delta && !b.reqs.is_empty();
     let way = match b.ty {
         DocType::Decision => {
             "set the status `superseded`, with an `accepted` decision, in a layer that keeps documents forever, that names it in `supersedes`"
@@ -1749,6 +1754,12 @@ fn ended_message(config: &Config, b: &Doc, end: &End, note: Option<&str>) -> Str
             "gives it the type `{}`; restore the type `{}`, or write a new document and end this one in its way: {way}",
             to.name(),
             b.ty.name()
+        ),
+        End::Link => format!(
+            "holds it as a symbolic link, and `check` reads no change of its target; restore the file, or first end the document in its way: {way}"
+        ),
+        End::Deleted => format!(
+            "deletes it, and the change of spec-dna.toml sets SD202 below an error; restore the document or spec-dna.toml, or first end it in its way: {way}"
         ),
         End::NoType => format!(
             "gives it no valid type; restore the type `{}`, or write a new document and end this one in its way: {way}",
@@ -1796,9 +1807,15 @@ fn in_force_ended(
     (config, head): (&Config, &Corpus),
     deleted: &HashSet<&str>,
     ways: Option<&BranchWays>,
+    linked: &dyn Fn(&str) -> bool,
 ) -> Vec<Diag> {
     let mut out = Vec::new();
     let removed = std::cell::OnceCell::new();
+    // A change of spec-dna.toml does not turn the delta off in the change that
+    // takes a requirement out.
+    let delta = [base_config, config]
+        .iter()
+        .any(|c| c.change_policy != ChangePolicy::None);
     for (bi, b) in base.docs.iter().enumerate() {
         if !in_force(base_config, b) {
             continue;
@@ -1816,7 +1833,7 @@ fn in_force_ended(
                 // A defect of the base, and the file holds the document as
                 // before: nothing ends.
                 let same_file = holders.iter().find(|d| d.path == b.path);
-                if old && same_file.is_some_and(|d| still_holds(config, b, d)) {
+                if old && same_file.is_some_and(|d| !linked(&d.path) && still_holds(config, b, d)) {
                     continue;
                 }
                 // SD205 is silent only where SD201 is a new error.
@@ -1841,11 +1858,21 @@ fn in_force_ended(
                     .or_else(|| holders.iter().min_by_key(|d| &d.path))
                     .copied()
             }
-            None if deleted.contains(b.path.as_str()) => continue,
             None => None,
         };
+        // SD202 reports a deletion. A change that sets SD202 below an error in
+        // the same diff does not hide it.
+        let sd202 = |c: &Config| c.severity(Code::IdRemoved, c.root_of(&b.path));
+        let dropped = h.is_none() && deleted.contains(b.path.as_str());
+        let lowered =
+            sd202(base_config) == Some(Severity::Error) && sd202(config) != Some(Severity::Error);
+        if dropped && !lowered {
+            continue;
+        }
         let end = match h {
+            None if dropped => End::Deleted,
             None => End::Configuration,
+            Some(h) if linked(&h.path) => End::Link,
             Some(h) if !h.has_layer() => End::NoType,
             Some(h) if h.ty != b.ty => End::Type(h.ty),
             Some(h) => {
@@ -1854,7 +1881,7 @@ fn in_force_ended(
                     .filter(|l| l.keep != Keep::Forever);
                 // With no delta, a requirement can leave with no line.
                 let mut lost = Vec::new();
-                if layer.is_none() && config.change_policy != ChangePolicy::None {
+                if layer.is_none() && delta {
                     for &ri in &b.reqs {
                         let r = &b.parsed.reqs[ri];
                         let name = format!("{}#{}", b.id, r.key);
@@ -1873,7 +1900,10 @@ fn in_force_ended(
                             // destinations of its links (`mv` rewrites a relative link).
                             let in_place =
                                 std::ptr::eq(holder, h) && holder.parsed.reqs[hri].key == r.key;
-                            let kept = if holder.ty == b.ty && in_force(config, holder) {
+                            let kept = if holder.ty == b.ty
+                                && in_force(config, holder)
+                                && !linked(&holder.path)
+                            {
                                 in_place || holder.parsed.reqs[hri].frozen == r.frozen
                             } else {
                                 !in_force(config, holder)
@@ -1952,7 +1982,7 @@ fn in_force_ended(
                 b.ty.name(),
                 b.status_str(),
                 ended_message(
-                    config,
+                    delta,
                     b,
                     &end,
                     // Why the approval commits of the branch do not count.
@@ -2775,7 +2805,15 @@ pub fn gate(
     lifecycle: Option<&Corpus>,
     head: &Corpus,
 ) -> Outcome {
-    gate_read(config, base, lifecycle, head, &BaseRead::Head, None)
+    gate_read(
+        config,
+        base,
+        lifecycle,
+        head,
+        &BaseRead::Head,
+        None,
+        &|_| false,
+    )
 }
 
 /// Like `gate`. `read` tells how the base diagnostics read the base.
@@ -2786,6 +2824,7 @@ pub fn gate_read(
     head: &Corpus,
     read: &BaseRead,
     ways: Option<&BranchWays>,
+    linked: &dyn Fn(&str) -> bool,
 ) -> Outcome {
     let mut head_diags = diagnose_against(config, head, lifecycle.or(base));
     let mut budget: Vec<(Diag, bool)> = hard_budget(config, base, head)
@@ -2873,8 +2912,10 @@ pub fn gate_read(
         new.push(n);
     }
     let trans = match read {
-        BaseRead::Head => transitions_from(config, base, head, (config, base), ways),
-        BaseRead::Own(own, corpus) => transitions_from(config, base, head, (own, corpus), ways),
+        BaseRead::Head => transitions_from(config, base, head, (config, base), ways, linked),
+        BaseRead::Own(own, corpus) => {
+            transitions_from(config, base, head, (own, corpus), ways, linked)
+        }
     };
     new.extend(std::iter::repeat_n(true, trans.len()));
     head_diags.extend(trans);

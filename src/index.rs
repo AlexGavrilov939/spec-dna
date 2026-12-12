@@ -14,8 +14,9 @@ use std::sync::Arc;
 
 const MAGIC: &[u8; 8] = b"SPECDNA\0";
 /// The layout of the file. Format 2 adds the first paragraph of `Files`
-/// (design 0.7.0, D28).
-const FORMAT: u32 = 2;
+/// (design 0.7.0, D28). Format 3 keeps no text of a symbolic link: format 2
+/// kept the text of the target under the blob of the link.
+const FORMAT: u32 = 3;
 
 pub struct Index {
     pub path: PathBuf,
