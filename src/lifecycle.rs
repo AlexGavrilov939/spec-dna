@@ -4332,6 +4332,78 @@ fn artifact_state(d: &Doc) -> (String, DocType, bool) {
     (d.status_str().to_string(), d.ty, change::is_artifact(d))
 }
 
+/// SD915 for a started change that a change of `spec-dna.toml` takes out of the
+/// gate with no edit of its files: the file stays in the tree, and the
+/// configuration of the head does not read it as the same started artifact.
+/// Else a later pull request deletes a folder with no started change (0.9.3).
+/// `base` is the base of the gate, as its own configuration reads it, so this
+/// starts no git program. A file whose status or type text differs from the
+/// base is an edit, not a work of the configuration.
+pub fn hidden_by_config(
+    config: &Config,
+    base_config: &Config,
+    head: &Corpus,
+    base: &Corpus,
+    found: &mut Vec<Diag>,
+) {
+    if base_config.change_policy == ChangePolicy::None {
+        return;
+    }
+    let written = |d: &Doc, key: &str| {
+        let fm = d.parsed.front_matter.as_ref();
+        fm.and_then(|f| f.get(key)).map(|(v, _)| v.clone())
+    };
+    let mut hidden = Vec::new();
+    for c in change::collect(base) {
+        if c.intent_status() != "accepted" {
+            continue;
+        }
+        for (a, intent) in [(&c.intent, true), (&c.spec, false), (&c.plan, false)] {
+            let Some(a) = a else {
+                continue;
+            };
+            let d = &base.docs[a.doc as usize];
+            if (!intent && d.status_str() != "approved") || !head.files.contains(&d.path) {
+                continue;
+            }
+            if let Some(&i) = head.by_path.get(&d.path) {
+                let n = &head.docs[i as usize];
+                let edited = ["status", "type"]
+                    .iter()
+                    .any(|k| written(d, k) != written(n, k));
+                if edited || artifact_state(n) == artifact_state(d) {
+                    continue;
+                }
+            }
+            hidden.push(crate::check::diag(
+                d,
+                1,
+                Code::FinishIncomplete,
+                "",
+                format!(
+                    "the change of spec-dna.toml hides `{}`, and the change `{}` is started: a later deletion of the folder would pass; restore the configuration, or set the intent to `closed` in an earlier pull request",
+                    d.path, c.slug
+                ),
+            ));
+        }
+    }
+    // The stricter severity of the 2 configurations.
+    let mut strict = crate::check::apply_severity(base_config, hidden.clone());
+    strict.extend(crate::check::apply_severity(config, hidden));
+    strict.sort_by(|a, b| a.path.cmp(&b.path).then(b.severity.cmp(&a.severity)));
+    strict.dedup_by(|b, a| a.path == b.path);
+    for d in strict {
+        match found
+            .iter_mut()
+            .find(|f| f.code == d.code && f.path == d.path)
+        {
+            Some(f) if d.severity > f.severity => *f = d,
+            Some(_) => {}
+            None => found.push(d),
+        }
+    }
+}
+
 /// False if the diff deletes no `intent.md`, `spec.md` or `plan.md`, changes
 /// the status or the type of none, and changes none that one of the 2 trees does not hold.
 /// No started artifact can leave then, so the second reading of the base has
