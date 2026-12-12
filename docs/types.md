@@ -85,6 +85,28 @@ The default graph gives these places. The folder is the name of the layer, unles
 
 A change ends with `finish`, which deletes its intent folder: an accepted change after its work, and a closed change at once. A folder that a pull request deletes with an unapplied delta gives SD915.
 
+### A document in force
+
+A document is in force when its layer has `keep = "forever"` and it has one of these statuses, after `status-map`:
+
+- a `decision`: `accepted`;
+- a `rule`, `requirements`, `interface` or `procedure`: `active` or `deprecated`.
+
+A document in force and each of its requirements end only in the way of the type:
+
+| What ends | Its way |
+| --- | --- |
+| A `decision` | The status `superseded`, with an `accepted` decision that names it in `supersedes`. That decision is in a layer with `keep = "forever"`: an intent is no successor |
+| A requirement of a `rule`, `requirements` or `interface` document | A `REMOVE` line in the `Delta` of an `approved` spec, of a change that is not `closed`. The line is in the approved text, and it clears the requirement that it names in the base, when it has the hash of that requirement. A line that the branch adds after the approval does not count. With `approval = "branch"`, an approval commit of an approver before the first commit that removes the requirement counts too ([SD205](diagnostics.md#ids-and-keys-sd201-to-sd205)). As an alternative, a move with `spec-dna mv <id>#<key>` to a document in force of the same type. The moved text must keep its text, with the links compared without their destinations. For an `interface`, the layer `intent` must list `interfaces` in `moves-to`, or SD914 reports the line |
+| A `rule`, `requirements` or `interface` document with no requirement left, and a `procedure` | The status `retired`, or `superseded` with a successor that is in force |
+
+- With `[change] policy = "none"`, a project has no delta. A requirement can then leave with no line. A document can then get its end status while it still has requirements.
+- A deletion is never a way. SD202 reports it.
+- `spec-dna mv` of a requirement into a new document gives the new document the type of the source. A move into a document of another type is no way.
+- A document does not change its type. To replace it with a document of another type, write the new document and end the old one in its way.
+
+For another end, `check` gives [SD205](diagnostics.md#ids-and-keys-sd201-to-sd205), or the code of a status that is not valid (SD304, SD401 or SD402).
+
 ## Links between types
 
 The layer graph gives the direction of each link. A document must not link a document of a less stable layer, unless that layer lists it in `linked-from` (SD901). [config.md](config.md#default-graph) gives the default graph. An incident links the requirement, the rule, the decision or the procedure that it involves (SD609).

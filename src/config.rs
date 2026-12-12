@@ -1371,7 +1371,7 @@ impl Profile {
         use Severity::{Error as E, Warning as W};
         let (lite, standard, strict) = match code.code() {
             "SD101" | "SD102" | "SD103" | "SD104" | "SD105" | "SD106" | "SD201" | "SD202"
-            | "SD203" | "SD204" | "SD702" => (Some(W), Some(E), Some(E)),
+            | "SD203" | "SD204" | "SD205" | "SD702" => (Some(W), Some(E), Some(E)),
             "SD701" | "SD703" | "SD704" => (Some(W), Some(W), Some(E)),
             "SD606" | "SD607" | "SD608" => (None, Some(W), Some(E)),
             "SD801" | "SD802" | "SD803" | "SD804" | "SD805" => (None, None, Some(W)),
@@ -1460,7 +1460,7 @@ pub type Rules = Vec<(String, Option<Severity>)>;
 /// The rule groups. A rule with a group name sets every code of the group.
 pub const GROUPS: [(&str, &[&str]); 13] = [
     ("references", &["SD101", "SD102", "SD104", "SD106"]),
-    ("ids", &["SD201", "SD202", "SD203", "SD204"]),
+    ("ids", &["SD201", "SD202", "SD203", "SD204", "SD205"]),
     ("budgets", &["SD701", "SD702", "SD703", "SD704"]),
     ("area-budget", &["SD705", "SD706", "SD707"]),
     ("drift", &["SD606", "SD607"]),

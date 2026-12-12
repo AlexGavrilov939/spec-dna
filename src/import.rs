@@ -14,6 +14,7 @@
 //! documents.
 
 use crate::adapters::VERSION;
+use crate::check;
 use crate::config::{self, Config, Profile};
 use crate::finish;
 use crate::import_config::{self, Needs};
@@ -213,6 +214,12 @@ pub fn plan(tree: &Tree, o: &PlanOpts) -> Result<Planned, Fatal> {
         change,
     )?;
     plan.notes.extend(report_notes(&plan, &fin, o));
+    plan.notes.extend(in_force_notes(
+        &plan,
+        &cfg,
+        &before,
+        places.intent.as_deref(),
+    ));
     plan.notes.extend(rename_notes(tree, &plan)?);
     Ok(Planned { plan, fin })
 }
@@ -237,6 +244,41 @@ fn report_notes(plan: &Plan, fin: &Config, o: &PlanOpts) -> Vec<String> {
         notes.push(
             "with `strict`, SD608 is an error for each imported active requirement. With --skip-open the diff adds requirements and touches no intent folder, so SD917 and SD921 are errors too. Start the import with an intent whose plan lists the targets".to_string(),
         );
+    }
+    notes
+}
+
+/// The notes of SD205 (rule 14 of the change `in-force-ended`): 1 note for each
+/// document in force that the plan changes into a document of a change under
+/// the same id. The plan shows it as a stub (`moved-to`) whose target is in the
+/// folder of the intent. The note names the path that the document has now.
+fn in_force_notes(
+    plan: &Plan,
+    cfg: &Config,
+    before: &crate::model::Corpus,
+    intent: Option<&str>,
+) -> Vec<String> {
+    let Some(intent) = intent else {
+        return Vec::new();
+    };
+    let under = format!("{intent}/");
+    let mut notes = Vec::new();
+    for (src, to) in &plan.stubs {
+        if !to.starts_with(&under) {
+            continue;
+        }
+        let Some(d) = before.docs.iter().find(|d| d.path == *src) else {
+            continue;
+        };
+        // A stub of an earlier run is in force no more.
+        if d.moved_to.is_some() || !check::in_force(cfg, d) {
+            continue;
+        }
+        notes.push(format!(
+            "`{src}` is in force now (`{}`), and the plan makes it a document of a change under the same id `{}`, in `{to}`; `check` reports SD205 for it in this change. To pass: set `SD205 = \"warning\"` in `[rules]` in a change of its own, merge the import, then remove the rule",
+            d.ty.name(),
+            d.id
+        ));
     }
     notes
 }

@@ -2093,7 +2093,33 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                     || b.severity == diag::Severity::Error)
         })
     };
-    let mut outcome = check::gate_read(&cfg, base, life, head, &base_read);
+    // The approval commits of the branch can approve the way of a requirement
+    // (rule 5 of SD205). The walk of the commits runs only if a document ends.
+    // The approvers are those of the base: a change cannot add one and use the
+    // approval in one step.
+    let ways = [&cfg, base_cfg]
+        .iter()
+        .all(|c| c.change_approval == config::Approval::Branch)
+        .then(|| match (&change_base, life) {
+            (Some(rev), Some(life)) if !tip_base => {
+                lifecycle::BranchWays::new(base_cfg, &repo.git, rev, life, head)
+            }
+            _ => lifecycle::BranchWays::unavailable(base_cfg, &repo.git),
+        });
+    // A link of the working tree reads as its target, so a change that puts a
+    // link in place of a document would look like no change. The index and a
+    // commit hold the text of the link, and it parses as no document in force.
+    // A link that the base has already is as it was.
+    let on_disk = !repo.git.is_staged() && !repo.git.head_is_commit();
+    let linked = |base_path: &str, head_path: &str| {
+        on_disk
+            && std::fs::symlink_metadata(repo.root.join(head_path))
+                .is_ok_and(|m| m.file_type().is_symlink())
+            && base_commit
+                .as_ref()
+                .is_some_and(|c| !repo.git.at_commit(c).head_is_symlink(base_path))
+    };
+    let mut outcome = check::gate_read(&cfg, base, life, head, &base_read, ways.as_ref(), &linked);
     // SD914 and SD937 are errors only for a spec that the diff touches (design,
     // K3 and 0.8.0 D6). With no lifecycle base, no spec is touched.
     {

@@ -92,7 +92,7 @@ status = "active"
 
 Without `status`, `check` reports SD304 for each file of the root. Do not map `openspec/changes`: the archive step of OpenSpec moves files, and `check` reports each old id (SD202).
 
-To move the project into the layout of spec-dna, run `spec-dna import speckit` or `spec-dna import openspec` after `init`. `import` proves that each requirement sentence and each id stay, and it deletes no file ([import](../commands.md#import)). On 2026-12-11, both mappings and both imports ran on a small project of Spec Kit 1.5.0 and of OpenSpec 2.3.0.
+To move the project into the layout of spec-dna, run `spec-dna import speckit` or `spec-dna import openspec` after `init`. `import` proves that each requirement sentence and each id stay, and it deletes no file ([import](../commands.md#import)). If `init` made an unfinished feature a document in force, `import` turns it into a change, and `check` reports SD205 for it. `import` prints a note for each such document. The steps to pass are in [import](../commands.md#import). On 2026-12-11, both mappings and both imports ran on a small project of Spec Kit 1.5.0 and of OpenSpec 2.3.0.
 
 ## Turn on the change process
 

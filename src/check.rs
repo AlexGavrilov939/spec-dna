@@ -2,16 +2,19 @@
 //! checks the transitions between the base tree and the head tree, and it
 //! applies the gate against the base.
 
-use crate::config::{Config, Evals, Profile, Setting};
+use crate::change;
+use crate::config::{ChangePolicy, Config, Evals, Profile, Setting};
 use crate::diag::{Code, Diag, Severity};
 use crate::evals;
 use crate::evidence::{
     By, Evidence, OWED_REASONS, RunnerSetting, Why, is_owed_reason, needs_evidence,
 };
+use crate::hash::hex;
 use crate::layer::Keep;
+use crate::lifecycle::BranchWays;
 use crate::lint::Phrases;
 use crate::model::{Corpus, Doc, DocType, LinkRes, Res, canonical};
-use crate::parse::{FLAG_BCP14, FLAG_REQUIREMENT, FLAG_STATUS_WORD, RefKind};
+use crate::parse::{FLAG_BCP14, FLAG_REQUIREMENT, FLAG_STATUS_WORD, RefKind, Req};
 use crate::repo::Snapshot;
 use std::collections::{HashMap, HashSet};
 
@@ -390,8 +393,8 @@ pub(crate) fn doc_layer(config: &Config, d: &Doc) -> Option<usize> {
     }
 }
 
-/// The path of a document relative to its root. The head configuration gives
-/// the root. A root that moved gives the full path.
+/// The path of a document relative to its root. `config` is the configuration
+/// that read the document. A root that moved gives the full path.
 fn rel_in_root<'a>(config: &'a Config, d: &'a Doc) -> &'a str {
     config
         .roots
@@ -874,18 +877,8 @@ fn doc_diags(config: &Config, c: &Corpus, d: &Doc, facts: &Facts) -> Vec<Diag> {
 
     // Lifecycle state.
     if d.status_str() == "superseded" {
-        let want = if d.ty == DocType::Decision {
-            "accepted"
-        } else {
-            "active"
-        };
-        let has_successor = c.docs.iter().any(|s| {
-            s.status_str() == want
-                && s.supersedes
-                    .iter()
-                    .any(|(t, _)| found(c.resolve(t)) == c.by_path.get(&d.path).copied())
-        });
-        if !has_successor {
+        let want = successor_status(d.ty);
+        if !has_successor(c, d) {
             out.push(diag(
                 d,
                 1,
@@ -944,6 +937,26 @@ fn doc_diags(config: &Config, c: &Corpus, d: &Doc, facts: &Facts) -> Vec<Diag> {
         }
     }
     out
+}
+
+/// The status of a document that can supersede a document of the type `ty`.
+fn successor_status(ty: DocType) -> &'static str {
+    if ty == DocType::Decision {
+        "accepted"
+    } else {
+        "active"
+    }
+}
+
+/// True if a document supersedes `d` (SD402).
+fn has_successor(c: &Corpus, d: &Doc) -> bool {
+    let want = successor_status(d.ty);
+    c.docs.iter().any(|s| {
+        s.status_str() == want
+            && s.supersedes
+                .iter()
+                .any(|(t, _)| found(c.resolve(t)) == c.by_path.get(&d.path).copied())
+    })
 }
 
 /// Returns true if a document links a requirement (or a document with
@@ -1414,9 +1427,10 @@ fn id_ref(
 /// True if SD202 allows the deletion of a base document. The layer of the
 /// document in the base tree decides: a layer with `keep = "until-finished"`
 /// allows it. In a `forever` layer, only the field `was-type` (`note` or
-/// `change`, written by `upgrade`) allows it. The status gives no exemption.
+/// `change`) of a `research` document allows it, because `upgrade` writes the
+/// field there only. The status gives no exemption.
 fn deletion_allowed(config: &Config, b: &Doc) -> bool {
-    if matches!(b.was_type.as_deref(), Some("note" | "change")) {
+    if b.ty == DocType::Research && matches!(b.was_type.as_deref(), Some("note" | "change")) {
         return true;
     }
     config
@@ -1428,6 +1442,19 @@ fn deletion_allowed(config: &Config, b: &Doc) -> bool {
 /// Returns the diagnostics that compare the base tree with the head tree. All
 /// of them are new by definition.
 pub fn transitions(config: &Config, base: &Corpus, head: &Corpus) -> Vec<Diag> {
+    transitions_from(config, base, head, (config, base), None, &|_, _| false)
+}
+
+/// Like `transitions`. SD205 finds the documents in force in `force`: the base
+/// as the configuration of the base reads it.
+fn transitions_from(
+    config: &Config,
+    base: &Corpus,
+    head: &Corpus,
+    force: (&Config, &Corpus),
+    ways: Option<&BranchWays>,
+    linked: &dyn Fn(&str, &str) -> bool,
+) -> Vec<Diag> {
     let mut out = Vec::new();
     for b in &base.docs {
         // Find the same document in head: by its id, or by an alias that a move kept.
@@ -1547,8 +1574,429 @@ pub fn transitions(config: &Config, base: &Corpus, head: &Corpus) -> Vec<Diag> {
             }
         }
     }
+    // Before the severities: with SD202 off, a deletion gives no SD205 either.
+    let deleted: HashSet<&str> = out
+        .iter()
+        .filter(|d| d.code == Code::IdRemoved)
+        .map(|d| d.path.as_str())
+        .collect();
+    let ended = in_force_ended(force, base, (config, head), &deleted, ways, linked);
     let mut out = apply_severity(config, out);
+    // SD205 has its severity already: the stricter one of the 2 roots.
+    out.extend(ended);
     out.sort();
+    out
+}
+
+/// True if a document is in force in the tree. `config` is the configuration
+/// that read the tree.
+pub(crate) fn in_force(config: &Config, d: &Doc) -> bool {
+    let status = match d.ty {
+        DocType::Decision => d.status_str() == "accepted",
+        DocType::Rule | DocType::Requirements | DocType::Interface | DocType::Procedure => {
+            matches!(d.status_str(), "active" | "deprecated")
+        }
+        _ => false,
+    };
+    // The marker of a generated index takes no document out of force. A stub
+    // has no status.
+    status && doc_layer(config, d).is_some_and(|l| config.layers.layers()[l].keep == Keep::Forever)
+}
+
+/// True if SD304, SD401 or SD402 reports the status of the head document `h` as
+/// a new finding of this run. `was` is the document of the base that SD401
+/// compares `h` with, and `base` is its tree. A defect that the base has
+/// already is no new finding, so it does not count.
+fn status_reported(
+    config: &Config,
+    (base, head): (&Corpus, &Corpus),
+    was: Option<&Doc>,
+    h: &Doc,
+) -> bool {
+    // A code that a rule sets to a warning or off does not silence SD205.
+    let on = |code| config.severity(code, config.root_of(&h.path)) == Some(Severity::Error);
+    let invalid =
+        |d: &Doc| d.ty.has_status() && !d.type_failed && !d.ty.statuses().contains(&d.status_str());
+    let no_successor = |c: &Corpus, d: &Doc| d.status_str() == "superseded" && !has_successor(c, d);
+    // `transitions` compares no states for an id that 2 documents hold.
+    let held_once = |b: &Doc| {
+        head.lookup
+            .get(&canonical(&b.id))
+            .is_none_or(|v| v.len() == 1)
+    };
+    let step_back = was
+        .filter(|b| b.ty == h.ty && held_once(b))
+        .is_some_and(|b| {
+            matches!(
+                (b.status.as_deref(), h.status.as_deref()),
+                (Some(from), Some(to)) if !transition_ok(h.ty, from, to)
+            )
+        });
+    (invalid(h)
+        && on(Code::StatusInvalid)
+        && !was.is_some_and(|w| invalid(w) && w.status == h.status))
+        || (step_back && on(Code::StatusTransition))
+        || (no_successor(head, h)
+            && on(Code::SupersededWithoutSuccessor)
+            && !was.is_some_and(|w| no_successor(base, w)))
+}
+
+/// True if a decision that is `accepted`, in a layer that keeps documents
+/// forever, names `d` in `supersedes` (the way of a decision). An intent is no
+/// such decision.
+fn has_decision_successor(config: &Config, head: &Corpus, d: &Doc) -> bool {
+    head.docs.iter().any(|s| {
+        s.ty == DocType::Decision
+            && s.status_str() == "accepted"
+            && doc_layer(config, s).is_some_and(|l| config.layers.layers()[l].keep == Keep::Forever)
+            && s.supersedes
+                .iter()
+                .any(|(t, _)| found(head.resolve(t)) == head.by_path.get(&d.path).copied())
+    })
+}
+
+/// True if the status of `d` is a way to end a document of its type: a decision
+/// gets `superseded` with its successor, and another type gets `retired`, or
+/// `superseded` with a successor that is in force.
+fn has_way_status(config: &Config, head: &Corpus, d: &Doc) -> bool {
+    match (d.ty, d.status_str()) {
+        (DocType::Decision, "superseded") => has_decision_successor(config, head, d),
+        (DocType::Decision, _) => false,
+        (_, "retired") => true,
+        (_, "superseded") => head.docs.iter().any(|s| {
+            in_force(config, s)
+                && s.supersedes
+                    .iter()
+                    .any(|(t, _)| found(head.resolve(t)) == head.by_path.get(&d.path).copied())
+        }),
+        _ => false,
+    }
+}
+
+/// True if `h` still holds the base document `b`: in force, with each of its
+/// requirements.
+fn still_holds(config: &Config, b: &Doc, h: &Doc) -> bool {
+    canonical(&h.id) == canonical(&b.id)
+        && h.ty == b.ty
+        && h.has_layer()
+        && in_force(config, h)
+        && b.reqs
+            .iter()
+            .all(|&ri| h.req(&b.parsed.reqs[ri].key).is_some())
+}
+
+/// The requirement that `target` names, as indices of the document and of the
+/// requirement.
+fn req_at(c: &Corpus, target: &str) -> Option<(u32, usize)> {
+    match c.resolve(target) {
+        Res::Found(d, Some(key), true) => c.docs[d as usize].req(&key).map(|r| (d, r)),
+        _ => None,
+    }
+}
+
+/// The `REMOVE` lines that are a way: those of the text of the base tree, in an
+/// `approved` spec of a change that is not `closed`. The head can close the
+/// change. A line that the branch adds is not here: the approved text is the
+/// text of the base. With `approval = "branch"`, `BranchWays` adds the lines of
+/// an approval commit.
+fn remove_lines(base: &Corpus, head: &Corpus) -> Vec<change::Delta> {
+    let in_head = change::collect(head);
+    let mut out = Vec::new();
+    for ch in change::collect(base) {
+        if ch.intent_status() == "closed"
+            || ch.spec.as_ref().is_none_or(|s| s.status != "approved")
+            || in_head
+                .iter()
+                .any(|h| h.dir == ch.dir && h.intent_status() == "closed")
+        {
+            continue;
+        }
+        out.extend(
+            ch.delta(base)
+                .into_iter()
+                .filter_map(|l| l.parsed.ok())
+                .filter(|d| d.verb == change::Verb::Remove),
+        );
+    }
+    out
+}
+
+/// How a document in force ends (SD205).
+enum End<'a> {
+    Type(DocType),
+    NoType,
+    /// The file of the head is a symbolic link, and the file of the base is
+    /// none.
+    Link,
+    /// A deletion that the new `spec-dna.toml` reports below an error.
+    Deleted,
+    Layer(&'a str),
+    Requirements(Vec<&'a Req>),
+    Configuration,
+    /// A status that is not in force and is not the way of the type.
+    Status(&'a str),
+}
+
+/// The message of SD205 after the name of the base document: the end, then the
+/// way of the type under the policy of the project.
+fn ended_message(delta: bool, b: &Doc, end: &End, note: Option<&str>) -> String {
+    let delta = delta && !b.reqs.is_empty();
+    let way = match b.ty {
+        DocType::Decision => {
+            "set the status `superseded`, with an `accepted` decision, in a layer that keeps documents forever, that names it in `supersedes`"
+        }
+        _ if delta => {
+            "take out each requirement with a `REMOVE` line in a spec that is approved before the change, or with `spec-dna mv`, then set the status `retired`, or `superseded` with a successor"
+        }
+        _ => "set the status `retired`, or `superseded` with a successor",
+    };
+    match end {
+        End::Type(to) => format!(
+            "gives it the type `{}`; restore the type `{}`, or write a new document and end this one in its way: {way}",
+            to.name(),
+            b.ty.name()
+        ),
+        End::Link => format!(
+            "holds it as a symbolic link, and `check` reads no change of its target; restore the file, or first end the document in its way: {way}"
+        ),
+        End::Deleted => format!(
+            "deletes it, and the change of spec-dna.toml sets SD202 below an error; restore the document or spec-dna.toml, or first end it in its way: {way}"
+        ),
+        End::NoType => format!(
+            "gives it no valid type; restore the type `{}`, or write a new document and end this one in its way: {way}",
+            b.ty.name()
+        ),
+        End::Layer(layer) => format!(
+            "puts it in the layer `{layer}`, which does not keep documents forever; keep it in a layer with `keep = \"forever\"`, or first end it in its way: {way}"
+        ),
+        End::Configuration => format!(
+            "does not hold it after the change of spec-dna.toml; restore spec-dna.toml, or first end the document in its way: {way}"
+        ),
+        End::Status("") => format!("ends it with no status; {way}"),
+        End::Status(status) => {
+            format!("ends it with the status `{status}`, which is not its way; {way}")
+        }
+        End::Requirements(lost) => {
+            let keys: Vec<String> = lost.iter().map(|r| format!("`{}`", r.key)).collect();
+            let lines: Vec<String> = lost
+                .iter()
+                .take(3)
+                .map(|r| format!("`REMOVE {}#{}@{}`", b.id, r.key, hex(&r.hash)))
+                .collect();
+            let more = match lost.len().saturating_sub(3) {
+                0 => String::new(),
+                n => format!(" and {n} more"),
+            };
+            format!(
+                "takes the requirements {} out of force; restore them, or name them in the `Delta` of a spec that is approved before this change (in the base, or by an approval commit), as {}{more}, or move each one with `spec-dna mv {}#<key>`{}",
+                keys.join(", "),
+                lines.join(", "),
+                b.id,
+                note.map_or(String::new(), |n| format!("; {n}"))
+            )
+        }
+    }
+}
+
+/// SD205: a document in force in the base that the head ends with no way of its
+/// type. `base` is the base as `base_config` reads it, and `read` is the base
+/// as the head configuration reads it. They differ only where `spec-dna.toml`
+/// changed. `deleted` has the paths that SD202 reports.
+fn in_force_ended(
+    (base_config, base): (&Config, &Corpus),
+    read: &Corpus,
+    (config, head): (&Config, &Corpus),
+    deleted: &HashSet<&str>,
+    ways: Option<&BranchWays>,
+    linked: &dyn Fn(&str, &str) -> bool,
+) -> Vec<Diag> {
+    let mut out = Vec::new();
+    let removed = std::cell::OnceCell::new();
+    // A change of spec-dna.toml does not turn the delta off in the change that
+    // takes a requirement out.
+    let delta = [base_config, config]
+        .iter()
+        .any(|c| c.change_policy != ChangePolicy::None);
+    for (bi, b) in base.docs.iter().enumerate() {
+        if !in_force(base_config, b) {
+            continue;
+        }
+        // The same file, as the head configuration reads it.
+        let same = read.by_path.get(&b.path).map(|&i| &read.docs[i as usize]);
+        let h = match head.lookup.get(&canonical(&b.id)).map(Vec::as_slice) {
+            Some([i]) => Some(&head.docs[*i as usize]),
+            Some(many) => {
+                let holders: Vec<&Doc> = many.iter().map(|&i| &head.docs[i as usize]).collect();
+                let old = base
+                    .lookup
+                    .get(&canonical(&b.id))
+                    .is_some_and(|v| v.len() > 1);
+                // A defect of the base, and the file holds the document as
+                // before: nothing ends.
+                let same_file = holders.iter().find(|d| d.path == b.path);
+                if old
+                    && same_file
+                        .is_some_and(|d| !linked(&b.path, &d.path) && still_holds(config, b, d))
+                {
+                    continue;
+                }
+                // SD205 is silent only where SD201 is a new error.
+                let fails = holders.iter().all(|d| {
+                    config.severity(Code::DuplicateId, config.root_of(&d.path))
+                        == Some(Severity::Error)
+                });
+                if !old && fails {
+                    continue;
+                }
+                // A holder with the id as its own id comes first: the file of
+                // the base, then one of the same type in force.
+                let own = |d: &&&Doc| canonical(&d.id) == canonical(&b.id);
+                let kept = |d: &&&Doc| d.ty == b.ty && in_force(config, d);
+                holders
+                    .iter()
+                    .filter(own)
+                    .find(|d| d.path == b.path)
+                    .or_else(|| holders.iter().filter(own).find(kept))
+                    .or_else(|| holders.iter().find(own))
+                    .or_else(|| holders.iter().find(kept))
+                    .or_else(|| holders.iter().min_by_key(|d| &d.path))
+                    .copied()
+            }
+            None => None,
+        };
+        // SD202 reports a deletion. A change that sets SD202 below an error in
+        // the same diff does not hide it.
+        let sd202 = |c: &Config| c.severity(Code::IdRemoved, c.root_of(&b.path));
+        let dropped = h.is_none() && deleted.contains(b.path.as_str());
+        let lowered =
+            sd202(base_config) == Some(Severity::Error) && sd202(config) != Some(Severity::Error);
+        if dropped && !lowered {
+            continue;
+        }
+        let end = match h {
+            None if dropped => End::Deleted,
+            None => End::Configuration,
+            Some(h) if linked(&b.path, &h.path) => End::Link,
+            Some(h) if !h.has_layer() => End::NoType,
+            Some(h) if h.ty != b.ty => End::Type(h.ty),
+            Some(h) => {
+                let layer = doc_layer(config, h)
+                    .map(|l| &config.layers.layers()[l])
+                    .filter(|l| l.keep != Keep::Forever);
+                // With no delta, a requirement can leave with no line.
+                let mut lost = Vec::new();
+                if layer.is_none() && delta {
+                    for &ri in &b.reqs {
+                        let r = &b.parsed.reqs[ri];
+                        let name = format!("{}#{}", b.id, r.key);
+                        // A name that 2 documents hold as an alias is lost.
+                        let now = req_at(head, &name);
+                        if let Some((d, hri)) = now {
+                            let holder = &head.docs[d as usize];
+                            let was = if std::ptr::eq(holder, h) {
+                                same
+                            } else {
+                                head_to_base(read, holder)
+                            };
+                            // A requirement stays in force in a document in force
+                            // of the same type. One that an alias or a move
+                            // brings counts only with the text of the base, without the
+                            // destinations of its links (`mv` rewrites a relative link).
+                            let in_place =
+                                std::ptr::eq(holder, h) && holder.parsed.reqs[hri].key == r.key;
+                            let kept = if holder.ty == b.ty
+                                && in_force(config, holder)
+                                && !linked(&b.path, &holder.path)
+                            {
+                                in_place || holder.parsed.reqs[hri].frozen == r.frozen
+                            } else {
+                                !in_force(config, holder)
+                                    && status_reported(config, (read, head), was, holder)
+                            };
+                            if kept {
+                                continue;
+                            }
+                        }
+                        // A line names the requirement itself, as the base resolves
+                        // it. Another requirement that the same name reaches in
+                        // the head is no way for this one.
+                        // A stale line, with another hash, is no way.
+                        let names = |line: &change::Delta| {
+                            req_at(base, &line.target()) == Some((bi as u32, ri))
+                                && change::hash_matches(r, line.hash.as_deref().unwrap_or(""))
+                        };
+                        // The walk of the branch runs only for a requirement
+                        // that the text of the base does not name.
+                        let named = removed
+                            .get_or_init(|| remove_lines(base, head))
+                            .iter()
+                            .any(names)
+                            || ways.is_some_and(|w| {
+                                w.lines(&[&b.path, &h.path], &r.key).iter().any(names)
+                            });
+                        if !named {
+                            lost.push(r);
+                        }
+                    }
+                }
+                if let Some(l) = layer {
+                    End::Layer(&l.name)
+                } else if !lost.is_empty() {
+                    End::Requirements(lost)
+                } else if !in_force(config, h) && !status_reported(config, (read, head), same, h) {
+                    // Only the configuration: the file of the base is out of
+                    // force too, with the same status. A way that the diff
+                    // writes stays a way.
+                    if same.is_some_and(|d| !in_force(config, d) && d.status == h.status) {
+                        End::Configuration
+                    } else if has_way_status(config, head, h) {
+                        continue;
+                    } else {
+                        End::Status(h.status_str())
+                    }
+                } else {
+                    continue;
+                }
+            }
+        };
+        let (path, doc) = h.map_or((&b.path, &b.id), |h| (&h.path, &h.id));
+        // The profile of a root sets the severity. The stricter one counts: the
+        // base document under the configuration of the base, and the head
+        // document under the configuration of the head. Thus a move or an edit of
+        // the configuration does not weaken the gate in the change that ends a
+        // document.
+        let level = |c: &Config, p: &str| c.severity(Code::InForceEnded, c.root_of(p));
+        let Some(severity) = [level(base_config, &b.path), level(config, path)]
+            .into_iter()
+            .flatten()
+            .min()
+        else {
+            continue;
+        };
+        out.push(Diag {
+            path: path.clone(),
+            line: 1,
+            code: Code::InForceEnded,
+            severity,
+            doc: doc.clone(),
+            target: b.id.clone(),
+            message: format!(
+                "`{}` is in force in the base (`{}`, `{}`), and the head {}",
+                b.id,
+                b.ty.name(),
+                b.status_str(),
+                ended_message(
+                    delta,
+                    b,
+                    &end,
+                    // Why the approval commits of the branch do not count.
+                    ways.filter(|_| matches!(end, End::Requirements(_)))
+                        .and_then(BranchWays::note)
+                        .as_deref()
+                )
+            ),
+        });
+    }
     out
 }
 
@@ -2361,7 +2809,15 @@ pub fn gate(
     lifecycle: Option<&Corpus>,
     head: &Corpus,
 ) -> Outcome {
-    gate_read(config, base, lifecycle, head, &BaseRead::Head)
+    gate_read(
+        config,
+        base,
+        lifecycle,
+        head,
+        &BaseRead::Head,
+        None,
+        &|_, _| false,
+    )
 }
 
 /// Like `gate`. `read` tells how the base diagnostics read the base.
@@ -2371,6 +2827,8 @@ pub fn gate_read(
     lifecycle: Option<&Corpus>,
     head: &Corpus,
     read: &BaseRead,
+    ways: Option<&BranchWays>,
+    linked: &dyn Fn(&str, &str) -> bool,
 ) -> Outcome {
     let mut head_diags = diagnose_against(config, head, lifecycle.or(base));
     let mut budget: Vec<(Diag, bool)> = hard_budget(config, base, head)
@@ -2457,7 +2915,12 @@ pub fn gate_read(
         head_diags.push(d);
         new.push(n);
     }
-    let trans = transitions(config, base, head);
+    let trans = match read {
+        BaseRead::Head => transitions_from(config, base, head, (config, base), ways, linked),
+        BaseRead::Own(own, corpus) => {
+            transitions_from(config, base, head, (own, corpus), ways, linked)
+        }
+    };
     new.extend(std::iter::repeat_n(true, trans.len()));
     head_diags.extend(trans);
     Outcome {

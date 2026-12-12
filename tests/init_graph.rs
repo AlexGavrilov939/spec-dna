@@ -840,3 +840,40 @@ fn a_path_that_the_key_would_reject_is_not_shared() {
     assert!(line.contains("\"ROADMAP.md\""), "{line}");
     assert!(!line.contains('\\'), "{line}");
 }
+
+#[test]
+fn guard_reconfigure_with_another_graph_gives_no_sd202_and_no_sd205() {
+    for profile in ["lite", "standard", "strict"] {
+        let r = Repo::empty();
+        let (code, out, err) = r.init_with(
+            &format!("profile = \"{profile}\"\ngraph = \"small\"\n"),
+            &[],
+        );
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        // A document in force of 3 types, in layers that both graphs have.
+        r.write(
+            "docs/decisions/pump-kind.md",
+            "---\nstatus: accepted\n---\n# Pump kind\n\n## Decision Outcome\n\nUse a diaphragm pump.\n",
+        );
+        r.write(
+            "docs/requirements/pump.md",
+            "---\nstatus: active\n---\n# Pump\n\n## Requirements\n\n- **stop**: The pump SHALL stop at 90 percent. <!-- verified-by: src/pump.py -->\n",
+        );
+        r.write(
+            "docs/rules/valve.md",
+            "---\nstatus: active\n---\n# Valve\n\n## Rules\n\n- **shut**: Each valve SHALL shut on a power loss. <!-- verified-by: src/pump.py -->\n",
+        );
+        r.write("src/pump.py", "x = 1\n");
+        r.commit("base");
+        let before = r.read("spec-dna.toml");
+        let (code, out, err) = r.init_with("graph = \"default\"\n", &["--reconfigure"]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        // The configuration differs from its text in the base, so `check` reads
+        // the base with the configuration of the base too.
+        assert_ne!(r.read("spec-dna.toml"), before, "{profile}");
+        let (code, out, err) = r.run(&["check", "--base", "main"]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        assert!(!out.contains(" SD202 "), "{profile}: {out}");
+        assert!(!out.contains(" SD205 "), "{profile}: {out}");
+    }
+}

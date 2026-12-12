@@ -21,6 +21,7 @@ use crate::git::Git;
 use crate::harness::{self, Level, Mode, Model, Role};
 use crate::init::{self, Adapter, HOOK_FILES};
 use crate::json::{self, Obj};
+use crate::layer::Keep;
 use crate::model::{Corpus, DocType, LinkRes, Res};
 use crate::mv;
 use crate::parse::{ParsedDoc, RefKind, parse};
@@ -598,7 +599,7 @@ pub fn prove(tree: &Tree, plan: &Plan) -> Result<Proof, Fatal> {
 /// The changes of behavior that `upgrade` reports and `docs/releases/0.6.0.md`
 /// records (design 0.6.0, "Upgrade").
 pub const BEHAVIOR: [&str; 5] = [
-    "A former `note` is now `research`, with `keep = \"forever\"`. SD202 allows the deletion of a document that has `was-type: note` or `was-type: change`, as 0.5 did. This is the only exemption in a `forever` layer.",
+    "A former `note` is now `research`, with `keep = \"forever\"`. SD202 allows the deletion of a `research` document that has `was-type: note` or `was-type: change`, as 0.5 did. This is the only exemption in a `forever` layer.",
     "`context` listed incidents and notes. It now counts them in one line.",
     "The context order follows the levels of the graph. `foundation` comes before `rules`.",
     "The `--json` field `name` of SD405 and SD611 changed.",
@@ -1390,6 +1391,44 @@ fn failed_case_note(tree: &Tree) -> Option<String> {
     (!reports.is_empty()).then(|| FAILED_CASE_NOTE.to_string())
 }
 
+/// The first release in which `was-type` lifts SD202 for a `research` document
+/// only.
+const WAS_TYPE_SINCE: config::Version = config::Version(0, 9, 3);
+
+/// A note for each document of a layer that keeps documents forever, whose
+/// `was-type` lifted SD202 before and does not now. A document of a layer with
+/// `keep = "until-finished"` gets no note: its deletion is allowed. A project
+/// that pins 0.9.3 or later gets none.
+fn was_type_notes(tree: &Tree, plan: &Plan) -> Vec<String> {
+    let pin = tree_text(tree, config::FILE_NAME)
+        .ok()
+        .and_then(|t| config::Version::parse(&config::scan_pin(&t)?));
+    if pin.is_none_or(|p| p >= WAS_TYPE_SINCE) {
+        return Vec::new();
+    }
+    let docs = plan
+        .classified
+        .texts
+        .iter()
+        .map(|(p, t)| (p.clone(), Arc::new(parse(t))))
+        .collect();
+    Corpus::build(&plan.fin, tree.files.to_vec(), docs)
+        .docs
+        .iter()
+        .filter(|d| d.was_type.is_some() && d.ty != DocType::Research)
+        .filter(|d| {
+            check::doc_layer(&plan.fin, d)
+                .is_some_and(|l| plan.fin.layers.layers()[l].keep == Keep::Forever)
+        })
+        .map(|d| {
+            format!(
+                "`{}` has `was-type`, and its type is not `research`: from 0.9.3, SD202 reports its deletion; keep it and end it in the way of its type, or move it with `spec-dna mv`",
+                d.path
+            )
+        })
+        .collect()
+}
+
 // --- the command ---
 
 /// What the command line gives to `run`.
@@ -2036,6 +2075,7 @@ pub fn run(repo: &Repo, o: &RunOpts) -> Result<u8, Fatal> {
         };
         let mut report = report(tree, &plan, &proof)?;
         report.notes.extend(project_notes(repo, tree, &plan)?);
+        report.notes.extend(was_type_notes(tree, &plan));
         // The tree is clean (checked above), so the index and the disk agree.
         let tracked: Vec<String> = repo
             .git

@@ -67,7 +67,7 @@ Each key is the id of a document of the 0.5 tree, and each value is an area. [co
 - Each link of a document goes to the same file as before.
 - Each document has the 0.6 type that the mapping gives. A document that became a top file has the type of the top file.
 - The new configuration parses, and the layer graph has no cycle.
-- The upgrade adds no error of the rule groups `references` (SD101, SD102, SD104, SD106) and `ids` (SD201 to SD204).
+- The upgrade adds no error of the rule groups `references` (SD101, SD102, SD104, SD106) and `ids` (SD201 to SD205).
 
 If one of these checks fails, `upgrade` exits with code 1 and writes nothing.
 

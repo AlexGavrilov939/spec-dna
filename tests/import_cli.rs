@@ -455,3 +455,34 @@ fn the_json_of_the_first_run_has_the_notes_of_the_configuration() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("legacy key `FR-{n}`"), "{out}");
 }
+
+// --- `import` ends no document in force (guards of SD202 and SD205) ---
+
+#[test]
+fn guard_import_gives_no_sd202_and_no_sd205() {
+    type Fixture = fn() -> Repo;
+    let cases: [(Fixture, &[&str]); 3] = [
+        (fx::speckit, &["speckit"]),
+        (fx::speckit, &["speckit", "--skip-open"]),
+        (fx::openspec, &["openspec"]),
+    ];
+    for (project, args) in cases {
+        let repo = project();
+        // The base has a document in force of 2 types: this decision and the
+        // requirements document `core` of the fixture.
+        repo.write(
+            "docs/decisions/store.md",
+            "---\nstatus: accepted\n---\n# Store\n\n## Decision Outcome\n\nUse one store.\n",
+        );
+        repo.commit("decision");
+        branch_with_import(&repo, args);
+        // `--base main`: the import is a commit, so the gate base without it is
+        // `HEAD`, and the 2 codes compare 2 equal trees.
+        for check in [&["check", "--base", "main"][..], &["check", "--all"]] {
+            let (code, out, err) = repo.run(check);
+            assert_eq!(code, 0, "{args:?} {check:?}: {out}{err}");
+            assert!(!out.contains(" SD202 "), "{args:?} {check:?}: {out}");
+            assert!(!out.contains(" SD205 "), "{args:?} {check:?}: {out}");
+        }
+    }
+}
