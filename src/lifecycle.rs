@@ -4365,6 +4365,47 @@ pub fn stricter_finish(
     Ok(())
 }
 
+/// False if no approved plan of the change in `folder` can hold a task that
+/// `newest` does not have: the plan of the base and the lines that the commits
+/// of the branch add to it name only tasks of `newest`. An approved text is one
+/// of these 2, so the walk of the branch is not needed then (one git program in
+/// place of the walk).
+pub fn may_lose_a_task(
+    config: &Config,
+    git: &Git,
+    base_rev: &str,
+    base: &Corpus,
+    newest: &[change::PlanTask],
+    folder: &str,
+) -> bool {
+    let Some(ch) = change::collect(base).into_iter().find(|c| c.dir == folder) else {
+        return false;
+    };
+    let path = ch.plan.as_ref().map_or_else(
+        || format!("{folder}/plan.md"),
+        |a| base.docs[a.doc as usize].path.clone(),
+    );
+    let Ok(added) = git.added_lines(base_rev, git.head_rev(), &path) else {
+        return true;
+    };
+    let items: Vec<&str> = added
+        .iter()
+        .map(|l| l.trim_start())
+        .filter(|l| l.starts_with(['-', '*', '+']) || l.starts_with(|c: char| c.is_ascii_digit()))
+        .collect();
+    let doc = Arc::new(parse(&format!("## Order\n\n{}\n", items.join("\n"))));
+    let corpus = Corpus::build(config, vec![path.clone()], vec![(path, doc)]);
+    let in_branch = corpus
+        .docs
+        .first()
+        .map(change::plan_tasks)
+        .unwrap_or_default();
+    ch.tasks(base)
+        .iter()
+        .chain(&in_branch)
+        .any(|t| !newest.iter().any(|n| n.id == t.id))
+}
+
 /// The tasks of the approved plan of the change in `folder`: those of the plan of
 /// the base tree, or, where an approval commit of the branch approves a text of
 /// the plan (ADR 0012), those of that text.

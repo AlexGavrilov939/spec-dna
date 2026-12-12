@@ -1689,3 +1689,37 @@ fn guard_a_pin_move_reads_the_base_with_the_configuration_of_the_head() {
     let (_, out) = check_base(&r);
     assert!(!has(&out, "SD915"), "{out}");
 }
+
+/// A task that only an approval commit of the branch holds, and that a later
+/// commit takes out, stays open for `finish` and for `check`.
+#[test]
+fn a_task_approved_in_the_branch_and_then_deleted_stays_open() {
+    let r = Fx {
+        order: Some(OPEN),
+        branch: true,
+        ..Fx::default()
+    }
+    .start();
+    let plan = "docs/intent/dose/plan.md";
+    let base = r
+        .read(plan)
+        .replacen("- [ ] t2: Run the tests.", "- [x] t2: Run the tests.", 1);
+    let more = base.replacen(
+        "- [x] t2: Run the tests.",
+        "- [x] t2: Run the tests.\n- [ ] t3: Write the docs.",
+        1,
+    );
+    r.write(plan, &more.replacen("status: approved", "status: draft", 1));
+    r.commit("a new task");
+    r.write(plan, &more);
+    r.commit_as("approve the plan", "owner@example.org");
+    r.write(plan, &base);
+    r.write("src/dose.py", "x = 2\n");
+    r.commit("the task is gone");
+    let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        err.contains("t3 (not in the plan of the branch)"),
+        "{out}{err}"
+    );
+}

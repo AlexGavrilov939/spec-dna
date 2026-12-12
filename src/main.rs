@@ -5291,9 +5291,17 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     // The approved plan of step 0: a task that the branch deleted stays open.
     let approved = match base.as_ref() {
         Some(base) => {
+            let newest = change::collect(&head)
+                .into_iter()
+                .find(|c| c.dir == folder)
+                .map(|c| c.tasks(&head))
+                .unwrap_or_default();
             let branch = (cfg.change_approval == config::Approval::Branch)
                 .then_some(base_rev.as_deref())
                 .flatten()
+                .filter(|rev| {
+                    lifecycle::may_lose_a_task(&cfg, &repo.git, rev, base, &newest, &folder)
+                })
                 .map(|rev| approval::Branch::read(&cfg, &repo.git, rev, base, &head));
             lifecycle::approved_tasks(&cfg, &repo.git, base, branch.as_ref(), &folder)
         }
