@@ -1428,3 +1428,98 @@ fn guard_row_p_a_change_closed_before_gives_no_sd915() {
     let (_, out) = check(&r);
     assert!(!has(&out, "SD915"), "{out}");
 }
+
+// A change of `spec-dna.toml` in the same pull request as the deletion
+
+/// Writes the configuration of the head, with the pin of the binary.
+fn head_config(r: &Repo, text: &str) {
+    r.write(
+        "spec-dna.toml",
+        &format!("spec-dna = \"{VERSION}\"\n{text}"),
+    );
+}
+
+#[test]
+fn a_weaker_configuration_does_not_hide_a_folder_that_leaves() {
+    let off = "SD503 = \"off\"\nSD915 = \"off\"\n";
+    let none = config("standard", "SD503 = \"off\"\n").replacen(
+        "policy = \"three-class\"",
+        "policy = \"none\"",
+        1,
+    );
+    let mut wrong = Vec::new();
+    for (name, head) in [
+        ("SD915 off", config("standard", off)),
+        ("profile lite", config("lite", "SD503 = \"off\"\n")),
+        ("policy none", none),
+    ] {
+        // An open task, and a delta that the head does not apply.
+        for (kind, delta, words) in [
+            ("task", &[][..], "open task(s) (t2)"),
+            (
+                "delta",
+                &[CHANGE_CLOSE][..],
+                "the head does not have the result",
+            ),
+        ] {
+            let r = Fx {
+                delta,
+                order: Some(if delta.is_empty() { OPEN } else { TICKED }),
+                ..Fx::default()
+            }
+            .start();
+            head_config(&r, &head);
+            r.write("src/dose.py", "x = 2\n");
+            finish(&r);
+            let (code, out) = check(&r);
+            let found = lines(&out, "SD915");
+            let ok = found.len() == 1
+                && found[0].contains(": error SD915 ")
+                && found[0].contains(words)
+                && code == 1;
+            if !ok {
+                wrong.push(format!("{name}, {kind}: exit {code}\n{out}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The approver that the pull request adds approves a plan with a task less.
+#[test]
+fn an_approver_that_the_pull_request_adds_does_not_drop_a_task() {
+    let r = Fx {
+        order: Some(OPEN),
+        ..Fx::default()
+    }
+    .start();
+    let head = config("standard", "SD503 = \"off\"\n").replacen(
+        "gate = \"block\"\n",
+        "gate = \"block\"\napproval = \"branch\"\napprovers = [\"owner@example.org\"]\n",
+        1,
+    );
+    head_config(&r, &head);
+    r.commit("the approver");
+    replan(&r, ONE_TASK);
+    let plan = r.read("docs/intent/dose/plan.md");
+    r.write(
+        "docs/intent/dose/plan.md",
+        &plan.replacen("status: approved", "status: draft", 1),
+    );
+    r.commit("drop the task");
+    r.write("docs/intent/dose/plan.md", &plan);
+    r.commit_env(
+        "approve the plan",
+        &[("GIT_AUTHOR_EMAIL", "owner@example.org")],
+    );
+    r.write("src/dose.py", "x = 2\n");
+    finish(&r);
+    let (code, out) = check(&r);
+    let found = lines(&out, "SD915");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].contains("t2 (not in the plan of the branch)"),
+        "{out}"
+    );
+    assert_eq!(code, 1, "{out}");
+}
