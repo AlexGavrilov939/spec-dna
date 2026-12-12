@@ -2808,3 +2808,175 @@ fn a_weaker_configuration_in_the_same_pull_request_does_not_weaken_sd205() {
     }
     f.done();
 }
+
+/// The rules of the head of a pull request that edits `spec-dna.toml` and
+/// documents together: SD503 does not stop it.
+const WITH_CONFIG: &str = "SD503 = \"off\"\n";
+
+/// A symbolic link holds no text of its own: a later change of its target is in
+/// no diff.
+#[cfg(unix)]
+#[test]
+fn a_document_that_becomes_a_symbolic_link_gives_sd205() {
+    let mut f = Failures::default();
+    for d in ALL {
+        for profile in PROFILES {
+            let r = project(&Config::new(profile));
+            let outside = format!("other/{}.md", d.id);
+            r.write(&outside, &d.text(""));
+            remove(&r, &d.path());
+            std::os::unix::fs::symlink(format!("../../{outside}"), r.dir.join(d.path())).unwrap();
+            let result = gate(&r);
+            f.expect_sd205(
+                "a link",
+                profile,
+                &result,
+                d,
+                &["holds it as a symbolic link"],
+            );
+        }
+    }
+    f.done();
+}
+
+/// A pull request that sets SD202 down and deletes a document.
+#[test]
+fn sd202_set_down_in_the_same_pull_request_does_not_hide_a_deletion() {
+    let mut f = Failures::default();
+    let mut off = Config::new("standard");
+    off.rules = format!("{WITH_CONFIG}SD202 = \"off\"\n");
+    let mut warning = Config::new("standard");
+    warning.rules = format!("{WITH_CONFIG}SD202 = \"warning\"\n");
+    let mut lite = Config::new("lite");
+    lite.rules = WITH_CONFIG.to_string();
+    for (label, head) in [("off", &off), ("warning", &warning), ("lite", &lite)] {
+        for d in [&D, &P] {
+            let r = project(&Config::new("standard"));
+            edit_the_configuration(&r, head);
+            remove(&r, &d.path());
+            let result = gate(&r);
+            f.expect_sd205(
+                label,
+                "standard",
+                &result,
+                d,
+                &["deletes it, and the change of spec-dna.toml sets SD202 below an error"],
+            );
+        }
+    }
+    f.done();
+}
+
+/// A pull request that sets `policy = "none"` and takes a requirement out.
+#[test]
+fn a_policy_set_to_none_in_the_same_pull_request_does_not_clear_sd205() {
+    let mut f = Failures::default();
+    for retire in [false, true] {
+        let mut head = Config::new("standard");
+        head.policy = "none";
+        head.rules = WITH_CONFIG.to_string();
+        let r = project(&Config::new("standard"));
+        edit_the_configuration(&r, &head);
+        let text = if retire {
+            with_status_line(&R, "status: retired\n")
+        } else {
+            R.without_requirement()
+        };
+        r.write(&R.path(), &text);
+        let result = gate(&r);
+        f.expect_sd205(
+            &format!("retire={retire}"),
+            "standard",
+            &result,
+            &R,
+            &["takes the requirements `stop` out of force", "`REMOVE "],
+        );
+    }
+    f.done();
+}
+
+/// A pull request that sets `approval = "branch"` and makes its author an
+/// approver: the approval commit of that branch gives no way.
+#[test]
+fn an_approver_that_the_pull_request_adds_gives_no_way() {
+    let mut head = Config::new("standard");
+    head.branch = true;
+    head.rules = WITH_CONFIG.to_string();
+    let base = Config::new("standard");
+    let mut files = files_of(&ALL);
+    files.push((TANK.path(), TANK.text("")));
+    let h = hash(&project_with(&base, &files), "requirements/pump#stop");
+    files.push((
+        LIMIT_INTENT.into(),
+        "---\nstatus: accepted\nclass: higher-risk\n---\n# Limit\n\n## Intent\n\nText.\n".into(),
+    ));
+    files.push((
+        LIMIT_SPEC.into(),
+        format!(
+            "---\nstatus: draft\n---\n# Limit\n\n## Delta\n\n- REMOVE requirements/pump#stop@{h}\n"
+        ),
+    ));
+    let r = project_with(&base, &files);
+    edit_the_configuration(&r, &head);
+    r.commit("the approver");
+    let spec = r.read(LIMIT_SPEC);
+    r.write(
+        LIMIT_SPEC,
+        &spec.replacen("status: draft", "status: approved", 1),
+    );
+    r.commit_env("approve the spec", &[("GIT_AUTHOR_EMAIL", OWNER)]);
+    r.write(&R.path(), &R.without_requirement());
+    let result = gate(&r);
+    let mut f = Failures::default();
+    f.expect_sd205(
+        "an added approver",
+        "standard",
+        &result,
+        &R,
+        &["takes the requirements `stop` out of force"],
+    );
+    f.done();
+}
+
+/// A link that the base holds already reads there as the text of the link, so
+/// it is no document in force and no change of it gives SD205 (a limit).
+#[cfg(unix)]
+#[test]
+fn guard_a_link_that_the_base_holds_gives_no_sd205() {
+    let mut f = Failures::default();
+    for profile in PROFILES {
+        let c = Config::new(profile);
+        let r = project(&c);
+        r.write("other/pump.md", &P.text(""));
+        remove(&r, &P.path());
+        std::os::unix::fs::symlink("../../other/pump.md", r.dir.join(P.path())).unwrap();
+        r.commit("link");
+        merge(&r);
+        r.write("docs/research/later.md", "# Later\n\nText.\n");
+        let result = gate(&r);
+        f.expect_no("an old link", profile, &result, &["SD202", "SD205"]);
+    }
+    f.done();
+}
+
+/// The index keeps no text of a link: its blob stays when its target changes.
+#[cfg(unix)]
+#[test]
+fn a_link_is_read_again_after_its_target_changes() {
+    let c = Config::new("standard");
+    let r = project(&c);
+    r.write("other/pump.md", &P.text(""));
+    remove(&r, &P.path());
+    std::os::unix::fs::symlink("../../other/pump.md", r.dir.join(P.path())).unwrap();
+    r.commit("link");
+    let shown = |r: &Repo| {
+        let (code, out, err) = r.run(&["show", P.id, "--json"]);
+        assert_eq!(code, 0, "{out}{err}");
+        out
+    };
+    assert!(shown(&r).contains("\"status\":\"active\""));
+    r.write("other/pump.md", &with_status_line(&P, "status: retired\n"));
+    r.commit("retire");
+    let out = shown(&r);
+    assert!(out.contains("\"status\":\"retired\""), "{out}");
+}
