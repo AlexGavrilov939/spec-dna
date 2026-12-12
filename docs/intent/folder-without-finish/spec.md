@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD915 reports a change folder that leaves the tree with an open task: spec
 
@@ -13,7 +13,7 @@ Rule 2 (open task): each open task of the newest plan gives SD915, also when the
 
 Rule 3 (the newest plan): the newest plan is the last committed text of `plan.md` in the commits of the branch before the deletion, else the plan of the base tree. This is the rule of D87 of 0.8.1.
 
-Rule 4 (a deleted task): a task of the approved plan that the newest plan does not have, by its id, counts as open. The approved plan is the plan of the base tree. With `approval = "branch"`, a plan text that an approval commit of the branch approves (ADR 0012) is the approved plan. `finish` applies the same rule at step 0, with the plan of its lifecycle base. One function gives the filter to `finish` and to SD915.
+Rule 4 (a deleted task): a task that is open in the approved plan, by the filter of rule 2, and that the newest plan does not have, by its id, counts as open. The approved plan is the plan of the base tree. With `approval = "branch"`, a plan text that an approval commit of the branch approves (ADR 0012) is the approved plan. `finish` applies the same rule at step 0, with the plan of its lifecycle base. One function gives the filter to `finish` and to SD915.
 
 Rule 5 (the rules that stay): each delta line that the head does not apply gives SD915, as in 0.9.2. A plan with no task, and a change with no plan, keep the rule of 0.6: SD915 when the diff changes no `Files` path and no requirement hash.
 
