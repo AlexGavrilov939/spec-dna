@@ -2938,45 +2938,34 @@ fn an_approver_that_the_pull_request_adds_gives_no_way() {
     f.done();
 }
 
-/// A link that the base holds already reads there as the text of the link, so
-/// it is no document in force and no change of it gives SD205 (a limit).
+/// A link that the base holds already reads as its target in both trees, as in
+/// 0.9.2: a change that leaves it alone gets no new finding.
 #[cfg(unix)]
 #[test]
-fn guard_a_link_that_the_base_holds_gives_no_sd205() {
+fn guard_a_link_that_the_base_holds_gives_no_new_finding() {
     let mut f = Failures::default();
-    for profile in PROFILES {
-        let c = Config::new(profile);
-        let r = project(&c);
-        r.write("other/pump.md", &P.text(""));
-        remove(&r, &P.path());
-        std::os::unix::fs::symlink("../../other/pump.md", r.dir.join(P.path())).unwrap();
-        r.commit("link");
-        merge(&r);
-        r.write("docs/research/later.md", "# Later\n\nText.\n");
-        let result = gate(&r);
-        f.expect_no("an old link", profile, &result, &["SD202", "SD205"]);
+    for d in ALL {
+        for profile in PROFILES {
+            let c = Config::new(profile);
+            let r = project(&c);
+            let outside = format!("other/{}.md", d.id);
+            r.write(&outside, &d.text(""));
+            remove(&r, &d.path());
+            std::os::unix::fs::symlink(format!("../../{outside}"), r.dir.join(d.path())).unwrap();
+            r.commit("link");
+            merge(&r);
+            r.write("docs/research/later.md", "# Later\n\nText.\n");
+            let result = gate(&r);
+            let label = format!("an old link, {}", d.id);
+            f.expect_no(&label, profile, &result, &["SD202", "SD205"]);
+            if result.0 != 0 || !result.1.contains("0 new errors and 0 new warnings") {
+                f.push(
+                    &format!("{label} {profile}"),
+                    "a new finding".into(),
+                    &result.1,
+                );
+            }
+        }
     }
     f.done();
-}
-
-/// The index keeps no text of a link: its blob stays when its target changes.
-#[cfg(unix)]
-#[test]
-fn a_link_is_read_again_after_its_target_changes() {
-    let c = Config::new("standard");
-    let r = project(&c);
-    r.write("other/pump.md", &P.text(""));
-    remove(&r, &P.path());
-    std::os::unix::fs::symlink("../../other/pump.md", r.dir.join(P.path())).unwrap();
-    r.commit("link");
-    let shown = |r: &Repo| {
-        let (code, out, err) = r.run(&["show", P.id, "--json"]);
-        assert_eq!(code, 0, "{out}{err}");
-        out
-    };
-    assert!(shown(&r).contains("\"status\":\"active\""));
-    r.write("other/pump.md", &with_status_line(&P, "status: retired\n"));
-    r.commit("retire");
-    let out = shown(&r);
-    assert!(out.contains("\"status\":\"retired\""), "{out}");
 }

@@ -1442,7 +1442,7 @@ fn deletion_allowed(config: &Config, b: &Doc) -> bool {
 /// Returns the diagnostics that compare the base tree with the head tree. All
 /// of them are new by definition.
 pub fn transitions(config: &Config, base: &Corpus, head: &Corpus) -> Vec<Diag> {
-    transitions_from(config, base, head, (config, base), None, &|_| false)
+    transitions_from(config, base, head, (config, base), None, &|_, _| false)
 }
 
 /// Like `transitions`. SD205 finds the documents in force in `force`: the base
@@ -1453,7 +1453,7 @@ fn transitions_from(
     head: &Corpus,
     force: (&Config, &Corpus),
     ways: Option<&BranchWays>,
-    linked: &dyn Fn(&str) -> bool,
+    linked: &dyn Fn(&str, &str) -> bool,
 ) -> Vec<Diag> {
     let mut out = Vec::new();
     for b in &base.docs {
@@ -1725,7 +1725,8 @@ fn remove_lines(base: &Corpus, head: &Corpus) -> Vec<change::Delta> {
 enum End<'a> {
     Type(DocType),
     NoType,
-    /// The file of the head is a symbolic link.
+    /// The file of the head is a symbolic link, and the file of the base is
+    /// none.
     Link,
     /// A deletion that the new `spec-dna.toml` reports below an error.
     Deleted,
@@ -1807,7 +1808,7 @@ fn in_force_ended(
     (config, head): (&Config, &Corpus),
     deleted: &HashSet<&str>,
     ways: Option<&BranchWays>,
-    linked: &dyn Fn(&str) -> bool,
+    linked: &dyn Fn(&str, &str) -> bool,
 ) -> Vec<Diag> {
     let mut out = Vec::new();
     let removed = std::cell::OnceCell::new();
@@ -1833,7 +1834,10 @@ fn in_force_ended(
                 // A defect of the base, and the file holds the document as
                 // before: nothing ends.
                 let same_file = holders.iter().find(|d| d.path == b.path);
-                if old && same_file.is_some_and(|d| !linked(&d.path) && still_holds(config, b, d)) {
+                if old
+                    && same_file
+                        .is_some_and(|d| !linked(&b.path, &d.path) && still_holds(config, b, d))
+                {
                     continue;
                 }
                 // SD205 is silent only where SD201 is a new error.
@@ -1872,7 +1876,7 @@ fn in_force_ended(
         let end = match h {
             None if dropped => End::Deleted,
             None => End::Configuration,
-            Some(h) if linked(&h.path) => End::Link,
+            Some(h) if linked(&b.path, &h.path) => End::Link,
             Some(h) if !h.has_layer() => End::NoType,
             Some(h) if h.ty != b.ty => End::Type(h.ty),
             Some(h) => {
@@ -1902,7 +1906,7 @@ fn in_force_ended(
                                 std::ptr::eq(holder, h) && holder.parsed.reqs[hri].key == r.key;
                             let kept = if holder.ty == b.ty
                                 && in_force(config, holder)
-                                && !linked(&holder.path)
+                                && !linked(&b.path, &holder.path)
                             {
                                 in_place || holder.parsed.reqs[hri].frozen == r.frozen
                             } else {
@@ -2812,7 +2816,7 @@ pub fn gate(
         head,
         &BaseRead::Head,
         None,
-        &|_| false,
+        &|_, _| false,
     )
 }
 
@@ -2824,7 +2828,7 @@ pub fn gate_read(
     head: &Corpus,
     read: &BaseRead,
     ways: Option<&BranchWays>,
-    linked: &dyn Fn(&str) -> bool,
+    linked: &dyn Fn(&str, &str) -> bool,
 ) -> Outcome {
     let mut head_diags = diagnose_against(config, head, lifecycle.or(base));
     let mut budget: Vec<(Diag, bool)> = hard_budget(config, base, head)
