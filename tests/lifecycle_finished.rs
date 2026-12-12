@@ -1323,9 +1323,21 @@ fn row_d_a_delta_applied_by_hand_with_open_tasks_gives_sd915() {
 
 #[test]
 fn row_h_a_task_that_the_branch_deletes_counts_as_open() {
-    route_gives_sd915(&[], true, "t2 (not in the plan of the branch)", |r| {
+    let words = "open task(s) (t2, which the branch took out of the approved plan)";
+    route_gives_sd915(&[], true, words, |r| {
         replan(r, ONE_TASK);
         r.commit("drop the task");
+        r.write("src/dose.py", "x = 2\n");
+        finish(r);
+    });
+}
+
+#[test]
+fn row_h_an_open_task_stays_apart_from_a_deleted_one() {
+    let words = "2 open task(s) (t3; t2, which the branch took out of the approved plan)";
+    route_gives_sd915(&[], true, words, |r| {
+        replan(r, &format!("{ONE_TASK}\n- [ ] t3: Write the docs."));
+        r.commit("replace the task");
         r.write("src/dose.py", "x = 2\n");
         finish(r);
     });
@@ -1518,7 +1530,7 @@ fn an_approver_that_the_pull_request_adds_does_not_drop_a_task() {
     let found = lines(&out, "SD915");
     assert_eq!(found.len(), 1, "{out}");
     assert!(
-        found[0].contains("t2 (not in the plan of the branch)"),
+        found[0].contains("t2, which the branch took out of the approved plan"),
         "{out}"
     );
     assert_eq!(code, 1, "{out}");

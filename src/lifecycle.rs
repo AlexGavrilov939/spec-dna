@@ -4689,11 +4689,17 @@ fn finish_incomplete(ctx: &Ctx, ch: &DiffChange, sole: bool, accept_on: bool) ->
         let approved = approved_tasks(ctx.config, ctx.git, ctx.base, ctx.branch(), &c.dir);
         let open = change::unfinished_tasks(&newest, &approved, &c.slug, accept_on);
         if let (false, Some(anchor)) = (open.is_empty(), anchor) {
+            // A task with a note has a comma, so the list takes semicolons.
+            let separator = if open.iter().any(|(_, gone)| *gone) {
+                "; "
+            } else {
+                ", "
+            };
             let ids: Vec<String> = open
                 .iter()
                 .map(|(t, gone)| {
                     if *gone {
-                        format!("{} (not in the plan of the branch)", t.id)
+                        format!("{}, which the branch took out of the approved plan", t.id)
                     } else {
                         t.id.clone()
                     }
@@ -4708,7 +4714,7 @@ fn finish_incomplete(ctx: &Ctx, ch: &DiffChange, sole: bool, accept_on: bool) ->
                     "the diff deletes the change `{}`, its base status is `{status}`, and its plan has {} open task(s) ({}); `finish` stops on an open task: do each task, or close it with `Skip: <reason>`, then run `spec-dna finish {}`; to drop the change, set the intent to `closed` in an earlier pull request",
                     c.slug,
                     ids.len(),
-                    ids.join(", "),
+                    ids.join(separator),
                     c.slug
                 ),
             ));

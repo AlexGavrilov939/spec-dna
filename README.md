@@ -64,7 +64,7 @@ Then tell your agent what to build, for example: "Close the valve when a sensor 
 
 ## Why a gate
 
-Instructions ask an agent to behave. A gate is a program with no model: it reads your files, not the words of the agent. It checks fixed rules.
+Instructions ask an agent to behave. A gate is a program with no model: it reads your files, not the words of the agent. It checks fixed rules. It lets the allowed ways pass: a `REMOVE` line in an approved spec or a superseding decision ends what is [in force](docs/glossary.md), `spec-dna mv` moves it, and `finish` closes a change.
 
 | The agent tries to | What stops it | Profiles |
 | --- | --- | --- |
@@ -72,8 +72,8 @@ Instructions ask an agent to behave. A gate is a program with no model: it reads
 | remove or retype an accepted decision, a requirement or a rule, or retire a requirement or a rule | SD202, SD205 | `standard`, `strict`; a warning in `lite` |
 | change a file of a plan that nobody approved | SD910 | `standard`, `strict`; a warning in `lite` |
 | prove a requirement with a failed test | SD624, from `check --reports` after the tests | `standard`, `strict` |
-| run `finish` with open tasks, or delete the folder of the change by hand | `finish` stops; SD915 | `finish`: each one; SD915: `standard`, `strict`, a warning in `lite` |
-| finish a higher-risk change with no acceptance record | SD927 | `standard`, `strict` |
+| run `finish` with open tasks, or delete the folder of the change by hand with an open task or a delta that is not applied | `finish` stops; SD915 | `finish`: each one; SD915: `standard`, `strict`, a warning in `lite` |
+| finish a higher-risk change with no [acceptance record](docs/glossary.md) | SD927 | `standard`, `strict` |
 | turn a rule off in the same change | SD503 | each one |
 
 The gate works where something runs it. `init` writes a CI job that runs `check` in a repository with GitHub Actions; elsewhere, add it yourself. That job runs no tests: SD624 needs a test job ([turn reports on](docs/guides/test-reports.md)). The gate does not catch everything: for example, an agent can reverse a decision in an amendment. Read [what the gate does not catch](docs/concepts.md#what-the-gate-does-not-catch) before you rely on it.
@@ -81,7 +81,7 @@ The gate works where something runs it. `init` writes a CI job that runs `check`
 ## The documents stay in order
 
 - A change has a working folder, and `finish` deletes it. git keeps the history.
-- `check` reports a 4th started change by default (SD912: a warning in `standard`, an error in `strict`).
+- `check` reports a 4th [started change](docs/glossary.md) by default (SD912: a warning in `standard`, an error in `strict`).
 - Each document has a size budget. Over the hard budget is an error (SD702; a warning in `lite`).
 - A summary pins the text that it summarizes. When that text changes, `check` fails (SD641, `standard` and `strict`). You add the summaries with `spec-dna layer add summaries`.
 - `context <file>` gives an agent the sections for a file, from the top: stable layers first, and summaries before most of the detail.
@@ -104,7 +104,7 @@ We read the pages of the other tools on 2026-12-11. [The comparison](docs/compar
 
 ## Update
 
-Run the install line again. Then run `spec-dna upgrade` on a clean tree, and commit the paths that it prints. A project with SHA-256 sums in `spec-dna.toml` needs `--pin-file`. A branch on an older pin (0.8.0 or later) keeps working when that older binary is installed beside the new one ([keep 2 versions](docs/quickstart.md#keep-2-versions)).
+Run the install line again. Then run `spec-dna upgrade` on a clean tree, and commit the paths that it prints. A project with SHA-256 sums in `spec-dna.toml` needs `--pin-file <spec-dna-pin.toml>`, a file of [the release](https://github.com/AlexGavrilov939/spec-dna/releases) that you install; save it outside the repository. A branch on an older pin (0.8.0 or later) keeps working when that older binary is installed beside the new one ([keep 2 versions](docs/quickstart.md#keep-2-versions)).
 
 ## Status and evidence
 

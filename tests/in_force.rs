@@ -724,8 +724,9 @@ fn row_19_a_layer_that_stops_to_keep_gives_sd205() {
             c.not_kept = d.layer;
             write_config(&r, &c);
             let result = gate(&r);
+            // The document did not move: the message names spec-dna.toml.
             let end = format!(
-                "puts it in the layer `{}`, which does not keep documents forever",
+                "does not keep it after the change of spec-dna.toml: its layer `{}` does not keep documents forever",
                 d.layer
             );
             f.expect_sd205("row 19, keep", profile, &result, d, &[&end]);
