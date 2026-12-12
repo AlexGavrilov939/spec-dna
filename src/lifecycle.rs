@@ -4341,11 +4341,25 @@ pub fn stricter_finish(
     diff: &Diff,
     found: &mut Vec<Diag>,
 ) -> Result<(), String> {
+    // SD915 needs an artifact that leaves or that changes its status. A tick or
+    // another edit of the text starts no second run of the checks, and no git
+    // program of it.
+    let ends = |doc: u32| {
+        let was = &base.docs[doc as usize];
+        head.by_path
+            .get(&was.path)
+            .is_none_or(|&i| head.docs[i as usize].status_str() != was.status_str())
+    };
     let started: Vec<String> = change::collect(base)
         .into_iter()
         .filter(|c| c.intent_status() == "accepted")
+        .filter(|c| {
+            [&c.intent, &c.spec, &c.plan]
+                .into_iter()
+                .flatten()
+                .any(|a| ends(a.doc))
+        })
         .map(|c| format!("{}/", c.dir))
-        .filter(|dir| diff.files.iter().any(|(f, _)| f.starts_with(dir.as_str())))
         .collect();
     if started.is_empty() {
         return Ok(());

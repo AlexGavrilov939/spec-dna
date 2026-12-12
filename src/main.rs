@@ -2192,24 +2192,42 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         };
         // Else the 2 configurations are one.
         let has = |end: &str| diff.files.iter().any(|(p, _)| p.ends_with(end));
-        if has(config::FILE_NAME)
-            && has(".md")
-            && let Some((old, new)) = config_texts(repo, rev)?
-            && same_pin(&old, &new)
-            && let Ok(base_config) = config::Config::parse(&old)
-        {
-            let snap = Snapshot::at(repo, rev)?;
-            let loaded_base = repo::load(repo, &base_config, &[&snap], !a.no_cache, false)?;
-            lifecycle::stricter_finish(
-                &base_config,
-                &repo.git,
-                head,
-                &loaded_base.corpora[0],
-                rev,
-                diff,
-                &mut report.diags,
-            )
-            .map_err(Fatal::Io)?;
+        if has(config::FILE_NAME) && has(".md") {
+            // Where the gate base is this commit, `own_base` has read the base
+            // with its own configuration already, or has found no second one:
+            // the 2 are equal, or the pin moves.
+            let read_here = base_commit.as_deref() == Some(rev.as_str());
+            let loaded_base;
+            let other = match &own_base {
+                Some(OwnBase::Read(bc, corpus)) if read_here => {
+                    Some((bc.as_ref(), corpus.as_ref()))
+                }
+                _ if read_here => None,
+                _ => match config_texts(repo, rev)? {
+                    Some((old, new)) if same_pin(&old, &new) => match config::Config::parse(&old) {
+                        Ok(bc) => {
+                            let snap = Snapshot::at(repo, rev)?;
+                            let loaded = repo::load(repo, &bc, &[&snap], !a.no_cache, false)?;
+                            loaded_base = (bc, loaded);
+                            Some((&loaded_base.0, &loaded_base.1.corpora[0]))
+                        }
+                        Err(_) => None,
+                    },
+                    _ => None,
+                },
+            };
+            if let Some((base_config, base_tree)) = other {
+                lifecycle::stricter_finish(
+                    base_config,
+                    &repo.git,
+                    head,
+                    base_tree,
+                    rev,
+                    diff,
+                    &mut report.diags,
+                )
+                .map_err(Fatal::Io)?;
+            }
         }
     }
     outcome
