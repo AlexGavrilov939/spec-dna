@@ -1,6 +1,6 @@
 # The spec-dna configuration of this repository (docs/config.md).
 # docs/dev/0.6.0.md, section "Step 5 self-adoption", gives the reasons.
-spec-dna = "0.9.2"
+spec-dna = "0.9.3"
 
 [[roots]]
 path = "docs"

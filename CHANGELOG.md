@@ -4,6 +4,12 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-12
+
+0.9.3 closes 2 holes of the gate (#257, #263), and the front page fits a phone. [Full notes](docs/releases/0.9.3.md).
+
+Upgrade from 0.9.2: install 0.9.3, run `spec-dna upgrade --pin-file <spec-dna-pin.toml>` on a clean tree, and commit the paths that it prints. Some pull requests that passed in 0.9.2 now fail: the notes list them.
+
 - SD915 reports an open task of a started change whose folder the diff deletes, also with code or a delta, and `finish` counts a task that the branch deleted from the approved plan ([diagnostics](docs/diagnostics.md#checks-of-the-change-lifecycle)).
 - SD205 reports a document in force that ends with no way of its type, and `was-type` lifts SD202 only for a `research` document ([diagnostics](docs/diagnostics.md#ids-and-keys-sd201-to-sd205)).
 - The front page fits a phone: the comparison table has 4 columns, the diagram has a vertical file for a narrow screen, and the recording shows a command and its output from its first frame.
@@ -383,7 +389,8 @@ A local tag for the first demo. It was not published. [Full notes](docs/releases
 - The warnings SD606 and SD607, and `init`.
 - `transcript` counts the spec-dna commands of an agent.
 
-[Unreleased]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.9.3...HEAD
+[0.9.3]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.8.2...v0.9.0

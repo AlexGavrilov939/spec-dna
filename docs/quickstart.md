@@ -309,7 +309,7 @@ You install one global binary, but each branch of a project can pin another vers
 spec-dna runs the binary of the pin when all of these conditions are true:
 
 - The pin in `spec-dna.toml` is 3 numbers, for example `0.8.2`.
-- The pin is 0.8.0 or later, and older than your binary. For the binary 0.9.2, the pins 0.8.0, 0.8.1, 0.8.2, 0.9.0 and 0.9.1 qualify. The pins 0.7.9, 0.9.3 and 1.0.0 do not.
+- The pin is 0.8.0 or later, and older than your binary. For the binary 0.9.3, the pins 0.8.0, 0.8.1, 0.8.2, 0.9.0, 0.9.1 and 0.9.2 qualify. The pins 0.7.9, 0.9.3 and 1.0.0 do not.
 - The file `<versions>/<pin>/bin/spec-dna` exists. On Windows, the file is `spec-dna.exe`.
 - Your binary is not the build of the checkout of spec-dna itself (a tree binary).
 
@@ -320,7 +320,7 @@ The folder `<versions>` is the value of the variable `SPEC_DNA_VERSIONS`, when i
 The command prints one line on stderr, then runs the older binary with the same arguments, the same folder and the same streams. The output, the `--json` text and the exit code are those of the older binary:
 
 ```text
-spec-dna: spec-dna.toml pins 0.8.2, and this binary is 0.9.2; it runs /home/you/.local/share/spec-dna/versions/0.8.2/bin/spec-dna
+spec-dna: spec-dna.toml pins 0.8.2, and this binary is 0.9.3; it runs /home/you/.local/share/spec-dna/versions/0.8.2/bin/spec-dna
 ```
 
 The older binary has no rule of the newer one. For example, a binary of 0.8.2 does not know `classify`, so it exits with code 2 for that command.

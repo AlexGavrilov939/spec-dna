@@ -1753,7 +1753,7 @@ change dose: class routine, proposal higher-risk (moment code)
 With `--json`, the output is one object:
 
 ```json
-{"version":"0.9.2","base":"3f2a9c1b7e0d4a11...","changes":[{"slug":"dose","class":"routine","proposal":"higher-risk","moment":"code","below":true,"implements":null,"rows":[{"row":"watch","floor":"higher-risk","text":"`ci/test.yml` matches `ci/**` of `watch-paths`","path":"ci/test.yml","glob":"ci/**"}]}],"diff":null,"notes":[]}
+{"version":"0.9.3","base":"3f2a9c1b7e0d4a11...","changes":[{"slug":"dose","class":"routine","proposal":"higher-risk","moment":"code","below":true,"implements":null,"rows":[{"row":"watch","floor":"higher-risk","text":"`ci/test.yml` matches `ci/**` of `watch-paths`","path":"ci/test.yml","glob":"ci/**"}]}],"diff":null,"notes":[]}
 ```
 
 `base` is a commit, or `null`. `class` is a string, or `null` for an intent with no valid `class`. `below` is true when the class (`routine` when it is not set) is below the proposal. `implements` is the id of a field that counts, else `null`.
@@ -2809,7 +2809,7 @@ Each command that reads the pin of `spec-dna.toml` runs the installed binary of 
 - the pin is 0.8.0 or later;
 - the pin is older than this binary.
 
-For example, the binary 0.9.2 runs the binary of the pin 0.8.0, 0.8.1, 0.8.2, 0.9.0 or 0.9.1. The binary of the pin is the file `<versions>/<pin>/bin/spec-dna`. [Keep 2 versions](quickstart.md#keep-2-versions) gives the folder `<versions>` and the install steps.
+For example, the binary 0.9.3 runs the binary of the pin 0.8.0, 0.8.1, 0.8.2, 0.9.0, 0.9.1 or 0.9.2. The binary of the pin is the file `<versions>/<pin>/bin/spec-dna`. [Keep 2 versions](quickstart.md#keep-2-versions) gives the folder `<versions>` and the install steps.
 
 | Command | Binary of the pin installed | Not installed |
 | --- | --- | --- |
