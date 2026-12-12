@@ -19,7 +19,7 @@ status: approved
 - [x] t1: Correct the front page and add the 2 glossary terms. Files: `README.md`, `docs/glossary.md`. Verify: `cargo test --test readme` and `python3 scripts/site.py links`. Hours: 1.
 - [x] t2: Change the 2 messages, with a failing test first. Files: `src/check.rs`, `src/lifecycle.rs`, `tests/in_force.rs`, `tests/lifecycle_finished.rs`. Verify: `cargo test --test in_force --test lifecycle_finished`. Hours: 1.
 - [x] t3: Write the release page sentence and the CHANGELOG line, and set the date of the tag. Files: `CHANGELOG.md`, `docs/releases/0.9.3.md`. Verify: `cargo test --test changelog` and `scripts/release-notes.sh 0.9.3`. Hours: 1.
-- [ ] t4: Run `checker` on the commits since `07337bf6`, prove `upgrade` on projects of 0.9.2, and run the paired benchmark against v0.9.2. Files: none. Verify: the commands of the `Proof` section. Hours: 2.
+- [x] t4: Run `checker` on the commits since `07337bf6`, prove `upgrade` on projects of 0.9.2, and run the paired benchmark against v0.9.2. Files: none. Verify: the commands of the `Proof` section. Hours: 2.
 
 ## Risks
 
