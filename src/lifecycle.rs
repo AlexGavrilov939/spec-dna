@@ -4323,7 +4323,36 @@ fn record_checks(
     Ok(out)
 }
 
-/// SD915 for one deleted change whose base status is not `closed`. A change
+/// The tasks of the approved plan of the change in `folder`: those of the plan of
+/// the base tree, or, where an approval commit of the branch approves a text of
+/// the plan (ADR 0012), those of that text.
+pub fn approved_tasks(
+    config: &Config,
+    git: &Git,
+    base: &Corpus,
+    branch: Option<&Branch>,
+    folder: &str,
+) -> Vec<change::PlanTask> {
+    let Some(ch) = change::collect(base).into_iter().find(|c| c.dir == folder) else {
+        return Vec::new();
+    };
+    let path = ch.plan.as_ref().map_or_else(
+        || format!("{folder}/plan.md"),
+        |a| base.docs[a.doc as usize].path.clone(),
+    );
+    let approved = branch.filter(|b| b.stopped().is_none()).and_then(|b| {
+        let commit = b.commit_at(b.last_approval(&path)?)?;
+        let text = git.read_at(&[(commit.to_string(), path.clone())]).ok()?;
+        let doc = Arc::new(parse(&String::from_utf8_lossy(text.first()?.as_ref()?)));
+        let corpus = Corpus::build(config, vec![path.clone()], vec![(path.clone(), doc)]);
+        corpus.docs.first().map(change::plan_tasks)
+    });
+    approved.unwrap_or_else(|| ch.tasks(base))
+}
+
+/// SD915 for one deleted change whose base status is not `closed`. A change that
+/// the base has `accepted` also needs each task of the newest plan closed, and
+/// no open task of the approved plan gone (0.9.3). A change
 /// with a delta needs each line applied in the head (design, T3). The lines
 /// come from the base tree, so a correction in the same pull request does not
 /// count. A change with no delta needs a changed `Files` path or a changed
@@ -4338,10 +4367,13 @@ fn finish_incomplete(ctx: &Ctx, ch: &DiffChange, sole: bool, accept_on: bool) ->
         "" => "none",
         s => s,
     };
+    // A change that the base has `accepted` is started: its tasks count.
+    let started = status == "accepted" && matches!(ch.side, Side::Base);
     let lines = c.delta(ctx.base);
-    if let (false, Some(a)) = (lines.is_empty(), &c.spec) {
+    let mut out = Vec::new();
+    let delta = !lines.is_empty() && c.spec.is_some();
+    if let (true, Some(a)) = (delta, &c.spec) {
         let spec = &ctx.base.docs[a.doc as usize];
-        let mut out = Vec::new();
         let items = change::section_items(spec, ItemSection::Delta);
         for (line, item) in lines.iter().zip(items) {
             let (target, what) = match (change::applied(line, ctx.base, ctx.head), &line.parsed) {
@@ -4371,7 +4403,51 @@ fn finish_incomplete(ctx: &Ctx, ch: &DiffChange, sole: bool, accept_on: bool) ->
                 ),
             ));
         }
-        return out;
+        if !started {
+            return out;
+        }
+    }
+    let anchor = c.intent.as_ref().or(c.plan.as_ref()).or(c.spec.as_ref());
+    // The newest plan: the last text of the branch, else the plan of the base.
+    let newest = || match ch.branch(ctx).filter(|b| b.has_plan) {
+        Some(b) => b.tasks.clone(),
+        None => c.tasks(ctx.base),
+    };
+    if started {
+        let newest = newest();
+        let approved = approved_tasks(ctx.config, ctx.git, ctx.base, ctx.branch(), &c.dir);
+        let open = change::unfinished_tasks(&newest, &approved, &c.slug, accept_on);
+        if let (false, Some(anchor)) = (open.is_empty(), anchor) {
+            let ids: Vec<String> = open
+                .iter()
+                .map(|(t, gone)| {
+                    if *gone {
+                        format!("{} (not in the plan of the branch)", t.id)
+                    } else {
+                        t.id.clone()
+                    }
+                })
+                .collect();
+            out.push(crate::check::diag(
+                &ctx.base.docs[anchor.doc as usize],
+                1,
+                Code::FinishIncomplete,
+                "",
+                format!(
+                    "the diff deletes the change `{}`, its base status is `{status}`, and its plan has {} open task(s) ({}); `finish` stops on an open task: do each task, or close it with `Skip: <reason>`, then run `spec-dna finish {}`; to drop the change, set the intent to `closed` in an earlier pull request",
+                    c.slug,
+                    ids.len(),
+                    ids.join(", "),
+                    c.slug
+                ),
+            ));
+            return out;
+        }
+        // The plan says that the work is done (D87), or the delta lines say what
+        // is not.
+        if delta || !newest.is_empty() {
+            return out;
+        }
     }
     let prefix = format!("{}/", c.dir);
     let files_changed = ctx
@@ -4388,14 +4464,10 @@ fn finish_incomplete(ctx: &Ctx, ch: &DiffChange, sole: bool, accept_on: bool) ->
     if hash_changed {
         return Vec::new();
     }
-    let Some(anchor) = c.intent.as_ref().or(c.plan.as_ref()).or(c.spec.as_ref()) else {
+    let Some(anchor) = anchor else {
         return Vec::new();
     };
-    // The newest plan: the last text of the branch, else the plan of the base.
-    let tasks = match ch.branch(ctx).filter(|b| b.has_plan) {
-        Some(b) => b.tasks.clone(),
-        None => c.tasks(ctx.base),
-    };
+    let tasks = newest();
     let open = change::open_tasks(&tasks, &c.slug, accept_on);
     if !tasks.is_empty() && open.is_empty() {
         return Vec::new();

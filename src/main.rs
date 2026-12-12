@@ -5240,7 +5240,19 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     } else {
         None
     };
+    // The approved plan of step 0: a task that the branch deleted stays open.
+    let approved = match base.as_ref() {
+        Some(base) => {
+            let branch = (cfg.change_approval == config::Approval::Branch)
+                .then_some(base_rev.as_deref())
+                .flatten()
+                .map(|rev| approval::Branch::read(&cfg, &repo.git, rev, base, &head));
+            lifecycle::approved_tasks(&cfg, &repo.git, base, branch.as_ref(), &folder)
+        }
+        None => Vec::new(),
+    };
     let cx = finish::Ctx {
+        approved: &approved,
         config: &cfg,
         head: &head,
         base: base.as_ref(),

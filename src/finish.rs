@@ -97,6 +97,10 @@ pub struct Ctx<'a> {
     pub base: Option<&'a Corpus>,
     /// The diff of the working tree against the lifecycle base.
     pub diff: Option<&'a Diff>,
+    /// The tasks of the approved plan of the change
+    /// ([`lifecycle::approved_tasks`]). Step 0 stops for one that is open and
+    /// that the plan of `head` does not have.
+    pub approved: &'a [change::PlanTask],
     /// The folder of the change, from the repository root, with no final `/`.
     pub folder: &'a str,
     /// Each tracked file of the folder, from the repository root.
@@ -397,19 +401,24 @@ const OPEN_TASKS_SHOWN: usize = 10;
 /// the first open tasks (at most `OPEN_TASKS_SHOWN`, the text cut at 60
 /// characters), and then the ids of the others, so that no open task is left
 /// out.
-fn open_tasks_reason(open: &[change::PlanTask], slug: &str) -> String {
+fn open_tasks_reason(open: &[(&change::PlanTask, bool)], slug: &str) -> String {
     let shown: Vec<String> = open
         .iter()
         .take(OPEN_TASKS_SHOWN)
-        .map(|t| {
+        .map(|(t, gone)| {
             let text: String = t.text.chars().take(60).collect();
-            format!("{}: {}", t.id, text.trim_end())
+            let note = if *gone {
+                " (not in the plan of the branch)"
+            } else {
+                ""
+            };
+            format!("{}{note}: {}", t.id, text.trim_end())
         })
         .collect();
     let rest: Vec<&str> = open
         .iter()
         .skip(OPEN_TASKS_SHOWN)
-        .map(|t| t.id.as_str())
+        .map(|(t, _)| t.id.as_str())
         .collect();
     let more = if rest.is_empty() {
         String::new()
@@ -418,7 +427,7 @@ fn open_tasks_reason(open: &[change::PlanTask], slug: &str) -> String {
     };
     // A task that names `spec-dna finish` with no slug, or with another one,
     // gets a hint: only the real slug closes a task with `finish`.
-    let hint = if open.iter().any(|t| t.mentions_finish()) {
+    let hint = if open.iter().any(|(t, _)| t.mentions_finish()) {
         format!("; a task closes with `finish` only when its text names `spec-dna finish {slug}`")
     } else {
         String::new()
@@ -464,10 +473,7 @@ pub fn plan(cx: &Ctx) -> Result<Plan, Failure> {
     {
         // A task that names `spec-dna finish <slug>` closes with `finish`.
         let tasks = ch.tasks(head);
-        let open: Vec<change::PlanTask> = change::open_tasks(&tasks, &ch.slug, cx.accept_on)
-            .into_iter()
-            .cloned()
-            .collect();
+        let open = change::unfinished_tasks(&tasks, cx.approved, &ch.slug, cx.accept_on);
         if !open.is_empty() {
             return stop(0, open_tasks_reason(&open, &ch.slug), Vec::new());
         }
@@ -2506,6 +2512,7 @@ mod tests {
             head: &head,
             base: Some(&base),
             diff: None,
+            approved: &[],
             folder: "docs/intent/dose",
             folder_files: &folder_files,
             read: &read,

@@ -1126,6 +1126,26 @@ pub fn next_open_task_in<'a>(
     open.find(|t| !t.by_person()).or(Some(first))
 }
 
+/// The tasks that stop `finish` at step 0 and give SD915: the open tasks of the
+/// `newest` plan, then each open task of the `approved` plan that the newest
+/// plan does not have, by its id. The flag is true for the second kind.
+pub fn unfinished_tasks<'a>(
+    newest: &'a [PlanTask],
+    approved: &'a [PlanTask],
+    slug: &str,
+    accept_on: bool,
+) -> Vec<(&'a PlanTask, bool)> {
+    let gone = open_tasks(approved, slug, accept_on)
+        .into_iter()
+        .filter(|a| !newest.iter().any(|t| t.id == a.id))
+        .map(|t| (t, true));
+    open_tasks(newest, slug, accept_on)
+        .into_iter()
+        .map(|t| (t, false))
+        .chain(gone)
+        .collect()
+}
+
 /// The open tasks of `tasks` ([`PlanTask::is_open`]), in the order of the file.
 pub fn open_tasks<'a>(tasks: &'a [PlanTask], slug: &str, accept_on: bool) -> Vec<&'a PlanTask> {
     tasks
