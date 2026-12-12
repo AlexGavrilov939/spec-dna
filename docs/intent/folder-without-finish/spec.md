@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD915 reports a change folder that leaves the tree with an open task: spec
 
@@ -7,7 +7,7 @@ status: approved
 
 None. This repository has no layer of requirements. The change sets these rules. [The design of 0.9.3](../../dev/0.9.3.md) gives the reasons (D155 and D156).
 
-Rule 1 (trigger): the rules apply to a change whose folder the base tree has and the head tree has not, and whose intent has the status `accepted` in the base. A base intent `closed` gives nothing. A base intent `draft` keeps the rule of 0.9.2. Rule 1 also applies when the diff removes the `intent.md` of a change whose intent is `accepted` in the base, or a `spec.md` or `plan.md` that is `approved` in the base, while another artifact of the change stays. Only `finish` removes an artifact of a started change, and a `draft` spec or plan can go. A change whose intent is `accepted` in the base and neither `accepted` nor `closed` in the head counts too, where SD401 is no error. These 2 cases give one SD915 for each artifact, on the artifact of the base: ``the diff removes `<path>` `` or ``the diff takes `<path>` out of the status `accepted` ``.
+Rule 1 (trigger): the rules apply to a change whose folder the base tree has and the head tree has not, and whose intent has the status `accepted` in the base. A base intent `closed` gives nothing. A base intent `draft` keeps the rule of 0.9.2. Rule 1 also applies when the diff removes the `intent.md` of a change whose intent is `accepted` in the base, or a `spec.md` or `plan.md` that is `approved` in the base, while another artifact of the change stays. Only `finish` removes an artifact of a started change, and a `draft` spec or plan can go. An intent that is `accepted` in the base and neither `accepted` nor `closed` in the head counts too, and so does a `spec.md` or `plan.md` that is `approved` in the base and not in the head. No severity of SD401 changes this: a pull request can set SD401 down, and the next one deletes the folder. These 2 cases give one SD915 for each artifact, on the artifact of the base: ``the diff removes `<path>` `` or ``the diff takes `<path>` out of the status `<status>` ``.
 
 Rule 2 (open task): each open task of the newest plan gives SD915, also when the diff changes a `Files` path or a requirement hash, and also for a change with a delta. A task is open by the filter of step 0 of `finish`: it is not done, it is not skipped with a reason, it is not a duplicate, and it does not name `spec-dna finish <slug>` (or `spec-dna accept <slug>`, where the record is on).
 
