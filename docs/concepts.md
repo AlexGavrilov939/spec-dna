@@ -137,7 +137,7 @@ The gate checks fixed rules on files and git. It does not read the meaning of a 
   - A deletion by hand that ticks each task, applies the delta and, where the change needs one, adds a valid acceptance record passes as a `finish`: `check` reads the effects of `finish`, and a tick is the word of the agent.
   - The status `closed` and then a deletion is the way to drop a change. It also drops the delta and the record of code that merged before.
   - A merge queue that squashes gives SD915 for a pull request that ticked its tasks and ran `finish`. Tick the tasks in an earlier pull request.
-  - A pull request that changes only `spec-dna.toml` can turn SD915 off or set `policy = "none"`. A later pull request can then pass.
+  - A pull request that changes only `spec-dna.toml` can turn SD915 off or set `policy = "none"`. A later pull request can then pass. In the pull request that deletes the folder, the configuration of the base still counts.
   - In `lite`, SD915 is a warning.
 - Work with no intent and no plan passes the checks of the change process.
 - A file outside a plan is at most a warning (SD913).
