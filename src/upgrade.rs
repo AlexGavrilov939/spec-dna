@@ -2837,7 +2837,6 @@ mod tests {
                 f
             },
             texts: None,
-            links: Default::default(),
         }
         .overlaid(&ov);
         let got: BTreeSet<&str> = snap.files.iter().map(|e| e.path.as_str()).collect();

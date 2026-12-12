@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD205 reports a document in force that ends with no way of its type: plan
 
@@ -20,9 +20,6 @@ status: approved
 - `docs/guides/existing-repo.md` The way to pass the SD205 of `import`.
 - `docs/guides/upgrade-0.5.md` The range of the proof of `upgrade`.
 - `src/main.rs` The base of rule 8 goes to SD205.
-- `src/git.rs` The paths that the index has as symbolic links.
-- `src/repo.rs` The load of a symbolic link: it is not cached.
-- `src/index.rs` The format of the cache.
 - `src/upgrade_proof.rs` The proof counts SD205.
 - `src/upgrade.rs` The note of `upgrade`.
 - `docs/diagnostics.md` The section "Ids and keys": the rows of SD202 and SD205.
