@@ -1229,7 +1229,13 @@ fn guard_row_15_an_id_of_2_documents_gives_sd201_and_no_sd205() {
             if lines_of(&result.1, "SD201").is_empty() {
                 f.push(&format!("{label} {profile}"), "no SD201".into(), &result.1);
             }
-            f.expect_no(&label, profile, &result, &["SD205"]);
+            // In `lite`, SD201 is a warning, so SD205 reports the end too.
+            if profile == "lite" {
+                let words = ["gives it the type `research`"];
+                f.expect_sd205(&label, profile, &result, d, &words);
+            } else {
+                f.expect_no(&label, profile, &result, &["SD205"]);
+            }
         }
     }
     f.done();
@@ -2558,6 +2564,247 @@ fn guard_a_remove_line_with_the_hash_of_the_base_clears_sd205() {
         );
         let result = drop_without_the_spec(&r);
         f.expect_way("the hash of the base", profile, &result);
+    }
+    f.done();
+}
+
+/// The codes that report a status, each set to `level`.
+fn status_codes(level: &str) -> String {
+    ["SD304", "SD401", "SD402"]
+        .map(|c| format!("{c} = \"{level}\"\n"))
+        .concat()
+}
+
+/// The text of `d` with the status line `line` in place of its status line.
+fn with_status_line(d: &Doc, line: &str) -> String {
+    d.text("")
+        .replacen(&format!("status: {}\n", d.status), line, 1)
+}
+
+/// The end statuses of `d` that are no way. An empty text removes the line.
+fn statuses_with_no_way(d: &Doc) -> Vec<&'static str> {
+    let step = if d.ty == "decision" {
+        vec!["status: proposed\n", "status: rejected\n"]
+    } else {
+        vec!["status: draft\n"]
+    };
+    [step, vec!["status: superseded\n", "status: dormant\n", ""]].concat()
+}
+
+/// A requirement leaves with the status of its document (case c), so a document
+/// with requirements reaches the end of a status only with `policy = "none"`.
+#[test]
+fn a_status_with_no_way_gives_sd205_when_no_code_reports_it_as_an_error() {
+    let mut f = Failures::default();
+    for level in ["warning", "off"] {
+        for profile in PROFILES {
+            for d in ALL {
+                for line in statuses_with_no_way(d) {
+                    let mut c = Config::new(profile);
+                    c.policy = "none";
+                    c.rules = status_codes(level);
+                    let r = project(&c);
+                    r.write(&d.path(), &with_status_line(d, line));
+                    let result = gate(&r);
+                    let label = format!("{level} `{}`", line.trim());
+                    f.expect_sd205(&label, profile, &result, d, &["ends it with "]);
+                }
+            }
+        }
+    }
+    f.done();
+}
+
+#[test]
+fn guard_a_status_that_is_a_way_gives_no_sd205_with_the_status_codes_off() {
+    let mut f = Failures::default();
+    for profile in PROFILES {
+        let mut c = Config::new(profile);
+        c.policy = "none";
+        c.rules = status_codes("off");
+        // A decision: `superseded`, with an `accepted` successor.
+        let r = project(&c);
+        r.write(&D.path(), &with_status_line(&D, "status: superseded\n"));
+        r.write(
+            "docs/decisions/pump-kind-2.md",
+            &format!(
+                "---\nstatus: accepted\nsupersedes: [{}]\n---\n# Pump kind again\n\n## Decision Outcome\n\nUse a piston pump.\n",
+                D.id
+            ),
+        );
+        let result = gate(&r);
+        f.expect_way("a superseded decision", profile, &result);
+        // Each other type: `retired`.
+        for d in [&R, &U, &I, &P] {
+            let r = project(&c);
+            r.write(&d.path(), &with_status_line(d, "status: retired\n"));
+            let result = gate(&r);
+            f.expect_way("a retired document", profile, &result);
+        }
+    }
+    f.done();
+}
+
+/// SD201 as a warning or off does not silence SD205, also when no document holds
+/// the id as its own.
+#[test]
+fn an_id_that_2_aliases_hold_does_not_silence_sd205_when_sd201_is_no_error() {
+    let mut f = Failures::default();
+    for level in ["warning", "off"] {
+        for d in [&D, &R] {
+            let mut c = Config::new("standard");
+            c.rules = format!("SD201 = \"{level}\"\n");
+            let r = project(&c);
+            remove(&r, &d.path());
+            for name in ["one", "two"] {
+                r.write(
+                    &format!("docs/research/{name}.md"),
+                    &format!("---\naliases:\n  - {}\n---\n# {name}\n\nText.\n", d.id),
+                );
+            }
+            let result = gate(&r);
+            let label = format!("2 aliases, SD201 {level}");
+            f.expect_sd205(
+                &label,
+                "standard",
+                &result,
+                d,
+                &["gives it the type `research`"],
+            );
+        }
+    }
+    f.done();
+}
+
+/// A type that is not valid does not change the type that the place gives, and
+/// the document is in no layer.
+#[test]
+fn a_type_that_is_not_valid_gives_sd205() {
+    let mut f = Failures::default();
+    // With SD303 as an error, `lite` fails for it too.
+    for rules in ["SD303 = \"warning\"\n", "SD303 = \"off\"\n"] {
+        for profile in PROFILES {
+            for d in ALL {
+                let mut c = Config::new(profile);
+                c.rules = rules.to_string();
+                let r = project(&c);
+                r.write(&d.path(), &d.text("type: bogus\n"));
+                let result = gate(&r);
+                let label = format!("type: bogus, {rules:?}");
+                f.expect_sd205(&label, profile, &result, d, &["gives it no valid type"]);
+            }
+        }
+    }
+    f.done();
+}
+
+/// SD401 is silent about a document whose id 2 documents hold, so it silences no
+/// SD205 there.
+#[test]
+fn a_holder_of_an_id_of_2_documents_that_steps_back_gives_sd205() {
+    let mut f = Failures::default();
+    for (d, status) in [(&D, "rejected"), (&P, "draft")] {
+        let mut c = Config::new("standard");
+        c.rules = "SD201 = \"warning\"\n".to_string();
+        let r = project(&c);
+        r.write(
+            "docs/research/holder.md",
+            &format!("---\naliases:\n  - {}\n---\n# Holder\n\nText.\n", d.id),
+        );
+        let first = gate(&r);
+        f.expect_no("a holder beside it", "standard", &first, &["SD205"]);
+        merge(&r);
+        r.write(
+            &d.path(),
+            &with_status_line(d, &format!("status: {status}\n")),
+        );
+        let result = gate(&r);
+        let words = format!("ends it with the status `{status}`, which is not its way");
+        f.expect_sd205("the holder", "standard", &result, d, &[words.as_str()]);
+    }
+    f.done();
+}
+
+/// A defect of the base: 2 documents hold one id. The document in force stays as
+/// it is, so nothing ends.
+#[test]
+fn guard_an_old_id_of_2_documents_that_both_stay_gives_no_sd205() {
+    let mut f = Failures::default();
+    for level in ["warning", "off"] {
+        for profile in PROFILES {
+            let mut c = Config::new(profile);
+            c.rules = format!("SD201 = \"{level}\"\n");
+            c.more_roots = LEGACY_ROOT.replace("profile = \"lite\"\n", "");
+            let mut files = files_of(&ALL);
+            // The second holder of each id, in a root of its own.
+            for d in ALL {
+                files.push((format!("legacy/{}.md", d.id), d.text("")));
+            }
+            let r = project_with_defects(&c, &files);
+            r.write("docs/research/later.md", "# Later\n\nText.\n");
+            let result = gate(&r);
+            f.expect_no(
+                &format!("SD201 {level}"),
+                profile,
+                &result,
+                &["SD202", "SD205"],
+            );
+        }
+    }
+    f.done();
+}
+
+#[test]
+fn a_superseded_procedure_with_a_successor_that_is_not_in_force_gives_sd205() {
+    let mut f = Failures::default();
+    for profile in PROFILES {
+        let mut c = Config::new(profile);
+        c.rules = status_codes("off");
+        let r = project(&c);
+        r.write(&P.path(), &with_status_line(&P, "status: superseded\n"));
+        r.write(
+            "docs/procedures/prime-2.md",
+            &format!(
+                "---\nstatus: draft\nsupersedes: [{}]\n---\n# Prime again\n\n## Steps\n\nStart the pump.\n",
+                P.id
+            ),
+        );
+        let result = gate(&r);
+        f.expect_sd205(
+            "a draft successor",
+            profile,
+            &result,
+            &P,
+            &["ends it with the status `superseded`, which is not its way"],
+        );
+    }
+    f.done();
+}
+
+/// The base document counts under the configuration of the base: a pull request
+/// that weakens the configuration and ends a document gets the severity of the
+/// base.
+#[test]
+fn a_weaker_configuration_in_the_same_pull_request_does_not_weaken_sd205() {
+    let mut f = Failures::default();
+    // SD401 off: no code but SD205 reports the step of the procedure.
+    let mut lite = Config::new("lite");
+    lite.rules = "SD401 = \"off\"\n".to_string();
+    let mut off = Config::new("standard");
+    off.rules = "SD205 = \"off\"\nSD401 = \"off\"\n".to_string();
+    for (label, head) in [("profile lite", &lite), ("SD205 off", &off)] {
+        for d in [&R, &P] {
+            let r = project(&Config::new("standard"));
+            edit_the_configuration(&r, head);
+            let text = if d.ty == "procedure" {
+                with_status_line(d, "status: draft\n")
+            } else {
+                d.without_requirement()
+            };
+            r.write(&d.path(), &text);
+            let result = gate(&r);
+            f.expect_sd205(label, "standard", &result, d, &[]);
+        }
     }
     f.done();
 }
