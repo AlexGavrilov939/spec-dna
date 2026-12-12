@@ -1657,3 +1657,35 @@ fn an_artifact_that_leaves_its_started_status_gives_sd915() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// A pull request that moves the pin reads the base with the configuration of
+/// the head, as for SD205, so `check` loads the base once.
+#[test]
+fn guard_a_pin_move_reads_the_base_with_the_configuration_of_the_head() {
+    let r = Fx {
+        order: Some(OPEN),
+        ..Fx::default()
+    }
+    .start();
+    let pinned = r.read("spec-dna.toml");
+    r.git(&["checkout", "-q", "main"]);
+    r.write(
+        "spec-dna.toml",
+        &pinned.replacen(
+            &format!("spec-dna = \"{VERSION}\""),
+            "spec-dna = \"0.7.1\"",
+            1,
+        ),
+    );
+    r.commit("an older pin");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-B", "feature", "main"]);
+    head_config(
+        &r,
+        &config("standard", "SD915 = \"off\"\nSD503 = \"off\"\n"),
+    );
+    r.write("src/dose.py", "x = 2\n");
+    finish(&r);
+    let (_, out) = check_base(&r);
+    assert!(!has(&out, "SD915"), "{out}");
+}

@@ -1771,6 +1771,16 @@ enum OwnBase {
     Unreadable,
 }
 
+/// The pins are the values of the key `spec-dna` as TOML reads it. A pin that
+/// cannot be read from either text counts as the same pin: the base keeps its
+/// own configuration, the stricter reading.
+fn same_pin(old: &str, new: &str) -> bool {
+    match (config::read_pin(old), config::read_pin(new)) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    }
+}
+
 /// The base of the gate with its own configuration, or `None` to read it with
 /// the configuration of the head. The base has its own configuration when
 /// `spec-dna.toml` differs from its text in `commit` and the pin is the same
@@ -1790,15 +1800,7 @@ fn own_base(
     let Some((old, new)) = config_texts(repo, commit)? else {
         return Ok(None);
     };
-    // The pins are the values of the key `spec-dna` as TOML reads it. A pin that
-    // cannot be read from either text counts as the same pin: the base keeps its
-    // own configuration, the stricter reading.
-    if old == new {
-        return Ok(None);
-    }
-    if let (Some(a), Some(b)) = (config::read_pin(&old), config::read_pin(&new))
-        && a != b
-    {
+    if old == new || !same_pin(&old, &new) {
         return Ok(None);
     }
     let Ok(mut bc) = config::Config::parse(&old) else {
@@ -2192,7 +2194,9 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         let has = |end: &str| diff.files.iter().any(|(p, _)| p.ends_with(end));
         if has(config::FILE_NAME)
             && has(".md")
-            && let Some(base_config) = lifecycle::config_at(&repo.git, rev).map_err(Fatal::Io)?
+            && let Some((old, new)) = config_texts(repo, rev)?
+            && same_pin(&old, &new)
+            && let Ok(base_config) = config::Config::parse(&old)
         {
             let snap = Snapshot::at(repo, rev)?;
             let loaded_base = repo::load(repo, &base_config, &[&snap], !a.no_cache, false)?;

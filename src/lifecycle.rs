@@ -4326,23 +4326,12 @@ fn record_checks(
     Ok(out)
 }
 
-/// The configuration of the tree at `rev`, or `None` for a tree with no
-/// configuration that parses.
-pub fn config_at(git: &Git, rev: &str) -> Result<Option<Config>, String> {
-    let spec = [(rev.to_string(), config::FILE_NAME.to_string())];
-    Ok(git
-        .read_at(&spec)?
-        .into_iter()
-        .next()
-        .flatten()
-        .and_then(|b| Config::parse(&String::from_utf8_lossy(&b)).ok()))
-}
-
 /// A change of `spec-dna.toml` does not hide what comes with it: SD915 of a
 /// started change also runs with the configuration of the lifecycle base, on
 /// the base tree as that configuration reads it, and the stricter severity
-/// counts (0.9.3). The approvers there are those of the base. `found` has the
-/// diagnostics of the head configuration.
+/// counts (0.9.3). The approvers there are those of the base. A pin move skips
+/// this run, as it does for SD205. `found` has the diagnostics of the head
+/// configuration.
 pub fn stricter_finish(
     base_config: &Config,
     git: &Git,
