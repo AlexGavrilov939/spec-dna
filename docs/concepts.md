@@ -127,6 +127,7 @@ The gate checks fixed rules on files and git. It does not read the meaning of a 
   - A pull request that changes only `spec-dna.toml` can turn a code off or set `profile = "lite"`. A later pull request can then pass. The review of `spec-dna.toml` is the control.
   - A pull request that moves the pin reads the base with the configuration of the head. Thus SD205 does not see what a new `spec-dna.toml` takes out of force there.
   - A successor decision can be `accepted` in the pull request that supersedes the old one. The merge accepts it.
+  - A pull request can move a document in force, still in force, into a root where SD205 is weaker. A later pull request that ends it there gets the severity of that root.
   - With `[change] approval = "branch"`, an approval commit of an approver clears the `REMOVE` lines of its spec. A commit of an agent with the identity of an approver counts too.
   - With `[change] gate` other than `block`, SD910 is no error for a spec that a pull request approves by itself: `warn` gives a warning, and `off` gives nothing. A later pull request can then use its `REMOVE` line. With `approval = "base"` and `block`, SD910 is an error in that first pull request, and the merge of the spec is the approval.
   - `import` of an unfinished feature gives SD205 for the documents that it turns into a change. The way to pass sets `SD205 = "warning"` in a change of its own.
