@@ -64,7 +64,7 @@ Then tell your agent what to build, for example: "Close the valve when a sensor 
 
 ## Why a gate
 
-Instructions ask an agent to behave. A gate is a program with no model: it reads your files, not the words of the agent. It checks fixed rules. It lets the allowed ways pass: a `REMOVE` line in an approved spec or a superseding decision ends what is [in force](docs/glossary.md), `spec-dna mv` moves it, and `finish` closes a change.
+Instructions ask an agent to behave. A gate is a program with no model: it reads your files, not the words of the agent. It checks fixed rules. It lets the allowed ways pass: a `REMOVE` line in an approved spec or a superseding decision ends what is [in force](docs/glossary.md), `spec-dna mv` moves it, and `finish` closes a change ([each way](docs/types.md#a-document-in-force)).
 
 | The agent tries to | What stops it | Profiles |
 | --- | --- | --- |

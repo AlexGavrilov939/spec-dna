@@ -735,6 +735,37 @@ fn row_19_a_layer_that_stops_to_keep_gives_sd205() {
     f.done();
 }
 
+/// A rename inside the layer is no move out of it: the configuration is still
+/// the cause.
+#[test]
+fn row_19_a_rename_inside_a_layer_that_stops_to_keep_names_the_configuration() {
+    let mut f = Failures::default();
+    for d in ALL {
+        for profile in PROFILES {
+            let mut c = Config::new(profile);
+            let r = project(&c);
+            mv(&r, d.id, &format!("{}/renamed", d.layer));
+            c.not_kept = d.layer;
+            write_config(&r, &c);
+            // The pull request has SD503 too, so only the line of SD205 counts.
+            let (_, out) = gate(&r);
+            let end = format!(
+                "does not keep it after the change of spec-dna.toml: its layer `{}` does not keep documents forever",
+                d.layer
+            );
+            let lines: Vec<&str> = out.lines().filter(|l| l.contains(" SD205 ")).collect();
+            if lines.len() != 1 || !lines[0].contains(&end) {
+                f.push(
+                    &format!("row 19, rename, {} {profile}", d.id),
+                    format!("no SD205 with `{end}`"),
+                    &out,
+                );
+            }
+        }
+    }
+    f.done();
+}
+
 #[test]
 fn row_19_an_excluded_document_gives_sd205() {
     let mut f = Failures::default();

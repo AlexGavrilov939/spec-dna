@@ -1731,7 +1731,8 @@ enum End<'a> {
     /// A deletion that the new `spec-dna.toml` reports below an error.
     Deleted,
     Layer(&'a str),
-    /// As `Layer`, for a file that did not move: spec-dna.toml changed.
+    /// As `Layer`, where spec-dna.toml takes the file of the base out of the
+    /// layers that keep documents: no move is the cause.
     NotKept(&'a str),
     Requirements(Vec<&'a Req>),
     Configuration,
@@ -1945,13 +1946,12 @@ fn in_force_ended(
                     }
                 }
                 if let Some(l) = layer {
-                    // The file of the base is in this layer too: it did not
-                    // move there.
-                    let stayed = h.path == b.path
-                        && same
-                            .and_then(|d| doc_layer(config, d))
-                            .is_some_and(|i| config.layers.layers()[i].name == l.name);
-                    if stayed {
+                    // The file of the base is in this layer too, at its old
+                    // path: no move put the document there.
+                    let configured = same
+                        .and_then(|d| doc_layer(config, d))
+                        .is_some_and(|i| config.layers.layers()[i].name == l.name);
+                    if configured {
                         End::NotKept(&l.name)
                     } else {
                         End::Layer(&l.name)
