@@ -50,6 +50,11 @@ pub struct Change {
     pub implements: Option<String>,
 }
 
+/// True if `d` is an artifact of a change: its folder is a change with it.
+pub fn is_artifact(d: &Doc) -> bool {
+    d.ty.is_intent_type() && !d.type_failed && d.moved_to.is_none() && d.generated.is_none()
+}
+
 /// Collects the changes of a tree, in the order of their folders. A document
 /// is an artifact if its type is `intent`, `spec` or `plan` and it is at the
 /// place of that type. A folder with one such document is a change, also
@@ -57,8 +62,7 @@ pub struct Change {
 pub fn collect(corpus: &Corpus) -> Vec<Change> {
     let mut by_dir: BTreeMap<&str, Change> = BTreeMap::new();
     for (i, d) in corpus.docs.iter().enumerate() {
-        if !d.ty.is_intent_type() || d.type_failed || d.moved_to.is_some() || d.generated.is_some()
-        {
+        if !is_artifact(d) {
             continue;
         }
         let Some((dir, _)) = d.path.rsplit_once('/') else {
