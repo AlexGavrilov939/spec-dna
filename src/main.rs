@@ -2230,6 +2230,11 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             }
         }
     }
+    // A change of spec-dna.toml alone can hide a started change from the next
+    // pull request.
+    if let Some(OwnBase::Read(bc, corpus)) = &own_base {
+        lifecycle::hidden_by_config(&cfg, bc, head, corpus, &mut report.diags);
+    }
     outcome
         .new
         .extend(std::iter::repeat_n(true, report.diags.len()));

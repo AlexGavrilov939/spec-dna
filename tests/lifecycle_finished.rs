@@ -1760,3 +1760,110 @@ fn an_artifact_that_gets_another_type_gives_sd915() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// A change of `spec-dna.toml` alone can take a started change out of the gate.
+/// The next pull request would delete a folder that no check reads.
+#[test]
+fn a_configuration_that_hides_a_started_change_gives_sd915() {
+    let mixed = "type = \"mixed\"\n";
+    let exclude = |glob: &str| format!("{mixed}exclude = [\"{glob}\"]\n");
+    let quiet = "SD915 = \"off\"\nSD503 = \"off\"\n";
+    let mut wrong = Vec::new();
+    for (profile, word) in SEVERITIES {
+        for (name, from, to) in [
+            ("the intent layer", mixed, exclude("intent/**")),
+            ("the folder", mixed, exclude("intent/dose/**")),
+            ("the intent", mixed, exclude("intent/dose/intent.md")),
+            ("the plan", mixed, exclude("intent/dose/plan.md")),
+            (
+                "the top key",
+                "[change]\n",
+                "exclude = [\"docs/intent/**\"]\n\n[change]\n".to_string(),
+            ),
+            (
+                "another root",
+                "path = \"docs\"\n",
+                "path = \"docs/requirements\"\n".to_string(),
+            ),
+        ] {
+            // The second run: the same pull request turns SD915 off, and the
+            // base branch is ahead of the merge base.
+            for hard in [false, true] {
+                let r = Fx {
+                    profile,
+                    delta: &[CHANGE_CLOSE],
+                    order: Some(OPEN),
+                    ..Fx::default()
+                }
+                .start();
+                let rules = if hard { quiet } else { "" };
+                let text = config(profile, rules);
+                assert!(text.contains(from), "{text}");
+                head_config(&r, &text.replacen(from, &to, 1));
+                r.commit("hide the change");
+                if hard {
+                    r.git(&["checkout", "-q", "main"]);
+                    r.write("src/other.py", "y = 1\n");
+                    r.commit("main moves");
+                    r.git(&["checkout", "-q", "feature"]);
+                }
+                let (code, out) = check_base(&r);
+                let found = lines(&out, "SD915");
+                let ok = !found.is_empty()
+                    && found
+                        .iter()
+                        .all(|l| l.contains(&format!(": {word} SD915 ")))
+                    && (word == "warning" || code == 1);
+                if !ok {
+                    wrong.push(format!("{profile} {name} {hard}: exit {code}\n{out}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_configuration_that_hides_no_started_change_gives_no_sd915() {
+    let mixed = "type = \"mixed\"\n";
+    let exclude = |glob: &str| format!("{mixed}exclude = [\"{glob}\"]\n");
+    let mut wrong = Vec::new();
+    for (name, status, to) in [
+        ("another folder", "accepted", exclude("decisions/**")),
+        ("a draft intent", "draft", exclude("intent/**")),
+        ("a closed intent", "closed", exclude("intent/**")),
+    ] {
+        let r = Fx {
+            status,
+            order: Some(OPEN),
+            ..Fx::default()
+        }
+        .start();
+        let text = config("standard", "").replacen(mixed, &to, 1);
+        head_config(&r, &text);
+        r.commit("configuration");
+        let (code, out) = check_base(&r);
+        if has(&out, "SD915") {
+            wrong.push(format!("{name}: exit {code}\n{out}"));
+        }
+    }
+    // The base branch accepts the intent after the branch forks: the head still
+    // has the text of the fork, and no configuration hides it.
+    let r = Fx {
+        status: "draft",
+        order: Some(OPEN),
+        ..Fx::default()
+    }
+    .start();
+    head_config(&r, &config("standard", "SD503 = \"off\"\n"));
+    r.commit("configuration");
+    r.git(&["checkout", "-q", "main"]);
+    r.write(INTENT, &intent("accepted", "routine"));
+    r.commit("accept");
+    r.git(&["checkout", "-q", "feature"]);
+    let (code, out) = check_base(&r);
+    if has(&out, "SD915") {
+        wrong.push(format!("main moves ahead: exit {code}\n{out}"));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
