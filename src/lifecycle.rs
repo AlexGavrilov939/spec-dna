@@ -20,7 +20,7 @@
 use crate::approval::{Approval, Branch, Fail, Reason, Source};
 use crate::change::{self, Change, Delta, Verb};
 use crate::config::{self, ChangePolicy, Config};
-use crate::diag::{Code, Diag, Severity};
+use crate::diag::{Code, Diag};
 use crate::evidence::Evidence;
 use crate::floor;
 use crate::git::{Git, Limited, PathChange};
@@ -4403,8 +4403,8 @@ pub fn approved_tasks(
     approved.unwrap_or_else(|| ch.tasks(base))
 }
 
-/// SD915 for a started change that stays and loses its intent, an `approved`
-/// spec or plan, or the status `accepted`: only `finish` removes an artifact of
+/// SD915 for a started change that stays and loses its intent or an `approved`
+/// spec or plan, or takes one out of its status: only `finish` removes an artifact of
 /// a started change (0.9.3). Without this, the next pull request deletes the
 /// folder of a change with no task and no delta.
 fn artifact_removed(ctx: &Ctx) -> Vec<Diag> {
@@ -4430,22 +4430,18 @@ fn artifact_removed(ctx: &Ctx) -> Vec<Diag> {
                 }
                 format!("the diff removes `{}`", d.path)
             } else {
-                // SD401 reports the step back, unless a rule sets it down.
-                let severity = ctx
-                    .config
-                    .severity(Code::StatusTransition, ctx.config.root_of(&d.path));
-                let back = intent
-                    && severity != Some(Severity::Error)
+                // No rule of SD401 decides here: a pull request can set SD401
+                // down, and the next one deletes the folder.
+                let started = if intent { "accepted" } else { "approved" };
+                let left = d.status_str() == started
                     && ctx.head.by_path.get(&d.path).is_some_and(|&i| {
-                        !matches!(
-                            ctx.head.docs[i as usize].status_str(),
-                            "accepted" | "closed"
-                        )
+                        let now = ctx.head.docs[i as usize].status_str();
+                        now != started && !(intent && now == "closed")
                     });
-                if !back {
+                if !left {
                     continue;
                 }
-                format!("the diff takes `{}` out of the status `accepted`", d.path)
+                format!("the diff takes `{}` out of the status `{started}`", d.path)
             };
             out.push(crate::check::diag(
                 d,
