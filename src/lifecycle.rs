@@ -4323,6 +4323,54 @@ fn record_checks(
     Ok(out)
 }
 
+/// A change does not hide its own deletion of a started folder: SD915 of such a
+/// folder also runs with the configuration of the lifecycle base, and the
+/// stricter severity counts (0.9.3). The approvers there are those of the base.
+/// `found` has the diagnostics of the head configuration. A diff that deletes no
+/// folder of an `accepted` change reads nothing more from git.
+pub fn stricter_finish(
+    git: &Git,
+    head: &Corpus,
+    base: &Corpus,
+    base_rev: &str,
+    diff: &Diff,
+    found: &mut Vec<Diag>,
+) -> Result<(), String> {
+    let started: Vec<String> = change::collect(base)
+        .into_iter()
+        .filter(|c| c.intent_status() == "accepted")
+        .map(|c| format!("{}/", c.dir))
+        .filter(|dir| !head.files.iter().any(|f| f.starts_with(dir.as_str())))
+        .collect();
+    if started.is_empty() {
+        return Ok(());
+    }
+    // A base with no configuration, or one that does not parse, adds nothing.
+    let spec = [(base_rev.to_string(), config::FILE_NAME.to_string())];
+    let Some(base_config) = git
+        .read_at(&spec)?
+        .into_iter()
+        .next()
+        .flatten()
+        .and_then(|b| Config::parse(&String::from_utf8_lossy(&b)).ok())
+    else {
+        return Ok(());
+    };
+    for d in base_checks(&base_config, git, head, base, base_rev, diff)?.diags {
+        if d.code != Code::FinishIncomplete || !started.iter().any(|p| d.path.starts_with(p)) {
+            continue;
+        }
+        let same = found.iter_mut().find(|f| {
+            f.code == d.code && f.path == d.path && f.target == d.target && f.line == d.line
+        });
+        match same {
+            Some(f) => f.severity = f.severity.min(d.severity),
+            None => found.push(d),
+        }
+    }
+    Ok(())
+}
+
 /// The tasks of the approved plan of the change in `folder`: those of the plan of
 /// the base tree, or, where an approval commit of the branch approves a text of
 /// the plan (ADR 0012), those of that text.

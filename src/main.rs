@@ -2165,10 +2165,47 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     if let (Some(life), Some(diff), Some(rev)) = (life, &diff, &change_base) {
         report =
             lifecycle::base_checks(&cfg, &repo.git, head, life, rev, diff).map_err(Fatal::Io)?;
-        outcome
-            .new
-            .extend(std::iter::repeat_n(true, report.diags.len()));
-        outcome.head.append(&mut report.diags);
+    }
+    // A change of spec-dna.toml does not hide the deletion of a folder that comes
+    // with it. The policy `none` of the head gives no lifecycle base, so it is
+    // found here.
+    let rev = match &change_base {
+        Some(r) => Some(r.clone()),
+        None if cfg.change_policy == config::ChangePolicy::None => {
+            lifecycle::merge_base_of(&repo.git, a.base.as_deref(), cfg.change_base.as_deref())
+                .map_err(Fatal::Config)?
+        }
+        None => None,
+    };
+    if let Some(rev) = &rev {
+        let read;
+        let diff = match &diff {
+            Some(d) => d,
+            None => {
+                read = lifecycle::Diff::read(&repo.git, rev, untracked).map_err(Fatal::Io)?;
+                &read
+            }
+        };
+        // Else the 2 configurations are one.
+        if diff.files.iter().any(|(p, _)| p == config::FILE_NAME) {
+            let loaded_base;
+            let tree = match life {
+                Some(t) => t,
+                None => {
+                    let snap = Snapshot::at(repo, rev)?;
+                    loaded_base = repo::load(repo, &cfg, &[&snap], !a.no_cache, false)?;
+                    &loaded_base.corpora[0]
+                }
+            };
+            lifecycle::stricter_finish(&repo.git, head, tree, rev, diff, &mut report.diags)
+                .map_err(Fatal::Io)?;
+        }
+    }
+    outcome
+        .new
+        .extend(std::iter::repeat_n(true, report.diags.len()));
+    outcome.head.append(&mut report.diags);
+    if let (Some(life), Some(rev)) = (life, &change_base) {
         // SD645 does not report a roll-up document whose text a change that this
         // diff finished edited: the new pins are the work of `finish` (D52).
         if outcome
