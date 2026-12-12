@@ -1620,21 +1620,40 @@ fn a_moved_intent_layer_does_not_hide_a_folder_that_leaves() {
     }
 }
 
-/// An intent that goes back to `draft` is no longer started. SD401 reports it
-/// as an error, and where a rule sets SD401 down, SD915 does.
+/// An intent that leaves `accepted` and a spec or plan that leaves `approved`
+/// are no longer started. The rules of one pull request can set SD401 down, and
+/// the deletion comes in the next one.
 #[test]
-fn an_intent_that_goes_back_to_draft_with_sd401_off_gives_sd915() {
-    for (rules, sd915) in [("SD401 = \"off\"\nSD503 = \"off\"\n", 1), ("", 0)] {
-        let r = Fx {
-            rules,
-            order: Some(OPEN),
-            ..Fx::default()
+fn an_artifact_that_leaves_its_started_status_gives_sd915() {
+    let mut wrong = Vec::new();
+    for name in ["intent.md", "spec.md", "plan.md"] {
+        for rules in ["", "SD401 = \"off\"\nSD915 = \"off\"\nSD503 = \"off\"\n"] {
+            let r = Fx {
+                delta: &[CHANGE_CLOSE],
+                order: Some(OPEN),
+                ..Fx::default()
+            }
+            .start();
+            if !rules.is_empty() {
+                head_config(&r, &config("standard", rules));
+            }
+            let path = format!("{FOLDER}/{name}");
+            let started = if name == "intent.md" {
+                "accepted"
+            } else {
+                "approved"
+            };
+            let text = r
+                .read(&path)
+                .replacen(&format!("status: {started}"), "status: draft", 1);
+            r.write(&path, &text);
+            r.commit("back to draft");
+            let (code, out) = check_base(&r);
+            let found = lines(&out, "SD915");
+            if found.len() != 1 || !found[0].contains(&path) || code != 1 {
+                wrong.push(format!("{name} {rules:?}: exit {code}\n{out}"));
+            }
         }
-        .start();
-        r.write(INTENT, &intent("draft", "routine"));
-        r.commit("back to draft");
-        let (code, out) = check_base(&r);
-        assert_eq!(lines(&out, "SD915").len(), sd915, "{rules}\n{out}");
-        assert_eq!(code, 1, "{out}");
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
