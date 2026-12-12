@@ -1617,12 +1617,20 @@ fn status_reported(
     let invalid =
         |d: &Doc| d.ty.has_status() && !d.type_failed && !d.ty.statuses().contains(&d.status_str());
     let no_successor = |c: &Corpus, d: &Doc| d.status_str() == "superseded" && !has_successor(c, d);
-    let step_back = was.filter(|b| b.ty == h.ty).is_some_and(|b| {
-        matches!(
-            (b.status.as_deref(), h.status.as_deref()),
-            (Some(from), Some(to)) if !transition_ok(h.ty, from, to)
-        )
-    });
+    // `transitions` compares no states for an id that 2 documents hold.
+    let held_once = |b: &Doc| {
+        head.lookup
+            .get(&canonical(&b.id))
+            .is_none_or(|v| v.len() == 1)
+    };
+    let step_back = was
+        .filter(|b| b.ty == h.ty && held_once(b))
+        .is_some_and(|b| {
+            matches!(
+                (b.status.as_deref(), h.status.as_deref()),
+                (Some(from), Some(to)) if !transition_ok(h.ty, from, to)
+            )
+        });
     (invalid(h)
         && on(Code::StatusInvalid)
         && !was.is_some_and(|w| invalid(w) && w.status == h.status))
@@ -1644,6 +1652,36 @@ fn has_decision_successor(config: &Config, head: &Corpus, d: &Doc) -> bool {
                 .iter()
                 .any(|(t, _)| found(head.resolve(t)) == head.by_path.get(&d.path).copied())
     })
+}
+
+/// True if the status of `d` is a way to end a document of its type: a decision
+/// gets `superseded` with its successor, and another type gets `retired`, or
+/// `superseded` with a successor that is in force.
+fn has_way_status(config: &Config, head: &Corpus, d: &Doc) -> bool {
+    match (d.ty, d.status_str()) {
+        (DocType::Decision, "superseded") => has_decision_successor(config, head, d),
+        (DocType::Decision, _) => false,
+        (_, "retired") => true,
+        (_, "superseded") => head.docs.iter().any(|s| {
+            in_force(config, s)
+                && s.supersedes
+                    .iter()
+                    .any(|(t, _)| found(head.resolve(t)) == head.by_path.get(&d.path).copied())
+        }),
+        _ => false,
+    }
+}
+
+/// True if `h` still holds the base document `b`: in force, with each of its
+/// requirements.
+fn still_holds(config: &Config, b: &Doc, h: &Doc) -> bool {
+    canonical(&h.id) == canonical(&b.id)
+        && h.ty == b.ty
+        && h.has_layer()
+        && in_force(config, h)
+        && b.reqs
+            .iter()
+            .all(|&ri| h.req(&b.parsed.reqs[ri].key).is_some())
 }
 
 /// The requirement that `target` names, as indices of the document and of the
@@ -1685,12 +1723,12 @@ fn remove_lines(base: &Corpus, head: &Corpus) -> Vec<change::Delta> {
 /// How a document in force ends (SD205).
 enum End<'a> {
     Type(DocType),
+    NoType,
     Layer(&'a str),
     Requirements(Vec<&'a Req>),
     Configuration,
-    /// A decision that has the status `superseded` and no decision that
-    /// supersedes it.
-    NoSuccessor(&'a str),
+    /// A status that is not in force and is not the way of the type.
+    Status(&'a str),
 }
 
 /// The message of SD205 after the name of the base document: the end, then the
@@ -1712,15 +1750,20 @@ fn ended_message(config: &Config, b: &Doc, end: &End, note: Option<&str>) -> Str
             to.name(),
             b.ty.name()
         ),
+        End::NoType => format!(
+            "gives it no valid type; restore the type `{}`, or write a new document and end this one in its way: {way}",
+            b.ty.name()
+        ),
         End::Layer(layer) => format!(
             "puts it in the layer `{layer}`, which does not keep documents forever; keep it in a layer with `keep = \"forever\"`, or first end it in its way: {way}"
         ),
         End::Configuration => format!(
             "does not hold it after the change of spec-dna.toml; restore spec-dna.toml, or first end the document in its way: {way}"
         ),
-        End::NoSuccessor(status) => format!(
-            "ends it with the status `{status}` and no `accepted` decision that names it in `supersedes`; {way}"
-        ),
+        End::Status("") => format!("ends it with no status; {way}"),
+        End::Status(status) => {
+            format!("ends it with the status `{status}`, which is not its way; {way}")
+        }
         End::Requirements(lost) => {
             let keys: Vec<String> = lost.iter().map(|r| format!("`{}`", r.key)).collect();
             let lines: Vec<String> = lost
@@ -1764,34 +1807,46 @@ fn in_force_ended(
         let same = read.by_path.get(&b.path).map(|&i| &read.docs[i as usize]);
         let h = match head.lookup.get(&canonical(&b.id)).map(Vec::as_slice) {
             Some([i]) => Some(&head.docs[*i as usize]),
-            // SD201 reports the id that 2 documents hold, and SD205 stays silent
-            // about it. A defect of the base does not silence SD205: the document
-            // with that id of its own is the head document.
             Some(many) => {
-                let own: Vec<&Doc> = many
-                    .iter()
-                    .map(|&i| &head.docs[i as usize])
-                    .filter(|d| canonical(&d.id) == canonical(&b.id))
-                    .collect();
+                let holders: Vec<&Doc> = many.iter().map(|&i| &head.docs[i as usize]).collect();
                 let old = base
                     .lookup
                     .get(&canonical(&b.id))
                     .is_some_and(|v| v.len() > 1);
-                match own.as_slice() {
-                    [d] if old
-                        || config.severity(Code::DuplicateId, config.root_of(&d.path))
-                            != Some(Severity::Error) =>
-                    {
-                        Some(*d)
-                    }
-                    _ => continue,
+                // A defect of the base, and the file holds the document as
+                // before: nothing ends.
+                let same_file = holders.iter().find(|d| d.path == b.path);
+                if old && same_file.is_some_and(|d| still_holds(config, b, d)) {
+                    continue;
                 }
+                // SD205 is silent only where SD201 is a new error.
+                let fails = holders.iter().all(|d| {
+                    config.severity(Code::DuplicateId, config.root_of(&d.path))
+                        == Some(Severity::Error)
+                });
+                if !old && fails {
+                    continue;
+                }
+                // A holder with the id as its own id comes first: the file of
+                // the base, then one of the same type in force.
+                let own = |d: &&&Doc| canonical(&d.id) == canonical(&b.id);
+                let kept = |d: &&&Doc| d.ty == b.ty && in_force(config, d);
+                holders
+                    .iter()
+                    .filter(own)
+                    .find(|d| d.path == b.path)
+                    .or_else(|| holders.iter().filter(own).find(kept))
+                    .or_else(|| holders.iter().find(own))
+                    .or_else(|| holders.iter().find(kept))
+                    .or_else(|| holders.iter().min_by_key(|d| &d.path))
+                    .copied()
             }
             None if deleted.contains(b.path.as_str()) => continue,
             None => None,
         };
         let end = match h {
             None => End::Configuration,
+            Some(h) if !h.has_layer() => End::NoType,
             Some(h) if h.ty != b.ty => End::Type(h.ty),
             Some(h) => {
                 let layer = doc_layer(config, h)
@@ -1854,30 +1909,34 @@ fn in_force_ended(
                     End::Layer(&l.name)
                 } else if !lost.is_empty() {
                     End::Requirements(lost)
-                } else if !in_force(config, h)
+                } else if !in_force(config, h) && !status_reported(config, (read, head), same, h) {
                     // Only the configuration: the file of the base is out of
-                    // force too. A status that the diff writes is a way.
-                    && !same.is_some_and(|d| in_force(config, d))
-                    && !status_reported(config, (read, head), same, h)
-                {
-                    End::Configuration
-                } else if b.ty == DocType::Decision
-                    && h.status_str() == "superseded"
-                    && !has_decision_successor(config, head, h)
-                    && !status_reported(config, (read, head), same, h)
-                {
-                    End::NoSuccessor(h.status_str())
+                    // force too, with the same status. A way that the diff
+                    // writes stays a way.
+                    if same.is_some_and(|d| !in_force(config, d) && d.status == h.status) {
+                        End::Configuration
+                    } else if has_way_status(config, head, h) {
+                        continue;
+                    } else {
+                        End::Status(h.status_str())
+                    }
                 } else {
                     continue;
                 }
             }
         };
         let (path, doc) = h.map_or((&b.path, &b.id), |h| (&h.path, &h.id));
-        // The profile of a root sets the severity. A move into a root with a
-        // weaker profile must not weaken the gate, so the stricter one of the root
-        // of the base document and the root of the head document counts.
-        let level = |p: &str| config.severity(Code::InForceEnded, config.root_of(p));
-        let Some(severity) = [level(&b.path), level(path)].into_iter().flatten().min() else {
+        // The profile of a root sets the severity. The stricter one counts: the
+        // base document under the configuration of the base, and the head
+        // document under the configuration of the head. Thus a move or an edit of
+        // the configuration does not weaken the gate in the change that ends a
+        // document.
+        let level = |c: &Config, p: &str| c.severity(Code::InForceEnded, c.root_of(p));
+        let Some(severity) = [level(base_config, &b.path), level(config, path)]
+            .into_iter()
+            .flatten()
+            .min()
+        else {
             continue;
         };
         out.push(Diag {
