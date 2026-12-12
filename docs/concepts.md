@@ -126,7 +126,7 @@ The gate checks fixed rules on files and git. It does not read the meaning of a 
   - In `lite`, both are warnings, so they do not fail `check`.
   - A pull request that changes only `spec-dna.toml` can turn a code off or set `profile = "lite"`. A later pull request can then pass. The review of `spec-dna.toml` is the control.
   - A pull request that moves the pin reads the base with the configuration of the head. Thus SD205 does not see what a new `spec-dna.toml` takes out of force there, and takes its severity from that configuration only.
-  - A document that is a symbolic link in the base is not gated: a change that replaces the link, or that changes its target, can end it with no diagnostic. A new link gives SD205, so such a link is from before 0.9.3.
+  - A document that is a symbolic link in the base is not gated: a change that replaces the link, or that changes its target, can end it with no diagnostic. A new link gives SD205, so such a link is from before 0.9.3. With a warm parse cache, `check --staged` can read the target of a new link and give no SD205, as in 0.9.2; `check --base` on a new checkout reports it.
   - A successor decision can be `accepted` in the pull request that supersedes the old one. The merge accepts it.
   - A pull request can move a document in force, still in force, into a root where SD205 is weaker. A later pull request that ends it there gets the severity of that root.
   - With `[change] approval = "branch"`, an approval commit of an approver clears the `REMOVE` lines of its spec. A commit of an agent with the identity of an approver counts too.
