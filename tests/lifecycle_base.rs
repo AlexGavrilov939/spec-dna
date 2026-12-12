@@ -611,7 +611,9 @@ fn a_plan_that_the_branch_deletes_still_counts_when_the_base_has_it() {
     let (code, out) = check(&r);
     let found = lines(&out, "SD913");
     assert!(found.iter().any(|l| l.starts_with("README.md:1:")), "{out}");
-    assert_eq!(code, 0, "{out}");
+    // Only `finish` removes the plan of a started change (0.9.3).
+    assert_eq!(lines(&out, "SD915").len(), 1, "{out}");
+    assert_eq!(code, 1, "{out}");
 }
 
 #[test]

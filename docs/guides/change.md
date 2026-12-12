@@ -399,7 +399,7 @@ A routine change has no spec and no delta. With `approval = "base"`, it has 3 pu
 
 With `approval = "branch"`, the pull requests have 2 orders ([the approval commit](#the-approval-commit)):
 
-- The code in the first pull request. It holds the intent, its approval commit, the plan, its approval commit and the code. `finish` follows in a later pull request. That pull request can hold no code when each task of the plan is closed (SD915). A task that names `spec-dna finish <slug>` closes with `finish`.
+- The code in the first pull request. It holds the intent, its approval commit, the plan, its approval commit and the code. `finish` follows in a later pull request. That pull request can hold no code when each task of the plan is closed. An open task gives SD915 in each pull request that deletes the folder, with code or without. A task that names `spec-dna finish <slug>` closes with `finish`.
 - The code in the pull request of `finish`. The first pull request holds the intent, the plan and their approval commits. The code and the result of `finish` follow in a second pull request.
 
 For a routine change, `finish` checks the evidence of each requirement whose hash is different from the base. Put the edits of requirements in the pull request of `finish`. `finish` and SD916 check the evidence of each requirement whose hash differs from the base. No check reads the evidence of an edit that merged before. With the code in the first pull request, tick each task of the plan there.

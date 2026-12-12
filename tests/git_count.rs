@@ -316,3 +316,112 @@ fn ended_requirements_under_approval_branch_cost_few_git_programs() {
         "16 ended documents run {many} programs, 8 run {few}"
     );
 }
+
+/// Rule 8 of the change `folder-without-finish`: a diff with no deleted change
+/// folder starts no new git program. The number is the number of `check` before
+/// the rule exists.
+#[test]
+fn a_diff_that_deletes_no_change_folder_costs_check_no_new_git_program() {
+    let r = ended_requirements(2, false);
+    let (calls, _, _, _) = git_calls_any(&r, &["check", "--base", "main"]);
+    assert!(calls > 0, "no git program was counted");
+    assert!(calls <= CHECK_NO_DELETE, "check runs {calls} git programs");
+}
+
+const CHECK_NO_DELETE: usize = 29;
+
+/// A project with a started change and its plan on `main`, a commit after it on
+/// the branch, and then 1 commit with `edit` and an edit of `spec-dna.toml`.
+fn configuration_and(edit: &str) -> Repo {
+    let r = ended_requirements(2, false);
+    r.git(&["checkout", "-q", "main"]);
+    r.git(&["merge", "-q", "--ff-only", "work"]);
+    r.write("README.md", "Read me.\n");
+    r.write("AGENTS.md", "Agents.\n");
+    r.write(
+        "docs/decisions/timer.md",
+        "---\ntype: decision\nstatus: proposed\n---\n# Timer\n\n## Context\n\nA timer.\n",
+    );
+    r.write(
+        "docs/intent/drop/plan.md",
+        "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n- `README.md`\n\n## Order\n\n- [ ] t1: Write.\n",
+    );
+    let config = r.read("spec-dna.toml");
+    if edit == "upgrade" {
+        let pin = format!("spec-dna = \"{VERSION}\"");
+        r.write(
+            "spec-dna.toml",
+            &config.replacen(&pin, "spec-dna = \"0.7.1\"", 1),
+        );
+    }
+    r.commit("more documents");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "work"]);
+    r.git(&["merge", "-q", "--ff-only", "main"]);
+    r.write("notes.txt", "a commit before the edit\n");
+    r.commit("before");
+    let change = |path: &str, from: &str, to: &str| {
+        let text = r.read(path);
+        assert!(text.contains(from), "{path}: {text}");
+        r.write(path, &text.replacen(from, to, 1));
+    };
+    match edit {
+        "readme" => change("README.md", "me.", "me first."),
+        "decision" => change("docs/decisions/timer.md", "proposed", "accepted"),
+        "deleted" => std::fs::remove_file(r.dir.join("docs/requirements/pump-2.md")).unwrap(),
+        "tick" => change("docs/intent/drop/plan.md", "- [ ]", "- [x]"),
+        "upgrade" => change("AGENTS.md", "Agents.", "Agents!"),
+        _ => {}
+    }
+    match edit {
+        "upgrade" => r.write("spec-dna.toml", &config),
+        "none" => {
+            r.write(
+                "spec-dna.toml",
+                &config.replacen("\"three-class\"", "\"none\"", 1),
+            );
+            change("README.md", "me.", "me first.");
+        }
+        _ => r.write("spec-dna.toml", &format!("{config}\n# a comment\n")),
+    }
+    r.commit("edit");
+    r
+}
+
+/// Rule 8 where the diff changes `spec-dna.toml`: no artifact of a change leaves
+/// or changes its status, so the base is not read a second time. The numbers are
+/// those of the binary before the rule, with `--base main`, with `--base HEAD~1`
+/// and with no `--base`.
+const CONFIGURATION_AND: [(&str, [usize; 3]); 6] = [
+    ("readme", [38, 39, 31]),
+    ("decision", [39, 40, 32]),
+    ("deleted", [39, 40, 32]),
+    ("tick", [41, 41, 34]),
+    ("upgrade", [35, 36, 31]),
+    // Rule 8 allows this one: with the policy `none` in the head, `check`
+    // reads the diff of the lifecycle base first (21 and 22 before the rule).
+    ("none", [28, 30, 11]),
+];
+
+#[test]
+fn an_edit_of_the_configuration_beside_a_document_costs_no_second_reading() {
+    let modes: [&[&str]; 3] = [
+        &["check", "--no-cache", "--base", "main"],
+        &["check", "--no-cache", "--base", "HEAD~1"],
+        &["check", "--no-cache"],
+    ];
+    let mut wrong = Vec::new();
+    for (edit, limits) in CONFIGURATION_AND {
+        let mut counts = [0; 3];
+        for (n, args) in modes.iter().enumerate() {
+            let r = configuration_and(edit);
+            let (calls, _, out, err) = git_calls_any(&r, args);
+            assert!(calls > 0, "no git program was counted: {out}{err}");
+            counts[n] = calls;
+        }
+        if counts.iter().zip(limits).any(|(c, l)| *c > l) {
+            wrong.push(format!("(\"{edit}\", {counts:?}), limit {limits:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}

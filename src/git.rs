@@ -1017,6 +1017,31 @@ impl Git {
         })
     }
 
+    /// The lines that the commits of `base..head` add to `path`. A merge commit
+    /// gives its lines against its first parent. One git program.
+    pub fn added_lines(&self, base: &str, head: &str, path: &str) -> Result<Vec<String>, String> {
+        let range = format!("{base}..{head}");
+        let out = self.run_offline(&[
+            "log",
+            "-p",
+            "--full-history",
+            "--diff-merges=first-parent",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--no-renames",
+            "--format=",
+            &range,
+            "--",
+            path,
+        ])?;
+        Ok(String::from_utf8_lossy(&out)
+            .lines()
+            .filter(|l| !l.starts_with("+++ "))
+            .filter_map(|l| l.strip_prefix('+').map(str::to_string))
+            .collect())
+    }
+
     /// Fills the paths of the commits with one `git diff-tree --stdin`. A
     /// single commit is compared with its parent (a root commit with the empty
     /// tree), so the kinds have the direction of the commit. A merge commit

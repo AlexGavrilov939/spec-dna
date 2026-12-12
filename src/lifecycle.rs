@@ -3797,6 +3797,9 @@ fn finished_checks(
     let on = |k: Code| !ctx.config.is_off(k);
     let sole = changes.len() == 1;
     let mut out = Vec::new();
+    if on(Code::FinishIncomplete) {
+        out.extend(artifact_removed(ctx));
+    }
     let deleted = changes
         .iter()
         .filter(|c| c.origin == Origin::Touched && matches!(c.side, Side::Base));
@@ -4323,7 +4326,214 @@ fn record_checks(
     Ok(out)
 }
 
-/// SD915 for one deleted change whose base status is not `closed`. A change
+/// False if the diff deletes no `intent.md`, `spec.md` or `plan.md`, changes
+/// the status of none, and changes none that one of the 2 trees does not hold.
+/// No started artifact can leave then, so the second reading of the base has
+/// nothing to find. It reads the 2 trees that `check` holds and starts no git
+/// program. Without the lifecycle base, such a file in the diff counts.
+pub fn may_end(diff: &Diff, base: Option<&Corpus>, head: &Corpus) -> bool {
+    let status = |c: &Corpus, path: &str| {
+        c.by_path
+            .get(path)
+            .map(|&i| c.docs[i as usize].status_str().to_string())
+    };
+    diff.files.iter().any(|(path, change)| {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        matches!(name, "intent.md" | "spec.md" | "plan.md")
+            && match change {
+                PathChange::Added => false,
+                PathChange::Deleted => true,
+                _ => base.is_none_or(|base| {
+                    let (was, now) = (status(base, path), status(head, path));
+                    was.is_none() || was != now
+                }),
+            }
+    })
+}
+
+/// A change of `spec-dna.toml` does not hide what comes with it: SD915 of a
+/// started change also runs with the configuration of the lifecycle base, on
+/// the base tree as that configuration reads it, and the stricter severity
+/// counts (0.9.3). The approvers there are those of the base. A pin move skips
+/// this run, as it does for SD205. `found` has the diagnostics of the head
+/// configuration.
+pub fn stricter_finish(
+    base_config: &Config,
+    git: &Git,
+    head: &Corpus,
+    base: &Corpus,
+    base_rev: &str,
+    diff: &Diff,
+    found: &mut Vec<Diag>,
+) -> Result<(), String> {
+    // SD915 needs an artifact that leaves or that changes its status. A tick or
+    // another edit of the text starts no second run of the checks, and no git
+    // program of it.
+    let ends = |doc: u32| {
+        let was = &base.docs[doc as usize];
+        head.by_path
+            .get(&was.path)
+            .is_none_or(|&i| head.docs[i as usize].status_str() != was.status_str())
+    };
+    let started: Vec<String> = change::collect(base)
+        .into_iter()
+        .filter(|c| c.intent_status() == "accepted")
+        .filter(|c| {
+            [&c.intent, &c.spec, &c.plan]
+                .into_iter()
+                .flatten()
+                .any(|a| ends(a.doc))
+        })
+        .map(|c| format!("{}/", c.dir))
+        .collect();
+    if started.is_empty() {
+        return Ok(());
+    }
+    for d in base_checks(base_config, git, head, base, base_rev, diff)?.diags {
+        if d.code != Code::FinishIncomplete || !started.iter().any(|p| d.path.starts_with(p)) {
+            continue;
+        }
+        let same = found.iter_mut().find(|f| {
+            f.code == d.code && f.path == d.path && f.target == d.target && f.line == d.line
+        });
+        // The reading with the configuration of the base names the open tasks
+        // where the head one does not see the plan, so its message counts where
+        // it is as strict.
+        match same {
+            Some(f) if d.severity <= f.severity => *f = d,
+            Some(_) => {}
+            None => found.push(d),
+        }
+    }
+    Ok(())
+}
+
+/// False if no approved plan of the change in `folder` can hold a task that
+/// `newest` does not have: the plan of the base and the lines that the commits
+/// of the branch add to it name only tasks of `newest`. An approved text is one
+/// of these 2, so the walk of the branch is not needed then (one git program in
+/// place of the walk).
+pub fn may_lose_a_task(
+    config: &Config,
+    git: &Git,
+    base_rev: &str,
+    base: &Corpus,
+    newest: &[change::PlanTask],
+    folder: &str,
+) -> bool {
+    let Some(ch) = change::collect(base).into_iter().find(|c| c.dir == folder) else {
+        return false;
+    };
+    let path = ch.plan.as_ref().map_or_else(
+        || format!("{folder}/plan.md"),
+        |a| base.docs[a.doc as usize].path.clone(),
+    );
+    let Ok(added) = git.added_lines(base_rev, git.head_rev(), &path) else {
+        return true;
+    };
+    let items: Vec<&str> = added
+        .iter()
+        .map(|l| l.trim_start())
+        .filter(|l| l.starts_with(['-', '*', '+']) || l.starts_with(|c: char| c.is_ascii_digit()))
+        .collect();
+    let doc = Arc::new(parse(&format!("## Order\n\n{}\n", items.join("\n"))));
+    let corpus = Corpus::build(config, vec![path.clone()], vec![(path, doc)]);
+    let in_branch = corpus
+        .docs
+        .first()
+        .map(change::plan_tasks)
+        .unwrap_or_default();
+    ch.tasks(base)
+        .iter()
+        .chain(&in_branch)
+        .any(|t| !newest.iter().any(|n| n.id == t.id))
+}
+
+/// The tasks of the approved plan of the change in `folder`: those of the plan of
+/// the base tree, or, where an approval commit of the branch approves a text of
+/// the plan (ADR 0012), those of that text.
+pub fn approved_tasks(
+    config: &Config,
+    git: &Git,
+    base: &Corpus,
+    branch: Option<&Branch>,
+    folder: &str,
+) -> Vec<change::PlanTask> {
+    let Some(ch) = change::collect(base).into_iter().find(|c| c.dir == folder) else {
+        return Vec::new();
+    };
+    let path = ch.plan.as_ref().map_or_else(
+        || format!("{folder}/plan.md"),
+        |a| base.docs[a.doc as usize].path.clone(),
+    );
+    let approved = branch.filter(|b| b.stopped().is_none()).and_then(|b| {
+        let commit = b.commit_at(b.last_approval(&path)?)?;
+        let text = git.read_at(&[(commit.to_string(), path.clone())]).ok()?;
+        let doc = Arc::new(parse(&String::from_utf8_lossy(text.first()?.as_ref()?)));
+        let corpus = Corpus::build(config, vec![path.clone()], vec![(path.clone(), doc)]);
+        corpus.docs.first().map(change::plan_tasks)
+    });
+    approved.unwrap_or_else(|| ch.tasks(base))
+}
+
+/// SD915 for a started change that stays and loses its intent or an `approved`
+/// spec or plan, or takes one out of its status: only `finish` removes an artifact of
+/// a started change (0.9.3). Without this, the next pull request deletes the
+/// folder of a change with no task and no delta.
+fn artifact_removed(ctx: &Ctx) -> Vec<Diag> {
+    let mut out = Vec::new();
+    for c in change::collect(ctx.base) {
+        if c.intent_status() != "accepted" {
+            continue;
+        }
+        let artifacts: Vec<(&Doc, bool)> = [(&c.intent, true), (&c.spec, false), (&c.plan, false)]
+            .into_iter()
+            .filter_map(|(a, intent)| Some((&ctx.base.docs[a.as_ref()?.doc as usize], intent)))
+            .collect();
+        let stays = |d: &Doc| ctx.head.files.contains(&d.path);
+        // With no artifact left, the folder is gone: the rule of a deleted
+        // change reads it.
+        if !artifacts.iter().any(|(d, _)| stays(d)) {
+            continue;
+        }
+        for (d, intent) in artifacts {
+            let message = if !stays(d) {
+                if !intent && d.status_str() != "approved" {
+                    continue;
+                }
+                format!("the diff removes `{}`", d.path)
+            } else {
+                // No rule of SD401 decides here: a pull request can set SD401
+                // down, and the next one deletes the folder.
+                let started = if intent { "accepted" } else { "approved" };
+                let left = d.status_str() == started
+                    && ctx.head.by_path.get(&d.path).is_some_and(|&i| {
+                        let now = ctx.head.docs[i as usize].status_str();
+                        now != started && !(intent && now == "closed")
+                    });
+                if !left {
+                    continue;
+                }
+                format!("the diff takes `{}` out of the status `{started}`", d.path)
+            };
+            out.push(crate::check::diag(
+                d,
+                1,
+                Code::FinishIncomplete,
+                "",
+                format!(
+                    "{message}, and the change `{}` is started; only `spec-dna finish {}` removes an artifact of a started change: restore it; to drop the change, set the intent to `closed` in an earlier pull request",
+                    c.slug, c.slug
+                ),
+            ));
+        }
+    }
+    out
+}
+
+/// SD915 for one deleted change whose base status is not `closed`. A change that
+/// the base has `accepted` also needs each task of the newest plan closed, and
+/// no open task of the approved plan gone (0.9.3). A change
 /// with a delta needs each line applied in the head (design, T3). The lines
 /// come from the base tree, so a correction in the same pull request does not
 /// count. A change with no delta needs a changed `Files` path or a changed
@@ -4338,10 +4548,13 @@ fn finish_incomplete(ctx: &Ctx, ch: &DiffChange, sole: bool, accept_on: bool) ->
         "" => "none",
         s => s,
     };
+    // A change that the base has `accepted` is started: its tasks count.
+    let started = status == "accepted" && matches!(ch.side, Side::Base);
     let lines = c.delta(ctx.base);
-    if let (false, Some(a)) = (lines.is_empty(), &c.spec) {
+    let mut out = Vec::new();
+    let delta = !lines.is_empty() && c.spec.is_some();
+    if let (true, Some(a)) = (delta, &c.spec) {
         let spec = &ctx.base.docs[a.doc as usize];
-        let mut out = Vec::new();
         let items = change::section_items(spec, ItemSection::Delta);
         for (line, item) in lines.iter().zip(items) {
             let (target, what) = match (change::applied(line, ctx.base, ctx.head), &line.parsed) {
@@ -4371,7 +4584,51 @@ fn finish_incomplete(ctx: &Ctx, ch: &DiffChange, sole: bool, accept_on: bool) ->
                 ),
             ));
         }
-        return out;
+        if !started {
+            return out;
+        }
+    }
+    let anchor = c.intent.as_ref().or(c.plan.as_ref()).or(c.spec.as_ref());
+    // The newest plan: the last text of the branch, else the plan of the base.
+    let newest = || match ch.branch(ctx).filter(|b| b.has_plan) {
+        Some(b) => b.tasks.clone(),
+        None => c.tasks(ctx.base),
+    };
+    if started {
+        let newest = newest();
+        let approved = approved_tasks(ctx.config, ctx.git, ctx.base, ctx.branch(), &c.dir);
+        let open = change::unfinished_tasks(&newest, &approved, &c.slug, accept_on);
+        if let (false, Some(anchor)) = (open.is_empty(), anchor) {
+            let ids: Vec<String> = open
+                .iter()
+                .map(|(t, gone)| {
+                    if *gone {
+                        format!("{} (not in the plan of the branch)", t.id)
+                    } else {
+                        t.id.clone()
+                    }
+                })
+                .collect();
+            out.push(crate::check::diag(
+                &ctx.base.docs[anchor.doc as usize],
+                1,
+                Code::FinishIncomplete,
+                "",
+                format!(
+                    "the diff deletes the change `{}`, its base status is `{status}`, and its plan has {} open task(s) ({}); `finish` stops on an open task: do each task, or close it with `Skip: <reason>`, then run `spec-dna finish {}`; to drop the change, set the intent to `closed` in an earlier pull request",
+                    c.slug,
+                    ids.len(),
+                    ids.join(", "),
+                    c.slug
+                ),
+            ));
+            return out;
+        }
+        // The plan says that the work is done (D87), or the delta lines say what
+        // is not.
+        if delta || !newest.is_empty() {
+            return out;
+        }
     }
     let prefix = format!("{}/", c.dir);
     let files_changed = ctx
@@ -4388,14 +4645,10 @@ fn finish_incomplete(ctx: &Ctx, ch: &DiffChange, sole: bool, accept_on: bool) ->
     if hash_changed {
         return Vec::new();
     }
-    let Some(anchor) = c.intent.as_ref().or(c.plan.as_ref()).or(c.spec.as_ref()) else {
+    let Some(anchor) = anchor else {
         return Vec::new();
     };
-    // The newest plan: the last text of the branch, else the plan of the base.
-    let tasks = match ch.branch(ctx).filter(|b| b.has_plan) {
-        Some(b) => b.tasks.clone(),
-        None => c.tasks(ctx.base),
-    };
+    let tasks = newest();
     let open = change::open_tasks(&tasks, &c.slug, accept_on);
     if !tasks.is_empty() && open.is_empty() {
         return Vec::new();

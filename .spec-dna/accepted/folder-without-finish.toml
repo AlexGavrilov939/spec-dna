@@ -1,0 +1,84 @@
+format = 2
+change = "folder-without-finish"
+scope = ["CHANGELOG.md", "README.md", "docs/adr/0001-information-model.md", "docs/commands.md", "docs/concepts.md", "docs/dev/0.9.3.md", "docs/diagnostics.md", "docs/guides/change.md", "src/change.rs", "src/diag.rs", "src/finish.rs", "src/git.rs", "src/lifecycle.rs", "src/main.rs", "tests/finish.rs", "tests/git_count.rs", "tests/lifecycle_base.rs", "tests/lifecycle_finished.rs"]
+paths = ["src/change.rs", "src/diag.rs", "src/finish.rs", "src/git.rs", "src/lifecycle.rs", "src/main.rs", "tests/finish.rs", "tests/git_count.rs", "tests/lifecycle_base.rs", "tests/lifecycle_finished.rs"]
+tree = "5d2229a0edc3bef7"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "1f4f886e1aa48441"
+session = "2de65aec-0b90-43de-b530-ef8847df493c"
+agent = "acceptor"
+model = "claude-opus-5-5"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo test --test lifecycle_finished --test finish --test finish_sd913 --test git_count (123, 17, 6, 53 passed), the full cargo test, cargo fmt --check, cargo clippy --all-targets -D warnings and pre-commit run --all-files pass at the tree of the record."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Row A with the tree binary in a scratch repository: open task t2, the code and the deletion of the folder in one commit. check --base main gives SD915 as a warning in lite and as an error in standard and strict, with one diagnostic that names t2. Plain check gives the same."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4: a branch commit renames the Order heading of the plan, or renames t2 to t2b and ticks it, then the deletion. SD915 names t2 (not in the plan of the branch). finish --dry-run stops at step 0 with the same mark."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1: the intent set to closed in a branch commit before the deletion in the same pull request, a git mv of the folder to another slug (row J), a plan set back to draft and a plan removed while the folder stays: each gives SD915."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 7: the same pull request sets SD915 off, SD915 warning, profile lite, policy none, takes intent out of the layer types, or excludes the intent folder, and deletes the folder: check --base main gives the SD915 error of the base. Committed or not, with plain check where the gate base has the old spec-dna.toml. A base in lite with a head in standard gives the error of the head."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Artifacts with other file names (why.md type intent, tasks.md type plan) to escape the file-name filter of may_end: check gives SD303 for them, so a change has only intent.md, spec.md and plan.md."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 8 cost, git programs counted with a logging git against v0.9.2, plain check and check --base main: a spec-dna.toml edit with a root README.md edit, a tick of a started plan, a new change folder, a requirement edit or an ADR status change, and a tick alone. Each count is equal to v0.9.2 (26 to 34). finish --dry-run: 24 to 24 with approval base, 24 to 25 with approval branch (added_lines)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "approval = branch: an approver commits the approval of a plan without t2, so finish --dry-run and check pass. A commit by a non-approver gives SD915 (t2 not in the plan of the branch) and SD910 reason 3. A branch that adds its author to approvers in spec-dna.toml and approves the smaller plan: check gives SD915 with the approvers of the base, but finish --dry-run passes (see the finding)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 9 and the guards: tick in a commit, then finish of the v0.9.2 binary: check passes. Skip with a reason passes (row I). Skip with no reason gives SD915. A task that names spec-dna finish dose passes. A local squash of the tick and finish into one commit gives SD915 (row L, fails closed). check --staged with the tick committed before passes, and with an open task gives SD915."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Row D: a higher-risk change with the delta applied by hand and an open task gives SD915 for t2 and SD927. With the delta not applied, also SD915 on the delta line of spec.md."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A head configuration that excludes the intent folder while the folder stays gives no false SD915 from the second reading of the base."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 5317
+text = "finish reads the approval commits with the approvers of the head configuration, and check (rule 7) with those of the lifecycle base. A branch that adds its own author to approvers in spec-dna.toml and approves a plan without the open task t2: finish --dry-run passes, and check --base main then gives the SD915 error for t2. It fails closed, but finish and SD915 disagree, and rule 4 says that one function gives the filter to both."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/diagnostics.md"
+line = 863
+text = "The page says that SD915 of a started folder runs when either configuration has a delta policy. Plain check (no --base) on a branch that committed policy = none in an earlier commit and then deletes the folder gives nothing, because the gate base HEAD has the same spec-dna.toml. Rule 7 of the spec names this limit; the reference page does not. check --base main reports it."

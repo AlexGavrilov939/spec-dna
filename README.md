@@ -72,11 +72,11 @@ Instructions ask an agent to behave. A gate is a program with no model: it reads
 | remove or retype an accepted decision, a requirement or a rule, or retire a requirement or a rule | SD202, SD205 | `standard`, `strict`; a warning in `lite` |
 | change a file of a plan that nobody approved | SD910 | `standard`, `strict`; a warning in `lite` |
 | prove a requirement with a failed test | SD624, from `check --reports` after the tests | `standard`, `strict` |
-| run `finish` with open tasks | `finish` stops | each one |
+| run `finish` with open tasks, or delete the folder of the change by hand | `finish` stops; SD915 | `finish`: each one; SD915: `standard`, `strict`, a warning in `lite` |
 | finish a higher-risk change with no acceptance record | SD927 | `standard`, `strict` |
 | turn a rule off in the same change | SD503 | each one |
 
-The gate works where something runs it. `init` writes a CI job that runs `check` in a repository with GitHub Actions; elsewhere, add it yourself. That job runs no tests: SD624 needs a test job ([turn reports on](docs/guides/test-reports.md)). The gate does not catch everything: an agent can reverse a decision in an amendment, or, in `lite` and `standard`, delete the folder of a routine change by hand and skip `finish`. Read [what the gate does not catch](docs/concepts.md#what-the-gate-does-not-catch) before you rely on it.
+The gate works where something runs it. `init` writes a CI job that runs `check` in a repository with GitHub Actions; elsewhere, add it yourself. That job runs no tests: SD624 needs a test job ([turn reports on](docs/guides/test-reports.md)). The gate does not catch everything: for example, an agent can reverse a decision in an amendment. Read [what the gate does not catch](docs/concepts.md#what-the-gate-does-not-catch) before you rely on it.
 
 ## The documents stay in order
 

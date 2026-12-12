@@ -1771,6 +1771,16 @@ enum OwnBase {
     Unreadable,
 }
 
+/// The pins are the values of the key `spec-dna` as TOML reads it. A pin that
+/// cannot be read from either text counts as the same pin: the base keeps its
+/// own configuration, the stricter reading.
+fn same_pin(old: &str, new: &str) -> bool {
+    match (config::read_pin(old), config::read_pin(new)) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    }
+}
+
 /// The base of the gate with its own configuration, or `None` to read it with
 /// the configuration of the head. The base has its own configuration when
 /// `spec-dna.toml` differs from its text in `commit` and the pin is the same
@@ -1790,15 +1800,7 @@ fn own_base(
     let Some((old, new)) = config_texts(repo, commit)? else {
         return Ok(None);
     };
-    // The pins are the values of the key `spec-dna` as TOML reads it. A pin that
-    // cannot be read from either text counts as the same pin: the base keeps its
-    // own configuration, the stricter reading.
-    if old == new {
-        return Ok(None);
-    }
-    if let (Some(a), Some(b)) = (config::read_pin(&old), config::read_pin(&new))
-        && a != b
-    {
+    if old == new || !same_pin(&old, &new) {
         return Ok(None);
     }
     let Ok(mut bc) = config::Config::parse(&old) else {
@@ -2165,10 +2167,74 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     if let (Some(life), Some(diff), Some(rev)) = (life, &diff, &change_base) {
         report =
             lifecycle::base_checks(&cfg, &repo.git, head, life, rev, diff).map_err(Fatal::Io)?;
-        outcome
-            .new
-            .extend(std::iter::repeat_n(true, report.diags.len()));
-        outcome.head.append(&mut report.diags);
+    }
+    // A change of spec-dna.toml does not hide the deletion of a folder that comes
+    // with it. The policy `none` of the head gives no lifecycle base, so it is
+    // found here.
+    let rev = match &change_base {
+        Some(r) => Some(r.clone()),
+        // Only where the gate sees the change of spec-dna.toml, so a project of
+        // the policy `none` pays no git program for another diff.
+        None if cfg.change_policy == config::ChangePolicy::None && own_cfg.is_some() => {
+            lifecycle::merge_base_of(&repo.git, a.base.as_deref(), cfg.change_base.as_deref())
+                .map_err(Fatal::Config)?
+        }
+        None => None,
+    };
+    if let Some(rev) = &rev {
+        let read;
+        let diff = match &diff {
+            Some(d) => d,
+            None => {
+                read = lifecycle::Diff::read(&repo.git, rev, untracked).map_err(Fatal::Io)?;
+                &read
+            }
+        };
+        // Else the 2 configurations are one.
+        let has = |end: &str| diff.files.iter().any(|(p, _)| p.ends_with(end));
+        if has(config::FILE_NAME) && has(".md") && lifecycle::may_end(diff, life, head) {
+            // Where the gate base is this commit, `own_base` has read the base
+            // with its own configuration already, or has found no second one:
+            // the 2 are equal, or the pin moves.
+            let read_here = base_commit.as_deref() == Some(rev.as_str());
+            let loaded_base;
+            let other = match &own_base {
+                Some(OwnBase::Read(bc, corpus)) if read_here => {
+                    Some((bc.as_ref(), corpus.as_ref()))
+                }
+                _ if read_here => None,
+                _ => match config_texts(repo, rev)? {
+                    Some((old, new)) if same_pin(&old, &new) => match config::Config::parse(&old) {
+                        Ok(bc) => {
+                            let snap = Snapshot::at(repo, rev)?;
+                            let loaded = repo::load(repo, &bc, &[&snap], !a.no_cache, false)?;
+                            loaded_base = (bc, loaded);
+                            Some((&loaded_base.0, &loaded_base.1.corpora[0]))
+                        }
+                        Err(_) => None,
+                    },
+                    _ => None,
+                },
+            };
+            if let Some((base_config, base_tree)) = other {
+                lifecycle::stricter_finish(
+                    base_config,
+                    &repo.git,
+                    head,
+                    base_tree,
+                    rev,
+                    diff,
+                    &mut report.diags,
+                )
+                .map_err(Fatal::Io)?;
+            }
+        }
+    }
+    outcome
+        .new
+        .extend(std::iter::repeat_n(true, report.diags.len()));
+    outcome.head.append(&mut report.diags);
+    if let (Some(life), Some(rev)) = (life, &change_base) {
         // SD645 does not report a roll-up document whose text a change that this
         // diff finished edited: the new pins are the work of `finish` (D52).
         if outcome
@@ -5240,7 +5306,27 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     } else {
         None
     };
+    // The approved plan of step 0: a task that the branch deleted stays open.
+    let approved = match base.as_ref() {
+        Some(base) => {
+            let newest = change::collect(&head)
+                .into_iter()
+                .find(|c| c.dir == folder)
+                .map(|c| c.tasks(&head))
+                .unwrap_or_default();
+            let branch = (cfg.change_approval == config::Approval::Branch)
+                .then_some(base_rev.as_deref())
+                .flatten()
+                .filter(|rev| {
+                    lifecycle::may_lose_a_task(&cfg, &repo.git, rev, base, &newest, &folder)
+                })
+                .map(|rev| approval::Branch::read(&cfg, &repo.git, rev, base, &head));
+            lifecycle::approved_tasks(&cfg, &repo.git, base, branch.as_ref(), &folder)
+        }
+        None => Vec::new(),
+    };
     let cx = finish::Ctx {
+        approved: &approved,
         config: &cfg,
         head: &head,
         base: base.as_ref(),

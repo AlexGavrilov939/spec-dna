@@ -126,14 +126,21 @@ The gate checks fixed rules on files and git. It does not read the meaning of a 
   - In `lite`, both are warnings, so they do not fail `check`.
   - A pull request that changes only `spec-dna.toml` can turn a code off or set `profile = "lite"`. A later pull request can then pass. The review of `spec-dna.toml` is the control.
   - A pull request that moves the pin reads the base with the configuration of the head. Thus SD205 does not see what a new `spec-dna.toml` takes out of force there, and takes its severity from that configuration only.
-  - A document that is a symbolic link in the base is not gated: a change that replaces the link, or that changes its target, can end it with no diagnostic. A new link gives SD205, so such a link is from before 0.9.3.
+  - A document that is a symbolic link in the base is not gated: a change that replaces the link, or that changes its target, can end it with no diagnostic. A new link gives SD205, so such a link is from before 0.9.3. With a warm parse cache, `check --staged` can read the target of a new link and give no SD205, as in 0.9.2; `check --base` on a new checkout reports it.
   - A successor decision can be `accepted` in the pull request that supersedes the old one. The merge accepts it.
   - A pull request can move a document in force, still in force, into a root where SD205 is weaker. A later pull request that ends it there gets the severity of that root.
   - With `[change] approval = "branch"`, an approval commit of an approver clears the `REMOVE` lines of its spec. A commit of an agent with the identity of an approver counts too.
   - With `[change] gate` other than `block`, SD910 is no error for a spec that a pull request approves by itself: `warn` gives a warning, and `off` gives nothing. A later pull request can then use its `REMOVE` line. With `approval = "base"` and `block`, SD910 is an error in that first pull request, and the merge of the spec is the approval.
   - `import` of an unfinished feature gives SD205 for the documents that it turns into a change. The way to pass sets `SD205 = "warning"` in a change of its own.
   - A pull request that sets only `[change] policy = "none"` lets a later pull request drop requirements. A project with no delta has no `REMOVE` line, and the end status is the way.
-- An agent can delete the folder of a change by hand, with open tasks, and never run `finish`. In `lite` and `standard`, `check` reports nothing for a routine change when the same diff edits a file of the plan.
+- SD915 reports a change folder that leaves the tree and is not finished. It has these limits:
+  - The merge of a pull request approves the plan and the spec that it holds. A pull request that takes a task or a delta line out of them, and keeps the file, leaves nothing for a later deletion to find.
+  - A task box with no id is no task, so it never counts as open.
+  - A deletion by hand that ticks each task, applies the delta and, where the change needs one, adds a valid acceptance record passes as a `finish`: `check` reads the effects of `finish`, and a tick is the word of the agent.
+  - The status `closed` and then a deletion is the way to drop a change. It also drops the delta and the record of code that merged before.
+  - A merge queue that squashes gives SD915 for a pull request that ticked its tasks and ran `finish`. Tick the tasks in an earlier pull request.
+  - A pull request that changes only `spec-dna.toml` can turn SD915 off or set `policy = "none"`. A later pull request can then pass. In the pull request that deletes the folder, the configuration of the base still counts.
+  - In `lite`, SD915 is a warning.
 - Work with no intent and no plan passes the checks of the change process.
 - A file outside a plan is at most a warning (SD913).
 - An edit of a requirement with no intent gives SD921: nothing in `lite`, a warning in `standard`, an error in `strict`.
