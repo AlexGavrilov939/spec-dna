@@ -20,7 +20,7 @@
 use crate::approval::{Approval, Branch, Fail, Reason, Source};
 use crate::change::{self, Change, Delta, Verb};
 use crate::config::{self, ChangePolicy, Config};
-use crate::diag::{Code, Diag};
+use crate::diag::{Code, Diag, Severity};
 use crate::evidence::Evidence;
 use crate::floor;
 use crate::git::{Git, Limited, PathChange};
@@ -3797,6 +3797,9 @@ fn finished_checks(
     let on = |k: Code| !ctx.config.is_off(k);
     let sole = changes.len() == 1;
     let mut out = Vec::new();
+    if on(Code::FinishIncomplete) {
+        out.extend(artifact_removed(ctx));
+    }
     let deleted = changes
         .iter()
         .filter(|c| c.origin == Origin::Touched && matches!(c.side, Side::Base));
@@ -4323,12 +4326,25 @@ fn record_checks(
     Ok(out)
 }
 
-/// A change does not hide its own deletion of a started folder: SD915 of such a
-/// folder also runs with the configuration of the lifecycle base, and the
-/// stricter severity counts (0.9.3). The approvers there are those of the base.
-/// `found` has the diagnostics of the head configuration. A diff that deletes no
-/// folder of an `accepted` change reads nothing more from git.
+/// The configuration of the tree at `rev`, or `None` for a tree with no
+/// configuration that parses.
+pub fn config_at(git: &Git, rev: &str) -> Result<Option<Config>, String> {
+    let spec = [(rev.to_string(), config::FILE_NAME.to_string())];
+    Ok(git
+        .read_at(&spec)?
+        .into_iter()
+        .next()
+        .flatten()
+        .and_then(|b| Config::parse(&String::from_utf8_lossy(&b)).ok()))
+}
+
+/// A change of `spec-dna.toml` does not hide what comes with it: SD915 of a
+/// started change also runs with the configuration of the lifecycle base, on
+/// the base tree as that configuration reads it, and the stricter severity
+/// counts (0.9.3). The approvers there are those of the base. `found` has the
+/// diagnostics of the head configuration.
 pub fn stricter_finish(
+    base_config: &Config,
     git: &Git,
     head: &Corpus,
     base: &Corpus,
@@ -4340,23 +4356,12 @@ pub fn stricter_finish(
         .into_iter()
         .filter(|c| c.intent_status() == "accepted")
         .map(|c| format!("{}/", c.dir))
-        .filter(|dir| !head.files.iter().any(|f| f.starts_with(dir.as_str())))
+        .filter(|dir| diff.files.iter().any(|(f, _)| f.starts_with(dir.as_str())))
         .collect();
     if started.is_empty() {
         return Ok(());
     }
-    // A base with no configuration, or one that does not parse, adds nothing.
-    let spec = [(base_rev.to_string(), config::FILE_NAME.to_string())];
-    let Some(base_config) = git
-        .read_at(&spec)?
-        .into_iter()
-        .next()
-        .flatten()
-        .and_then(|b| Config::parse(&String::from_utf8_lossy(&b)).ok())
-    else {
-        return Ok(());
-    };
-    for d in base_checks(&base_config, git, head, base, base_rev, diff)?.diags {
+    for d in base_checks(base_config, git, head, base, base_rev, diff)?.diags {
         if d.code != Code::FinishIncomplete || !started.iter().any(|p| d.path.starts_with(p)) {
             continue;
         }
@@ -4396,6 +4401,65 @@ pub fn approved_tasks(
         corpus.docs.first().map(change::plan_tasks)
     });
     approved.unwrap_or_else(|| ch.tasks(base))
+}
+
+/// SD915 for a started change that stays and loses its intent, an `approved`
+/// spec or plan, or the status `accepted`: only `finish` removes an artifact of
+/// a started change (0.9.3). Without this, the next pull request deletes the
+/// folder of a change with no task and no delta.
+fn artifact_removed(ctx: &Ctx) -> Vec<Diag> {
+    let mut out = Vec::new();
+    for c in change::collect(ctx.base) {
+        if c.intent_status() != "accepted" {
+            continue;
+        }
+        let artifacts: Vec<(&Doc, bool)> = [(&c.intent, true), (&c.spec, false), (&c.plan, false)]
+            .into_iter()
+            .filter_map(|(a, intent)| Some((&ctx.base.docs[a.as_ref()?.doc as usize], intent)))
+            .collect();
+        let stays = |d: &Doc| ctx.head.files.contains(&d.path);
+        // With no artifact left, the folder is gone: the rule of a deleted
+        // change reads it.
+        if !artifacts.iter().any(|(d, _)| stays(d)) {
+            continue;
+        }
+        for (d, intent) in artifacts {
+            let message = if !stays(d) {
+                if !intent && d.status_str() != "approved" {
+                    continue;
+                }
+                format!("the diff removes `{}`", d.path)
+            } else {
+                // SD401 reports the step back, unless a rule sets it down.
+                let severity = ctx
+                    .config
+                    .severity(Code::StatusTransition, ctx.config.root_of(&d.path));
+                let back = intent
+                    && severity != Some(Severity::Error)
+                    && ctx.head.by_path.get(&d.path).is_some_and(|&i| {
+                        !matches!(
+                            ctx.head.docs[i as usize].status_str(),
+                            "accepted" | "closed"
+                        )
+                    });
+                if !back {
+                    continue;
+                }
+                format!("the diff takes `{}` out of the status `accepted`", d.path)
+            };
+            out.push(crate::check::diag(
+                d,
+                1,
+                Code::FinishIncomplete,
+                "",
+                format!(
+                    "{message}, and the change `{}` is started; only `spec-dna finish {}` removes an artifact of a started change: restore it; to drop the change, set the intent to `closed` in an earlier pull request",
+                    c.slug, c.slug
+                ),
+            ));
+        }
+    }
+    out
 }
 
 /// SD915 for one deleted change whose base status is not `closed`. A change that

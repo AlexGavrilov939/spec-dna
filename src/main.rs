@@ -2171,7 +2171,9 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     // found here.
     let rev = match &change_base {
         Some(r) => Some(r.clone()),
-        None if cfg.change_policy == config::ChangePolicy::None => {
+        // Only where the gate sees the change of spec-dna.toml, so a project of
+        // the policy `none` pays no git program for another diff.
+        None if cfg.change_policy == config::ChangePolicy::None && own_cfg.is_some() => {
             lifecycle::merge_base_of(&repo.git, a.base.as_deref(), cfg.change_base.as_deref())
                 .map_err(Fatal::Config)?
         }
@@ -2187,18 +2189,23 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             }
         };
         // Else the 2 configurations are one.
-        if diff.files.iter().any(|(p, _)| p == config::FILE_NAME) {
-            let loaded_base;
-            let tree = match life {
-                Some(t) => t,
-                None => {
-                    let snap = Snapshot::at(repo, rev)?;
-                    loaded_base = repo::load(repo, &cfg, &[&snap], !a.no_cache, false)?;
-                    &loaded_base.corpora[0]
-                }
-            };
-            lifecycle::stricter_finish(&repo.git, head, tree, rev, diff, &mut report.diags)
-                .map_err(Fatal::Io)?;
+        let has = |end: &str| diff.files.iter().any(|(p, _)| p.ends_with(end));
+        if has(config::FILE_NAME)
+            && has(".md")
+            && let Some(base_config) = lifecycle::config_at(&repo.git, rev).map_err(Fatal::Io)?
+        {
+            let snap = Snapshot::at(repo, rev)?;
+            let loaded_base = repo::load(repo, &base_config, &[&snap], !a.no_cache, false)?;
+            lifecycle::stricter_finish(
+                &base_config,
+                &repo.git,
+                head,
+                &loaded_base.corpora[0],
+                rev,
+                diff,
+                &mut report.diags,
+            )
+            .map_err(Fatal::Io)?;
         }
     }
     outcome
