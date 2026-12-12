@@ -4,6 +4,7 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- SD915 reports an open task of a started change whose folder the diff deletes, also with code or a delta, and `finish` counts a task that the branch deleted from the approved plan ([diagnostics](docs/diagnostics.md#checks-of-the-change-lifecycle)).
 - SD205 reports a document in force that ends with no way of its type, and `was-type` lifts SD202 only for a `research` document ([diagnostics](docs/diagnostics.md#ids-and-keys-sd201-to-sd205)).
 - The front page fits a phone: the comparison table has 4 columns, the diagram has a vertical file for a narrow screen, and the recording shows a command and its output from its first frame.
 - The front page is shorter. [The lifecycle](docs/lifecycle.md) holds the table of the stages, and [Concepts](docs/concepts.md#what-the-gate-does-not-catch) lists what the gate does not catch. The metadata of the crate has keywords and categories.

@@ -404,7 +404,7 @@ These codes are new in 0.6.0, except SD923 to SD926, which are new in 0.7.0. The
 | SD912 | started-limit | warning | More changes than `max-started` of the `intent` layer have an `accepted` intent. The diagnostic is on `spec-dna.toml`. It is new when the head has more started changes than the lifecycle base. Off in `lite`, an error in `strict`. |
 | SD913 | outside-plan | warning | The diff touches a file that no item of `Files` matches. SD913 applies when a change of the diff has a plan, and the diff touches the folder of that change or the branch added it. A change that only its `Files` bring into the diff does not start SD913. Thus a small fix that edits a file of an open change gets no finding. The `Files` of such a change stay in the scope of the other changes of the diff. The message names a pull request: move the edit to a pull request of its own. The intent folder (with its `acceptance.toml`), the files of `.spec-dna/accepted/` and the documents that the delta names are always in scope. A file that SD503 does not count is always in scope. An adapter, a harness file, a hook file and a starter file of the evals are such files. So is a file whose name starts with `spec-dna`. A copy in `.agents/skills/` is also such a file when the head or the lifecycle base sets `agents-skills = true`. A path that a glob of [`[change] shared-paths`](config.md#the-table-change) matches is in scope too. So is a roll-up document ([Roll-up](#roll-up-sd641-to-sd649)), because a change can make a summary due at `finish`. Before a plan exists, SD913 gives nothing. Known limit: a path that another open change lists in its own `Files` hides SD913 for that path in this change. The reason is that SD913 asks whether any plan of the diff matches the path. No check reports it. Off in `lite`. |
 | SD914 | delta-invalid | error | A delta line has an invalid form or names an absent target. Or it targets a layer that `moves-to` does not allow, or it has a hash that does not match the requirement. SD914 also reports an `Interfaces` item with one of these problems. The item is not `CHANGE <interface id>: <text>`, `ADD <interface id>: <text>` or `none`. It names an absent interface document. It has the place of another type. It names an interface that the diff does not change. SD914 is a warning for a spec that the diff does not touch, and with no lifecycle base. |
-| SD915 | finish-incomplete | error | The diff deletes an intent folder whose base status is not `closed`, and the head does not have the result of its delta. For a change with no delta, the code applies when both of these are true. The diff changes no `Files` path and no requirement hash. The newest plan of the branch has no task or an open task. |
+| SD915 | finish-incomplete | error | The diff deletes an intent folder whose base status is not `closed`, and the change is not finished. The head does not have the result of its delta, or an `accepted` change has an open task. See [SD915](#checks-of-the-change-lifecycle). |
 | SD916 | delta-evidence-missing | error | An `ADD` or `CHANGE` requirement has no full `covers:` tag and no `verified-by` when `finish` runs, or when the diff deletes the intent folder. For a change with no delta, the same applies to each requirement whose hash differs from the base. |
 | SD917 | class-too-low | warning | The `class` of an intent is lower than the proposal of the class floor. The floor reads the rows `layer-delta`, `layer-diff` and `path`, and the rows `watch` and `size` when the configuration has `watch-paths` or `large-change` ([classify](commands.md#classify)). Off in `lite`, an error in `strict`. |
 | SD918 | incident-eval-missing | warning | The diff adds a document of type `incident`, and adds or changes no `*.json` file directly in `[evals] dir`. It needs `[evals]` and a `[change] policy` other than `none`. Off in `lite`. A move of an incident is not an add. |
@@ -854,23 +854,18 @@ A change whose intent has the status `closed` does not proceed, so its spec give
 - SD915:
   - The check applies to a change that the diff deletes: the base tree has its folder, and the head tree has not.
   - A change whose base status is `closed` gives no SD915, SD916 and SD920, because it is dropped, not finished.
-  - The check reads the delta and `Files` from the base tree. So an edit of the spec or the plan in the same pull request has no effect on them. The tasks are the one exception. For a change with no delta, the check reads the tasks of the newest plan of the branch, so a tick of the branch counts.
+  - The check reads the delta and `Files` from the base tree. So an edit of the spec or the plan in the same pull request has no effect on them. The tasks are the one exception: the check reads the tasks of the newest plan of the branch, so a tick of the branch counts.
   - A change with a delta gives one diagnostic for each line that the head does not apply. An `ADD` or `CHANGE` line needs the requirement with the text of the line. A `REMOVE` line needs the key to be absent. A `REMOVE` line for a key that neither tree has gives no SD915.
-  - A change with no delta line gives one diagnostic on its intent when these 2 conditions are true:
-    - The diff changes none of the 2 items below.
-    - The newest plan of the branch has no task or has an open task.
-  - The 2 items are these:
-    - a requirement hash
-    - a path that the plan matches (outside the folder)
+  - A change whose base status is `accepted` also gives one diagnostic on its intent for its open tasks. This is so also when the diff edits code or applies the delta. New in 0.9.3.
+    - The newest plan is the last text of `plan.md` in the commits of the branch before the deletion, else the plan of the base tree.
+    - A task is open when all these are true: it is not done; it is not skipped with `Skip:`; it is not a duplicate; it does not name `spec-dna finish <slug>` (or `spec-dna accept <slug>`, where the acceptance is on). `finish` stops at step 0 on the same tasks.
+    - A task that is open in the approved plan and that the newest plan does not have, by its id, is open too. The message marks it `(not in the plan of the branch)`. The approved plan is the plan of the base tree. With `[change] approval = "branch"`, it is the text that an approval commit of the branch approves.
+    - The diagnostic names the tasks. To pass, do each task or close it with `Skip: <reason>` in an earlier commit, then run `finish`. To drop the change, set the intent to `closed` in an earlier pull request.
+  - A change with no delta line and no task, or with no plan, gives the diagnostic when the diff changes none of these 2 items:
     - a requirement hash;
     - a path that the plan matches (outside the folder).
-  - The newest plan is the last text of `plan.md` in the commits of the branch before the deletion, else the plan of the base tree. A task is open when all these are true:
-    - It is not done.
-    - It is not skipped with `Skip:`.
-    - It is not a duplicate.
-    - It does not name `spec-dna finish <slug>` (or `spec-dna accept <slug>`, where the acceptance is on).
-
-    `finish` stops at step 0 on the same tasks. A plan that states no files passes when each of its tasks is closed. A plan with no task, and a change with no plan, give the diagnostic when the diff changes none of the 2 items above. The message names the open tasks.
+  - A change whose base status is `draft` is not started. With no delta line, it gives the diagnostic when the diff changes none of those 2 items and the newest plan has no task or an open task.
+  - `check` does not see which program deleted the folder. It reads what `finish` leaves: closed tasks, the delta in the head, and the acceptance record. One commit that holds both the ticks and the deletion, from a local squash or a merge queue that squashes, gives SD915.
   - The paths of the plan are the section `Files` and the `Files:` paths of its tasks.
   - The plan of the base tree can list no path, and have an item of `Files` that is not a path. Then the message names the first such item.
   - A pull request that sets `closed` and deletes the folder gives SD915, because the base status is not `closed`. Set `closed` in an earlier pull request, and merge it.
