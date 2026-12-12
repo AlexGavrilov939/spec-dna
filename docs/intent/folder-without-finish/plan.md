@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD915 reports a change folder that leaves the tree with an open task: plan
 
@@ -12,6 +12,7 @@ status: approved
 - `src/change.rs` The filter of open tasks takes the approved tasks.
 - `src/diag.rs` The fix text of SD915.
 - `src/finish.rs` Step 0 reads the approved plan of the lifecycle base.
+- `src/main.rs` The approved plan of step 0, and SD915 with the configuration of the base.
 - `docs/diagnostics.md` The SD915 part of "Checks of the change lifecycle", and its row.
 - `docs/commands.md` Step 0 of `finish`.
 - `docs/guides/change.md` The paragraph on a pull request of `finish` with no code.
