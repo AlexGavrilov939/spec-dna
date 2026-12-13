@@ -161,6 +161,9 @@ src/git.rs, src/index.rs             COR
 src/templates.rs                     COR
 src/layer.rs                         COR: the layer graph, its levels, the file order and `layer add`/`layer list`
 src/change.rs                        COR: the change model, the delta lines, the tasks of a plan
+src/order.rs                         COR: `stats --order`
+src/renames.rs                       DIA: the renames of the diff and the match of 2 texts. HYG is C
+src/adopt.rs                         INI: `adopt`, its plan, its proof and its write. HYG is C for the moves and the splits
 src/lifecycle.rs                     DIA: the checks of a change (SD905, SD910 to SD917, SD919 to SD925) and the lifecycle base
 src/floor.rs                         DIA: the class floor (ADR 0040): the table of rows, the proposal, the moment, the size of a change and the reason texts. COR is C for `classify`, `next` and `status`
 src/approval.rs                      DIA: the walk of the commits of a branch and the approval commits (ADR 0012)

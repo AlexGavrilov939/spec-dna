@@ -104,7 +104,7 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 - [x] t32: Write the version and the new commands in the front pages. R: `docs-editor`. Files: `README.md`, `docs/install.md`, `docs/quickstart.md`. Verify: `cargo test --test readme` passes.
 - [x] t33: Run the search gate of ADR 0049 on a copy of the trial tree in the lab. R: the main session. Files: none: the data stays in the lab. Verify: the report gives the count for both task sets.
 - [ ] t34: Run the paired benchmark against v0.9.3. R: `test-engineer`. Files: none: the result goes into the text of the pull request. Verify: the median ratio of `check`, `status`, `next` and `finish --dry-run` is 1.10 or less.
-- [ ] t35: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
+- [x] t35: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
 - [ ] t36: Run the acceptance pass with the line that `spec-dna next existing-projects` prints. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 - [ ] t37: Run `spec-dna finish existing-projects --dry-run`, read the diff, then run `spec-dna finish existing-projects`. R: the main session. Files: none: `finish` deletes the folder of the change. Verify: the second command ends with exit code 0.
 
