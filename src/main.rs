@@ -315,14 +315,16 @@ the rule of each document.",
     ),
     (
         "mv",
-        "mv <from> <to> [--stub]\nmv <doc-id>#<key or section>... <doc-id or path> [--type <type>]\nmv <doc> --type <type>",
+        "mv <from> <to> [--stub]\nmv <doc-id>#<key or section>... <doc-id or path> [--type <type>]\nmv <doc> --type <type>\nmv <doc> --split [--dry-run]",
         "Moves a document; --stub leaves a stub at the old path for tools that
 read by path. Or moves requirements and whole sections of a document of
 any type to an existing or a new document of any type. Every moved key and
 section of HEAD keeps its old id as an alias, and the companion rows of the
 moved requirements move with them. Each moved section leaves its heading
 with a one-line pointer. A decision keeps its locked text: only its amendment
-and history sections move, into a research document. A preservation
+and history sections move, into a research document. --split moves each
+level 2 section of one document into a new document of its own; --dry-run
+prints these parts and writes nothing. A preservation
 check runs first; if it fails, nothing changes. It does not count SD641 and
 SD642: the command writes no pin, and it names the summaries whose frontier
 the move changed. With one document and --type, it changes the type: it adds
@@ -807,6 +809,8 @@ struct Args {
     /// `--compare <treatment>,<control>` of `eval verdict` (D59).
     compare: Option<String>,
     reports: bool,
+    /// `--split` of `mv` (ADR 0047).
+    split: bool,
     /// `--brief` of `accept` (D3).
     brief: bool,
     /// `--follow-up` of `accept` (D73).
@@ -897,6 +901,7 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
         areas: None,
         ty: None,
         stub: false,
+        split: false,
         replace: false,
         conventions: None,
         template: None,
@@ -985,6 +990,7 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
             "--pin-file" => a.pin_file = Some(value("--pin-file")?),
             "--areas" => a.areas = Some(value("--areas")?),
             "--stub" => a.stub = true,
+            "--split" => a.split = true,
             "--replace" => a.replace = true,
             "--type" => a.ty = Some(value("--type")?),
             "--conventions" => a.conventions = Some(value("--conventions")?),
@@ -1181,6 +1187,9 @@ fn run(a: Args) -> Result<u8, Fatal> {
         return Err(Fatal::Usage(
             "--reports is an option of `check` and `show`".into(),
         ));
+    }
+    if a.split && a.command != "mv" {
+        return Err(Fatal::Usage("--split is an option of `mv`".into()));
     }
     if a.command != "accept" {
         for (given, name) in [
@@ -4156,6 +4165,15 @@ fn split_opts(a: &Args) -> Result<split::Opts, Fatal> {
 }
 
 fn mv(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
+    if a.split {
+        return mv_split(repo, a);
+    }
+    // The other forms have no preview, so they must not move by mistake.
+    if a.dry_run {
+        return Err(Fatal::Usage(
+            "--dry-run is an option of `mv <doc> --split`".into(),
+        ));
+    }
     // `mv <doc> --type <type>` changes the type of one document (ADR 0048).
     // With 2 or more arguments, `--type` is the type of a new destination.
     if let ([doc], Some(ty)) = (a.positional.as_slice(), split_opts(a)?.ty)
@@ -4190,6 +4208,87 @@ fn mv(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     )?;
     report_move(&m, a.json);
     Ok(0)
+}
+
+/// `mv <doc> --split` (ADR 0047): prints the parts and moves them. With
+/// `--dry-run`, it prints them and writes nothing.
+fn mv_split(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
+    let one = matches!(a.positional.as_slice(), [doc] if !doc.contains('#'));
+    if !one || a.ty.is_some() || a.stub || a.json {
+        return Err(Fatal::Usage(
+            "`mv <doc> --split` takes one document, no destination and no `#`, --type, --stub or --json"
+                .into(),
+        ));
+    }
+    let (cfg, c) = load_head(repo, a)?;
+    let base = load_base(repo, &cfg, a)?;
+    let plan = split::run_sections(repo, &cfg, &c, base.as_ref(), &a.positional[0], a.dry_run)?;
+    report_split(&plan, a.dry_run);
+    Ok(0)
+}
+
+fn report_split(s: &split::Sections, dry_run: bool) {
+    let over = |chars: u32, hard: u32| {
+        if hard > 0 && chars > hard {
+            format!(", over the hard budget of {hard}")
+        } else {
+            String::new()
+        }
+    };
+    for p in &s.parts {
+        let headings = p
+            .headings
+            .iter()
+            .map(|h| format!(", {h}"))
+            .collect::<String>();
+        println!(
+            "{} -> {} ({}, {}, {} characters{}{headings})",
+            p.from,
+            p.to,
+            p.to_path,
+            p.to_type.name(),
+            p.chars,
+            over(p.chars, p.hard)
+        );
+    }
+    let (before, after) = s.chars;
+    println!(
+        "{}: {before} -> {after} characters{}",
+        s.doc,
+        over(after, s.hard)
+    );
+    let (hashes, ids, decisions) = s.preserved;
+    println!(
+        "preservation check: {hashes} requirement hashes unchanged, {ids} ids resolve, {decisions} accepted decisions unchanged"
+    );
+    if s.companion_rows > 0 {
+        println!("companion rows with the requirements: {}", s.companion_rows);
+    }
+    if !s.supersede_candidates.is_empty() {
+        println!(
+            "candidates for a superseding decision (the moved amendments state a requirement, a BCP 14 keyword or a status word; spec-dna writes no decision): {}",
+            s.supersede_candidates.join(", ")
+        );
+    }
+    if dry_run {
+        println!(
+            "dry run: nothing is written; run the command without --dry-run to move the sections"
+        );
+    } else {
+        let n = s.parts.len();
+        println!(
+            "moved {n} section{} of {} to new documents, with a one-line pointer for each; the old section ids stay as aliases",
+            if n == 1 { "" } else { "s" },
+            s.doc
+        );
+        println!("new files are not yet added to git");
+    }
+    if !s.summaries.is_empty() {
+        println!(
+            "roll-up: the move changes the frontier of {}; the move writes no pin. Read each one, edit its text if its meaning changes, then run `spec-dna refresh <id>` (or `spec-dna refresh <id> --holds` if the text still holds); `spec-dna check` shows what each one needs",
+            s.summaries.join(", ")
+        );
+    }
 }
 
 /// The tree of the guard of `refresh` (design 0.8.0, D53): the base of the

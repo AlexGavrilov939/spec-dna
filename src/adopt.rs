@@ -553,7 +553,7 @@ fn change_of(repo: &Repo, s: &State, d: u32, ty: DocType) -> Result<Change, Stri
         .ok_or_else(|| format!("cannot read {}", doc.path))?;
     text = mv::type_lines(cfg, doc, ty, &to, text, &mut lines).map_err(said)?;
     if retyped {
-        text = mv::add_headings(cfg, doc, ty, &to, text, &mut lines);
+        text = mv::add_headings(cfg, cfg.root_of(&to).unwrap_or(doc.root), ty, text, &mut lines);
     }
     if top && !serves_all(doc) {
         if let Some(without) = crate::frontmatter::remove_field(&text, "applies-to") {

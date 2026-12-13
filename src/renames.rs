@@ -1,7 +1,7 @@
 //! The renames of the diff and the match of 2 texts (ADR 0047, "The
 //! comparison"; ADR 0048). SD205 uses them for a type change, the budget check
-//! for the size of the base, and SD405 can use them for the links of a locked
-//! text.
+//! for the size of the base and the test for an edit, and SD405 can use them
+//! for the links of a locked text.
 //!
 //! The renames come from the 2 trees, not from the similarity match of git:
 //!
@@ -199,7 +199,6 @@ impl Renames {
     }
 
     /// True if the diff renames nothing.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn is_empty(&self) -> bool {
         self.paths.is_empty() && self.anchors.is_empty()
     }

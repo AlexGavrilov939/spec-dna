@@ -23,6 +23,11 @@
 //!   and `mv` names the summaries whose frontier it changed.
 //!
 //! If a check fails, `mv` changes no file and exits with code 1.
+//!
+//! `spec-dna mv <doc> --split` (ADR 0047, "The split") proposes one part for
+//! each level 2 section of a document and moves each part with the section
+//! move above. It plans and checks every part in memory before it writes a
+//! file, so a check that fails on a later part changes no file.
 
 use crate::config::Config;
 use crate::diag::{Code, Diag, Severity};
@@ -129,6 +134,63 @@ pub fn run(
     opts: &Opts,
 ) -> Result<Split, Fatal> {
     let parts = parse_sources(c, sources)?;
+    let how = How {
+        opts,
+        overlay: &HashMap::new(),
+        add_headings: false,
+    };
+    let planned = plan(repo, config, c, base, parts, dest, &how)?;
+    write_all(repo, &planned.changed)?;
+    Ok(planned.split)
+}
+
+/// How `plan` moves its parts.
+struct How<'a> {
+    opts: &'a Opts,
+    /// The texts that an earlier plan writes, by path. They come before the
+    /// files of the working tree.
+    overlay: &'a HashMap<String, String>,
+    /// A new destination gets the headings that its type requires.
+    add_headings: bool,
+}
+
+/// The result of a move that passed the preservation check, not yet written.
+struct Planned {
+    split: Split,
+    /// The new text of each file that the move writes.
+    changed: HashMap<String, String>,
+    /// The headings that the new destination got.
+    headings: Vec<String>,
+}
+
+fn write_all(repo: &Repo, changed: &HashMap<String, String>) -> Result<(), Fatal> {
+    let mut paths: Vec<&String> = changed.keys().collect();
+    paths.sort();
+    for p in paths {
+        let at = repo.root.join(p);
+        if let Some(dir) = at.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| Fatal::Io(e.to_string()))?;
+        }
+        write(&at, &changed[p])?;
+    }
+    Ok(())
+}
+
+fn plan(
+    repo: &Repo,
+    config: &Config,
+    c: &Corpus,
+    base: Option<&Corpus>,
+    parts: Vec<Part>,
+    dest: &str,
+    how: &How,
+) -> Result<Planned, Fatal> {
+    let opts = how.opts;
+    let load = |p: &str| {
+        how.overlay
+            .get(p)
+            .map_or_else(|| read(repo, p), |t| Ok(t.clone()))
+    };
     let first_doc = parts[0].doc();
     let (dest_doc, to_path, to_id, to_type) = destination(repo, config, c, first_doc, dest, opts)?;
     let created = dest_doc.is_none();
@@ -260,7 +322,7 @@ pub fn run(
         let doc = p.doc();
         let d = &c.docs[doc as usize];
         if !texts.contains_key(&d.path) {
-            texts.insert(d.path.clone(), read(repo, &d.path)?);
+            texts.insert(d.path.clone(), load(&d.path)?);
         }
         let text = &texts[&d.path];
         match *p {
@@ -333,7 +395,7 @@ pub fn run(
     for (&doc, moving) in &moved_keys {
         let d = &c.docs[doc as usize];
         if !texts.contains_key(&d.path) {
-            texts.insert(d.path.clone(), read(repo, &d.path)?);
+            texts.insert(d.path.clone(), load(&d.path)?);
         }
         let text = &texts[&d.path];
         let names = &config.roots[d.root].companion_sections[d.ty as usize];
@@ -384,6 +446,7 @@ pub fn run(
         .root_of(&to_path)
         .unwrap_or(c.docs[first_doc as usize].root);
     let dest_names = &config.roots[dest_root].companion_sections[to_type as usize];
+    let mut headings = Vec::new();
     let new_dest = match dest_doc {
         None => {
             let src = &c.docs[first_doc as usize];
@@ -421,6 +484,11 @@ pub fn run(
             }
             append(&mut text, &blocks(&groups, &sections));
             let text = insert_companions(&text, dest_names, companions).map_err(Fatal::Refused)?;
+            let text = if how.add_headings {
+                crate::mv::add_headings(config, dest_root, to_type, text, &mut headings)
+            } else {
+                text
+            };
             if section_aliases.is_empty() {
                 text
             } else {
@@ -429,7 +497,7 @@ pub fn run(
         }
         Some(t) => {
             let d = &c.docs[t as usize];
-            let text = read(repo, &d.path)?;
+            let text = load(&d.path)?;
             let text = map_links(&text, &|l| {
                 retarget(l, &d.path, &d.path, &moved_anchors, &to_path, c)
             });
@@ -460,7 +528,7 @@ pub fn run(
         if !links_here {
             continue;
         }
-        let t = read(repo, &o.path)?;
+        let t = load(&o.path)?;
         let nt = map_links(&t, &|l| {
             retarget(l, &o.path, &o.path, &moved_anchors, &to_path, c)
         });
@@ -484,20 +552,14 @@ pub fn run(
         ))
     })?;
 
-    if let Some(dir) = repo.root.join(&to_path).parent() {
-        std::fs::create_dir_all(dir).map_err(|e| Fatal::Io(e.to_string()))?;
-    }
     let mut files: Vec<String> = changed.keys().cloned().collect();
     files.sort();
-    for (p, t) in &changed {
-        write(&repo.root.join(p), t)?;
-    }
     let aliases = moved_ids
         .iter()
         .filter(|id| !new_ids.contains(*id))
         .cloned()
         .collect();
-    Ok(Split {
+    let split = Split {
         to: to_id,
         to_path,
         to_type,
@@ -512,7 +574,247 @@ pub fn run(
         files,
         preserved,
         summaries,
+    };
+    Ok(Planned {
+        split,
+        changed,
+        headings,
     })
+}
+
+/// One part that `mv <doc> --split` proposes.
+pub struct SectionPart {
+    /// The old `<id>#<anchor>` of the section.
+    pub from: String,
+    pub to: String,
+    pub to_path: String,
+    pub to_type: DocType,
+    /// The characters of the section in the source.
+    pub chars: u32,
+    /// The hard budget of the type of the new document, or 0.
+    pub hard: u32,
+    /// The headings that the new document gets.
+    pub headings: Vec<String>,
+}
+
+/// The plan of `mv <doc> --split`.
+pub struct Sections {
+    pub doc: String,
+    pub parts: Vec<SectionPart>,
+    /// The size of the source before and after, and its hard budget.
+    pub chars: (u32, u32),
+    pub hard: u32,
+    /// Requirement hashes compared, ids that resolve, accepted decisions
+    /// compared.
+    pub preserved: Counts,
+    pub companion_rows: usize,
+    pub supersede_candidates: Vec<String>,
+    pub summaries: Vec<String>,
+}
+
+/// The level 2 sections of `d` that can be a part: their heading anchors. A
+/// decision gives only its amendment and history sections. A section that
+/// `companion-sections` names moves with its requirements, so it is no part. An
+/// empty section, or one that holds only the pointer of an earlier move, has
+/// nothing to move.
+fn movable_sections(config: &Config, d: &crate::model::Doc, text: &str) -> Vec<String> {
+    let chunks = &d.parsed.chunks;
+    let companions = &config.roots[d.root].companion_sections[d.ty as usize];
+    let mut out = Vec::new();
+    for (first, ch) in chunks.iter().enumerate() {
+        if ch.level != 2 {
+            continue;
+        }
+        let last = subtree(chunks, first);
+        if d.ty == DocType::Decision
+            && !(first..=last).all(|i| d.amendments.contains(&i) || d.history.contains(&i))
+        {
+            continue;
+        }
+        if companions.iter().any(|n| same_heading(&ch.heading, n)) {
+            continue;
+        }
+        let section = &text[ch.start as usize..chunks[last].end as usize];
+        let rest = section.split_once('\n').map_or("", |x| x.1).trim();
+        let pointer = rest.lines().count() == 1 && rest.starts_with("This section moved to [");
+        if rest.is_empty() || pointer {
+            continue;
+        }
+        out.push(ch.anchor.clone());
+    }
+    out
+}
+
+/// The last chunk of the section that starts at the chunk `first`: its
+/// subsections belong to it.
+fn subtree(chunks: &[crate::parse::Chunk], first: usize) -> usize {
+    let level = chunks[first].level;
+    (first + 1..chunks.len())
+        .take_while(|&j| chunks[j].level > level)
+        .last()
+        .unwrap_or(first)
+}
+
+/// The path of the new document of the section `anchor` of `d`: beside the
+/// document, or for a decision in the folder of the layer of `research`. The
+/// name is `<file name>-<anchor>`, with a number if a file or a document holds
+/// it.
+fn part_path(
+    repo: &Repo,
+    config: &Config,
+    c: &Corpus,
+    d: &crate::model::Doc,
+    anchor: &str,
+) -> String {
+    let root = &config.roots[d.root];
+    let stem = d.path.rsplit('/').next().unwrap_or(&d.path);
+    let stem = stem.strip_suffix(".md").unwrap_or(stem);
+    let research = (d.ty == DocType::Decision)
+        .then(|| {
+            let layer = config.layers.layer_of_type(DocType::Research)?;
+            config.layers.layers()[layer].dir()
+        })
+        .flatten();
+    let dir = match research {
+        Some(dir) if root.path.is_empty() => dir.to_string(),
+        Some(dir) => format!("{}/{dir}", root.path),
+        None => parent(&d.path).to_string(),
+    };
+    let name = if anchor.is_empty() { "part" } else { anchor };
+    let mut n = 1;
+    loop {
+        let suffix = if n == 1 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
+        let file = format!("{stem}-{name}{suffix}.md");
+        let path = if dir.is_empty() {
+            file
+        } else {
+            format!("{dir}/{file}")
+        };
+        let id = crate::model::root_doc_id(root, &path);
+        if !repo.root.join(&path).exists()
+            && !c.files.contains(&path)
+            && !matches!(c.resolve(&id), Res::Found(..))
+        {
+            return path;
+        }
+        n += 1;
+    }
+}
+
+/// `mv <doc> --split` (ADR 0047, "The split"): one part for each level 2
+/// section of the document. It plans and checks every part before it writes,
+/// and with `dry_run` it writes nothing.
+pub fn run_sections(
+    repo: &Repo,
+    config: &Config,
+    c: &Corpus,
+    base: Option<&Corpus>,
+    name: &str,
+    dry_run: bool,
+) -> Result<Sections, Fatal> {
+    let (d, _) = crate::context::resolve_target(c, name)
+        .ok_or_else(|| Fatal::NotFound(format!("`{name}` names no document")))?;
+    let doc = &c.docs[d as usize];
+    if doc.moved_to.is_some() || doc.generated.is_some() {
+        return Err(Fatal::Usage(format!(
+            "`{}` is a stub or a generated index; name the document itself",
+            doc.path
+        )));
+    }
+    let anchors = movable_sections(config, doc, &read(repo, &doc.path)?);
+    if anchors.is_empty() {
+        let which = if doc.ty == DocType::Decision {
+            "amendment or history "
+        } else {
+            ""
+        };
+        return Err(Fatal::Refused(format!(
+            "`{}` has no level 2 {which}section that can move, so nothing changed",
+            doc.id
+        )));
+    }
+    let mut overlay: HashMap<String, String> = HashMap::new();
+    let mut now: Option<Corpus> = None;
+    let mut out = Sections {
+        doc: doc.id.clone(),
+        parts: Vec::new(),
+        chars: (doc.parsed.body_chars, doc.parsed.body_chars),
+        hard: config.budgets[doc.ty as usize].1,
+        preserved: (0, 0, 0),
+        companion_rows: 0,
+        supersede_candidates: Vec::new(),
+        summaries: Vec::new(),
+    };
+    // All section ids of the plan, and those of the last part.
+    let mut section_ids = (0, 0);
+    let opts = Opts::default();
+    for anchor in anchors {
+        let cur = now.as_ref().unwrap_or(c);
+        let lost = || Fatal::Refused(format!("`{}#{anchor}` is lost in the plan", out.doc));
+        let at = *cur.by_path.get(&doc.path).ok_or_else(lost)?;
+        let source = &cur.docs[at as usize];
+        let chunks = &source.parsed.chunks;
+        let first = chunks
+            .iter()
+            .position(|ch| ch.level == 2 && ch.anchor == anchor)
+            .ok_or_else(lost)?;
+        let last = subtree(chunks, first);
+        let chars = chunks[first..=last].iter().map(|ch| ch.chars).sum();
+        let part = Part::Section {
+            doc: at,
+            first,
+            last,
+        };
+        let path = part_path(repo, config, cur, source, &anchor);
+        let how = How {
+            opts: &opts,
+            overlay: &overlay,
+            add_headings: true,
+        };
+        let planned = plan(repo, config, cur, base, vec![part], &path, &how)?;
+        let s = planned.split;
+        section_ids = (
+            section_ids.0 + s.section_aliases.len(),
+            s.section_aliases.len(),
+        );
+        out.preserved = s.preserved;
+        out.companion_rows += s.companion_rows;
+        out.supersede_candidates.extend(s.supersede_candidates);
+        out.parts.push(SectionPart {
+            from: format!("{}#{anchor}", out.doc),
+            hard: config.budgets[s.to_type as usize].1,
+            to: s.to,
+            to_path: s.to_path,
+            to_type: s.to_type,
+            chars,
+            headings: planned.headings,
+        });
+        let created: Vec<String> = out
+            .parts
+            .last()
+            .map(|p| p.to_path.clone())
+            .into_iter()
+            .collect();
+        let mut next = rebuilt(config, cur, &planned.changed, &created);
+        next.outside = cur.outside.clone();
+        now = Some(next);
+        overlay.extend(planned.changed);
+    }
+    // The count of the last part has the section ids of that part only.
+    out.preserved.1 = out.preserved.1 - section_ids.1 + section_ids.0;
+    let after = now.as_ref().unwrap_or(c);
+    if let Some(&at) = after.by_path.get(&doc.path) {
+        out.chars.1 = after.docs[at as usize].parsed.body_chars;
+    }
+    out.summaries = rollup_effect(config, c, after);
+    if !dry_run {
+        write_all(repo, &overlay)?;
+    }
+    Ok(out)
 }
 
 /// The first cell of a table row, or the lead of a list item: the text that

@@ -17,6 +17,7 @@ use crate::model::{Corpus, Doc, DocType, LinkRes, Res, canonical};
 use crate::parse::{FLAG_BCP14, FLAG_REQUIREMENT, FLAG_STATUS_WORD, RefKind, Req};
 use crate::renames::{Renames, without_headings};
 use crate::repo::Snapshot;
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 pub(crate) fn diag(
@@ -1516,6 +1517,7 @@ fn type_changes(
     (config, head): (&Config, &Corpus),
     trees: Option<&Trees>,
     linked: &dyn Fn(&str, &str) -> bool,
+    renames: &OnceCell<Renames>,
 ) -> TypeChanges {
     let mut out = TypeChanges::new();
     let Some(trees) = trees else {
@@ -1550,15 +1552,10 @@ fn type_changes(
     if found.is_empty() {
         return out;
     }
-    let renames = Renames::read(base, head, trees.base, trees.head);
+    let renames = renames.get_or_init(|| Renames::read(base, head, trees.base, trees.head));
     let paths = |side: fn(&(&Doc, &Doc)) -> String| found.iter().map(side).collect::<Vec<_>>();
     let base_texts = (trees.base_texts)(&paths(|(b, _)| b.path.clone()));
     let head_texts = (trees.head_texts)(&paths(|(_, h)| h.path.clone()));
-    let body = |text: &str| -> String {
-        let at = crate::frontmatter::split(text).map_or(0, |(_, at)| at);
-        text[at..].to_string()
-    };
-    let chars = |text: &str| u32::try_from(text.chars().count()).unwrap_or(u32::MAX);
     for (b, h) in found {
         let (Some(base_text), Some(head_text)) = (base_texts.get(&b.path), head_texts.get(&h.path))
         else {
@@ -1581,19 +1578,20 @@ fn type_changes(
         let stripped = without_headings(head_text, &added);
         let (base_body, head_body) = (body(base_text), body(&stripped));
         if renames
-            .difference(base, (&b.path, &base_body), (&h.path, &head_body))
+            .difference(base, (&b.path, base_body), (&h.path, head_body))
             .is_some()
         {
             continue;
         }
-        let rewritten = renames.rewrite(base, &b.path, &h.path, &base_body);
-        let grown = i64::from(chars(&rewritten)) - i64::from(chars(&base_body));
-        let after = u32::try_from(i64::from(b.parsed.body_chars) + grown).unwrap_or(0);
+        let rewritten = renames.rewrite(base, &b.path, &h.path, base_body);
         out.insert(
             h.path.clone(),
             TypeChange {
                 was: b.path.clone(),
-                base_chars: b.parsed.body_chars.max(after),
+                base_chars: b
+                    .parsed
+                    .body_chars
+                    .max(rewritten_size(b, base_body, &rewritten)),
                 head_chars: h
                     .parsed
                     .body_chars
@@ -1604,11 +1602,186 @@ fn type_changes(
     out
 }
 
+/// The text after the front matter.
+fn body(text: &str) -> &str {
+    &text[crate::frontmatter::split(text).map_or(0, |(_, at)| at)..]
+}
+
+fn chars(text: &str) -> u32 {
+    u32::try_from(text.chars().count()).unwrap_or(u32::MAX)
+}
+
+/// The size of the base document `b` with `rewritten` in place of its body
+/// `base_body`, in the unit of the budgets.
+fn rewritten_size(b: &Doc, base_body: &str, rewritten: &str) -> u32 {
+    let grown = i64::from(chars(rewritten)) - i64::from(chars(base_body));
+    u32::try_from(i64::from(b.parsed.body_chars) + grown).unwrap_or(0)
+}
+
+/// `text` without its amendment sections, and the size of those sections in
+/// the unit of the budgets. The white space before an amendment section and at
+/// the end of the text counts as part of the sections, so that an added
+/// section gives no growth of the other text.
+fn split_amendments(text: &str, names: &[String]) -> (String, u32) {
+    let parsed = crate::parse::parse(text);
+    let amendment = crate::model::amendment_chunks(&parsed.chunks, names);
+    let start = parsed
+        .chunks
+        .first()
+        .map_or(text.len(), |ch| ch.start as usize);
+    let mut other = text[..start].to_string();
+    for (i, ch) in parsed.chunks.iter().enumerate() {
+        if amendment.contains(&i) {
+            continue;
+        }
+        let chunk = &text[ch.start as usize..ch.end as usize];
+        if i + 1 == parsed.chunks.len() || amendment.contains(&(i + 1)) {
+            other.push_str(chunk.trim_end());
+        } else {
+            other.push_str(chunk);
+        }
+    }
+    let size = parsed
+        .body_chars
+        .saturating_sub(crate::parse::parse(&other).body_chars);
+    (other, size)
+}
+
+/// The size of one document against its base (ADR 0047, "The comparison").
+struct Measure {
+    /// The path of the document in the base.
+    was: String,
+    /// The size of the base: the larger one of before and after the renames of
+    /// the diff are written into its links.
+    base: u32,
+    /// The size of the head that the comparison counts.
+    head: u32,
+    /// The change edits the body text. It is set only where the entry of SD704
+    /// can make that finding new.
+    edited: bool,
+}
+
+/// The measures that differ from the plain sizes, by the path of the document
+/// in the head.
+type Measures = HashMap<String, Measure>;
+
+/// The measures of the documents over a budget: the accepted type changes, the
+/// links that the renames of the diff rewrite, and the allowance of the
+/// amendment sections of an accepted decision. A file is read only for a
+/// document that grew and for which a rename or the allowance can count, or
+/// that an entry of SD704 can report for an edit.
+fn measures(
+    config: &Config,
+    (base, head): (&Corpus, &Corpus),
+    types: &TypeChanges,
+    trees: Option<&Trees>,
+    renames: &OnceCell<Renames>,
+) -> Measures {
+    let mut out: Measures = types
+        .iter()
+        .map(|(path, t)| {
+            let m = Measure {
+                was: t.was.clone(),
+                base: t.base_chars,
+                head: t.head_chars,
+                edited: false,
+            };
+            (path.clone(), m)
+        })
+        .collect();
+    let Some(trees) = trees else {
+        return out;
+    };
+    let renames = || renames.get_or_init(|| Renames::read(base, head, trees.base, trees.head));
+    let accepted = |d: &Doc| d.ty == DocType::Decision && d.status_str() == "accepted";
+    let blob = |s: &Snapshot, p: &str| s.blob_of(p).and_then(|e| e.blob.clone());
+    // (base, head, the allowance applies, the test for an edit).
+    let mut todo: Vec<(&Doc, &Doc, bool, bool)> = Vec::new();
+    for h in &head.docs {
+        let (soft, hard) = config.budgets[h.ty as usize];
+        let size = h.parsed.body_chars;
+        let over_hard = hard > 0 && size > hard;
+        if !(over_hard || soft > 0 && size > soft)
+            || h.is_exempt_from_budgets()
+            || types.contains_key(&h.path)
+        {
+            continue;
+        }
+        let Some(b) = head_to_base(base, h).filter(|b| b.ty == h.ty) else {
+            continue;
+        };
+        let grew = size > b.parsed.body_chars;
+        let allowance = config.amendment_growth.is_some() && accepted(b) && accepted(h);
+        // The same blob at the same path is no edit.
+        let edit = over_hard
+            && config.explicit_error(Code::BudgetHardKept, Some(h.root))
+            && !(b.path == h.path
+                && blob(trees.base, &b.path).is_some_and(|x| Some(x) == blob(trees.head, &h.path)));
+        if edit || grew && (allowance || !renames().is_empty()) {
+            todo.push((b, h, allowance, edit));
+        }
+    }
+    if todo.is_empty() {
+        return out;
+    }
+    let base_paths: Vec<String> = todo.iter().map(|t| t.0.path.clone()).collect();
+    let head_paths: Vec<String> = todo.iter().map(|t| t.1.path.clone()).collect();
+    let base_texts = (trees.base_texts)(&base_paths);
+    let head_texts = (trees.head_texts)(&head_paths);
+    for (b, h, allowance, edit) in todo {
+        let (Some(base_text), Some(head_text)) = (base_texts.get(&b.path), head_texts.get(&h.path))
+        else {
+            continue;
+        };
+        let base_body = body(base_text);
+        let rewritten = renames().rewrite(base, &b.path, &h.path, base_body);
+        let after = rewritten_size(b, base_body, &rewritten);
+        let mut size = h.parsed.body_chars;
+        // The 2 texts that the test for an edit compares.
+        let mut compared = (base_text.clone(), head_text.clone());
+        if allowance {
+            let names = &config.roots[h.root].amendment_sections[DocType::Decision as usize];
+            let (head_other, head_amendments) = split_amendments(head_text, names);
+            // The size of the base and of its amendment sections come from the
+            // same text, so that the growth of a link counts one time.
+            let larger = if after > b.parsed.body_chars {
+                let front = &base_text[..base_text.len() - base_body.len()];
+                format!("{front}{rewritten}")
+            } else {
+                base_text.clone()
+            };
+            let grown = i64::from(head_amendments) - i64::from(split_amendments(&larger, names).1);
+            let key = i64::from(config.amendment_growth.unwrap_or(0));
+            size = size.saturating_sub(u32::try_from(grown.clamp(0, key)).unwrap_or(0));
+            if grown <= key {
+                compared = (split_amendments(base_text, names).0, head_other);
+            }
+        }
+        let edited = edit
+            && renames()
+                .difference(
+                    base,
+                    (&b.path, body(&compared.0)),
+                    (&h.path, body(&compared.1)),
+                )
+                .is_some();
+        let m = Measure {
+            was: b.path.clone(),
+            base: b.parsed.body_chars.max(after),
+            head: size,
+            edited,
+        };
+        out.insert(h.path.clone(), m);
+    }
+    out
+}
+
 /// Returns the diagnostics that compare the base tree with the head tree. All
 /// of them are new by definition.
 pub fn transitions(config: &Config, base: &Corpus, head: &Corpus) -> Vec<Diag> {
-    let types = TypeChanges::new();
-    transitions_from(config, base, head, (config, base), &types, None, &|_, _| {
+    let none = (TypeChanges::new(), Measures::new());
+    let types = (&none.0, &none.1);
+    transitions_from(config, base, head, (config, base), types, None, &|_, _| {
         false
     })
 }
@@ -1620,7 +1793,7 @@ fn transitions_from(
     base: &Corpus,
     head: &Corpus,
     force: (&Config, &Corpus),
-    types: &TypeChanges,
+    (types, measures): (&TypeChanges, &Measures),
     ways: Option<&BranchWays>,
     linked: &dyn Fn(&str, &str) -> bool,
 ) -> Vec<Diag> {
@@ -1700,13 +1873,12 @@ fn transitions_from(
         }
         let (soft, hard) = config.budgets[h.ty as usize];
         let chars = h.parsed.body_chars;
-        // After a type change that SD205 accepts, the headings that it adds
-        // and the links that `mv` rewrites are no growth (ADR 0047).
-        let (before, grown) = types
+        // The links that `mv` rewrites, the headings of an accepted type change
+        // and the allowed amendment growth are no growth (ADR 0047).
+        let (before, grown) = measures
             .get(&h.path)
-            .map_or((b.parsed.body_chars, chars), |t| {
-                (t.base_chars, t.head_chars)
-            });
+            .filter(|m| m.was == b.path)
+            .map_or((b.parsed.body_chars, chars), |m| (m.base, m.head));
         if soft > 0
             && !h.is_exempt_from_budgets()
             && chars > soft
@@ -2214,11 +2386,17 @@ fn in_force_ended(
 /// After a change of type, the size of the base counts only when SD205 accepts
 /// the change (`types`). Each other change of type compares like a new document
 /// (ADR 0047, "A change of type").
+///
+/// `measures` gives the sizes where they differ from the plain ones (ADR 0047,
+/// "The comparison"). With the entry `SD704 = "error"`, an edit of the body of
+/// a document in debt gives a new SD704, unless it gives a new error SD702
+/// already.
 fn hard_budget(
     config: &Config,
     base: Option<&Corpus>,
     head: &Corpus,
     types: &TypeChanges,
+    measures: &Measures,
 ) -> Vec<(Diag, bool)> {
     let mut out = Vec::new();
     for h in &head.docs {
@@ -2228,13 +2406,12 @@ fn hard_budget(
             continue;
         }
         let was = base.and_then(|b| head_to_base(b, h));
-        let accepted = types.get(&h.path);
         // A change of type that SD205 does not accept, also from no valid type.
-        let retyped = was.filter(|b| accepted.is_none() && b.ty != h.ty);
-        // `grown` is the size that the comparison reads: it leaves out the
-        // headings that an accepted type change adds.
-        let (before, grown) = match accepted {
-            Some(t) => (Some(t.base_chars), t.head_chars),
+        let retyped = was.filter(|b| !types.contains_key(&h.path) && b.ty != h.ty);
+        // `grown` is the size of the head that the comparison counts.
+        let measure = measures.get(&h.path);
+        let (before, grown) = match measure {
+            Some(m) => (Some(m.base), m.head),
             None => (
                 was.filter(|_| retyped.is_none())
                     .map(|b| b.parsed.body_chars),
@@ -2267,6 +2444,13 @@ fn hard_budget(
                 None => ("a new document".to_string(), true),
             },
             Some(b) if b <= hard && grown > hard => (format!("{b} characters in the base"), true),
+            // Only text that the comparison leaves out crossed the budget.
+            Some(b) if b <= hard => (
+                format!(
+                    "{b} characters in the base; only growth that does not count crossed the budget"
+                ),
+                false,
+            ),
             Some(b) if grown > b && grown - b <= config.growth => {
                 small = true;
                 (
@@ -2282,7 +2466,7 @@ fn hard_budget(
             Some(_) => ("no growth against the base".to_string(), false),
         };
         let enforce = config.roots[h.root].enforce_budgets;
-        let (code, why) = if !enforce {
+        let (mut code, mut why) = if !enforce {
             (
                 Code::BudgetHardKept,
                 format!("{why}; the root does not enforce budgets"),
@@ -2296,6 +2480,16 @@ fn hard_budget(
         } else {
             (Code::BudgetHardKept, why)
         };
+        let mut new = new;
+        if measure.is_some_and(|m| m.edited && m.base > hard)
+            && !(code == Code::BudgetHard
+                && config.severity(code, Some(h.root)) == Some(Severity::Error))
+        {
+            code = Code::BudgetHardKept;
+            why = "the change edits a document in debt, and `[rules]` sets SD704 = \"error\""
+                .to_string();
+            new = true;
+        }
         out.push((
             diag(
                 h,
@@ -2339,7 +2533,7 @@ fn path_folders(rel: &str) -> Vec<String> {
 /// sub-area: only the highest summary of a branch counts. The own summary of
 /// an area is no part of its size. The areas come in the order of their
 /// folders.
-fn area_sizes(config: &Config, c: &Corpus) -> Vec<AreaSize> {
+fn area_sizes(config: &Config, c: &Corpus, larger: &HashMap<String, u32>) -> Vec<AreaSize> {
     let Some(layer) = config.layers.layer_of_type(DocType::Requirements) else {
         return Vec::new();
     };
@@ -2359,7 +2553,7 @@ fn area_sizes(config: &Config, c: &Corpus) -> Vec<AreaSize> {
         if d.is_inactive() || d.is_exempt_from_budgets() {
             continue;
         }
-        let chars = u64::from(d.parsed.body_chars);
+        let chars = u64::from(larger.get(&d.path).copied().unwrap_or(d.parsed.body_chars));
         if d.ty == DocType::Summary {
             if let Some(a) = crate::rollup::summary_area(config, d)
                 && crate::rollup::area_exists(config, c, &a)
@@ -2430,24 +2624,44 @@ fn area_sizes(config: &Config, c: &Corpus) -> Vec<AreaSize> {
 /// table with no `[budgets.area]` gives nothing, and a field that is 0 turns
 /// its budget off. The finding is on the summary of the area, or on its folder
 /// if it has none. The severity is the one of the root of the area. Returns each
-/// diagnostic with its "new" flag.
-fn area_budget(config: &Config, base: Option<&Corpus>, head: &Corpus) -> Vec<(Diag, bool)> {
+/// diagnostic with its "new" flag. The size of a base document is the larger one
+/// of before and after the renames of the diff (ADR 0047).
+fn area_budget(
+    config: &Config,
+    base: Option<&Corpus>,
+    head: &Corpus,
+    trees: Option<&Trees>,
+    renames: &OnceCell<Renames>,
+) -> Vec<(Diag, bool)> {
     let Some((soft, hard)) = config.area_budget else {
         return Vec::new();
     };
     if soft == 0 && hard == 0 {
         return Vec::new();
     }
-    let before: HashMap<Vec<String>, u64> = base
-        .map(|b| {
-            area_sizes(config, b)
-                .into_iter()
-                .map(|s| (s.area, s.chars))
-                .collect()
-        })
-        .unwrap_or_default();
+    let sizes = |b: &Corpus, larger: &HashMap<String, u32>| -> HashMap<Vec<String>, u64> {
+        area_sizes(config, b, larger)
+            .into_iter()
+            .map(|s| (s.area, s.chars))
+            .collect()
+    };
+    let none = HashMap::new();
+    let mut before = base.map(|b| sizes(b, &none)).unwrap_or_default();
+    let areas = area_sizes(config, head, &none);
+    // A rename of the diff can only make the base larger, so it counts only
+    // for an area over a budget that grew.
+    let over = |n: u64| soft > 0 && n > u64::from(soft) || hard > 0 && n > u64::from(hard);
+    let grew = |s: &AreaSize| over(s.chars) && before.get(&s.area).is_some_and(|&b| s.chars > b);
+    if let (Some(base), Some(trees)) = (base, trees)
+        && areas.iter().any(grew)
+    {
+        let larger = larger_sizes(config, (base, head), trees, renames);
+        if !larger.is_empty() {
+            before = sizes(base, &larger);
+        }
+    }
     let mut out = Vec::new();
-    for s in area_sizes(config, head) {
+    for s in areas {
         let (soft, hard) = (u64::from(soft), u64::from(hard));
         let before = before.get(&s.area).copied();
         let chars = s.chars;
@@ -2533,6 +2747,47 @@ fn area_budget(config: &Config, base: Option<&Corpus>, head: &Corpus) -> Vec<(Di
             },
             new,
         ));
+    }
+    out
+}
+
+/// The base documents of the areas whose size is larger after the renames of
+/// the diff are written into their links, by their path, with that size.
+fn larger_sizes(
+    config: &Config,
+    (base, head): (&Corpus, &Corpus),
+    trees: &Trees,
+    renames: &OnceCell<Renames>,
+) -> HashMap<String, u32> {
+    let renames = renames.get_or_init(|| Renames::read(base, head, trees.base, trees.head));
+    let layer = config.layers.layer_of_type(DocType::Requirements);
+    if renames.is_empty() {
+        return HashMap::new();
+    }
+    let docs: Vec<&Doc> = base
+        .docs
+        .iter()
+        .filter(|d| d.ty == DocType::Summary || doc_layer(config, d) == layer)
+        .filter(|d| !d.parsed.refs.is_empty())
+        .collect();
+    let paths: Vec<String> = docs.iter().map(|d| d.path.clone()).collect();
+    let texts = (trees.base_texts)(&paths);
+    let mut out = HashMap::new();
+    for b in docs {
+        let Some(text) = texts.get(&b.path) else {
+            continue;
+        };
+        // The path of the document in the head.
+        let to = match head.lookup.get(&canonical(&b.id)).map(Vec::as_slice) {
+            Some([i]) => head.docs[*i as usize].path.as_str(),
+            _ => b.path.as_str(),
+        };
+        let base_body = body(text);
+        let rewritten = renames.rewrite(base, &b.path, to, base_body);
+        let after = rewritten_size(b, base_body, &rewritten);
+        if after > b.parsed.body_chars {
+            out.insert(b.path.clone(), after);
+        }
     }
     out
 }
@@ -3072,15 +3327,22 @@ pub fn gate_read(
 ) -> Outcome {
     let linked = files.linked;
     let mut head_diags = diagnose_against(config, head, lifecycle.or(base));
-    // SD205 and the budget check read the same accepted type changes.
+    // The renames of the diff are read one time, and only if a check needs
+    // them. SD205 and the budget check read the same accepted type changes.
+    let renames = OnceCell::new();
     let types = base.map_or_else(TypeChanges::new, |base| {
         let force = match read {
             BaseRead::Head => (config, base),
             BaseRead::Own(own, corpus) => (*own, *corpus),
         };
-        type_changes(force, (config, head), files.trees.as_ref(), linked)
+        let trees = files.trees.as_ref();
+        type_changes(force, (config, head), trees, linked, &renames)
     });
-    let mut budget: Vec<(Diag, bool)> = hard_budget(config, base, head, &types)
+    let measures = base.map_or_else(Measures::new, |base| {
+        let trees = files.trees.as_ref();
+        measures(config, (base, head), &types, trees, &renames)
+    });
+    let mut budget: Vec<(Diag, bool)> = hard_budget(config, base, head, &types, &measures)
         .into_iter()
         .filter_map(|(mut d, n)| {
             d.severity = config.severity(d.code, Some(c_root(head, &d)))?;
@@ -3088,7 +3350,13 @@ pub fn gate_read(
         })
         .collect();
     // The budget of an area has its severity already: its folder is no file.
-    budget.extend(area_budget(config, base, head));
+    budget.extend(area_budget(
+        config,
+        base,
+        head,
+        files.trees.as_ref(),
+        &renames,
+    ));
     let Some(base) = base else {
         let mut new = vec![true; head_diags.len()];
         for (d, n) in budget {
@@ -3166,10 +3434,12 @@ pub fn gate_read(
     }
     let trans = match read {
         BaseRead::Head => {
-            transitions_from(config, base, head, (config, base), &types, ways, linked)
+            let force = (config, base);
+            transitions_from(config, base, head, force, (&types, &measures), ways, linked)
         }
         BaseRead::Own(own, corpus) => {
-            transitions_from(config, base, head, (own, corpus), &types, ways, linked)
+            let force = (*own, *corpus);
+            transitions_from(config, base, head, force, (&types, &measures), ways, linked)
         }
     };
     new.extend(std::iter::repeat_n(true, trans.len()));

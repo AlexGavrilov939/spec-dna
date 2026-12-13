@@ -53,7 +53,7 @@ An edit of the document that leaves the text of the requirement as it is does no
 
 SD616, SD618 and SD621 are state codes and never new. The exception is SD621 for a requirement that a change adds or changes: it is new where SD617 is.
 
-The codes SD401 to SD405, SD202, SD205, SD605, SD606, SD607, SD702, SD703 and SD921 compare the base tree with the head tree. Thus these diagnostics are always new. SD704 is new only if the root does not enforce budgets and the document is new or grew.
+The codes SD401 to SD405, SD202, SD205, SD605, SD606, SD607, SD702, SD703 and SD921 compare the base tree with the head tree. Thus these diagnostics are always new. SD704 is not one of them: [Budgets](#budgets-sd701-to-sd704) says when it is new.
 
 SD705 to SD707 compare the size of an area with the base by the folders of the area. SD706 is always new. SD707 is new only if the area grew. SD705 is new if the area was not over the soft budget in the base.
 
@@ -361,11 +361,19 @@ The codes read each `summary` document, and each `system` or `product` document 
 | Code | Name | Severity | Meaning |
 | --- | --- | --- | --- |
 | SD701 | budget-soft | warning | A document is over its soft budget. |
-| SD702 | budget-hard | error | A document is over its hard budget. Against the base, it is new, it was under the hard budget, or it grew by more than `[budgets] growth` characters (default 4,000). A document whose type changed compares like a new one, unless SD205 accepts the change. |
+| SD702 | budget-hard | error | A document is over its hard budget. Against the base, it is new, it was under the hard budget, or it grew by more than `[budgets] growth` characters (default 4,000). A document whose type changed compares like a new one, unless SD205 accepts the change. The growth that [the comparison](config.md#the-comparison-with-the-base) leaves out does not count. |
 | SD703 | budget-grew | warning | A document over its soft budget grew against the base. It is under its hard budget, or over it by at most `[budgets] growth` characters. |
-| SD704 | budget-hard-kept | warning | A document is over its hard budget, but it was over it in the base and did not grow. Or a split moved it out of a document over its hard budget (its section aliases name that document). In a root with `enforce-budgets = false`, every document over its hard budget gives SD704. |
+| SD704 | budget-hard-kept | warning | A document is over its hard budget, but it was over it in the base and did not grow. Or only growth that the comparison leaves out put it over. Or a split moved it out of a document over its hard budget (its section aliases name that document). Or the change edits it and the entry `SD704 = "error"` applies. In a root with `enforce-budgets = false`, every document over its hard budget gives SD704. |
 
-The budget of a document is the budget of its type in the head. After a [type change that SD205 accepts](#a-type-change-that-sd205-accepts), the size of the base still counts. Thus a document that is over the budget of its new type, and that was as large before, gives SD704 and no SD702. The comparison then reads the size of the base after `mv` writes the renames into its links, if that is larger, and it leaves out the headings that the type change adds. SD703 reads the same sizes.
+The budget of a document is the budget of its type in the head. SD701 reads the size of the head only. SD702 to SD704 compare it with the base by [the comparison](config.md#the-comparison-with-the-base): the links that `mv` rewrites are no growth, and neither is the amendment growth that `budgets.amendment-growth` allows.
+
+SD704 is new in these cases only:
+
+- a split moved the document out of a document over its hard budget;
+- the root has `enforce-budgets = false`, and the document is new, crossed the budget or grew;
+- the entry `SD704 = "error"` of `[rules]` gives the severity, and the change edits the body text of a document that was over the hard budget in the base. This finding takes the place of SD703, and of an SD702 that is not an error.
+
+After a [type change that SD205 accepts](#a-type-change-that-sd205-accepts), the size of the base still counts. Thus a document that is over the budget of its new type, and that was as large before, gives SD704 and no SD702.
 
 Each other change of type compares like a new document. This is so for a document that is not in force too, such as a `research` document that becomes a `rule`.
 

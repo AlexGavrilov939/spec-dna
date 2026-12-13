@@ -2140,6 +2140,7 @@ With `--json`, the output is one object with the keys `declared`, `layers`, `doc
 spec-dna mv <from> <to> [--stub]
 spec-dna mv <doc-id>#<key or anchor>... <doc-id or path> [--type <type>]
 spec-dna mv <doc> --type <type>
+spec-dna mv <doc> --split [--dry-run]
 ```
 
 The first form moves a document with `git mv`. It adds the old id to the `aliases` of the document, and it changes the relative links to the document. `--stub` leaves a stub at the old path for tools that read a file by its path. The stub has the front matter `moved-to`, no id and no budget.
@@ -2217,6 +2218,21 @@ The document keeps what the old root gave it:
 - The project has no mixed root and no root of the new type. Add `[[roots]]` with `type = "mixed"` in a change of its own.
 - The layer of the new type has no folder, or the new path is excluded from the roots.
 - The new root has no `legacy-keys` pattern for a requirement key of the document. Add the pattern to that root.
+
+### Split a document by its sections
+
+The fourth form splits one document by its level 2 sections ([ADR 0047](adr/0047-budget-debt-and-the-split-of-a-document.md)). It takes one document and no destination.
+
+- Each level 2 section, with its subsections, is one part. Each part moves into a new document `<file name>-<anchor>.md` beside the source, with a number if the name is taken. The move is the one of the second form.
+- A new document gets the headings that its type requires and that the section does not have, such as `## Rules` for a rule.
+- A decision gives only its amendment and history sections. They move into research documents in the folder of the layer `research`.
+- A section of `companion-sections` is no part, because its rows move with their requirements. A section that is empty, or that holds only the pointer of an earlier move, is no part.
+- The command prints one line for each part, with its characters, then the size of the source before and after. It marks each size over the hard budget. It asks no question: run it with `--dry-run` first to read the parts. `--dry-run` runs the same checks and writes nothing.
+- It checks all parts before it writes a file. If a check fails for one part, it changes nothing and exits with code 1. So does a document with no section to move.
+- To choose other parts or other names, use the second form.
+- `--split` with a second argument, `#`, `--type`, `--stub` or `--json` is exit code 2. So is `--dry-run` with another form of `mv`.
+
+In `strict`, a part that is over its hard budget is a new error SD704.
 
 ## refresh
 

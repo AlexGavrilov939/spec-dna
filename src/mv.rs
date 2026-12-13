@@ -1,4 +1,5 @@
 //! `spec-dna mv` moves a document, or requirements and sections (`split.rs`).
+//! `mv <doc> --split` is in `split.rs` too.
 //! It records the old id as an alias, so that the references to the old id
 //! still resolve (ADR 0001, "Identifiers" and "References and requirements").
 //!
@@ -351,7 +352,7 @@ pub fn set_type(
     drop_ambiguous(c, &mut add, &mut changes);
     let text = read(repo, &doc.path)?;
     let text = type_lines(config, doc, ty, &to_path, text, &mut changes)?;
-    let text = add_headings(config, doc, ty, &to_path, text, &mut changes);
+    let text = add_headings(config, new_root, ty, text, &mut changes);
     let text = if add.is_empty() {
         text
     } else {
@@ -705,18 +706,17 @@ pub(crate) fn type_lines(
 }
 
 /// Adds a level 2 heading for each group of required headings of the new type
-/// that the document does not have, below the title and before the first text.
+/// that the document of the root `root` does not have, below the title and
+/// before the first text.
 pub(crate) fn add_headings(
     config: &Config,
-    doc: &Doc,
+    root: usize,
     ty: DocType,
-    to_path: &str,
     text: String,
     changes: &mut Vec<String>,
 ) -> String {
     let parsed = crate::parse::parse(&text);
-    let new_root = config.root_of(to_path).unwrap_or(doc.root);
-    let names: Vec<&String> = config.roots[new_root].required_sections[ty as usize]
+    let names: Vec<&String> = config.roots[root].required_sections[ty as usize]
         .iter()
         .filter(|group| {
             !parsed.chunks.iter().any(|ch| {
