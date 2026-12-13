@@ -17,7 +17,7 @@ Upgrade from 0.9.3: install 0.10.0, run `spec-dna upgrade --pin-file <spec-dna-p
 - `mv --split` asks no question. Without a terminal, `--answers` or `--dry-run`, `adopt` exits with code 2 until it has nothing to ask, the budget keys included.
 - In `context` with a target, the rules and top files take at most a half of the budget that the tier `change` leaves.
 - SD405 now reports a changed link of an accepted decision (#282), and `index --replace` on such a decision can exit with code 1.
-- SD702 now reports a type change that puts a document over its new budget, such as `research` to `rule` (#283).
+- SD702 now reports a type change that puts a document over its new budget, such as `research` to `rule`, also when only `spec-dna.toml` changes the type (#283).
 - With `SD704 = "error"` in `[rules]`, an edit of a document over its hard budget is now a new error.
 - SD205 accepts some type changes, SD402 accepts a chain of replacements, and a `mv` of another document no longer counts as growth (#252).
 - `upgrade` writes new agent text in `standard` and `strict`, which starts each task with a search. `lite` keeps its text.
