@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Records how the fixtures of the upgrade were made (step 5, slice 1).
 #
-# The fixtures are projects that pin 0.4.2, 0.5.0, 0.6.1, 0.7.0 or 0.7.1. Only the real
-# binaries of those versions give the exact bytes and markers of the files that
+# The fixtures are projects that pin 0.4.2, 0.5.0, 0.6.1, 0.7.0, 0.7.1 or 0.9.3.
+# Only the real binaries of those versions give the exact bytes and markers of the files that
 # `init` writes, so the generated files are committed. CI does not run this
 # script. The tests read what it records.
 #
@@ -79,6 +79,14 @@
 #                             `v071-strict/` has `approval = "base"`, because
 #                             `strict` reads the approvals of the base only.
 #                             `upgrade_fixtures.rs` and `upgrade_cli.rs` read them.
+#   v093/, v093-lite/,        A project of 0.9.3 in each profile, all with the
+#   v093-strict/              harness `lean`. The hand-written files are those
+#                             of `v071/`. The script runs `init --answers` of
+#                             0.9.3 on them. `v093-strict/` has
+#                             `approval = "base"`, and it also asks for
+#                             `agents-skills`, so it has the copy of the adapter
+#                             skill in `.agents/skills/`. `upgrade_0100.rs`
+#                             reads them.
 #   recorded/<case>.txt       The result of the real binary on the composed
 #                             tree of each case: the exit code of
 #                             `check --all`, each document that it loaded, each
@@ -88,19 +96,21 @@
 #
 # Use:
 #
-#   tests/fixtures/upgrade/make.sh [old|v061|v070|v071]
+#   tests/fixtures/upgrade/make.sh [old|v061|v070|v071|v093]
 #
 # With no argument, the script makes each fixture. `old` makes the fixtures of
 # 0.4.2 and 0.5.0, `v061` makes the fixture of 0.6.1, and `v070` makes the
-# fixture of 0.7.0. `v071` makes the 3 fixtures of 0.7.1.
+# fixture of 0.7.0. `v071` makes the 3 fixtures of 0.7.1, and `v093` makes the
+# 3 fixtures of 0.9.3.
 #
 # The script needs `git`, `cargo` and `python3`. It builds the tags `v0.4.2`,
-# `v0.5.0`, `v0.6.1`, `v0.7.0` and `v0.7.1` of this repository in a temporary `git worktree`, with
+# `v0.5.0`, `v0.6.1`, `v0.7.0`, `v0.7.1` and `v0.9.3` of this repository in a temporary `git worktree`, with
 # `cargo install --locked --root`. It deletes the worktrees and their build
 # folders at the end. The disk needs about 1 GB. It never uses the binary of
 # `~/.cargo/bin` unless you give its path in a variable.
 # To use binaries that exist already, set `SPEC_DNA_042`, `SPEC_DNA_050`,
-# `SPEC_DNA_061`, `SPEC_DNA_070` and `SPEC_DNA_071` to their paths.
+# `SPEC_DNA_061`, `SPEC_DNA_070`, `SPEC_DNA_071` and `SPEC_DNA_093` to their
+# paths.
 #
 # The script changes only files in this folder. Run it twice: the second run
 # must give no diff (`git status --short tests/fixtures/upgrade`).
@@ -112,7 +122,7 @@ repo="$(cd "$here/../../.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/spec-dna-fixtures.XXXXXX")"
 
 cleanup() {
-  for tag in 0.4.2 0.5.0 0.6.1 0.7.0 0.7.1; do
+  for tag in 0.4.2 0.5.0 0.6.1 0.7.0 0.7.1 0.9.3; do
     if [ -d "$work/wt-$tag" ]; then
       git -C "$repo" worktree remove --force "$work/wt-$tag" || true
     fi
@@ -163,11 +173,16 @@ fi
 if selected v071 "$@"; then
   bin071="$(binary 0.7.1 SPEC_DNA_071)"
 fi
+if selected v093 "$@"; then
+  bin093="$(binary 0.9.3 SPEC_DNA_093)"
+fi
 
 # No file of the person or of the machine reaches the result.
 export HOME="$work/home"
 export GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_NOSYSTEM=1
+# No binary of the machine runs in place of an old binary (ADR 0036).
+unset SPEC_DNA_VERSIONS XDG_DATA_HOME
 mkdir -p "$HOME"
 
 fixed_git() {
@@ -386,6 +401,42 @@ ANSWERS
     done
 }
 
+# The fixture of 0.9.3 in one profile. The hand-written files are those of
+# `v071/`. `init` of 0.9.3 writes the rest. The last argument is the answer
+# `adapters`, or nothing for the default of the profile.
+make_v093() {
+  local bin="$1" name="$2" profile="$3" adapters="${4:-}"
+  local tmp="$work/gen-$2" out="$here/$2"
+  rm -rf "$tmp" "$out"
+  mkdir -p "$tmp" "$out"
+  local item
+  for item in docs src tests .pre-commit-config.yaml; do
+    cp -R "$here/v071/$item" "$out/$item"
+    cp -R "$out/$item" "$tmp/$item"
+  done
+  seed_agents "$tmp"
+  commit_tree "$tmp"
+  cat >"$work/answers-$name.toml" <<ANSWERS
+profile = "$profile"
+graph = "default"
+approvers = ["owner@example.test"]
+harness = "lean"
+ci = "none"
+evals = "skeleton"
+hook = "none"
+ANSWERS
+  if [ -n "$adapters" ]; then
+    echo "adapters = $adapters" >>"$work/answers-$name.toml"
+  fi
+  (cd "$tmp" && "$bin" init --answers "$work/answers-$name.toml" >/dev/null)
+  # Each file that `init` added or changed.
+  (cd "$tmp" && git status --porcelain -uall | cut -c4- | sort) |
+    while IFS= read -r file; do
+      mkdir -p "$out/$(dirname "$file")"
+      cp "$tmp/$file" "$out/$file"
+    done
+}
+
 if selected old "$@"; then
   make_adapters v04 "$bin042"
   make_adapters v05 "$bin050"
@@ -423,4 +474,14 @@ if selected v071 "$@"; then
   record v071 "$bin071" v071
   record v071-lite "$bin071" v071-lite
   record v071-strict "$bin071" v071-strict
+fi
+
+if selected v093 "$@"; then
+  make_v093 "$bin093" v093 standard
+  make_v093 "$bin093" v093-lite lite
+  make_v093 "$bin093" v093-strict strict \
+    '["agents-md", "claude-md", "skill", "agents-skills"]'
+  record v093 "$bin093" v093
+  record v093-lite "$bin093" v093-lite
+  record v093-strict "$bin093" v093-strict
 fi

@@ -1,0 +1,33 @@
+# case v093-lite, recorded with spec-dna 0.9.3
+exit 0
+doc docs/decisions/0001-drip-first.md decisions/0001-drip-first decision accepted
+doc docs/intent/drip-schedule/intent.md intent/drip-schedule/intent intent accepted
+doc docs/intent/drip-schedule/plan.md intent/drip-schedule/plan plan approved
+doc docs/intent/drip-schedule/spec.md intent/drip-schedule/spec spec approved
+doc docs/questions.md questions questions -
+doc docs/requirements/valves.md requirements/valves requirements active
+doc docs/roadmap.md roadmap roadmap -
+file 2e534fe96e3e485c0f058a38bd724a9de4f0399d .claude/agents/Explore.md
+file 41490af8ea7ad9b784ace1a1f530bce914d79855 .claude/agents/model-team.md
+file 0ac58febb2b26dee96c1b970511c69c97f38a069 .claude/agents/verifier.md
+file 014a32d2fc70072b51aa06d1dc308e9aaf17bcfc .claude/settings.json
+file 479f0b076a780cd94faf533e439318e5efd437f0 .claude/skills/spec-dna-brainstorm/SKILL.md
+file 73c55ae0f69cb90d5fef6f87f2e498a432a5a455 .claude/skills/spec-dna-finish/SKILL.md
+file e8ee5b5fe302aaaca59c4f87fa3b7f067dded434 .claude/skills/spec-dna-write-plan/SKILL.md
+file c437ab28421452b8f2ed683633d1f313134b99e2 .claude/skills/spec-dna/SKILL.md
+file 5277090137ac0417f5d2d047f3e4d47ba9b94ea4 .pre-commit-config.yaml
+file ea61d6266e60afc191a34e7d705609f889a69e66 AGENTS.md
+file 6530272f9fb6279b3f66e473c5371f1cfe538602 CLAUDE.md
+file d41471ce319577773d2de328d1a7404c2d5d2357 docs/decisions/0001-drip-first.md
+file ac181e4f7884512810ea020b08a0e88b4815e456 docs/intent/drip-schedule/intent.md
+file 2909636ce72512a8b3b9132d01dd25e69b1da3d6 docs/intent/drip-schedule/plan.md
+file 3c7be354715a8eb1efe3760608137f949012d629 docs/intent/drip-schedule/spec.md
+file ec069de4a22ae223e3ec7c58638202b9bd38f8f1 docs/questions.md
+file b6c5da1e8d4d6a98369d31e53317614a79b4ca9c docs/requirements/valves.md
+file d04a851e2aa5ac2b642c5b3fdd730c937a23d2ab docs/roadmap.md
+file c4a8c5cafdda7030f3c42b670e3b369b188170f4 evals/check.sh
+file 7a9ebc1780ffaaf52160560edbae0bf284280635 evals/example.json
+file 4212b1264159efb12c63d75c76cd50704d649bd7 evals/fixtures/example/notes.txt
+file 799d5066b44337c439e2750258c9bce17b0c6ce7 spec-dna.toml
+file ee7888a41ff124f9e2fc23efb23d625e7390d7e6 src/schedule.sh
+file 2e25f800513373fd4a9f26ab4ea37e09343c6e2e tests/schedule_test.sh
