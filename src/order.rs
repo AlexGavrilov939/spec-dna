@@ -11,7 +11,7 @@ use crate::config::Config;
 use crate::context::{Places, always_served};
 use crate::evidence::needs_evidence;
 use crate::json::{self, Obj};
-use crate::model::{Corpus, DocType};
+use crate::model::{Corpus, Doc, DocType};
 use crate::rollup::{self, Item, Resolved};
 
 /// A document over its hard budget.
@@ -44,6 +44,13 @@ pub struct Order {
     unread: Vec<(String, u32, String)>,
 }
 
+/// The hard budget of a document that is over it: the budget debt of the
+/// project (ADR 0047).
+pub(crate) fn over_hard(cfg: &Config, d: &Doc) -> Option<u32> {
+    let (_, hard) = cfg.budgets[d.ty as usize];
+    (hard > 0 && d.parsed.body_chars > hard && !d.is_exempt_from_budgets()).then_some(hard)
+}
+
 /// Reads the order of a tree.
 pub fn measure(cfg: &Config, c: &Corpus) -> Order {
     // The documents that the hard budget of `check` reads (SD702 to SD704).
@@ -51,12 +58,10 @@ pub fn measure(cfg: &Config, c: &Corpus) -> Order {
         .docs
         .iter()
         .filter_map(|d| {
-            let (_, hard) = cfg.budgets[d.ty as usize];
-            let chars = d.parsed.body_chars;
-            (hard > 0 && chars > hard && !d.is_exempt_from_budgets()).then(|| Debt {
+            over_hard(cfg, d).map(|hard| Debt {
                 path: d.path.clone(),
                 ty: d.ty,
-                chars,
+                chars: d.parsed.body_chars,
                 hard,
             })
         })

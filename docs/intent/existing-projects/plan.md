@@ -91,7 +91,7 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 - [x] t19: Add the key `budgets.amendment-growth` (rule 16). R: `core-engineer`. Files: `src/config.rs`, `schema/spec-dna.schema.json`, `docs/config.md`. Verify: `cargo test config` passes.
 - [x] t20: Compare the budget by ADR 0047 and make SD704 new by an explicit entry (rules 16 and 17). R: `diagnostics-engineer`. Files: `src/check.rs`, `tests/budget_debt.rs`, `docs/diagnostics.md`. Verify: `cargo test --test budget_debt` passes.
 - [x] t21: Write `mv --split` (rule 18). R: `hygiene-engineer`. Files: `src/mv.rs`, `src/split.rs`, `src/main.rs`. Verify: `cargo test --test budget_debt` passes.
-- [ ] t22: Add the step of the budget debt to `adopt` (rule 15). R: `init-engineer`. Files: `src/adopt.rs`, `tests/adopt_cli.rs`, `docs/commands.md`. Verify: `cargo test --test adopt_cli --test budget_debt` passes.
+- [x] t22: Add the step of the budget debt to `adopt` (rule 15). R: `init-engineer`. Files: `src/adopt.rs`, `tests/adopt_cli.rs`, `docs/commands.md`. Verify: `cargo test --test adopt_cli --test budget_debt` passes.
 - [x] t23: Accept a chain of replacements in SD402 and SD205 (rule 19). R: `diagnostics-engineer`. Files: `src/check.rs`, `src/diag.rs`, `tests/in_force.rs`. Verify: `cargo test --test in_force` passes.
 - [x] t24: Compare the link destinations of a locked text (rule 20). R: `diagnostics-engineer`. Files: `src/check.rs`, `src/parse.rs`, `tests/locked_links.rs`. Verify: `cargo test --test locked_links` passes.
 - [x] t25: Keep the locked text in `mv` and `index` (rule 21). R: `hygiene-engineer`. Files: `src/mv.rs`, `src/split.rs`, `src/registry.rs`. Verify: `cargo test --test locked_links --test cli` passes.

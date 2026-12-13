@@ -303,12 +303,18 @@ fn plan(
         .filter(|id| !is_new(id))
         .cloned()
         .collect();
-    let alias = |item: &str, id: String| {
+    // Also each name of the key through an alias of the document, such as the
+    // id that an earlier move of the document kept.
+    let alias = |item: &str, d: &crate::model::Doc, key: &str| {
+        let id = format!("{}#{key}", d.id);
         if new_ids.contains(&id) {
-            item.to_string()
-        } else {
-            add_req_alias(item, &id)
+            return item.to_string();
         }
+        d.aliases
+            .iter()
+            .map(|a| format!("{a}#{key}"))
+            .filter(|a| base.is_some_and(|b| matches!(b.resolve(a), Res::Found(_, Some(_), true))))
+            .fold(add_req_alias(item, &id), |item, a| add_req_alias(&item, &a))
     };
 
     // Cut the parts out of their source documents. A cut has a replacement:
@@ -332,7 +338,7 @@ fn plan(
                 }
                 let r = &d.parsed.reqs[req];
                 let (a, b) = item_span(text, r.start as usize, r.end as usize);
-                let item = alias(&dedent(&text[a..b]), format!("{}#{}", d.id, r.key));
+                let item = alias(&dedent(&text[a..b]), d, &r.key);
                 let item = map_links(&item, &|l| {
                     retarget(l, &d.path, &to_path, &moved_anchors, &to_path, c)
                 });
@@ -364,7 +370,7 @@ fn plan(
                 for r in reqs {
                     let req = &d.parsed.reqs[r];
                     let (x, y) = item_span(text, req.start as usize, req.end as usize);
-                    let item = alias(&text[x..y], format!("{}#{}", d.id, req.key));
+                    let item = alias(&text[x..y], d, &req.key);
                     body.replace_range(x - a..y - a, &item);
                 }
                 let body = shift_headings(&body, 2 - i32::from(chunks[first].level));
@@ -618,7 +624,7 @@ pub struct Sections {
 /// `companion-sections` names moves with its requirements, so it is no part. An
 /// empty section, or one that holds only the pointer of an earlier move, has
 /// nothing to move.
-fn movable_sections(config: &Config, d: &crate::model::Doc, text: &str) -> Vec<String> {
+pub(crate) fn movable_sections(config: &Config, d: &crate::model::Doc, text: &str) -> Vec<String> {
     let chunks = &d.parsed.chunks;
     let companions = &config.roots[d.root].companion_sections[d.ty as usize];
     let mut out = Vec::new();
@@ -717,6 +723,25 @@ pub fn run_sections(
     name: &str,
     dry_run: bool,
 ) -> Result<Sections, Fatal> {
+    let (out, changed, _) = plan_sections(repo, config, c, base, name, HashMap::new())?;
+    if !dry_run {
+        write_all(repo, &changed)?;
+    }
+    Ok(out)
+}
+
+/// The plan of `run_sections` in memory, with no write. `overlay` has the
+/// texts that an earlier plan of the same run writes, by path, and `c` is the
+/// tree after that plan. It returns the parts, all the texts to write and the
+/// planned tree. `adopt` takes 1 plan after the other this way.
+pub(crate) fn plan_sections(
+    repo: &Repo,
+    config: &Config,
+    c: &Corpus,
+    base: Option<&Corpus>,
+    name: &str,
+    mut overlay: HashMap<String, String>,
+) -> Result<(Sections, HashMap<String, String>, Corpus), Fatal> {
     let (d, _) = crate::context::resolve_target(c, name)
         .ok_or_else(|| Fatal::NotFound(format!("`{name}` names no document")))?;
     let doc = &c.docs[d as usize];
@@ -726,7 +751,14 @@ pub fn run_sections(
             doc.path
         )));
     }
-    let anchors = movable_sections(config, doc, &read(repo, &doc.path)?);
+    let anchors = movable_sections(
+        config,
+        doc,
+        &match overlay.get(&doc.path) {
+            Some(t) => t.clone(),
+            None => read(repo, &doc.path)?,
+        },
+    );
     if anchors.is_empty() {
         let which = if doc.ty == DocType::Decision {
             "amendment or history "
@@ -738,7 +770,6 @@ pub fn run_sections(
             doc.id
         )));
     }
-    let mut overlay: HashMap<String, String> = HashMap::new();
     let mut now: Option<Corpus> = None;
     let mut out = Sections {
         doc: doc.id.clone(),
@@ -807,15 +838,12 @@ pub fn run_sections(
     }
     // The count of the last part has the section ids of that part only.
     out.preserved.1 = out.preserved.1 - section_ids.1 + section_ids.0;
-    let after = now.as_ref().unwrap_or(c);
+    let after = now.ok_or_else(|| Fatal::Refused(format!("`{}` has no part", out.doc)))?;
     if let Some(&at) = after.by_path.get(&doc.path) {
         out.chars.1 = after.docs[at as usize].parsed.body_chars;
     }
-    out.summaries = rollup_effect(config, c, after);
-    if !dry_run {
-        write_all(repo, &overlay)?;
-    }
-    Ok(out)
+    out.summaries = rollup_effect(config, c, &after);
+    Ok((out, overlay, after))
 }
 
 /// The first cell of a table row, or the lead of a list item: the text that

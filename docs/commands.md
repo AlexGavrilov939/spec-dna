@@ -2166,7 +2166,7 @@ These rules apply to a split:
 
 - Requirements move only into a requirements, interface or rule document.
 - Each moved section of `HEAD` keeps its old id as an alias: `<old-id>#<anchor>` in the `aliases` of the destination.
-- Each moved requirement whose id is in `HEAD` gets an inline marker `<!-- aliases: ... -->` with that id. A key that is new in the uncommitted change gets no alias.
+- Each moved requirement whose id is in `HEAD` gets an inline marker `<!-- aliases: ... -->` with that id, and with each other name of it in `HEAD` through an alias of the document. A key that is new in the uncommitted change gets no alias.
 - The rows of `companion-sections`, such as a coverage table, move with their requirements. If a row names a key that moves and a key that stays, `mv` refuses the move.
 - Each moved section leaves its heading in the source, with a one-line pointer to its new place.
 - Links to a moved key or section follow it. This rule also applies in accepted decisions: SD405 [allows the destination of a rename](diagnostics.md#the-links-of-a-locked-text).
@@ -2825,26 +2825,26 @@ These limits apply:
 spec-dna adopt [--dry-run] [--answers <file>]
 ```
 
-`adopt` puts the binding documents of a project into the layers that `context` serves to each target. Run it after `init`, on a clean tree. The reasons are in [ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md).
+`adopt` puts the binding documents of a project into the layers that `context` serves to each target, and it holds the budget debt. Run it after `init`, on a clean tree. The reasons are in [ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md) and [ADR 0047](adr/0047-budget-debt-and-the-split-of-a-document.md).
 
-This version has 1 step: binding rules and top files.
+This version has 2 steps: [binding rules and top files](#candidates), then [budget debt](#budget-debt).
 
 `adopt` does these things in sequence:
 
 1. It reads the committed tree (`HEAD`).
-2. It lists the candidates.
-3. It takes a type, or no change, for each candidate: from the terminal, or from the answers file.
+2. It lists the candidates and the documents in debt.
+3. It takes an answer for each change: from the terminal, or from the answers file.
 4. It builds the whole plan and proves it.
 5. It writes. It moves a file with `git mv` and stages each file that it writes.
 
-It never commits, never deletes a document and never changes `AGENTS.md`, `CLAUDE.md` or `spec-dna.toml`.
+It never commits, never deletes a document and never changes `AGENTS.md` or `CLAUDE.md`. It changes `spec-dna.toml` only in [a run of its own](#the-budget-keys).
 
 | Option | Meaning |
 | --- | --- |
 | `--dry-run` | Print the candidates, the plan of the answers and the proof, and write nothing |
-| `--answers <file>` | Take the types from a TOML file, and ask no question |
+| `--answers <file>` | Take the answers from a TOML file, and ask no question |
 
-Without a terminal, `adopt` needs `--answers` or `--dry-run`. In other cases it stops with exit code 2. If no candidate can get a type, it needs none.
+Without a terminal, `adopt` needs `--answers` or `--dry-run`. In other cases it stops with exit code 2. It needs none if no candidate can get a type, no document in debt can be split and the budget keys are written.
 
 ### Candidates
 
@@ -2891,15 +2891,50 @@ These limits apply:
 - An inactive document, a stub, a generated index and a document of a change are no candidates.
 - `types` of `spec-dna.toml` and the layers limit the list.
 
+### Budget debt
+
+The debt is the set of documents over their hard budget. `adopt` lists each one with its size, its budget and the number of level 2 sections that can move. It does not split a document on its own.
+
+For each document that you select, `adopt` splits it as [`mv <doc> --split`](#mv) does: one new document for each level 2 section. A decision keeps its locked text, so only its amendment and history sections move, into a research document. A link of a locked text to a moved section takes the new place.
+
+These documents do not split. The output names each one under `Not changed`:
+
+- a document that is not over its hard budget;
+- a document that the same run gives another type. Merge that change first, then run `adopt` again. In 1 change, `check` gives SD205 for a type change with a split;
+- a document with no section that can move;
+- a split that fails a check. In `strict`, for example, a part over the hard budget is a new SD704.
+
+In `lite` and `standard`, a part over the hard budget is debt, and a `note:` line names it.
+
+#### The budget keys
+
+`adopt` writes `growth = 0` and `amendment-growth = 4000` into the table `[budgets]`. It keeps an `amendment-growth` that the file has. The meaning of the keys is in [config.md](config.md).
+
+A change of `spec-dna.toml` is a pull request of its own (SD503). So the documents change first. A run with a document change does not write `spec-dna.toml`, and the output says so. A run with no document change writes only `spec-dna.toml`. Merge the documents before you commit `spec-dna.toml`: on 1 branch, `check --base` sees both and gives SD503.
+
+`adopt` adds the keys under a `[budgets]` header, or adds the table at the end of the file. For another form of the budgets, such as an inline table, it writes nothing and prints the 2 lines.
+
 ### The answers file
 
-The answers file is TOML with one table, `[types]`. A key names a document by its id, an alias or its path. A value is a type, or `keep` for no change. A document that the file does not name gets no change. Keep the file outside the repository, or commit it: an untracked file makes the tree not clean.
+The answers file is TOML with up to 3 tables. A key of `[types]` or `[split]` names a document by its id, an alias or its path. A document that the file does not name gets no change. Keep the file outside the repository, or commit it: an untracked file makes the tree not clean.
+
+| Table | Value |
+| --- | --- |
+| `[types]` | A type, or `keep` for no change |
+| `[split]` | `split`, or `keep` for no change |
+| `[budgets]` | `hold = true` writes [the budget keys](#the-budget-keys) |
 
 ```toml
 [types]
 "procedures/coding-rules" = "rule"
 "docs/notes/glossary.md" = "terms"
 "procedures/release" = "keep"
+
+[split]
+"requirements/billing" = "split"
+
+[budgets]
+hold = true
 ```
 
 A key that names no document, and a type that the list does not offer, stop `adopt` with exit code 2. A second run can read the same file: the old path resolves by the alias of the move. A file whose old id was [no alias](#the-new-root-of-a-type-change) is the exception. Its old path names no document, so remove that line.
@@ -2910,14 +2945,16 @@ A key that names no document, and a type that the list does not offer, stop `ado
 
 `adopt` checks the selected documents in the sequence of their paths, each with the documents that it took before. A document that fails a check keeps its type, and the output names it with the reason under `Not changed`. In `strict`, for example, a procedure with a bold requirement and no test cannot become a rule (SD608). `adopt` then changes the other documents. So if 2 documents have the same id (SD201) and both would move, only the first one moves. Move the other one [after this change is merged](#the-new-root-of-a-type-change).
 
-The proof of the plan is this:
+The proof of the plan is this, for the changes of both steps together:
 
 - Each id and alias still resolves.
-- Each requirement still resolves to the same requirement.
-- Each accepted decision keeps its locked text.
+- Each requirement still resolves to the same requirement, also by each alias of its document.
+- Each accepted decision keeps its locked text and, by SD405, its links.
 - `check` has no new error.
 
 `adopt` writes only a plan that passes.
+
+In a locked text, `adopt` changes a link destination only for a rename of the change. It keeps each other link, even if the link then finds no file, and a `note:` line names it. An example is a link to 1 of 2 documents that have the same id.
 
 A document in force that becomes a rule over the budget of a rule is budget debt, and `check` gives no error for it ([SD704](diagnostics.md#budgets-sd701-to-sd704)). Requirements that move into `rules` or `interfaces` change a high-risk layer. Then SD917 and SD921 apply, and in `strict` they are errors. Write a `higher-risk` intent first.
 
@@ -2925,7 +2962,7 @@ A document in force that becomes a rule over the budget of a rule is budget debt
 
 The output has these parts:
 
-- the candidates;
+- the candidates and the budget debt;
 - `Changes`, with one line for each document and for each file with an edited link;
 - `Not changed`, with the reason;
 - a `note:` line for each thing that you must still do, such as an old path that `AGENTS.md` names;
@@ -2936,7 +2973,7 @@ The output has these parts:
 | Code | Meaning of `adopt` |
 | --- | --- |
 | 0 | A write, a dry run, or nothing to change. Also a run where some documents keep their type |
-| 1 | A tree that is not clean, a repository with no commit, or a failed proof of the whole plan |
+| 1 | A tree that is not clean, a repository with no commit, or a path that git ignores or that goes through a symbolic link |
 | 2 | Usage error: no terminal and no `--answers`, a bad answers file, a type that the list does not offer, or an option that `adopt` does not have |
 | 3 | No project, a bad `spec-dna.toml`, or another pin |
 | 4 | A git or write error |

@@ -141,22 +141,26 @@ change, 1 a tree that is not clean, a stop of a move or a failed proof, 2 usage,
         "adopt",
         "adopt [--dry-run] [--answers <file>]",
         "Puts the binding rules of a project into the layers that context serves to
-each target. Run it after init, on a tree that is clean (also with --dry-run).
+each target, and holds the budget debt. Run it after init, on a tree that is
+clean (also with --dry-run).
 A candidate is a document that AGENTS.md or CLAUDE.md names, or whose file name
 or title has a word such as invariants, principles, rules, glossary or
 architecture. You select a type for each one, or no change: in a terminal, or
 in an answers file. --dry-run lists the candidates with their signals and
 writes nothing. The answers file stays outside the repository, or the tree is
-not clean. It is TOML with one table: [types], then a line
-\"<id or path>\" = \"<type>\" or \"keep\" for a document. A document that the file
-does not name gets no change. adopt changes each type as mv --type does, moves
-the file with git mv, gives a top file applies-to [\"**\"], proves the whole plan
-and then writes. A document that fails a check keeps its type, and adopt says
-why. It stages the files, never commits and never deletes a document. At the
-end it prints stats --order before and after. Without a terminal it needs
---answers or --dry-run. Exit codes: 0 done or nothing to change, 1 a tree that
-is not clean or a failed proof, 2 usage, 3 configuration, pin or no project,
-4 git or write error.",
+not clean. It is TOML. In [types], a line \"<id or path>\" = \"<type>\" or \"keep\"
+gives a document its type. In [split], \"<id or path>\" = \"split\" splits a
+document in debt as mv --split does. In [budgets], hold = true writes growth = 0
+and amendment-growth to spec-dna.toml. A document that the file does not name
+gets no change. adopt changes each type as mv --type does, moves the file with
+git mv, gives a top file applies-to [\"**\"], proves the whole plan and then
+writes. spec-dna.toml changes in a run with no document change only. A document
+that fails a check does not change, and adopt says why. It stages the files,
+never commits and never deletes a document. At the end it prints stats --order
+before and after. Without a terminal it needs --answers or --dry-run. Exit
+codes: 0 done or nothing to change, 1 a tree that is not clean or a path that
+adopt does not write, 2 usage, 3 configuration, pin or no project, 4 git or
+write error.",
     ),
     (
         "import",

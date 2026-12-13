@@ -262,7 +262,9 @@ fn no_terminal_and_no_answers_is_a_usage_error() {
 
 #[test]
 fn no_candidate_is_nothing_to_change() {
-    let r = Repo::with_config(&config("standard", ""));
+    // The keys of the budget debt are written already.
+    let held = "\n[budgets]\ngrowth = 0\namendment-growth = 4000\n";
+    let r = Repo::with_config(&config("standard", held));
     r.write(
         "docs/procedures/flush.md",
         &doc("status: active", "# Flush\n\n## Steps\n\nOpen.\n"),
@@ -788,5 +790,343 @@ fn readme_files_of_2_roots_both_move() {
         assert_eq!(code, 0, "{id}: {out}{err}");
     }
     let out = adopt_with(&r, answers);
+    assert!(out.contains("nothing to change"), "{out}");
+}
+
+// The links of a locked text (ADR 0048, SD405) ------------------------------
+
+/// An accepted decision that links to a procedure, in its locked text and in an
+/// amendment.
+const LINKED: &str = "---\nstatus: accepted\n---\n# Pump order\n\n## Decision Outcome\n\nPrime first: [prime](../procedures/prime.md).\n\n## Amendments\n\n- 2026-01-10: see [prime](../procedures/prime.md) too.\n";
+
+#[test]
+fn a_locked_link_to_a_moved_file_takes_the_new_path() {
+    let r = project("standard", "", &[("docs/decisions/pump-order.md", LINKED)]);
+    origin_head(&r.dir, "main");
+    r.git(&["switch", "-q", "-c", "adopt"]);
+    let out = adopt_with(&r, ANSWERS);
+    let text = r.read("docs/decisions/pump-order.md");
+    assert_eq!(
+        text.matches("(../rules/prime.md)").count(),
+        2,
+        "{text}\n{out}"
+    );
+    let (_, out, err) = r.run(&["check", "--staged"]);
+    assert!(!out.contains("SD405"), "{out}{err}");
+    r.commit("adopt");
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    assert!(!out.contains("SD405"), "{out}{err}");
+    assert_eq!(code, 0, "{out}{err}");
+    let out = adopt_with(&r, ANSWERS);
+    assert!(out.contains("nothing to change"), "{out}");
+    assert_eq!(status(&r), "");
+}
+
+#[test]
+fn a_locked_link_that_is_no_rename_stays_and_is_listed() {
+    // 2 documents have the id `rules`, so the move keeps no alias, and a new
+    // destination is no rename. The accepted decision keeps its link.
+    let r = single_roots();
+    r.write(
+        "docs/decisions/dry-pipe.md",
+        "---\nstatus: accepted\n---\n# Dry pipe\n\n## Decision Outcome\n\nSee [field](../procedures/rules.md).\n",
+    );
+    r.commit("decision");
+    let answers_text = "[types]\n\"docs/procedures/rules.md\" = \"rule\"\n";
+    let out = adopt_with(&r, answers_text);
+    assert!(
+        out.contains("note: kept the link `../procedures/rules.md` in the locked text of the decision `decisions/dry-pipe`"),
+        "{out}"
+    );
+    // A decision with no other change is not written.
+    assert!(!out.contains("dry-pipe.md: links"), "{out}");
+    assert!(exists(&r, "docs/rules/procedures/rules.md"), "{out}");
+    let text = r.read("docs/decisions/dry-pipe.md");
+    assert!(text.contains("(../procedures/rules.md)"), "{text}");
+    let (_, out, err) = r.run(&["check", "--staged"]);
+    assert!(!out.contains("SD405"), "{out}{err}");
+    r.commit("adopt");
+    let (code, out, err) = r.run(&["check", "--base", "HEAD~1"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("SD405"), "{out}{err}");
+}
+
+// Step 4: budget debt (ADR 0047) --------------------------------------------
+
+/// A budget of 400 characters for a requirements document.
+const SMALL: &str = "\n[budgets]\nrequirements = { soft = 200, hard = 400 }\n";
+
+/// A requirements document over that budget, with 2 sections that can move.
+fn long_spec() -> String {
+    let fill = "The pump controller reads the level of the tank at each step. ".repeat(3);
+    doc(
+        "status: active",
+        &format!(
+            "# Tank\n\n## Filling\n\n- **fill-stop**: The controller SHALL stop the pump at 90 percent.\n\n{fill}\n\n## Draining\n\n- **drain-stop**: The controller SHALL close the drain at 10 percent.\n\nPrime first: [prime](../procedures/prime.md).\n\n{fill}\n"
+        ),
+    )
+}
+
+/// An accepted decision that links to a section of that document, and a
+/// procedure that can become a rule.
+fn indebted(extra: &str) -> Repo {
+    let r = Repo::with_config(&config("standard", extra));
+    r.write("docs/requirements/tank.md", &long_spec());
+    r.write(
+        "docs/decisions/tank-size.md",
+        "---\nstatus: accepted\n---\n# Tank size\n\n## Decision Outcome\n\nSee [filling](../requirements/tank.md#filling).\n",
+    );
+    r.write(
+        "docs/procedures/prime.md",
+        &doc("status: active", "# Prime\n\n## Steps\n\nOpen the valve.\n"),
+    );
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["switch", "-q", "-c", "adopt"]);
+    r
+}
+
+const DEBT: &str = "[types]\n\"docs/procedures/prime.md\" = \"rule\"\n[split]\n\"requirements/tank\" = \"split\"\n[budgets]\nhold = true\n";
+
+fn merge(r: &Repo, message: &str) {
+    r.commit(message);
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    assert_eq!(code, 0, "{message}: {out}{err}");
+    assert!(!out.contains("SD405"), "{out}");
+    r.git(&["branch", "-f", "main", "HEAD"]);
+}
+
+#[test]
+fn a_dry_run_lists_the_debt_and_writes_nothing() {
+    let r = indebted(SMALL);
+    let (code, out, err) = adopt(&r, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("Budget debt: 1 document over the hard budget"),
+        "{out}"
+    );
+    let tank = entry(&out, "docs/requirements/tank.md");
+    assert!(tank.contains("hard budget 400"), "{tank}");
+    assert!(
+        tank.contains("split: 2 level 2 section(s) can move"),
+        "{tank}"
+    );
+    assert!(out.contains("do not hold the debt yet"), "{out}");
+    assert!(out.contains("[split]"), "{out}");
+    assert_eq!(status(&r), "");
+
+    // Without a terminal, adopt needs the answers.
+    let (code, _, err) = adopt(&r, &[]);
+    assert_eq!(code, 2, "{err}");
+}
+
+#[test]
+fn the_documents_change_first_and_spec_dna_toml_in_a_run_of_its_own() {
+    let r = indebted(SMALL);
+    let config_before = r.read("spec-dna.toml");
+    let out = adopt_with(&r, DEBT);
+    assert!(out.contains("docs/requirements/tank.md: split, "), "{out}");
+    assert!(
+        out.contains("new: docs/requirements/tank-filling.md, docs/requirements/tank-draining.md"),
+        "{out}"
+    );
+    assert!(out.contains("a pull request of its own (SD503)"), "{out}");
+    assert_eq!(r.read("spec-dna.toml"), config_before);
+    assert!(exists(&r, "docs/rules/prime.md"));
+    // The locked link to the section takes its new place: a rename.
+    let decision = r.read("docs/decisions/tank-size.md");
+    assert!(
+        decision.contains("(../requirements/tank-filling.md#filling)"),
+        "{decision}"
+    );
+    let part = r.read("docs/requirements/tank-draining.md");
+    assert!(part.contains("[prime](../rules/prime.md)"), "{part}");
+    let (_, out, err) = r.run(&["check", "--staged"]);
+    assert!(!out.contains("SD405"), "{out}{err}");
+    merge(&r, "documents");
+    for id in [
+        "requirements/tank#fill-stop",
+        "requirements/tank#drain-stop",
+    ] {
+        let (code, out, err) = r.run(&["show", id]);
+        assert_eq!(code, 0, "{id}: {out}{err}");
+    }
+
+    let out = adopt_with(&r, DEBT);
+    assert!(out.contains("changed spec-dna.toml; merge it"), "{out}");
+    assert_eq!(status(&r), "M  spec-dna.toml");
+    let text = r.read("spec-dna.toml");
+    assert!(
+        text.contains("[budgets]\ngrowth = 0\namendment-growth = 4000\nrequirements = "),
+        "{text}"
+    );
+    merge(&r, "budgets");
+
+    // The same answers change nothing now.
+    let before = head(&r);
+    let out = adopt_with(&r, DEBT);
+    assert!(out.contains("nothing to change"), "{out}");
+    assert!(!out.contains("do not hold the debt"), "{out}");
+    assert_eq!(status(&r), "");
+    assert_eq!(head(&r), before);
+}
+
+#[test]
+fn a_document_that_changes_its_type_is_split_in_the_next_run() {
+    let budgets = "\n[budgets]\nrequirements = { soft = 200, hard = 400 }\nrule = { soft = 200, hard = 400 }\n";
+    let r = Repo::with_config(&config("standard", budgets));
+    r.write("docs/requirements/long.md", &long_spec());
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["switch", "-q", "-c", "adopt"]);
+    let answers_text = "[types]\n\"docs/requirements/long.md\" = \"rule\"\n[split]\n\"docs/requirements/long.md\" = \"split\"\n";
+    let out = adopt_with(&r, answers_text);
+    assert!(out.contains("this run changes its type"), "{out}");
+    assert!(exists(&r, "docs/rules/long.md"), "{out}");
+    merge(&r, "type");
+    // The old id of the document still names it.
+    let out = adopt_with(&r, "[split]\n\"requirements/long\" = \"split\"\n");
+    assert!(out.contains("docs/rules/long.md: split, "), "{out}");
+    assert!(out.contains("SD917 and SD921 apply"), "{out}");
+    merge(&r, "split");
+    // On 1 branch with the type change, the gate gives SD205.
+    let (code, out, err) = r.run(&["check", "--base", "HEAD~2"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("SD205"), "{out}{err}");
+    for id in ["requirements/long#fill-stop", "rules/long#drain-stop"] {
+        let (code, out, err) = r.run(&["show", id]);
+        assert_eq!(code, 0, "{id}: {out}{err}");
+    }
+}
+
+#[test]
+fn a_split_that_fails_a_check_leaves_the_document() {
+    // In `strict`, a part over the hard budget is a new SD704.
+    let budgets = "\n[budgets]\nrequirements = { soft = 100, hard = 150 }\ndecision = { soft = 200, hard = 400 }\n";
+    let cfg = config("strict", budgets);
+    let r = Repo::with_config(&cfg);
+    r.write("docs/requirements/tank.md", &long_spec());
+    r.write(
+        "docs/decisions/tank-size.md",
+        "---\nstatus: accepted\n---\n# Tank size\n\n## Decision Outcome\n\n",
+    );
+    let fill = "The tank holds 900 litres of clean water. ".repeat(100);
+    r.write(
+        "docs/decisions/tank-place.md",
+        &doc(
+            "status: accepted",
+            &format!("# Tank place\n\n## Decision Outcome\n\n{fill}\n"),
+        ),
+    );
+    r.commit("base");
+    let out = adopt_with(
+        &r,
+        "[split]\n\"requirements/tank\" = \"split\"\n\"decisions/tank-place\" = \"split\"\n\"decisions/tank-size\" = \"split\"\n",
+    );
+    for want in [
+        "docs/requirements/tank.md: a new error SD704",
+        "docs/decisions/tank-place.md: `decisions/tank-place` has no level 2 amendment or history section",
+        "docs/decisions/tank-size.md: not split: it is not over its hard budget",
+    ] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+    assert!(out.contains("nothing to change"), "{out}");
+    assert_eq!(status(&r), "");
+}
+
+#[test]
+fn the_budget_keys_go_into_each_form_of_the_table() {
+    let answers_text = "[budgets]\nhold = true\n";
+    for (extra, want) in [
+        ("", "[budgets]\ngrowth = 0\namendment-growth = 4000\n"),
+        (
+            "\n[budgets] # sizes\ngrowth = 4000\n\n[budgets.area]\nhard = 90000\n",
+            "[budgets] # sizes\namendment-growth = 4000\ngrowth = 0\n\n[budgets.area]\nhard = 90000\n",
+        ),
+        (
+            "\n[budgets.area]\nhard = 90000\n",
+            "[budgets]\ngrowth = 0\namendment-growth = 4000\n",
+        ),
+        (
+            "\n[budgets]\namendment-growth = 2000\n",
+            "[budgets]\ngrowth = 0\namendment-growth = 2000\n",
+        ),
+    ] {
+        let r = Repo::with_config(&config("standard", extra));
+        r.commit("base");
+        let out = adopt_with(&r, answers_text);
+        assert!(out.contains("changed spec-dna.toml"), "{extra}: {out}");
+        let text = r.read("spec-dna.toml");
+        assert!(text.contains(want), "{extra}: {text}");
+        r.commit("budgets");
+        let out = adopt_with(&r, answers_text);
+        assert!(out.contains("nothing to change"), "{extra}: {out}");
+    }
+    // A form that adopt does not edit: it names the 2 lines.
+    let inline = config("standard", "").replace(
+        "profile = \"standard\"\n",
+        "profile = \"standard\"\nbudgets = { growth = 100 }\n",
+    );
+    let r = Repo::with_config(&inline);
+    r.commit("base");
+    let out = adopt_with(&r, answers_text);
+    assert!(
+        out.contains("write `growth = 0` and `amendment-growth = 4000` under `[budgets]` by hand"),
+        "{out}"
+    );
+    assert_eq!(status(&r), "");
+
+    for text in [
+        "[budgets]\ngrowth = 0\n",
+        "[budgets]\nhold = \"yes\"\n",
+        "[split]\n\"docs/nothing.md\" = \"split\"\n",
+    ] {
+        let file = self::answers(&r, text);
+        let (code, _, err) = adopt(&r, &["--answers", &file]);
+        assert_eq!(code, 2, "{text}: {err}");
+    }
+}
+
+#[test]
+fn the_config_commit_needs_the_documents_merged_first() {
+    let r = indebted(SMALL);
+    adopt_with(&r, DEBT);
+    r.commit("documents");
+    adopt_with(&r, DEBT);
+    r.commit("budgets");
+    // On 1 branch, the diff holds spec-dna.toml and the documents.
+    let (code, out, err) = r.run(&["check", "--base", "main"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("SD503"), "{out}{err}");
+}
+
+#[test]
+fn a_decision_in_debt_moves_its_amendments_into_research() {
+    let budgets = "\n[budgets]\ndecision = { soft = 200, hard = 400 }\n";
+    let r = Repo::with_config(&config("standard", budgets));
+    let fill = "The tank was checked and no change of the choice followed. ".repeat(10);
+    r.write(
+        "docs/decisions/tank-size.md",
+        &doc(
+            "status: accepted",
+            &format!(
+                "# Tank size\n\n## Decision Outcome\n\nUse 900 litres.\n\n## Amendments\n\n- 2026-01-10: {fill}\n"
+            ),
+        ),
+    );
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["switch", "-q", "-c", "adopt"]);
+    let answers_text = "[split]\n\"decisions/tank-size\" = \"split\"\n";
+    let out = adopt_with(&r, answers_text);
+    assert!(
+        out.contains("new: docs/research/tank-size-amendments.md"),
+        "{out}"
+    );
+    let decision = r.read("docs/decisions/tank-size.md");
+    assert!(decision.contains("Use 900 litres."), "{decision}");
+    assert!(!decision.contains("2026-01-10"), "{decision}");
+    merge(&r, "split");
+    let out = adopt_with(&r, answers_text);
     assert!(out.contains("nothing to change"), "{out}");
 }

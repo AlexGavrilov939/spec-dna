@@ -878,6 +878,40 @@ pub(crate) fn prove_types(
             ));
         }
     }
+    prove_same(c, &after, &name)?;
+    // Each requirement that the new type adds is a list item of the text.
+    for x in changes {
+        let items: HashSet<_> = c.docs[x.d as usize]
+            .parsed
+            .reqs
+            .iter()
+            .map(|r| r.frozen)
+            .collect();
+        let now = &after.docs[after.by_path[&x.to] as usize];
+        if let Some(r) = now
+            .reqs
+            .iter()
+            .find(|&&r| !items.contains(&now.parsed.reqs[r].frozen))
+        {
+            return Err(format!(
+                "the requirement `{}` would not be a list item of the text",
+                now.parsed.reqs[*r].key
+            ));
+        }
+    }
+    prove_gate(config, c, &after, texts, read)?;
+    Ok(after)
+}
+
+/// The preservation checks of a plan of `adopt` or of `mv --type`, from the
+/// tree before to the tree after: the locked text of each accepted decision
+/// stays, and each id, alias and requirement resolves. `name` gives the new
+/// path of an old one.
+pub(crate) fn prove_same(
+    c: &Corpus,
+    after: &Corpus,
+    name: &dyn Fn(&str) -> String,
+) -> Result<(), String> {
     // The locked text of each accepted decision stays.
     for b in &c.docs {
         if b.ty != DocType::Decision || b.status_str() != "accepted" {
@@ -905,52 +939,48 @@ pub(crate) fn prove_types(
         }
         for &r in &b.reqs {
             let req = &b.parsed.reqs[r];
-            let id = format!("{}#{}", b.id, req.key);
-            // An id that names 2 documents resolves to no requirement. Then the
-            // document itself must hold it.
-            let holder = match c.resolve(&id) {
-                Res::Found(_, _, true) => match after.resolve(&id) {
-                    Res::Found(hit, Some(k), true) => Some((hit, k)),
-                    _ => None,
-                },
-                _ => after
-                    .by_path
-                    .get(&name(&b.path))
-                    .map(|&i| (i, req.key.clone())),
-            };
-            let same = holder.is_some_and(|(hit, k)| {
-                let hit = &after.docs[hit as usize];
-                hit.req(&k)
-                    .is_some_and(|i| hit.parsed.reqs[i].frozen == req.frozen)
-            });
-            if !same {
-                return Err(format!(
-                    "`{id}` would no longer resolve to the same requirement"
-                ));
+            // The id of the requirement, and its names through the aliases of
+            // the document.
+            for n in std::iter::once(&b.id).chain(&b.aliases) {
+                let id = format!("{n}#{}", req.key);
+                let holder = match c.resolve(&id) {
+                    Res::Found(_, _, true) => match after.resolve(&id) {
+                        Res::Found(hit, Some(k), true) => Some((hit, k)),
+                        _ => None,
+                    },
+                    // An id that names 2 documents resolves to no requirement.
+                    // Then the document itself must hold it.
+                    _ if *n == b.id => after
+                        .by_path
+                        .get(&name(&b.path))
+                        .map(|&i| (i, req.key.clone())),
+                    _ => continue,
+                };
+                let same = holder.is_some_and(|(hit, k)| {
+                    let hit = &after.docs[hit as usize];
+                    hit.req(&k)
+                        .is_some_and(|i| hit.parsed.reqs[i].frozen == req.frozen)
+                });
+                if !same {
+                    return Err(format!(
+                        "`{id}` would no longer resolve to the same requirement"
+                    ));
+                }
             }
         }
     }
-    // Each requirement that the new type adds is a list item of the text.
-    for x in changes {
-        let items: HashSet<_> = c.docs[x.d as usize]
-            .parsed
-            .reqs
-            .iter()
-            .map(|r| r.frozen)
-            .collect();
-        let now = &after.docs[after.by_path[&x.to] as usize];
-        if let Some(r) = now
-            .reqs
-            .iter()
-            .find(|&&r| !items.contains(&now.parsed.reqs[r].frozen))
-        {
-            return Err(format!(
-                "the requirement `{}` would not be a list item of the text",
-                now.parsed.reqs[*r].key
-            ));
-        }
-    }
-    // No error of `check` is new, also SD205 and the budget.
+    Ok(())
+}
+
+/// No error of `check` is new in the planned tree, also SD205, SD405 and the
+/// budget. `texts` has the new texts by path, and `read` reads the tree before.
+pub(crate) fn prove_gate(
+    config: &Config,
+    c: &Corpus,
+    after: &Corpus,
+    texts: &HashMap<String, String>,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Result<(), String> {
     let none = Snapshot::empty();
     let read_before = |paths: &[String]| -> HashMap<String, String> {
         paths
@@ -980,7 +1010,7 @@ pub(crate) fn prove_types(
         config,
         Some(c),
         None,
-        &after,
+        after,
         &crate::check::BaseRead::Head,
         None,
         &planned,
@@ -999,7 +1029,7 @@ pub(crate) fn prove_types(
             d.doc,
             d.message
         )),
-        None => Ok(after),
+        None => Ok(()),
     }
 }
 

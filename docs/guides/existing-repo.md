@@ -55,6 +55,7 @@ Do these steps on a branch after the commit of `init`:
 4. Run `spec-dna adopt --answers ../adopt.toml`. It moves the files with git, edits the links and stages the result.
 5. Read the `note:` lines. Correct each old path that `AGENTS.md` or `CLAUDE.md` still names.
 6. Commit the result. Then run `spec-dna check --all` and `spec-dna stats --order`.
+7. To hold the budget debt, merge the documents first. Then add `[budgets]` with `hold = true` to the answers file, and run `adopt` again. This run changes only `spec-dna.toml`, so commit it in a pull request of its own ([budget debt](../commands.md#budget-debt)).
 
 A candidate list comes from names, so it can miss a binding document. Name such a document in the answers file too. [commands.md](../commands.md#adopt) gives the word list, the offered types and the limits.
 

@@ -4,14 +4,16 @@
 //! `git mv`, stages them, never commits and never deletes a document.
 //!
 //! The command has steps, and each step is a function of its own. 0.10.0 has
-//! step 1, the binding rules and top files (`binding_rules`). Step 4, the
-//! budget debt, comes after it.
+//! step 1, the binding rules and top files (`binding_rules`), and step 4, the
+//! budget debt (`budget_debt`, ADR 0047). The documents change first. A change
+//! of `spec-dna.toml` is a run of its own, and it comes in a run with no
+//! document change.
 //!
 //! The candidates of step 1 are also the list that `init` prints (`listed`).
 
 use crate::adapters::VERSION;
 use crate::check;
-use crate::config::{ChangePolicy, Config};
+use crate::config::{self, ChangePolicy, Config};
 use crate::context::{Places, always_served};
 use crate::finish;
 use crate::hash::nfc;
@@ -20,8 +22,10 @@ use crate::model::{Corpus, Doc, DocType, LinkRes, Res};
 use crate::mv::{self, Retyped};
 use crate::order;
 use crate::parse::RefKind;
-use crate::repo::{Fatal, Repo};
-use crate::upgrade_docs::{Tree, TreeData};
+use crate::renames::{self, KeptLink};
+use crate::repo::{Fatal, Repo, Snapshot};
+use crate::split;
+use crate::upgrade_docs::{ReadFn, Tree, TreeData};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, IsTerminal, Write};
 use std::sync::Arc;
@@ -169,8 +173,11 @@ impl Candidate {
 }
 
 /// The committed tree, or the work tree for `init`.
-struct State<'a> {
+struct State<'a, 't> {
     cfg: &'a Config,
+    /// The files of the tree and its reader.
+    files: &'t [String],
+    read: &'t ReadFn<'t>,
     c: Corpus,
     /// The text of each document, by path.
     texts: HashMap<String, String>,
@@ -178,8 +185,8 @@ struct State<'a> {
     instructions: Vec<(&'static str, String)>,
 }
 
-impl<'a> State<'a> {
-    fn read(tree: &Tree, cfg: &'a Config) -> Result<State<'a>, Fatal> {
+impl<'a, 't> State<'a, 't> {
+    fn read(tree: &Tree<'t>, cfg: &'a Config) -> Result<State<'a, 't>, Fatal> {
         let (mut c, texts) = corpus_of(tree, cfg)?;
         let has = |p: &str| tree.files.iter().any(|f| f == p);
         // The convention files are no documents. The checks read them.
@@ -204,6 +211,8 @@ impl<'a> State<'a> {
             .collect();
         Ok(State {
             cfg,
+            files: tree.files,
+            read: tree.read,
             c,
             texts,
             instructions,
@@ -427,33 +436,57 @@ pub fn documents(c: &Corpus) -> usize {
 
 // Answers.
 
-/// The answer for one document: a type, or no change (`None`).
-type Answers = BTreeMap<u32, Option<DocType>>;
+/// What the answers ask for.
+#[derive(Default)]
+struct Answers {
+    /// A type for a document, or no change (`None`).
+    types: BTreeMap<u32, Option<DocType>>,
+    /// The documents in debt to split at their level 2 sections.
+    split: BTreeSet<u32>,
+    /// Write the budget keys of the debt to `spec-dna.toml`.
+    hold: bool,
+}
 
-/// Reads the answers file. It is TOML with one table, `[types]`: each key names
-/// a document by id, alias or path, and each value is a type or `keep`.
+/// Reads the answers file. It is TOML with up to 3 tables. `[types]` and
+/// `[split]` name a document by id, alias or path. `[budgets]` has `hold`.
 fn read_answers(s: &State, name: &str, text: &str) -> Result<Answers, Fatal> {
     let bad = |m: String| Fatal::Usage(format!("--answers {name}: {m}"));
-    let table: toml::Table = text
+    let file: toml::Table = text
         .parse()
         .map_err(|e: toml::de::Error| bad(e.to_string().trim().to_string()))?;
-    if let Some(key) = table.keys().find(|k| *k != "types") {
+    let known = ["types", "split", "budgets"];
+    if let Some(key) = file.keys().find(|k| !known.contains(&k.as_str())) {
         return Err(bad(format!(
-            "`{key}` is not a key of the answers file; it has the table [types]"
+            "`{key}` is not a key of the answers file; it has the tables [types], [split] and [budgets]"
         )));
     }
-    let mut out = Answers::new();
-    let Some(types) = table.get("types") else {
-        return Ok(out);
+    let table = |key: &str| -> Result<Option<&toml::Table>, Fatal> {
+        file.get(key)
+            .map(|v| {
+                v.as_table()
+                    .ok_or_else(|| bad(format!("`{key}` must be a table")))
+            })
+            .transpose()
     };
-    let types = types
-        .as_table()
-        .ok_or_else(|| bad("`types` must be a table".into()))?;
-    for (key, value) in types {
-        let d = named_doc(s, key).ok_or_else(|| bad(format!("`{key}` names no document")))?;
-        let value = value
-            .as_str()
-            .ok_or_else(|| bad(format!("the value of `{key}` must be a string")))?;
+    // Each document of a table with its word. A document has 1 name there.
+    let documents = |key: &str| -> Result<Vec<(u32, &str, &str)>, Fatal> {
+        let mut out: Vec<(u32, &str, &str)> = Vec::new();
+        for (doc, value) in table(key)?.into_iter().flatten() {
+            let d = named_doc(s, doc).ok_or_else(|| bad(format!("`{doc}` names no document")))?;
+            let value = value
+                .as_str()
+                .ok_or_else(|| bad(format!("the value of `{doc}` must be a string")))?;
+            if out.iter().any(|x| x.0 == d) {
+                return Err(bad(format!(
+                    "the document of `{doc}` is named twice, by 2 names"
+                )));
+            }
+            out.push((d, doc, value));
+        }
+        Ok(out)
+    };
+    let mut out = Answers::default();
+    for (d, key, value) in documents("types")? {
         let ty = if value == "keep" {
             None
         } else {
@@ -463,18 +496,34 @@ fn read_answers(s: &State, name: &str, text: &str) -> Result<Answers, Fatal> {
                 ))
             })?)
         };
-        if out.insert(d, ty).is_some() {
-            return Err(bad(format!(
-                "the document of `{key}` is named twice, by 2 names"
-            )));
+        out.types.insert(d, ty);
+    }
+    for (d, key, value) in documents("split")? {
+        match value {
+            "split" => {
+                out.split.insert(d);
+            }
+            "keep" => {}
+            _ => {
+                return Err(bad(format!(
+                    "`{value}` for `{key}` is not \"split\" or \"keep\""
+                )));
+            }
+        }
+    }
+    for (key, value) in table("budgets")?.into_iter().flatten() {
+        match (key.as_str(), value.as_bool()) {
+            ("hold", Some(v)) => out.hold = v,
+            _ => {
+                return Err(bad(
+                    "the table [budgets] has `hold = true` or `hold = false` only".into(),
+                ));
+            }
         }
     }
     Ok(out)
 }
 
-/// The document of a key of the answers file: a path, an id or an alias. The
-/// path of a document that `adopt` moved resolves by the alias that the move
-/// left, so a second run reads the same file.
 fn named_doc(s: &State, key: &str) -> Option<u32> {
     if key.contains('#') {
         return None;
@@ -518,9 +567,26 @@ struct Plan {
     moves: Vec<(String, String)>,
     /// Each text to write, by its path after the moves.
     texts: BTreeMap<String, String>,
-    /// The documents that keep their type, with the reason.
+    /// The documents that do not change, with the reason.
     refused: Vec<(String, String)>,
     notes: Vec<String>,
+    /// The documents that step 4 splits.
+    splits: Vec<Parts>,
+    /// The links of a locked text that stay.
+    kept: Vec<KeptLink>,
+    /// The new text of `spec-dna.toml`, in a run of its own.
+    held: Option<String>,
+}
+
+/// The split of one document.
+struct Parts {
+    path: String,
+    /// The paths of the new documents.
+    parts: Vec<String>,
+    /// The characters of the document before and after.
+    chars: (u32, u32),
+    summaries: Vec<String>,
+    supersede: Vec<String>,
 }
 
 /// The change of one document to a type, with no check of the planned tree.
@@ -553,7 +619,13 @@ fn change_of(repo: &Repo, s: &State, d: u32, ty: DocType) -> Result<Change, Stri
         .ok_or_else(|| format!("cannot read {}", doc.path))?;
     text = mv::type_lines(cfg, doc, ty, &to, text, &mut lines).map_err(said)?;
     if retyped {
-        text = mv::add_headings(cfg, cfg.root_of(&to).unwrap_or(doc.root), ty, text, &mut lines);
+        text = mv::add_headings(
+            cfg,
+            cfg.root_of(&to).unwrap_or(doc.root),
+            ty,
+            text,
+            &mut lines,
+        );
     }
     if top && !serves_all(doc) {
         if let Some(without) = crate::frontmatter::remove_field(&text, "applies-to") {
@@ -575,8 +647,9 @@ fn change_of(repo: &Repo, s: &State, d: u32, ty: DocType) -> Result<Change, Stri
 }
 
 /// The moves and the texts of a set of changes: each link to a file that moves
-/// follows it, also from a document that does not change.
-fn assemble(s: &State, changes: &[&Change]) -> (Vec<(String, String)>, BTreeMap<String, String>) {
+/// follows it, also from a document that does not change. A link of a locked
+/// text that is no rename stays (ADR 0048).
+fn assemble(s: &State, changes: &[&Change]) -> Result<Assembled, Fatal> {
     let c = &s.c;
     let moves: HashMap<String, String> = changes
         .iter()
@@ -603,14 +676,27 @@ fn assemble(s: &State, changes: &[&Change]) -> (Vec<(String, String)>, BTreeMap<
             }
         }
     }
+    let ends: Vec<(String, String)> = s
+        .files
+        .iter()
+        .map(|f| (f.clone(), moves.get(f).unwrap_or(f).clone()))
+        .collect();
+    let kept = renames::keep_in_plan(s.cfg, &s.c, s.read, &ends, &mut texts)?;
     let mut moves: Vec<(String, String)> = moves.into_iter().collect();
     moves.sort();
-    (moves, texts)
+    Ok(Assembled { moves, texts, kept })
 }
 
-/// The checks of `mv --type` on the planned tree of a set of changes.
+struct Assembled {
+    moves: Vec<(String, String)>,
+    texts: BTreeMap<String, String>,
+    kept: Vec<KeptLink>,
+}
+
+/// The checks of `mv --type` on the planned tree of a set of changes, and
+/// SD405 with the links, whatever its severity.
 fn prove(s: &State, changes: &[&Change]) -> Result<Corpus, String> {
-    let (_, texts) = assemble(s, changes);
+    let assembled = assemble(s, changes).map_err(|e| e.message().to_string())?;
     let retyped: Vec<Retyped> = changes
         .iter()
         .map(|x| Retyped {
@@ -619,8 +705,32 @@ fn prove(s: &State, changes: &[&Change]) -> Result<Corpus, String> {
             to: x.to.clone(),
         })
         .collect();
-    let texts: HashMap<String, String> = texts.into_iter().collect();
-    mv::prove_types(s.cfg, &s.c, &retyped, &texts, &|p| s.texts.get(p).cloned())
+    let texts: HashMap<String, String> = assembled.texts.into_iter().collect();
+    let read = |p: &str| s.texts.get(p).cloned();
+    let after = mv::prove_types(s.cfg, &s.c, &retyped, &texts, &read)
+        .and_then(|after| locked(s, &after, &texts).map(|()| after));
+    after.map_err(|why| {
+        let kept: Vec<String> = assembled.kept.iter().map(|k| k.note()).collect();
+        if kept.is_empty() {
+            why
+        } else {
+            format!("{why}; {}", kept.join("; "))
+        }
+    })
+}
+
+/// SD405 of the planned tree against the committed tree.
+fn locked(s: &State, after: &Corpus, texts: &HashMap<String, String>) -> Result<(), String> {
+    let none = Snapshot::empty();
+    let before = |p: &str| s.texts.get(p).cloned();
+    let planned = |p: &str| texts.get(p).or_else(|| s.texts.get(p)).cloned();
+    match check::locked_proof(s.cfg, (&s.c, after), (&none, &none), &before, &planned).first() {
+        Some(d) => Err(format!(
+            "the locked text of the decision `{}` would change ({}:{})",
+            d.doc, d.path, d.line
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Step 1 (ADR 0045): the plan of the answers. Each document is proved alone,
@@ -634,7 +744,7 @@ fn binding_rules(
     let c = &s.c;
     let mut plan = Plan::default();
     let mut wanted: Vec<(u32, DocType)> = Vec::new();
-    for (&d, &ty) in answers {
+    for (&d, &ty) in &answers.types {
         let Some(ty) = ty else {
             continue;
         };
@@ -706,19 +816,191 @@ fn binding_rules(
             }
         }
     }
-    let Some(after) = after else {
-        return Ok((plan, None));
-    };
-    let all: Vec<&Change> = plan.changes.iter().collect();
-    (plan.moves, plan.texts) = assemble(s, &all);
-    plan.notes = notes(s, &plan, &after);
-    Ok((plan, Some(after)))
+    if after.is_some() {
+        let all: Vec<&Change> = plan.changes.iter().collect();
+        let assembled = assemble(s, &all)?;
+        plan.moves = assembled.moves;
+        plan.texts = assembled.texts;
+        plan.kept = assembled.kept;
+    }
+    Ok((plan, after))
+}
+
+// Step 4: budget debt.
+
+/// A document over its hard budget, with the level 2 sections that can move.
+struct InDebt {
+    doc: u32,
+    hard: u32,
+    sections: usize,
+}
+
+fn debt(s: &State) -> Vec<InDebt> {
+    let mut out: Vec<InDebt> =
+        s.c.docs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, d)| {
+                let hard = order::over_hard(s.cfg, d)?;
+                let text = s.texts.get(&d.path)?;
+                Some(InDebt {
+                    doc: i as u32,
+                    hard,
+                    sections: split::movable_sections(s.cfg, d, text).len(),
+                })
+            })
+            .collect();
+    out.sort_by(|a, b| {
+        let path = |x: &InDebt| &s.c.docs[x.doc as usize].path;
+        path(a).cmp(path(b))
+    });
+    out
+}
+
+/// Plans the split of each wanted document, after the changes of step 1: the
+/// split of `mv --split`, 1 document after the other. A split that fails a
+/// check leaves its document as it is.
+fn budget_debt(
+    repo: &Repo,
+    s: &State,
+    wanted: &BTreeSet<u32>,
+    plan: &mut Plan,
+    after: &mut Option<Corpus>,
+) -> Result<(), Fatal> {
+    let mut paths: Vec<&Doc> = wanted.iter().map(|&d| &s.c.docs[d as usize]).collect();
+    paths.sort_by(|a, b| a.path.cmp(&b.path));
+    for doc in paths {
+        let path = doc.path.clone();
+        let changed = plan
+            .changes
+            .iter()
+            .any(|x| s.c.docs[x.d as usize].path == path);
+        if changed {
+            // Its moved ids would not resolve in the committed tree, so they
+            // would get no alias.
+            plan.refused.push((
+                path,
+                "this run changes its type, so it is not split; merge this change, then run `spec-dna adopt` again".into(),
+            ));
+            continue;
+        }
+        if order::over_hard(s.cfg, doc).is_none() {
+            plan.refused
+                .push((path, "not split: it is not over its hard budget".into()));
+            continue;
+        }
+        let now = after.as_ref().unwrap_or(&s.c);
+        let overlay: HashMap<String, String> = plan.texts.clone().into_iter().collect();
+        let planned = split::plan_sections(repo, s.cfg, now, Some(&s.c), &path, overlay);
+        let (sections, texts, next) = match planned {
+            Ok(x) => x,
+            Err(Fatal::Refused(why) | Fatal::Usage(why)) => {
+                plan.refused.push((path, why));
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        // The split compares with the tree before it. The proof of `adopt`
+        // compares with the committed tree.
+        let moves: HashMap<&str, &str> = plan
+            .moves
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let name = |p: &str| moves.get(p).map_or(p, |to| to).to_string();
+        let read = |p: &str| s.texts.get(p).cloned();
+        let proof = mv::prove_same(&s.c, &next, &name)
+            .and_then(|()| mv::prove_gate(s.cfg, &s.c, &next, &texts, &read))
+            .and_then(|()| locked(s, &next, &texts));
+        if let Err(why) = proof {
+            plan.refused.push((path, why));
+            continue;
+        }
+        plan.texts = texts.into_iter().collect();
+        plan.splits.push(Parts {
+            path,
+            parts: sections.parts.into_iter().map(|p| p.to_path).collect(),
+            chars: sections.chars,
+            summaries: sections.summaries,
+            supersede: sections.supersede_candidates,
+        });
+        *after = Some(next);
+    }
+    Ok(())
+}
+
+/// True if the configuration does not hold the debt: step 4 writes `growth =
+/// 0`, and `amendment-growth` if the project has no value of its own.
+fn holds_no_debt(cfg: &Config) -> bool {
+    cfg.growth != 0 || cfg.amendment_growth.is_none()
+}
+
+/// The allowance of the amendments that step 4 writes (ADR 0047).
+const AMENDMENT_GROWTH: u32 = 4000;
+
+/// `text` of `spec-dna.toml` with `growth = 0` in `[budgets]`, and with
+/// `amendment-growth` if the table has none. The other lines stay.
+fn held_config(text: &str, cfg: &Config) -> Result<String, String> {
+    let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let amendment = cfg.amendment_growth.unwrap_or(AMENDMENT_GROWTH);
+    let mut keys = vec!["growth = 0".to_string()];
+    if cfg.amendment_growth.is_none() {
+        keys.push(format!("amendment-growth = {amendment}"));
+    }
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let header = |l: &str| l.split('#').next().unwrap_or("").trim() == "[budgets]";
+    match lines.iter().position(|l| header(l)) {
+        Some(at) => {
+            let end = lines[at + 1..]
+                .iter()
+                .position(|l| l.trim_start().starts_with('['))
+                .map_or(lines.len(), |i| at + 1 + i);
+            let growth = lines[at + 1..end]
+                .iter()
+                .position(|l| l.split('=').next().is_some_and(|k| k.trim() == "growth"))
+                .map(|i| at + 1 + i);
+            if let Some(i) = growth {
+                lines[i] = keys.remove(0);
+            }
+            for (n, key) in keys.into_iter().enumerate() {
+                lines.insert(at + 1 + n, key);
+            }
+        }
+        None => {
+            lines.push(String::new());
+            lines.push("[budgets]".to_string());
+            lines.extend(keys);
+        }
+    }
+    let new = format!("{}{ending}", lines.join(ending));
+    match Config::parse(&new) {
+        Ok(c) if c.growth == 0 && c.amendment_growth == Some(amendment) => Ok(new),
+        _ => Err(format!(
+            "adopt cannot edit this form of the budgets; write `growth = 0` and `amendment-growth = {amendment}` under `[budgets]` by hand"
+        )),
+    }
 }
 
 /// What a person must still look at after the plan.
 fn notes(s: &State, plan: &Plan, after: &Corpus) -> Vec<String> {
     let c = &s.c;
-    let mut out = Vec::new();
+    let mut out: Vec<String> = plan.kept.iter().map(KeptLink::note).collect();
+    for x in &plan.splits {
+        for path in &x.parts {
+            let part = after.by_path.get(path).map(|&i| &after.docs[i as usize]);
+            if part.is_some_and(|d| order::over_hard(s.cfg, d).is_some()) {
+                out.push(format!(
+                    "{path} is over its hard budget, so it is budget debt"
+                ));
+            }
+        }
+        if !x.supersede.is_empty() {
+            out.push(format!(
+                "these moved amendments can change the outcome of the decision, so they are candidates for a new decision: {}",
+                x.supersede.join(", ")
+            ));
+        }
+    }
     for (file, text) in &s.instructions {
         for (from, to) in &plan.moves {
             if has_path(text, from) {
@@ -754,13 +1036,15 @@ fn notes(s: &State, plan: &Plan, after: &Corpus) -> Vec<String> {
             }
         }
     }
-    let high_risk = plan.changes.iter().any(|x| {
-        matches!(x.ty, DocType::Rule | DocType::Interface)
-            && after
-                .by_path
-                .get(&x.to)
-                .is_some_and(|&i| !after.docs[i as usize].reqs.is_empty())
-    });
+    // A change of type or a split can put requirements there.
+    let high_risk = plan
+        .changes
+        .iter()
+        .map(|x| &x.to)
+        .chain(plan.splits.iter().flat_map(|x| &x.parts))
+        .filter_map(|p| after.by_path.get(p))
+        .map(|&i| &after.docs[i as usize])
+        .any(|d| matches!(d.ty, DocType::Rule | DocType::Interface) && !d.reqs.is_empty());
     if high_risk && s.cfg.change_policy != ChangePolicy::None {
         out.push(
             "requirements move into a high-risk layer, so SD917 and SD921 apply to this change; where they are errors, write a `higher-risk` intent before you commit"
@@ -776,6 +1060,7 @@ fn notes(s: &State, plan: &Plan, after: &Corpus) -> Vec<String> {
     for (from, to) in &plan.moves {
         stale.extend(crate::split::rollup_after_move(s.cfg, c, from, to, &texts));
     }
+    stale.extend(plan.splits.iter().flat_map(|x| x.summaries.iter().cloned()));
     if !stale.is_empty() {
         let list: Vec<String> = stale.into_iter().collect();
         out.push(format!(
@@ -788,51 +1073,73 @@ fn notes(s: &State, plan: &Plan, after: &Corpus) -> Vec<String> {
 
 // The terminal.
 
-/// Asks a type for each candidate. An empty line keeps the document.
-fn ask_types(
+/// One line from the terminal, or `None` at the end of the input.
+fn ask(
+    question: &str,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+) -> Result<Option<String>, Fatal> {
+    let io = |e: std::io::Error| Fatal::Io(e.to_string());
+    write!(out, "{question}: ").map_err(io)?;
+    out.flush().map_err(io)?;
+    let mut line = String::new();
+    let read = input.read_line(&mut line).map_err(io)?;
+    Ok((read > 0).then(|| line.trim().to_string()))
+}
+
+fn yes(line: Option<String>) -> bool {
+    matches!(line.as_deref(), Some("y" | "Y" | "yes"))
+}
+
+/// Asks a type for each candidate, then a split for each document in debt that
+/// keeps its type. An empty line keeps the document.
+fn ask_documents(
     s: &State,
     list: &[Candidate],
+    debt: &[InDebt],
     input: &mut dyn BufRead,
     out: &mut dyn Write,
 ) -> Result<Answers, Fatal> {
     let io = |e: std::io::Error| Fatal::Io(e.to_string());
-    let mut answers = Answers::new();
+    let mut answers = Answers::default();
     for x in list.iter().filter(|x| !x.offers.types.is_empty()) {
         let names: Vec<&str> = x.offers.types.iter().map(|t| t.name()).collect();
+        let question = format!(
+            "Type of {} [{}; Enter = no change]",
+            s.c.docs[x.doc as usize].path,
+            names.join(", ")
+        );
         loop {
-            write!(
-                out,
-                "Type of {} [{}; Enter = no change]: ",
-                s.c.docs[x.doc as usize].path,
-                names.join(", ")
-            )
-            .map_err(io)?;
-            out.flush().map_err(io)?;
-            let mut line = String::new();
-            if input.read_line(&mut line).map_err(io)? == 0 {
+            let Some(line) = ask(&question, input, out)? else {
                 return Ok(answers);
-            }
-            let line = line.trim();
+            };
             if line.is_empty() {
                 break;
             }
             if let Some(&ty) = x.offers.types.iter().find(|t| t.name() == line) {
-                answers.insert(x.doc, Some(ty));
+                answers.types.insert(x.doc, Some(ty));
                 break;
             }
             writeln!(out, "`{line}` is not in the list.").map_err(io)?;
+        }
+    }
+    for x in debt {
+        if x.sections == 0 || answers.types.contains_key(&x.doc) {
+            continue;
+        }
+        let question = format!(
+            "Split {} at its {} level 2 section(s)? [y/N]",
+            s.c.docs[x.doc as usize].path, x.sections
+        );
+        if yes(ask(&question, input, out)?) {
+            answers.split.insert(x.doc);
         }
     }
     Ok(answers)
 }
 
 fn confirmed(input: &mut dyn BufRead, out: &mut dyn Write) -> Result<bool, Fatal> {
-    let io = |e: std::io::Error| Fatal::Io(e.to_string());
-    write!(out, "Write these changes? [y/N]: ").map_err(io)?;
-    out.flush().map_err(io)?;
-    let mut line = String::new();
-    input.read_line(&mut line).map_err(io)?;
-    Ok(matches!(line.trim(), "y" | "Y" | "yes"))
+    Ok(yes(ask("Write these changes? [y/N]", input, out)?))
 }
 
 // The output.
@@ -881,9 +1188,41 @@ fn list_text(s: &State, list: &[Candidate]) -> String {
     out
 }
 
+fn debt_text(s: &State, debt: &[InDebt]) -> String {
+    let mut out = match debt.len() {
+        0 => "Budget debt: no document over the hard budget\n".to_string(),
+        n => format!(
+            "Budget debt: {n} document{} over the hard budget\n",
+            if n == 1 { "" } else { "s" }
+        ),
+    };
+    for x in debt {
+        let d = &s.c.docs[x.doc as usize];
+        out.push_str(&format!(
+            "  {} ({}): {} characters, hard budget {}\n",
+            d.path, d.id, d.parsed.body_chars, x.hard
+        ));
+        match x.sections {
+            0 => out.push_str("    no split: no level 2 section can move\n"),
+            n => out.push_str(&format!("    split: {n} level 2 section(s) can move\n")),
+        }
+    }
+    if holds_no_debt(s.cfg) {
+        out.push_str(&format!(
+            "spec-dna.toml: `growth = 0` and `amendment-growth = {AMENDMENT_GROWTH}` do not hold the debt yet\n"
+        ));
+    }
+    out
+}
+
 fn plan_text(s: &State, plan: &Plan) -> String {
     let mut out = String::new();
-    if !plan.changes.is_empty() {
+    if plan.held.is_some() {
+        out.push_str(
+            "Changes:\n  spec-dna.toml: the budget keys of the debt\nProof: the file parses, and it has `growth = 0` and an `amendment-growth`.\n",
+        );
+    }
+    if !plan.changes.is_empty() || !plan.splits.is_empty() {
         out.push_str("Changes:\n");
         for x in &plan.changes {
             let from = &s.c.docs[x.d as usize].path;
@@ -894,9 +1233,20 @@ fn plan_text(s: &State, plan: &Plan) -> String {
             };
             out.push_str(&format!("  {at}: {}\n", x.lines.join(", ")));
         }
-        let changed: HashSet<&str> = plan.changes.iter().map(|x| x.to.as_str()).collect();
+        let mut changed: HashSet<&str> = plan.changes.iter().map(|x| x.to.as_str()).collect();
+        for x in &plan.splits {
+            out.push_str(&format!(
+                "  {}: split, {} -> {} characters; new: {}\n",
+                x.path,
+                x.chars.0,
+                x.chars.1,
+                x.parts.join(", ")
+            ));
+            changed.insert(&x.path);
+            changed.extend(x.parts.iter().map(String::as_str));
+        }
         for path in plan.texts.keys().filter(|p| !changed.contains(p.as_str())) {
-            out.push_str(&format!("  {path}: links to the moved files\n"));
+            out.push_str(&format!("  {path}: links to the moved text\n"));
         }
         out.push_str(
             "Proof: each id, alias and requirement still resolves, each accepted decision keeps its locked text, and `check` has no new error.\n",
@@ -1029,25 +1379,64 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
     data.with(|tree| {
         let s = State::read(tree, cfg)?;
         let list = candidates(&s);
+        let debt = debt(&s);
         let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
         let asks = !o.dry_run && answers_text.is_none();
-        let open = list.iter().any(|x| !x.offers.types.is_empty());
+        let open = list.iter().any(|x| !x.offers.types.is_empty())
+            || debt.iter().any(|x| x.sections > 0)
+            || holds_no_debt(cfg);
         if asks && open && !terminal {
             return Err(Fatal::Usage(
                 "adopt needs --answers <file> without a terminal; `spec-dna adopt --dry-run` lists the candidates".into(),
             ));
         }
-        print!("{}", list_text(&s, &list));
+        print!("{}{}", list_text(&s, &list), debt_text(&s, &debt));
         let mut out = std::io::stdout();
-        let answers = match &answers_text {
+        let mut input = std::io::stdin().lock();
+        let mut answers = match &answers_text {
             Some((name, text)) => read_answers(&s, name, text)?,
-            None if asks && open => {
-                ask_types(&s, &list, &mut std::io::stdin().lock(), &mut out)?
-            }
-            None => Answers::new(),
+            None if asks && open => ask_documents(&s, &list, &debt, &mut input, &mut out)?,
+            None => Answers::default(),
         };
-        let (plan, after) = binding_rules(repo, &s, &answers)?;
-        if after.is_some() {
+        let (mut plan, mut after) = binding_rules(repo, &s, &answers)?;
+        budget_debt(repo, &s, &answers.split, &mut plan, &mut after)?;
+        // The documents change first. `spec-dna.toml` changes in a run of
+        // its own, with no document change.
+        let documents = after.is_some();
+        if !documents && holds_no_debt(cfg) {
+            if asks && open {
+                answers.hold = yes(ask(
+                    "Write `growth = 0` and `amendment-growth` to spec-dna.toml? [y/N]",
+                    &mut input,
+                    &mut out,
+                )?);
+            }
+            if answers.hold {
+                let path = repo.root.join(config::FILE_NAME);
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|e| Fatal::Io(format!("{}: {e}", path.display())))?;
+                match held_config(&text, cfg) {
+                    Ok(new) => {
+                        plan.texts.insert(config::FILE_NAME.to_string(), new.clone());
+                        plan.held = Some(new);
+                        plan.notes.push(
+                            "this run changes spec-dna.toml only: put it in a pull request of its own, with no other change (SD503)".into(),
+                        );
+                    }
+                    Err(why) => plan.refused.push((config::FILE_NAME.to_string(), why)),
+                }
+            }
+        }
+        if documents {
+            plan.notes = notes(&s, &plan, after.as_ref().unwrap_or(&s.c));
+            if holds_no_debt(cfg) {
+                plan.notes.push(
+                    "spec-dna.toml does not hold the budget debt yet: merge these changes first, then run `spec-dna adopt` again with `hold = true` in `[budgets]`; its change is a pull request of its own (SD503)".into(),
+                );
+            }
+        }
+        let writes = documents || plan.held.is_some();
+        if writes {
             check_paths(repo, &s, &plan)?;
         }
         print!("{}", plan_text(&s, &plan));
@@ -1059,26 +1448,32 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
         if o.dry_run {
             if answers_text.is_none() && open {
                 println!(
-                    "To choose, write an answers file outside the repository and run `spec-dna adopt --answers <file>`:\n  [types]\n  \"<id or path>\" = \"rule\"   # or another offered type, or \"keep\""
+                    "To choose, write an answers file outside the repository and run `spec-dna adopt --answers <file>`:\n  [types]\n  \"<id or path>\" = \"rule\"   # or another offered type, or \"keep\"\n  [split]\n  \"<id or path>\" = \"split\"  # or \"keep\"\n  [budgets]\n  hold = true"
                 );
             }
             println!("spec-dna adopt: dry run, nothing written");
             return Ok(0);
         }
-        if after.is_none() {
+        if !writes {
             println!("spec-dna adopt: nothing to change");
             return Ok(0);
         }
-        if asks && !confirmed(&mut std::io::stdin().lock(), &mut out)? {
+        if asks && !confirmed(&mut input, &mut out)? {
             println!("spec-dna adopt: nothing written");
             return Ok(0);
         }
         write_all(repo, &s, &plan)?;
-        println!(
-            "spec-dna adopt: changed {} document{}; commit the result, then run `spec-dna check --all`",
-            plan.changes.len(),
-            if plan.changes.len() == 1 { "" } else { "s" }
-        );
+        let changed = plan.changes.len() + plan.splits.len();
+        if plan.held.is_some() {
+            println!(
+                "spec-dna adopt: changed spec-dna.toml; merge it in a pull request of its own, then run `spec-dna adopt` again"
+            );
+        } else {
+            println!(
+                "spec-dna adopt: changed {changed} document{}; commit the result, then run `spec-dna check --all`",
+                if changed == 1 { "" } else { "s" }
+            );
+        }
         Ok(0)
     })
 }
@@ -1145,13 +1540,33 @@ mod tests {
             assert_eq!(list.len(), 2);
             let mut input = std::io::Cursor::new("terms\nrule\n\n");
             let mut out = Vec::new();
-            let answers = ask_types(&s, &list, &mut input, &mut out).unwrap();
+            let answers = ask_documents(&s, &list, &[], &mut input, &mut out).unwrap();
             assert_eq!(
-                answers.values().copied().collect::<Vec<_>>(),
+                answers.types.values().copied().collect::<Vec<_>>(),
                 [Some(DocType::Rule)]
             );
             let out = String::from_utf8(out).unwrap();
             assert!(out.contains("`terms` is not in the list."), "{out}");
+            // Both documents keep their type, so a split is asked for the one
+            // that has a section.
+            let debt = [
+                InDebt {
+                    doc: 0,
+                    hard: 1,
+                    sections: 2,
+                },
+                InDebt {
+                    doc: 1,
+                    hard: 1,
+                    sections: 0,
+                },
+            ];
+            let mut input = std::io::Cursor::new("\n\ny\n");
+            let mut out = Vec::new();
+            let answers = ask_documents(&s, &list, &debt, &mut input, &mut out).unwrap();
+            assert_eq!(answers.split.into_iter().collect::<Vec<_>>(), [0]);
+            let out = String::from_utf8(out).unwrap();
+            assert_eq!(out.matches("Split ").count(), 1, "{out}");
             for (line, want) in [("y\n", true), ("\n", false), ("no\n", false)] {
                 let mut input = std::io::Cursor::new(line);
                 let got = confirmed(&mut input, &mut Vec::new()).unwrap();
