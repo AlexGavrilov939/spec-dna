@@ -12,7 +12,7 @@ This page gives each command of spec-dna, its options, its behavior and the exit
 | `check` | Run the controls of the gate | [check](#check) |
 | `evidence run` | Run the tests, and stamp the reports of the run | [evidence](#evidence) |
 | `evidence stamp` | Stamp the test reports with the hash of the code tree | [evidence](#evidence) |
-| `context` | Print the sections that an agent needs | [context](#context) |
+| `context` | Print the sections that an agent needs, or search the documents | [context](#context) |
 | `show` | Print a document, a section or a requirement | [show](#show) |
 | `outline` | Print the definitions of a code file with their line ranges | [outline](#outline) |
 | `new` | Write a document from a template, also the 3 documents of a change | [new](#new) |
@@ -446,9 +446,10 @@ The exit codes are:
 
 ```text
 spec-dna context <target>... [--path <file>]... [--budget <chars>] [--query <text>] [--group <name>] [--include-inactive]
+spec-dna context --query <text> [--budget <chars>] [--group <name>] [--include-inactive]
 ```
 
-`context` prints the sections that an agent needs, in this order:
+With no target and no `--path`, `context` needs `--query`, and it is a [search](#search-with-no-target). With a target or a `--path`, `context` prints the sections that an agent needs, in this order:
 
 1. The sections that `[conventions]` names for the type of each target ([show](#show)).
 2. The summaries of the areas that the request reaches, and the top documents above them (the tier `summary`, below).
@@ -468,6 +469,17 @@ spec-dna context <target>... [--path <file>]... [--budget <chars>] [--query <tex
 8. The `depends-on` targets at depth 1, and the linked accepted decisions as summaries.
 9. The other sections.
 10. The spec, the plan and the intent of each started change that names the path (the tier `change`, [below](#the-started-change-of-a-source-file)). This item applies only to a request with a code path, no document target and no `--query`. The tier packs first, and it comes last in the output.
+
+The rules and top files of item 3 have a cap ([ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md), "The rules in `context`"). In full text and in stubs together, they use at most a half of the budget. With the tier `change`, the cap is a half of the budget that this tier leaves. If their sections fit in the cap, the cap changes nothing. If not, `context` does these steps:
+
+1. It lists the first section of each of these documents as a stub.
+2. It lists more of their sections as stubs, in at most a half of the cap.
+3. It serves the listed sections in full, while the cap has room.
+4. It lists more of their sections as stubs, while the cap has room.
+
+Each step stops at the cap. A long document thus does not hide the next one.
+
+The count of omitted sections has each section with no line. The cap does not apply to a section that `[conventions]` or the tier `summary` names.
 
 The tier `summary` ([design](dev/0.8.0.md#d56-context-the-tier-summary)) exists only in a project that has a roll-up document: a `summary`, or a `system` or `product` document with `rests-on` ([refresh](#refresh)). It serves the chain of the request:
 
@@ -546,7 +558,33 @@ In a document with requirements, the requirement sections come first, then the t
 
 If a section does not fit the budget, `context` lists its id, hash and size. Each section has its id and hash.
 
-With `--query` (the task in plain words), the sections that match its words come first. BM25 ranks them, without a network or a model. Use this option for long documents without requirement lists.
+With `--query` (the task in plain words) and a target, the sections that match its words come first. BM25 ranks them, without a network or a model. Use this option for long documents without requirement lists.
+
+The rank gives a section that matches more weight for each word of the query that the title of its document has. 2 words match if they are equal. They also match if the first one starts the second one, has 4 characters or more, and the second one has at most 3 more characters. If 1 of the 2 words has a letter outside ASCII, they also match if their common start has 4 characters or more, and each word has at most 3 more characters than it.
+
+### Search with no target
+
+`context --query` with no target and no `--path` finds the documents for a task or a question ([ADR 0046](adr/0046-search-with-no-target.md)). It prints no section text. Read a section with `spec-dna show <id>#<anchor>`. The output has these lists:
+
+| List | Content | Limit |
+| --- | --- | --- |
+| `rules for each target` | Each rule with no `applies-to` or with the entry `**`, and each top file with the entry `**`, as [`stats --order`](#stats---order) counts them. Each item also has the headings of its sections | None |
+| `summaries` | The summaries that match | 3 |
+| `documents` | The other documents that match | 10 |
+| `research and on-request documents` | The `research` documents and the documents of the layers with `context = "on-request"` that match | 3 |
+
+Each item has the id, the type, the size in characters and the title of its document. These rules apply:
+
+- A document is in 1 list at most.
+- The score of a document is the score of its best section. Documents with the same score come by id.
+- The anchor of an item is that of the best section below the title. If only the title section matches, the item has no anchor.
+- A superseded, retired, rejected or closed document is in no list, unless `--include-inactive` is set. Its item then has its status and successor. A stub of `mv` and a generated index are in no list.
+- `--group` keeps its meaning, and one line counts the documents of another area that match.
+- The output stays inside `context.budget`, or `--budget`. The lines of the documents come first, and the headings take the room that is left. One line says how many lines did not fit. The first line and these note lines are always there.
+- A query of function words only matches nothing. The first list is still there.
+- The same input gives the same output.
+
+`--json` has `version`, `entries` and `paths` (both empty), `query`, `budget`, `used` and `estimated_tokens`. In place of `units`, it has the lists `always`, `summaries`, `documents` and `on_request`. Each item has `id`, `type`, `title` and `chars`. An item of `always` also has `headings`. Each other item also has `anchor`, which is empty for an item with no anchor. `used` is the number of characters of the text output after its first line.
 
 ### The summary of a source file: 4 rules
 

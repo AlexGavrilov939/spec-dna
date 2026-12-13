@@ -224,9 +224,11 @@ was the same at the end, and that a process wrote the report during the run.",
     ),
     (
         "context",
-        "context <target>... [--path <file>]... [--budget <chars>] [--query <text>] [--group <name>] [--include-inactive]",
+        "context <target>... [--path <file>]... [--budget <chars>] [--query <text>] [--group <name>] [--include-inactive]\ncontext --query <text> [--budget <chars>] [--group <name>] [--include-inactive]",
         "Assembles the sections that an agent needs for the targets. With
 --query, the sections that match the words of the text come first. With
+--query and no target, it lists the rules that apply to each target and the
+documents that match, with no section text. With
 --group, it serves no document of an area outside the group, and it counts
 them in one line; a target that names such a document serves it. A
 superseded, retired or rejected document is only listed, unless
@@ -3126,13 +3128,41 @@ fn load_base(repo: &Repo, cfg: &config::Config, a: &Args) -> Result<Option<model
     Ok(Some(loaded.corpora.remove(0)))
 }
 
+/// The layer data of each document for `context`, with the group of `--group`.
+fn context_places(
+    c: &model::Corpus,
+    cfg: &config::Config,
+    a: &Args,
+) -> Result<context::Places, Fatal> {
+    let places = context::Places::new(c, cfg);
+    Ok(match a.group.as_deref() {
+        Some(g) => places.with_group(c, cfg, g, group_areas(cfg, g)?),
+        None => places,
+    })
+}
+
 fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
-    if a.positional.is_empty() && a.paths.is_empty() {
+    let no_target = a.positional.is_empty() && a.paths.is_empty();
+    if no_target && a.query.is_none() {
         return Err(Fatal::Usage(
             "`context` needs a target id, path, or --path".into(),
         ));
     }
     let (cfg, mut c) = load_head(repo, a)?;
+    let query = a.query.as_deref().map(|q| context::Query {
+        root: &repo.root,
+        terms: rank::terms(q),
+    });
+    let budget = a.budget.unwrap_or(cfg.context_budget);
+    // With no target and no `--path`, `--query` is a search (ADR 0046).
+    if let Some(query) = query.as_ref().filter(|_| no_target) {
+        let places = context_places(&c, &cfg, a)?;
+        print!(
+            "{}",
+            context::search(&c, &places, query, budget, a.include_inactive, a.json)
+        );
+        return Ok(0);
+    }
     let mut targets = Vec::new();
     let mut paths = a.paths.clone();
     for t in &a.positional {
@@ -3158,18 +3188,11 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             },
         }
     }
-    let query = a.query.as_deref().map(|q| context::Query {
-        root: &repo.root,
-        terms: rank::terms(q),
-    });
     let paths: Vec<String> = paths
         .iter()
         .map(|p| p.trim_start_matches("./").to_string())
         .collect();
-    let mut places = context::Places::new(&c, &cfg);
-    if let Some(g) = a.group.as_deref() {
-        places = places.with_group(&c, &cfg, g, group_areas(&cfg, g)?);
-    }
+    let places = context_places(&c, &cfg, a)?;
     // The summary tier of a request with a code path, no document target and no
     // `--query` reads the `covers:` tags of the test files (rule 2 of ADR 0035,
     // amendment of 2026-11-29). Another request, and a tree with no roll-up
@@ -3194,7 +3217,7 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         &targets,
         &paths,
         &cited,
-        a.budget.unwrap_or(cfg.context_budget),
+        budget,
         query.as_ref(),
         a.include_inactive,
         &cfg.conventions,

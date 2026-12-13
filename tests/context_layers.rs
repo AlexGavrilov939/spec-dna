@@ -2665,10 +2665,16 @@ fn a_code_path_gets_the_summary_of_its_area_with_40_rule_sections() {
     for budget in [4_000, 8_000, 12_000] {
         let m = measure_args(&r, &["--path", SLEW], budget);
         assert!(m.is_full(MOUNTS), "{budget}: {:?}", m.tier);
-        if budget > 4_000 {
-            for title in TITLES {
-                assert!(m.has(title), "{budget} {title}: {:?}", m.tier);
-            }
+        // The cap of the rules leaves more room, so the tier serves 3 title
+        // sections in full at 8,000. `product` comes last in the fill order,
+        // and it gets no line there.
+        let listed: &[&str] = match budget {
+            12_000 => &TITLES,
+            8_000 => &TITLES[1..],
+            _ => &[],
+        };
+        for title in listed {
+            assert!(m.has(title), "{budget} {title}: {:?}", m.tier);
         }
     }
 }
@@ -2695,9 +2701,9 @@ fn a_title_over_a_quarter_of_the_budget_gives_the_floor_of_the_stub_lines() {
         large_title: true,
         ..MANY_RULES
     });
-    // The title section of `mounts` is over 2,000 characters, a quarter of
-    // 8,000. The floor then has the room of the 4 stub lines only.
-    let tier = measure_args(&r, &["--path", SLEW], 8_000).tier;
+    // The title section of `mounts` is over 1,000 characters, a quarter of
+    // 4,000. The floor then has the room of the 4 stub lines only.
+    let tier = measure_args(&r, &["--path", SLEW], 4_000).tier;
     assert_eq!(tier, TITLES.map(|id| (id.to_string(), false)));
     // The size of that title section, from an output that has each section.
     let (_, json, _) = r.run(&["context", "--path", SLEW, "--budget", "1000000", "--json"]);
@@ -2949,27 +2955,21 @@ fn the_first_detail_section_that_a_tree_with_no_rollup_serves_stays_in_full() {
 }
 
 #[test]
-fn where_the_rules_leave_no_room_a_section_that_fits_comes_before_them() {
-    // The first and the last citing section are too large. Where the rules
-    // leave no room for a detail section, the second one comes before them.
+fn many_rules_leave_room_for_a_section_that_fits() {
+    // The first and the last citing section are too large. The rules have 40
+    // sections, but their cap (ADR 0045) keeps room for the second one.
     let with = sized_tree(&[9_000, 450, 9_000], (40, 150), true);
     let plain = sized_tree(&[9_000, 450, 9_000], (40, 150), false);
-    with.run(&["check", "--all"]);
-    plain.run(&["check", "--all"]);
+    let (served, lost) = lost_first_detail(&with, &plain, (1_500..=6_000).step_by(250));
+    assert_eq!((served, lost), (19, Vec::new()));
+    // At 1,500, the stub lines of the other sections leave no room for it: the
+    // first detail section there is a title section.
     let next = "requirements/beta/c1#requirements".to_string();
-    let mut cases = 0;
-    let mut lost = Vec::new();
-    for budget in (1_500..=6_000).step_by(250) {
-        if first_detail(&plain, &[DRIVE], budget).is_some() {
-            continue;
-        }
-        cases += 1;
-        if !full_units(&with, &[DRIVE], budget).contains(&next) {
-            lost.push(budget);
-        }
-    }
-    assert!(cases > 5, "{cases}");
-    assert!(lost.is_empty(), "{lost:?} of {cases}");
+    let missing: Vec<u32> = (1_750..=6_000)
+        .step_by(250)
+        .filter(|&budget| !full_units(&with, &[DRIVE], budget).contains(&next))
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
 }
 
 #[test]
@@ -3042,23 +3042,24 @@ fn digest_under_query(r: &Repo, args: &[&str]) -> u64 {
     state
 }
 
-/// The digests that spec-dna gave before D101 (ADR 0035, amendment of
-/// 2026-11-28): a request with `--query` keeps that output. A change of the
-/// output of `context` that is meant for these requests changes these values.
-/// The test prints each value.
+/// The digests of a request with `--query`. D101 (ADR 0035, amendment of
+/// 2026-11-28) did not change them. A change of the output of `context` that is
+/// meant for these requests changes these values: in 0.10.0, the cap of the
+/// rules (ADR 0045) and the weight of the title (ADR 0046). The test prints
+/// each value.
 const BEFORE_D101: [(&str, u64); 12] = [
-    ("mature, path", 0xc82f_147c_4e43_8f91),
-    ("mature, positional path", 0xc82f_147c_4e43_8f91),
-    ("mature, folder", 0x6eda_b50d_5f18_091d),
-    ("mature, target and path", 0x8f49_1f3d_4969_7628),
-    ("mature, target", 0x9c47_d755_b54b_0fce),
-    ("many rules, path", 0x9095_7d45_4085_117e),
-    ("applies, path with no citation", 0x5e0a_8835_0a77_771b),
-    ("applies, 2 paths", 0x1f0c_4126_32b3_525b),
-    ("sized, path", 0x0ec6_5a4b_65ea_5e05),
+    ("mature, path", 0xac2d_8753_c729_bf45),
+    ("mature, positional path", 0xac2d_8753_c729_bf45),
+    ("mature, folder", 0xa500_e779_2fc4_4229),
+    ("mature, target and path", 0x4b5c_5332_39b1_c216),
+    ("mature, target", 0xc9cb_e38b_8f31_6092),
+    ("many rules, path", 0xfb9c_e6ff_ca0b_4a6b),
+    ("applies, path with no citation", 0xde96_c3f9_cc15_fc43),
+    ("applies, 2 paths", 0x610b_65e5_2817_f417),
+    ("sized, path", 0xe703_2b68_9ae4_798a),
     ("crowded, path", 0xcbec_66a8_c68c_24ea),
-    ("repro-1 of a query, path", 0x6d5b_37a3_30b7_0673),
-    ("repro-2 of a query, path", 0x2249_6e72_3675_e390),
+    ("repro-1 of a query, path", 0x10e1_aa90_9cc7_198e),
+    ("repro-2 of a query, path", 0xf780_e53a_1e9c_5ff4),
 ];
 
 #[test]

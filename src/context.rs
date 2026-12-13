@@ -1,6 +1,15 @@
 //! `spec-dna context` and `spec-dna show` serve sections with ids and hashes
 //! (ADR 0001, "Document types"; ADR 0005, "Layer graph").
 //!
+//! These rules always hold:
+//!
+//! - each served section has its id and hash, and a section that does not fit
+//!   is listed with its id, hash and size;
+//! - the sections that the conventions name come first;
+//! - a `research` document is in a plan only if a target names it;
+//! - the rank is deterministic, and it uses no network, no model and no
+//!   stored index.
+//!
 //! The assembly uses this order:
 //!
 //! - the sections that the project conventions name for the type of each
@@ -74,6 +83,15 @@
 //! leaves them out. A research document of the folder stays held. `render` prints
 //! the note `started change`, and `--json` has the key `changes`.
 //!
+//! The rules and top files of the first tier, in full text and in stubs
+//! together, use at most a half of the budget that the tier `change` leaves
+//! (ADR 0045). A section of them that the cap holds back is a stub, and it is
+//! never in full (`cap_rules`). Each of these documents keeps one stub line
+//! while the cap has room.
+//!
+//! `context --query` with no target and no code path is a search (ADR 0046,
+//! `search`). It prints 4 lists of documents and no section text.
+//!
 //! The order of the layers is the order of the graph: by level from 0 up, and
 //! the order of the configuration inside one level (`Graph::context_order`).
 //! It orders the first tier, and the documents that cite, in one citation class.
@@ -121,6 +139,7 @@ use crate::json::{self, Obj};
 use crate::layer::{ContextMode, Rule};
 use crate::model::{Corpus, Doc, DocType, LinkRes, Res};
 use crate::parse::{Chunk, RefKind};
+use crate::rank::Section;
 use crate::rollup::{self, Level, Rollup};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -692,6 +711,94 @@ const SUMMARY_SHARE: u32 = 2;
 /// `budget / CHANGE_SHARE` characters (ADR 0037): a half.
 const CHANGE_SHARE: u32 = 2;
 
+/// The rules and top files of the first tier, in full text and in stubs
+/// together, use at most `1 / RULE_SHARE` of the budget that the tier
+/// `change` leaves (ADR 0045, "The rules in `context`"): a half.
+const RULE_SHARE: u32 = 2;
+
+/// Caps the sections of the documents of the first tier at `cap` characters,
+/// in full text and in stubs together. `rule_of` has the document of each
+/// section under the cap. `order` is the packing order. `costs` has the full
+/// cost and the stub cost of each section.
+///
+/// If the sections fit in the cap, nothing changes. Else:
+///
+/// - Each document first gets one stub line, for its first section, while
+///   the cap has room. Thus a long document does not hide the next one.
+/// - Then more stub lines come, while they use at most a half of the cap.
+/// - Then the listed sections come in full, while the cap has room.
+/// - Then the other sections get a stub line, while the cap has room.
+///
+/// A section that only gets a stub line can then not be in full: its full
+/// cost becomes its stub cost. The result is true for each section of the
+/// plan that gets no line.
+fn cap_rules(
+    order: &[usize],
+    rule_of: &[Option<u32>],
+    costs: &mut [(u32, u32)],
+    eligible: &mut [bool],
+    cap: u32,
+) -> Vec<bool> {
+    let mut cut = vec![false; costs.len()];
+    let rules: Vec<usize> = order
+        .iter()
+        .copied()
+        .filter(|&i| rule_of[i].is_some())
+        .collect();
+    let need: u32 = rules
+        .iter()
+        .map(|&i| {
+            let (full, stub) = costs[i];
+            if eligible[i] { full.max(stub) } else { stub }
+        })
+        .sum();
+    if need <= cap {
+        return cut;
+    }
+    let mut used = 0u32;
+    let mut listed = vec![false; costs.len()];
+    let mut named: HashSet<u32> = HashSet::new();
+    for &i in &rules {
+        if let Some(d) = rule_of[i]
+            && !named.contains(&d)
+            && used + costs[i].1 <= cap
+        {
+            used += costs[i].1;
+            listed[i] = true;
+            named.insert(d);
+        }
+    }
+    for &i in &rules {
+        if !listed[i] && used + costs[i].1 <= cap / 2 {
+            used += costs[i].1;
+            listed[i] = true;
+        }
+    }
+    let mut full = vec![false; costs.len()];
+    for &i in &rules {
+        let extra = costs[i].0.saturating_sub(costs[i].1);
+        if listed[i] && eligible[i] && used + extra <= cap {
+            used += extra;
+            full[i] = true;
+        }
+    }
+    for &i in &rules {
+        if !listed[i] && used + costs[i].1 <= cap {
+            used += costs[i].1;
+            listed[i] = true;
+        }
+    }
+    for &i in &rules {
+        if !listed[i] {
+            cut[i] = true;
+        } else if !full[i] {
+            costs[i].0 = costs[i].1;
+            eligible[i] = false;
+        }
+    }
+    cut
+}
+
 /// Packs the tier `change` (ADR 0037) before the other sections. The sections
 /// are the spec, the plan and the intent of each change in `named`, in this
 /// order, in heading order, and the changes by slug. The cap is a half of the
@@ -1224,6 +1331,22 @@ pub fn assemble(
             (full, file_stub_line(f, ch).chars().count() as u32)
         })
         .collect();
+    // The cap of the rules and top files. A section that a convention or the
+    // tier `summary` names is not under it.
+    let rule_of: Vec<Option<u32>> = plan
+        .iter()
+        .map(|&(d, _, tier)| {
+            (!matches!(tier, Tier::Convention | Tier::Summary) && first.contains(&d)).then_some(d)
+        })
+        .collect();
+    let cut = cap_rules(
+        &order,
+        &rule_of,
+        &mut costs,
+        &mut eligible,
+        budget / RULE_SHARE,
+    );
+    let order: Vec<usize> = order.into_iter().filter(|&i| !cut[i]).collect();
     let mut file_listed = vec![false; file_plan.len()];
     let mut listed = vec![false; plan.len()];
     // The tier `summary` is in the plan before the rules and the entry, and it
@@ -2060,17 +2183,9 @@ fn rank_plan(
     for &(d, _, _) in plan {
         texts.entry(d).or_insert_with(|| read_doc(c, root, d));
     }
-    let sections: Vec<(&str, &str)> = plan
+    let sections: Vec<Section> = plan
         .iter()
-        .map(|&(d, ch, _)| {
-            let doc = &c.docs[d as usize];
-            let heading = if doc.parsed.chunks[ch].heading.is_empty() {
-                doc.parsed.title.as_str()
-            } else {
-                doc.parsed.chunks[ch].heading.as_str()
-            };
-            (heading, chunk_text(&texts[&d], doc, ch))
-        })
+        .map(|&(d, ch, _)| section_of(&c.docs[d as usize], &texts[&d], ch))
         .collect();
     let scores = crate::rank::bm25(terms, &sections);
     let class = |i: usize| -> u8 {
@@ -2100,6 +2215,21 @@ fn rank_plan(
     });
     let eligible = (0..plan.len()).map(|i| class(i) != 3).collect();
     (order, eligible)
+}
+
+/// A section of a document as the rank reads it. `text` is the file of the
+/// document. The text before the first heading has the title as its heading.
+fn section_of<'a>(d: &'a Doc, text: &'a str, chunk: usize) -> Section<'a> {
+    let heading = &d.parsed.chunks[chunk].heading;
+    Section {
+        title: &d.parsed.title,
+        heading: if heading.is_empty() {
+            &d.parsed.title
+        } else {
+            heading
+        },
+        body: chunk_text(text, d, chunk),
+    }
 }
 
 fn read_doc(c: &Corpus, root: &Path, d: u32) -> String {
@@ -2461,6 +2591,315 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
         estimate_tokens(&out)
     );
     format!("{head}{}\n", out.trim_end())
+}
+
+/// The number of summaries, of documents, and of documents of `research` and
+/// of `on-request` layers that a search lists at most (ADR 0046).
+const SEARCH_LIMITS: [usize; 3] = [3, 10, 3];
+
+/// The comment line of each list of a search, in the order of the output.
+const SEARCH_PARTS: [&str; 4] = [
+    "rules for each target",
+    "summaries",
+    "documents",
+    "research and on-request documents",
+];
+
+/// The key of each list of a search in `--json`.
+const SEARCH_KEYS: [&str; 4] = ["always", "summaries", "documents", "on_request"];
+
+/// One document that a search can list.
+struct Found {
+    /// The list: the index of `SEARCH_PARTS`.
+    part: usize,
+    doc: u32,
+    /// The best section below the title that matches. `None` in the first
+    /// list, and when only the title section matches.
+    chunk: Option<usize>,
+}
+
+/// The documents of a search (ADR 0046): the rules and top files that
+/// `context` serves to each target, then the documents that match, best
+/// first, and by id in one score. It also returns the number of documents of
+/// another area that match (`--group`). A stub and a generated index are no
+/// documents of a search.
+fn find(c: &Corpus, places: &Places, query: &Query, include_inactive: bool) -> (Vec<Found>, usize) {
+    let always = always_served(c, places);
+    let mut out: Vec<Found> = always
+        .iter()
+        .map(|&doc| Found {
+            part: 0,
+            doc,
+            chunk: None,
+        })
+        .collect();
+    let docs: Vec<u32> = (0..c.docs.len() as u32)
+        .filter(|&i| {
+            let d = &c.docs[i as usize];
+            d.moved_to.is_none() && d.generated.is_none() && (include_inactive || !d.is_inactive())
+        })
+        .collect();
+    let texts: Vec<String> = docs.iter().map(|&d| read_doc(c, query.root, d)).collect();
+    let mut sections = Vec::new();
+    for (&d, text) in docs.iter().zip(&texts) {
+        let doc = &c.docs[d as usize];
+        sections.extend((0..doc.parsed.chunks.len()).map(|j| section_of(doc, text, j)));
+    }
+    let scores = crate::rank::bm25(&query.terms, &sections);
+    let mut matched: Vec<(f64, &str, u32, Option<usize>)> = Vec::new();
+    let mut other_area = 0;
+    let mut at = 0;
+    for &d in &docs {
+        let doc = &c.docs[d as usize];
+        let n = doc.parsed.chunks.len();
+        let of_doc = &scores[at..at + n];
+        // The score of a document is the score of its best section. The
+        // anchor is that of the best section below the title: `show` of the
+        // title section prints the whole document.
+        let score = of_doc.iter().copied().fold(0.0, f64::max);
+        let title = doc.parsed.chunks.iter().position(|ch| ch.level == 1);
+        let mut anchor: Option<usize> = None;
+        for (j, &s) in of_doc.iter().enumerate() {
+            if Some(j) != title && s > 0.0 && anchor.is_none_or(|b| s > of_doc[b]) {
+                anchor = Some(j);
+            }
+        }
+        if score > 0.0 && !always.contains(&d) {
+            if places.other_area[d as usize] {
+                other_area += 1;
+            } else {
+                matched.push((score, &doc.id, d, anchor));
+            }
+        }
+        at += n;
+    }
+    matched.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    let mut ranked: Vec<Found> = Vec::new();
+    let mut taken = [0usize; 3];
+    for (_, _, d, j) in matched {
+        let part = if places.on_request[d as usize] || c.docs[d as usize].ty == DocType::Research {
+            3
+        } else if c.docs[d as usize].ty == DocType::Summary {
+            1
+        } else {
+            2
+        };
+        if taken[part - 1] < SEARCH_LIMITS[part - 1] {
+            taken[part - 1] += 1;
+            ranked.push(Found {
+                part,
+                doc: d,
+                chunk: j,
+            });
+        }
+    }
+    // A stable sort: each list keeps the order of the rank.
+    ranked.sort_by_key(|f| f.part);
+    out.extend(ranked);
+    (out, other_area)
+}
+
+fn title_of(d: &Doc) -> &str {
+    if d.parsed.title.is_empty() {
+        &d.id
+    } else {
+        &d.parsed.title
+    }
+}
+
+/// The headings of the sections of a document below its title.
+fn headings(d: &Doc) -> Vec<String> {
+    let chunks = &d.parsed.chunks;
+    let title = chunks.iter().position(|ch| ch.level == 1);
+    chunks
+        .iter()
+        .enumerate()
+        .filter(|(j, ch)| Some(*j) != title && !ch.heading.is_empty())
+        .map(|(_, ch)| ch.heading.clone())
+        .collect()
+}
+
+/// Which lines of a search are in the budget: for each document, its line
+/// and its line of headings. The first result is true for each document with
+/// a line, the second one for each with headings, and the last one is the
+/// number of lines that did not fit.
+///
+/// The lines of the documents come first, in the order of the lists, and the
+/// first one that does not fit ends them. A comment line of a list is paid
+/// with its first document. The lines of headings take the room that is left.
+fn fit(
+    found: &[Found],
+    lines: &[(String, Option<String>)],
+    room: usize,
+) -> (Vec<bool>, Vec<bool>, usize) {
+    let mut used = 0;
+    let mut open = [false; 4];
+    let mut listed = vec![false; found.len()];
+    let mut with_headings = vec![false; found.len()];
+    let mut dropped = 0;
+    for (i, f) in found.iter().enumerate() {
+        let comment = if open[f.part] {
+            0
+        } else {
+            comment_line(SEARCH_PARTS[f.part]).chars().count()
+        };
+        let cost = comment + lines[i].0.chars().count();
+        if dropped == 0 && used + cost <= room {
+            used += cost;
+            open[f.part] = true;
+            listed[i] = true;
+        } else {
+            dropped += 1;
+        }
+    }
+    for (i, (_, extra)) in lines.iter().enumerate() {
+        let Some(extra) = extra else {
+            continue;
+        };
+        let cost = extra.chars().count();
+        if listed[i] && used + cost <= room {
+            used += cost;
+            with_headings[i] = true;
+        } else {
+            dropped += 1;
+        }
+    }
+    (listed, with_headings, dropped)
+}
+
+fn comment_line(text: &str) -> String {
+    format!("<!-- {text} -->\n")
+}
+
+fn dropped_line(n: usize) -> String {
+    comment_line(&format!(
+        "{n} more lines did not fit; raise --budget to see them"
+    ))
+}
+
+/// `spec-dna context --query` with no target (ADR 0046): 4 lists of
+/// documents, with no section text. The output stays inside `budget`, except
+/// its first line and the notes, which are always there.
+pub fn search(
+    c: &Corpus,
+    places: &Places,
+    query: &Query,
+    budget: u32,
+    include_inactive: bool,
+    as_json: bool,
+) -> String {
+    let (found, other_area) = find(c, places, query, include_inactive);
+    let lines: Vec<(String, Option<String>)> = found
+        .iter()
+        .map(|f| {
+            let d = &c.docs[f.doc as usize];
+            let id = match f.chunk {
+                Some(j) => section_id(d, j),
+                None => d.id.clone(),
+            };
+            let line = format!(
+                "- `{id}` {}, {} chars: {}{}\n",
+                d.ty.name(),
+                d.parsed.body_chars,
+                title_of(d),
+                inactive_note(c, d)
+            );
+            let names = if f.part == 0 { headings(d) } else { Vec::new() };
+            let extra = (!names.is_empty()).then(|| format!("  sections: {}\n", names.join("; ")));
+            (line, extra)
+        })
+        .collect();
+
+    let terms = query.terms.join(" ");
+    let head = |used: usize, tokens: usize| {
+        format!(
+            "<!-- spec-dna context {}: search (query: {terms}); {used} of {budget} characters; about {tokens} tokens (estimated); read with `spec-dna show <id>#<anchor>` -->\n",
+            crate::adapters::VERSION
+        )
+    };
+    let mut notes = String::new();
+    if found.iter().all(|f| f.part == 0) && other_area == 0 {
+        notes.push_str(&comment_line("no document matches the query"));
+    }
+    if let Some(g) = places.group.as_ref().filter(|_| other_area > 0) {
+        notes.push_str(&comment_line(&format!(
+            "group {g}: {other_area} {} of another area not served; name a document as target to serve it",
+            if other_area == 1 { "document" } else { "documents" }
+        )));
+    }
+    let max = budget as usize;
+    let room = max.saturating_sub(head(max, max).chars().count() + notes.chars().count());
+    let (mut listed, mut with_headings, mut dropped) = fit(&found, &lines, room);
+    if dropped > 0 {
+        let room = room.saturating_sub(dropped_line(2 * found.len()).chars().count());
+        (listed, with_headings, dropped) = fit(&found, &lines, room);
+    }
+
+    let mut body = String::new();
+    let mut open = None;
+    for (i, f) in found.iter().enumerate() {
+        if !listed[i] {
+            continue;
+        }
+        if open != Some(f.part) {
+            open = Some(f.part);
+            body.push_str(&comment_line(SEARCH_PARTS[f.part]));
+        }
+        body.push_str(&lines[i].0);
+        if with_headings[i] {
+            body.push_str(lines[i].1.as_deref().unwrap_or_default());
+        }
+    }
+    body.push_str(&notes);
+    if dropped > 0 {
+        body.push_str(&dropped_line(dropped));
+    }
+    let used = body.chars().count();
+
+    if !as_json {
+        return format!("{}{body}", head(used, estimate_tokens(&body)));
+    }
+    let mut out = Obj::new()
+        .str("version", crate::adapters::VERSION)
+        .strs("entries", &[])
+        .strs("paths", &[])
+        .strs("query", &query.terms)
+        .num("budget", budget)
+        .num("used", used);
+    for (part, key) in SEARCH_KEYS.iter().enumerate() {
+        let items = found
+            .iter()
+            .enumerate()
+            .filter(|(i, f)| listed[*i] && f.part == part)
+            .map(|(i, f)| {
+                let d = &c.docs[f.doc as usize];
+                let mut o = Obj::new()
+                    .str("id", &d.id)
+                    .str("type", d.ty.name())
+                    .str("title", title_of(d));
+                if part > 0 {
+                    let anchor = f.chunk.map_or("", |j| d.parsed.chunks[j].anchor.as_str());
+                    o = o.str("anchor", anchor);
+                }
+                o = o.num("chars", d.parsed.body_chars);
+                if part == 0 {
+                    let names = if with_headings[i] {
+                        headings(d)
+                    } else {
+                        Vec::new()
+                    };
+                    o = o.strs("headings", &names);
+                }
+                o.end()
+            });
+        out = out.raw(key, &json::array(items));
+    }
+    let out = out.end();
+    let tokens = estimate_tokens(&out);
+    format!(
+        "{}\n",
+        out.replacen('{', &format!("{{\"estimated_tokens\":{tokens},"), 1)
+    )
 }
 
 /// The evidence of a requirement for `show`: its key, its sources, its partial

@@ -1,0 +1,586 @@
+{
+  "corpora": {
+    "b": "kubernetes/enhancements@72907deaa85eae6e208bc95c5f74dd27c1911345",
+    "d": "rust-lang/rfcs@3bdcd22feea6848a7920fa06d17ad4c6ada9db89"
+  },
+  "chosen": {
+    "form": "bonus per matching section",
+    "weight": 1.0
+  },
+  "values": [
+    {
+      "form": "bonus per matching section",
+      "weight": 0.0,
+      "search": [
+        {
+          "query": "task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 12,
+          "mrr": 0.715
+        },
+        {
+          "query": "task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 14,
+          "mrr": 0.75
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 11,
+          "mrr": 0.643
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 12,
+          "mrr": 0.66
+        }
+      ],
+      "query_with_target": {
+        "corpus_b": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.157,
+            "recall_listed_mean": 0.479,
+            "precision_mean": 0.28
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.264,
+            "recall_listed_mean": 0.65,
+            "precision_mean": 0.324
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.468,
+            "recall_listed_mean": 0.65,
+            "precision_mean": 0.165
+          }
+        ],
+        "corpus_d": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.114,
+            "recall_listed_mean": 0.629,
+            "precision_mean": 0.278
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.19,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.229
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.543,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.214
+          }
+        ]
+      },
+      "listed_total": 49,
+      "required_total": 56
+    },
+    {
+      "form": "bonus per matching section",
+      "weight": 0.5,
+      "search": [
+        {
+          "query": "task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 12,
+          "mrr": 0.715
+        },
+        {
+          "query": "task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 14,
+          "mrr": 0.75
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 11,
+          "mrr": 0.631
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 12,
+          "mrr": 0.649
+        }
+      ],
+      "query_with_target": {
+        "corpus_b": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.157,
+            "recall_listed_mean": 0.479,
+            "precision_mean": 0.28
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.264,
+            "recall_listed_mean": 0.65,
+            "precision_mean": 0.324
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.468,
+            "recall_listed_mean": 0.65,
+            "precision_mean": 0.165
+          }
+        ],
+        "corpus_d": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.114,
+            "recall_listed_mean": 0.629,
+            "precision_mean": 0.278
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.19,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.229
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.543,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.214
+          }
+        ]
+      },
+      "listed_total": 49,
+      "required_total": 56
+    },
+    {
+      "form": "bonus per matching section",
+      "weight": 1.0,
+      "search": [
+        {
+          "query": "task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 13,
+          "mrr": 0.75
+        },
+        {
+          "query": "task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 14,
+          "mrr": 0.768
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 13,
+          "mrr": 0.691
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 13,
+          "mrr": 0.691
+        }
+      ],
+      "query_with_target": {
+        "corpus_b": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.157,
+            "recall_listed_mean": 0.479,
+            "precision_mean": 0.28
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.264,
+            "recall_listed_mean": 0.65,
+            "precision_mean": 0.324
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.468,
+            "recall_listed_mean": 0.65,
+            "precision_mean": 0.165
+          }
+        ],
+        "corpus_d": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.114,
+            "recall_listed_mean": 0.629,
+            "precision_mean": 0.278
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.19,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.229
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.543,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.214
+          }
+        ]
+      },
+      "listed_total": 53,
+      "required_total": 56
+    },
+    {
+      "form": "bonus per matching section",
+      "weight": 2.0,
+      "search": [
+        {
+          "query": "task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 13,
+          "mrr": 0.75
+        },
+        {
+          "query": "task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 14,
+          "mrr": 0.762
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 12,
+          "mrr": 0.715
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 13,
+          "mrr": 0.732
+        }
+      ],
+      "query_with_target": {
+        "corpus_b": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.157,
+            "recall_listed_mean": 0.479,
+            "precision_mean": 0.28
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.264,
+            "recall_listed_mean": 0.65,
+            "precision_mean": 0.324
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.468,
+            "recall_listed_mean": 0.65,
+            "precision_mean": 0.165
+          }
+        ],
+        "corpus_d": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.114,
+            "recall_listed_mean": 0.629,
+            "precision_mean": 0.278
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.19,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.229
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.543,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.214
+          }
+        ]
+      },
+      "listed_total": 52,
+      "required_total": 56
+    },
+    {
+      "form": "bonus per matching section",
+      "weight": 3.0,
+      "search": [
+        {
+          "query": "task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 13,
+          "mrr": 0.75
+        },
+        {
+          "query": "task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 14,
+          "mrr": 0.76
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 12,
+          "mrr": 0.715
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 13,
+          "mrr": 0.732
+        }
+      ],
+      "query_with_target": {
+        "corpus_b": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.157,
+            "recall_listed_mean": 0.479,
+            "precision_mean": 0.28
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.264,
+            "recall_listed_mean": 0.65,
+            "precision_mean": 0.324
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.468,
+            "recall_listed_mean": 0.65,
+            "precision_mean": 0.165
+          }
+        ],
+        "corpus_d": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.114,
+            "recall_listed_mean": 0.629,
+            "precision_mean": 0.278
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.19,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.229
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.543,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.214
+          }
+        ]
+      },
+      "listed_total": 52,
+      "required_total": 56
+    },
+    {
+      "form": "title words counted as words of each section",
+      "weight": 1.0,
+      "search": [
+        {
+          "query": "task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 12,
+          "mrr": 0.715
+        },
+        {
+          "query": "task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 14,
+          "mrr": 0.75
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 12,
+          "mrr": 0.667
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 13,
+          "mrr": 0.684
+        }
+      ],
+      "query_with_target": {
+        "corpus_b": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.226,
+            "recall_listed_mean": 0.508,
+            "precision_mean": 0.49
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.332,
+            "recall_listed_mean": 0.616,
+            "precision_mean": 0.309
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.508,
+            "recall_listed_mean": 0.65,
+            "precision_mean": 0.171
+          }
+        ],
+        "corpus_d": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.114,
+            "recall_listed_mean": 0.629,
+            "precision_mean": 0.278
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.19,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.229
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.543,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.214
+          }
+        ]
+      },
+      "listed_total": 51,
+      "required_total": 56
+    },
+    {
+      "form": "title words counted as words of each section",
+      "weight": 3.0,
+      "search": [
+        {
+          "query": "task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 13,
+          "mrr": 0.738
+        },
+        {
+          "query": "task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 14,
+          "mrr": 0.756
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "research and on-request documents",
+          "limit": 3,
+          "required_docs": 14,
+          "listed_docs": 13,
+          "mrr": 0.738
+        },
+        {
+          "query": "first sentence of the task text",
+          "list": "documents",
+          "limit": 10,
+          "required_docs": 14,
+          "listed_docs": 13,
+          "mrr": 0.738
+        }
+      ],
+      "query_with_target": {
+        "corpus_b": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.226,
+            "recall_listed_mean": 0.508,
+            "precision_mean": 0.49
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.332,
+            "recall_listed_mean": 0.616,
+            "precision_mean": 0.305
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.508,
+            "recall_listed_mean": 0.65,
+            "precision_mean": 0.171
+          }
+        ],
+        "corpus_d": [
+          {
+            "budget": 4000,
+            "recall_full_mean": 0.114,
+            "recall_listed_mean": 0.629,
+            "precision_mean": 0.278
+          },
+          {
+            "budget": 12000,
+            "recall_full_mean": 0.19,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.229
+          },
+          {
+            "budget": 32000,
+            "recall_full_mean": 0.543,
+            "recall_listed_mean": 0.771,
+            "precision_mean": 0.214
+          }
+        ]
+      },
+      "listed_total": 53,
+      "required_total": 56
+    }
+  ]
+}
