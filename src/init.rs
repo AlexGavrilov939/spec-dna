@@ -28,7 +28,7 @@ use crate::json::{self, Obj};
 use crate::layer::{self, Graph};
 use crate::model::DocType;
 use crate::repo::{Fatal, Repo, Snapshot};
-use crate::{evals, harness_text, skeleton};
+use crate::{adopt, evals, harness_text, skeleton};
 use std::io::{BufRead, IsTerminal, Write};
 
 /// The options of `init`.
@@ -120,8 +120,9 @@ impl GraphChoice {
     }
 }
 
-/// A project of fewer documents than this gets the small graph.
-const SMALL_LIMIT: usize = 30;
+/// A project of fewer documents than this gets the small graph. From this
+/// number on, `init` lists the candidates of `adopt`, and SD907 applies.
+pub(crate) const SMALL_LIMIT: usize = 30;
 
 /// The questions of `init` with their numbers in the design
 /// (docs/dev/0.6.0.md, "Init questions"), and the name that the preview
@@ -1056,6 +1057,40 @@ fn detect_repo(repo: &Repo) -> Result<(Facts, Vec<String>), Fatal> {
         },
     );
     Ok((facts, files))
+}
+
+/// The candidates of `adopt` for the planned configuration, in a tree of 30
+/// documents or more. It reads the work tree only.
+fn adopt_candidates(
+    repo: &Repo,
+    files: &[String],
+    cfg: &Config,
+) -> Result<Vec<adopt::Listed>, Fatal> {
+    let read = |paths: &[String]| {
+        Ok(paths
+            .iter()
+            .filter_map(|p| Some((p.clone(), std::fs::read(repo.root.join(p)).ok()?)))
+            .collect())
+    };
+    let tree = crate::upgrade_docs::Tree { files, read: &read };
+    adopt::listed(&tree, cfg, SMALL_LIMIT)
+}
+
+fn print_candidates(list: &[adopt::Listed]) {
+    if list.is_empty() {
+        return;
+    }
+    println!("Candidates for binding rules and top files (`init` edits no document):");
+    for x in list {
+        println!(
+            "  {}: {}, {} characters; {}",
+            x.path,
+            x.ty.name(),
+            x.chars,
+            x.signals
+        );
+    }
+    println!("Commit the files of `init`, then run `spec-dna adopt --dry-run`.");
 }
 
 /// The plan of the detected defaults.
@@ -4570,6 +4605,9 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     plan.notes.extend(typos_note(&disk(repo)));
     plan.notes.extend(test_hook_notes(&disk(repo)));
 
+    // The documents that `adopt` can put into the layers that are always
+    // served (ADR 0045). `init` names them and edits no document.
+    let candidates = adopt_candidates(repo, &files, &parsed)?;
     let preview = o.dry_run || interactive || !write;
     let resolved = resolved_answers(&plan, &offered, &text, &changes, &manual, hrun.as_ref());
     let codeowners = plan.codeowners();
@@ -4620,12 +4658,23 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         } else {
             apply(repo, &changes)?
         };
+        let mut out = Obj::new()
+            .str("version", VERSION)
+            .bool("dry_run", o.dry_run || !write);
+        if !candidates.is_empty() {
+            let list = candidates.iter().map(|x| {
+                Obj::new()
+                    .str("path", &x.path)
+                    .str("type", x.ty.name())
+                    .num("characters", x.chars)
+                    .str("signals", &x.signals)
+                    .end()
+            });
+            out = out.raw("candidates", &crate::json::array(list));
+        }
         println!(
             "{}",
-            Obj::new()
-                .str("version", VERSION)
-                .bool("dry_run", o.dry_run || !write)
-                .raw("detected", &detected)
+            out.raw("detected", &detected)
                 .raw("answers", &crate::json::array(answers))
                 .str("config", &text)
                 .raw("files", &files_json(repo, &changes))
@@ -4651,6 +4700,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         for w in &warnings {
             println!("warning: {w}");
         }
+        print_candidates(&candidates);
         println!("\n--- spec-dna.toml ---\n{}---", text);
         println!("Files to create or change:");
         if changes.is_empty() {
@@ -4706,6 +4756,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         for w in &warnings {
             println!("warning: {w}");
         }
+        print_candidates(&candidates);
     }
     for m in &manual {
         println!("{m}");

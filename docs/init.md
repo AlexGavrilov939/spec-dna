@@ -408,6 +408,16 @@ If `.claude/settings.json` of the project has `enabledPlugins` with a plugin who
 - An answer sets a role to a model, and a file that `init` did not generate has the agent name of that role. Set the role to `none`, or rename the agent.
 - `.claude/settings.json` is not valid JSON.
 
+## The candidates of `adopt`
+
+`init` edits no document. In a tree of 30 documents or more, it names the documents that can go into the layers that `context` serves to each target. These are the candidates of [`adopt`](commands.md#adopt), with the configuration that `init` plans.
+
+Each line gives the path, the type, the size and the signals. The preview shows the list, and a run with no preview prints it after the write. With `--json`, the object has the field `candidates`, each with `path`, `type`, `characters` and `signals`. In a tree below 30 documents, `init` prints no list, and the object has no such field.
+
+A run that only updates the adapters of an existing `spec-dna.toml` prints no list.
+
+After the write, commit the files of `init`. Then run `spec-dna adopt --dry-run`.
+
 ## Spell checkers
 
 A spell checker can rewrite the hashes that spec-dna writes in text. The hash is a word to the checker. A marker with a changed hash gives SD501. A record with a changed hash fails `check`. The hashes have these forms:

@@ -43,7 +43,7 @@ An error fails `check` when the error is new against the base. A warning never f
 | `rollup` | SD648 (an `applies-to` of a summary that matches no file) | off | warning | warning |
 | `rollup` | SD649 (a summary with no pin and an empty frontier, that no roll-up document pins) | off | warning | warning |
 | `lint` | SD801 to SD805 (BCP 14 keyword, EARS pattern, sentence length, vague terms, passive voice) | off | off | warning |
-| `layers` | SD901 (link direction), SD902 (layer limit), SD903 (history in requirements), SD904 (forbidden term) | off | warning | warning |
+| `layers` | SD901 (link direction), SD902 (layer limit), SD903 (history in requirements), SD904 (forbidden term), SD907 (no document that is always served) | off | warning | warning |
 | `changes` | SD905 (fan-out), SD906 (a line that names a finished folder), SD911 (stale change), SD913 (outside the plan), SD918 (incident with no eval) | off | warning | warning |
 | `changes` | SD912 (started limit), SD917 (class too low), SD921 (truth changed without a change), SD923 (task incomplete), SD924 (task too large), SD925 (checkbox missing) | off | warning | error |
 | `changes` | SD926 (an agent or bot address in `approvers`) | warning | warning | warning |

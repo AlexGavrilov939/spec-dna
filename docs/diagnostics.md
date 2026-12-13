@@ -75,7 +75,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 | SD701 to SD704 | Budgets | [Budgets](#budgets-sd701-to-sd704) |
 | SD705 to SD707 | Area budgets | [Area budgets](#area-budgets-sd705-to-sd707) |
 | SD801 to SD807 | Requirement text | [Requirement text](#requirement-text-sd801-to-sd807) |
-| SD901 to SD904 | Layers | [Layers](#layers-sd901-to-sd904) |
+| SD901 to SD904, SD907 | Layers | [Layers](#layers-sd901-to-sd904-and-sd907) |
 | SD905, SD906, SD910 to SD926 | Changes | [Changes](#changes-sd905-and-sd910-to-sd926) |
 | SD927 to SD935, SD941 | The acceptance record | [The acceptance record](#the-acceptance-record-sd927-to-sd935) |
 | SD936 to SD940, SD942 | Invariants and deviations | [Invariants and deviations](#invariants-and-deviations-sd936-to-sd940) |
@@ -404,7 +404,7 @@ The requirement lint (SD801 to SD805) and SD904 read English word lists. A `lang
 
 The [research matrix](dev/matrix.md), section "Controlled-language lint", describes the lint warnings SD803 to SD805 and their sources.
 
-## Layers (SD901 to SD904)
+## Layers (SD901 to SD904 and SD907)
 
 These codes are new in 0.6.0. The rule group `layers` sets their severity ([profiles.md](profiles.md)). [Checks of the layers and of the requirement text](#checks-of-the-layers-and-of-the-requirement-text) gives their details.
 
@@ -414,6 +414,7 @@ These codes are new in 0.6.0. The rule group `layers` sets their severity ([prof
 | SD902 | layer-limit | warning | A layer has more documents than `max-docs`, or more body characters than `max-chars`. The documents of all roots count. A stub and a generated index do not count. The diagnostic is on `spec-dna.toml`, so the rules and the profile of a root do not apply. |
 | SD903 | history-in-requirements | warning | A recognized requirement of a `rule`, `requirements` or `interface` document has a calendar date, `round <n>`, `iteration <n>`, or a phrase of `[lint] history-terms`. |
 | SD904 | term-forbidden | warning | A recognized requirement of a `rule`, `requirements` or `interface` document uses a forbidden synonym of a `terms` document. The check is off when `language` is not English. |
+| SD907 | always-layer-empty | warning | The project has 30 documents or more, and `context` serves none of them to each target. SD907 counts them as the first tier of `context` does: each rule that is not inactive, with no `applies-to` or with the entry `**`, and each top file with the entry `**`. A document of a layer with `context = "on-request"` does not count. A stub and a generated index are no documents. The diagnostic is on `spec-dna.toml`, so the rules and the profile of a root do not apply. Off in `lite`. New in 0.10.0. |
 
 ## Changes (SD905 and SD910 to SD926)
 
@@ -695,6 +696,7 @@ A project that only runs `upgrade` gets no new error. Without the key, SD936 and
 - SD903 dates. A date is `YYYY-MM-DD`, `YYYY/MM/DD`, `D.M.YYYY`, `D/M/YYYY`, `D Month YYYY`, `Month D, YYYY` or `Month YYYY`. The month has its English name, and the year is from 1900 to 2099. A duration such as "30 days" is not a date.
 - SD903 phrases. The default phrases are "previously", "formerly", "no longer", "used to", "was changed", "before this change" and "after this change". `[lint] history-terms` replaces them. The key does not change the dates. `used to` after a form of "be" ("SHALL be used to") is not history.
 - SD903 false matches. The match does not use the meaning of the sentence. "no longer than 2 seconds" matches "no longer", and "round 2 decimals" matches `round <n>`. To avoid such a match, rewrite the sentence, or list your own phrases in `history-terms`.
+- SD907. Run `spec-dna adopt --dry-run` to see the candidates ([commands.md](commands.md#adopt)). A new rule with no `applies-to` also clears the finding.
 - SD904. The table of terms has the header cells `Term` and `Forbidden synonyms` (in any order). spec-dna splits a cell of synonyms at `,` and `;`. A synonym that matches a whole phrase of the requirement text gives SD904. The target of the diagnostic is `<key>:<synonym>`.
 
 ## Checks of the change lifecycle

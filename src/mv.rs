@@ -192,7 +192,7 @@ fn move_document(
 /// The aliases that the move of the document `d` to `to_path` keeps: the alias
 /// of the document that the new id replaces, and the aliases to add. It stops
 /// the move when a file or another document holds the new path or id.
-fn target_aliases(
+pub(crate) fn target_aliases(
     repo: &Repo,
     config: &Config,
     c: &Corpus,
@@ -355,17 +355,21 @@ pub fn set_type(
         edit_aliases(&text, &add, own_alias.as_deref())
     };
     let (updated, others) = moved_texts(repo, c, doc, &to_path, &text)?;
-    prove_type(repo, config, c, d, ty, &to_path, &updated, &others).map_err(|e| {
-        Fatal::Refused(format!(
-            "the type change would not pass the checks, so nothing changed: {e}"
-        ))
-    })?;
-
     let texts: HashMap<String, String> = others
         .iter()
         .cloned()
         .chain([(to_path.clone(), updated.clone())])
         .collect();
+    let change = [Retyped {
+        d,
+        ty,
+        to: to_path.clone(),
+    }];
+    prove_types(config, c, &change, &texts, &|p| read(repo, p).ok()).map_err(|e| {
+        Fatal::Refused(format!(
+            "the type change would not pass the checks, so nothing changed: {e}"
+        ))
+    })?;
     let summaries = crate::split::rollup_after_move(config, c, &doc.path, &to_path, &texts);
     let files = write_move(repo, &doc.path, &to_path, &updated, others)?;
     if to_path != doc.path {
@@ -388,7 +392,7 @@ pub fn set_type(
 /// The path of the file after the type change. A file whose place gives its old
 /// type moves to the folder of the layer of the new type, with the same path
 /// below the folder. Another file stays.
-fn new_place(config: &Config, doc: &Doc, ty: DocType) -> Result<String, Fatal> {
+pub(crate) fn new_place(config: &Config, doc: &Doc, ty: DocType) -> Result<String, Fatal> {
     let root = &config.roots[doc.root];
     let rel = root.rel(&doc.path);
     let layers = &config.layers;
@@ -425,7 +429,7 @@ fn new_place(config: &Config, doc: &Doc, ty: DocType) -> Result<String, Fatal> {
 /// file has gets the new type, and a file whose place does not give the new
 /// type gets one. The status stays. A status that the new type needs and the
 /// file does not write gets a line.
-fn type_lines(
+pub(crate) fn type_lines(
     config: &Config,
     doc: &Doc,
     ty: DocType,
@@ -479,7 +483,7 @@ fn type_lines(
 
 /// Adds a level 2 heading for each group of required headings of the new type
 /// that the document does not have, below the title and before the first text.
-fn add_headings(
+pub(crate) fn add_headings(
     config: &Config,
     doc: &Doc,
     ty: DocType,
@@ -547,29 +551,32 @@ fn add_headings(
     format!("{head}{add}{rest}")
 }
 
+/// One document that gets another type, for `prove_types`.
+pub(crate) struct Retyped {
+    /// The index of the document in the corpus before the change.
+    pub d: u32,
+    pub ty: DocType,
+    /// The path after the change. It can be the path before it.
+    pub to: String,
+}
+
 /// The checks of `mv --type` before it writes (ADR 0048, "The command"): the
-/// planned tree against the tree before it.
-#[allow(clippy::too_many_arguments)]
-fn prove_type(
-    repo: &Repo,
+/// planned tree against the tree before it. `adopt` uses them for all its type
+/// changes at once (ADR 0045, "The command"). `texts` has each planned text by
+/// its path after the change, and `read` gives a text of the tree before. It
+/// returns the planned tree.
+pub(crate) fn prove_types(
     config: &Config,
     c: &Corpus,
-    d: u32,
-    ty: DocType,
-    to_path: &str,
-    updated: &str,
-    others: &[(String, String)],
-) -> Result<(), String> {
-    let old = &c.docs[d as usize].path;
-    let mut texts: HashMap<String, String> = others.iter().cloned().collect();
-    texts.insert(to_path.to_string(), updated.to_string());
-    let name = |p: &str| {
-        if p == old {
-            to_path.to_string()
-        } else {
-            p.to_string()
-        }
-    };
+    changes: &[Retyped],
+    texts: &HashMap<String, String>,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Result<Corpus, String> {
+    let moves: HashMap<&str, &str> = changes
+        .iter()
+        .map(|x| (c.docs[x.d as usize].path.as_str(), x.to.as_str()))
+        .collect();
+    let name = |p: &str| moves.get(p).map_or(p, |to| to).to_string();
     let docs = c
         .docs
         .iter()
@@ -586,16 +593,19 @@ fn prove_type(
     let mut after = Corpus::build(config, files, docs);
     // The convention files are no documents, and the move does not change them.
     after.outside = c.outside.clone();
-    let at = *after
-        .by_path
-        .get(to_path)
-        .ok_or_else(|| format!("`{to_path}` would be no document"))?;
-    let now = &after.docs[at as usize];
-    if now.ty != ty || now.type_failed {
-        return Err(format!(
-            "`{to_path}` would not get the type `{}`",
-            ty.name()
-        ));
+    for x in changes {
+        let to_path = &x.to;
+        let at = *after
+            .by_path
+            .get(to_path)
+            .ok_or_else(|| format!("`{to_path}` would be no document"))?;
+        let now = &after.docs[at as usize];
+        if now.ty != x.ty || now.type_failed {
+            return Err(format!(
+                "`{to_path}` would not get the type `{}`",
+                x.ty.name()
+            ));
+        }
     }
     // The locked text of each accepted decision stays.
     for b in &c.docs {
@@ -641,35 +651,38 @@ fn prove_type(
         }
     }
     // Each requirement that the new type adds is a list item of the text.
-    let items: HashSet<_> = c.docs[d as usize]
-        .parsed
-        .reqs
-        .iter()
-        .map(|r| r.frozen)
-        .collect();
-    if let Some(r) = now
-        .reqs
-        .iter()
-        .find(|&&r| !items.contains(&now.parsed.reqs[r].frozen))
-    {
-        return Err(format!(
-            "the requirement `{}` would not be a list item of the text",
-            now.parsed.reqs[*r].key
-        ));
+    for x in changes {
+        let items: HashSet<_> = c.docs[x.d as usize]
+            .parsed
+            .reqs
+            .iter()
+            .map(|r| r.frozen)
+            .collect();
+        let now = &after.docs[after.by_path[&x.to] as usize];
+        if let Some(r) = now
+            .reqs
+            .iter()
+            .find(|&&r| !items.contains(&now.parsed.reqs[r].frozen))
+        {
+            return Err(format!(
+                "the requirement `{}` would not be a list item of the text",
+                now.parsed.reqs[*r].key
+            ));
+        }
     }
     // No error of `check` is new, also SD205 and the budget.
     let none = Snapshot::empty();
-    let read_disk = |paths: &[String]| -> HashMap<String, String> {
+    let read_before = |paths: &[String]| -> HashMap<String, String> {
         paths
             .iter()
-            .filter_map(|p| Some((p.clone(), read(repo, p).ok()?)))
+            .filter_map(|p| Some((p.clone(), read(p)?)))
             .collect()
     };
     let read_planned = |paths: &[String]| -> HashMap<String, String> {
         paths
             .iter()
             .filter_map(|p| {
-                let t = texts.get(p).cloned().or_else(|| read(repo, p).ok())?;
+                let t = texts.get(p).cloned().or_else(|| read(p))?;
                 Some((p.clone(), t))
             })
             .collect()
@@ -679,7 +692,7 @@ fn prove_type(
         trees: Some(crate::check::Trees {
             base: &none,
             head: &none,
-            base_texts: &read_disk,
+            base_texts: &read_before,
             head_texts: &read_planned,
         }),
     };
@@ -706,7 +719,7 @@ fn prove_type(
             d.doc,
             d.message
         )),
-        None => Ok(()),
+        None => Ok(after),
     }
 }
 

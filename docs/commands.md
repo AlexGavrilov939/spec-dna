@@ -8,6 +8,7 @@ This page gives each command of spec-dna, its options, its behavior and the exit
 | --- | --- | --- |
 | `init` | Examine the repository, ask up to 14 questions, write `spec-dna.toml`, the adapters and the harness | [init](#init) |
 | `upgrade` | Move a project that pins 0.4.0 or later to the version of the binary, and move the pin | [upgrade](#upgrade) |
+| `adopt` | Put the binding documents of a project into the layers that are always served, with a proof | [adopt](#adopt) |
 | `import` | Move a project of Spec Kit 1.4.1 or OpenSpec 2.0.0 into the layout of spec-dna, with a proof | [import](#import) |
 | `check` | Run the controls of the gate | [check](#check) |
 | `evidence run` | Run the tests, and stamp the reports of the run | [evidence](#evidence) |
@@ -42,6 +43,10 @@ spec-dna init --dry-run
 spec-dna upgrade --dry-run --pin-file ../spec-dna-pin.toml
 # write the move, then commit it as one change
 spec-dna upgrade --pin-file ../spec-dna-pin.toml
+# the candidates for binding rules and top files; writes nothing
+spec-dna adopt --dry-run
+# the plan, the proof and the moves of the answers file
+spec-dna adopt --answers ../adopt.toml
 # the plan and the proof of the move from Spec Kit; writes nothing (also openspec)
 spec-dna import speckit --dry-run
 spec-dna import openspec --skip-open   # the move from OpenSpec, with no open change
@@ -2771,6 +2776,128 @@ These limits apply:
 - If the first write step fails, empty folders can stay. Git does not show them.
 - `status`, `next` and `finish` read a lifecycle base that pins a version before 0.6.0 with the rules of 0.6. `check` does not.
 
+## adopt
+
+```text
+spec-dna adopt [--dry-run] [--answers <file>]
+```
+
+`adopt` puts the binding documents of a project into the layers that `context` serves to each target. Run it after `init`, on a clean tree. The reasons are in [ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md).
+
+This version has 1 step: binding rules and top files.
+
+`adopt` does these things in sequence:
+
+1. It reads the committed tree (`HEAD`).
+2. It lists the candidates.
+3. It takes a type, or no change, for each candidate: from the terminal, or from the answers file.
+4. It builds the whole plan and proves it.
+5. It writes. It moves a file with `git mv` and stages each file that it writes.
+
+It never commits, never deletes a document and never changes `AGENTS.md`, `CLAUDE.md` or `spec-dna.toml`.
+
+| Option | Meaning |
+| --- | --- |
+| `--dry-run` | Print the candidates, the plan of the answers and the proof, and write nothing |
+| `--answers <file>` | Take the types from a TOML file, and ask no question |
+
+Without a terminal, `adopt` needs `--answers` or `--dry-run`. In other cases it stops with exit code 2. If no candidate can get a type, it needs none.
+
+### Candidates
+
+A candidate is a document with 1 or both of these signals:
+
+- `AGENTS.md` or `CLAUDE.md` at the top of the repository names it, by its path or by a link.
+- Its file name or title has a word of the word list.
+
+The list shows the candidates with 2 signals first, then by path. Each entry gives the id, the type, the status, the size, the signals and the offered types.
+
+The word lists are whole words in any case. The English list always applies. The list of the `language` of the project applies too.
+
+| Language | Words |
+| --- | --- |
+| English | `invariant`, `invariants`, `principle`, `principles`, `rule`, `rules`, `guideline`, `guidelines`, `convention`, `conventions`, `constitution`, `glossary`, `terminology`, `terms`, `architecture` |
+| `de` | `invarianten`, `prinzipien`, `grundsätze`, `regeln`, `richtlinien`, `konventionen`, `glossar`, `terminologie`, `architektur` |
+| `es` | `invariantes`, `principios`, `reglas`, `convenciones`, `glosario`, `terminología`, `arquitectura` |
+| `fr` | `principes`, `règles`, `glossaire`, `terminologie` |
+| `pt` | `invariantes`, `princípios`, `regras`, `convenções`, `glossário`, `terminologia`, `arquitetura` |
+| `ru` | `инварианты`, `принципы`, `правила`, `соглашения`, `глоссарий`, `терминология`, `архитектура` |
+| `ja` | `不変条件`, `原則`, `規約`, `ルール`, `用語集`, `アーキテクチャ` |
+| `zh` | `不变量`, `原则`, `规则`, `规范`, `术语`, `架构` |
+
+A word of `ja` and `zh` matches anywhere in the file name or title. For another language, only the English list and the instruction files count.
+
+A document that has another name is not on the list. Name it in the answers file.
+
+### Offered types
+
+| The document | Offered types |
+| --- | --- |
+| A `procedure` in force | `rule`, `requirements`, `interface` |
+| A `requirements` document in force | `rule`, `interface` |
+| A `rule`, an `interface` or a `decision` in force | none: it keeps its type |
+| A document that is not in force | `rule`, `product`, `system`, `terms` |
+| A `product`, `system` or `terms` document with no `applies-to`, or at another place than its top file | its own type |
+
+These limits apply:
+
+- `product`, `system` and `terms` need a layer with a top file of that name, and the root has no such file yet.
+- A document with requirements gets no top type.
+- A document that is not in force and is over the hard budget of a type cannot get that type. Split it first with `spec-dna mv <doc>#<section> <new doc>`.
+- A document in a root of one type keeps its type. Move it into a mixed root with `spec-dna mv` first.
+- An inactive document, a stub, a generated index and a document of a change are no candidates.
+- `types` of `spec-dna.toml` and the layers limit the list.
+
+### The answers file
+
+The answers file is TOML with one table, `[types]`. A key names a document by its id, an alias or its path. A value is a type, or `keep` for no change. A document that the file does not name gets no change. Keep the file outside the repository, or commit it: an untracked file makes the tree not clean.
+
+```toml
+[types]
+"procedures/coding-rules" = "rule"
+"docs/notes/glossary.md" = "terms"
+"procedures/release" = "keep"
+```
+
+A key that names no document, and a type that the list does not offer, stop `adopt` with exit code 2. A second run can read the same file: the old path resolves by the alias of the move.
+
+### The change and the proof
+
+`adopt` changes each type as [`mv <doc> --type`](#mv) does. Thus it adds the required headings, and it moves a file whose place gave its old type. It moves a `product`, `system` or `terms` document to the top file of its root and gives it `applies-to: ["**"]`. It edits each link to a moved file in the documents.
+
+`adopt` checks each selected document alone first. A document that fails a check keeps its type, and the output names it with the reason under `Not changed`. In `strict`, for example, a procedure with a bold requirement and no test cannot become a rule (SD608). `adopt` then changes the other documents.
+
+It then proves the whole plan:
+
+- Each id and alias still resolves.
+- Each requirement still resolves to the same requirement.
+- Each accepted decision keeps its locked text.
+- `check` has no new error.
+
+If the proof fails, `adopt` writes nothing.
+
+A document in force that becomes a rule over the budget of a rule is budget debt, and `check` gives no error for it ([SD704](diagnostics.md#budgets-sd701-to-sd704)). Requirements that move into `rules` or `interfaces` change a high-risk layer. Then SD917 and SD921 apply, and in `strict` they are errors. Write a `higher-risk` intent first.
+
+### Output
+
+The output has these parts:
+
+- the candidates;
+- `Changes`, with one line for each document and for each file with an edited link;
+- `Not changed`, with the reason;
+- a `note:` line for each thing that you must still do, such as an old path that `AGENTS.md` names;
+- [`stats --order`](#stats---order) before and after the changes.
+
+`adopt` has no `--json`.
+
+| Code | Meaning of `adopt` |
+| --- | --- |
+| 0 | A write, a dry run, or nothing to change. Also a run where some documents keep their type |
+| 1 | A tree that is not clean, a repository with no commit, or a failed proof of the whole plan |
+| 2 | Usage error: no terminal and no `--answers`, a bad answers file, a type that the list does not offer, or an option that `adopt` does not have |
+| 3 | No project, a bad `spec-dna.toml`, or another pin |
+| 4 | A git or write error |
+
 ## import
 
 ```text
@@ -2886,10 +3013,10 @@ The message names the file, the rule and the supported version. An `openspec/` f
 | Code | Meaning |
 | --- | --- |
 | 0 | Success. For `check`: no new error (with `--all`: no error). For `eval run`: the pass rate is at least `min-pass-rate`. `hook` always exits with 0. `classify` always exits with 0 when it prints, also for a class below its proposal |
-| 1 | `check` found a new error (with `--all`: any error). `evidence stamp` found an unreadable report or no report. `evidence run` stamped a program that exited with another code or refused to stamp (with no `[evidence] reports`, [evidence run](#evidence-run) exits with the code of its program). The preservation check of `mv`, `history` or `index` refused the change. The guard of `refresh` refused a document. A step of `finish` stopped. `approve` made no approval commit (a refusal, an artifact that has the approval already, or a commit that a hook changed). `accept` refused (an edit that `HEAD` does not have, a change with no plan or no intent, or a changed code). `upgrade` or `import` refused or its proof failed. The pass rate of `eval run` is below `min-pass-rate` |
+| 1 | `check` found a new error (with `--all`: any error). `evidence stamp` found an unreadable report or no report. `evidence run` stamped a program that exited with another code or refused to stamp (with no `[evidence] reports`, [evidence run](#evidence-run) exits with the code of its program). The preservation check of `mv`, `history` or `index` refused the change. The guard of `refresh` refused a document. A step of `finish` stopped. `approve` made no approval commit (a refusal, an artifact that has the approval already, or a commit that a hook changed). `accept` refused (an edit that `HEAD` does not have, a change with no plan or no intent, or a changed code). `upgrade`, `import` or `adopt` refused or its proof failed. The pass rate of `eval run` is below `min-pass-rate` |
 | 2 | Usage error. Also `evidence run` with no `--` or with no program after it, or `outline` with no path. Also `transcript --change` or `--prices` with no `--cost`, or `transcript --expect` with `--cost`. Also a `transcript --change` that is not a name of a change, or a prices file of `transcript` that is not valid. Also a refusal of `layer add` (it changes nothing). Also an unknown `--group` of `status`, `stats` or `context`. Also a `classify` with `--group` or with a slug that is not the name of a folder, or `stats` with neither or both of `--sdlc` and `--order`, or `stats --list` without `--order`. Also an unknown id or an unknown harness arm of `eval run`. Also `--arms` with no arm or more than 3, `--arms` with `--ab`, or `--no-isolate` with `--arms` or `--harness`. Also a `--compare` that is not 2 arms of its files, or an `index` of a place that gives no type. Also a `refresh` with `--all` and `--holds`, with no id, or with an id that is not a roll-up document. Also a `finish` with a `--holds` id that is no due roll-up document. Also a `new summary` of an area that has no folder. Also a `new` or `mv` into an area that differs from a name of `areas` only in case. Also an `import` with a missing layer for a type that it writes or for `--keep research` |
 | 3 | Configuration error: no valid `spec-dna.toml`, a different version pin (see [The binary of the pin](#the-binary-of-the-pin)). Also an unknown base revision (for `log`: an unknown `--since`), or no git repository. No valid `spec-dna.toml` includes these cases: 2 names in `areas` that differ only in case, and `evidence stamp` with no `[evidence] reports`. They also include a glob of `[evidence] reports` that is absolute or has `..`, and `[evidence] reliable-for` other than `none` with no `reports`. For `check`: also a base that pins a version before 0.4.0, or that `upgrade` cannot plan. For `upgrade`: also a form that it cannot edit, or a bad `--pin-file`. For `finish`: also an `accepted` change with no base. For `import`: no project, an unknown layout or a bad file of `--areas`. For `eval run`, `--ab` and `--arms`: also an invalid eval or an estimate above the cap. Also a stop by the cap or by the floor of free space, or a `claude` that is absent. For `eval verdict --compare`: a file that is no result of `eval run --arms`, or a run of one eval in one arm that 2 files hold |
-| 4 | Git or file system error. For `finish`: a write failed, and the message lists the files. For `approve`: the commit failed, and the file has its old text. For `import`: a failed `git mv` or write, and the message gives the commands that restore the tree. For `eval run`: the temporary folder, the copy, the base commit or the result file. For `evidence run`: the program cannot start. For `evidence stamp`, `evidence run` and `check --reports`: a folder of reports that exists and cannot be read |
+| 4 | Git or file system error. For `finish`: a write failed, and the message lists the files. For `approve`: the commit failed, and the file has its old text. For `import`: a failed `git mv` or write, and the message gives the commands that restore the tree. For `adopt`: a failed `git mv` or write. For `eval run`: the temporary folder, the copy, the base commit or the result file. For `evidence run`: the program cannot start. For `evidence stamp`, `evidence run` and `check --reports`: a folder of reports that exists and cannot be read |
 | 5 | A target names no document, section or requirement. For `context`, a positional target with no extension that has the first folder of a document id also counts, as a mistyped id. Other targets with a `/` or an extension are code paths. For `refresh`: an id names no document. For `finish`, `next`, `classify`, `approve` and `accept`: no folder for the slug, and for `approve` also no file of the artifact. For `transcript --cost`: `--change` names no change. For `outline`: a path has `..`, is outside the repository, or names no file |
 
 ### The binary of the pin
@@ -2904,7 +3031,7 @@ For example, the binary 0.9.3 runs the binary of the pin 0.8.0, 0.8.1, 0.8.2, 0.
 
 | Command | Binary of the pin installed | Not installed |
 | --- | --- | --- |
-| `check`, `classify`, `finish`, `approve`, `accept`, `evidence`, `refresh`, `init`, `import`, `eval run`, `status`, `next` | Runs the binary of the pin | Exit code 3 and the message below. `status` and `next` print nothing on stdout, also with `--json` |
+| `check`, `classify`, `finish`, `approve`, `accept`, `evidence`, `refresh`, `init`, `import`, `adopt`, `eval run`, `status`, `next` | Runs the binary of the pin | Exit code 3 and the message below. `status` and `next` print nothing on stdout, also with `--json` |
 | `new`, `mv`, `layer`, `index`, `history`, `context`, `show`, `log`, `stats`, `skill list`, `transcript`, `eval pack`, `eval verdict` | Runs the binary of the pin | A warning on stderr, then the rules of this binary |
 | `upgrade` | Moves the pin, and runs no other binary | Moves the pin |
 | `hook`, `outline`, `skill show`, `eval records` | No change: they read no pin | No change |

@@ -1375,7 +1375,7 @@ impl Profile {
             "SD701" | "SD703" | "SD704" => (Some(W), Some(W), Some(E)),
             "SD606" | "SD607" | "SD608" => (None, Some(W), Some(E)),
             "SD801" | "SD802" | "SD803" | "SD804" | "SD805" => (None, None, Some(W)),
-            "SD901" | "SD902" | "SD903" | "SD904" => (None, Some(W), Some(W)),
+            "SD901" | "SD902" | "SD903" | "SD904" | "SD907" => (None, Some(W), Some(W)),
             "SD905" => (None, Some(W), Some(W)),
             // A line that names a finished folder (design 0.9.2, D144). A new
             // rule is a warning (ADR 0003). Off in `lite`.
@@ -1486,7 +1486,7 @@ pub const GROUPS: [(&str, &[&str]); 13] = [
         ],
     ),
     ("lint", &["SD801", "SD802", "SD803", "SD804", "SD805"]),
-    ("layers", &["SD901", "SD902", "SD903", "SD904"]),
+    ("layers", &["SD901", "SD902", "SD903", "SD904", "SD907"]),
     (
         "changes",
         &[
@@ -4986,6 +4986,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             Code::LayerLimit,
             Code::HistoryInRequirements,
             Code::TermForbidden,
+            Code::AlwaysLayerEmpty,
         ] {
             assert_eq!(by("lite", code), None, "{}", code.code());
             assert_eq!(by("standard", code), Some(W), "{}", code.code());
@@ -5003,6 +5004,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             (Code::LayerLimit, "layer-limit"),
             (Code::HistoryInRequirements, "history-in-requirements"),
             (Code::TermForbidden, "term-forbidden"),
+            (Code::AlwaysLayerEmpty, "always-layer-empty"),
             (
                 Code::TruthChangedWithoutChange,
                 "truth-changed-without-change",
@@ -5016,7 +5018,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             assert_eq!(code.name(), name);
             assert_eq!(Code::from_code(code.code()), Some(code));
         }
-        // The group `layers` holds SD901 to SD904. The group `changes` holds
+        // The group `layers` holds SD901 to SD904 and SD907. The group `changes` holds
         // SD905, SD906 and SD910 to SD926.
         let c = with(
             "profile = \"lite\"\n[rules]\nlayers = \"error\"\nchanges = \"warning\"\nSD902 = \"off\"",

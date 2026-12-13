@@ -1,0 +1,661 @@
+//! Tests of `spec-dna adopt` (ADR 0045, "The command" and "Step 1"), of
+//! `SD907` and of the candidate list that `init` prints. The fixtures use
+//! example names only.
+
+mod common;
+
+use common::*;
+
+const PRIME: &str =
+    "# Prime\n\n## Steps\n\nOpen the inlet, then start the pump. See [flush](flush.md).\n";
+const FLUSH: &str = "# Flush\n\n## Steps\n\nOpen the outlet. See [prime](prime.md#steps).\n";
+const GLOSSARY: &str =
+    "# Glossary\n\nA valve closes a pipe. See [prime](../procedures/prime.md).\n";
+const PUMP_KIND: &str = "# Pump architecture\n\n## Decision Outcome\n\nUse a diaphragm pump, as [prime](../procedures/prime.md#steps) says.\n";
+const AGENTS: &str = "# Agents\n\nRead [the prime steps](docs/procedures/prime.md) before a task.\nThe words are in `docs/notes/glossary.md`.\n";
+
+fn config(profile: &str, extra: &str) -> String {
+    let policy = if profile == "lite" {
+        "two-class"
+    } else {
+        "three-class"
+    };
+    format!(
+        "profile = \"{profile}\"\n\n[change]\npolicy = \"{policy}\"\n\n[rules]\nSD608 = \"off\"\n{extra}\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
+    )
+}
+
+fn doc(front: &str, body: &str) -> String {
+    format!("---\n{front}\n---\n{body}")
+}
+
+/// A committed project: 2 procedures, a glossary with no status that is a
+/// research document, and an accepted decision. `AGENTS.md` names 2 of them.
+fn project(profile: &str, extra: &str, more: &[(&str, &str)]) -> Repo {
+    let r = Repo::with_config(&config(profile, extra));
+    r.write("AGENTS.md", AGENTS);
+    r.write("docs/procedures/prime.md", &doc("status: active", PRIME));
+    r.write("docs/procedures/flush.md", &doc("status: active", FLUSH));
+    r.write("docs/notes/glossary.md", &doc("type: research", GLOSSARY));
+    r.write(
+        "docs/decisions/pump-kind.md",
+        &doc("status: accepted", PUMP_KIND),
+    );
+    for (path, text) in more {
+        r.write(path, text);
+    }
+    r.commit("base");
+    r
+}
+
+const ANSWERS: &str = "[types]\n\"docs/procedures/prime.md\" = \"rule\"\n\"notes/glossary\" = \"terms\"\n\"procedures/flush\" = \"keep\"\n";
+
+/// Writes an answers file outside the tree, so the tree stays clean.
+fn answers(r: &Repo, text: &str) -> String {
+    let path = r.dir.join(".git/answers.toml");
+    std::fs::write(&path, text).unwrap();
+    path.display().to_string()
+}
+
+fn adopt(r: &Repo, args: &[&str]) -> (i32, String, String) {
+    let mut all = vec!["adopt"];
+    all.extend(args);
+    r.run(&all)
+}
+
+fn adopt_with(r: &Repo, text: &str) -> String {
+    let file = answers(r, text);
+    let (code, out, err) = adopt(r, &["--answers", &file]);
+    assert_eq!(code, 0, "{out}{err}");
+    out
+}
+
+fn status(r: &Repo) -> String {
+    r.git_out(&["status", "--porcelain"])
+}
+
+fn head(r: &Repo) -> String {
+    r.git_out(&["rev-parse", "HEAD"])
+}
+
+fn exists(r: &Repo, path: &str) -> bool {
+    r.dir.join(path).exists()
+}
+
+fn check_all(r: &Repo) -> String {
+    let (_, out, err) = r.run(&["check", "--all"]);
+    format!("{out}{err}")
+}
+
+fn assert_no_error(r: &Repo) {
+    let out = check_all(r);
+    assert!(!out.contains(": error "), "{out}");
+}
+
+/// The lines of the entry of a document in the list of candidates.
+fn entry(out: &str, path: &str) -> String {
+    let mut lines = out
+        .lines()
+        .skip_while(|l| !l.starts_with(&format!("  {path} (")));
+    let first = lines
+        .next()
+        .unwrap_or_else(|| panic!("no entry of {path}: {out}"));
+    let more: Vec<&str> = lines.take_while(|l| l.starts_with("    ")).collect();
+    format!("{first}\n{}", more.join("\n"))
+}
+
+#[test]
+fn a_dry_run_lists_each_candidate_with_its_signals_and_writes_nothing() {
+    let r = project("standard", "", &[]);
+    let before = head(&r);
+    let (code, out, err) = adopt(&r, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let prime = entry(&out, "docs/procedures/prime.md");
+    assert!(
+        prime.contains("(procedures/prime): procedure, active, "),
+        "{prime}"
+    );
+    assert!(prime.contains("characters"), "{prime}");
+    assert!(prime.contains("signals: named by AGENTS.md"), "{prime}");
+    assert!(
+        prime.contains("offers: rule, requirements, interface"),
+        "{prime}"
+    );
+    let glossary = entry(&out, "docs/notes/glossary.md");
+    assert!(
+        glossary.contains("signals: named by AGENTS.md; word \"glossary\""),
+        "{glossary}"
+    );
+    assert!(
+        glossary.contains("offers: rule, product, system, terms"),
+        "{glossary}"
+    );
+    // An accepted decision keeps its type, and a document with no signal is
+    // no candidate.
+    assert!(!out.contains("  docs/decisions/pump-kind.md ("), "{out}");
+    assert!(!out.contains("  docs/procedures/flush.md ("), "{out}");
+    // 2 signals come first.
+    let at = |p: &str| out.find(&format!("  {p} (")).unwrap();
+    assert!(
+        at("docs/notes/glossary.md") < at("docs/procedures/prime.md"),
+        "{out}"
+    );
+    assert!(out.contains("--answers"), "{out}");
+    assert!(out.contains("stats --order before:"), "{out}");
+    assert!(out.contains("nothing written"), "{out}");
+    assert_eq!(status(&r), "");
+    assert_eq!(head(&r), before);
+}
+
+#[test]
+fn a_dry_run_with_answers_prints_the_plan_and_the_state_after() {
+    let r = project("standard", "", &[]);
+    let file = answers(&r, ANSWERS);
+    let (code, out, err) = adopt(&r, &["--dry-run", "--answers", &file]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("docs/procedures/prime.md -> docs/rules/prime.md: type: procedure -> rule"),
+        "{out}"
+    );
+    assert!(
+        out.contains("docs/notes/glossary.md -> docs/terms.md: type: research -> terms"),
+        "{out}"
+    );
+    let after = out.split("stats --order after:").nth(1).unwrap();
+    assert!(after.contains("always served: 2 documents"), "{out}");
+    assert_eq!(status(&r), "");
+    assert!(exists(&r, "docs/procedures/prime.md"));
+}
+
+#[test]
+fn answers_move_the_documents_and_stage_them_and_make_no_commit() {
+    let r = project("standard", "", &[]);
+    let before = head(&r);
+    let out = adopt_with(&r, ANSWERS);
+    assert_eq!(head(&r), before, "no commit");
+    assert!(!exists(&r, "docs/procedures/prime.md"));
+    assert!(!exists(&r, "docs/notes"), "the empty folder goes");
+    let rule = r.read("docs/rules/prime.md");
+    assert!(rule.contains("\n## Rules\n"), "{rule}");
+    assert!(rule.contains("aliases:\n  - procedures/prime\n"), "{rule}");
+    assert!(rule.contains("status: active\n"), "{rule}");
+    assert!(rule.contains("[flush](../procedures/flush.md)"), "{rule}");
+    let terms = r.read("docs/terms.md");
+    assert!(terms.contains("applies-to: [\"**\"]\n"), "{terms}");
+    assert!(terms.contains("aliases:\n  - notes/glossary\n"), "{terms}");
+    assert!(!terms.contains("type: research"), "{terms}");
+    // Each link follows the file, also the link of the locked text.
+    assert!(terms.contains("[prime](rules/prime.md)"), "{terms}");
+    let decision = r.read("docs/decisions/pump-kind.md");
+    assert!(decision.contains("(../rules/prime.md#steps)"), "{decision}");
+    assert!(
+        r.read("docs/procedures/flush.md")
+            .contains("(../rules/prime.md#steps)")
+    );
+    // `git mv`, and each edit is staged: nothing is left for `git add`.
+    let staged = status(&r);
+    assert!(
+        staged
+            .lines()
+            .all(|l| !l.starts_with(' ') && !l.starts_with("??")),
+        "{staged}"
+    );
+    assert!(staged.contains("docs/rules/prime.md"), "{staged}");
+    // `AGENTS.md` is not edited. `adopt` names the old path.
+    assert_eq!(r.read("AGENTS.md"), AGENTS);
+    assert!(
+        out.contains("AGENTS.md names docs/procedures/prime.md"),
+        "{out}"
+    );
+    let after = out.split("stats --order after:").nth(1).unwrap();
+    assert!(after.contains("always served: 2 documents"), "{out}");
+    let served = r.run(&["context", "src/pump.rs"]);
+    assert!(served.1.contains("rules/prime"), "{served:?}");
+    assert!(
+        served.1.contains("docs/terms.md") || served.1.contains("terms"),
+        "{served:?}"
+    );
+    r.commit("adopt");
+    assert_no_error(&r);
+}
+
+#[test]
+fn a_second_run_after_the_commit_changes_nothing() {
+    let r = project("standard", "", &[]);
+    adopt_with(&r, ANSWERS);
+    r.commit("adopt");
+    let before = head(&r);
+    let out = adopt_with(&r, ANSWERS);
+    assert!(out.contains("nothing to change"), "{out}");
+    assert_eq!(status(&r), "");
+    assert_eq!(head(&r), before);
+}
+
+#[test]
+fn a_tree_that_is_not_clean_stops_with_exit_code_1() {
+    let r = project("standard", "", &[]);
+    r.write("docs/procedures/new.md", &doc("status: draft", FLUSH));
+    let file = answers(&r, ANSWERS);
+    for args in [vec!["--dry-run"], vec!["--answers", file.as_str()]] {
+        let (code, out, err) = adopt(&r, &args);
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(err.contains("the working tree is not clean"), "{err}");
+    }
+    assert!(exists(&r, "docs/procedures/prime.md"));
+}
+
+#[test]
+fn a_repository_with_no_commit_stops_with_exit_code_1() {
+    let r = Repo::with_config(&config("standard", ""));
+    let (code, out, err) = adopt(&r, &["--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+}
+
+#[test]
+fn no_terminal_and_no_answers_is_a_usage_error() {
+    let r = project("standard", "", &[]);
+    let (code, out, err) = adopt(&r, &[]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(err.contains("--answers"), "{err}");
+    assert_eq!(status(&r), "");
+}
+
+#[test]
+fn no_candidate_is_nothing_to_change() {
+    let r = Repo::with_config(&config("standard", ""));
+    r.write(
+        "docs/procedures/flush.md",
+        &doc("status: active", "# Flush\n\n## Steps\n\nOpen.\n"),
+    );
+    r.commit("base");
+    let (code, out, err) = adopt(&r, &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("nothing to change"), "{out}");
+}
+
+#[test]
+fn a_wrong_answers_file_is_a_usage_error() {
+    let r = project("standard", "", &[]);
+    for (text, want) in [
+        ("[rules]\n", "`rules`"),
+        ("types = 1\n", "types"),
+        ("[types]\n\"procedures/prime\" = 1\n", "procedures/prime"),
+        ("[types]\n\"procedures/prime\" = \"memo\"\n", "memo"),
+        (
+            "[types]\n\"procedures/nothing\" = \"rule\"\n",
+            "procedures/nothing",
+        ),
+        // A document in force gets the directions of its table only.
+        (
+            "[types]\n\"procedures/prime\" = \"terms\"\n",
+            "rule, requirements, interface",
+        ),
+        // An accepted decision keeps its type.
+        ("[types]\n\"decisions/pump-kind\" = \"rule\"\n", "pump-kind"),
+        (
+            "[types]\n\"procedures/prime\" = \"rule\"\n\"docs/procedures/prime.md\" = \"keep\"\n",
+            "twice",
+        ),
+        ("[types\n", "answers"),
+    ] {
+        let file = answers(&r, text);
+        let (code, out, err) = adopt(&r, &["--answers", &file]);
+        assert_eq!(code, 2, "{text}: {out}{err}");
+        assert!(err.contains(want), "{text}: {err}");
+        assert_eq!(status(&r), "", "{text}");
+    }
+    let (code, _, err) = adopt(&r, &["--answers", "no-such-file.toml"]);
+    assert_eq!(code, 2, "{err}");
+    let (code, _, err) = adopt(&r, &["--json", "--dry-run"]);
+    assert_eq!(code, 2, "{err}");
+    let (code, _, err) = adopt(&r, &["docs", "--dry-run"]);
+    assert_eq!(code, 2, "{err}");
+}
+
+#[test]
+fn no_project_and_a_wrong_pin_are_configuration_errors() {
+    let r = Repo::new();
+    r.write("docs/a.md", "# A\n");
+    r.commit("base");
+    let (code, out, err) = adopt(&r, &["--dry-run"]);
+    assert_eq!(code, 3, "{out}{err}");
+
+    let r = project("standard", "", &[]);
+    let text = r.read("spec-dna.toml").replace(VERSION, "0.1.0");
+    r.write("spec-dna.toml", &text);
+    r.commit("old pin");
+    let (code, out, err) = adopt(&r, &["--dry-run"]);
+    assert_eq!(code, 3, "{out}{err}");
+}
+
+#[test]
+fn a_write_error_is_exit_code_4() {
+    let r = project("standard", "", &[]);
+    let file = answers(&r, ANSWERS);
+    std::fs::write(r.dir.join(".git/index.lock"), "").unwrap();
+    let (code, out, err) = adopt(&r, &["--answers", &file]);
+    assert_eq!(code, 4, "{out}{err}");
+}
+
+#[test]
+fn a_document_that_is_no_candidate_can_be_named_in_the_answers() {
+    let r = project("standard", "", &[]);
+    adopt_with(&r, "[types]\n\"procedures/flush\" = \"rule\"\n");
+    assert!(exists(&r, "docs/rules/flush.md"));
+}
+
+#[test]
+fn strict_refuses_one_candidate_with_sd608_and_changes_the_others() {
+    let body = "# Coding rules\n\n## Steps\n\n- **shut**: Each valve SHALL shut on a power loss.\n";
+    let cfg = "profile = \"strict\"\n\n[change]\npolicy = \"three-class\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n";
+    let r = Repo::with_config(cfg);
+    r.write(
+        "docs/procedures/coding-rules.md",
+        &doc("status: active", body),
+    );
+    r.write(
+        "docs/procedures/prime.md",
+        &doc("status: active", "# Prime\n\n## Steps\n\nStart.\n"),
+    );
+    r.commit("base");
+    let out = adopt_with(
+        &r,
+        "[types]\n\"procedures/coding-rules\" = \"rule\"\n\"procedures/prime\" = \"rule\"\n",
+    );
+    let refused = out
+        .lines()
+        .skip_while(|l| !l.starts_with("Not changed"))
+        .take(3)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(refused.contains("docs/procedures/coding-rules.md"), "{out}");
+    assert!(refused.contains("SD608"), "{out}");
+    assert!(exists(&r, "docs/procedures/coding-rules.md"));
+    assert!(exists(&r, "docs/rules/prime.md"));
+}
+
+#[test]
+fn a_document_not_in_force_over_the_budget_must_be_split_first() {
+    let long = format!("# Principles\n\n{}\n", "Keep the pipe dry. ".repeat(1_500));
+    let mid = format!(
+        "# Glossary rules\n\n## Steps\n\n{}\n",
+        "Keep the pipe dry. ".repeat(400)
+    );
+    let r = Repo::with_config(&config("standard", ""));
+    r.write("docs/notes/principles.md", &doc("type: research", &long));
+    r.write("docs/procedures/words.md", &doc("status: draft", &mid));
+    r.commit("base");
+    let (code, out, err) = adopt(&r, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let principles = entry(&out, "docs/notes/principles.md");
+    assert!(principles.contains("offers: none"), "{principles}");
+    assert!(principles.contains("split it first"), "{principles}");
+    // A draft of 7,600 characters is over the budget of a rule only.
+    let words = entry(&out, "docs/procedures/words.md");
+    assert!(words.contains("offers: product, system, terms"), "{words}");
+    let out = adopt_with(&r, "[types]\n\"procedures/words\" = \"rule\"\n");
+    assert!(out.contains("Not changed"), "{out}");
+    assert!(out.contains("split it first"), "{out}");
+    assert_eq!(status(&r), "");
+}
+
+#[test]
+fn a_document_in_force_over_the_budget_of_a_rule_becomes_debt() {
+    let long = format!(
+        "# Valve rules\n\n## Steps\n\n{}\n",
+        "Keep the pipe dry. ".repeat(400)
+    );
+    let r = Repo::with_config(&config("standard", ""));
+    r.write("docs/procedures/valve.md", &doc("status: active", &long));
+    r.commit("base");
+    adopt_with(&r, "[types]\n\"procedures/valve\" = \"rule\"\n");
+    r.commit("adopt");
+    let out = check_all(&r);
+    assert!(out.contains("SD704"), "{out}");
+    assert!(!out.contains(": error "), "{out}");
+}
+
+#[test]
+fn a_top_file_that_exists_is_not_offered_and_one_top_type_has_one_document() {
+    let terms = doc(
+        "applies-to: [\"**\"]",
+        "# Terms\n\nA valve closes a pipe.\n",
+    );
+    let r = project("standard", "", &[("docs/terms.md", &terms)]);
+    let (_, out, _) = adopt(&r, &["--dry-run"]);
+    let glossary = entry(&out, "docs/notes/glossary.md");
+    assert!(
+        glossary.contains("offers: rule, product, system\n")
+            || glossary.ends_with("offers: rule, product, system"),
+        "{glossary}"
+    );
+    // A served top file is no candidate.
+    assert!(!out.contains("  docs/terms.md ("), "{out}");
+
+    let r = project(
+        "standard",
+        "",
+        &[(
+            "docs/notes/words.md",
+            "---\ntype: research\n---\n# Words\n\nText.\n",
+        )],
+    );
+    let out = adopt_with(
+        &r,
+        "[types]\n\"notes/glossary\" = \"terms\"\n\"notes/words\" = \"terms\"\n",
+    );
+    assert!(out.contains("Not changed"), "{out}");
+    assert!(exists(&r, "docs/terms.md"));
+    assert!(exists(&r, "docs/notes/words.md"));
+}
+
+#[test]
+fn a_top_file_without_applies_to_gets_it() {
+    let r = Repo::with_config(&config("standard", ""));
+    r.write("docs/terms.md", "# Terms\n\nA valve closes a pipe.\n");
+    r.commit("base");
+    let (_, out, _) = adopt(&r, &["--dry-run"]);
+    assert!(
+        entry(&out, "docs/terms.md").contains("offers: terms"),
+        "{out}"
+    );
+    adopt_with(&r, "[types]\n\"terms\" = \"terms\"\n");
+    assert!(r.read("docs/terms.md").contains("applies-to: [\"**\"]"));
+    r.commit("adopt");
+    let out = adopt_with(&r, "[types]\n\"terms\" = \"terms\"\n");
+    assert!(out.contains("nothing to change"), "{out}");
+}
+
+#[test]
+fn the_word_list_of_the_language_applies() {
+    let cfg = format!("language = \"de\"\n{}", config("standard", ""));
+    let r = Repo::with_config(&cfg);
+    r.write(
+        "docs/notes/grundsätze.md",
+        "---\ntype: research\n---\n# Ventile\n\nText.\n",
+    );
+    r.write(
+        "docs/notes/invariants.md",
+        "---\ntype: research\n---\n# Pipes\n\nText.\n",
+    );
+    r.write(
+        "docs/notes/правила.md",
+        "---\ntype: research\n---\n# Pumps\n\nText.\n",
+    );
+    r.commit("base");
+    let (_, out, _) = adopt(&r, &["--dry-run"]);
+    assert!(out.contains("word \"grundsätze\""), "{out}");
+    assert!(out.contains("word \"invariants\""), "{out}");
+    // The list of another language does not apply.
+    assert!(!out.contains("правила"), "{out}");
+}
+
+// SD907 ----------------------------------------------------------------------
+
+/// `n` procedures, and the documents of `more`.
+fn many(profile: &str, n: usize, more: &[(&str, &str)]) -> Repo {
+    let r = Repo::with_config(&config(profile, ""));
+    for i in 0..n {
+        r.write(
+            &format!("docs/procedures/step-{i}.md"),
+            &doc("status: active", "# Step\n\n## Steps\n\nOpen.\n"),
+        );
+    }
+    for (path, text) in more {
+        r.write(path, text);
+    }
+    r.commit("base");
+    r
+}
+
+fn sd907(r: &Repo) -> Vec<String> {
+    check_all(r)
+        .lines()
+        .filter(|l| l.contains(" SD907 "))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn sd907_reports_a_project_of_30_documents_with_no_document_always_served() {
+    for profile in ["standard", "strict"] {
+        let found = sd907(&many(profile, 30, &[]));
+        assert_eq!(found.len(), 1, "{profile}: {found:?}");
+        assert!(
+            found[0].starts_with("spec-dna.toml:1: warning SD907 "),
+            "{found:?}"
+        );
+        assert!(found[0].contains("spec-dna adopt"), "{found:?}");
+        assert!(sd907(&many(profile, 29, &[])).is_empty(), "{profile}");
+    }
+    assert!(sd907(&many("lite", 30, &[])).is_empty());
+}
+
+#[test]
+fn sd907_counts_the_documents_of_the_first_tier_of_context() {
+    let rule =
+        "---\nstatus: active\n---\n# Valve\n\n## Rules\n\n- **shut**: Each valve SHALL shut.\n";
+    assert!(sd907(&many("standard", 30, &[("docs/rules/valve.md", rule)])).is_empty());
+    let narrow = "---\nstatus: active\napplies-to: [\"src/**\"]\n---\n# Valve\n\n## Rules\n\n- **shut**: Each valve SHALL shut.\n";
+    assert_eq!(
+        sd907(&many("standard", 30, &[("docs/rules/valve.md", narrow)])).len(),
+        1
+    );
+    let top = "# Terms\n\nA valve closes a pipe.\n";
+    assert_eq!(
+        sd907(&many("standard", 30, &[("docs/terms.md", top)])).len(),
+        1
+    );
+    let served = "---\napplies-to: [\"**\"]\n---\n# Terms\n\nA valve closes a pipe.\n";
+    assert!(sd907(&many("standard", 30, &[("docs/terms.md", served)])).is_empty());
+}
+
+#[test]
+fn sd907_does_not_count_a_rule_of_an_on_request_layer() {
+    let rule =
+        "---\nstatus: active\n---\n# Valve\n\n## Rules\n\n- **shut**: Each valve SHALL shut.\n";
+    let cfg = format!(
+        "{}\n[layers.rules]\ncontext = \"on-request\"\n",
+        config("standard", "")
+    );
+    let r = many("standard", 30, &[("docs/rules/valve.md", rule)]);
+    r.write("spec-dna.toml", &format!("spec-dna = \"{VERSION}\"\n{cfg}"));
+    r.commit("on request");
+    assert_eq!(sd907(&r).len(), 1, "{}", check_all(&r));
+}
+
+// init ------------------------------------------------------------------------
+
+/// A project with no `spec-dna.toml`: `n` notes, a procedure that `AGENTS.md`
+/// names, and the folder of a rule word.
+fn fresh(n: usize) -> Repo {
+    let r = Repo::new();
+    r.write(
+        "AGENTS.md",
+        "# Agents\n\nRead `docs/procedures/prime.md`.\n",
+    );
+    r.write("docs/procedures/prime.md", PRIME);
+    r.write("docs/procedures/flush.md", FLUSH);
+    r.write("docs/invariants.md", "# Invariants\n\nText.\n");
+    r.write("docs/notes/principles.md", "# Principles\n\nText.\n");
+    for i in 0..n.saturating_sub(4) {
+        r.write(&format!("docs/notes/note-{i}.md"), "# Note\n\nText.\n");
+    }
+    r.commit("base");
+    r
+}
+
+#[test]
+fn init_prints_the_candidates_from_30_documents_and_edits_no_document() {
+    let r = fresh(30);
+    let (code, out, err) = r.run(&["init", "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("Candidates for binding rules and top files"),
+        "{out}"
+    );
+    assert!(out.contains("docs/procedures/prime.md"), "{out}");
+    assert!(out.contains("docs/invariants.md"), "{out}");
+    assert!(out.contains("spec-dna adopt"), "{out}");
+    let (code, out, err) = r.run(&["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("Candidates for binding rules and top files"),
+        "{out}"
+    );
+    assert_eq!(r.git_out(&["status", "--porcelain", "--", "docs"]), "");
+}
+
+#[test]
+fn init_prints_no_list_below_30_documents() {
+    // The default graph keeps each folder, so the count is the reason.
+    for (n, listed) in [(29, false), (30, true)] {
+        let r = fresh(n);
+        let file = answers(&r, "graph = \"default\"\n");
+        let (code, out, err) = r.run(&["init", "--dry-run", "--answers", &file]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert_eq!(
+            out.contains("Candidates for binding rules"),
+            listed,
+            "{n}: {out}"
+        );
+        assert_eq!(out.contains("spec-dna adopt"), listed, "{n}: {out}");
+    }
+}
+
+#[test]
+fn init_json_lists_the_candidates_from_30_documents() {
+    let r = fresh(30);
+    let (code, out, err) = r.run(&["init", "--dry-run", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("\"candidates\":["), "{out}");
+    assert!(out.contains("\"path\":\"docs/invariants.md\""), "{out}");
+    let (_, out, _) = fresh(29).run(&["init", "--dry-run", "--json"]);
+    assert!(!out.contains("\"candidates\""), "{out}");
+}
+
+/// The real flow: `init`, a commit, then `adopt` on the tree that `init` set
+/// up.
+#[test]
+fn adopt_runs_on_the_project_that_init_set_up() {
+    let r = fresh(30);
+    let (code, out, err) = r.run(&["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("init");
+    assert_eq!(sd907(&r).len(), 1, "{}", check_all(&r));
+    let (code, out, err) = adopt(&r, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("docs/invariants.md ("), "{out}");
+    // `init` gives the folder `notes` a root of one type.
+    let principles = entry(&out, "docs/notes/principles.md");
+    assert!(principles.contains("offers: none"), "{principles}");
+    assert!(principles.contains("into a mixed root"), "{principles}");
+    let out = adopt_with(&r, "[types]\n\"docs/invariants.md\" = \"rule\"\n");
+    // The place of the file gave no type, so it stays, as with `mv --type`.
+    assert!(
+        r.read("docs/invariants.md").contains("type: rule\n"),
+        "{out}"
+    );
+    r.commit("adopt");
+    assert!(sd907(&r).is_empty(), "{}", check_all(&r));
+}

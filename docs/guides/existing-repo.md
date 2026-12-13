@@ -36,6 +36,28 @@ spec-dna check --all
 
 Commit `spec-dna.toml` and the files that `init` wrote. `init` prints the `git add` command.
 
+## Put the binding rules where each agent gets them
+
+`context` serves a rule or a top file to each target. It does not serve a procedure in that way. So a document of binding rules that has the type `procedure` can be missed. In a project of 30 documents or more, `init` names the candidates, and `check` gives SD907 while no document is always served.
+
+Do these steps on a branch after the commit of `init`:
+
+1. Run `spec-dna adopt --dry-run`. It lists each candidate with its signals and the types that it can get.
+2. Write an answers file outside the repository, with one line for each document that must change:
+
+    ```toml
+    [types]
+    "procedures/coding-rules" = "rule"
+    "docs/notes/glossary.md" = "terms"
+    ```
+
+3. Run `spec-dna adopt --dry-run --answers ../adopt.toml`, and read the plan.
+4. Run `spec-dna adopt --answers ../adopt.toml`. It moves the files with git, edits the links and stages the result.
+5. Read the `note:` lines. Correct each old path that `AGENTS.md` or `CLAUDE.md` still names.
+6. Commit the result. Then run `spec-dna check --all` and `spec-dna stats --order`.
+
+A candidate list comes from names, so it can miss a binding document. Name such a document in the answers file too. [commands.md](../commands.md#adopt) gives the word list, the offered types and the limits.
+
 ## Add the gate to CI
 
 Add `spec-dna check --base origin/<main branch>` to CI, or let `init` write the job. [quickstart.md](../quickstart.md#ci) gives the job and the hook.

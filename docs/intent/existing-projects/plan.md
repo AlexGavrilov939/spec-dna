@@ -77,11 +77,11 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 - [x] t5: Accept the type change in SD205 and close issue #283 in the budget check (rules 4 and 5). R: `diagnostics-engineer`. Files: `src/check.rs`, `src/diag.rs`, `tests/type_change.rs`. Verify: `cargo test --test type_change --test in_force` passes.
 - [x] t6: Write `mv --type` (rule 7). R: `hygiene-engineer`. Files: `src/mv.rs`, `src/split.rs`, `src/main.rs`. Verify: `cargo test --test type_change` passes.
 - [x] t7: Write the pages of the type change. R: `docs-editor`. Files: `docs/diagnostics.md`, `docs/types.md`, `docs/commands.md`. Verify: `pre-commit run --all-files` passes.
-- [ ] t8: Write `adopt` with the step of the binding rules and top files (rule 8). R: `init-engineer`. Files: `src/adopt.rs`, `src/main.rs`, `tests/adopt_cli.rs`. Verify: `cargo test --test adopt_cli` passes.
-- [ ] t9: Add `SD907` (rule 9). R: `diagnostics-engineer`. Files: `src/check.rs`, `src/diag.rs`, `src/config.rs`. Verify: `cargo test --test adopt_cli` passes.
-- [ ] t10: Print the candidate list in `init` (rule 10). R: `init-engineer`. Files: `src/init.rs`, `tests/adopt_cli.rs`. Verify: `cargo test --test adopt_cli --test init_profiles` passes.
-- [ ] t11: Write the pages of `adopt` and `SD907`. R: `docs-editor`. Files: `docs/commands.md`, `docs/diagnostics.md`, `docs/profiles.md`. Verify: `pre-commit run --all-files` passes.
-- [ ] t12: Write the pages of the adoption. R: `docs-editor`. Files: `docs/init.md`, `docs/guides/existing-repo.md`. Verify: `pre-commit run --all-files` passes.
+- [x] t8: Write `adopt` with the step of the binding rules and top files (rule 8). R: `init-engineer`. Files: `src/adopt.rs`, `src/main.rs`, `tests/adopt_cli.rs`. Verify: `cargo test --test adopt_cli` passes.
+- [x] t9: Add `SD907` (rule 9). R: `diagnostics-engineer`. Files: `src/check.rs`, `src/diag.rs`, `src/config.rs`. Verify: `cargo test --test adopt_cli` passes.
+- [x] t10: Print the candidate list in `init` (rule 10). R: `init-engineer`. Files: `src/init.rs`, `tests/adopt_cli.rs`. Verify: `cargo test --test adopt_cli --test init_profiles` passes.
+- [x] t11: Write the pages of `adopt` and `SD907`. R: `docs-editor`. Files: `docs/commands.md`, `docs/diagnostics.md`, `docs/profiles.md`. Verify: `pre-commit run --all-files` passes.
+- [x] t12: Write the pages of the adoption. R: `docs-editor`. Files: `docs/init.md`, `docs/guides/existing-repo.md`. Verify: `pre-commit run --all-files` passes.
 - [x] t13: Write the search with no target (rule 11). R: `context-engineer`. Files: `src/context.rs`, `src/main.rs`, `tests/context_search.rs`. Verify: `cargo test --test context_search` passes.
 - [x] t14: Add the weight of the title and the prefix rule, and set the weight with the retrieval benchmark (rule 12). R: `context-engineer`. Files: `src/rank.rs`, `bench/results/retrieval-synthetic-medium.json`, `docs/commands.md`. Verify: `cargo test rank` passes.
 - [ ] t15: Change the agent text of `standard` and `strict` and keep the text of `lite` (rule 13). R: `init-engineer`. Files: `src/adapters.rs`, `src/init.rs`, `src/upgrade.rs`. Verify: `cargo test --test cli --test context_search` passes.

@@ -166,6 +166,7 @@ pub fn diagnose_against(config: &Config, c: &Corpus, base: Option<&Corpus>) -> V
     let into_change = links_into_changes(config, c, &out);
     out.extend(apply_severity(config, into_change));
     out.extend(layer_limits(config, c, &layers));
+    out.extend(always_layer_empty(config, c));
     out.extend(crate::lifecycle::tree_checks(config, c, base, &layers));
     out.sort();
     out
@@ -454,6 +455,32 @@ fn layer_limits(config: &Config, c: &Corpus, layers: &[Option<usize>]) -> Vec<Di
         }
     }
     out
+}
+
+/// SD907: a project of 30 documents or more, the limit of the default graph,
+/// with no document that `context` serves to each target (ADR 0045,
+/// "SD907"). It counts documents as SD902 does, and the served documents as the
+/// first tier of `context` does. The diagnostic is on `spec-dna.toml`, so the
+/// rules and the profile of a root do not apply.
+fn always_layer_empty(config: &Config, c: &Corpus) -> Option<Diag> {
+    let severity = config.severity(Code::AlwaysLayerEmpty, None)?;
+    let documents = crate::adopt::documents(c);
+    if documents < crate::init::SMALL_LIMIT
+        || !crate::context::always_served(c, &crate::context::Places::new(c, config)).is_empty()
+    {
+        return None;
+    }
+    Some(Diag {
+        path: crate::config::FILE_NAME.to_string(),
+        line: 1,
+        code: Code::AlwaysLayerEmpty,
+        doc: crate::config::FILE_NAME.to_string(),
+        target: "always-served".to_string(),
+        message: format!(
+            "{documents} documents, and `context` serves none of them to each target; `spec-dna adopt --dry-run` lists the candidates"
+        ),
+        severity,
+    })
 }
 
 /// The data that a check shares between the documents of one corpus.

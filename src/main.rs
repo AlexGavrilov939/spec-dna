@@ -19,6 +19,7 @@ macro_rules! eprintln {
 mod accept;
 mod acceptance;
 mod adapters;
+mod adopt;
 mod approval;
 mod approve;
 mod change;
@@ -135,6 +136,27 @@ lists the proposals to delete, and the last line is the git add command. A
 second run after the commit changes nothing. Exit codes: 0 done or nothing to
 change, 1 a tree that is not clean, a stop of a move or a failed proof, 2 usage,
 3 configuration, pin or pin file, 4 git or write error.",
+    ),
+    (
+        "adopt",
+        "adopt [--dry-run] [--answers <file>]",
+        "Puts the binding rules of a project into the layers that context serves to
+each target. Run it after init, on a tree that is clean (also with --dry-run).
+A candidate is a document that AGENTS.md or CLAUDE.md names, or whose file name
+or title has a word such as invariants, principles, rules, glossary or
+architecture. You select a type for each one, or no change: in a terminal, or
+in an answers file. --dry-run lists the candidates with their signals and
+writes nothing. The answers file stays outside the repository, or the tree is
+not clean. It is TOML with one table: [types], then a line
+\"<id or path>\" = \"<type>\" or \"keep\" for a document. A document that the file
+does not name gets no change. adopt changes each type as mv --type does, moves
+the file with git mv, gives a top file applies-to [\"**\"], proves the whole plan
+and then writes. A document that fails a check keeps its type, and adopt says
+why. It stages the files, never commits and never deletes a document. At the
+end it prints stats --order before and after. Without a terminal it needs
+--answers or --dry-run. Exit codes: 0 done or nothing to change, 1 a tree that
+is not clean or a failed proof, 2 usage, 3 configuration, pin or no project,
+4 git or write error.",
     ),
     (
         "import",
@@ -1231,6 +1253,7 @@ fn run(a: Args) -> Result<u8, Fatal> {
         "init" => init(&Repo::discover(&cwd)?, &a),
         "upgrade" => upgrade(&Repo::discover(&cwd)?, &a),
         "import" => import(&cwd, &a),
+        "adopt" => adopt_cmd(&Repo::discover(&cwd)?, &a),
         "check" => check(&Repo::discover(&cwd)?, &a),
         "evidence" => evidence_cmd(&Repo::discover(&cwd)?, &a),
         "context" => context(&Repo::discover(&cwd)?, &a),
@@ -1300,9 +1323,9 @@ fn pin_mismatch(cfg: &config::Config) -> Fatal {
 fn command_reads_pin(a: &Args) -> bool {
     let sub = a.positional.first().map(String::as_str);
     match a.command.as_str() {
-        "init" | "import" | "check" | "evidence" | "context" | "show" | "new" | "layer" | "mv"
-        | "refresh" | "history" | "index" | "finish" | "approve" | "accept" | "next" | "status"
-        | "classify" | "log" | "stats" | "transcript" => true,
+        "init" | "import" | "adopt" | "check" | "evidence" | "context" | "show" | "new"
+        | "layer" | "mv" | "refresh" | "history" | "index" | "finish" | "approve" | "accept"
+        | "next" | "status" | "classify" | "log" | "stats" | "transcript" => true,
         "skill" => sub == Some("list"),
         "eval" => matches!(sub, Some("run" | "pack" | "verdict")) && !a.release,
         _ => false,
@@ -1416,6 +1439,33 @@ fn init(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             dry_run: a.dry_run,
             json: a.json,
             approvers: a.approvers.clone(),
+        },
+    )
+}
+
+/// `adopt [--dry-run] [--answers <file>]` (ADR 0045).
+fn adopt_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
+    expect_args(a, 0, 0)?;
+    for (given, name) in [
+        (a.json, "--json"),
+        (a.non_interactive, "--non-interactive"),
+        (a.root.is_some(), "--root"),
+        (a.base.is_some(), "--base"),
+    ] {
+        if given {
+            return Err(Fatal::Usage(format!("`adopt` has no {name} option")));
+        }
+    }
+    let cfg = repo.load_config()?;
+    if cfg.pin != VERSION {
+        return Err(pin_mismatch(&cfg));
+    }
+    adopt::run(
+        repo,
+        &cfg,
+        &adopt::Opts {
+            dry_run: a.dry_run,
+            answers: a.answers.clone(),
         },
     )
 }
