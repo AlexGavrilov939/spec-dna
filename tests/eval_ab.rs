@@ -230,9 +230,20 @@ impl Fx {
     /// A project with the skills `on` written by `init`, and a pack of 5
     /// evals for each skill of `packed`, with `runs` runs.
     fn new(on: &[&str], packed: &[&str], runs: u32) -> Fx {
+        Fx::of_profile("", on, packed, runs)
+    }
+
+    /// `new` with the line `profile` in the configuration of the project and of
+    /// each fixture. An empty string is no line, so the profile is `standard`.
+    fn of_profile(profile: &str, on: &[&str], packed: &[&str], runs: u32) -> Fx {
+        let profile_key = if profile.is_empty() {
+            String::new()
+        } else {
+            format!("profile = \"{profile}\"\n")
+        };
         let list: Vec<String> = on.iter().map(|s| format!("\"{s}\"")).collect();
         let repo = Repo::with_config(&format!(
-            "\n[evals]\n\n[[roots]]\npath = \"docs\"\n\n[harness]\nlevel = \"lean\"\nskills = [{}]\n",
+            "{profile_key}\n[evals]\n\n[[roots]]\npath = \"docs\"\n\n[harness]\nlevel = \"lean\"\nskills = [{}]\n",
             list.join(", ")
         ));
         repo.write("docs/a.md", "# A\n\nText.\n");
@@ -259,7 +270,7 @@ impl Fx {
                 );
                 repo.write(
                     &format!("evals/pack/fixtures/{id}/spec-dna.toml"),
-                    "spec-dna = \"0.0.1\"\n",
+                    &format!("spec-dna = \"0.0.1\"\n{profile_key}"),
                 );
             }
         }
@@ -1155,14 +1166,16 @@ fn the_arm_without_has_no_skill_no_discipline_and_denies_the_command() {
     let file = skill_path("tdd");
     assert!(fx.has_file(with, &file));
     assert!(!fx.has_file(without, &file));
-    // The line of `AGENTS.md` and of `CLAUDE.md` names the discipline in `with` only.
+    // The line of `AGENTS.md` and of `CLAUDE.md` names the skill in `with` only
+    // (ADR 0046: the list `Skills:` in `standard`).
     for f in ["AGENTS.md", "CLAUDE.md"] {
-        assert!(fx.text(with, f).contains("test first (tdd)"), "{f}");
+        assert!(fx.text(with, f).contains("Skills: tdd, debug,"), "{f}");
         let t = fx.text(without, f);
-        assert!(!t.contains("(tdd)"), "{f}: {t}");
-        assert!(!t.contains("test first"), "{f}: {t}");
-        // The other disciplines stay, and the marker is a well-formed line.
-        assert!(t.contains("cause first (debug)"), "{f}: {t}");
+        // The other skills stay, and the marker is a well-formed line.
+        assert!(
+            t.contains("Skills: debug, verify, review, execute ("),
+            "{f}: {t}"
+        );
         assert!(t.contains("<!-- spec-dna v"), "{f}: {t}");
     }
     // The adapter skill loses the bullet of the discipline, and no other one.
@@ -2305,9 +2318,38 @@ fn the_fixture_text_of_the_instruction_files_stays_in_both_arms() {
         );
         assert!(fx.text(n, "CLAUDE.md").contains("Fixture notes."), "{n}");
     }
-    assert!(fx.text(0, "AGENTS.md").contains("test first (tdd)"));
-    assert!(!fx.text(1, "AGENTS.md").contains("(tdd)"));
-    assert!(fx.text(1, "AGENTS.md").contains("cause first (debug)"));
+    assert!(fx.text(0, "AGENTS.md").contains("Skills: tdd, debug,"));
+    assert!(fx.text(1, "AGENTS.md").contains("Skills: debug, verify,"));
+}
+
+/// A copy of `lite` keeps the line of 0.9.3, with the list `Rules:`, in both
+/// arms (ADR 0046).
+#[test]
+fn the_arms_of_a_lite_project_edit_the_list_of_rules() {
+    let fx = Fx::of_profile("lite", &["brainstorm"], &["tdd"], 1);
+    let (code, out, err) = fx.run(&["tdd", "--max-total-usd", "100", "--runs", "1"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let calls = fx.calls().len();
+    assert_eq!(calls, 10, "5 evals, 2 arms");
+    let mut without = 0;
+    for n in 0..calls {
+        for f in ["AGENTS.md", "CLAUDE.md"] {
+            let t = fx.text(n, f);
+            assert!(
+                t.starts_with("If a task edits code or docs"),
+                "{n} {f}: {t}"
+            );
+            assert!(!t.contains("--query"), "{n} {f}: {t}");
+            if !t.contains("test first (tdd)") {
+                assert!(t.contains("Rules: cause first (debug),"), "{n} {f}: {t}");
+                without += 1;
+            }
+        }
+    }
+    assert_eq!(
+        without, 10,
+        "the arm `without` of each of the 5 evals, 2 files"
+    );
 }
 
 #[test]
@@ -3963,7 +4005,7 @@ fn the_arm_with_has_acceptor_md_and_the_arm_without_has_the_review_of_0_7_1() {
     // line of `AGENTS.md` in both arms (the target `review` removes it).
     for n in [with, without] {
         let text = fx.text(n, "AGENTS.md");
-        assert!(text.contains("review is data (review)"), "{n}: {text}");
+        assert!(text.contains("verify, review, execute ("), "{n}: {text}");
     }
     // Only `without` denies `spec-dna skill`, so it cannot read the new text.
     let denies = |n: usize| fx.args(n).iter().any(|a| a == "Bash(spec-dna skill:*)");

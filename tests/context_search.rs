@@ -685,3 +685,78 @@ fn the_cap_reads_the_budget_that_the_started_change_leaves() {
         rule_cost(&out)
     );
 }
+
+// --- the text for agents (ADR 0046) ---
+
+const STANDARD_LINE: &str = "Start each task or question with `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`).";
+const LITE_LINE: &str = "If a task edits code or docs, run `spec-dna context <files>` once. Before a commit, run `spec-dna check`. Rules: test first (tdd),";
+const ADAPTER_SKILL: &str = ".claude/skills/spec-dna/SKILL.md";
+
+/// A project with a configuration of `profile`, after `init` wrote the
+/// adapters.
+fn initialized(profile: &str) -> Repo {
+    let r = Repo::with_config(&format!("profile = \"{profile}\"\n{ROOTS}"));
+    r.commit("x");
+    let (code, out, err) = r.run(&["init"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r
+}
+
+#[test]
+fn init_writes_the_line_the_description_and_step_1_of_the_profile() {
+    for profile in ["lite", "standard", "strict"] {
+        let r = initialized(profile);
+        let (line, other) = if profile == "lite" {
+            (LITE_LINE, STANDARD_LINE)
+        } else {
+            (STANDARD_LINE, LITE_LINE)
+        };
+        let agents = r.read("AGENTS.md");
+        assert!(agents.starts_with(line), "{profile}: {agents}");
+        assert!(!agents.contains(other), "{profile}: {agents}");
+        let skill = r.read(ADAPTER_SKILL);
+        let lite = profile == "lite";
+        assert_eq!(
+            skill.contains("description: Loads and checks the specs for a task."),
+            lite,
+            "{profile}: {skill}"
+        );
+        assert_eq!(
+            skill.contains("description: Finds and checks the specs for a task or a question."),
+            !lite,
+            "{profile}: {skill}"
+        );
+        assert_eq!(
+            skill.contains("1. At the start of each task, also for a question, run `spec-dna context --query \"<words>\"` before a text search."),
+            !lite,
+            "{profile}: {skill}"
+        );
+        let (code, out, err) = run(&r, &["check", "--all"]);
+        assert_eq!(code, 0, "{profile}: {out}{err}");
+        assert!(!out.contains("SD502"), "{profile}: {out}");
+    }
+}
+
+#[test]
+fn a_change_of_the_profile_gives_sd502_for_the_line_until_init_writes_it_again() {
+    let r = initialized("lite");
+    r.write(
+        "spec-dna.toml",
+        &format!("spec-dna = \"{VERSION}\"\n{ROOTS}"),
+    );
+    let (_, out, err) = run(&r, &["check", "--all"]);
+    for path in ["AGENTS.md", "CLAUDE.md"] {
+        assert!(
+            out.lines().any(|l| l.starts_with(&format!("{path}:"))
+                && l.contains("SD502")
+                && l.contains("for the profile `standard`")),
+            "{path}: {out}{err}"
+        );
+    }
+    let (code, out, err) = run(&r, &["init"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(r.read("AGENTS.md").starts_with(STANDARD_LINE));
+    let (code, out, err) = run(&r, &["check", "--all"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("SD502"), "{out}");
+}

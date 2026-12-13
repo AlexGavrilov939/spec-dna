@@ -1942,7 +1942,7 @@ pub(crate) fn adapter_changes(
             old.clone()
         };
         let new = if target {
-            adapters::upsert_line(&current)
+            adapters::upsert_line(&current, profile)
         } else {
             adapters::remove_line(&current)
         };
@@ -4748,7 +4748,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         );
     }
     let written = apply(repo, &changes)?;
-    report(&written, &plan.adapters, &changes);
+    report(&written, &plan.adapters, plan.profile, &changes);
     if !preview {
         for n in &notes {
             println!("note: {n}");
@@ -5254,10 +5254,10 @@ fn change_diff(repo: &Repo, c: &Change) -> String {
 /// Claude Code reads one copy of the line (in CLAUDE.md, or in AGENTS.md
 /// through an import) and the skill descriptions. Other agents read
 /// AGENTS.md.
-fn prefix(adapters: &[Adapter]) -> (usize, usize, usize) {
-    let line = adapters::line().len() + 1;
+fn prefix(adapters: &[Adapter], profile: Profile) -> (usize, usize, usize) {
+    let line = adapters::line(profile).len() + 1;
     let skill = if adapters.contains(&Adapter::Skill) {
-        adapters::skill_prefix_bytes()
+        adapters::skill_prefix_bytes(profile)
     } else {
         0
     };
@@ -5269,7 +5269,7 @@ fn prefix(adapters: &[Adapter]) -> (usize, usize, usize) {
     (line, skill, agents)
 }
 
-fn report(written: &[String], adapters: &[Adapter], changes: &[Change]) {
+fn report(written: &[String], adapters: &[Adapter], profile: Profile, changes: &[Change]) {
     if written.is_empty() {
         println!("spec-dna init: everything is up to date");
     }
@@ -5277,7 +5277,7 @@ fn report(written: &[String], adapters: &[Adapter], changes: &[Change]) {
         let removed = changes.iter().any(|c| c.remove && c.path == *w);
         println!("{} {w}", if removed { "removed" } else { "wrote" });
     }
-    let (line, skill, agents) = prefix(adapters);
+    let (line, skill, agents) = prefix(adapters, profile);
     println!(
         "per-request prefix: {} bytes for Claude Code (line {line}, skill description {skill}), {agents} bytes for AGENTS.md",
         line + skill
@@ -5383,7 +5383,7 @@ fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
     }
     let written = apply(repo, &changes)?;
     if o.json {
-        let (line, skill, agents) = prefix(&chosen);
+        let (line, skill, agents) = prefix(&chosen, cfg.profile);
         println!(
             "{}",
             Obj::new()
@@ -5400,7 +5400,7 @@ fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
                 .end()
         );
     } else {
-        report(&written, &chosen, &changes);
+        report(&written, &chosen, cfg.profile, &changes);
         report_harness(hrun.as_ref(), &written);
         report_commit(&written);
         for n in typos_note(&disk(repo))

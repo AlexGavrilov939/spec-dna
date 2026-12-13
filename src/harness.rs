@@ -4895,7 +4895,7 @@ opus = "xhigh"
         assert_eq!(remove_claude_line(&t), "# Rules\n");
         assert_eq!(upsert_claude(&t, &Harness::new(Level::None)), "# Rules\n");
         // The two generated lines stay apart, in any order.
-        let both = crate::adapters::upsert_line(&t);
+        let both = crate::adapters::upsert_line(&t, Profile::Standard);
         assert_eq!(upsert_claude(&both, &h), both);
         assert!(
             crate::adapters::check_for(&[(CLAUDE, both.clone())], &[], Profile::Standard)
@@ -4904,7 +4904,7 @@ opus = "xhigh"
         assert_eq!(crate::adapters::remove_line(&both), t);
         assert_eq!(
             remove_claude_line(&both),
-            format!("# Rules\n\n{}\n", crate::adapters::line())
+            format!("# Rules\n\n{}\n", crate::adapters::line(Profile::Standard))
         );
         let only_ours = upsert_claude("", &h);
         assert!(
@@ -5566,7 +5566,12 @@ opus = "xhigh"
         // The CLAUDE.md line.
         let d = check(&h, &drop(CLAUDE));
         assert_eq!((codes(&d), d[0].target.as_str()), (vec!["SD504"], "line"));
-        let d = check(&h, &edit(CLAUDE, &|_| crate::adapters::upsert_line("")));
+        let d = check(
+            &h,
+            &edit(CLAUDE, &|_| {
+                crate::adapters::upsert_line("", Profile::Standard)
+            }),
+        );
         assert_eq!(
             codes(&d),
             ["SD504"],
@@ -5861,7 +5866,7 @@ opus = "xhigh"
 
     #[test]
     fn marker_finder_does_not_mix_with_the_adapter_marker() {
-        let adapter = crate::adapters::line();
+        let adapter = crate::adapters::line(Profile::Standard);
         assert!(find_line(&adapter).is_none());
         let ours = claude_line(&lean()).unwrap();
         let one = [(CLAUDE, format!("{ours}\n"))];
@@ -5903,7 +5908,7 @@ opus = "xhigh"
         assert!(is_installed(&installed(&lean())));
         assert!(!is_installed(&[(
             CLAUDE.into(),
-            crate::adapters::upsert_line("")
+            crate::adapters::upsert_line("", Profile::Standard)
         )]));
     }
 

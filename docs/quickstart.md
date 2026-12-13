@@ -50,7 +50,7 @@ With the default answers, the profile sets what `init` writes in a new project:
 `init` writes these files:
 
 - `spec-dna.toml`, with the pinned version, the profile, the layer graph, the change policy and the document roots. A new project gets one mixed root (`docs`, or the directory of `--root <dir>`) and no `default-type`. The folder of a layer gives the type of a document, so `docs/requirements/loans.md` is a `requirements` document. [docs/config.md](config.md) gives all keys.
-- One line in `CLAUDE.md`, and one line in `AGENTS.md`. In a new configuration of the profiles `standard` and `strict`, `init` writes `AGENTS.md` also when only `CLAUDE.md` exists. In the profile `lite`, it writes `AGENTS.md` only when `AGENTS.md` exists or `CLAUDE.md` does not exist. Codex, Cursor and many other agents read `AGENTS.md`. Claude Code reads `CLAUDE.md`. The line tells an agent to run `spec-dna context` once for a task that edits code or documents. It also tells the agent to run `spec-dna check` before the work is complete. It names the 5 rules of the disciplines (test first, cause first, proof before done, review is data and isolated work), the command `spec-dna skill show <name>` that prints the text of a skill, and the approval rule: an agent writes an approval commit only when the owner says so explicitly in the chat. The line has 400 bytes or fewer. On an existing project, `init` adds only this line, and the line never imports another file.
+- One line in `CLAUDE.md`, and one line in `AGENTS.md`. In a new configuration of the profiles `standard` and `strict`, `init` writes `AGENTS.md` also when only `CLAUDE.md` exists. In the profile `lite`, it writes `AGENTS.md` only when `AGENTS.md` exists or `CLAUDE.md` does not exist. Codex, Cursor and many other agents read `AGENTS.md`. Claude Code reads `CLAUDE.md`. In the profiles `standard` and `strict`, the line tells an agent to start each task or question with `spec-dna context --query "<words>"`. It also tells the agent to run `spec-dna context` before an edit and `spec-dna check` before a commit. It names the skills of the 5 disciplines (test first, cause first, proof before done, review is data and isolated work), the command `spec-dna skill show <name>` that prints the text of a skill, and the approval rule: an agent writes an approval commit only when the owner says so explicitly in the chat. In the profile `lite`, the line has no search, and it states the 5 rules. The line has 400 bytes or fewer. On an existing project, `init` adds only this line, and the line never imports another file.
 - The skill `.claude/skills/spec-dna/SKILL.md` for Claude Code, with the full procedure for agents.
 - If you choose them: the CI job `.github/workflows/spec-dna.yml`, and a hook in `.pre-commit-config.yaml` or `.husky/pre-commit`.
 - The Claude Code harness (level `lean` by default). It has agent files in `.claude/agents/`, the skills of the workflow pack that are on by default in `.claude/skills/spec-dna-*` (`spec-dna skill list` shows them; the level `full` writes all 11), `REVIEW.md`, entries in `.claude/settings.json` and a model-team line in `CLAUDE.md`. The agent file `acceptor.md` comes with the skill `review`, and the profile `lite` has none. The file `.claude/agents/Explore.md` replaces the built-in `Explore` subagent. [docs/harness.md](harness.md) describes the roles, the models, the hooks and how to remove that file. Each teammate needs spec-dna on `PATH` for the hooks.
@@ -185,9 +185,10 @@ def test_due_date_is_14_days_later():
 
 The instruction line that `init` wrote tells an agent what to do. The agent can be any coding agent. The steps are the same:
 
-1. Before the agent edits a file, it runs `spec-dna context <path>`. The command gives the sections that cite the file, with their dependencies and decisions.
-2. The agent edits the code and the documents of the change.
-3. Before the work is complete, the agent runs `spec-dna check`. It fixes each new error that `check` reports.
+1. At the start of each task, also for a question, the agent runs `spec-dna context --query "<words>"`. The command lists the documents that match, with no section text. The text of the profile `lite` has no such step.
+2. Before the agent edits a file, it runs `spec-dna context <path>`. The command gives the sections that cite the file, with their dependencies and decisions.
+3. The agent edits the code and the documents of the change.
+4. Before the work is complete, the agent runs `spec-dna check`. It fixes each new error that `check` reports.
 
 A person can run the same commands. [Daily use](#daily-use) lists them. The skill, the hooks and the evals are for Claude Code. [Agents](agents.md) gives the details.
 
@@ -222,7 +223,7 @@ For another warning code with more than 10 diagnostics, such as SD608 on a matur
 
 If `check` reports SD702 (a document over its hard budget), split the document with one `mv` command. Name the keys or the sections. Name a new or an existing requirements document. The old ids of `HEAD` stay as aliases. A key that is new in the change needs no alias. A preservation check runs before `mv` changes a file.
 
-Split a document only for a size error: SD702, and in the `strict` profile also SD701, SD703 and SD704. A size warning needs no split.
+Split a document only for a size error: SD702, and in the `strict` profile also SD701, SD703 and SD704. A size warning needs no split. With the entry `SD704 = "error"` of `[rules]`, an edit of a document over its hard budget is a new error, so split that document too.
 
 ## Run a change
 

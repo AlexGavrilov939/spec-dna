@@ -2622,7 +2622,7 @@ mod tests {
         );
         assert!(p.removes.is_empty());
         assert_eq!(p.request_bytes, 0);
-        let line = adapters::line();
+        let line = adapters::line(c.fin.profile);
         assert!(p.writes["AGENTS.md"].contains(&line));
         assert!(p.writes["CLAUDE.md"].contains(&line));
         let skill = &p.writes[".claude/skills/spec-dna/SKILL.md"];

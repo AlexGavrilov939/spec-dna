@@ -1096,7 +1096,9 @@ pub(crate) fn one_attempt(
 /// (the line of the adapter and the line of the harness) after it. The line
 /// of the adapter is the line of this binary, because the pin of the copy is
 /// the version of this binary: a line of another version or build gives SD502
-/// in the copy. A fixture with no such file gets only these lines, and a
+/// in the copy. It is the line of the profile of the copy, which SD502 reads:
+/// `standard` when its `spec-dna.toml` names no profile, or when it has none.
+/// A fixture with no such file gets only these lines, and a
 /// project with no such line leaves the fixture file as it is.
 fn copy_harness_merged(dir: &Path, files: &[(PathBuf, String)]) -> Result<(), Fatal> {
     for (src, rel) in files {
@@ -1120,7 +1122,7 @@ fn copy_harness_merged(dir: &Path, files: &[(PathBuf, String)]) -> Result<(), Fa
         for l in &lines {
             // The harness line has the marker `spec-dna harness v`.
             let own = if l.contains("<!-- spec-dna v") {
-                crate::adapters::line()
+                crate::adapters::line(crate::eval_ab::profile_of(dir))
             } else {
                 l.clone()
             };

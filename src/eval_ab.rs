@@ -1209,7 +1209,8 @@ fn prepare(dir: &Path, kind: Kind, arm: Arm, keep_generated: bool) -> Result<(),
                     Arm::With => {
                         let path = dir.join(rel);
                         let text = fs::read_to_string(&path).unwrap_or_default();
-                        fs::write(&path, adapters::upsert_line(&text)).map_err(|e| io(rel, e))?;
+                        fs::write(&path, adapters::upsert_line(&text, profile_of(dir)))
+                            .map_err(|e| io(rel, e))?;
                     }
                     Arm::Without => {
                         edit_text(dir, rel, adapters::remove_line)?;
@@ -1234,7 +1235,8 @@ fn prepare(dir: &Path, kind: Kind, arm: Arm, keep_generated: bool) -> Result<(),
 ///
 /// 1. the pin of the binary and the rules `SD501` and `SD502` off, in
 ///    `spec-dna.toml` (the runner makes the file if the fixture has none),
-/// 2. the adapter line of the binary in `AGENTS.md` and `CLAUDE.md`,
+/// 2. the adapter line of the binary, for the profile of the copy, in
+///    `AGENTS.md` and `CLAUDE.md`,
 /// 3. the table `[harness]` of the arm, and
 /// 4. the files that the generator of `init` writes for that table.
 ///
@@ -1264,7 +1266,7 @@ pub(crate) fn write_harness_arm(
     for rel in [adapters::AGENTS, adapters::CLAUDE] {
         let path = dir.join(rel);
         let text = fs::read_to_string(&path).unwrap_or_default();
-        fs::write(&path, adapters::upsert_line(&text)).map_err(|e| io(rel, e))?;
+        fs::write(&path, adapters::upsert_line(&text, profile_of(dir))).map_err(|e| io(rel, e))?;
     }
     let Some(mut h) = harness else {
         return Ok(());
@@ -1442,7 +1444,7 @@ fn skill_file(skill: Skill, profile: Profile) -> String {
 /// with no valid key have the default profile, as `skill show` outside a project
 /// has. It reads the key only, so a fixture that holds a part of a configuration
 /// works.
-fn profile_of(dir: &Path) -> Profile {
+pub(crate) fn profile_of(dir: &Path) -> Profile {
     fs::read_to_string(dir.join("spec-dna.toml"))
         .ok()
         .and_then(|t| t.parse::<toml::Table>().ok())

@@ -4,14 +4,18 @@ This page describes `spec-dna init`: what it detects, the questions that it asks
 
 `init` never edits a document. In an instruction file (`AGENTS.md`, `CLAUDE.md`), it changes only its own generated lines: the spec-dna line, and the model-team line of the [Claude Code harness](harness.md). Each generated line carries the version of the generator and a hash of its text, so `check` finds a manual edit.
 
-The spec-dna line has 400 bytes or fewer, with its marker. It names these items:
+The spec-dna line has 400 bytes or fewer, with its marker. The profile gives its text ([ADR 0046](adr/0046-search-with-no-target.md)). In `standard` and `strict`, it names these items:
 
-- the 2 commands of each task (`spec-dna context` and `spec-dna check`)
-- the 5 rules of the disciplines
-- the command `spec-dna skill show <name>`
+- the search for each task or question (`spec-dna context --query "<words>"`)
+- `spec-dna context <files>` before an edit, and `spec-dna check` before a commit
+- the skills of the 5 disciplines and the command `spec-dna skill show <name>`
 - the approval rule: an agent writes an approval commit only when the owner says so explicitly in the chat ([agents.md](agents.md))
 
-`init` prints the bytes that the adapters add to each request, so you see the cost of the line.
+In `lite`, the line has no search. It names `spec-dna context` and `spec-dna check`, the 5 rules of the disciplines, the command and the approval rule.
+
+The skill description and step 1 of the skill `spec-dna` also differ: in `standard` and `strict`, they name the search, also for a question. `init` and `upgrade` write the texts of the profile, and `check` compares with them (SD502). After a change of the profile, run `init` to write them again.
+
+`init` prints the bytes that the adapters add to each request, so you see the cost of the line and of the skill description.
 
 ```sh
 spec-dna init                   # interactive on a terminal

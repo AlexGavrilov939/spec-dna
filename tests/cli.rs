@@ -102,8 +102,17 @@ impl Repo {
     /// Runs `init` with an answers file that turns the agent harness off. The
     /// tests of the adapters use it, so that they see the adapter lines only.
     fn init_without_harness(&self) -> (i32, String, String) {
+        self.init_with_answers("harness = \"none\"\n")
+    }
+
+    /// `init` of a profile with no harness.
+    fn init_of_profile(&self, profile: &str) -> (i32, String, String) {
+        self.init_with_answers(&format!("profile = \"{profile}\"\nharness = \"none\"\n"))
+    }
+
+    fn init_with_answers(&self, text: &str) -> (i32, String, String) {
         let answers = PathBuf::from(format!("{}-answers.toml", self.dir.display()));
-        fs::write(&answers, "harness = \"none\"\n").unwrap();
+        fs::write(&answers, text).unwrap();
         let out = self.run(&["init", "--answers", answers.to_str().unwrap()]);
         let _ = fs::remove_file(&answers);
         out
@@ -930,14 +939,19 @@ fn fresh_project_init_check_uninstall() {
     assert_eq!(status, want);
 }
 
-#[test]
-fn adapters_are_checked() {
+/// The adapters of a new project of `profile`, whose line starts with `start`:
+/// `init` writes them, and `check` finds an edit of the line.
+fn check_the_adapters_of(profile: &str, start: &str) {
     let r = Repo::empty();
     r.write("AGENTS.md", "# Rules\n\nOwn text stays.\n");
     r.write("CLAUDE.md", "@AGENTS.md\n");
-    r.init_without_harness();
+    let (code, out, err) = r.init_of_profile(profile);
+    assert_eq!(code, 0, "{out}{err}");
     let agents = r.read("AGENTS.md");
-    assert!(agents.starts_with("# Rules\n\nOwn text stays.\n\nIf a task edits code or docs"));
+    assert!(
+        agents.starts_with(&format!("# Rules\n\nOwn text stays.\n\n{start}")),
+        "{agents}"
+    );
     assert_eq!(agents.lines().count(), 5);
     assert_eq!(
         r.read("CLAUDE.md"),
@@ -962,6 +976,17 @@ fn adapters_are_checked() {
         out.contains("AGENTS.md:5: error SD501 adapter-modified"),
         "{out}"
     );
+}
+
+#[test]
+fn adapters_are_checked() {
+    check_the_adapters_of("standard", "Start each task or question with");
+}
+
+/// `lite` keeps the line of 0.9.3 (ADR 0046).
+#[test]
+fn adapters_of_lite_are_checked() {
+    check_the_adapters_of("lite", "If a task edits code or docs");
 }
 
 #[test]
