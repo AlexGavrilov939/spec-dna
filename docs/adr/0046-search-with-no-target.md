@@ -81,7 +81,7 @@ Today only the skill body has a text for each profile. The line and the skill de
 - Good: in `standard` and `strict`, each request carries 16 bytes fewer with the draft description. The line is 41 bytes shorter, and the description is 25 bytes longer.
 - Good: `lite` keeps its texts, so its line and its skill agree, and a `lite` project sees no change.
 - Bad: the search does not translate. A query in one language does not find a text in another one, except by identifiers.
-- Bad: the probe is a model of the rank in Python, not the binary. With the queries of the agents, it found 18 to 22 of 36 governing documents in the first 10 results (the design gives each row). The free check of [ADR 0049](0049-the-release-condition-of-0-10-0.md) has a target of 25.
+- Bad: the probe is a model of the rank in Python, not the binary. With the queries of the agents, it found 18 to 22 of 36 governing documents in the first 10 results (the design gives each row). The search gate of [ADR 0049](0049-the-release-condition-of-0-10-0.md) needs 25 from the built binary before any paid run.
 - Bad: the prefix rule can join 2 words with different meanings.
 - Bad: the weight for the title helped only with research and report documents out of the list. On all documents it lowered the result from 20 to 18.
 - Bad: in `standard` and `strict`, the line names the 5 skills, not the 5 rules. An agent with no skill folder reads a rule only with `skill show`.

@@ -33,7 +33,7 @@ Option 2.
   4. Budget debt ([ADR 0047](0047-budget-debt-and-the-split-of-a-document.md)).
   5. Repeated statements ([ADR 0050](0050-repeated-requirements.md), 0.10.1).
 - Each step shows a preview and asks for a confirmation. Without a terminal, the command needs `--answers`, else it stops with exit code 2. The answers file is TOML. A document that the file does not name gets no change.
-- It reads the committed tree (`HEAD`), and it refuses a tree that is not clean, also with `--dry-run`, as `import` does. It builds the whole plan, proves it, and then writes. The proof: each id and alias of `HEAD` still resolves. Each requirement of `HEAD` resolves to a requirement with the same `frozen` hash, as in the preservation check of `mv`. Steps 1 and 3 can add a requirement only from a line of `HEAD` with the same sentence. If the proof fails, it writes nothing.
+- It reads the committed tree (`HEAD`), and it refuses a tree that is not clean, also with `--dry-run`, as `import` does. It builds the whole plan, proves it, and then writes. The proof: each id and alias of `HEAD` still resolves. Each requirement of `HEAD` resolves to a requirement with the same `frozen` hash, as in the preservation check of `mv`. The locked text of each accepted decision passes SD405 ([ADR 0048](0048-changes-of-a-document-in-force.md)). Steps 1 and 3 can add a requirement only from a line of `HEAD` with the same sentence. If the proof fails, it writes nothing.
 - It moves files with `git mv`. It never commits and never deletes a document.
 - A change of `spec-dna.toml` is a run of its own, as in `import`. That run writes only the file. The person commits it and runs `adopt` again.
 - At the end, it prints `stats --order` before and after. A second run after the commit changes nothing.
@@ -60,7 +60,7 @@ Option 2.
 
 `context <target>` serves the rules before the target, so long rules can push out the sections of the target. In 0.10.0, the first tier of rules and top files gets a cap. It uses at most a half of the budget that the tier `change` leaves ([ADR 0037](0037-a-path-names-the-change-that-lists-it.md)). The cap counts full sections and stubs, as for the tier `summary`. `context` lists the other rule sections as stubs by id.
 
-In a probe on a copy of the trial, the 2 binding documents became `rule`. Then 6 of 10 recorded calls named 1 or more of them, and the output stayed at about 8,300 characters. That probe had no cap. Nobody measured how much of the 2 documents `context` serves with the cap. The free check of [ADR 0049](0049-the-release-condition-of-0-10-0.md) must show that the calls still name each of them.
+In a probe on a copy of the trial, the 2 binding documents became `rule`. Then 6 of 10 recorded calls named 1 or more of them, and the output stayed at about 8,300 characters. That probe had no cap. Nobody measured how much of the 2 documents `context` serves with the cap. The free check of [ADR 0049](0049-the-release-condition-of-0-10-0.md) has a target that the calls still name each of them.
 
 ### SD907
 
