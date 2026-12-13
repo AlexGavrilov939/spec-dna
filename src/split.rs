@@ -545,6 +545,7 @@ fn plan(
         &to_id,
         &new_ids,
         &section_aliases,
+        &|p| load(p).ok(),
     )
     .map_err(|e| {
         Fatal::Refused(format!(
@@ -1481,6 +1482,7 @@ pub(crate) fn retarget(
 /// The preservation check. Returns the numbers of compared requirement
 /// hashes, resolved ids and accepted decisions. `new_ids` are the moved ids
 /// without an alias: each must resolve at its new id in `to_id`.
+#[allow(clippy::too_many_arguments)]
 fn preserve(
     config: &Config,
     c: &Corpus,
@@ -1489,6 +1491,7 @@ fn preserve(
     to_id: &str,
     new_ids: &HashSet<String>,
     section_aliases: &[String],
+    load: &dyn Fn(&str) -> Option<String>,
 ) -> Result<(Counts, Vec<String>), String> {
     let created: Vec<String> = created.map(|p| vec![p.to_string()]).unwrap_or_default();
     let n = rebuilt(config, c, changed, &created);
@@ -1559,8 +1562,28 @@ fn preserve(
         }
         decisions += 1;
     }
+    locked_links_stay(config, (c, &n), changed, load)?;
     new_errors(config, c, &n)?;
     Ok(((after.len(), ids, decisions), rollup_effect(config, c, &n)))
+}
+
+/// A change keeps the locked text of each accepted decision with its links
+/// (SD405, ADR 0048). No file that is no document moves here.
+fn locked_links_stay(
+    config: &Config,
+    trees: (&Corpus, &Corpus),
+    changed: &HashMap<String, String>,
+    load: &dyn Fn(&str) -> Option<String>,
+) -> Result<(), String> {
+    let none = crate::repo::Snapshot::empty();
+    let planned = |p: &str| changed.get(p).cloned().or_else(|| load(p));
+    match crate::check::locked_proof(config, trees, (&none, &none), load, &planned).first() {
+        Some(d) => Err(format!(
+            "the locked text of the accepted decision `{}` would change ({}:{})",
+            d.doc, d.path, d.line
+        )),
+        None => Ok(()),
+    }
 }
 
 /// `rollup_effect` of the move of a whole document from `from` to `to`.
@@ -1674,8 +1697,10 @@ pub fn check_no_new_errors(
     c: &Corpus,
     changed: &HashMap<String, String>,
     created: &[String],
+    load: &dyn Fn(&str) -> Option<String>,
 ) -> Result<usize, String> {
     let n = rebuilt(config, c, changed, created);
+    locked_links_stay(config, (c, &n), changed, load)?;
     new_errors(config, c, &n)?;
     let anchors = |k: &Corpus| {
         crate::check::diagnose(config, k)
@@ -1874,14 +1899,17 @@ mod tests {
             "docs/a.md".to_string(),
             "# A\n\n- **dose**: The dosing pump SHALL add 3 percent of [the volume](./b.md#volume).\n- **cap**: The dose SHALL NOT exceed 5 liters.\n".to_string(),
         )]);
-        assert!(preserve(&cfg, &c, &moved, None, "c", &HashSet::new(), &[]).is_ok());
+        assert!(preserve(&cfg, &c, &moved, None, "c", &HashSet::new(), &[], &|_| None).is_ok());
         // The error names a changed sentence and a lost requirement.
         let broken = HashMap::from([(
             "docs/a.md".to_string(),
             "# A\n\n- **dose**: The dosing pump SHALL add 4 percent of [the volume](b.md#volume).\n"
                 .to_string(),
         )]);
-        let e = preserve(&cfg, &c, &broken, None, "c", &HashSet::new(), &[]).unwrap_err();
+        let e = preserve(&cfg, &c, &broken, None, "c", &HashSet::new(), &[], &|_| {
+            None
+        })
+        .unwrap_err();
         assert_eq!(
             e,
             "the text of 2 requirements would change: `a#cap`: the requirement would be lost; `a#dose`: the text \"…sing pump SHALL add 3 percent of [the volume](b.md…\" would become \"…sing pump SHALL add 4 percent of [the volume](b.md…\""
@@ -1904,7 +1932,10 @@ mod tests {
             "adr/a.md".to_string(),
             "---\nstatus: accepted\n---\n# A\n\n## Decision Outcome\n\nUse Y.\n".to_string(),
         )]);
-        let e = preserve(&cfg, &c, &edited, None, "c", &HashSet::new(), &[]).unwrap_err();
+        let e = preserve(&cfg, &c, &edited, None, "c", &HashSet::new(), &[], &|_| {
+            None
+        })
+        .unwrap_err();
         assert_eq!(
             e,
             "the locked text of the accepted decision `a` would change"

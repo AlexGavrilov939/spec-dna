@@ -2169,17 +2169,19 @@ These rules apply to a split:
 - Each moved requirement whose id is in `HEAD` gets an inline marker `<!-- aliases: ... -->` with that id. A key that is new in the uncommitted change gets no alias.
 - The rows of `companion-sections`, such as a coverage table, move with their requirements. If a row names a key that moves and a key that stays, `mv` refuses the move.
 - Each moved section leaves its heading in the source, with a one-line pointer to its new place.
-- Links to a moved key or section follow it. This rule also applies in accepted decisions, because a link destination is not locked text.
+- Links to a moved key or section follow it. This rule also applies in accepted decisions: SD405 [allows the destination of a rename](diagnostics.md#the-links-of-a-locked-text).
 - A decision keeps its locked text. Only its amendment and history sections move, into a research document. `mv` lists the moved amendments that can change the outcome. These amendments are candidates for a new decision that supersedes the old one.
 
 Before `mv` changes a file, a preservation check compares the result with the current tree:
 
 - each requirement has the same hash (without link destinations);
 - each requirement id resolves to the same requirement;
-- the locked text of an accepted decision does not change;
+- the locked text of an accepted decision does not change, and each of its link destinations is the old one or the one of the rename (SD405);
 - there is no new error.
 
 If a check fails, `mv` changes nothing. It names each requirement that the move changes, and it exits with code 1.
+
+The move of a whole document checks the same rule of SD405 before it writes.
 
 The check does not count SD641 and SD642, because a move can change what a summary must pin. `mv` writes no pin. It prints one line that names each roll-up document that the move makes stale, for example ``roll-up: the move changes the frontier of summaries/a, summaries/b``. The line also says what to do next. `--json` has the list `summaries`, only if the list is not empty.
 
@@ -2296,6 +2298,8 @@ spec-dna index <dir or file> [--replace]
 ```
 
 `index` writes a generated index of the documents under a directory. The index has one row for each entry, with its name, title and status. A cell with no text, such as a missing status, is written as `| |`. `--replace` replaces a file that a person keeps manually. Then the links to a section of the old file that names an entry go to the entry. `check` reports a stale or manually edited index (SD610).
+
+The new destination is no rename, so `index` does not write it into the [locked text](diagnostics.md#the-links-of-a-locked-text) of an accepted decision. The link stays, and `index` prints a `note:` line that names the file, the line and the destination. With `--json`, the line goes to stderr. `index` does not replace an accepted decision: it changes nothing and exits with code 1.
 
 `index` gives the file the type of its place, as `check` reads it. The type is one of these:
 
@@ -2809,6 +2813,7 @@ These limits apply:
 
 - A link from a file that is not a document stays as it is. Examples are `README.md`, an instruction file and a file outside the roots. The link goes to a moved file. `upgrade` counts these links (`outside_links`) and does not rewrite them. `check` does not read them. Search for the old paths, and fix the links.
 - A link to a folder stays too, if the folder of a change moves or the document that the folder gives changes (`folder_links`).
+- In the locked text of an accepted decision, `upgrade` writes only the destination of a [rename](diagnostics.md#the-links-of-a-locked-text). Another link stays, also when its old destination is then broken. The report has a `note:` line for each one.
 - A file with CRLF line endings that moves gets the new block of `aliases` with LF line endings. `mv` does the same.
 - `git log --follow` can lose the history of a small change that `upgrade` moves, because the same commit edits its front matter and links. [The upgrade guide](guides/upgrade-0.5.md#commit-the-result) gives the advice.
 - If the first write step fails, empty folders can stay. Git does not show them.
@@ -2974,7 +2979,7 @@ The current truth gets `status: active`. A source can already be a document of t
 
 The import changes no sentence. A line that the target rejects stops the proof. For example `- **SC-001**: ... MUST ...` gives SD203, because the key is no slug and no legacy key. The message names the line and 2 fixes: add the pattern to `legacy-keys`, or remove the bold key in the source and commit.
 
-A link that is broken in the source gives SD102, and it stays broken. The plan edits each relative link of a moved or written file so that it goes to the same file. It also edits each link of a document of the project to a moved file. A link of a file that is no document stays, and the report counts it.
+A link that is broken in the source gives SD102, and it stays broken. The plan edits each relative link of a moved or written file so that it goes to the same file. It also edits each link of a document of the project to a moved file. In the locked text of an accepted decision, `import` writes only the destination of a [rename](diagnostics.md#the-links-of-a-locked-text). Thus a link to a source outside the roots stays, and the report has a `note:` line for it. A link of a file that is no document stays, and the report counts it.
 
 The plan can need a change of `spec-dna.toml` (the legacy key `FR-{n}`, an area of `--areas`, or a type that the `types` list lacks). In this case, the first run writes only that file, because SD503 rejects it together with other files. Commit it in a pull request of its own, and run the command again. An open feature or an open change becomes a draft intent, spec and plan. A draft needs no approval, so it gives no SD910.
 

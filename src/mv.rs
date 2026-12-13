@@ -156,6 +156,7 @@ fn move_document(
         .chain([(to_path.clone(), updated.clone())])
         .collect();
     let summaries = crate::split::rollup_after_move(config, c, &doc.path, &to_path, &texts);
+    prove_locked(repo, config, c, &doc.path, &to_path, &texts)?;
     let files = write_move(repo, &doc.path, &to_path, &updated, others)?;
     // A stub at the old path, for tools that read a file by its path.
     let stub_path = if stub {
@@ -240,6 +241,51 @@ pub(crate) fn target_aliases(
             .cloned(),
     );
     Ok((own_alias, add))
+}
+
+/// The move of the document at `from` to `to` keeps the locked text of each
+/// accepted decision, with its links (SD405, ADR 0048). `texts` has the new
+/// text of each file that the move writes, by its new path.
+fn prove_locked(
+    repo: &Repo,
+    config: &Config,
+    c: &Corpus,
+    from: &str,
+    to: &str,
+    texts: &HashMap<String, String>,
+) -> Result<(), Fatal> {
+    let name = |p: &str| {
+        if p == from {
+            to.to_string()
+        } else {
+            p.to_string()
+        }
+    };
+    let docs = c
+        .docs
+        .iter()
+        .map(|d| {
+            let path = name(&d.path);
+            let parsed = match texts.get(&path) {
+                Some(t) => Arc::new(crate::parse::parse(t)),
+                None => d.parsed.clone(),
+            };
+            (path, parsed)
+        })
+        .collect();
+    let files = c.files.iter().map(|f| name(f)).collect();
+    let after = Corpus::build(config, files, docs);
+    let none = Snapshot::empty();
+    let on_disk = |p: &str| read(repo, p).ok();
+    let planned = |p: &str| texts.get(p).cloned().or_else(|| read(repo, p).ok());
+    let found = crate::check::locked_proof(config, (c, &after), (&none, &none), &on_disk, &planned);
+    match found.first() {
+        Some(d) => Err(Fatal::Refused(format!(
+            "the move would change the locked text of the decision `{}` ({}:{}), so nothing changed",
+            d.doc, d.path, d.line
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// The texts that the move of `doc` to `to_path` writes: the new text of the

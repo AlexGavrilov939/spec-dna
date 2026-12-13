@@ -221,6 +221,8 @@ pub fn plan(tree: &Tree, o: &PlanOpts) -> Result<Planned, Fatal> {
         places.intent.as_deref(),
     ));
     plan.notes.extend(rename_notes(tree, &plan)?);
+    let kept: Vec<String> = plan.kept_links.iter().map(|k| k.note()).collect();
+    plan.notes.extend(kept);
     Ok(Planned { plan, fin })
 }
 

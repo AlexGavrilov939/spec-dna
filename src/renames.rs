@@ -16,11 +16,13 @@
 //! 5. the document itself: when it moves, each relative link that resolves in
 //!    the base names the same file from the new folder (`Renames::dest`).
 
-use crate::model::{Corpus, canonical, canonical_ref, join};
+use crate::config::Config;
+use crate::model::{Corpus, Doc, DocType, amendment_chunks, canonical, canonical_ref, join};
 use crate::mv::{new_dest, parent, relative};
-use crate::repo::{Repo, Snapshot};
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use crate::repo::{Entry, Fatal, Repo, Snapshot};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 /// The renames of one diff. All paths are from the repository root.
 #[derive(Debug, Default)]
@@ -154,43 +156,85 @@ impl Renames {
     }
 
     /// The sections and requirements that an alias of the head, which the base
-    /// does not have, puts into another document.
+    /// does not have, puts into another document. One diff can hold more than
+    /// 1 move: the document moves and then its section, or the section moves 2
+    /// times. Thus each step reads the names that the holder of the step before
+    /// has, until no alias leads further.
     fn anchors(&mut self, base: &Corpus, head: &Corpus) {
+        let new_alias = |name: &str| -> Option<String> {
+            let key = canonical_ref(name);
+            (!base.frag_aliases.contains_key(&key) && !base.req_aliases.contains_key(&key))
+                .then_some(key)
+        };
+        // The names of a head document: an alias of a move has one of them.
+        let names = |i: usize| {
+            let d = &head.docs[i];
+            std::iter::once(d.id.as_str())
+                .chain(d.aliases.iter().map(String::as_str))
+                .filter(|n| !n.contains('#'))
+        };
         for d in &base.docs {
             let image = self.paths.get(&d.path).unwrap_or(&d.path).clone();
-            let new_alias = |name: &str| -> Option<String> {
-                let key = canonical_ref(name);
-                (!base.frag_aliases.contains_key(&key) && !base.req_aliases.contains_key(&key))
-                    .then_some(key)
-            };
+            let first: Vec<&str> = std::iter::once(d.id.as_str())
+                .chain(
+                    head.by_path
+                        .get(&image)
+                        .into_iter()
+                        .flat_map(|&i| names(i as usize)),
+                )
+                .collect();
             for ch in &d.parsed.chunks {
                 if ch.anchor.is_empty() {
                     continue;
                 }
-                if let Some(key) = new_alias(&format!("{}#{}", d.id, ch.anchor))
-                    && let Some([h]) = head.frag_aliases.get(&key).map(Vec::as_slice)
-                {
-                    // The move keeps the anchor in the new document.
-                    let h = &head.docs[*h as usize];
-                    let t = &h.path;
-                    if *t != image && h.has_anchor(&ch.anchor) {
+                let mut seen: Vec<usize> = Vec::new();
+                let mut from = first.clone();
+                // The move keeps the anchor in the new document.
+                while let Some(h) = from.iter().find_map(|n| {
+                    let key = new_alias(&format!("{n}#{}", ch.anchor))?;
+                    match head.frag_aliases.get(&key).map(Vec::as_slice) {
+                        Some([h]) => Some(*h as usize),
+                        _ => None,
+                    }
+                    .filter(|h| !seen.contains(h))
+                }) {
+                    seen.push(h);
+                    from = names(h).collect();
+                }
+                if let Some(&h) = seen.last() {
+                    let h = &head.docs[h];
+                    if h.path != image && h.has_anchor(&ch.anchor) {
                         self.anchors.insert(
                             (d.path.clone(), ch.anchor.clone()),
-                            (t.clone(), ch.anchor.clone()),
+                            (h.path.clone(), ch.anchor.clone()),
                         );
                     }
                 }
             }
             for &i in &d.reqs {
                 let key = &d.parsed.reqs[i].key;
-                if let Some(name) = new_alias(&format!("{}#{key}", d.id))
-                    && let Some([(h, r)]) = head.req_aliases.get(&name).map(Vec::as_slice)
-                {
-                    let h = &head.docs[*h as usize];
+                let mut seen: Vec<(u32, usize)> = Vec::new();
+                let mut from = first.clone();
+                let mut name = key.as_str();
+                while let Some(at) = from.iter().find_map(|n| {
+                    let alias = new_alias(&format!("{n}#{name}"))?;
+                    match head.req_aliases.get(&alias).map(Vec::as_slice) {
+                        Some([at]) => Some(*at),
+                        _ => None,
+                    }
+                    .filter(|at| !seen.contains(at))
+                }) {
+                    seen.push(at);
+                    from = names(at.0 as usize).collect();
+                    let h = &head.docs[at.0 as usize];
+                    name = h.parsed.reqs[at.1].key.as_str();
+                }
+                if let Some(&(h, r)) = seen.last() {
+                    let h = &head.docs[h as usize];
                     if h.path != image {
                         self.anchors.insert(
                             (d.path.clone(), key.clone()),
-                            (h.path.clone(), h.parsed.reqs[*r].key.clone()),
+                            (h.path.clone(), h.parsed.reqs[r].key.clone()),
                         );
                     }
                 }
@@ -296,6 +340,352 @@ impl Renames {
     }
 }
 
+/// The sections of a decision that are locked text: each one that is no
+/// amendment, history or live section of the root `root`, with its first line
+/// and its text.
+pub fn locked_sections<'a>(config: &Config, root: usize, text: &'a str) -> Vec<(u32, &'a str)> {
+    let parsed = crate::parse::parse(text);
+    let ty = DocType::Decision as usize;
+    let r = &config.roots[root];
+    let mut open = Vec::new();
+    for names in [
+        &r.amendment_sections[ty],
+        &r.history_sections[ty],
+        &r.live_sections[ty],
+    ] {
+        open.extend(amendment_chunks(&parsed.chunks, names));
+    }
+    parsed
+        .chunks
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !open.contains(i))
+        .filter_map(|(_, ch)| Some((ch.line, text.get(ch.start as usize..ch.end as usize)?)))
+        .collect()
+}
+
+/// A link of a locked text that a plan of a command leaves as it was, because
+/// its new destination is no rename (ADR 0048).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptLink {
+    /// The path of the decision after the plan.
+    pub path: String,
+    pub id: String,
+    /// The line of the destination, for the note of a report.
+    pub line: u32,
+    /// The destination that stays.
+    pub dest: String,
+    /// The line and the target, as the parser reads them, of each reference of
+    /// the file that keeps its old target. A reference definition has its own
+    /// line, so these lines are not `line`.
+    pub refs: Vec<(u32, String)>,
+}
+
+impl KeptLink {
+    /// The note of a report.
+    pub fn note(&self) -> String {
+        format!(
+            "kept the link `{}` in the locked text of the decision `{}` ({}:{}): the new place is no rename of the diff, so SD405 does not allow another destination",
+            self.dest, self.id, self.path, self.line
+        )
+    }
+}
+
+impl Renames {
+    /// The first line of the locked text of the head decision `h` whose links
+    /// or words differ from the base decision `b` (`difference`), or `None`.
+    pub fn locked_difference(
+        &self,
+        config: &Config,
+        base: &Corpus,
+        (b, base_text): (&Doc, &str),
+        (h, head_text): (&Doc, &str),
+    ) -> Option<u32> {
+        let before = locked_sections(config, b.root, base_text);
+        let after = locked_sections(config, h.root, head_text);
+        for (i, (line, text)) in after.iter().enumerate() {
+            let Some((_, was)) = before.get(i) else {
+                return Some(*line);
+            };
+            if let Some(n) = self.difference(base, (&b.path, was), (&h.path, text)) {
+                return Some(line + u32::try_from(n).unwrap_or(1) - 1);
+            }
+        }
+        (before.len() > after.len()).then(|| after.last().map_or(1, |s| s.0))
+    }
+
+    /// The text that a command can write for an accepted decision: `planned`,
+    /// with each destination of the locked text that is neither the base one
+    /// nor the one of a rename put back. `kept` gets each of them.
+    pub fn keep_locked_links(
+        &self,
+        config: &Config,
+        base: &Corpus,
+        (b, base_text): (&Doc, &str),
+        (to, planned): (&str, &str),
+        kept: &mut Vec<KeptLink>,
+    ) -> String {
+        let before = locked_sections(config, b.root, base_text);
+        let after = locked_sections(config, b.root, planned);
+        if before.len() != after.len() {
+            return planned.to_string();
+        }
+        let mut out = planned.to_string();
+        let first = kept.len();
+        // From the last section, so that the offsets stay valid.
+        for ((_, was), (line, now)) in before.iter().zip(&after).rev() {
+            let (_, old) = split_links(was);
+            let (_, new) = split_links(now);
+            if old.len() != new.len() {
+                continue;
+            }
+            let back: Vec<Option<&String>> = old
+                .iter()
+                .zip(&new)
+                .map(|(o, n)| {
+                    let rename = o == n || self.dest(base, &b.path, to, o).as_ref() == Some(n);
+                    (!rename).then_some(o)
+                })
+                .collect();
+            if back.iter().all(Option::is_none) {
+                continue;
+            }
+            let at = Cell::new(0);
+            let lines = RefCell::new(Vec::new());
+            let text = crate::split::map_links(now, &|d| {
+                let n = at.get();
+                at.set(n + 1);
+                let old = back.get(n).copied().flatten()?;
+                lines.borrow_mut().push((d.to_string(), old.clone()));
+                Some(old.clone())
+            });
+            let mut from = 0;
+            for (planned_dest, dest) in lines.into_inner() {
+                let found = now[from..].find(&planned_dest).map_or(from, |i| from + i);
+                from = found + planned_dest.len();
+                kept.push(KeptLink {
+                    path: to.to_string(),
+                    id: b.id.clone(),
+                    line: line + u32::try_from(now[..found].matches('\n').count()).unwrap_or(0),
+                    dest,
+                    refs: Vec::new(),
+                });
+            }
+            let start = now.as_ptr() as usize - planned.as_ptr() as usize;
+            out.replace_range(start..start + now.len(), &text);
+        }
+        if kept.len() > first {
+            let was = crate::parse::parse(planned).refs;
+            let is = crate::parse::parse(&out).refs;
+            let back: Vec<(u32, String)> = was
+                .iter()
+                .zip(&is)
+                .filter(|(w, i)| w.target != i.target)
+                .map(|(_, i)| (i.line, i.target.clone()))
+                .collect();
+            for k in &mut kept[first..] {
+                k.refs.clone_from(&back);
+            }
+        }
+        kept.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+        out
+    }
+}
+
+/// `map_links` on the sections of the accepted decision `d` that are no locked
+/// text. A destination that `f` changes in the locked text stays, and `kept`
+/// gets it.
+pub fn map_open_links(
+    config: &Config,
+    d: &Doc,
+    text: &str,
+    f: &dyn Fn(&str) -> Option<String>,
+    kept: &mut Vec<KeptLink>,
+) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for (line, section) in locked_sections(config, d.root, text) {
+        let start = section.as_ptr() as usize - text.as_ptr() as usize;
+        out.push_str(&crate::split::map_links(&text[done..start], f));
+        let found = RefCell::new(Vec::new());
+        crate::split::map_links(section, &|dest| {
+            if f(dest).is_some_and(|new| new != dest) {
+                found.borrow_mut().push(dest.to_string());
+            }
+            None
+        });
+        let mut from = 0;
+        for dest in found.into_inner() {
+            let at = section[from..].find(&dest).map_or(from, |i| from + i);
+            from = at + dest.len();
+            kept.push(KeptLink {
+                path: d.path.clone(),
+                id: d.id.clone(),
+                line: line + u32::try_from(section[..at].matches('\n').count()).unwrap_or(0),
+                dest,
+                refs: Vec::new(),
+            });
+        }
+        out.push_str(section);
+        done = start + section.len();
+    }
+    out.push_str(&crate::split::map_links(&text[done..], f));
+    out
+}
+
+/// Puts back each link of a locked text that a plan writes and that is no
+/// rename (`Renames::keep_locked_links`). `before` is the tree before the plan,
+/// `files` has each file of that tree with its path after the plan, `read`
+/// reads the bytes of the tree before the plan, and `writes` has each text that
+/// the plan writes, by its path after the plan. A decision whose text is then
+/// the text of its file again leaves `writes`.
+pub fn keep_in_plan(
+    config: &Config,
+    before: &Corpus,
+    read: &ReadBytes,
+    files: &[(String, String)],
+    writes: &mut BTreeMap<String, String>,
+) -> Result<Vec<KeptLink>, Fatal> {
+    let mut kept = Vec::new();
+    let to: HashMap<&str, &str> = files
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    let end = |p: &str| to.get(p).copied().unwrap_or(p).to_string();
+    let decisions: Vec<(&Doc, String)> = before
+        .docs
+        .iter()
+        .filter(|d| {
+            d.ty == DocType::Decision && d.status_str() == "accepted" && d.generated.is_none()
+        })
+        .map(|d| (d, end(&d.path)))
+        .filter(|(_, at)| writes.contains_key(at))
+        .collect();
+    if decisions.is_empty() {
+        return Ok(kept);
+    }
+    let mut docs: Vec<_> = before
+        .docs
+        .iter()
+        .map(|d| {
+            let at = end(&d.path);
+            let parsed = match writes.get(&at) {
+                Some(t) => Arc::new(crate::parse::parse(t)),
+                None => d.parsed.clone(),
+            };
+            (at, parsed)
+        })
+        .collect();
+    // The documents that the plan adds, and the files of the tree after it.
+    let mut paths: BTreeSet<String> = files.iter().map(|f| f.1.clone()).collect();
+    let have: HashSet<&str> = docs.iter().map(|d| d.0.as_str()).collect();
+    let added: Vec<_> = writes
+        .iter()
+        .filter(|(p, _)| {
+            !have.contains(p.as_str())
+                && crate::model::is_doc_path(p)
+                && config.root_of(p).is_some_and(|r| !config.is_excluded(r, p))
+        })
+        .map(|(p, t)| (p.clone(), Arc::new(crate::parse::parse(t))))
+        .collect();
+    drop(have);
+    docs.extend(added);
+    paths.extend(writes.keys().cloned());
+    let after = Corpus::build(config, paths.into_iter().collect(), docs);
+    // A moved file has its bytes, or the text that the plan writes at its new
+    // path.
+    let from: HashMap<&str, &str> = files
+        .iter()
+        .map(|(a, b)| (b.as_str(), a.as_str()))
+        .collect();
+    let of_new = |paths: &[String]| -> Result<HashMap<String, Vec<u8>>, Fatal> {
+        let old: Vec<String> = paths
+            .iter()
+            .filter_map(|p| Some((*from.get(p.as_str())?).to_string()))
+            .collect();
+        let mut bytes = read(&old)?;
+        Ok(paths
+            .iter()
+            .filter_map(|p| {
+                let old = from.get(p.as_str()).and_then(|f| bytes.remove(*f));
+                let new = writes.get(p).map(|t| t.as_bytes().to_vec());
+                Some((p.clone(), new.or(old)?))
+            })
+            .collect())
+    };
+    let (base_files, head_files) = plan_snapshots(before, &after, read, &of_new)?;
+    let renames = Renames::read(before, &after, &base_files, &head_files);
+    let paths: Vec<String> = decisions.iter().map(|(d, _)| d.path.clone()).collect();
+    let originals = read(&paths)?;
+    for (d, at) in decisions {
+        let Some(bytes) = originals.get(&d.path) else {
+            continue;
+        };
+        let original = String::from_utf8_lossy(bytes);
+        let text = renames.keep_locked_links(
+            config,
+            before,
+            (d, &original),
+            (&at, &writes[&at]),
+            &mut kept,
+        );
+        if at == d.path && text == original {
+            writes.remove(&at);
+        } else {
+            writes.insert(at, text);
+        }
+    }
+    Ok(kept)
+}
+
+/// The snapshots of the 2 trees of a plan in memory, for `Renames::read`: the
+/// blob id of each file that is no document and that the plan takes from its
+/// path, and of each new path. `before` and `after` read the bytes of the files
+/// of one tree.
+pub fn plan_snapshots(
+    base: &Corpus,
+    head: &Corpus,
+    before: &ReadBytes,
+    after: &ReadBytes,
+) -> Result<(Snapshot, Snapshot), Fatal> {
+    let mut gone: Vec<String> = base
+        .files
+        .iter()
+        .filter(|p| !head.files.contains(*p) && !base.by_path.contains_key(*p))
+        .cloned()
+        .collect();
+    gone.sort();
+    if gone.is_empty() {
+        return Ok((Snapshot::empty(), Snapshot::empty()));
+    }
+    let mut new: Vec<String> = head
+        .files
+        .iter()
+        .filter(|p| !base.files.contains(*p))
+        .cloned()
+        .collect();
+    new.sort();
+    let snapshot = |paths: &[String], bytes: HashMap<String, Vec<u8>>| Snapshot {
+        files: paths
+            .iter()
+            .map(|p| Entry {
+                path: p.clone(),
+                blob: bytes
+                    .get(p)
+                    .map(|b| crate::hash::hex(&crate::hash::hash_bytes(b))),
+            })
+            .collect(),
+        ..Snapshot::default()
+    };
+    Ok((
+        snapshot(&gone, before(&gone)?),
+        snapshot(&new, after(&new)?),
+    ))
+}
+
+/// Reads the bytes of files of one tree of a plan.
+pub type ReadBytes<'a> = dyn Fn(&[String]) -> Result<HashMap<String, Vec<u8>>, Fatal> + 'a;
+
 /// `text` without the heading lines that a type change adds: for each group of
 /// required headings of `groups`, the first ATX heading of that group whose
 /// line holds nothing but the heading, with the blank line after it that the
@@ -385,8 +775,6 @@ pub fn texts(repo: &Repo, tree: &Snapshot, paths: &[String]) -> HashMap<String, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
-    use crate::repo::Entry;
 
     fn corpus(files: &[(&str, &str)]) -> (Corpus, Snapshot) {
         let cfg = Config::parse(&format!(

@@ -96,7 +96,7 @@ A document in force and each of its requirements end only in the way of the type
 
 | What ends | Its way |
 | --- | --- |
-| A `decision` | The status `superseded`, with an `accepted` decision that names it in `supersedes`. That decision is in a layer with `keep = "forever"`: an intent is no successor |
+| A `decision` | The status `superseded`, with an `accepted` decision that names it in `supersedes`, or that ends a [chain of replacements](diagnostics.md#a-chain-of-replacements) from it. That decision is in a layer with `keep = "forever"`: an intent is no successor |
 | A requirement of a `rule`, `requirements` or `interface` document | A `REMOVE` line in the `Delta` of an `approved` spec, of a change that is not `closed`. The line is in the approved text, and it clears the requirement that it names in the base, when it has the hash of that requirement. A line that the branch adds after the approval does not count. With `approval = "branch"`, an approval commit of an approver before the first commit that removes the requirement counts too ([SD205](diagnostics.md#ids-and-keys-sd201-to-sd205)). As an alternative, a move with `spec-dna mv <id>#<key>` to a document in force of the same type. The moved text must keep its text, with the links compared without their destinations. For an `interface`, the layer `intent` must list `interfaces` in `moves-to`, or SD914 reports the line |
 | A `rule`, `requirements` or `interface` document with no requirement left, and a `procedure` | The status `retired`, or `superseded` with a successor that is in force |
 
@@ -111,7 +111,7 @@ For another end, `check` gives [SD205](diagnostics.md#ids-and-keys-sd201-to-sd20
 
 The layer graph gives the direction of each link. A document must not link a document of a less stable layer, unless that layer lists it in `linked-from` (SD901). [config.md](config.md#default-graph) gives the default graph. An incident links the requirement, the rule, the decision or the procedure that it involves (SD609).
 
-A permanent document does not link an intent. `finish` deletes the intent folder, so a link to it breaks (SD101, SD102). For a decision, this is a problem that the author cannot fix later: the text of an accepted decision is locked (SD405).
+A permanent document does not link an intent. `finish` deletes the intent folder, so a link to it breaks (SD101, SD102). For a decision, this is a problem that the author cannot fix later: the text of an accepted decision is locked, with its [links](diagnostics.md#the-links-of-a-locked-text) (SD405).
 
 Thus an accepted decision that links an intent in its locked text or in `depends-on` gets SD611, a warning. To fix it, link the decision from the intent instead. A link in an amendment section, a history section or a live section can change, so SD611 does not report it. In such a section, name the intent as plain text, not as a link. A link there gives SD901, and `finish` stops on it.
 
@@ -169,7 +169,7 @@ A valve closes 30 seconds after its sensor stops. It never opens more than 80 de
 A pin has the form `<doc-id>#<key>@<16 hex>` for a requirement, and `<doc-id>@<16 hex>` for a document. The hash depends on the item:
 
 - For a requirement, it is the hash that `spec-dna show` prints.
-- For a summary, a `system` document and a `product` document, it is the hash of the text that SD405 compares. This text is without link destinations, without the front matter and without the amendment, history and live sections.
+- For a summary, a `system` document and a `product` document, it is the hash of the locked text of the first comparison of SD405. This text is without link destinations, without the front matter and without the amendment, history and live sections.
 - For a decision and a research document, it is the hash of the text in force ([The source layers](#the-source-layers)).
 
 `show` prints the hash of a section and of a requirement, not the hash of a whole document, and no command prints that one. Thus a person never writes a pin by hand: `spec-dna refresh <id>` writes each pin with its hash.
@@ -239,7 +239,7 @@ The key `rolls-up` of the layer of the summaries names the source layers ([confi
 
 An interface document gives its requirement keys, not one hash of the whole document. Thus a pin to it has the same form and the same comparison as a pin to a requirement. The message names the changed key, and an edit of a part with no key does not make the summary stale. An interface document with no key gives no item.
 
-The text in force of a decision or a research document is its text without link destinations, outside the history and live sections. It is the text that SD405 compares, plus the amendment sections. Thus a new amendment of an accepted decision makes its pin stale, and an edit of its live section `Status` does not.
+The text in force of a decision or a research document is its text without link destinations, outside the history and live sections. It is the text of the first comparison of SD405, plus the amendment sections. Thus a new amendment of an accepted decision makes its pin stale, and an edit of its live section `Status` does not.
 
 A decision and a research document are items only when the layer of the summaries has the key `rolls-up` and names their layer. With no key, the frontier is the frontier of 0.8.0, also in a layer that has the type `decision` or `research`.
 

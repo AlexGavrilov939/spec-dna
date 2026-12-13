@@ -16,6 +16,7 @@ use crate::hash::nfc;
 use crate::model::{Corpus, DocType, is_doc_path, root_doc_id};
 use crate::mv::{self, add_aliases, rewrite_links};
 use crate::parse::{parse, strip_link_destinations};
+use crate::renames::{self, KeptLink};
 use crate::repo::Fatal;
 use crate::upgrade_docs::Tree;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -179,6 +180,8 @@ pub struct Plan {
     pub pairs: Vec<Pair>,
     /// The existing documents whose links changed.
     pub edited: Vec<String>,
+    /// The links of a locked text that the plan leaves (ADR 0048).
+    pub kept_links: Vec<KeptLink>,
     /// The links of the files that are no document to a moved file:
     /// (file, link).
     pub outside_links: Vec<(String, String)>,
@@ -1163,6 +1166,22 @@ pub fn plan_docs(input: &DocsInput, config: ConfigChange) -> Result<Plan, Fatal>
             writes.insert(src.clone(), new);
         }
     }
+    // In the locked text of an accepted decision, only the destination of a
+    // rename changes (ADR 0048).
+    let moved_to: HashMap<&str, &str> = moves
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    let ends: Vec<(String, String)> = tree
+        .files
+        .iter()
+        .map(|f| {
+            let end = moved_to.get(f.as_str()).copied().unwrap_or(f);
+            (f.clone(), end.to_string())
+        })
+        .collect();
+    let kept_links = renames::keep_in_plan(fin, &corpus, tree.read, &ends, &mut writes)?;
+    edited.retain(|p| writes.contains_key(p));
     // A kept file whose links changed is written, not kept.
     for s in &mut sources {
         if s.state == State::Kept && edited.contains(&s.path) {
@@ -1211,6 +1230,7 @@ pub fn plan_docs(input: &DocsInput, config: ConfigChange) -> Result<Plan, Fatal>
         sources,
         pairs: read.pairs.clone(),
         edited,
+        kept_links,
         outside_links: outside,
         notes: read.notes.clone(),
         removes,

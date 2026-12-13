@@ -106,7 +106,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 - The document of the head has another type, and the change is no [type change that SD205 accepts](#a-type-change-that-sd205-accepts). Or it has no valid type, or its file became a symbolic link.
 - The document of the head is in a layer that does not keep documents forever.
 - A requirement of the base document resolves, after the aliases, to no requirement of a document in force of the same type in the head. With `[change] policy = "none"`, SD205 does not report this case.
-- The document of the head has a status that is not in force and is not the way of its type. This includes an invalid status and no status. A decision with the status `superseded` needs an `accepted` decision, in a layer that keeps documents forever, that names it in `supersedes`: an intent as the successor does not count. Another type with the status `superseded` needs a document in force that names it.
+- The document of the head has a status that is not in force and is not the way of its type. This includes an invalid status and no status. A decision with the status `superseded` needs an `accepted` decision, in a layer that keeps documents forever, that names it in `supersedes`, or that ends a [chain of replacements](#a-chain-of-replacements) from it. An intent as the successor does not count. Another type with the status `superseded` needs a document in force that names it.
 - After a change of `spec-dna.toml`, the head does not hold the document in force ([the gate](#the-gate)).
 
 These rules apply:
@@ -163,10 +163,32 @@ The renames of the diff come from the 2 trees: a document at another path under 
 | Code | Name | Severity | Meaning |
 | --- | --- | --- | --- |
 | SD401 | status-transition | error | A status moved back, or it left a final state. A spec or a plan that moves from `approved` to `draft` is the step back of a rework. Its message and its fix give the steps. Set `draft` in the commit of the edit. For that commit, skip only the hook that runs `spec-dna check`. Name the skip in the body of the commit. Make the approval commit next. Another document keeps the text "write a new document". |
-| SD402 | superseded-without-successor | error | A superseded document has no active (or accepted) successor that names it in `supersedes`. |
+| SD402 | superseded-without-successor | error | A superseded document has no active (or accepted) successor that names it in `supersedes`. A decision can also have a [chain of replacements](#a-chain-of-replacements). |
 | SD403 | supersede-cycle | error | The `supersedes` chain returns to its start. |
 | SD404 | depends-on-inactive | error | `depends-on` names a superseded or retired document. |
-| SD405 | decision-locked | error | The locked text of a decision changed after the decision got the status `accepted`. The locked text is outside the amendment sections (`amendment-sections`, default `## Amendments`), the history sections and the live sections (`live-sections`, default `Status`). |
+| SD405 | decision-locked | error | The locked text of a decision changed after the decision got the status `accepted`. The locked text is outside the amendment sections (`amendment-sections`, default `## Amendments`), the history sections and the live sections (`live-sections`, default `Status`). Its [links](#the-links-of-a-locked-text) are a part of it. |
+
+### A chain of replacements
+
+SD402 accepts a `superseded` decision when its successors lead to an `accepted` decision. Each link of the chain is a decision that names the link before it in `supersedes`. Each link but the last one has the status `superseded`, and the last one is `accepted`. SD205 reads the same chain as the way of a decision, and there the last link is in a layer with `keep = "forever"`. A cycle still gives SD403. The other types have no chain.
+
+### The links of a locked text
+
+SD405 makes 2 comparisons of the locked text of a decision that is `accepted` in the base ([ADR 0048](adr/0048-changes-of-a-document-in-force.md)):
+
+1. The text without link destinations. A change of this text gives SD405 on line 1.
+2. The text with its links: each destination, angle-bracket destination, title, anchor and query, and the rest of the line of a reference definition. This comparison also reads a link in a code span or in a code block. The message names the line of the first link that differs.
+
+In both comparisons, a change of white space alone passes. In the second one, a destination passes when it is the destination of the base, or the one that `spec-dna mv` writes for a rename of the diff. A rename is a move of a document, a section, a requirement, a folder or a file. A file that is not a document is a rename only if it has the same bytes at exactly 1 new path, and no file stays at its old path. Another form of the same path, such as `./a.md` for `a.md`, does not pass.
+
+A command writes only the destination of a rename in a locked text. `mv`, `history`, `index`, `upgrade` and `import` prove their result with these comparisons. A link that they leave as it was is in a note. If a locked link names a file that the diff edits and moves, keep the link. SD606 can report the old path, and an amendment section that cites the new path clears it.
+
+These cases still pass:
+
+- A rename in the same change puts the words of the new path or anchor into a destination.
+- A reference definition in an amendment, history or live section gives a destination to a label of the locked text.
+- A decision moves, and a link of its locked text stays as it was. The link can then name another file.
+- A link destination of a requirement of another document in force can change, because SD205 compares the text without destinations.
 
 ## Adapters, harness, configuration and evals (SD501 to SD507)
 

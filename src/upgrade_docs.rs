@@ -26,6 +26,7 @@ use crate::hash::nfc;
 use crate::model::{Corpus, DocType, canonical, is_doc_path, is_slug, root_doc_id};
 use crate::mv::{self, add_aliases, rewrite_links};
 use crate::parse::{ParsedDoc, has_bcp14, parse};
+use crate::renames::{self, KeptLink};
 use crate::repo::Fatal;
 use crate::upgrade_config::Facts;
 use crate::upgrade_old::{self as names, Kind, OldConfig, OldRoot, change_status, type_of};
@@ -794,6 +795,8 @@ pub struct DocsPlan {
     pub writes: BTreeMap<String, String>,
     /// The `kept` lines of the top files (D42).
     pub kept: Vec<String>,
+    /// The links of a locked text that the plan leaves (ADR 0048).
+    pub kept_links: Vec<KeptLink>,
 }
 
 /// The folders of the 0.5 namespaces that `--layout` moves, and the 0.6
@@ -1307,12 +1310,43 @@ pub fn plan_docs(
             writes.insert(end.to_string(), t);
         }
     }
+    let kept_links = keep_locked_links(tree, fin, &corpus, &moves, &mut writes)?;
     Ok(DocsPlan {
+        kept_links,
         docs,
         moves,
         writes,
         kept: classified.top_kept.clone(),
     })
+}
+
+/// In the locked text of an accepted decision, a plan writes only the
+/// destination of a rename (ADR 0048). Each other link goes back to its old
+/// destination, and the result names it. A file that the plan then does not
+/// change leaves `writes`.
+fn keep_locked_links(
+    tree: &Tree,
+    fin: &Config,
+    before: &Corpus,
+    moves: &[Move],
+    writes: &mut BTreeMap<String, String>,
+) -> Result<Vec<KeptLink>, Fatal> {
+    let to: HashMap<&str, &str> = moves
+        .iter()
+        .map(|m| (m.from.as_str(), m.to.as_str()))
+        .collect();
+    let end = |p: &str| to.get(p).copied().unwrap_or(p).to_string();
+    renames::keep_in_plan(
+        fin,
+        before,
+        tree.read,
+        &tree
+            .files
+            .iter()
+            .map(|f| (f.clone(), end(f)))
+            .collect::<Vec<_>>(),
+        writes,
+    )
 }
 
 #[cfg(test)]

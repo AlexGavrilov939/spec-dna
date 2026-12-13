@@ -4610,7 +4610,10 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let text = registry::render(&path, &entries, existing.as_deref(), &title, status);
     let mut changed = std::collections::HashMap::from([(path.clone(), text)]);
     // Links to a section of the old file that names an entry go to the entry.
+    // In the locked text of an accepted decision, the new destination is no
+    // rename, so the link stays and a note names it (ADR 0048).
     let mut rewritten = 0;
+    let mut kept = Vec::new();
     if old.is_some() {
         for o in c.docs.iter().filter(|o| o.path != path) {
             let hits = o.parsed.refs.iter().any(|r| {
@@ -4620,9 +4623,15 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 continue;
             }
             let t = mv::read(repo, &o.path)?;
-            let nt = split::map_links(&t, &|dest| {
-                registry::entry_link(&c, &o.path, dest, &path, &entries)
-            });
+            let entry = |dest: &str| registry::entry_link(&c, &o.path, dest, &path, &entries);
+            let nt = if o.ty == model::DocType::Decision
+                && o.status_str() == "accepted"
+                && o.generated.is_none()
+            {
+                renames::map_open_links(&cfg, o, &t, &entry, &mut kept)
+            } else {
+                split::map_links(&t, &entry)
+            };
             if nt != t {
                 rewritten += 1;
                 changed.insert(o.path.clone(), nt);
@@ -4634,7 +4643,8 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     } else {
         Vec::new()
     };
-    let lost = split::check_no_new_errors(&cfg, &c, &changed, &created).map_err(|e| {
+    let on_disk = |p: &str| mv::read(repo, p).ok();
+    let lost = split::check_no_new_errors(&cfg, &c, &changed, &created, &on_disk).map_err(|e| {
         Fatal::Refused(format!(
             "the index would break references, so nothing changed: {e}"
         ))
@@ -4657,6 +4667,9 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 .num("anchor_warnings", lost)
                 .end()
         );
+        for k in &kept {
+            eprintln!("note: {}", k.note());
+        }
     } else {
         println!(
             "wrote {path}: a generated index of {} entries{}",
@@ -4671,6 +4684,9 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         );
         if lost > 0 {
             println!("{lost} links name a section that the index no longer has (SD602 warnings)");
+        }
+        for k in &kept {
+            println!("note: {}", k.note());
         }
     }
     Ok(0)

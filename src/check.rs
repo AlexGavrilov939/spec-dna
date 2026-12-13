@@ -913,7 +913,14 @@ fn doc_diags(config: &Config, c: &Corpus, d: &Doc, facts: &Facts) -> Vec<Diag> {
                 1,
                 Code::SupersededWithoutSuccessor,
                 "",
-                format!("no {want} document names `{}` in `supersedes`", d.id),
+                if d.ty == DocType::Decision {
+                    format!(
+                        "no {want} document names `{}` in `supersedes`, also not through a chain of `superseded` decisions",
+                        d.id
+                    )
+                } else {
+                    format!("no {want} document names `{}` in `supersedes`", d.id)
+                },
             ));
         }
     }
@@ -977,15 +984,43 @@ fn successor_status(ty: DocType) -> &'static str {
     }
 }
 
-/// True if a document supersedes `d` (SD402).
+/// True if a document names `d` in `supersedes`.
+fn names_superseded(c: &Corpus, s: &Doc, d: &Doc) -> bool {
+    s.supersedes
+        .iter()
+        .any(|(t, _)| found(c.resolve(t)) == c.by_path.get(&d.path).copied())
+}
+
+/// True if a document supersedes `d` (SD402). A decision also has a successor
+/// when a chain of replacements leads to an `accepted` one.
 fn has_successor(c: &Corpus, d: &Doc) -> bool {
     let want = successor_status(d.ty);
-    c.docs.iter().any(|s| {
-        s.status_str() == want
-            && s.supersedes
-                .iter()
-                .any(|(t, _)| found(c.resolve(t)) == c.by_path.get(&d.path).copied())
-    })
+    c.docs
+        .iter()
+        .any(|s| s.status_str() == want && names_superseded(c, s, d))
+        || d.ty == DocType::Decision && chain_ends(c, d, &|_| true)
+}
+
+/// True if a chain of replacements from the decision `d` ends at an `accepted`
+/// decision that `last` allows (ADR 0048, "The chain"): each link is a decision
+/// with the status `superseded` that names the link before it in `supersedes`.
+/// A cycle ends the walk (SD403 reports it).
+fn chain_ends(c: &Corpus, d: &Doc, last: &dyn Fn(&Doc) -> bool) -> bool {
+    let mut seen: HashSet<&str> = HashSet::from([d.path.as_str()]);
+    let mut todo = vec![d];
+    while let Some(at) = todo.pop() {
+        for s in &c.docs {
+            if s.ty != DocType::Decision || !names_superseded(c, s, at) {
+                continue;
+            }
+            match s.status_str() {
+                "accepted" if last(s) => return true,
+                "superseded" if seen.insert(s.path.as_str()) => todo.push(s),
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 /// Returns true if a document links a requirement (or a document with
@@ -1781,19 +1816,26 @@ fn measures(
 pub fn transitions(config: &Config, base: &Corpus, head: &Corpus) -> Vec<Diag> {
     let none = (TypeChanges::new(), Measures::new());
     let types = (&none.0, &none.1);
-    transitions_from(config, base, head, (config, base), types, None, &|_, _| {
-        false
-    })
+    let no_files = (None, &OnceCell::new());
+    transitions_from(
+        config,
+        (base, head),
+        (config, base),
+        types,
+        no_files,
+        None,
+        &|_, _| false,
+    )
 }
 
 /// Like `transitions`. SD205 finds the documents in force in `force`: the base
 /// as the configuration of the base reads it.
 fn transitions_from(
     config: &Config,
-    base: &Corpus,
-    head: &Corpus,
+    (base, head): (&Corpus, &Corpus),
     force: (&Config, &Corpus),
     (types, measures): (&TypeChanges, &Measures),
+    (trees, renames): (Option<&Trees>, &OnceCell<Renames>),
     ways: Option<&BranchWays>,
     linked: &dyn Fn(&str, &str) -> bool,
 ) -> Vec<Diag> {
@@ -1858,19 +1900,6 @@ fn transitions_from(
                 message,
             ));
         }
-        if b.ty == DocType::Decision
-            && b.status_str() == "accepted"
-            && h.ty == DocType::Decision
-            && h.frozen_hash != b.frozen_hash
-        {
-            out.push(diag(
-                h,
-                1,
-                Code::DecisionFrozen,
-                "",
-                "the text outside the amendment and live sections changed after the decision was accepted",
-            ));
-        }
         let (soft, hard) = config.budgets[h.ty as usize];
         let chars = h.parsed.body_chars;
         // The links that `mv` rewrites, the headings of an accepted type change
@@ -1894,6 +1923,7 @@ fn transitions_from(
             ));
         }
     }
+    out.extend(locked_changes(config, (base, head), trees, renames));
     // Find new amendment text that can change the outcome of a decision.
     for h in head.docs.iter().filter(|d| d.ty == DocType::Decision) {
         let base_hashes: HashSet<[u8; 8]> = match head_to_base(base, h) {
@@ -1931,6 +1961,110 @@ fn transitions_from(
     out.extend(ended);
     out.sort();
     out
+}
+
+/// SD405: the locked text of each accepted decision of the base (ADR 0048,
+/// "The links of a locked text"). The first comparison reads the hash without
+/// link destinations. The second one reads the locked text with its links, and
+/// it needs the files of the 2 trees: with no `trees`, only the first one runs.
+/// The files are read only for a decision whose locked text is not the same.
+fn locked_changes(
+    config: &Config,
+    (base, head): (&Corpus, &Corpus),
+    trees: Option<&Trees>,
+    renames: &OnceCell<Renames>,
+) -> Vec<Diag> {
+    let mut out = Vec::new();
+    let mut changed: Vec<(&Doc, &Doc)> = Vec::new();
+    for b in &base.docs {
+        if b.ty != DocType::Decision || b.status_str() != "accepted" {
+            continue;
+        }
+        let Some([i]) = head.lookup.get(&canonical(&b.id)).map(Vec::as_slice) else {
+            continue;
+        };
+        let h = &head.docs[*i as usize];
+        if h.ty != DocType::Decision {
+            continue;
+        }
+        if h.frozen_hash != b.frozen_hash {
+            out.push(diag(
+                h,
+                1,
+                Code::DecisionFrozen,
+                "",
+                "the text outside the amendment and live sections changed after the decision was accepted",
+            ));
+        } else if b.generated.is_none() && locked_hashes(config, b) != locked_hashes(config, h) {
+            changed.push((b, h));
+        }
+    }
+    let Some(trees) = trees.filter(|_| !changed.is_empty()) else {
+        return out;
+    };
+    let renames = renames.get_or_init(|| Renames::read(base, head, trees.base, trees.head));
+    let paths = |side: fn(&(&Doc, &Doc)) -> String| changed.iter().map(side).collect::<Vec<_>>();
+    let base_texts = (trees.base_texts)(&paths(|(b, _)| b.path.clone()));
+    let head_texts = (trees.head_texts)(&paths(|(_, h)| h.path.clone()));
+    for (b, h) in changed {
+        // A text that cannot be read cannot be compared, so it does not pass.
+        let line = match (base_texts.get(&b.path), head_texts.get(&h.path)) {
+            (Some(x), Some(y)) => renames.locked_difference(config, base, (b, x), (h, y)),
+            _ => Some(1),
+        };
+        if let Some(line) = line {
+            out.push(diag(
+                h,
+                line,
+                Code::DecisionFrozen,
+                "",
+                "a link of the locked text changed after the decision was accepted; only the destination that `mv` writes for a rename of this change can differ",
+            ));
+        }
+    }
+    out
+}
+
+/// The hashes of the locked sections of a decision, with their links.
+fn locked_hashes(config: &Config, d: &Doc) -> Vec<[u8; 8]> {
+    let live = crate::model::amendment_chunks(
+        &d.parsed.chunks,
+        &config.roots[d.root].live_sections[DocType::Decision as usize],
+    );
+    d.parsed
+        .chunks
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !(live.contains(i) || d.amendments.contains(i) || d.history.contains(i)))
+        .map(|(_, ch)| ch.hash)
+        .collect()
+}
+
+/// The SD405 of a plan in memory: the proof of each command that writes links.
+/// `files` tells the renames of the files that are no document
+/// (`renames::plan_snapshots`, or 2 empty snapshots). `base_text` and
+/// `head_text` read a document of each tree.
+pub(crate) fn locked_proof(
+    config: &Config,
+    trees: (&Corpus, &Corpus),
+    files: (&Snapshot, &Snapshot),
+    base_text: &dyn Fn(&str) -> Option<String>,
+    head_text: &dyn Fn(&str) -> Option<String>,
+) -> Vec<Diag> {
+    let read =
+        |one: &dyn Fn(&str) -> Option<String>, paths: &[String]| -> HashMap<String, String> {
+            paths
+                .iter()
+                .filter_map(|p| Some((p.clone(), one(p)?)))
+                .collect()
+        };
+    let trees_of = Trees {
+        base: files.0,
+        head: files.1,
+        base_texts: &|paths| read(base_text, paths),
+        head_texts: &|paths| read(head_text, paths),
+    };
+    locked_changes(config, trees, Some(&trees_of), &OnceCell::new())
 }
 
 /// True if a document is in force in the tree. `config` is the configuration
@@ -1987,16 +2121,12 @@ fn status_reported(
 }
 
 /// True if a decision that is `accepted`, in a layer that keeps documents
-/// forever, names `d` in `supersedes` (the way of a decision). An intent is no
-/// such decision.
+/// forever, names `d` in `supersedes`, or if a chain of `superseded` decisions
+/// ends at such a decision (the way of a decision). An intent is no such
+/// decision.
 fn has_decision_successor(config: &Config, head: &Corpus, d: &Doc) -> bool {
-    head.docs.iter().any(|s| {
-        s.ty == DocType::Decision
-            && s.status_str() == "accepted"
-            && doc_layer(config, s).is_some_and(|l| config.layers.layers()[l].keep == Keep::Forever)
-            && s.supersedes
-                .iter()
-                .any(|(t, _)| found(head.resolve(t)) == head.by_path.get(&d.path).copied())
+    chain_ends(head, d, &|s| {
+        doc_layer(config, s).is_some_and(|l| config.layers.layers()[l].keep == Keep::Forever)
     })
 }
 
@@ -2091,7 +2221,7 @@ fn ended_message(delta: bool, b: &Doc, end: &End, note: Option<&str>) -> String 
     let delta = delta && !b.reqs.is_empty();
     let way = match b.ty {
         DocType::Decision => {
-            "set the status `superseded`, with an `accepted` decision, in a layer that keeps documents forever, that names it in `supersedes`"
+            "set the status `superseded`, with an `accepted` decision, in a layer that keeps documents forever, that names it in `supersedes`, or that ends a chain of `superseded` decisions from it"
         }
         _ if delta => {
             "take out each requirement with a `REMOVE` line in a spec that is approved before the change, or with `spec-dna mv`, then set the status `retired`, or `superseded` with a successor"
@@ -3432,16 +3562,19 @@ pub fn gate_read(
         head_diags.push(d);
         new.push(n);
     }
-    let trans = match read {
-        BaseRead::Head => {
-            let force = (config, base);
-            transitions_from(config, base, head, force, (&types, &measures), ways, linked)
-        }
-        BaseRead::Own(own, corpus) => {
-            let force = (*own, *corpus);
-            transitions_from(config, base, head, force, (&types, &measures), ways, linked)
-        }
+    let force = match read {
+        BaseRead::Head => (config, base),
+        BaseRead::Own(own, corpus) => (*own, *corpus),
     };
+    let trans = transitions_from(
+        config,
+        (base, head),
+        force,
+        (&types, &measures),
+        (files.trees.as_ref(), &renames),
+        ways,
+        linked,
+    );
     new.extend(std::iter::repeat_n(true, trans.len()));
     head_diags.extend(trans);
     Outcome {

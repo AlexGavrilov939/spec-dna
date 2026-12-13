@@ -949,6 +949,7 @@ pub fn report(tree: &Tree, plan: &Plan, proof: &Proof) -> Result<Report, Fatal> 
                 .chain(init::test_hook_notes(&read))
                 .chain(advisor_rule_note(&read, &plan.writes))
                 .chain(plan.notes.iter().cloned())
+                .chain(plan.docs.kept_links.iter().map(|k| k.note()))
                 .collect()
         },
     })
