@@ -4,6 +4,24 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+## [0.10.0] - unreleased
+
+0.10.0 helps an existing project to put its documents in order, and closes 2 holes of the gate (#282, #283). [Full notes](docs/releases/0.10.0.md).
+
+Upgrade from 0.9.3: install 0.10.0, run `spec-dna upgrade --pin-file <spec-dna-pin.toml>` on a clean tree, and commit the paths that it prints.
+
+- Added: `adopt`, `stats --order`, `mv <doc> --type`, `mv <doc> --split`, `budgets.amendment-growth`, the warning SD907, and the candidates of `adopt` in the output of `init`.
+- Check your scripts: `context --query` with no target is now a search and no longer exits with code 2.
+- Check your scripts: `mv --dry-run` with a form other than `--split` now exits with code 2. In 0.9.3, the file moved.
+- `mv --split` asks no question. Without a terminal, `--answers` or `--dry-run`, `adopt` exits with code 2 until it has nothing to ask, the budget keys included.
+- In `context` with a target, the rules and top files take at most a half of the budget that the tier `change` leaves.
+- SD405 now reports a changed link of an accepted decision (#282), and `index --replace` on such a decision can exit with code 1.
+- SD702 now reports a type change that puts a document over its new budget, such as `research` to `rule` (#283).
+- With `SD704 = "error"` in `[rules]`, an edit of a document over its hard budget is now a new error.
+- SD205 accepts some type changes, SD402 accepts a chain of replacements, and a `mv` of another document no longer counts as growth (#252).
+- `upgrade` writes new agent text in `standard` and `strict`, which starts each task with a search. `lite` keeps its text.
+- Not in 0.10.0, planned for 0.10.1: repeated statements, old change folders, other requirement line forms, paths in `mv` and `withdrawn`.
+
 ## [0.9.3] - 2026-12-13
 
 0.9.3 closes 2 holes of the gate (#257, #263), and the front page fits a phone. [Full notes](docs/releases/0.9.3.md).
@@ -389,7 +407,8 @@ A local tag for the first demo. It was not published. [Full notes](docs/releases
 - The warnings SD606 and SD607, and `init`.
 - `transcript` counts the spec-dna commands of an agent.
 
-[Unreleased]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.9.3...HEAD
+[Unreleased]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.9.3...v0.10.0
 [0.9.3]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.9.0...v0.9.1

@@ -195,6 +195,8 @@ A person can run the same commands. [Daily use](#daily-use) lists them. The skil
 ## Daily use
 
 ```sh
+# for a task or a question: the documents that match, with no section text
+spec-dna context --query "loan period"
 # before you change a file: the sections that cite it
 spec-dna context src/library/loans.py
 spec-dna context requirements/loans     # a document, its dependencies and its decisions
@@ -206,6 +208,12 @@ spec-dna mv requirements/loans requirements/circulation/loans
 spec-dna mv requirements/loans#loan-period requirements/policy
 # split: move 2 sections into a new document
 spec-dna mv requirements/loans#holds requirements/loans#fines requirements/circulation
+# split: each level 2 section into a new document; read the parts first
+spec-dna mv requirements/loans --split --dry-run
+# an existing project: the candidates for binding rules; writes nothing
+spec-dna adopt --dry-run
+# how ordered the documents are
+spec-dna stats --order
 # the project rules for a type: `[conventions]` in spec-dna.toml
 spec-dna show --conventions decision
 ```
@@ -310,7 +318,7 @@ You install one global binary, but each branch of a project can pin another vers
 spec-dna runs the binary of the pin when all of these conditions are true:
 
 - The pin in `spec-dna.toml` is 3 numbers, for example `0.8.2`.
-- The pin is 0.8.0 or later, and older than your binary. For the binary 0.9.3, the pins 0.8.0, 0.8.1, 0.8.2, 0.9.0, 0.9.1 and 0.9.2 qualify. The pins 0.7.9, 0.9.3 and 1.0.0 do not.
+- The pin is 0.8.0 or later, and older than your binary. For the binary 0.10.0, the pins 0.8.0, 0.8.1, 0.8.2, 0.9.0, 0.9.1, 0.9.2 and 0.9.3 qualify. The pins 0.7.9, 0.10.0 and 1.0.0 do not.
 - The file `<versions>/<pin>/bin/spec-dna` exists. On Windows, the file is `spec-dna.exe`.
 - Your binary is not the build of the checkout of spec-dna itself (a tree binary).
 
@@ -321,7 +329,7 @@ The folder `<versions>` is the value of the variable `SPEC_DNA_VERSIONS`, when i
 The command prints one line on stderr, then runs the older binary with the same arguments, the same folder and the same streams. The output, the `--json` text and the exit code are those of the older binary:
 
 ```text
-spec-dna: spec-dna.toml pins 0.8.2, and this binary is 0.9.3; it runs /home/you/.local/share/spec-dna/versions/0.8.2/bin/spec-dna
+spec-dna: spec-dna.toml pins 0.8.2, and this binary is 0.10.0; it runs /home/you/.local/share/spec-dna/versions/0.8.2/bin/spec-dna
 ```
 
 The older binary has no rule of the newer one. For example, a binary of 0.8.2 does not know `classify`, so it exits with code 2 for that command.

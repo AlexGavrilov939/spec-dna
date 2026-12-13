@@ -3016,7 +3016,8 @@ fn fnv(state: u64, text: &str) -> u64 {
 
 /// One digest of what `context <args> --query <query>` prints, in text and
 /// with `--json`, for 5 queries and 11 budgets. The last query has no term.
-/// The version in the `--json` output does not count.
+/// The digest masks the text of the version, but `estimated_tokens` of
+/// `--json` still counts its length.
 fn digest_under_query(r: &Repo, args: &[&str]) -> u64 {
     // `run` commits the tree once.
     r.run(&["check", "--all"]);
@@ -3045,21 +3046,22 @@ fn digest_under_query(r: &Repo, args: &[&str]) -> u64 {
 /// The digests of a request with `--query`. D101 (ADR 0035, amendment of
 /// 2026-11-28) did not change them. A change of the output of `context` that is
 /// meant for these requests changes these values: in 0.10.0, the cap of the
-/// rules (ADR 0045) and the weight of the title (ADR 0046). The test prints
-/// each value.
+/// rules (ADR 0045) and the weight of the title (ADR 0046). A version of
+/// another length also changes them: `estimated_tokens` of `--json` counts the
+/// bytes of the object, which holds `version`. The test prints each value.
 const BEFORE_D101: [(&str, u64); 12] = [
-    ("mature, path", 0xac2d_8753_c729_bf45),
-    ("mature, positional path", 0xac2d_8753_c729_bf45),
-    ("mature, folder", 0xa500_e779_2fc4_4229),
-    ("mature, target and path", 0x4b5c_5332_39b1_c216),
-    ("mature, target", 0xc9cb_e38b_8f31_6092),
-    ("many rules, path", 0xfb9c_e6ff_ca0b_4a6b),
-    ("applies, path with no citation", 0xde96_c3f9_cc15_fc43),
-    ("applies, 2 paths", 0x610b_65e5_2817_f417),
-    ("sized, path", 0xe703_2b68_9ae4_798a),
-    ("crowded, path", 0xcbec_66a8_c68c_24ea),
-    ("repro-1 of a query, path", 0x10e1_aa90_9cc7_198e),
-    ("repro-2 of a query, path", 0xf780_e53a_1e9c_5ff4),
+    ("mature, path", 0x3241_26d0_37d0_fae5),
+    ("mature, positional path", 0x3241_26d0_37d0_fae5),
+    ("mature, folder", 0xb191_2380_b70d_dcef),
+    ("mature, target and path", 0x486c_cac2_c4a1_d83e),
+    ("mature, target", 0x5391_8110_b5a7_2399),
+    ("many rules, path", 0x2207_5365_1af8_f101),
+    ("applies, path with no citation", 0x5a5a_49d4_d199_a8bc),
+    ("applies, 2 paths", 0x4f36_618c_481b_343a),
+    ("sized, path", 0xb79a_962d_06b2_b137),
+    ("crowded, path", 0x30c4_5bf6_1e54_ec4c),
+    ("repro-1 of a query, path", 0xfba8_92f2_5619_5217),
+    ("repro-2 of a query, path", 0xb549_f1c4_a6b1_b228),
 ];
 
 #[test]

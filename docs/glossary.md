@@ -10,6 +10,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | adapter | A part of spec-dna for one agent or one file format: the line in `AGENTS.md` (`agents-md`) or `CLAUDE.md` (`claude-md`), the skill (`skill`), the copies of the skills in `.agents/skills/` (`agents-skills`), or the `claude-code` adapter of the harness, the evals and the transcripts | | [agents](agents.md) |
 | advisor | A second, stronger model that gives advice and writes no code. If it is on, the model-team line asks the main model to consult it only in a change of class `higher-risk`. This is a rule of text: no gate checks it | | [harness](harness.md#the-advisor-of-the-team) |
 | alias | An earlier id of a document or a requirement. A reference to an alias resolves to the current id | | [concepts](concepts.md#ids-and-requirements) |
+| always served | A document that `context` gives to each target: a rule with no `applies-to` or with the entry `**`, or a top file with the entry `**`. A document of an `on-request` layer is not one | | [commands](commands.md#stats---order) |
 | amendment section | A section of an accepted decision that can grow after the acceptance. The default name is `Amendments` | | [config](config.md) |
 | approval commit | A commit of an approver in the branch that changes the `status` line of one artifact file to `accepted` or `approved`. With `[change] approval = "branch"`, it counts as an approval for the work after it | | [change guide](guides/change.md#the-approval-commit) |
 | approve | Set the status `accepted` or `approved` in a commit, and merge the commit with a pull request. The command `spec-dna approve <slug> <artifact>` does it for one artifact, and it is for a person | | [commands](commands.md#approve) |
@@ -24,7 +25,10 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | blocker | A finding of an acceptance record that breaks a requirement, a delta line, an invariant, a rule of the project or a command of `Proof`, loses data, or opens a security hole. It gives the result `rejected`. The other findings are notes | | [commands](commands.md#accept) |
 | brief | The text that `spec-dna accept <slug> --brief` prints. It has the task of the acceptor, the change files, the scope, the paths and the tree. The last line has the hash of this text. The acceptor runs the command and reads the text as its output | | [commands](commands.md#accept) |
 | budget | The soft and the hard limit of the body characters of one document | | [config](config.md#budgets) |
+| budget debt | The documents over the hard budget of their type in the base. There is no debt file | | [config](config.md#the-comparison-with-the-base) |
+| candidate | A document that `adopt` lists because `AGENTS.md` or `CLAUDE.md` names it, or its file name or title has a word of the word list | | [commands](commands.md#candidates) |
 | carry | The rule that keeps the counted entries of `acknowledged-by` over a commit that only adds or fills a base follow-up. The key `carried` of the entry lists the entries. The walk of the commits computes the list again. With `approval = "base"`, the list is empty | | [diagnostics](diagnostics.md#the-acknowledgement-with-branch) |
+| chain of replacements | Decisions that supersede one another in sequence, up to an `accepted` one | | [diagnostics](diagnostics.md#a-chain-of-replacements) |
 | change | The work that one intent folder describes, from the intent to `finish` | | [change guide](guides/change.md) |
 | change class | The weight of a change: `small-fix`, `routine` or `higher-risk` | | [change guide](guides/change.md#choose-the-class) |
 | change of the branch | The change that a branch works on. The rows `watch` and `size` of the class floor read only this change. It is a change whose folder the diff touches or that a commit of the branch added, else a started change that the subject of a commit names, else the only started change with an open task whose `Files` match the diff | | [commands](commands.md#the-change-of-the-branch) |
@@ -93,6 +97,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | profile | A set of default severities of the diagnostic codes: `lite`, `standard` or `strict` | | [profiles](profiles.md) |
 | proposal | The class that the class floor gives to a change: `small-fix`, `routine` or `higher-risk`. `classify` prints it. `next` and `status` show it for a change whose class is below it. It changes no file: a person changes the `class` of the intent | | [commands](commands.md#classify) |
 | record | One line of JSON for each run of each arm of an eval run, with the 9 keys `skill`, `eval`, `run`, `arm`, `pass`, `cost`, `tokens`, `models` and `claude_code`. `eval records` writes it. It has no path and no text | | [evals](evals.md#the-records-of-a-release) |
+| rename of the diff | A move of a document, a section, a requirement, a folder or a file that `check` reads from the base tree and the head tree. The budget comparison and SD405 accept the link destination of a rename | | [diagnostics](diagnostics.md#the-links-of-a-locked-text) |
 | requirement | A list item with a bold key and a BCP 14 keyword, such as SHALL | | [concepts](concepts.md#ids-and-requirements) |
 | requirement id | `<document id>#<key>`: the global form of a requirement | | [concepts](concepts.md#ids-and-requirements) |
 | `requirements` | The type of a document that holds the requirements of one capability | type `spec` | [types](types.md) |
@@ -106,6 +111,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | `routine` | A change class with an intent and a plan. The agent approves the plan, when the owner says so | | [change guide](guides/change.md#choose-the-class) |
 | rule | A project-wide requirement with a stable id, in `rules/` | type `invariant` | [types](types.md) |
 | run stamp | The stamp that `spec-dna evidence run` writes: `kind run`, with the exit code and the command of the program. It proves that spec-dna started the program on one code tree, that the tree was the same at the end, and that a process wrote the report during the run. It does not prove that the program ran the tests | | [test-report](test-report.md#the-kinds-of-a-stamp) |
+| search | `spec-dna context --query` with no target. It lists documents with no section text | | [commands](commands.md#search-with-no-target) |
 | section id | `<document id>#<heading slug>`: the unit that `context` gives to an agent | | [concepts](concepts.md#context) |
 | skill | A `SKILL.md` folder that gives a procedure to the agent. `spec-dna skill show <name>` prints the text of a skill of the workflow pack | | [harness](harness.md) |
 | skipped task | A task of a plan with the label `Skip:` and a reason. It is not needed. `next`, `status` and the counts treat it as closed, and `finish` leaves its hours out | | [types](types.md#tasks-of-a-plan) |
@@ -126,6 +132,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | `terms` | The type of `terms.md`: a table of terms, meanings and forbidden synonyms. SD904 reads it | | [types](types.md) |
 | tier change | The tier of `context` that serves the spec, the plan and the intent of each started change that names a path of the request. A started change has an `accepted` intent. The tier has at most a half of the budget, and it packs before the other sections | | [commands](commands.md#the-started-change-of-a-source-file) |
 | top file | A document of a layer that has a fixed file name, such as `terms.md` or `roadmap.md` | | [types](types.md#place-gives-the-type) |
+| type change | A change of the type of a document in force. SD205 accepts 2 sources only: `procedure` and `requirements` | | [diagnostics](diagnostics.md#a-type-change-that-sd205-accepts) |
 | verdict | The result of the measure of a skill: `on`, `off` or `inconclusive`. `eval verdict` prints it, or `unmeasured` | | [evals](evals.md#the-verdict) |
 | `verified-by` | A front matter field with the paths of the tests or verification records of a document | | [config](config.md#evidence) |
 | `verifier` | The subagent that checks finished work. It runs the tests, reads the diff and reports each defect. It fixes nothing | role `reviewer` | [harness](harness.md#roles) |

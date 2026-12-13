@@ -85,6 +85,7 @@ The gate works where something runs it. `init` writes a CI job that runs `check`
 - Each document has a size budget. Over the hard budget is an error (SD702; a warning in `lite`).
 - A summary pins the text that it summarizes. When that text changes, `check` fails (SD641, `standard` and `strict`). You add the summaries with `spec-dna layer add summaries`.
 - `context <file>` gives an agent the sections for a file, from the top: stable layers first, and summaries before most of the detail.
+- `context --query "<words>"` searches the documents for a task or a question ([search](docs/commands.md#search-with-no-target)). In an existing project, `adopt` puts the binding rules where each agent gets them, and `stats --order` shows what is left ([adopt](docs/commands.md#adopt)).
 
 ## Compared with other tools
 
