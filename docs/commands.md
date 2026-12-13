@@ -26,6 +26,7 @@ This page gives each command of spec-dna, its options, its behavior and the exit
 | `classify` | Print the proposal of the class of a change, its moment and its reasons | [classify](#classify) |
 | `log` | Print the finished changes | [log](#log) |
 | `stats --sdlc` | Print the indicators of the playbook | [stats](#stats) |
+| `stats --order` | Print how ordered the corpus is | [stats --order](#stats---order) |
 | `layer add`, `layer list` | Add a layer to the configuration, or list the layers | [layer](#layer) |
 | `mv`, `history`, `index` | Move a document, move history sections, generate an index | [mv](#mv), [history](#history), [index](#index) |
 | `transcript` | Count the tokens and the reads of an agent transcript | [transcript](#transcript) |
@@ -69,6 +70,7 @@ spec-dna log
 spec-dna log --since v0.6.0         # only the changes that finished after a revision
 spec-dna stats --sdlc               # the indicators of the playbook, from git and the files
 spec-dna stats --sdlc --group operations   # the same for the changes of a group of areas
+spec-dna stats --order --list       # how ordered the corpus is, with each item
 # a new layer in spec-dna.toml
 spec-dna layer add interfaces --types interface --moved-from intent
 spec-dna layer list                 # each layer, its level and its documents
@@ -1857,9 +1859,12 @@ Exit codes: 0 done; 2 usage; 3 configuration, or a `--since` that is not a commi
 
 ```text
 spec-dna stats --sdlc [--group <name>]
+spec-dna stats --order [--list] [--json]
 ```
 
-`stats --sdlc` prints the leading and the lagging indicators of the playbook under the playbook names. It reads the history of git and the committed files. It reads no working tree, no pull request data and no clock. The one exception is the count of the proof states. With `[evidence] reports` and a code of the group `proof` on, `stats` also reads the report files from the disk. `stats` without `--sdlc` is a usage error (exit code 2).
+`stats` has 2 forms. It needs `--sdlc` or `--order`, not both. With neither, it is a usage error (exit code 2). This section gives `--sdlc`, and [stats --order](#stats---order) gives `--order`.
+
+`stats --sdlc` prints the leading and the lagging indicators of the playbook under the playbook names. It reads the history of git and the committed files. It reads no working tree, no pull request data and no clock. The one exception is the count of the proof states. With `[evidence] reports` and a code of the group `proof` on, `stats` also reads the report files from the disk.
 
 The command rebuilds the life of each change from the commits that touched its `intent.md`, `spec.md` and `plan.md`:
 
@@ -1967,7 +1972,42 @@ With `--json`, the output is one object with the 16 indicators of the table, in 
 - `count` is the number of changes that the value counts. For the 2 leading Test indicators, it is the number of result files and incidents. For the share of partial evidence, it is the number of requirements that need evidence. It is `null` for an indicator that git cannot give.
 - `reason` is `null` for a full value. Each `null` value has a reason.
 
-Exit codes: 0 done; 2 usage, an unknown group, or no `--sdlc`; 3 configuration; 4 git.
+Exit codes: 0 done; 2 usage or an unknown group; 3 configuration; 4 git.
+
+### stats --order
+
+`stats --order` shows how ordered a corpus is. It reads the files of the working tree and git, as `check` and `context` do. So a change that is not committed counts. It uses no model. It has no threshold, and its exit code is no gate. It has no `--group`, `--since` or `--base` option.
+
+```text
+budget debt: 2 documents, 3100 characters over the hard budget
+  requirements: 1 document, 2000 characters
+  decision: 1 document, 1100 characters
+always served: 3 documents, 5200 characters
+coverage: 2 of 3 active requirements pinned by a summary (66.7 percent)
+unread requirement lines: 2
+```
+
+| Line | Value | An item of `--list` |
+| --- | --- | --- |
+| Budget debt | The documents over the hard budget of their type, and the number of characters above it, by type. These are the documents that get SD702, SD703 or SD704 when they are compared with a base. A stub, a generated index and a document with no valid type have no budget. | The path, the characters and the budget of the document |
+| Always served | The documents that `context` serves to each target, and their characters. These are each rule in any layer that is not inactive, with no `applies-to` or with the entry `**`, and each top file with the entry `**`. A document of a layer with `context = "on-request"` is not one of them. | The path and the characters of the document, in the order of the layers |
+| Coverage | The share of active requirements that a `summary` pins. An active requirement is a requirement of an `active` document of the type `requirements`, `interface` or `rule`. A stale pin counts, and `check` reports the stale text. A summary can pin only a requirement of a source layer of the roll-up (the layer `requirements`, or the layers that [`rolls-up`](config.md#the-key-rolls-up) names). So a requirement of a `rule` or `interface` document outside these layers lowers the share, and no correct pin changes that. With no active requirement, the line is `coverage: n/a (no active requirement)`. | The id of each requirement that no summary pins |
+| Unread requirement lines | The lines with a `legacy-keys` token that `check` does not read as a requirement: the data of SD806. A line counts one time, also when the SD806 message counts 2 tokens of it. Without `legacy-keys`, the number is 0. The number does not change with the severity of SD806. | The path, the line and the first token |
+
+A character is a character of the body of a document, as for the budgets.
+
+With `--json`, the output is one object with one key for each line:
+
+```json
+{"budget_debt":{"documents":2,"over":3100,"types":[{"type":"requirements","documents":1,"over":2000},{"type":"decision","documents":1,"over":1100}]},"always_served":{"documents":3,"characters":5200},"coverage":{"pinned":2,"requirements":3,"percent":66.7},"unread_requirements":{"lines":2}}
+```
+
+- `over` is a number of characters above the hard budget. `characters` is a full size.
+- `percent` is `null` with no active requirement.
+- With `--list`, `budget_debt`, `always_served` and `unread_requirements` have an array `items`, and `coverage` has an array `unpinned` of requirement ids.
+- An item of `budget_debt` has `path`, `type`, `characters`, `hard` and `over`. An item of `always_served` has `path` and `characters`. An item of `unread_requirements` has `path`, `line` and `token`.
+
+`stats --order` warns on a pin mismatch. Exit codes: 0 printed; 2 usage; 3 configuration; 4 git.
 
 ## layer
 
@@ -2796,7 +2836,7 @@ The message names the file, the rule and the supported version. An `openspec/` f
 | --- | --- |
 | 0 | Success. For `check`: no new error (with `--all`: no error). For `eval run`: the pass rate is at least `min-pass-rate`. `hook` always exits with 0. `classify` always exits with 0 when it prints, also for a class below its proposal |
 | 1 | `check` found a new error (with `--all`: any error). `evidence stamp` found an unreadable report or no report. `evidence run` stamped a program that exited with another code or refused to stamp (with no `[evidence] reports`, [evidence run](#evidence-run) exits with the code of its program). The preservation check of `mv`, `history` or `index` refused the change. The guard of `refresh` refused a document. A step of `finish` stopped. `approve` made no approval commit (a refusal, an artifact that has the approval already, or a commit that a hook changed). `accept` refused (an edit that `HEAD` does not have, a change with no plan or no intent, or a changed code). `upgrade` or `import` refused or its proof failed. The pass rate of `eval run` is below `min-pass-rate` |
-| 2 | Usage error. Also `evidence run` with no `--` or with no program after it, or `outline` with no path. Also `transcript --change` or `--prices` with no `--cost`, or `transcript --expect` with `--cost`. Also a `transcript --change` that is not a name of a change, or a prices file of `transcript` that is not valid. Also a refusal of `layer add` (it changes nothing). Also an unknown `--group` of `status`, `stats` or `context`. Also a `classify` with `--group` or with a slug that is not the name of a folder, or `stats` without `--sdlc`. Also an unknown id or an unknown harness arm of `eval run`. Also `--arms` with no arm or more than 3, `--arms` with `--ab`, or `--no-isolate` with `--arms` or `--harness`. Also a `--compare` that is not 2 arms of its files, or an `index` of a place that gives no type. Also a `refresh` with `--all` and `--holds`, with no id, or with an id that is not a roll-up document. Also a `finish` with a `--holds` id that is no due roll-up document. Also a `new summary` of an area that has no folder. Also a `new` or `mv` into an area that differs from a name of `areas` only in case. Also an `import` with a missing layer for a type that it writes or for `--keep research` |
+| 2 | Usage error. Also `evidence run` with no `--` or with no program after it, or `outline` with no path. Also `transcript --change` or `--prices` with no `--cost`, or `transcript --expect` with `--cost`. Also a `transcript --change` that is not a name of a change, or a prices file of `transcript` that is not valid. Also a refusal of `layer add` (it changes nothing). Also an unknown `--group` of `status`, `stats` or `context`. Also a `classify` with `--group` or with a slug that is not the name of a folder, or `stats` with neither or both of `--sdlc` and `--order`, or `stats --list` without `--order`. Also an unknown id or an unknown harness arm of `eval run`. Also `--arms` with no arm or more than 3, `--arms` with `--ab`, or `--no-isolate` with `--arms` or `--harness`. Also a `--compare` that is not 2 arms of its files, or an `index` of a place that gives no type. Also a `refresh` with `--all` and `--holds`, with no id, or with an id that is not a roll-up document. Also a `finish` with a `--holds` id that is no due roll-up document. Also a `new summary` of an area that has no folder. Also a `new` or `mv` into an area that differs from a name of `areas` only in case. Also an `import` with a missing layer for a type that it writes or for `--keep research` |
 | 3 | Configuration error: no valid `spec-dna.toml`, a different version pin (see [The binary of the pin](#the-binary-of-the-pin)). Also an unknown base revision (for `log`: an unknown `--since`), or no git repository. No valid `spec-dna.toml` includes these cases: 2 names in `areas` that differ only in case, and `evidence stamp` with no `[evidence] reports`. They also include a glob of `[evidence] reports` that is absolute or has `..`, and `[evidence] reliable-for` other than `none` with no `reports`. For `check`: also a base that pins a version before 0.4.0, or that `upgrade` cannot plan. For `upgrade`: also a form that it cannot edit, or a bad `--pin-file`. For `finish`: also an `accepted` change with no base. For `import`: no project, an unknown layout or a bad file of `--areas`. For `eval run`, `--ab` and `--arms`: also an invalid eval or an estimate above the cap. Also a stop by the cap or by the floor of free space, or a `claude` that is absent. For `eval verdict --compare`: a file that is no result of `eval run --arms`, or a run of one eval in one arm that 2 files hold |
 | 4 | Git or file system error. For `finish`: a write failed, and the message lists the files. For `approve`: the commit failed, and the file has its old text. For `import`: a failed `git mv` or write, and the message gives the commands that restore the tree. For `eval run`: the temporary folder, the copy, the base commit or the result file. For `evidence run`: the program cannot start. For `evidence stamp`, `evidence run` and `check --reports`: a folder of reports that exists and cannot be read |
 | 5 | A target names no document, section or requirement. For `context`, a positional target with no extension that has the first folder of a document id also counts, as a mistyped id. Other targets with a `/` or an extension are code paths. For `refresh`: an id names no document. For `finish`, `next`, `classify`, `approve` and `accept`: no folder for the slug, and for `approve` also no file of the artifact. For `transcript --cost`: `--change` names no change. For `outline`: a path has `..`, is outside the repository, or names no file |

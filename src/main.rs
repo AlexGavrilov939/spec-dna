@@ -61,6 +61,7 @@ mod lifecycle;
 mod lint;
 mod model;
 mod mv;
+mod order;
 mod out;
 mod outline;
 mod owners;
@@ -524,8 +525,8 @@ not a commit, 4 git.",
     ),
     (
         "stats",
-        "stats --sdlc [--group <name>]",
-        "Prints the leading and the lagging indicators of the playbook under the
+        "stats --sdlc [--group <name>]\nstats --order [--list] [--json]",
+        "With --sdlc, prints the leading and the lagging indicators of the playbook under the
 playbook names. It reads git and the committed files only: the plan and
 design times, the survival rate of the intents, the spec commits after the
 first plan commit, the time from plan approval to the merged pull request,
@@ -538,10 +539,19 @@ the same commit removes no other file of the folder (see log): stats drops
 that change. An indicator
 that git cannot give prints n/a with the reason, and --json has value null
 and a reason. With --group, it counts only the changes that have an area of
-the group. An unknown group is a usage error, and so is stats without --sdlc.
+the group. An unknown group is a usage error.
 With the policy none, it says that the change process is off and gives no
-indicator. Exit codes: 2 usage, unknown group or no --sdlc, 3 configuration,
-4 git.",
+indicator.
+
+With --order, prints how ordered the corpus of the working tree is: the budget
+debt (the documents and the characters over the hard budget, by type), the
+documents that `context` serves to each target (count and characters), the
+share of active requirements that a summary pins, and the number of
+unread requirement lines, which `check` does not read (SD806). --list names
+each item. It has no threshold, and its exit code is no gate.
+
+stats needs --sdlc or --order, not both. Exit codes: 0 printed, 2 usage or
+unknown group, 3 configuration, 4 git.",
     ),
     (
         "eval",
@@ -751,6 +761,9 @@ struct Args {
     group: Option<String>,
     since: Option<String>,
     sdlc: bool,
+    /// `--order` and `--list` of `stats`.
+    order: bool,
+    list: bool,
     runs: Option<u32>,
     min_pass_rate: Option<f64>,
     max_total_usd: Option<f64>,
@@ -864,6 +877,8 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
         group: None,
         since: None,
         sdlc: false,
+        order: false,
+        list: false,
         runs: None,
         min_pass_rate: None,
         max_total_usd: None,
@@ -954,6 +969,8 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
             "--group" => a.group = Some(value("--group")?),
             "--since" => a.since = Some(value("--since")?),
             "--sdlc" => a.sdlc = true,
+            "--order" => a.order = true,
+            "--list" => a.list = true,
             "--isolate" => a.isolate = true,
             "--ab" => a.ab = true,
             "--no-isolate" => a.no_isolate = true,
@@ -1160,6 +1177,11 @@ fn run(a: Args) -> Result<u8, Fatal> {
     }
     if a.sdlc && !matches!(a.command.as_str(), "stats" | "log") {
         return Err(Fatal::Usage("--sdlc is an option of `stats`".into()));
+    }
+    for (given, name) in [(a.order, "--order"), (a.list, "--list")] {
+        if given && a.command != "stats" {
+            return Err(Fatal::Usage(format!("{name} is an option of `stats`")));
+        }
     }
     if a.command != "eval" && a.release {
         return Err(Fatal::Usage(
@@ -5127,19 +5149,41 @@ fn eval_verdict_cmd(repo: &Repo, cfg: &config::Config, json: bool) -> Result<u8,
 }
 
 /// `stats --sdlc [--group <name>]`: the indicators of the playbook
-/// (`sdlc.rs`).
+/// (`sdlc.rs`). `stats --order [--list]`: the order of the corpus
+/// (`order.rs`).
 fn stats(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     expect_args(a, 0, 0)?;
-    if !a.sdlc {
+    if a.sdlc == a.order {
         return Err(Fatal::Usage(
-            "`stats` needs --sdlc: `spec-dna stats --sdlc [--group <name>]` prints the indicators of the playbook"
+            "`stats` needs --sdlc or --order, not both: `spec-dna stats --sdlc [--group <name>]` prints the indicators of the playbook, and `spec-dna stats --order [--list]` prints how ordered the corpus is"
                 .into(),
         ));
+    }
+    if a.list && !a.order {
+        return Err(Fatal::Usage(
+            "--list is an option of `stats --order`".into(),
+        ));
+    }
+    if a.group.is_some() && a.order {
+        return Err(Fatal::Usage("`stats --order` has no --group option".into()));
     }
     for (given, name) in [(a.since.is_some(), "--since"), (a.base.is_some(), "--base")] {
         if given {
             return Err(Fatal::Usage(format!("`stats` has no {name} option")));
         }
+    }
+    if a.order {
+        let (cfg, c) = load_head(repo, a)?;
+        let order = order::measure(&cfg, &c);
+        print!(
+            "{}",
+            if a.json {
+                order.json(a.list)
+            } else {
+                order.text(a.list)
+            }
+        );
+        return Ok(0);
     }
     let cfg = repo.load_config()?;
     warn_pin(repo, &cfg);

@@ -10,6 +10,7 @@ status: approved
 - `spec-dna.toml` The pin 0.10.0, in the commit of the version.
 - `src/main.rs` The forms of `stats`, `context`, `mv` and the command `adopt`.
 - `src/order.rs` `stats --order` (a new file).
+- `src/model.rs` The requirement lines that `check` does not read.
 - `src/renames.rs` The renames of the diff and the match of 2 texts (a new file).
 - `src/adopt.rs` `adopt` (a new file).
 - `src/context.rs` The search with no target, the documents that are always served and the cap of the rules.
@@ -70,8 +71,8 @@ status: approved
 The rules are the rules of [the spec](spec.md). `R:` names the responsible agent of each task. The slices land in the order of the owner. Each slice passes its tests alone.
 
 - [ ] t1: Set the version 0.10.0 and the pin in one commit. R: `release-engineer`. Files: `Cargo.toml`, `Cargo.lock`, `spec-dna.toml`. Verify: `cargo run --quiet -- --version` prints `spec-dna 0.10.0`.
-- [ ] t2: Write one function for the documents that `context` serves to each target, and `stats --order` (rules 1 to 3). R: `core-engineer`. Files: `src/order.rs`, `src/context.rs`, `src/main.rs`. Verify: `cargo build` passes.
-- [ ] t3: Test `stats --order` and write its page. R: `core-engineer`. Files: `tests/stats_order.rs`, `docs/commands.md`. Verify: `cargo test --test stats_order` passes.
+- [x] t2: Write one function for the documents that `context` serves to each target, and `stats --order` (rules 1 to 3). R: `core-engineer`. Files: `src/order.rs`, `src/context.rs`, `src/main.rs`. Verify: `cargo build` passes.
+- [x] t3: Test `stats --order` and write its page. R: `core-engineer`. Files: `tests/stats_order.rs`, `docs/commands.md`. Verify: `cargo test --test stats_order` passes.
 - [ ] t4: Write the renames of the diff and the match of 2 texts (rule 6). R: `diagnostics-engineer`. Files: `src/renames.rs`, `src/main.rs`. Verify: the unit tests of `renames` pass.
 - [ ] t5: Accept the type change in SD205 and close issue #283 in the budget check (rules 4 and 5). R: `diagnostics-engineer`. Files: `src/check.rs`, `src/diag.rs`, `tests/type_change.rs`. Verify: `cargo test --test type_change --test in_force` passes.
 - [ ] t6: Write `mv --type` (rule 7). R: `hygiene-engineer`. Files: `src/mv.rs`, `src/split.rs`, `src/main.rs`. Verify: `cargo test --test type_change` passes.

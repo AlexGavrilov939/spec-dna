@@ -413,6 +413,35 @@ impl Places {
     }
 }
 
+/// The rule of the first tier for one document: a rule that is not inactive,
+/// with no `applies-to` or with an entry that is in scope (`named`), or a top
+/// file (`top`) with an entry that is in scope. The `context` key of the layer
+/// is not part of the rule.
+fn in_first_tier(d: &Doc, top: bool, named: bool) -> bool {
+    let rule = d.ty == DocType::Rule && (d.applies_to.is_empty() || named);
+    (rule || (top && d.ty.is_normative() && named)) && !d.is_inactive()
+}
+
+/// The documents that `context` serves to each target, as its first tier does
+/// (ADR 0045, "SD907"), in the order of their layers: each rule in any layer
+/// that is not inactive, with no `applies-to` or with the entry `**`, and each
+/// top file with the entry `**`. A document of a layer with `context =
+/// "on-request"` is not one of them. `places` has no group (`--group`).
+pub fn always_served(c: &Corpus, places: &Places) -> Vec<u32> {
+    let mut docs: Vec<u32> = c
+        .docs
+        .iter()
+        .enumerate()
+        .filter(|&(i, d)| {
+            let named = d.applies_to.iter().any(|p| p == "**");
+            !places.on_request[i] && in_first_tier(d, places.top[i], named)
+        })
+        .map(|(i, _)| i as u32)
+        .collect();
+    docs.sort_by_key(|&d| places.rank(d));
+    docs
+}
+
 /// A query for the ranking: its terms, and the working tree that spec-dna
 /// reads the sections from.
 pub struct Query<'a> {
@@ -846,15 +875,12 @@ pub fn assemble(
             .iter()
             .any(|p| scopes.iter().any(|s| crate::glob::matches_scope(p, s)))
     };
-    let is_top = |i: usize| places.top[i] && c.docs[i].ty.is_normative();
     let mut first: Vec<u32> = c
         .docs
         .iter()
         .enumerate()
         .filter(|(i, d)| {
-            let rule = d.ty == DocType::Rule && (d.applies_to.is_empty() || matches_scope(d));
-            (rule || (is_top(*i) && matches_scope(d)))
-                && !d.is_inactive()
+            in_first_tier(d, places.top[*i], matches_scope(d))
                 && !entry_docs.contains(&(*i as u32))
                 && !hold(*i as u32)
         })

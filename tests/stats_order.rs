@@ -1,0 +1,456 @@
+//! Integration tests of `spec-dna stats --order` (ADR 0045, "`stats --order`";
+//! rules 1 to 3 of the change `existing-projects`). Each test builds a small
+//! project with the default layer graph in a temporary repository.
+
+mod common;
+
+use common::Repo;
+
+const MIXED: &str = "profile = \"standard\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n";
+
+const LAYERS: &str = "[layers.foundation]\ntypes = [\"product\", \"system\", \"terms\"]\nfiles = [\"product.md\", \"system.md\", \"terms.md\"]\n\n[layers.requirements]\ntypes = [\"requirements\"]\n\n[layers.summaries]\ntypes = [\"summary\"]\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n";
+
+/// A budget of 100 soft and 200 hard characters for requirements and
+/// decisions.
+const SMALL: &str = "[budgets.requirements]\nsoft = 100\nhard = 200\n\n[budgets.decision]\nsoft = 100\nhard = 200\n";
+
+fn filler(n: usize) -> String {
+    "word ".repeat(n)
+}
+
+fn requirements(status: &str, items: &str) -> String {
+    format!("---\nstatus: {status}\n---\n# Pumps\n\n## Requirements\n\n{items}")
+}
+
+/// A rule whose text has the word `marker`, which no other document has.
+fn rule(front: &str, marker: &str) -> String {
+    format!("---\nstatus: active\n{front}---\n# A rule\n\nEach valve has a label {marker}.\n")
+}
+
+/// A top file whose text has the word `marker`.
+fn top(front: &str, marker: &str) -> String {
+    format!("---\nstatus: active\n{front}---\n# A top file\n\nThe product moves water {marker}.\n")
+}
+
+fn order(r: &Repo, extra: &[&str]) -> String {
+    let mut args = vec!["stats", "--order"];
+    args.extend_from_slice(extra);
+    let (code, out, err) = r.run(&args);
+    assert_eq!(code, 0, "{args:?}: {out}{err}");
+    out
+}
+
+/// The line of the output that starts with `head`.
+fn line<'a>(out: &'a str, head: &str) -> &'a str {
+    out.lines()
+        .find(|l| l.starts_with(head))
+        .unwrap_or_else(|| panic!("no line `{head}` in: {out}"))
+}
+
+#[test]
+fn an_empty_project_gives_zeros_and_no_share() {
+    let r = Repo::with_config(MIXED);
+    r.commit("base");
+    assert_eq!(
+        order(&r, &[]),
+        concat!(
+            "budget debt: 0 documents, 0 characters over the hard budget\n",
+            "always served: 0 documents, 0 characters\n",
+            "coverage: n/a (no active requirement)\n",
+            "unread requirement lines: 0\n",
+        )
+    );
+    assert_eq!(
+        order(&r, &["--json"]),
+        concat!(
+            r#"{"budget_debt":{"documents":0,"over":0,"types":[]},"#,
+            r#""always_served":{"documents":0,"characters":0},"#,
+            r#""coverage":{"pinned":0,"requirements":0,"percent":null},"#,
+            r#""unread_requirements":{"lines":0}}"#,
+            "\n",
+        )
+    );
+}
+
+/// The `characters` and the `hard` budget of each document that `check --all`
+/// reports over its hard budget (SD702 and SD704).
+fn check_debt(r: &Repo) -> Vec<(String, u64, u64)> {
+    let (_, out, err) = r.run(&["check", "--all"]);
+    let mut found = Vec::new();
+    for l in format!("{out}{err}").lines() {
+        if !(l.contains(" SD702 ") || l.contains(" SD704 ")) || !l.contains("over the hard") {
+            continue;
+        }
+        let path = l.split(':').next().unwrap().to_string();
+        let head = l
+            .split(" characters, over the hard budget of ")
+            .collect::<Vec<_>>();
+        let chars = head[0].rsplit(' ').next().unwrap().parse().unwrap();
+        let hard = head[1].split(' ').next().unwrap().parse().unwrap();
+        found.push((path, chars, hard));
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn budget_debt_is_the_documents_over_the_hard_budget_by_type() {
+    let r = Repo::with_config(&format!("{MIXED}\n{SMALL}"));
+    let item = format!("- **flow**: The pump SHALL move water. {}\n", filler(60));
+    r.write("docs/requirements/pumps.md", &requirements("active", &item));
+    r.write(
+        "docs/requirements/small.md",
+        &requirements("active", "- **a**: The pump SHALL stop.\n"),
+    );
+    r.write(
+        "docs/decisions/0001-pumps.md",
+        &format!("---\nstatus: proposed\n---\n# Pumps\n\n## Context\n\n{}\n\n## Decision\n\nUse 2 pumps.\n", filler(80)),
+    );
+    r.commit("base");
+    let found = check_debt(&r);
+    assert_eq!(found.len(), 2, "{found:?}");
+    let over: u64 = found.iter().map(|(_, c, h)| c - h).sum();
+
+    let out = order(&r, &[]);
+    assert_eq!(
+        line(&out, "budget debt:"),
+        format!("budget debt: 2 documents, {over} characters over the hard budget"),
+    );
+    let of = |path: &str| {
+        let (_, c, h) = found.iter().find(|(p, _, _)| p == path).unwrap();
+        (*c, *h, c - h)
+    };
+    let (dc, dh, dover) = of("docs/decisions/0001-pumps.md");
+    let (rc, rh, rover) = of("docs/requirements/pumps.md");
+    assert!(
+        out.contains(&format!(
+            "\n  requirements: 1 document, {rover} characters\n"
+        )),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("\n  decision: 1 document, {dover} characters\n")),
+        "{out}"
+    );
+    assert!(!out.contains("docs/"), "no item without --list: {out}");
+
+    let listed = order(&r, &["--list"]);
+    for want in [
+        format!(
+            "\n    docs/requirements/pumps.md: {rc} characters, {rover} over the hard budget of {rh}\n"
+        ),
+        format!(
+            "\n    docs/decisions/0001-pumps.md: {dc} characters, {dover} over the hard budget of {dh}\n"
+        ),
+    ] {
+        assert!(listed.contains(&want), "no {want:?} in: {listed}");
+    }
+
+    let json = order(&r, &["--json"]);
+    assert!(
+        json.starts_with(&format!(
+            "{{\"budget_debt\":{{\"documents\":2,\"over\":{over},\"types\":["
+        )),
+        "{json}"
+    );
+    assert!(
+        json.contains(&format!(
+            "{{\"type\":\"requirements\",\"documents\":1,\"over\":{rover}}}"
+        )),
+        "{json}"
+    );
+    let listed = order(&r, &["--list", "--json"]);
+    assert!(
+        listed.contains(&format!(
+            "{{\"path\":\"docs/requirements/pumps.md\",\"type\":\"requirements\",\"characters\":{rc},\"hard\":{rh},\"over\":{rover}}}"
+        )),
+        "{listed}"
+    );
+}
+
+#[test]
+fn it_reads_the_working_tree_and_writes_nothing() {
+    let r = Repo::with_config(&format!("{MIXED}\n{SMALL}"));
+    r.commit("base");
+    let item = format!("- **flow**: The pump SHALL move water. {}\n", filler(60));
+    r.write("docs/requirements/pumps.md", &requirements("active", &item));
+    let before = r.git_out(&["status", "--porcelain", "-uall"]);
+    let out = order(&r, &[]);
+    assert!(
+        line(&out, "budget debt:").starts_with("budget debt: 1 document, "),
+        "{out}"
+    );
+    assert_eq!(r.git_out(&["status", "--porcelain", "-uall"]), before);
+}
+
+/// The paths that `--list` names under `always served`.
+fn served(r: &Repo) -> Vec<String> {
+    let out = order(r, &["--list"]);
+    out.lines()
+        .skip_while(|l| !l.starts_with("always served:"))
+        .skip(1)
+        .take_while(|l| l.starts_with("  "))
+        .map(|l| l.trim().split(':').next().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn always_served_is_what_the_first_tier_of_context_gives_to_each_target() {
+    let r = Repo::with_config(MIXED);
+    r.write("docs/rules/plain.md", &rule("", "mplain"));
+    r.write(
+        "docs/rules/star.md",
+        &rule("applies-to: [\"**\"]\n", "mstar"),
+    );
+    r.write(
+        "docs/rules/scoped.md",
+        &rule("applies-to: [\"src/**\"]\n", "mscoped"),
+    );
+    r.write(
+        "docs/rules/retired.md",
+        "---\nstatus: retired\n---\n# Old\n\nAn old text mretired.\n",
+    );
+    r.write(
+        "docs/product.md",
+        &top("applies-to: [\"**\"]\n", "mproduct"),
+    );
+    r.write("docs/system.md", &top("", "msystem"));
+    r.write(
+        "docs/terms.md",
+        &top("applies-to: [\"src/**\"]\n", "mterms"),
+    );
+    r.write(
+        "docs/requirements/pumps.md",
+        &requirements("active", "- **a**: The pump SHALL stop.\n"),
+    );
+    r.write("lib/other.txt", "text\n");
+    r.commit("base");
+
+    // The order of the layers: `foundation` and `rules` have the level 0, and
+    // `foundation` comes first in the graph.
+    assert_eq!(
+        served(&r),
+        [
+            "docs/product.md",
+            "docs/rules/plain.md",
+            "docs/rules/star.md"
+        ]
+    );
+    let out = order(&r, &[]);
+    assert!(
+        line(&out, "always served:").starts_with("always served: 3 documents, "),
+        "{out}"
+    );
+
+    // A code path and a document that no scoped `applies-to` matches.
+    for target in ["lib/other.txt", "requirements/pumps"] {
+        let (code, ctx, err) = r.run(&["context", target, "--budget", "100000"]);
+        assert_eq!(code, 0, "{ctx}{err}");
+        for marker in ["mproduct", "mplain", "mstar"] {
+            assert!(ctx.contains(marker), "{target}: no {marker}: {ctx}");
+        }
+        for marker in ["msystem", "mterms", "mscoped", "mretired"] {
+            assert!(!ctx.contains(marker), "{target}: {marker}: {ctx}");
+        }
+    }
+}
+
+#[test]
+fn the_characters_of_the_served_documents_are_their_body_characters() {
+    let r = Repo::with_config(MIXED);
+    r.write("docs/rules/plain.md", &rule("", "mfirst"));
+    r.commit("base");
+    let one = order(&r, &["--list"]);
+    let chars: u64 = one
+        .lines()
+        .find(|l| l.starts_with("  docs/rules/plain.md: "))
+        .and_then(|l| l.split(' ').nth(3))
+        .unwrap_or_else(|| panic!("{one}"))
+        .parse()
+        .unwrap();
+    assert!(chars > 10, "{one}");
+    assert_eq!(
+        line(&one, "always served:"),
+        format!("always served: 1 document, {chars} characters")
+    );
+    assert!(
+        order(&r, &["--list", "--json"]).contains(&format!(
+            "\"always_served\":{{\"documents\":1,\"characters\":{chars},\"items\":[{{\"path\":\"docs/rules/plain.md\",\"characters\":{chars}}}]}}"
+        )),
+    );
+}
+
+#[test]
+fn a_document_of_an_on_request_layer_is_not_always_served() {
+    let r = Repo::with_config(
+        "profile = \"standard\"\n\n[layers.rules]\ntypes = [\"rule\"]\ncontext = \"on-request\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n",
+    );
+    r.write("docs/rules/plain.md", &rule("", "mfirst"));
+    r.commit("base");
+    assert_eq!(served(&r), Vec::<String>::new());
+}
+
+#[test]
+fn coverage_is_the_share_of_active_requirements_that_a_summary_pins() {
+    let r = Repo::with_config(&format!("profile = \"standard\"\n\n{LAYERS}"));
+    r.write(
+        "docs/requirements/valves/closing.md",
+        &requirements(
+            "active",
+            "- **close**: The valve SHALL close.\n- **angle**: The valve SHALL NOT open more.\n",
+        ),
+    );
+    r.write(
+        "docs/requirements/zones/zones.md",
+        &requirements(
+            "active",
+            "- **count**: The controller SHALL support 8 zones.\n",
+        ),
+    );
+    r.write(
+        "docs/requirements/zones/later.md",
+        &requirements("draft", "- **later**: The controller SHALL wait.\n"),
+    );
+    let (code, out, err) = r.run(&["new", "summary", "valves"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("base");
+    let out = order(&r, &["--list"]);
+    assert_eq!(
+        line(&out, "coverage:"),
+        "coverage: 2 of 3 active requirements pinned by a summary (66.7 percent)"
+    );
+    assert!(
+        out.contains("\n  not pinned: requirements/zones/zones#count\n"),
+        "{out}"
+    );
+    assert!(!out.contains("not pinned: requirements/valves"), "{out}");
+    let json = order(&r, &["--list", "--json"]);
+    assert!(
+        json.contains("\"coverage\":{\"pinned\":2,\"requirements\":3,\"percent\":66.7,\"unpinned\":[\"requirements/zones/zones#count\"]}"),
+        "{json}"
+    );
+
+    // A stale pin still pins: `check` reports the stale text.
+    let text = r.read("docs/requirements/valves/closing.md");
+    r.write(
+        "docs/requirements/valves/closing.md",
+        &text.replace("SHALL close.", "SHALL close fast."),
+    );
+    assert_eq!(
+        line(&order(&r, &[]), "coverage:"),
+        "coverage: 2 of 3 active requirements pinned by a summary (66.7 percent)"
+    );
+}
+
+const LEGACY: &str = "profile = \"standard\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\nlegacy-keys = [\"R-{n}\"]\n";
+
+/// The count that the SD806 message of the document `path` gives.
+fn sd806_count(r: &Repo, path: &str) -> u64 {
+    let (_, out, err) = r.run(&["check", "--all"]);
+    let text = format!("{out}{err}");
+    let l = text
+        .lines()
+        .find(|l| l.starts_with(path) && l.contains(" SD806 "))
+        .unwrap_or_else(|| panic!("no SD806 for {path}: {text}"));
+    l.split(" SD806 ")
+        .nth(1)
+        .unwrap()
+        .split(' ')
+        .find_map(|w| w.parse().ok())
+        .unwrap()
+}
+
+#[test]
+fn unread_requirement_lines_are_the_lines_of_the_sd806_warning() {
+    let r = Repo::with_config(LEGACY);
+    // Some requirements are read, and 2 lines are not.
+    r.write(
+        "docs/requirements/some.md",
+        "---\nstatus: active\n---\n# Some\n\n## Requirements\n\n- **R-1**: The pump SHALL stop.\n- R-2 The pump SHALL start.\n\n| Id | Text |\n| --- | --- |\n| R-3 | The pump SHALL wait. |\n",
+    );
+    r.commit("base");
+    assert_eq!(sd806_count(&r, "docs/requirements/some.md"), 2);
+    let out = order(&r, &["--list"]);
+    assert_eq!(
+        line(&out, "unread requirement lines:"),
+        "unread requirement lines: 2"
+    );
+    assert!(
+        out.contains("\n  docs/requirements/some.md:9: R-2\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("\n  docs/requirements/some.md:13: R-3\n"),
+        "{out}"
+    );
+    let json = order(&r, &["--list", "--json"]);
+    assert!(
+        json.contains("\"unread_requirements\":{\"lines\":2,\"items\":[{\"path\":\"docs/requirements/some.md\",\"line\":9,\"token\":\"R-2\"}"),
+        "{json}"
+    );
+}
+
+#[test]
+fn a_document_with_no_read_requirement_counts_each_line_with_a_key() {
+    let r = Repo::with_config(LEGACY);
+    // 3 tokens on 2 lines: the unit of `stats` is the line.
+    r.write(
+        "docs/requirements/none.md",
+        "---\nstatus: active\n---\n# None\n\n## Requirements\n\nR-1 and R-2 hold.\n\nR-3 holds.\n",
+    );
+    r.commit("base");
+    assert_eq!(sd806_count(&r, "docs/requirements/none.md"), 3);
+    assert_eq!(
+        line(&order(&r, &[]), "unread requirement lines:"),
+        "unread requirement lines: 2"
+    );
+}
+
+#[test]
+fn a_usage_error_is_exit_code_2_and_comes_before_the_configuration() {
+    let r = Repo::with_config("this is not a configuration = [\n");
+    for args in [
+        &["stats"][..],
+        &["stats", "--order", "--sdlc"],
+        &["stats", "--order", "--group", "a"],
+        &["stats", "--order", "--since", "HEAD"],
+        &["stats", "--order", "--base", "HEAD"],
+        &["stats", "--order", "extra"],
+        &["stats", "--sdlc", "--list"],
+        &["stats", "--list"],
+        &["check", "--order"],
+        &["log", "--order"],
+        &["check", "--list"],
+    ] {
+        let (code, out, err) = r.run(args);
+        assert_eq!(code, 2, "{args:?}: {out}{err}");
+        assert_eq!(out, "", "{args:?}");
+    }
+    let (_, _, err) = r.run(&["stats"]);
+    assert!(err.contains("--sdlc") && err.contains("--order"), "{err}");
+}
+
+#[test]
+fn a_bad_configuration_is_exit_code_3_and_a_git_error_is_exit_code_4() {
+    let r = Repo::with_config("this is not a configuration = [\n");
+    let (code, _, err) = r.run(&["stats", "--order"]);
+    assert_eq!(code, 3, "{err}");
+
+    let r = Repo::with_config(MIXED);
+    r.commit("base");
+    r.write(".git/index", "not an index");
+    let (code, out, err) = r.run(&["stats", "--order"]);
+    assert_eq!(code, 4, "{out}{err}");
+}
+
+#[test]
+fn the_help_lists_the_order_form() {
+    let r = Repo::new();
+    let (code, out, _) = r.run(&["--help"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("stats --order [--list] [--json]"), "{out}");
+    let (code, out, _) = r.run(&["stats", "--help"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("stats --order [--list] [--json]"), "{out}");
+    assert!(out.contains("unread requirement lines"), "{out}");
+}

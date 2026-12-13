@@ -267,6 +267,10 @@ pub struct Doc {
     /// none.
     pub implements: Option<(String, u32)>,
     pub issues: Vec<Issue>,
+    /// The requirement lines that spec-dna does not read, each with its line
+    /// number and its first `legacy-keys` token: the data of SD806. One entry
+    /// for each line. `stats --order` counts them.
+    pub unread: Vec<(u32, String)>,
     /// Indices into `parsed.reqs` of the valid requirements.
     pub reqs: Vec<usize>,
     /// For a decision, the chunks whose heading is one of the required
@@ -851,6 +855,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
             from: None,
             implements: None,
             issues,
+            unread: Vec::new(),
             reqs: Vec::new(),
             outcome: Vec::new(),
             amendments: Vec::new(),
@@ -1092,6 +1097,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
         .collect();
 
     let mut reqs = Vec::new();
+    let mut unread: Vec<(u32, String)> = Vec::new();
     if ty.has_requirements() {
         let mut seen: Vec<&str> = Vec::new();
         for (i, r) in parsed.reqs.iter().enumerate() {
@@ -1160,6 +1166,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
         {
             // Some requirements are in a syntax that spec-dna reads, and
             // others are not.
+            unread.extend(missed.iter().map(|t| (t.line, t.text.clone())));
             issues.push(Issue {
                 code: Code::RequirementsUnrecognized,
                 line: first.line,
@@ -1177,6 +1184,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
                 .iter()
                 .filter(|t| root.legacy_keys.iter().any(|p| p.is_match(&t.text)))
                 .collect();
+            unread.extend(legacy.iter().map(|t| (t.line, t.text.clone())));
             if let Some(first) = legacy.first() {
                 issues.push(Issue {
                     code: Code::RequirementsUnrecognized,
@@ -1191,6 +1199,8 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
             }
         }
     }
+    unread.sort_by_key(|u| u.0);
+    unread.dedup_by_key(|u| u.0);
     // Each group of required headings needs one matching section (SD305).
     // The chunks that match the first group are the outcome of a decision.
     let mut matched: Vec<usize> = Vec::new();
@@ -1278,6 +1288,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
         from,
         implements,
         issues,
+        unread,
         reqs,
         outcome,
         amendments,
