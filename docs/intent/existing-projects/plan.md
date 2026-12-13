@@ -70,7 +70,7 @@ status: approved
 
 The rules are the rules of [the spec](spec.md). `R:` names the responsible agent of each task. The slices land in the order of the owner. Each slice passes its tests alone.
 
-- [ ] t1: Set the version 0.10.0 and the pin in one commit. R: `release-engineer`. Files: `Cargo.toml`, `Cargo.lock`, `spec-dna.toml`. Verify: `cargo run --quiet -- --version` prints `spec-dna 0.10.0`.
+- [x] t1: Set the version 0.10.0 and the pin in one commit. R: `release-engineer`. Files: `Cargo.toml`, `Cargo.lock`, `spec-dna.toml`. Verify: `cargo run --quiet -- --version` prints `spec-dna 0.10.0`.
 - [x] t2: Write one function for the documents that `context` serves to each target, and `stats --order` (rules 1 to 3). R: `core-engineer`. Files: `src/order.rs`, `src/context.rs`, `src/main.rs`. Verify: `cargo build` passes.
 - [x] t3: Test `stats --order` and write its page. R: `core-engineer`. Files: `tests/stats_order.rs`, `docs/commands.md`. Verify: `cargo test --test stats_order` passes.
 - [x] t4: Write the renames of the diff and the match of 2 texts (rule 6). R: `diagnostics-engineer`. Files: `src/renames.rs`, `src/main.rs`. Verify: the unit tests of `renames` pass.
