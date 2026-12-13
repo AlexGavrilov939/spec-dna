@@ -2843,6 +2843,9 @@ It never commits, never deletes a document and never changes `AGENTS.md` or `CLA
 | --- | --- |
 | `--dry-run` | Print the candidates, the plan of the answers and the proof, and write nothing |
 | `--answers <file>` | Take the answers from a TOML file, and ask no question |
+| `--json` | Print [one JSON object](#the-object-of---json) in place of the text |
+
+`--json` asks no question, so it needs `--answers` or `--dry-run`.
 
 Without a terminal, `adopt` needs `--answers` or `--dry-run`. In other cases it stops with exit code 2. It needs none if no candidate can get a type, no document in debt can be split and the budget keys are written.
 
@@ -2897,11 +2900,14 @@ The debt is the set of documents over their hard budget. `adopt` lists each one 
 
 For each document that you select, `adopt` splits it as [`mv <doc> --split`](#mv) does: one new document for each level 2 section. A decision keeps its locked text, so only its amendment and history sections move, into a research document. A link of a locked text to a moved section takes the new place.
 
-These documents do not split. The output names each one under `Not changed`:
+These documents need no change, and a `note:` line names each one:
 
 - a document that is not over its hard budget;
-- a document that the same run gives another type. Merge that change first, then run `adopt` again. In 1 change, `check` gives SD205 for a type change with a split;
-- a document with no section that can move;
+- a document with no section that can move.
+
+These splits cannot be made, and they [stop the run](#the-change-and-the-proof):
+
+- the split of a document that the same run gives another type. In 1 change, `check` gives SD205 for a type change with a split. Set the split to `keep`, merge the type change, then split the document;
 - a split that fails a check. In `strict`, for example, a part over the hard budget is a new SD704.
 
 In `lite` and `standard`, a part over the hard budget is debt, and a `note:` line names it.
@@ -2912,7 +2918,7 @@ In `lite` and `standard`, a part over the hard budget is debt, and a `note:` lin
 
 A change of `spec-dna.toml` is a pull request of its own (SD503). So the documents change first. A run with a document change does not write `spec-dna.toml`, and the output says so. A run with no document change writes only `spec-dna.toml`. Merge the documents before you commit `spec-dna.toml`: on 1 branch, `check --base` sees both and gives SD503.
 
-`adopt` adds the keys under a `[budgets]` header, or adds the table at the end of the file. For another form of the budgets, such as an inline table, it writes nothing and prints the 2 lines.
+`adopt` adds the keys under a `[budgets]` header, or adds the table at the end of the file. For another form of the budgets, such as an inline table, it writes nothing, prints the 2 lines and exits with code 1.
 
 ### The answers file
 
@@ -2943,7 +2949,9 @@ A key that names no document, and a type that the list does not offer, stop `ado
 
 `adopt` changes each type as [`mv <doc> --type`](#mv) does. Thus it adds the required headings, and it moves a file whose place gave its old type, also out of a root of one type. The plan shows the new path. It moves a `product`, `system` or `terms` document to the top file of its root and gives it `applies-to: ["**"]`. From a root of another type, the top file is the one of the [new root](#the-new-root-of-a-type-change). It edits each link to a moved file in the documents.
 
-`adopt` checks the selected documents in the sequence of their paths, each with the documents that it took before. A document that fails a check keeps its type, and the output names it with the reason under `Not changed`. In `strict`, for example, a procedure with a bold requirement and no test cannot become a rule (SD608). `adopt` then changes the other documents. So if 2 documents have the same id (SD201) and both would move, only the first one moves. Move the other one [after this change is merged](#the-new-root-of-a-type-change).
+The answers are one request. If a change of the answers cannot be made or fails a check, `adopt` writes nothing and exits with code 1. It names each such document with the reason under `Cannot apply`. Set each one to `keep` and run `adopt` again. In a terminal, answer with no type or no split. In `strict`, for example, a procedure with a bold requirement and no test cannot become a rule (SD608). A dry run shows the same result. A document that needs no change, such as one that has the type already, does not stop the run.
+
+`adopt` checks the selected documents in the sequence of their paths, each with the documents that passed before. So if 2 documents have the same id (SD201) and both would move, the second one fails. Set it to `keep`, and move it [after this change is merged](#the-new-root-of-a-type-change).
 
 The proof of the plan is this, for the changes of both steps together:
 
@@ -2964,17 +2972,37 @@ The output has these parts:
 
 - the candidates and the budget debt;
 - `Changes`, with one line for each document and for each file with an edited link;
-- `Not changed`, with the reason;
+- or `Cannot apply`, with the reason of each document, and no `Changes`;
 - a `note:` line for each thing that you must still do, such as an old path that `AGENTS.md` names;
-- [`stats --order`](#stats---order) before and after the changes.
+- [`stats --order`](#stats---order) before and after the changes. A run with `Cannot apply` does not print it.
 
-`adopt` has no `--json`.
+#### The object of `--json`
+
+With `--json`, stdout has one object on one line. An error message of exit code 2, 3 or 4, and of a tree or a path that stops the run, goes to stderr as without `--json`.
+
+| Key | Value |
+| --- | --- |
+| `version` | The version of spec-dna |
+| `dry_run` | `true` with `--dry-run` |
+| `written` | `true` if the run wrote files |
+| `candidates` | For each candidate: `path`, `id`, `type`, `status` (or `null`), `characters`, `signals`, `offers`, and `blocked` with `type` and `reason` |
+| `debt` | For each document over its hard budget: `path`, `id`, `type`, `characters`, `hard`, and `sections` that can move |
+| `budgets_held` | `true` if `spec-dna.toml` holds the debt before the run |
+| `changes` | For each document that changes its type: `path`, `to` and the `lines` of the change |
+| `splits` | For each split: `path`, `parts`, and the characters `before` and `after` |
+| `config` | `true` if the plan changes `spec-dna.toml` |
+| `edited` | The other files that change for their links |
+| `failed` | For each change that cannot be made: `path` and `reason`. It is not empty only with exit code 1 |
+| `notes` | The texts of the `note:` lines |
+| `order` | `before` and `after`, each as [`stats --order --json`](#stats---order) |
+
+If `failed` is not empty, `changes`, `splits` and `edited` are empty, `config` is `false`, and `after` is equal to `before`.
 
 | Code | Meaning of `adopt` |
 | --- | --- |
-| 0 | A write, a dry run, or nothing to change. Also a run where some documents keep their type |
-| 1 | A tree that is not clean, a repository with no commit, or a path that git ignores or that goes through a symbolic link |
-| 2 | Usage error: no terminal and no `--answers`, a bad answers file, a type that the list does not offer, or an option that `adopt` does not have |
+| 0 | A write, a dry run, or nothing to change |
+| 1 | A change of the answers that cannot be made or fails a check, also in a dry run. A tree that is not clean, a repository with no commit, or a path that git ignores or that goes through a symbolic link |
+| 2 | Usage error: no terminal and no `--answers`, `--json` with no `--answers` and no `--dry-run`, a bad answers file, a type that the list does not offer, or an option that `adopt` does not have |
 | 3 | No project, a bad `spec-dna.toml`, or another pin |
 | 4 | A git or write error |
 

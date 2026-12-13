@@ -10,6 +10,7 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 Upgrade from 0.9.3: install 0.10.0, run `spec-dna upgrade --pin-file <spec-dna-pin.toml>` on a clean tree, and commit the paths that it prints.
 
+- `adopt` writes nothing and exits with code 1 if one change of the answers cannot be made or fails a check.
 - Added: `adopt`, `stats --order`, `mv <doc> --type`, `mv <doc> --split`, `budgets.amendment-growth`, the warning SD907, and the candidates of `adopt` in the output of `init`.
 - Check your scripts: `context --query` with no target is now a search and no longer exits with code 2.
 - Check your scripts: `mv --dry-run` with a form other than `--split` now exits with code 2. In 0.9.3, the file moved.

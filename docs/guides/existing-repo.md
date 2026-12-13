@@ -51,7 +51,7 @@ Do these steps on a branch after the commit of `init`:
     "docs/notes/glossary.md" = "terms"
     ```
 
-3. Run `spec-dna adopt --dry-run --answers ../adopt.toml`, and read the plan.
+3. Run `spec-dna adopt --dry-run --answers ../adopt.toml`, and read the plan. If a change cannot be made, `adopt` names the document with the reason, writes nothing and exits with code 1. Set that document to `keep`, or correct it in a commit of its own.
 4. Run `spec-dna adopt --answers ../adopt.toml`. It moves the files with git, edits the links and stages the result.
 5. Read the `note:` lines. Correct each old path that `AGENTS.md` or `CLAUDE.md` still names.
 6. Commit the result. Then run `spec-dna check --all` and `spec-dna stats --order`.

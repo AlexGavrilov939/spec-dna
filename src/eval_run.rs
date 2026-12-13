@@ -353,6 +353,7 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
     let mut ctx = Ctx {
         limits: Limits::from_env()?,
         merge_instructions: false,
+        line: cfg.profile,
         harness,
         check_sh,
         isolate: o.isolate,
@@ -362,7 +363,8 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
     };
     let arm = o.harness;
     let named = o.named;
-    let edit = |dir: &Path| crate::eval_ab::write_harness_arm(dir, arm, &[], named);
+    let line = cfg.profile;
+    let edit = |dir: &Path| crate::eval_ab::write_harness_arm(dir, arm, &[], named, line);
     // The folder of the result file, if the command writes one (D100).
     let result_folder = out_dir.as_ref().map(|d| (repo.root.join(d), d.to_string()));
     let mut floor = Floor::new(table.min_free_mib, result_folder);
@@ -710,6 +712,9 @@ pub(crate) struct Ctx {
     /// keep their text, and the copy adds only the generated lines of the
     /// project to them.
     pub(crate) merge_instructions: bool,
+    /// The profile of the project that runs the eval. A copy gets the adapter
+    /// line of this profile, whatever its fixture names (ADR 0046).
+    pub(crate) line: crate::config::Profile,
     pub(crate) harness: Vec<(PathBuf, String)>,
     /// The absolute path of `<dir>/check.sh` of the project.
     pub(crate) check_sh: PathBuf,
@@ -856,7 +861,7 @@ pub(crate) fn one_attempt(
     copy_files(dir, &p.fixture)?;
     if ctx.arm == HarnessArm::Project {
         if ctx.merge_instructions {
-            copy_harness_merged(dir, &ctx.harness)?;
+            copy_harness_merged(dir, &ctx.harness, ctx.line)?;
         } else {
             copy_files(dir, &ctx.harness)?;
         }
@@ -1096,11 +1101,16 @@ pub(crate) fn one_attempt(
 /// (the line of the adapter and the line of the harness) after it. The line
 /// of the adapter is the line of this binary, because the pin of the copy is
 /// the version of this binary: a line of another version or build gives SD502
-/// in the copy. It is the line of the profile of the copy, which SD502 reads:
-/// `standard` when its `spec-dna.toml` names no profile, or when it has none.
+/// in the copy. It is the line of `profile`, the profile of the project. The
+/// pack fixtures name `standard` or no profile, so their own key would give a
+/// `lite` project the line of `standard` (ADR 0046).
 /// A fixture with no such file gets only these lines, and a
 /// project with no such line leaves the fixture file as it is.
-fn copy_harness_merged(dir: &Path, files: &[(PathBuf, String)]) -> Result<(), Fatal> {
+fn copy_harness_merged(
+    dir: &Path,
+    files: &[(PathBuf, String)],
+    profile: crate::config::Profile,
+) -> Result<(), Fatal> {
     for (src, rel) in files {
         if rel != "AGENTS.md" && rel != "CLAUDE.md" {
             copy_files(dir, &[(src.clone(), rel.clone())])?;
@@ -1122,7 +1132,7 @@ fn copy_harness_merged(dir: &Path, files: &[(PathBuf, String)]) -> Result<(), Fa
         for l in &lines {
             // The harness line has the marker `spec-dna harness v`.
             let own = if l.contains("<!-- spec-dna v") {
-                crate::adapters::line(crate::eval_ab::profile_of(dir))
+                crate::adapters::line(profile)
             } else {
                 l.clone()
             };

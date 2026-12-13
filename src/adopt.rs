@@ -3,6 +3,10 @@
 //! whole plan in memory, proves it, and then writes. It moves files with
 //! `git mv`, stages them, never commits and never deletes a document.
 //!
+//! The answers are one request. If one change of them cannot be made or does
+//! not pass its proof, the run writes nothing and its exit code is 1
+//! (ADR 0045).
+//!
 //! The command has steps, and each step is a function of its own. 0.10.0 has
 //! step 1, the binding rules and top files (`binding_rules`), and step 4, the
 //! budget debt (`budget_debt`, ADR 0047). The documents change first. A change
@@ -18,6 +22,7 @@ use crate::context::{Places, always_served};
 use crate::finish;
 use crate::hash::nfc;
 use crate::import_docs::corpus_of;
+use crate::json::{self, Obj};
 use crate::model::{Corpus, Doc, DocType, LinkRes, Res};
 use crate::mv::{self, Retyped};
 use crate::order;
@@ -133,6 +138,8 @@ pub struct Opts {
     pub dry_run: bool,
     /// `--answers`: a path from the current folder.
     pub answers: Option<String>,
+    /// One JSON object on stdout. The run asks no question.
+    pub json: bool,
 }
 
 /// A document that step 1 can list.
@@ -567,8 +574,9 @@ struct Plan {
     moves: Vec<(String, String)>,
     /// Each text to write, by its path after the moves.
     texts: BTreeMap<String, String>,
-    /// The documents that do not change, with the reason.
-    refused: Vec<(String, String)>,
+    /// The changes of the answers that the run cannot make, with the reason.
+    /// With one of them, the run writes nothing.
+    failed: Vec<(String, String)>,
     notes: Vec<String>,
     /// The documents that step 4 splits.
     splits: Vec<Parts>,
@@ -733,9 +741,9 @@ fn locked(s: &State, after: &Corpus, texts: &HashMap<String, String>) -> Result<
     }
 }
 
-/// Step 1 (ADR 0045): the plan of the answers. Each document is proved alone,
-/// and one that fails keeps its type. The changes that pass are proved again as
-/// one plan. It returns the planned tree, or `None` with no change.
+/// Step 1 (ADR 0045): the plan of the answers. Each change is proved with the
+/// changes that passed before it, and one that fails goes into `plan.failed`.
+/// It returns the planned tree of the changes that pass, or `None` with none.
 fn binding_rules(
     repo: &Repo,
     s: &State,
@@ -755,7 +763,7 @@ fn binding_rules(
         } else if doc.ty == ty && !doc.type_failed {
             // Nothing to change: a second run reads the same answers.
         } else if let Some((_, why)) = found.blocked.iter().find(|b| b.0 == ty) {
-            plan.refused.push((doc.path.clone(), why.clone()));
+            plan.failed.push((doc.path.clone(), why.clone()));
         } else {
             let allowed: Vec<&str> = found.types.iter().map(|t| t.name()).collect();
             return Err(Fatal::Usage(format!(
@@ -778,7 +786,7 @@ fn binding_rules(
         let change = match change_of(repo, s, d, ty) {
             Ok(x) => x,
             Err(why) => {
-                plan.refused.push((path, why));
+                plan.failed.push((path, why));
                 continue;
             }
         };
@@ -786,14 +794,14 @@ fn binding_rules(
         let id = crate::model::root_doc_id(&s.cfg.roots[new_root], &change.to);
         let new_id = crate::model::canonical(&id);
         if taken.contains(&new_id) {
-            plan.refused.push((
+            plan.failed.push((
                 path,
                 format!("another document of this run takes `{}`", change.to),
             ));
             continue;
         }
-        // Each proof holds the changes that the run took before, so one
-        // document that breaks the set is the one that stays.
+        // Each proof holds the changes that passed before, so the run names the
+        // document that breaks the set.
         let mut set: Vec<&Change> = plan.changes.iter().collect();
         set.push(&change);
         match prove(s, &set) {
@@ -812,7 +820,7 @@ fn binding_rules(
                         "{why}; the id `{old}` names 2 documents or more (SD201), so give one of them another id first"
                     );
                 }
-                plan.refused.push((path, why));
+                plan.failed.push((path, why));
             }
         }
     }
@@ -858,12 +866,13 @@ fn debt(s: &State) -> Vec<InDebt> {
 }
 
 /// Plans the split of each wanted document, after the changes of step 1: the
-/// split of `mv --split`, 1 document after the other. A split that fails a
-/// check leaves its document as it is.
+/// split of `mv --split`, 1 document after the other. A document with nothing
+/// to split gets a note. A split that cannot be made or proven fails the run.
 fn budget_debt(
     repo: &Repo,
     s: &State,
     wanted: &BTreeSet<u32>,
+    debt: &[InDebt],
     plan: &mut Plan,
     after: &mut Option<Corpus>,
 ) -> Result<(), Fatal> {
@@ -871,6 +880,16 @@ fn budget_debt(
     paths.sort_by(|a, b| a.path.cmp(&b.path));
     for doc in paths {
         let path = doc.path.clone();
+        let in_debt = debt.iter().find(|x| s.c.docs[x.doc as usize].path == path);
+        let nothing = match in_debt {
+            None => Some("it is not over its hard budget"),
+            Some(x) if x.sections == 0 => Some("no level 2 section can move"),
+            Some(_) => None,
+        };
+        if let Some(why) = nothing {
+            plan.notes.push(format!("{path}: not split: {why}"));
+            continue;
+        }
         let changed = plan
             .changes
             .iter()
@@ -878,15 +897,10 @@ fn budget_debt(
         if changed {
             // Its moved ids would not resolve in the committed tree, so they
             // would get no alias.
-            plan.refused.push((
+            plan.failed.push((
                 path,
-                "this run changes its type, so it is not split; merge this change, then run `spec-dna adopt` again".into(),
+                "this run changes its type, so it cannot split it too; split it in a later run, after the merge of the type change".into(),
             ));
-            continue;
-        }
-        if order::over_hard(s.cfg, doc).is_none() {
-            plan.refused
-                .push((path, "not split: it is not over its hard budget".into()));
             continue;
         }
         let now = after.as_ref().unwrap_or(&s.c);
@@ -895,7 +909,7 @@ fn budget_debt(
         let (sections, texts, next) = match planned {
             Ok(x) => x,
             Err(Fatal::Refused(why) | Fatal::Usage(why)) => {
-                plan.refused.push((path, why));
+                plan.failed.push((path, why));
                 continue;
             }
             Err(e) => return Err(e),
@@ -913,7 +927,7 @@ fn budget_debt(
             .and_then(|()| mv::prove_gate(s.cfg, &s.c, &next, &texts, &read))
             .and_then(|()| locked(s, &next, &texts));
         if let Err(why) = proof {
-            plan.refused.push((path, why));
+            plan.failed.push((path, why));
             continue;
         }
         plan.texts = texts.into_iter().collect();
@@ -1233,7 +1247,6 @@ fn plan_text(s: &State, plan: &Plan) -> String {
             };
             out.push_str(&format!("  {at}: {}\n", x.lines.join(", ")));
         }
-        let mut changed: HashSet<&str> = plan.changes.iter().map(|x| x.to.as_str()).collect();
         for x in &plan.splits {
             out.push_str(&format!(
                 "  {}: split, {} -> {} characters; new: {}\n",
@@ -1242,26 +1255,136 @@ fn plan_text(s: &State, plan: &Plan) -> String {
                 x.chars.1,
                 x.parts.join(", ")
             ));
-            changed.insert(&x.path);
-            changed.extend(x.parts.iter().map(String::as_str));
         }
-        for path in plan.texts.keys().filter(|p| !changed.contains(p.as_str())) {
+        for path in edited(plan) {
             out.push_str(&format!("  {path}: links to the moved text\n"));
         }
         out.push_str(
             "Proof: each id, alias and requirement still resolves, each accepted decision keeps its locked text, and `check` has no new error.\n",
         );
     }
-    if !plan.refused.is_empty() {
-        out.push_str("Not changed:\n");
-        for (path, why) in &plan.refused {
-            out.push_str(&format!("  {path}: {why}\n"));
-        }
-    }
     for n in &plan.notes {
         out.push_str(&format!("note: {n}\n"));
     }
     out
+}
+
+/// The documents that change for their links only.
+fn edited(plan: &Plan) -> Vec<&str> {
+    let mut changed: HashSet<&str> = plan.changes.iter().map(|x| x.to.as_str()).collect();
+    for x in &plan.splits {
+        changed.insert(&x.path);
+        changed.extend(x.parts.iter().map(String::as_str));
+    }
+    plan.texts
+        .keys()
+        .map(String::as_str)
+        .filter(|p| *p != config::FILE_NAME && !changed.contains(p))
+        .collect()
+}
+
+/// The output of a plan that does not pass.
+fn failed_text(plan: &Plan) -> String {
+    let mut out = "Cannot apply:\n".to_string();
+    for (path, why) in &plan.failed {
+        out.push_str(&format!("  {path}: {why}\n"));
+    }
+    out.push_str(if plan.failed.iter().any(|x| x.0 == config::FILE_NAME) {
+        "spec-dna adopt: nothing was written; write `hold = false` in the answers, or write the keys by hand\n"
+    } else {
+        "spec-dna adopt: nothing was written; set each of these documents to \"keep\" in the answers, then run `spec-dna adopt` again\n"
+    });
+    out
+}
+
+/// The object of `--json`: the lists of the run, the plan and `stats --order`
+/// before and after it. A plan that does not pass has only `failed`.
+#[allow(clippy::too_many_arguments)]
+fn json_text(
+    s: &State,
+    list: &[Candidate],
+    debt: &[InDebt],
+    plan: &Plan,
+    after: &Corpus,
+    dry_run: bool,
+    written: bool,
+) -> String {
+    let doc = |i: u32| &s.c.docs[i as usize];
+    let candidates = list.iter().map(|x| {
+        let d = doc(x.doc);
+        let offers: Vec<String> = x.offers.types.iter().map(|t| t.name().into()).collect();
+        let blocked = x
+            .offers
+            .blocked
+            .iter()
+            .map(|(ty, why)| Obj::new().str("type", ty.name()).str("reason", why).end());
+        Obj::new()
+            .str("path", &d.path)
+            .str("id", &d.id)
+            .str("type", d.ty.name())
+            .opt_str("status", d.status.as_deref())
+            .num("characters", d.parsed.body_chars)
+            .str("signals", &x.signals())
+            .strs("offers", &offers)
+            .raw("blocked", &json::array(blocked))
+            .end()
+    });
+    let debt = debt.iter().map(|x| {
+        let d = doc(x.doc);
+        Obj::new()
+            .str("path", &d.path)
+            .str("id", &d.id)
+            .str("type", d.ty.name())
+            .num("characters", d.parsed.body_chars)
+            .num("hard", x.hard)
+            .num("sections", x.sections)
+            .end()
+    });
+    let passes = plan.failed.is_empty();
+    let changes = plan.changes.iter().filter(|_| passes).map(|x| {
+        Obj::new()
+            .str("path", &doc(x.d).path)
+            .str("to", &x.to)
+            .strs("lines", &x.lines)
+            .end()
+    });
+    let splits = plan.splits.iter().filter(|_| passes).map(|x| {
+        Obj::new()
+            .str("path", &x.path)
+            .strs("parts", &x.parts)
+            .num("before", x.chars.0)
+            .num("after", x.chars.1)
+            .end()
+    });
+    let links: Vec<String> = if passes {
+        edited(plan).into_iter().map(String::from).collect()
+    } else {
+        Vec::new()
+    };
+    let failed = plan
+        .failed
+        .iter()
+        .map(|(path, why)| Obj::new().str("path", path).str("reason", why).end());
+    let measure = |c: &Corpus| order::measure(s.cfg, c).json(false).trim_end().to_string();
+    let order = Obj::new()
+        .raw("before", &measure(&s.c))
+        .raw("after", &measure(if passes { after } else { &s.c }))
+        .end();
+    Obj::new()
+        .str("version", VERSION)
+        .bool("dry_run", dry_run)
+        .bool("written", written)
+        .raw("candidates", &json::array(candidates))
+        .raw("debt", &json::array(debt))
+        .bool("budgets_held", !holds_no_debt(s.cfg))
+        .raw("changes", &json::array(changes))
+        .raw("splits", &json::array(splits))
+        .bool("config", passes && plan.held.is_some())
+        .strs("edited", &links)
+        .raw("failed", &json::array(failed))
+        .strs("notes", &plan.notes)
+        .raw("order", &order)
+        .end()
 }
 
 fn order_text(cfg: &Config, c: &Corpus, when: &str) -> String {
@@ -1390,7 +1513,9 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
                 "adopt needs --answers <file> without a terminal; `spec-dna adopt --dry-run` lists the candidates".into(),
             ));
         }
-        print!("{}{}", list_text(&s, &list), debt_text(&s, &debt));
+        if !o.json {
+            print!("{}{}", list_text(&s, &list), debt_text(&s, &debt));
+        }
         let mut out = std::io::stdout();
         let mut input = std::io::stdin().lock();
         let mut answers = match &answers_text {
@@ -1399,11 +1524,11 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
             None => Answers::default(),
         };
         let (mut plan, mut after) = binding_rules(repo, &s, &answers)?;
-        budget_debt(repo, &s, &answers.split, &mut plan, &mut after)?;
+        budget_debt(repo, &s, &answers.split, &debt, &mut plan, &mut after)?;
         // The documents change first. `spec-dna.toml` changes in a run of
         // its own, with no document change.
         let documents = after.is_some();
-        if !documents && holds_no_debt(cfg) {
+        if plan.failed.is_empty() && !documents && holds_no_debt(cfg) {
             if asks && open {
                 answers.hold = yes(ask(
                     "Write `growth = 0` and `amendment-growth` to spec-dna.toml? [y/N]",
@@ -1423,12 +1548,24 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
                             "this run changes spec-dna.toml only: put it in a pull request of its own, with no other change (SD503)".into(),
                         );
                     }
-                    Err(why) => plan.refused.push((config::FILE_NAME.to_string(), why)),
+                    Err(why) => plan.failed.push((config::FILE_NAME.to_string(), why)),
                 }
             }
         }
+        if !plan.failed.is_empty() {
+            if o.json {
+                println!(
+                    "{}",
+                    json_text(&s, &list, &debt, &plan, &s.c, o.dry_run, false)
+                );
+            } else {
+                print!("{}", failed_text(&plan));
+            }
+            return Ok(1);
+        }
         if documents {
-            plan.notes = notes(&s, &plan, after.as_ref().unwrap_or(&s.c));
+            let found = notes(&s, &plan, after.as_ref().unwrap_or(&s.c));
+            plan.notes.extend(found);
             if holds_no_debt(cfg) {
                 plan.notes.push(
                     "spec-dna.toml does not hold the budget debt yet: merge these changes first, then run `spec-dna adopt` again with `hold = true` in `[budgets]`; its change is a pull request of its own (SD503)".into(),
@@ -1439,13 +1576,23 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
         if writes {
             check_paths(repo, &s, &plan)?;
         }
-        print!("{}", plan_text(&s, &plan));
-        print!("{}", order_text(cfg, &s.c, "before"));
-        print!(
-            "{}",
-            order_text(cfg, after.as_ref().unwrap_or(&s.c), "after")
-        );
+        let now = after.as_ref().unwrap_or(&s.c);
+        if !o.json {
+            print!("{}", plan_text(&s, &plan));
+            print!("{}", order_text(cfg, &s.c, "before"));
+            print!("{}", order_text(cfg, now, "after"));
+        }
+        let report = |written: bool| {
+            println!(
+                "{}",
+                json_text(&s, &list, &debt, &plan, now, o.dry_run, written)
+            );
+        };
         if o.dry_run {
+            if o.json {
+                report(false);
+                return Ok(0);
+            }
             if answers_text.is_none() && open {
                 println!(
                     "To choose, write an answers file outside the repository and run `spec-dna adopt --answers <file>`:\n  [types]\n  \"<id or path>\" = \"rule\"   # or another offered type, or \"keep\"\n  [split]\n  \"<id or path>\" = \"split\"  # or \"keep\"\n  [budgets]\n  hold = true"
@@ -1455,7 +1602,11 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
             return Ok(0);
         }
         if !writes {
-            println!("spec-dna adopt: nothing to change");
+            if o.json {
+                report(false);
+            } else {
+                println!("spec-dna adopt: nothing to change");
+            }
             return Ok(0);
         }
         if asks && !confirmed(&mut input, &mut out)? {
@@ -1464,7 +1615,9 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
         }
         write_all(repo, &s, &plan)?;
         let changed = plan.changes.len() + plan.splits.len();
-        if plan.held.is_some() {
+        if o.json {
+            report(true);
+        } else if plan.held.is_some() {
             println!(
                 "spec-dna adopt: changed spec-dna.toml; merge it in a pull request of its own, then run `spec-dna adopt` again"
             );

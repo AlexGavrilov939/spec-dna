@@ -236,11 +236,20 @@ impl Fx {
     /// `new` with the line `profile` in the configuration of the project and of
     /// each fixture. An empty string is no line, so the profile is `standard`.
     fn of_profile(profile: &str, on: &[&str], packed: &[&str], runs: u32) -> Fx {
-        let profile_key = if profile.is_empty() {
-            String::new()
-        } else {
-            format!("profile = \"{profile}\"\n")
+        Fx::of_profiles(profile, profile, on, packed, runs)
+    }
+
+    /// `new` with a `profile` line of the project and one of each fixture. The
+    /// fixtures of the pack name their own profile, or none.
+    fn of_profiles(profile: &str, fixture: &str, on: &[&str], packed: &[&str], runs: u32) -> Fx {
+        let key = |name: &str| {
+            if name.is_empty() {
+                String::new()
+            } else {
+                format!("profile = \"{name}\"\n")
+            }
         };
+        let (profile_key, fixture_key) = (key(profile), key(fixture));
         let list: Vec<String> = on.iter().map(|s| format!("\"{s}\"")).collect();
         let repo = Repo::with_config(&format!(
             "{profile_key}\n[evals]\n\n[[roots]]\npath = \"docs\"\n\n[harness]\nlevel = \"lean\"\nskills = [{}]\n",
@@ -270,7 +279,7 @@ impl Fx {
                 );
                 repo.write(
                     &format!("evals/pack/fixtures/{id}/spec-dna.toml"),
-                    &format!("spec-dna = \"0.0.1\"\n{profile_key}"),
+                    &format!("spec-dna = \"0.0.1\"\n{fixture_key}"),
                 );
             }
         }
@@ -2350,6 +2359,45 @@ fn the_arms_of_a_lite_project_edit_the_list_of_rules() {
         without, 10,
         "the arm `without` of each of the 5 evals, 2 files"
     );
+}
+
+/// The line of a copy is the line of the profile of the project that runs the
+/// eval, whatever the fixture names (ADR 0046: a `lite` project sees no
+/// change).
+#[test]
+fn a_copy_has_the_line_of_the_project_and_not_of_its_fixture() {
+    for (project, fixture) in [("lite", ""), ("lite", "standard"), ("standard", "lite")] {
+        let lite = project == "lite";
+        for (group, packed) in [("tdd", &["tdd"][..]), ("agents-line", &DISCIPLINED[..])] {
+            let fx = Fx::of_profiles(project, fixture, &["brainstorm"], packed, 1);
+            let (code, out, err) = fx.run(&[group, "--max-total-usd", "100", "--runs", "1"]);
+            assert_eq!(code, 0, "{out}{err}");
+            let mut lines = 0;
+            for n in 0..fx.calls().len() {
+                // The line differs from the one of the profile of the copy, so
+                // the copy has SD502 off.
+                assert!(
+                    fx.calls()[n]
+                        .iter()
+                        .any(|l| l.starts_with("TOML SD502 = \"off\"")),
+                    "{n}: {:?}",
+                    fx.calls()[n]
+                );
+                for f in ["AGENTS.md", "CLAUDE.md"] {
+                    // The arm `without` of `agents-line` has no line.
+                    // The adapter line, not the model-team line of the harness.
+                    let text = fx.text(n, f);
+                    let Some(t) = text.lines().find(|l| l.contains("<!-- spec-dna v")) else {
+                        continue;
+                    };
+                    lines += 1;
+                    assert_eq!(!t.contains("--query"), lite, "{project} {fixture}: {t}");
+                    assert_eq!(t.contains("Rules: "), lite, "{project} {fixture}: {t}");
+                }
+            }
+            assert!(lines > 0, "{project} {group}");
+        }
+    }
 }
 
 #[test]

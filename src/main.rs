@@ -139,7 +139,7 @@ change, 1 a tree that is not clean, a stop of a move or a failed proof, 2 usage,
     ),
     (
         "adopt",
-        "adopt [--dry-run] [--answers <file>]",
+        "adopt [--dry-run] [--answers <file>] [--json]",
         "Puts the binding rules of a project into the layers that context serves to
 each target, and holds the budget debt. Run it after init, on a tree that is
 clean (also with --dry-run).
@@ -154,13 +154,15 @@ document in debt as mv --split does. In [budgets], hold = true writes growth = 0
 and amendment-growth to spec-dna.toml. A document that the file does not name
 gets no change. adopt changes each type as mv --type does, moves the file with
 git mv, gives a top file applies-to [\"**\"], proves the whole plan and then
-writes. spec-dna.toml changes in a run with no document change only. A document
-that fails a check does not change, and adopt says why. It stages the files,
-never commits and never deletes a document. At the end it prints stats --order
-before and after. Without a terminal it needs --answers or --dry-run. Exit
-codes: 0 done or nothing to change, 1 a tree that is not clean or a path that
-adopt does not write, 2 usage, 3 configuration, pin or no project, 4 git or
-write error.",
+writes. spec-dna.toml changes in a run with no document change only. If one
+change of the answers cannot be made or fails a check, adopt writes nothing
+and names the document: set it to \"keep\". It stages the files, never commits
+and never deletes a document. At the end it prints stats --order before and
+after. --json prints one object in place of the text. Without a terminal, and
+with --json, it needs --answers or --dry-run. Exit codes: 0 done or nothing to
+change, 1 a tree that is not clean, a change that cannot be made or a path
+that adopt does not write, 2 usage, 3 configuration, pin or no project, 4 git
+or write error.",
     ),
     (
         "import",
@@ -1456,11 +1458,15 @@ fn init(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     )
 }
 
-/// `adopt [--dry-run] [--answers <file>]` (ADR 0045).
+/// `adopt [--dry-run] [--answers <file>] [--json]` (ADR 0045).
 fn adopt_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     expect_args(a, 0, 0)?;
+    if a.json && !a.dry_run && a.answers.is_none() {
+        return Err(Fatal::Usage(
+            "`adopt --json` asks no question, so it needs --answers <file> or --dry-run".into(),
+        ));
+    }
     for (given, name) in [
-        (a.json, "--json"),
         (a.non_interactive, "--non-interactive"),
         (a.root.is_some(), "--root"),
         (a.base.is_some(), "--base"),
@@ -1479,6 +1485,7 @@ fn adopt_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         &adopt::Opts {
             dry_run: a.dry_run,
             answers: a.answers.clone(),
+            json: a.json,
         },
     )
 }

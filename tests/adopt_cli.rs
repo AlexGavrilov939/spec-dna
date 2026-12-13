@@ -70,6 +70,39 @@ fn adopt_with(r: &Repo, text: &str) -> String {
     out
 }
 
+/// A run whose plan does not pass: exit code 1, and nothing is written.
+fn adopt_fails(r: &Repo, text: &str) -> String {
+    let file = answers(r, text);
+    let before = head(r);
+    let mut shown = Vec::new();
+    for args in [
+        vec!["--dry-run", "--answers", &file],
+        vec!["--answers", &file],
+    ] {
+        let (code, out, err) = adopt(r, &args);
+        assert_eq!(code, 1, "{args:?}: {out}{err}");
+        assert!(out.contains("nothing was written"), "{out}");
+        assert!(
+            out.contains("\"keep\"") || out.contains("hold = false"),
+            "{out}"
+        );
+        assert!(!out.contains("Changes:"), "{out}");
+        assert_eq!(status(r), "", "{out}");
+        assert_eq!(head(r), before);
+        // The lines from `Cannot apply` to the state of the corpus.
+        shown.push(
+            out.lines()
+                .skip_while(|l| !l.starts_with("Cannot apply:"))
+                .take_while(|l| !l.starts_with("stats --order"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+    }
+    // A dry run shows the same result.
+    assert_eq!(shown[0], shown[1]);
+    shown.remove(0)
+}
+
 fn status(r: &Repo) -> String {
     r.git_out(&["status", "--porcelain"])
 }
@@ -308,7 +341,8 @@ fn a_wrong_answers_file_is_a_usage_error() {
     }
     let (code, _, err) = adopt(&r, &["--answers", "no-such-file.toml"]);
     assert_eq!(code, 2, "{err}");
-    let (code, _, err) = adopt(&r, &["--json", "--dry-run"]);
+    // `--json` asks no question, so it needs the answers or a dry run.
+    let (code, _, err) = adopt(&r, &["--json"]);
     assert_eq!(code, 2, "{err}");
     let (code, _, err) = adopt(&r, &["docs", "--dry-run"]);
     assert_eq!(code, 2, "{err}");
@@ -347,33 +381,31 @@ fn a_document_that_is_no_candidate_can_be_named_in_the_answers() {
 }
 
 #[test]
-fn strict_refuses_one_candidate_with_sd608_and_changes_the_others() {
-    let body = "# Coding rules\n\n## Steps\n\n- **shut**: Each valve SHALL shut on a power loss.\n";
+fn one_change_that_fails_stops_the_whole_plan() {
     let cfg = "profile = \"strict\"\n\n[change]\npolicy = \"three-class\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n";
     let r = Repo::with_config(cfg);
     r.write(
-        "docs/procedures/coding-rules.md",
-        &doc("status: active", body),
+        "docs/invariants.md",
+        &doc(
+            "type: procedure\nstatus: active",
+            "# Invariants\n\n## Steps\n\n- **shut**: Each valve SHALL shut on a power loss.\n",
+        ),
     );
     r.write(
-        "docs/procedures/prime.md",
-        &doc("status: active", "# Prime\n\n## Steps\n\nStart.\n"),
+        "docs/architecture.md",
+        &doc("type: research", "# Architecture\n\nA pump and a tank.\n"),
     );
     r.commit("base");
-    let out = adopt_with(
-        &r,
-        "[types]\n\"procedures/coding-rules\" = \"rule\"\n\"procedures/prime\" = \"rule\"\n",
-    );
-    let refused = out
-        .lines()
-        .skip_while(|l| !l.starts_with("Not changed"))
-        .take(3)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(refused.contains("docs/procedures/coding-rules.md"), "{out}");
-    assert!(refused.contains("SD608"), "{out}");
-    assert!(exists(&r, "docs/procedures/coding-rules.md"));
-    assert!(exists(&r, "docs/rules/prime.md"));
+    let answers_text =
+        "[types]\n\"docs/invariants.md\" = \"rule\"\n\"docs/architecture.md\" = \"system\"\n";
+    let failed = adopt_fails(&r, answers_text);
+    assert!(failed.contains("docs/invariants.md: "), "{failed}");
+    assert!(failed.contains("SD608"), "{failed}");
+    assert!(!failed.contains("architecture"), "{failed}");
+
+    let out = adopt_with(&r, &answers_text.replace("\"rule\"", "\"keep\""));
+    assert!(out.contains("docs/system.md"), "{out}");
+    assert!(exists(&r, "docs/invariants.md"));
 }
 
 #[test]
@@ -395,10 +427,8 @@ fn a_document_not_in_force_over_the_budget_must_be_split_first() {
     // A draft of 7,600 characters is over the budget of a rule only.
     let words = entry(&out, "docs/procedures/words.md");
     assert!(words.contains("offers: product, system, terms"), "{words}");
-    let out = adopt_with(&r, "[types]\n\"procedures/words\" = \"rule\"\n");
-    assert!(out.contains("Not changed"), "{out}");
-    assert!(out.contains("split it first"), "{out}");
-    assert_eq!(status(&r), "");
+    let failed = adopt_fails(&r, "[types]\n\"procedures/words\" = \"rule\"\n");
+    assert!(failed.contains("split it first"), "{failed}");
 }
 
 #[test]
@@ -442,13 +472,10 @@ fn a_top_file_that_exists_is_not_offered_and_one_top_type_has_one_document() {
             "---\ntype: research\n---\n# Words\n\nText.\n",
         )],
     );
-    let out = adopt_with(
-        &r,
-        "[types]\n\"notes/glossary\" = \"terms\"\n\"notes/words\" = \"terms\"\n",
-    );
-    assert!(out.contains("Not changed"), "{out}");
-    assert!(exists(&r, "docs/terms.md"));
-    assert!(exists(&r, "docs/notes/words.md"));
+    let answers_text = "[types]\n\"notes/glossary\" = \"terms\"\n\"notes/words\" = \"terms\"\n";
+    let failed = adopt_fails(&r, answers_text);
+    assert!(failed.contains("docs/notes/words.md: "), "{failed}");
+    assert!(!failed.contains("docs/notes/glossary.md: "), "{failed}");
 }
 
 #[test]
@@ -698,17 +725,26 @@ fn documents_of_roots_of_one_type_move_into_the_mixed_root() {
         assert!(e.contains("offers: rule, requirements, interface"), "{e}");
     }
     let answers = "[types]\n\"docs/procedures/rules.md\" = \"rule\"\n\"docs/runbooks/rules.md\" = \"rule\"\n\"docs/runbooks/glossary.md\" = \"rule\"\n";
-    let out = adopt_with(&r, answers);
+    // `rules` names 2 documents (SD201). The second move would leave the id
+    // with no document, so the plan fails.
+    let failed = adopt_fails(&r, answers);
+    assert!(failed.contains("docs/runbooks/rules.md: "), "{failed}");
+    assert!(
+        failed.contains("the id `rules` names 2 documents"),
+        "{failed}"
+    );
+    assert!(!failed.contains("docs/procedures/rules.md: "), "{failed}");
+    let first = answers.replace(
+        "\"docs/runbooks/rules.md\" = \"rule\"",
+        "\"docs/runbooks/rules.md\" = \"keep\"",
+    );
+    let out = adopt_with(&r, &first);
     for moved in [
         "docs/procedures/rules.md -> docs/rules/procedures/rules.md",
         "docs/runbooks/glossary.md -> docs/rules/glossary.md",
     ] {
         assert!(out.contains(moved), "{moved}: {out}");
     }
-    // `rules` names 2 documents (SD201). One of them moves. The other stays,
-    // because the id would name no document.
-    assert!(out.contains("Not changed"), "{out}");
-    assert!(out.contains("the id `rules` names 2 documents"), "{out}");
     let field = r.read("docs/rules/procedures/rules.md");
     assert!(field.contains("status: active\n"), "{field}");
     assert!(!field.contains("live"), "{field}");
@@ -733,7 +769,7 @@ fn documents_of_roots_of_one_type_move_into_the_mixed_root() {
         assert_eq!(code, 0, "{id}: {out}{err}");
     }
     // The old path of the moved file does not name the other document.
-    let file = self::answers(&r, answers);
+    let file = self::answers(&r, &first);
     let (code, _, err) = adopt(&r, &["--answers", &file]);
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("names no document"), "{err}");
@@ -776,7 +812,7 @@ fn readme_files_of_2_roots_both_move() {
     ] {
         assert!(out.contains(moved), "{moved}: {out}");
     }
-    assert!(!out.contains("Not changed"), "{out}");
+    assert!(!out.contains("Cannot apply"), "{out}");
     r.commit("adopt");
     let (code, out, err) = r.run(&["check", "--base", "HEAD~1"]);
     assert_eq!(code, 0, "{out}{err}");
@@ -980,8 +1016,9 @@ fn a_document_that_changes_its_type_is_split_in_the_next_run() {
     origin_head(&r.dir, "main");
     r.git(&["switch", "-q", "-c", "adopt"]);
     let answers_text = "[types]\n\"docs/requirements/long.md\" = \"rule\"\n[split]\n\"docs/requirements/long.md\" = \"split\"\n";
-    let out = adopt_with(&r, answers_text);
-    assert!(out.contains("this run changes its type"), "{out}");
+    let failed = adopt_fails(&r, answers_text);
+    assert!(failed.contains("this run changes its type"), "{failed}");
+    let out = adopt_with(&r, &answers_text.replace("\"split\"\n", "\"keep\"\n"));
     assert!(exists(&r, "docs/rules/long.md"), "{out}");
     merge(&r, "type");
     // The old id of the document still names it.
@@ -1019,18 +1056,26 @@ fn a_split_that_fails_a_check_leaves_the_document() {
         ),
     );
     r.commit("base");
+    let answers_text = "[split]\n\"requirements/tank\" = \"split\"\n\"decisions/tank-place\" = \"split\"\n\"decisions/tank-size\" = \"split\"\n";
+    let failed = adopt_fails(&r, answers_text);
+    assert!(
+        failed.contains("docs/requirements/tank.md: a new error SD704"),
+        "{failed}"
+    );
+    // A document with nothing to split is no failure.
+    assert!(!failed.contains("docs/decisions/"), "{failed}");
+
     let out = adopt_with(
         &r,
-        "[split]\n\"requirements/tank\" = \"split\"\n\"decisions/tank-place\" = \"split\"\n\"decisions/tank-size\" = \"split\"\n",
+        &answers_text.replace("tank\" = \"split\"", "tank\" = \"keep\""),
     );
     for want in [
-        "docs/requirements/tank.md: a new error SD704",
-        "docs/decisions/tank-place.md: `decisions/tank-place` has no level 2 amendment or history section",
-        "docs/decisions/tank-size.md: not split: it is not over its hard budget",
+        "note: docs/decisions/tank-place.md: not split: no level 2 section can move",
+        "note: docs/decisions/tank-size.md: not split: it is not over its hard budget",
+        "nothing to change",
     ] {
         assert!(out.contains(want), "{want}: {out}");
     }
-    assert!(out.contains("nothing to change"), "{out}");
     assert_eq!(status(&r), "");
 }
 
@@ -1069,12 +1114,12 @@ fn the_budget_keys_go_into_each_form_of_the_table() {
     );
     let r = Repo::with_config(&inline);
     r.commit("base");
-    let out = adopt_with(&r, answers_text);
+    let failed = adopt_fails(&r, answers_text);
     assert!(
-        out.contains("write `growth = 0` and `amendment-growth = 4000` under `[budgets]` by hand"),
-        "{out}"
+        failed
+            .contains("write `growth = 0` and `amendment-growth = 4000` under `[budgets]` by hand"),
+        "{failed}"
     );
-    assert_eq!(status(&r), "");
 
     for text in [
         "[budgets]\ngrowth = 0\n",
@@ -1129,4 +1174,86 @@ fn a_decision_in_debt_moves_its_amendments_into_research() {
     merge(&r, "split");
     let out = adopt_with(&r, answers_text);
     assert!(out.contains("nothing to change"), "{out}");
+}
+
+/// A document in debt with no section that can move needs no change.
+#[test]
+fn a_split_with_nothing_to_move_is_no_failure() {
+    let budgets = "\n[budgets]\ndecision = { soft = 200, hard = 400 }\n";
+    let r = Repo::with_config(&config("standard", budgets));
+    let fill = "The tank holds 900 litres of clean water. ".repeat(20);
+    r.write(
+        "docs/decisions/tank-place.md",
+        &doc(
+            "status: accepted",
+            &format!("# Tank place\n\n## Decision Outcome\n\n{fill}\n"),
+        ),
+    );
+    r.commit("base");
+    let out = adopt_with(&r, "[split]\n\"decisions/tank-place\" = \"split\"\n");
+    assert!(
+        out.contains("note: docs/decisions/tank-place.md: not split: no level 2 section can move"),
+        "{out}"
+    );
+    assert!(out.contains("nothing to change"), "{out}");
+}
+
+// `--json` -------------------------------------------------------------------
+
+#[test]
+fn json_has_the_candidates_the_plan_and_the_state() {
+    let r = indebted(SMALL);
+    let (code, out, err) = adopt(&r, &["--dry-run", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(out.lines().count(), 1, "{out}");
+    for want in [
+        concat!(
+            "{\"version\":\"",
+            env!("CARGO_PKG_VERSION"),
+            "\",\"dry_run\":true,\"written\":false,\"candidates\":["
+        ),
+        "\"debt\":[{\"path\":\"docs/requirements/tank.md\",\"id\":\"requirements/tank\",",
+        "\"hard\":400,\"sections\":2}]",
+        "\"budgets_held\":false",
+        "\"changes\":[],\"splits\":[],\"config\":false,\"edited\":[],\"failed\":[]",
+        "\"order\":{\"before\":{",
+        "\"after\":{",
+    ] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+    assert_eq!(status(&r), "");
+
+    let file = answers(&r, DEBT);
+    let (code, out, err) = adopt(&r, &["--json", "--answers", &file]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(out.lines().count(), 1, "{out}");
+    for want in [
+        "\"dry_run\":false,\"written\":true,",
+        "\"changes\":[{\"path\":\"docs/procedures/prime.md\",\"to\":\"docs/rules/prime.md\",\"lines\":[\"type: procedure -> rule\"",
+        "\"splits\":[{\"path\":\"docs/requirements/tank.md\",\"parts\":[\"docs/requirements/tank-filling.md\",\"docs/requirements/tank-draining.md\"],",
+        "\"edited\":[\"docs/decisions/tank-size.md\"]",
+        "\"notes\":[",
+    ] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+    assert!(exists(&r, "docs/rules/prime.md"));
+}
+
+#[test]
+fn json_of_a_plan_that_fails_names_each_document() {
+    let r = indebted("\n[budgets]\nrequirements = { soft = 100, hard = 150 }\n");
+    let strict = r.read("spec-dna.toml").replace("standard", "strict");
+    r.write("spec-dna.toml", &strict);
+    r.commit("strict");
+    let file = answers(&r, DEBT);
+    let (code, out, err) = adopt(&r, &["--json", "--answers", &file]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        out.contains("\"written\":false")
+            && out.contains(
+                "\"failed\":[{\"path\":\"docs/requirements/tank.md\",\"reason\":\"a new error SD704"
+            ),
+        "{out}"
+    );
+    assert_eq!(status(&r), "");
 }
