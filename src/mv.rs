@@ -1,13 +1,23 @@
 //! `spec-dna mv` moves a document, or requirements and sections (`split.rs`).
 //! It records the old id as an alias, so that the references to the old id
 //! still resolve (ADR 0001, "Identifiers" and "References and requirements").
+//!
+//! `mv <doc> --type <type>` changes the type of one document (ADR 0048, "The
+//! type change"). It writes the type and the headings that the new type
+//! requires, and it moves the file when the place of the file gives the old
+//! type. It checks the planned tree first: each id, alias and requirement
+//! still resolves, the locked text of each accepted decision stays, and the
+//! gate of `check` against the tree before has no new error. If a check fails,
+//! it changes no file.
 
 use crate::config::Config;
+use crate::diag::{Code, Severity};
 use crate::frontmatter::{self, Value};
-use crate::model::{Corpus, is_doc_path};
-use crate::repo::{Fatal, Repo};
-use std::collections::HashMap;
+use crate::model::{Corpus, Doc, DocType, Res, is_doc_path};
+use crate::repo::{Fatal, Repo, Snapshot};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 pub struct Moved {
     pub kind: &'static str,
@@ -124,69 +134,18 @@ fn move_document(
             "the area `{area}` of `{to_path}` differs from the area `{name}` of `areas` only in case; use `{name}`"
         )));
     }
-    // The new id can be a front matter alias of the moved document itself.
-    // The move then drops that alias. A file at the path, the id of another
-    // document, a legacy alias and an ambiguous alias stop the move.
-    let canon_new = crate::model::canonical(&new_id);
-    let file_exists = repo.root.join(&to_path).exists();
-    let own_alias = c
-        .lookup
-        .get(&canon_new)
-        .filter(|hits| hits.as_slice() == [d])
-        .and_then(|_| {
-            doc.aliases
-                .iter()
-                .find(|a| !a.contains('#') && crate::model::canonical(a) == canon_new)
-                .cloned()
-        })
-        .filter(|_| !file_exists);
-    if file_exists || (c.lookup.contains_key(&canon_new) && own_alias.is_none()) {
-        return Err(Fatal::Usage(format!(
-            "`{to_path}` (id `{new_id}`) already exists"
-        )));
-    }
-    // Keep the old id, and the legacy aliases that the new file name would lose.
-    let new_slug = new_id.rsplit('/').next().unwrap_or(&new_id);
-    let regained: Vec<String> = config.roots[new_root]
-        .legacy_ids
-        .iter()
-        .filter_map(|l| l.alias_for(new_slug))
-        .collect();
-    let mut add = vec![doc.id.clone()];
-    add.extend(
-        doc.legacy_aliases
-            .iter()
-            .filter(|a| !regained.contains(a))
-            .cloned(),
-    );
+    let (own_alias, add) = target_aliases(repo, config, c, d, &to_path, new_root, &new_id)?;
     let text = read(repo, &doc.path)?;
     // Everything that can stop the move runs before the first change.
     let (text, changes) = fit_front_matter(config, doc, new_root, &to_path, text)?;
     let old_dir = parent(&doc.path);
-    let one: HashMap<String, String> = HashMap::from([(doc.path.clone(), to_path.clone())]);
-    let updated = rewrite_links(
-        &edit_aliases(&text, &add, own_alias.as_deref()),
-        old_dir,
-        parent(&to_path),
-        &one,
+    let (updated, others) = moved_texts(
+        repo,
         c,
-    );
-    // Relative links from other documents to the moved file.
-    let mut others = Vec::new();
-    for o in c.docs.iter().filter(|o| o.path != doc.path) {
-        let points_here = o.parsed.refs.iter().any(|r| {
-            r.kind != crate::parse::RefKind::Wiki
-                && matches!(c.resolve_link(&o.path, &r.target), crate::model::LinkRes::File(ref p, _, _) if *p == doc.path)
-        });
-        if points_here {
-            let t = read(repo, &o.path)?;
-            let dir = parent(&o.path);
-            let nt = rewrite_links(&t, dir, dir, &one, c);
-            if nt != t {
-                others.push((o.path.clone(), nt));
-            }
-        }
-    }
+        doc,
+        &to_path,
+        &edit_aliases(&text, &add, own_alias.as_deref()),
+    )?;
 
     // The summaries whose pins the move makes stale: read before the first write.
     let texts: HashMap<String, String> = others
@@ -195,21 +154,7 @@ fn move_document(
         .chain([(to_path.clone(), updated.clone())])
         .collect();
     let summaries = crate::split::rollup_after_move(config, c, &doc.path, &to_path, &texts);
-    let dest = repo.root.join(&to_path);
-    if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| Fatal::Io(e.to_string()))?;
-    }
-    if repo.git.is_tracked(&doc.path) {
-        repo.git.mv(&doc.path, &to_path).map_err(Fatal::Io)?;
-    } else {
-        std::fs::rename(repo.root.join(&doc.path), &dest).map_err(|e| Fatal::Io(e.to_string()))?;
-    }
-    write(&dest, &updated)?;
-    let mut files = vec![doc.path.clone(), to_path.clone()];
-    for (p, t) in others {
-        write(&repo.root.join(&p), &t)?;
-        files.push(p);
-    }
+    let files = write_move(repo, &doc.path, &to_path, &updated, others)?;
     // A stub at the old path, for tools that read a file by its path.
     let stub_path = if stub {
         let title = doc.parsed.title.replace(['[', ']'], "");
@@ -242,6 +187,527 @@ fn move_document(
         changes,
         summaries,
     })
+}
+
+/// The aliases that the move of the document `d` to `to_path` keeps: the alias
+/// of the document that the new id replaces, and the aliases to add. It stops
+/// the move when a file or another document holds the new path or id.
+fn target_aliases(
+    repo: &Repo,
+    config: &Config,
+    c: &Corpus,
+    d: u32,
+    to_path: &str,
+    new_root: usize,
+    new_id: &str,
+) -> Result<(Option<String>, Vec<String>), Fatal> {
+    let doc = &c.docs[d as usize];
+    // The new id can be a front matter alias of the moved document itself.
+    // The move then drops that alias. A file at the path, the id of another
+    // document, a legacy alias and an ambiguous alias stop the move.
+    let canon_new = crate::model::canonical(new_id);
+    let file_exists = repo.root.join(to_path).exists();
+    let own_alias = c
+        .lookup
+        .get(&canon_new)
+        .filter(|hits| hits.as_slice() == [d])
+        .and_then(|_| {
+            doc.aliases
+                .iter()
+                .find(|a| !a.contains('#') && crate::model::canonical(a) == canon_new)
+                .cloned()
+        })
+        .filter(|_| !file_exists);
+    if file_exists || (c.lookup.contains_key(&canon_new) && own_alias.is_none()) {
+        return Err(Fatal::Usage(format!(
+            "`{to_path}` (id `{new_id}`) already exists"
+        )));
+    }
+    // Keep the old id, and the legacy aliases that the new file name would lose.
+    let new_slug = new_id.rsplit('/').next().unwrap_or(new_id);
+    let regained: Vec<String> = config.roots[new_root]
+        .legacy_ids
+        .iter()
+        .filter_map(|l| l.alias_for(new_slug))
+        .collect();
+    let mut add = vec![doc.id.clone()];
+    add.extend(
+        doc.legacy_aliases
+            .iter()
+            .filter(|a| !regained.contains(a))
+            .cloned(),
+    );
+    Ok((own_alias, add))
+}
+
+/// The texts that the move of `doc` to `to_path` writes: the new text of the
+/// document from `text`, and the text of each other document whose relative
+/// link to it changes.
+fn moved_texts(
+    repo: &Repo,
+    c: &Corpus,
+    doc: &Doc,
+    to_path: &str,
+    text: &str,
+) -> Result<(String, Vec<(String, String)>), Fatal> {
+    let old_dir = parent(&doc.path);
+    let one: HashMap<String, String> = HashMap::from([(doc.path.clone(), to_path.to_string())]);
+    let updated = rewrite_links(text, old_dir, parent(to_path), &one, c);
+    // Relative links from other documents to the moved file.
+    let mut others = Vec::new();
+    for o in c.docs.iter().filter(|o| o.path != doc.path) {
+        let points_here = o.parsed.refs.iter().any(|r| {
+            r.kind != crate::parse::RefKind::Wiki
+                && matches!(c.resolve_link(&o.path, &r.target), crate::model::LinkRes::File(ref p, _, _) if *p == doc.path)
+        });
+        if points_here {
+            let t = read(repo, &o.path)?;
+            let dir = parent(&o.path);
+            let nt = rewrite_links(&t, dir, dir, &one, c);
+            if nt != t {
+                others.push((o.path.clone(), nt));
+            }
+        }
+    }
+    Ok((updated, others))
+}
+
+/// Writes the move of one document from `from` to `to`, which can be the same
+/// path, and the texts of the other documents. Returns the changed paths.
+fn write_move(
+    repo: &Repo,
+    from: &str,
+    to: &str,
+    updated: &str,
+    others: Vec<(String, String)>,
+) -> Result<Vec<String>, Fatal> {
+    let dest = repo.root.join(to);
+    let mut files = vec![from.to_string()];
+    if from != to {
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| Fatal::Io(e.to_string()))?;
+        }
+        if repo.git.is_tracked(from) {
+            repo.git.mv(from, to).map_err(Fatal::Io)?;
+        } else {
+            std::fs::rename(repo.root.join(from), &dest).map_err(|e| Fatal::Io(e.to_string()))?;
+        }
+        files.push(to.to_string());
+    }
+    write(&dest, updated)?;
+    for (p, t) in others {
+        write(&repo.root.join(&p), &t)?;
+        files.push(p);
+    }
+    Ok(files)
+}
+
+/// `mv <doc> --type <type>`: changes the type of one document (ADR 0048, "The
+/// type change"). The module comment gives the checks.
+pub fn set_type(
+    repo: &Repo,
+    config: &Config,
+    c: &Corpus,
+    name: &str,
+    ty: DocType,
+) -> Result<Moved, Fatal> {
+    let (d, _) = crate::context::resolve_target(c, name)
+        .ok_or_else(|| Fatal::NotFound(format!("`{name}` names no document")))?;
+    let doc = &c.docs[d as usize];
+    if doc.moved_to.is_some() || doc.generated.is_some() {
+        return Err(Fatal::Usage(format!(
+            "`{}` is a stub or a generated index; it has no type to change",
+            doc.path
+        )));
+    }
+    if doc.ty == ty && !doc.type_failed {
+        return Err(Fatal::Usage(format!(
+            "`{}` has the type `{}` already",
+            doc.id,
+            ty.name()
+        )));
+    }
+    let root = &config.roots[doc.root];
+    if let Some(only) = root.single_type {
+        return Err(Fatal::Usage(format!(
+            "the root `{}` holds documents of the type `{}` only; move the file into a mixed root with `spec-dna mv` first",
+            root.path,
+            only.name()
+        )));
+    }
+    let to_path = new_place(config, doc, ty)?;
+    let new_id = crate::model::root_doc_id(root, &to_path);
+    let (own_alias, add) = if new_id == doc.id {
+        if to_path != doc.path && repo.root.join(&to_path).exists() {
+            return Err(Fatal::Usage(format!("`{to_path}` already exists")));
+        }
+        (None, Vec::new())
+    } else {
+        target_aliases(repo, config, c, d, &to_path, doc.root, &new_id)?
+    };
+    let mut changes = vec![format!("type: {} -> {}", doc.ty.name(), ty.name())];
+    let text = read(repo, &doc.path)?;
+    let text = type_lines(config, doc, ty, &to_path, text, &mut changes)?;
+    let text = add_headings(config, doc, ty, text, &mut changes);
+    let text = if add.is_empty() {
+        text
+    } else {
+        edit_aliases(&text, &add, own_alias.as_deref())
+    };
+    let (updated, others) = moved_texts(repo, c, doc, &to_path, &text)?;
+    prove_type(repo, config, c, d, ty, &to_path, &updated, &others).map_err(|e| {
+        Fatal::Refused(format!(
+            "the type change would not pass the checks, so nothing changed: {e}"
+        ))
+    })?;
+
+    let texts: HashMap<String, String> = others
+        .iter()
+        .cloned()
+        .chain([(to_path.clone(), updated.clone())])
+        .collect();
+    let summaries = crate::split::rollup_after_move(config, c, &doc.path, &to_path, &texts);
+    let files = write_move(repo, &doc.path, &to_path, &updated, others)?;
+    if to_path != doc.path {
+        remove_empty_parents(repo, &root.path, &doc.path);
+    }
+    Ok(Moved {
+        kind: "type",
+        from: doc.id.clone(),
+        to: new_id,
+        alias: add.join(", "),
+        files,
+        split: None,
+        stub: None,
+        alias_dropped: own_alias,
+        changes,
+        summaries,
+    })
+}
+
+/// The path of the file after the type change. A file whose place gives its old
+/// type moves to the folder of the layer of the new type, with the same path
+/// below the folder. Another file stays.
+fn new_place(config: &Config, doc: &Doc, ty: DocType) -> Result<String, Fatal> {
+    let root = &config.roots[doc.root];
+    let rel = root.rel(&doc.path);
+    let layers = &config.layers;
+    let place = layers
+        .place_type(rel)
+        .filter(|&t| !t.is_intent_type() || layers.is_intent_place(t, rel));
+    let (old, new) = (layers.layer_of_type(doc.ty), layers.layer_of_type(ty));
+    let (Some(old), Some(new)) = (old, new) else {
+        return Ok(doc.path.clone());
+    };
+    if place != Some(doc.ty) || old == new {
+        return Ok(doc.path.clone());
+    }
+    let layer = &layers.layers()[new];
+    let Some(dir) = layer.dir() else {
+        return Err(Fatal::Usage(format!(
+            "the layer `{}` has no folder; move `{}` with `spec-dna mv` first",
+            layer.name, doc.path
+        )));
+    };
+    let file = rel.rsplit('/').next().unwrap_or(rel);
+    let below = layers.layers()[old]
+        .dir()
+        .and_then(|d| rel.strip_prefix(d)?.strip_prefix('/'))
+        .unwrap_or(file);
+    Ok([root.path.as_str(), dir, below]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("/"))
+}
+
+/// Writes the `type` and `status` lines of the new type. A `type` line that the
+/// file has gets the new type, and a file whose place does not give the new
+/// type gets one. The status stays. A status that the new type needs and the
+/// file does not write gets a line.
+fn type_lines(
+    config: &Config,
+    doc: &Doc,
+    ty: DocType,
+    to_path: &str,
+    mut text: String,
+    changes: &mut Vec<String>,
+) -> Result<String, Fatal> {
+    let root = &config.roots[doc.root];
+    let hand = |key: &str| {
+        Fatal::Usage(format!(
+            "cannot edit the `{key}` line of `{}`; edit it by hand",
+            doc.path
+        ))
+    };
+    let has = |text: &str, key: &str| frontmatter::remove_field(text, key).is_some();
+    if has(&text, "type") {
+        text = frontmatter::set_field(&text, "type", ty.name()).ok_or_else(|| hand("type"))?;
+    } else if config.layers.place_type(root.rel(to_path)) != Some(ty) {
+        text = frontmatter::insert_field(&text, "type", ty.name(), None);
+    }
+    let written = has(&text, "status");
+    if !ty.has_status() {
+        if written {
+            text = frontmatter::remove_field(&text, "status").ok_or_else(|| hand("status"))?;
+            changes.push(format!(
+                "status removed (the type {} has no status)",
+                ty.name()
+            ));
+        }
+        return Ok(text);
+    }
+    let fits = |s: &str| ty.statuses().contains(&s);
+    let now = doc.status.as_deref();
+    if now.is_some_and(fits) {
+        // A status that the old place or `default-type` gave needs a line.
+        let given = root.default_type == Some(ty) && root.status.as_deref() == now;
+        if !written && !given {
+            text = frontmatter::insert_field(&text, "status", now.unwrap_or(""), Some("type"));
+        }
+        return Ok(text);
+    }
+    let first = crate::templates::first_status(ty).unwrap_or("draft");
+    text = if written {
+        frontmatter::set_field(&text, "status", first).ok_or_else(|| hand("status"))?
+    } else {
+        frontmatter::insert_field(&text, "status", first, Some("type"))
+    };
+    changes.push(format!("status: {} -> {first}", now.unwrap_or("none")));
+    Ok(text)
+}
+
+/// Adds a level 2 heading for each group of required headings of the new type
+/// that the document does not have, below the title and before the first text.
+fn add_headings(
+    config: &Config,
+    doc: &Doc,
+    ty: DocType,
+    text: String,
+    changes: &mut Vec<String>,
+) -> String {
+    let parsed = crate::parse::parse(&text);
+    let names: Vec<&String> = config.roots[doc.root].required_sections[ty as usize]
+        .iter()
+        .filter(|group| {
+            !parsed.chunks.iter().any(|ch| {
+                ch.level > 0
+                    && group
+                        .iter()
+                        .any(|s| crate::model::same_heading(&ch.heading, s))
+            })
+        })
+        .filter_map(|group| group.first())
+        .collect();
+    if names.is_empty() {
+        return text;
+    }
+    let body_at = frontmatter::split(&text).map_or(0, |(_, at)| at);
+    // The end of the title: the line of an ATX heading, or the underline of
+    // a setext heading.
+    let mut at = body_at;
+    if let Some(title) = parsed.chunks.iter().find(|ch| ch.level == 1) {
+        let mut lines = text[title.start as usize..].split_inclusive('\n');
+        let first = lines.next().unwrap_or("");
+        at = title.start as usize + first.len();
+        if !first.trim_start().starts_with('#') {
+            for l in lines {
+                at += l.len();
+                if l.trim_start().starts_with('=') {
+                    break;
+                }
+            }
+        }
+    }
+    // Skip the blank lines, so that the heading keeps the spacing of the text.
+    for l in text[at..].split_inclusive('\n') {
+        if !l.trim().is_empty() {
+            break;
+        }
+        at += l.len();
+    }
+    let (head, rest) = text.split_at(at);
+    let blank_before = head.ends_with("\n\n") || head.ends_with("\n\r\n") || head.is_empty();
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut add = String::new();
+    if !head.is_empty() && !head.ends_with('\n') {
+        add.push_str(eol);
+    }
+    for name in names {
+        add.push_str(&format!("## {name}{eol}"));
+        if blank_before && !rest.is_empty() {
+            add.push_str(eol);
+        }
+        changes.push(format!("heading added: {name}"));
+    }
+    // With no text after it, the heading needs the blank line before it.
+    if rest.is_empty() && !blank_before {
+        add.insert_str(0, eol);
+    }
+    format!("{head}{add}{rest}")
+}
+
+/// The checks of `mv --type` before it writes (ADR 0048, "The command"): the
+/// planned tree against the tree before it.
+#[allow(clippy::too_many_arguments)]
+fn prove_type(
+    repo: &Repo,
+    config: &Config,
+    c: &Corpus,
+    d: u32,
+    ty: DocType,
+    to_path: &str,
+    updated: &str,
+    others: &[(String, String)],
+) -> Result<(), String> {
+    let old = &c.docs[d as usize].path;
+    let mut texts: HashMap<String, String> = others.iter().cloned().collect();
+    texts.insert(to_path.to_string(), updated.to_string());
+    let name = |p: &str| {
+        if p == old {
+            to_path.to_string()
+        } else {
+            p.to_string()
+        }
+    };
+    let docs = c
+        .docs
+        .iter()
+        .map(|d| {
+            let path = name(&d.path);
+            let parsed = match texts.get(&path) {
+                Some(t) => Arc::new(crate::parse::parse(t)),
+                None => d.parsed.clone(),
+            };
+            (path, parsed)
+        })
+        .collect();
+    let files = c.files.iter().map(|f| name(f)).collect();
+    let mut after = Corpus::build(config, files, docs);
+    // The convention files are no documents, and the move does not change them.
+    after.outside = c.outside.clone();
+    let at = *after
+        .by_path
+        .get(to_path)
+        .ok_or_else(|| format!("`{to_path}` would be no document"))?;
+    let now = &after.docs[at as usize];
+    if now.ty != ty || now.type_failed {
+        return Err(format!(
+            "`{to_path}` would not get the type `{}`",
+            ty.name()
+        ));
+    }
+    // The locked text of each accepted decision stays.
+    for b in &c.docs {
+        if b.ty != DocType::Decision || b.status_str() != "accepted" {
+            continue;
+        }
+        let kept = after.by_path.get(&name(&b.path)).is_some_and(|&i| {
+            let h = &after.docs[i as usize];
+            h.ty == b.ty && h.status == b.status && h.frozen_hash == b.frozen_hash
+        });
+        if !kept {
+            return Err(format!(
+                "`{}` is an accepted decision; it keeps its locked text, so it keeps its type",
+                b.id
+            ));
+        }
+    }
+    // Each id and alias still resolves, and each requirement to the same
+    // requirement.
+    for b in &c.docs {
+        for n in std::iter::once(&b.id).chain(&b.aliases) {
+            let before = matches!(c.resolve(n), Res::Found(_, _, true));
+            if before && !matches!(after.resolve(n), Res::Found(_, _, true)) {
+                return Err(format!("`{n}` would no longer resolve"));
+            }
+        }
+        for &r in &b.reqs {
+            let req = &b.parsed.reqs[r];
+            let id = format!("{}#{}", b.id, req.key);
+            let same = match after.resolve(&id) {
+                Res::Found(hit, Some(k), true) => {
+                    let hit = &after.docs[hit as usize];
+                    hit.req(&k)
+                        .is_some_and(|i| hit.parsed.reqs[i].frozen == req.frozen)
+                }
+                _ => false,
+            };
+            if !same {
+                return Err(format!(
+                    "`{id}` would no longer resolve to the same requirement"
+                ));
+            }
+        }
+    }
+    // Each requirement that the new type adds is a list item of the text.
+    let items: HashSet<_> = c.docs[d as usize]
+        .parsed
+        .reqs
+        .iter()
+        .map(|r| r.frozen)
+        .collect();
+    if let Some(r) = now
+        .reqs
+        .iter()
+        .find(|&&r| !items.contains(&now.parsed.reqs[r].frozen))
+    {
+        return Err(format!(
+            "the requirement `{}` would not be a list item of the text",
+            now.parsed.reqs[*r].key
+        ));
+    }
+    // No error of `check` is new, also SD205 and the budget.
+    let none = Snapshot::empty();
+    let read_disk = |paths: &[String]| -> HashMap<String, String> {
+        paths
+            .iter()
+            .filter_map(|p| Some((p.clone(), read(repo, p).ok()?)))
+            .collect()
+    };
+    let read_planned = |paths: &[String]| -> HashMap<String, String> {
+        paths
+            .iter()
+            .filter_map(|p| {
+                let t = texts.get(p).cloned().or_else(|| read(repo, p).ok())?;
+                Some((p.clone(), t))
+            })
+            .collect()
+    };
+    let planned = crate::check::HeadFiles {
+        linked: &|_, _| false,
+        trees: Some(crate::check::Trees {
+            base: &none,
+            head: &none,
+            base_texts: &read_disk,
+            head_texts: &read_planned,
+        }),
+    };
+    let outcome = crate::check::gate_read(
+        config,
+        Some(c),
+        None,
+        &after,
+        &crate::check::BaseRead::Head,
+        None,
+        &planned,
+    );
+    let new = outcome.head.iter().zip(&outcome.new).find(|(d, new)| {
+        **new
+                && d.severity == Severity::Error
+                // A move changes the frontier of the summaries (D54): `mv`
+                // names them.
+                && !matches!(d.code, Code::SummaryStale | Code::SummaryIncomplete)
+    });
+    match new {
+        Some((d, _)) => Err(format!(
+            "a new error {} for `{}`: {}",
+            d.code.code(),
+            d.doc,
+            d.message
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Removes each empty parent folder of an old path, from the deepest folder
@@ -448,7 +914,7 @@ pub(crate) fn rewrite_links(
     out
 }
 
-fn new_dest(
+pub(crate) fn new_dest(
     dest: &str,
     old_dir: &str,
     new_dir: &str,

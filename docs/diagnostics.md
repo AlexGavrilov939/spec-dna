@@ -103,7 +103,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 
 `check` finds the document of the head by the id of the base document, else by one alias. SD205 reports these cases, when the change uses no way of the type:
 
-- The document of the head has another type, or no valid type, or its file became a symbolic link.
+- The document of the head has another type, and the change is no [type change that SD205 accepts](#a-type-change-that-sd205-accepts). Or it has no valid type, or its file became a symbolic link.
 - The document of the head is in a layer that does not keep documents forever.
 - A requirement of the base document resolves, after the aliases, to no requirement of a document in force of the same type in the head. With `[change] policy = "none"`, SD205 does not report this case.
 - The document of the head has a status that is not in force and is not the way of its type. This includes an invalid status and no status. A decision with the status `superseded` needs an `accepted` decision, in a layer that keeps documents forever, that names it in `supersedes`: an intent as the successor does not count. Another type with the status `superseded` needs a document in force that names it.
@@ -126,6 +126,26 @@ These rules apply:
 - One diagnostic names all the requirements that one document takes out of force. It gives at most 3 `REMOVE` lines to copy, with the hash of the base.
 - The diagnostic is on line 1 of the document of the head. If the head does not hold the document, it has the path of the base.
 - Each SD205 is new.
+
+### A type change that SD205 accepts
+
+A document in force can change its type in these directions only. Each direction goes to a type with more checks, and no direction goes back.
+
+| From | To |
+| --- | --- |
+| `procedure` | `rule`, `requirements`, `interface` |
+| `requirements` | `rule`, `interface` |
+
+SD205 does not read which command made the change. It accepts the change when the 2 trees show all of these:
+
+- the head holds the document by its id, or by the old id as an alias after a move;
+- the document is in force in both trees, in a layer that keeps documents forever, with the same status;
+- each requirement of the base is in the head document, with the same key and the same hash (without link destinations);
+- the body text matches the base. Each link destination is the base destination or the one that `spec-dna mv` writes for a rename of the diff, and the rest of the text is the same, apart from white space. The new type can add an ATX heading that it requires (SD305) and that the base did not have. The heading line holds the heading only.
+
+The renames of the diff come from the 2 trees: a document at another path under its id or an alias; a section or a requirement that a new alias puts into another document; a file that is no document and has the same bytes at exactly 1 new path; a folder whose files all move to 1 new folder; and the relative links of a moved document itself. A file that the diff edits, or that git does not have yet, is no rename.
+
+`spec-dna mv <doc> --type <type>` makes such a change ([mv](commands.md#mv)). A change by hand that meets the conditions passes too.
 
 ## Front matter, types and sections (SD301 to SD306)
 
@@ -341,9 +361,13 @@ The codes read each `summary` document, and each `system` or `product` document 
 | Code | Name | Severity | Meaning |
 | --- | --- | --- | --- |
 | SD701 | budget-soft | warning | A document is over its soft budget. |
-| SD702 | budget-hard | error | A document is over its hard budget. Against the base, it is new, it was under the hard budget, or it grew by more than `[budgets] growth` characters (default 4,000). |
+| SD702 | budget-hard | error | A document is over its hard budget. Against the base, it is new, it was under the hard budget, or it grew by more than `[budgets] growth` characters (default 4,000). A document whose type changed compares like a new one, unless SD205 accepts the change. |
 | SD703 | budget-grew | warning | A document over its soft budget grew against the base. It is under its hard budget, or over it by at most `[budgets] growth` characters. |
 | SD704 | budget-hard-kept | warning | A document is over its hard budget, but it was over it in the base and did not grow. Or a split moved it out of a document over its hard budget (its section aliases name that document). In a root with `enforce-budgets = false`, every document over its hard budget gives SD704. |
+
+The budget of a document is the budget of its type in the head. After a [type change that SD205 accepts](#a-type-change-that-sd205-accepts), the size of the base still counts. Thus a document that is over the budget of its new type, and that was as large before, gives SD704 and no SD702. The comparison then reads the size of the base after `mv` writes the renames into its links, if that is larger, and it leaves out the headings that the type change adds. SD703 reads the same sizes.
+
+Each other change of type compares like a new document. This is so for a document that is not in force too, such as a `research` document that becomes a `rule`.
 
 ## Area budgets (SD705 to SD707)
 

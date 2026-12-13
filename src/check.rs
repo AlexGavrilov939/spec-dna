@@ -15,6 +15,7 @@ use crate::lifecycle::BranchWays;
 use crate::lint::Phrases;
 use crate::model::{Corpus, Doc, DocType, LinkRes, Res, canonical};
 use crate::parse::{FLAG_BCP14, FLAG_REQUIREMENT, FLAG_STATUS_WORD, RefKind, Req};
+use crate::renames::{Renames, without_headings};
 use crate::repo::Snapshot;
 use std::collections::{HashMap, HashSet};
 
@@ -1439,10 +1440,150 @@ fn deletion_allowed(config: &Config, b: &Doc) -> bool {
         .is_some_and(|i| config.layers.layers()[i].keep == Keep::UntilFinished)
 }
 
+/// The files of the 2 trees, for the checks that compare the text of a
+/// document (ADR 0048). Each reader gets the paths of one tree, and it returns
+/// the texts that it can read.
+pub struct Trees<'a> {
+    pub base: &'a Snapshot,
+    pub head: &'a Snapshot,
+    pub base_texts: &'a dyn Fn(&[String]) -> HashMap<String, String>,
+    pub head_texts: &'a dyn Fn(&[String]) -> HashMap<String, String>,
+}
+
+/// A type change of a document in force that SD205 accepts, with the measure of
+/// the budget (ADR 0047, "The comparison").
+struct TypeChange {
+    /// The path of the document in the base.
+    was: String,
+    /// The size of the base: the larger one of before and after the renames of
+    /// the diff are written into its links.
+    base_chars: u32,
+    /// The size of the head without the headings that the type change adds.
+    head_chars: u32,
+}
+
+/// The accepted type changes, by the path of the document in the head.
+type TypeChanges = HashMap<String, TypeChange>;
+
+/// True if a document in force can change from the type `from` to the type `to`
+/// (ADR 0048, "The type change").
+fn type_direction(from: DocType, to: DocType) -> bool {
+    matches!(
+        (from, to),
+        (
+            DocType::Procedure,
+            DocType::Rule | DocType::Requirements | DocType::Interface
+        ) | (DocType::Requirements, DocType::Rule | DocType::Interface)
+    )
+}
+
+/// The type changes of the diff that SD205 accepts: a direction of the table, a
+/// document in force in both trees in a layer that keeps documents forever, with
+/// the same status, each requirement of the base with the same key and the same
+/// hash without link destinations, and a body text that matches the base by the
+/// renames of the diff, apart from the headings that the new type requires.
+/// SD205 and the budget check both read this one result. The files are read
+/// only for a document that passes each cheap condition.
+fn type_changes(
+    (base_config, base): (&Config, &Corpus),
+    (config, head): (&Config, &Corpus),
+    trees: Option<&Trees>,
+    linked: &dyn Fn(&str, &str) -> bool,
+) -> TypeChanges {
+    let mut out = TypeChanges::new();
+    let Some(trees) = trees else {
+        return out;
+    };
+    let mut found: Vec<(&Doc, &Doc)> = Vec::new();
+    for b in &base.docs {
+        if !in_force(base_config, b) {
+            continue;
+        }
+        let Some([i]) = head.lookup.get(&canonical(&b.id)).map(Vec::as_slice) else {
+            continue;
+        };
+        let h = &head.docs[*i as usize];
+        if !type_direction(b.ty, h.ty)
+            || !h.has_layer()
+            || !in_force(config, h)
+            || h.status_str() != b.status_str()
+            || linked(&b.path, &h.path)
+        {
+            continue;
+        }
+        let requirements_stay = b.reqs.iter().all(|&ri| {
+            let r = &b.parsed.reqs[ri];
+            h.req(&r.key)
+                .is_some_and(|i| h.parsed.reqs[i].frozen == r.frozen)
+        });
+        if requirements_stay {
+            found.push((b, h));
+        }
+    }
+    if found.is_empty() {
+        return out;
+    }
+    let renames = Renames::read(base, head, trees.base, trees.head);
+    let paths = |side: fn(&(&Doc, &Doc)) -> String| found.iter().map(side).collect::<Vec<_>>();
+    let base_texts = (trees.base_texts)(&paths(|(b, _)| b.path.clone()));
+    let head_texts = (trees.head_texts)(&paths(|(_, h)| h.path.clone()));
+    let body = |text: &str| -> String {
+        let at = crate::frontmatter::split(text).map_or(0, |(_, at)| at);
+        text[at..].to_string()
+    };
+    let chars = |text: &str| u32::try_from(text.chars().count()).unwrap_or(u32::MAX);
+    for (b, h) in found {
+        let (Some(base_text), Some(head_text)) = (base_texts.get(&b.path), head_texts.get(&h.path))
+        else {
+            continue;
+        };
+        // The headings that the new type requires and that the base did not
+        // have.
+        let added: Vec<Vec<String>> = config.roots[h.root].required_sections[h.ty as usize]
+            .iter()
+            .filter(|group| {
+                !b.parsed.chunks.iter().any(|ch| {
+                    ch.level > 0
+                        && group
+                            .iter()
+                            .any(|s| crate::model::same_heading(&ch.heading, s))
+                })
+            })
+            .cloned()
+            .collect();
+        let stripped = without_headings(head_text, &added);
+        let (base_body, head_body) = (body(base_text), body(&stripped));
+        if renames
+            .difference(base, (&b.path, &base_body), (&h.path, &head_body))
+            .is_some()
+        {
+            continue;
+        }
+        let rewritten = renames.rewrite(base, &b.path, &h.path, &base_body);
+        let grown = i64::from(chars(&rewritten)) - i64::from(chars(&base_body));
+        let after = u32::try_from(i64::from(b.parsed.body_chars) + grown).unwrap_or(0);
+        out.insert(
+            h.path.clone(),
+            TypeChange {
+                was: b.path.clone(),
+                base_chars: b.parsed.body_chars.max(after),
+                head_chars: h
+                    .parsed
+                    .body_chars
+                    .saturating_sub(chars(head_text) - chars(&stripped)),
+            },
+        );
+    }
+    out
+}
+
 /// Returns the diagnostics that compare the base tree with the head tree. All
 /// of them are new by definition.
 pub fn transitions(config: &Config, base: &Corpus, head: &Corpus) -> Vec<Diag> {
-    transitions_from(config, base, head, (config, base), None, &|_, _| false)
+    let types = TypeChanges::new();
+    transitions_from(config, base, head, (config, base), &types, None, &|_, _| {
+        false
+    })
 }
 
 /// Like `transitions`. SD205 finds the documents in force in `force`: the base
@@ -1452,6 +1593,7 @@ fn transitions_from(
     base: &Corpus,
     head: &Corpus,
     force: (&Config, &Corpus),
+    types: &TypeChanges,
     ways: Option<&BranchWays>,
     linked: &dyn Fn(&str, &str) -> bool,
 ) -> Vec<Diag> {
@@ -1531,21 +1673,25 @@ fn transitions_from(
         }
         let (soft, hard) = config.budgets[h.ty as usize];
         let chars = h.parsed.body_chars;
+        // After a type change that SD205 accepts, the headings that it adds
+        // and the links that `mv` rewrites are no growth (ADR 0047).
+        let (before, grown) = types
+            .get(&h.path)
+            .map_or((b.parsed.body_chars, chars), |t| {
+                (t.base_chars, t.head_chars)
+            });
         if soft > 0
             && !h.is_exempt_from_budgets()
             && chars > soft
             && (hard == 0 || chars <= hard)
-            && chars > b.parsed.body_chars
+            && grown > before
         {
             out.push(diag(
                 h,
                 1,
                 Code::BudgetGrew,
                 "",
-                format!(
-                    "over budget and grew from {} to {} characters",
-                    b.parsed.body_chars, h.parsed.body_chars
-                ),
+                format!("over budget and grew from {before} to {grown} characters"),
             ));
         }
     }
@@ -1580,7 +1726,7 @@ fn transitions_from(
         .filter(|d| d.code == Code::IdRemoved)
         .map(|d| d.path.as_str())
         .collect();
-    let ended = in_force_ended(force, base, (config, head), &deleted, ways, linked);
+    let ended = in_force_ended(force, base, (config, head), &deleted, types, ways, linked);
     let mut out = apply_severity(config, out);
     // SD205 has its severity already: the stricter one of the 2 roots.
     out.extend(ended);
@@ -1813,6 +1959,7 @@ fn in_force_ended(
     read: &Corpus,
     (config, head): (&Config, &Corpus),
     deleted: &HashSet<&str>,
+    types: &TypeChanges,
     ways: Option<&BranchWays>,
     linked: &dyn Fn(&str, &str) -> bool,
 ) -> Vec<Diag> {
@@ -1884,7 +2031,13 @@ fn in_force_ended(
             None => End::Configuration,
             Some(h) if linked(&b.path, &h.path) => End::Link,
             Some(h) if !h.has_layer() => End::NoType,
-            Some(h) if h.ty != b.ty => End::Type(h.ty),
+            Some(h) if h.ty != b.ty => {
+                // A type change that the 2 trees show as safe ends nothing.
+                if types.get(&h.path).is_some_and(|t| t.was == b.path) {
+                    continue;
+                }
+                End::Type(h.ty)
+            }
             Some(h) => {
                 let layer = doc_layer(config, h)
                     .map(|l| &config.layers.layers()[l])
@@ -2030,7 +2183,16 @@ fn in_force_ended(
 /// (SD704). A root with `enforce-budgets = false` gives SD704 in all cases. A
 /// stub and a generated index have no budget. Returns each diagnostic with its
 /// "new" flag.
-fn hard_budget(config: &Config, base: Option<&Corpus>, head: &Corpus) -> Vec<(Diag, bool)> {
+///
+/// After a change of type, the size of the base counts only when SD205 accepts
+/// the change (`types`). Each other change of type compares like a new document
+/// (ADR 0047, "A change of type").
+fn hard_budget(
+    config: &Config,
+    base: Option<&Corpus>,
+    head: &Corpus,
+    types: &TypeChanges,
+) -> Vec<(Diag, bool)> {
     let mut out = Vec::new();
     for h in &head.docs {
         let (_, hard) = config.budgets[h.ty as usize];
@@ -2038,13 +2200,27 @@ fn hard_budget(config: &Config, base: Option<&Corpus>, head: &Corpus) -> Vec<(Di
         if hard == 0 || chars <= hard || h.is_exempt_from_budgets() {
             continue;
         }
-        let before = base
-            .and_then(|b| head_to_base(b, h))
-            .map(|b| b.parsed.body_chars);
+        let was = base.and_then(|b| head_to_base(b, h));
+        let accepted = types.get(&h.path);
+        // A change of type that SD205 does not accept, also from no valid type.
+        let retyped = was.filter(|b| accepted.is_none() && b.ty != h.ty);
+        // `grown` is the size that the comparison reads: it leaves out the
+        // headings that an accepted type change adds.
+        let (before, grown) = match accepted {
+            Some(t) => (Some(t.base_chars), t.head_chars),
+            None => (
+                was.filter(|_| retyped.is_none())
+                    .map(|b| b.parsed.body_chars),
+                chars,
+            ),
+        };
         let mut small = false;
         // A document that a split moved out of a document over the hard budget
-        // (its section aliases name that base document) brings no new text.
-        let origin = base.and_then(|b| split_origin(config, b, h));
+        // (its section aliases name that base document) brings no new text. A
+        // document that the base has is no new part of a split.
+        let origin = base
+            .filter(|_| was.is_none())
+            .and_then(|b| split_origin(config, b, h));
         let (why, new) = match before {
             None if origin.is_some() => (
                 format!(
@@ -2053,20 +2229,29 @@ fn hard_budget(config: &Config, base: Option<&Corpus>, head: &Corpus) -> Vec<(Di
                 ),
                 true,
             ),
-            None => ("a new document".to_string(), true),
-            Some(b) if b <= hard => (format!("{b} characters in the base"), true),
-            Some(b) if chars > b && chars - b <= config.growth => {
+            None => match retyped {
+                Some(b) => (
+                    format!(
+                        "the type changed from `{}`, so the document compares like a new one",
+                        b.ty.name()
+                    ),
+                    true,
+                ),
+                None => ("a new document".to_string(), true),
+            },
+            Some(b) if b <= hard && grown > hard => (format!("{b} characters in the base"), true),
+            Some(b) if grown > b && grown - b <= config.growth => {
                 small = true;
                 (
                     format!(
                         "grew by {} characters, at most {} in one change",
-                        chars - b,
+                        grown - b,
                         config.growth
                     ),
                     true,
                 )
             }
-            Some(b) if chars > b => (format!("grew from {b} characters in the base"), true),
+            Some(b) if grown > b => (format!("grew from {b} characters in the base"), true),
             Some(_) => ("no growth against the base".to_string(), false),
         };
         let enforce = config.roots[h.root].enforce_budgets;
@@ -2831,8 +3016,21 @@ pub fn gate(
         head,
         &BaseRead::Head,
         None,
-        &|_, _| false,
+        &HeadFiles {
+            linked: &|_, _| false,
+            trees: None,
+        },
     )
+}
+
+/// What the gate reads from the files of the trees, apart from the corpora.
+pub struct HeadFiles<'a> {
+    /// True for a document of the base whose file in the head is a new
+    /// symbolic link.
+    pub linked: &'a dyn Fn(&str, &str) -> bool,
+    /// The files for the type change of SD205. With `None`, the gate accepts
+    /// no type change.
+    pub trees: Option<Trees<'a>>,
 }
 
 /// Like `gate`. `read` tells how the base diagnostics read the base.
@@ -2843,10 +3041,19 @@ pub fn gate_read(
     head: &Corpus,
     read: &BaseRead,
     ways: Option<&BranchWays>,
-    linked: &dyn Fn(&str, &str) -> bool,
+    files: &HeadFiles,
 ) -> Outcome {
+    let linked = files.linked;
     let mut head_diags = diagnose_against(config, head, lifecycle.or(base));
-    let mut budget: Vec<(Diag, bool)> = hard_budget(config, base, head)
+    // SD205 and the budget check read the same accepted type changes.
+    let types = base.map_or_else(TypeChanges::new, |base| {
+        let force = match read {
+            BaseRead::Head => (config, base),
+            BaseRead::Own(own, corpus) => (*own, *corpus),
+        };
+        type_changes(force, (config, head), files.trees.as_ref(), linked)
+    });
+    let mut budget: Vec<(Diag, bool)> = hard_budget(config, base, head, &types)
         .into_iter()
         .filter_map(|(mut d, n)| {
             d.severity = config.severity(d.code, Some(c_root(head, &d)))?;
@@ -2931,9 +3138,11 @@ pub fn gate_read(
         new.push(n);
     }
     let trans = match read {
-        BaseRead::Head => transitions_from(config, base, head, (config, base), ways, linked),
+        BaseRead::Head => {
+            transitions_from(config, base, head, (config, base), &types, ways, linked)
+        }
         BaseRead::Own(own, corpus) => {
-            transitions_from(config, base, head, (own, corpus), ways, linked)
+            transitions_from(config, base, head, (own, corpus), &types, ways, linked)
         }
     };
     new.extend(std::iter::repeat_n(true, trans.len()));

@@ -2134,6 +2134,7 @@ With `--json`, the output is one object with the keys `declared`, `layers`, `doc
 ```text
 spec-dna mv <from> <to> [--stub]
 spec-dna mv <doc-id>#<key or anchor>... <doc-id or path> [--type <type>]
+spec-dna mv <doc> --type <type>
 ```
 
 The first form moves a document with `git mv`. It adds the old id to the `aliases` of the document, and it changes the relative links to the document. `--stub` leaves a stub at the old path for tools that read a file by its path. The stub has the front matter `moved-to`, no id and no budget.
@@ -2177,6 +2178,18 @@ If a check fails, `mv` changes nothing. It names each requirement that the move 
 The check does not count SD641 and SD642, because a move can change what a summary must pin. `mv` writes no pin. It prints one line that names each roll-up document that the move makes stale, for example ``roll-up: the move changes the frontier of summaries/a, summaries/b``. The line also says what to do next. `--json` has the list `summaries`, only if the list is not empty.
 
 A move inside one area makes no summary stale, because each pin resolves through the alias and the hash stays. A move to another area makes stale the summary of each area that the move leaves or enters. Edit each such summary, then run `refresh` ([refresh](#refresh)).
+
+The third form changes the type of one document. In the second form, `--type` is the type of a new destination.
+
+- It writes the type, and it adds a level 2 heading for each section that the new type requires and that the document does not have, such as `## Rules` for a rule. The heading goes below the title, before the first text.
+- The place of a file can give its old type. Then the file moves to the folder of the layer of the new type, the old id becomes an alias, and the relative links follow the file. A file whose place gives no type stays, and `mv` writes its `type` line.
+- The status stays. A document with no status gets the first status of the new type.
+- For a document in force, SD205 accepts only the directions of [its table](diagnostics.md#a-type-change-that-sd205-accepts). Another direction gives a new SD205, so `mv` writes nothing. In the profile `lite`, SD205 is a warning, and `mv` writes such a change unless another new error follows.
+- A root of one type keeps each file in its type, and `mv` stops with exit code 2.
+
+Before `mv` changes a file, it checks the planned tree against the current tree. Each id, alias and requirement resolves to the same target. Each requirement that the new type adds is a list item of the text. The locked text of each accepted decision stays, and an accepted decision keeps its type. There is no new error of `check`, for example SD702 for a document that is not in force and is over the budget of the new type, or SD203 for a bold list item whose key is not a slug. If a check fails, `mv` changes nothing and exits with code 1. The check does not run the change checks, such as SD917 and SD921: run `check` after the command.
+
+With `--json`, the field `kind` is `type`. A type change prints one line for each change, such as `type: procedure -> rule`.
 
 ## refresh
 

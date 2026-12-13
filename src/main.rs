@@ -71,6 +71,7 @@ mod rank;
 mod record;
 mod registry;
 mod release;
+mod renames;
 mod repo;
 mod report;
 mod rollup;
@@ -292,7 +293,7 @@ the rule of each document.",
     ),
     (
         "mv",
-        "mv <from> <to> [--stub]\nmv <doc-id>#<key or section>... <doc-id or path> [--type <type>]",
+        "mv <from> <to> [--stub]\nmv <doc-id>#<key or section>... <doc-id or path> [--type <type>]\nmv <doc> --type <type>",
         "Moves a document; --stub leaves a stub at the old path for tools that
 read by path. Or moves requirements and whole sections of a document of
 any type to an existing or a new document of any type. Every moved key and
@@ -302,7 +303,9 @@ with a one-line pointer. A decision keeps its locked text: only its amendment
 and history sections move, into a research document. A preservation
 check runs first; if it fails, nothing changes. It does not count SD641 and
 SD642: the command writes no pin, and it names the summaries whose frontier
-the move changed.",
+the move changed. With one document and --type, it changes the type: it adds
+the headings that the new type requires, and it moves the file when its place
+gives the old type. It writes nothing when a new error would follow.",
     ),
     (
         "refresh",
@@ -2145,7 +2148,19 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 .as_ref()
                 .is_some_and(|c| !repo.git.at_commit(c).head_is_symlink(base_path))
     };
-    let mut outcome = check::gate_read(&cfg, base, life, head, &base_read, ways.as_ref(), &linked);
+    // The texts of the documents that change their type (ADR 0048).
+    let base_texts = |paths: &[String]| renames::texts(repo, &base_snap, paths);
+    let head_texts = |paths: &[String]| renames::texts(repo, &head_snap, paths);
+    let files = check::HeadFiles {
+        linked: &linked,
+        trees: Some(check::Trees {
+            base: &base_snap,
+            head: &head_snap,
+            base_texts: &base_texts,
+            head_texts: &head_texts,
+        }),
+    };
+    let mut outcome = check::gate_read(&cfg, base, life, head, &base_read, ways.as_ref(), &files);
     // SD914 and SD937 are errors only for a spec that the diff touches (design,
     // K3 and 0.8.0 D6). With no lifecycle base, no spec is touched.
     {
@@ -4091,6 +4106,20 @@ fn split_opts(a: &Args) -> Result<split::Opts, Fatal> {
 }
 
 fn mv(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
+    // `mv <doc> --type <type>` changes the type of one document (ADR 0048).
+    // With 2 or more arguments, `--type` is the type of a new destination.
+    if let ([doc], Some(ty)) = (a.positional.as_slice(), split_opts(a)?.ty)
+        && !doc.contains('#')
+    {
+        if a.stub {
+            return Err(Fatal::Usage(
+                "--stub is for `mv <from> <to>`, not for a change of type".into(),
+            ));
+        }
+        let (cfg, c) = load_head(repo, a)?;
+        report_move(&mv::set_type(repo, &cfg, &c, doc, ty)?, a.json);
+        return Ok(0);
+    }
     expect_args(a, 2, usize::MAX)?;
     let (cfg, c) = load_head(repo, a)?;
     // A move of requirements records an alias only for an id of the base
@@ -5702,7 +5731,7 @@ fn report_move(m: &mv::Moved, json: bool) {
         if let Some(st) = &m.stub {
             o = o.str("stub", st);
         }
-        if m.kind == "document" {
+        if m.kind == "document" || m.kind == "type" {
             o = o.opt_str("alias_dropped", m.alias_dropped.as_deref());
         }
         // A project with no summary, or a move that changes no pin, adds no key.
@@ -5734,6 +5763,16 @@ fn report_move(m: &mv::Moved, json: bool) {
         return;
     }
     match &m.split {
+        _ if m.kind == "type" => {
+            if m.from == m.to {
+                println!("changed the type of {}", m.from);
+            } else {
+                println!(
+                    "changed the type and moved {} -> {} (alias kept: {})",
+                    m.from, m.to, m.alias
+                );
+            }
+        }
         Some(s) if m.kind == "split" && s.moved.is_empty() => {
             let (hashes, ids, decisions) = s.preserved;
             println!(

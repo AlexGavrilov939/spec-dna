@@ -103,7 +103,7 @@ A document in force and each of its requirements end only in the way of the type
 - With `[change] policy = "none"`, a project has no delta. A requirement can then leave with no line. A document can then get its end status while it still has requirements.
 - A deletion is never a way. SD202 reports it.
 - `spec-dna mv` of a requirement into a new document gives the new document the type of the source. A move into a document of another type is no way.
-- A document does not change its type. To replace it with a document of another type, write the new document and end the old one in its way.
+- A document in force changes its type only from `procedure` to `rule`, `requirements` or `interface`, and from `requirements` to `rule` or `interface`, with `spec-dna mv <doc> --type <type>` or a change by hand with the same result ([SD205](diagnostics.md#a-type-change-that-sd205-accepts)). A `rule`, an `interface` and a `decision` keep their type. For another type, write the new document and end the old one in its way.
 
 For another end, `check` gives [SD205](diagnostics.md#ids-and-keys-sd201-to-sd205), or the code of a status that is not valid (SD304, SD401 or SD402).
 

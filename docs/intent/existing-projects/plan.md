@@ -73,10 +73,10 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 - [ ] t1: Set the version 0.10.0 and the pin in one commit. R: `release-engineer`. Files: `Cargo.toml`, `Cargo.lock`, `spec-dna.toml`. Verify: `cargo run --quiet -- --version` prints `spec-dna 0.10.0`.
 - [x] t2: Write one function for the documents that `context` serves to each target, and `stats --order` (rules 1 to 3). R: `core-engineer`. Files: `src/order.rs`, `src/context.rs`, `src/main.rs`. Verify: `cargo build` passes.
 - [x] t3: Test `stats --order` and write its page. R: `core-engineer`. Files: `tests/stats_order.rs`, `docs/commands.md`. Verify: `cargo test --test stats_order` passes.
-- [ ] t4: Write the renames of the diff and the match of 2 texts (rule 6). R: `diagnostics-engineer`. Files: `src/renames.rs`, `src/main.rs`. Verify: the unit tests of `renames` pass.
-- [ ] t5: Accept the type change in SD205 and close issue #283 in the budget check (rules 4 and 5). R: `diagnostics-engineer`. Files: `src/check.rs`, `src/diag.rs`, `tests/type_change.rs`. Verify: `cargo test --test type_change --test in_force` passes.
-- [ ] t6: Write `mv --type` (rule 7). R: `hygiene-engineer`. Files: `src/mv.rs`, `src/split.rs`, `src/main.rs`. Verify: `cargo test --test type_change` passes.
-- [ ] t7: Write the pages of the type change. R: `docs-editor`. Files: `docs/diagnostics.md`, `docs/types.md`, `docs/commands.md`. Verify: `pre-commit run --all-files` passes.
+- [x] t4: Write the renames of the diff and the match of 2 texts (rule 6). R: `diagnostics-engineer`. Files: `src/renames.rs`, `src/main.rs`. Verify: the unit tests of `renames` pass.
+- [x] t5: Accept the type change in SD205 and close issue #283 in the budget check (rules 4 and 5). R: `diagnostics-engineer`. Files: `src/check.rs`, `src/diag.rs`, `tests/type_change.rs`. Verify: `cargo test --test type_change --test in_force` passes.
+- [x] t6: Write `mv --type` (rule 7). R: `hygiene-engineer`. Files: `src/mv.rs`, `src/split.rs`, `src/main.rs`. Verify: `cargo test --test type_change` passes.
+- [x] t7: Write the pages of the type change. R: `docs-editor`. Files: `docs/diagnostics.md`, `docs/types.md`, `docs/commands.md`. Verify: `pre-commit run --all-files` passes.
 - [ ] t8: Write `adopt` with the step of the binding rules and top files (rule 8). R: `init-engineer`. Files: `src/adopt.rs`, `src/main.rs`, `tests/adopt_cli.rs`. Verify: `cargo test --test adopt_cli` passes.
 - [ ] t9: Add `SD907` (rule 9). R: `diagnostics-engineer`. Files: `src/check.rs`, `src/diag.rs`, `src/config.rs`. Verify: `cargo test --test adopt_cli` passes.
 - [ ] t10: Print the candidate list in `init` (rule 10). R: `init-engineer`. Files: `src/init.rs`, `tests/adopt_cli.rs`. Verify: `cargo test --test adopt_cli --test init_profiles` passes.
