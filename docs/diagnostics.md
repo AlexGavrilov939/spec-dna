@@ -33,7 +33,7 @@ When the configuration of the base does not parse, the head configuration reads 
 
 These checks keep the configuration of the head ([ADR 0001](adr/0001-information-model.md), the amendment of 2026-11-30):
 
-- the budgets
+- the budgets, except the type of a base document ([Budgets](#budgets-sd701-to-sd704))
 - the transitions, except the documents in force of SD205 (below)
 - the checks of the change and of its state (SD911, SD912)
 - the checks of drift and of truth (SD606, SD607, SD921), which are always new
@@ -179,15 +179,18 @@ SD405 makes 2 comparisons of the locked text of a decision that is `accepted` in
 1. The text without link destinations. A change of this text gives SD405 on line 1.
 2. The text with its links: each destination, angle-bracket destination, title, anchor and query, and the rest of the line of a reference definition. This comparison also reads a link in a code span or in a code block. The message names the line of the first link that differs.
 
-In both comparisons, a change of white space alone passes. In the second one, a destination passes when it is the destination of the base, or the one that `spec-dna mv` writes for a rename of the diff. A rename is a move of a document, a section, a requirement, a folder or a file. A file that is not a document is a rename only if it has the same bytes at exactly 1 new path, and no file stays at its old path. Another form of the same path, such as `./a.md` for `a.md`, does not pass.
+In both comparisons, a change of white space alone passes. In the second one, a destination passes when it is the destination of the base, or the one that `spec-dna mv` writes for a rename of the diff. A rename is a move of a document, a section, a requirement, a folder or a file. A section or a requirement is a rename only if its old document no longer holds it: an alias alone is no move. A section that leaves the pointer line of `mv` under its heading left it. A file that is not a document is a rename only if it has the same bytes at exactly 1 new path, and no file stays at its old path. Another form of the same path, such as `./a.md` for `a.md`, does not pass.
 
-A command writes only the destination of a rename in a locked text. `mv`, `history`, `index`, `upgrade` and `import` prove their result with these comparisons. A link that they leave as it was is in a note. If a locked link names a file that the diff edits and moves, keep the link. SD606 can report the old path, and an amendment section that cites the new path clears it.
+SD405 compares the decision that holds the id, also a decision with a `generated` marker. If 2 documents or none hold the id, it compares the decision at its old path, or else each new path that keeps the id as a name. Thus a duplicate id of the base (an SD201 that is not new) does not hide an edit.
+
+A command writes only the destination of a rename in a locked text. `mv`, `history`, `index`, `upgrade`, `import` and `adopt` prove their result with these comparisons. A link that they leave as it was is in a note. If a locked link names a file that the diff edits and moves, keep the link. SD606 can report the old path, and an amendment section that cites the new path clears it.
 
 These cases still pass:
 
 - A rename in the same change puts the words of the new path or anchor into a destination.
 - A reference definition in an amendment, history or live section gives a destination to a label of the locked text.
 - A decision moves, and a link of its locked text stays as it was. The link can then name another file.
+- The old document loses a section or a requirement, or turns into a stub, and another document claims its name with another text. SD405 reads this as a move and does not compare the 2 texts.
 - A link destination of a requirement of another document in force can change, because SD205 compares the text without destinations.
 
 ## Adapters, harness, configuration and evals (SD501 to SD507)
@@ -397,7 +400,7 @@ SD704 is new in these cases only:
 
 After a [type change that SD205 accepts](#a-type-change-that-sd205-accepts), the size of the base still counts. Thus a document that is over the budget of its new type, and that was as large before, gives SD704 and no SD702.
 
-Each other change of type compares like a new document. This is so for a document that is not in force too, such as a `research` document that becomes a `rule`.
+Each other change of type compares like a new document. This is so for a document that is not in force too, such as a `research` document that becomes a `rule`. It is also so when only `spec-dna.toml` changes the type: the type in the base is the type that the configuration of the base gives (see [the gate](#the-gate) for when `check` reads it). A file that this configuration reads as no document, such as a file of a new root, compares like a new document too.
 
 ## Area budgets (SD705 to SD707)
 

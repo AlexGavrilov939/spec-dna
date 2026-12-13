@@ -1587,7 +1587,7 @@ fn type_changes(
     if found.is_empty() {
         return out;
     }
-    let renames = renames.get_or_init(|| Renames::read(base, head, trees.base, trees.head));
+    let renames = renames.get_or_init(|| renames_of(base, head, trees));
     let paths = |side: fn(&(&Doc, &Doc)) -> String| found.iter().map(side).collect::<Vec<_>>();
     let base_texts = (trees.base_texts)(&paths(|(b, _)| b.path.clone()));
     let head_texts = (trees.head_texts)(&paths(|(_, h)| h.path.clone()));
@@ -1700,6 +1700,18 @@ struct Measure {
 /// in the head.
 type Measures = HashMap<String, Measure>;
 
+/// The type of the base document `b` as the configuration of the base reads it.
+/// `own` is the base that this configuration reads, if it differs from the one
+/// of the head. A change of `spec-dna.toml` alone can change a type. `None`:
+/// that configuration reads no document at the path, so the base has no type
+/// for it.
+fn type_in_base(own: Option<&Corpus>, b: &Doc) -> Option<DocType> {
+    match own {
+        Some(c) => c.by_path.get(&b.path).map(|&i| c.docs[i as usize].ty),
+        None => Some(b.ty),
+    }
+}
+
 /// The measures of the documents over a budget: the accepted type changes, the
 /// links that the renames of the diff rewrite, and the allowance of the
 /// amendment sections of an accepted decision. A file is read only for a
@@ -1709,6 +1721,7 @@ fn measures(
     config: &Config,
     (base, head): (&Corpus, &Corpus),
     types: &TypeChanges,
+    own: Option<&Corpus>,
     trees: Option<&Trees>,
     renames: &OnceCell<Renames>,
 ) -> Measures {
@@ -1727,7 +1740,7 @@ fn measures(
     let Some(trees) = trees else {
         return out;
     };
-    let renames = || renames.get_or_init(|| Renames::read(base, head, trees.base, trees.head));
+    let renames = || renames.get_or_init(|| renames_of(base, head, trees));
     let accepted = |d: &Doc| d.ty == DocType::Decision && d.status_str() == "accepted";
     let blob = |s: &Snapshot, p: &str| s.blob_of(p).and_then(|e| e.blob.clone());
     // (base, head, the allowance applies, the test for an edit).
@@ -1742,7 +1755,7 @@ fn measures(
         {
             continue;
         }
-        let Some(b) = head_to_base(base, h).filter(|b| b.ty == h.ty) else {
+        let Some(b) = head_to_base(base, h).filter(|b| type_in_base(own, b) == Some(h.ty)) else {
             continue;
         };
         let grew = size > b.parsed.body_chars;
@@ -1980,29 +1993,27 @@ fn locked_changes(
         if b.ty != DocType::Decision || b.status_str() != "accepted" {
             continue;
         }
-        let Some([i]) = head.lookup.get(&canonical(&b.id)).map(Vec::as_slice) else {
-            continue;
-        };
-        let h = &head.docs[*i as usize];
-        if h.ty != DocType::Decision {
-            continue;
-        }
-        if h.frozen_hash != b.frozen_hash {
-            out.push(diag(
-                h,
-                1,
-                Code::DecisionFrozen,
-                "",
-                "the text outside the amendment and live sections changed after the decision was accepted",
-            ));
-        } else if b.generated.is_none() && locked_hashes(config, b) != locked_hashes(config, h) {
-            changed.push((b, h));
+        for h in locked_holders(base, head, b) {
+            if h.ty != DocType::Decision {
+                continue;
+            }
+            if h.frozen_hash != b.frozen_hash {
+                out.push(diag(
+                    h,
+                    1,
+                    Code::DecisionFrozen,
+                    "",
+                    "the text outside the amendment and live sections changed after the decision was accepted",
+                ));
+            } else if locked_hashes(config, b) != locked_hashes(config, h) {
+                changed.push((b, h));
+            }
         }
     }
     let Some(trees) = trees.filter(|_| !changed.is_empty()) else {
         return out;
     };
-    let renames = renames.get_or_init(|| Renames::read(base, head, trees.base, trees.head));
+    let renames = renames.get_or_init(|| renames_of(base, head, trees));
     let paths = |side: fn(&(&Doc, &Doc)) -> String| changed.iter().map(side).collect::<Vec<_>>();
     let base_texts = (trees.base_texts)(&paths(|(b, _)| b.path.clone()));
     let head_texts = (trees.head_texts)(&paths(|(_, h)| h.path.clone()));
@@ -2023,6 +2034,36 @@ fn locked_changes(
         }
     }
     out
+}
+
+/// The documents of the head that SD405 compares with the decision `b` of the
+/// base. It is the one that holds its id. When 2 documents or none hold the id,
+/// it is the document at its path, or else each new path that keeps the id as a
+/// name. An id that the base has 2 times already gives no new SD201, so it must
+/// not take the decision out of the comparison.
+fn locked_holders<'a>(base: &Corpus, head: &'a Corpus, b: &Doc) -> Vec<&'a Doc> {
+    let named = head
+        .lookup
+        .get(&canonical(&b.id))
+        .map_or(&[][..], Vec::as_slice);
+    let doc = |i: &u32| &head.docs[*i as usize];
+    if let [i] = named {
+        return vec![doc(i)];
+    }
+    match head.by_path.get(&b.path).map(doc) {
+        Some(d) if d.moved_to.is_none() => vec![d],
+        _ => named
+            .iter()
+            .map(doc)
+            .filter(|d| !base.by_path.contains_key(&d.path))
+            .collect(),
+    }
+}
+
+/// The renames of the diff (`Renames::read`), with the texts of the head.
+fn renames_of(base: &Corpus, head: &Corpus, trees: &Trees) -> Renames {
+    let text = |p: &str| (trees.head_texts)(&[p.to_string()]).remove(p);
+    Renames::read(base, head, trees.base, trees.head, &text)
 }
 
 /// The hashes of the locked sections of a decision, with their links.
@@ -2523,7 +2564,7 @@ fn in_force_ended(
 /// already.
 fn hard_budget(
     config: &Config,
-    base: Option<&Corpus>,
+    (base, own): (Option<&Corpus>, Option<&Corpus>),
     head: &Corpus,
     types: &TypeChanges,
     measures: &Measures,
@@ -2535,16 +2576,20 @@ fn hard_budget(
         if hard == 0 || chars <= hard || h.is_exempt_from_budgets() {
             continue;
         }
-        let was = base.and_then(|b| head_to_base(b, h));
+        // A file that the configuration of the base reads as no document is
+        // no document of the base.
+        let was = base
+            .and_then(|b| head_to_base(b, h))
+            .and_then(|b| Some((b, type_in_base(own, b)?)));
         // A change of type that SD205 does not accept, also from no valid type.
-        let retyped = was.filter(|b| !types.contains_key(&h.path) && b.ty != h.ty);
+        let retyped = was.filter(|&(_, ty)| !types.contains_key(&h.path) && ty != h.ty);
         // `grown` is the size of the head that the comparison counts.
         let measure = measures.get(&h.path);
         let (before, grown) = match measure {
             Some(m) => (Some(m.base), m.head),
             None => (
                 was.filter(|_| retyped.is_none())
-                    .map(|b| b.parsed.body_chars),
+                    .map(|(b, _)| b.parsed.body_chars),
                 chars,
             ),
         };
@@ -2564,10 +2609,10 @@ fn hard_budget(
                 true,
             ),
             None => match retyped {
-                Some(b) => (
+                Some((_, ty)) => (
                     format!(
                         "the type changed from `{}`, so the document compares like a new one",
-                        b.ty.name()
+                        ty.name()
                     ),
                     true,
                 ),
@@ -2889,7 +2934,7 @@ fn larger_sizes(
     trees: &Trees,
     renames: &OnceCell<Renames>,
 ) -> HashMap<String, u32> {
-    let renames = renames.get_or_init(|| Renames::read(base, head, trees.base, trees.head));
+    let renames = renames.get_or_init(|| renames_of(base, head, trees));
     let layer = config.layers.layer_of_type(DocType::Requirements);
     if renames.is_empty() {
         return HashMap::new();
@@ -3468,11 +3513,15 @@ pub fn gate_read(
         let trees = files.trees.as_ref();
         type_changes(force, (config, head), trees, linked, &renames)
     });
+    let own = match read {
+        BaseRead::Head => None,
+        BaseRead::Own(_, corpus) => Some(*corpus),
+    };
     let measures = base.map_or_else(Measures::new, |base| {
         let trees = files.trees.as_ref();
-        measures(config, (base, head), &types, trees, &renames)
+        measures(config, (base, head), &types, own, trees, &renames)
     });
-    let mut budget: Vec<(Diag, bool)> = hard_budget(config, base, head, &types, &measures)
+    let mut budget: Vec<(Diag, bool)> = hard_budget(config, (base, own), head, &types, &measures)
         .into_iter()
         .filter_map(|(mut d, n)| {
             d.severity = config.severity(d.code, Some(c_root(head, &d)))?;

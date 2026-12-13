@@ -643,8 +643,7 @@ pub(crate) fn movable_sections(config: &Config, d: &crate::model::Doc, text: &st
         }
         let section = &text[ch.start as usize..chunks[last].end as usize];
         let rest = section.split_once('\n').map_or("", |x| x.1).trim();
-        let pointer = rest.lines().count() == 1 && rest.starts_with("This section moved to [");
-        if rest.is_empty() || pointer {
+        if rest.is_empty() || is_pointer(rest) {
             continue;
         }
         out.push(ch.anchor.clone());
@@ -652,9 +651,15 @@ pub(crate) fn movable_sections(config: &Config, d: &crate::model::Doc, text: &st
     out
 }
 
+/// True if the text below a heading is only the pointer that a move of the
+/// section leaves.
+pub(crate) fn is_pointer(rest: &str) -> bool {
+    rest.lines().count() == 1 && rest.starts_with("This section moved to [")
+}
+
 /// The last chunk of the section that starts at the chunk `first`: its
 /// subsections belong to it.
-fn subtree(chunks: &[crate::parse::Chunk], first: usize) -> usize {
+pub(crate) fn subtree(chunks: &[crate::parse::Chunk], first: usize) -> usize {
     let level = chunks[first].level;
     (first + 1..chunks.len())
         .take_while(|&j| chunks[j].level > level)

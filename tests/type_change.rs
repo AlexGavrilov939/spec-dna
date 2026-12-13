@@ -775,3 +775,87 @@ fn no_root_that_can_hold_the_type_names_what_to_add() {
     assert!(err.contains("type = \"mixed\""), "{err}");
     assert_eq!(status_of_tree(&r), "");
 }
+
+/// Issue #283 with a change of spec-dna.toml alone: the root changes the type of
+/// a research document. The base type is the one of the base configuration.
+#[test]
+fn a_type_change_by_the_configuration_compares_like_a_new_document() {
+    let roots = |ty: &str| {
+        format!(
+            "[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[[roots]]\npath = \"notes\"\ntype = \"{ty}\"\n"
+        )
+    };
+    let big = doc(
+        "active",
+        &format!("{}\n## Rules\n", long_body("Study", 60_000)),
+    );
+    for profile in ["standard", "strict"] {
+        let r = rooted(profile, &roots("research"), &[("notes/big.md", &big)]);
+        let text = r.read("spec-dna.toml").replace("\"research\"", "\"rule\"");
+        r.write("spec-dna.toml", &text);
+        r.git(&["add", "-A"]);
+        let (code, out, err) = r.run(&["check", "--staged"]);
+        assert_eq!(lines(&out, "SD702").len(), 1, "{profile}: {out}{err}");
+        assert_eq!(code, 1, "{profile}: {out}");
+        let (code, out) = gate(&r);
+        assert_eq!(lines(&out, "SD702").len(), 1, "{profile}: {out}");
+        assert_eq!(code, 1, "{profile}: {out}");
+    }
+}
+
+/// A type change by the configuration that SD205 accepts keeps the debt of the
+/// base (SD704, not new).
+#[test]
+fn an_accepted_type_change_by_the_configuration_is_debt() {
+    let roots = |ty: &str| {
+        format!(
+            "[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[[roots]]\npath = \"notes\"\ntype = \"{ty}\"\n"
+        )
+    };
+    let big = doc(
+        "active",
+        &format!("{}\n## Rules\n", long_body("Drain", 7_000)),
+    );
+    let r = rooted("standard", &roots("procedure"), &[("notes/drain.md", &big)]);
+    let text = r.read("spec-dna.toml").replace("\"procedure\"", "\"rule\"");
+    r.write("spec-dna.toml", &text);
+    let (code, out) = gate(&r);
+    for c in ["SD205", "SD702", "SD703", "SD704"] {
+        assert!(lines(&out, c).is_empty(), "{c}: {out}");
+    }
+    assert_eq!(code, 0, "{out}");
+}
+
+/// A change of spec-dna.toml alone that makes a file a document, with a new
+/// root or without an `exclude`: the base has no document there.
+#[test]
+fn a_document_that_only_the_new_configuration_reads_compares_like_a_new_one() {
+    const DOCS_ROOT: &str = "[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n";
+    const NOTES: &str = "\n[[roots]]\npath = \"notes\"\ntype = \"rule\"\n";
+    let big = doc(
+        "active",
+        &format!("{}\n## Rules\n", long_body("Study", 60_000)),
+    );
+    for (label, before) in [
+        ("new root", DOCS_ROOT.to_string()),
+        (
+            "exclude removed",
+            format!("{DOCS_ROOT}{NOTES}exclude = [\"big.md\"]\n"),
+        ),
+    ] {
+        let r = rooted("standard", &before, &[("notes/big.md", &big)]);
+        let text = r.read("spec-dna.toml");
+        let head = match text.split_once("exclude") {
+            Some((kept, _)) => kept.to_string(),
+            None => format!("{text}{NOTES}"),
+        };
+        r.write("spec-dna.toml", &head);
+        r.git(&["add", "-A"]);
+        let (code, out, err) = r.run(&["check", "--staged"]);
+        assert_eq!(lines(&out, "SD702").len(), 1, "{label}: {out}{err}");
+        assert_eq!(code, 1, "{label}: {out}");
+        let (code, out) = gate(&r);
+        assert_eq!(lines(&out, "SD702").len(), 1, "{label}: {out}");
+        assert_eq!(code, 1, "{label}: {out}");
+    }
+}

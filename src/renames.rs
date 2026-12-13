@@ -8,7 +8,9 @@
 //! 1. a document of the base that the head holds at another path, under its id
 //!    or an alias;
 //! 2. a section or a requirement of the base whose id the head resolves in
-//!    another document, by the alias that the move wrote;
+//!    another document, by the alias that the move wrote, and that left its
+//!    old place: the old document has no such anchor or requirement, or only
+//!    the pointer of a moved section;
 //! 3. a file that is no document, if the head does not hold it at its old path
 //!    and holds the same bytes at exactly 1 new path;
 //! 4. a folder whose files all move by these rules to the same places under 1
@@ -17,9 +19,11 @@
 //!    the base names the same file from the new folder (`Renames::dest`).
 
 use crate::config::Config;
+use crate::hash::Hash;
 use crate::model::{Corpus, Doc, DocType, amendment_chunks, canonical, canonical_ref, join};
 use crate::mv::{new_dest, parent, relative};
 use crate::repo::{Entry, Fatal, Repo, Snapshot};
+use crate::split::{is_pointer, subtree};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -64,18 +68,20 @@ impl Renames {
     /// The renames from `base` to `head`. The corpora give the documents and
     /// the files of the 2 trees. The snapshots give the blob id of a file that
     /// is no document: a head file with no blob id (an untracked or edited file
-    /// of the working tree, or a text in memory) is no rename.
+    /// of the working tree, or a text in memory) is no rename. `head_text`
+    /// reads a document of the head.
     pub fn read(
         base: &Corpus,
         head: &Corpus,
         base_files: &Snapshot,
         head_files: &Snapshot,
+        head_text: &dyn Fn(&str) -> Option<String>,
     ) -> Renames {
         let mut r = Renames::default();
         r.documents(base, head);
         r.files(base, head, base_files, head_files);
         r.folders(base, head);
-        r.anchors(base, head);
+        r.anchors(base, head, head_text);
         r
     }
 
@@ -159,8 +165,37 @@ impl Renames {
     /// does not have, puts into another document. One diff can hold more than
     /// 1 move: the document moves and then its section, or the section moves 2
     /// times. Thus each step reads the names that the holder of the step before
-    /// has, until no alias leads further.
-    fn anchors(&mut self, base: &Corpus, head: &Corpus) {
+    /// has, until no alias leads further. An alias alone is no move: the
+    /// section or requirement must also leave each place before the last one.
+    fn anchors(
+        &mut self,
+        base: &Corpus,
+        head: &Corpus,
+        head_text: &dyn Fn(&str) -> Option<String>,
+    ) {
+        let mut texts: HashMap<usize, Option<String>> = HashMap::new();
+        // True if the head document `i` no longer holds the section `anchor`:
+        // it has no such anchor, or its section is only the pointer of a move.
+        // `base_hash` is the hash of the section in the base document at the
+        // same place: a pointer that the base has already is no move.
+        let mut left = |i: usize, anchor: &str, base_hash: Option<Hash>| -> bool {
+            let d = &head.docs[i];
+            if !d.has_anchor(anchor) {
+                return true;
+            }
+            let chunks = &d.parsed.chunks;
+            let Some(first) = chunks.iter().position(|c| c.anchor == anchor) else {
+                return false;
+            };
+            if base_hash == Some(chunks[first].frozen) {
+                return false;
+            }
+            let text = texts.entry(i).or_insert_with(|| head_text(&d.path));
+            let span = chunks[first].start as usize..chunks[subtree(chunks, first)].end as usize;
+            text.as_deref()
+                .and_then(|t| t.get(span))
+                .is_some_and(|s| is_pointer(s.split_once('\n').map_or("", |x| x.1).trim()))
+        };
         let new_alias = |name: &str| -> Option<String> {
             let key = canonical_ref(name);
             (!base.frag_aliases.contains_key(&key) && !base.req_aliases.contains_key(&key))
@@ -201,9 +236,14 @@ impl Renames {
                     seen.push(h);
                     from = names(h).collect();
                 }
-                if let Some(&h) = seen.last() {
+                if let Some((&h, between)) = seen.split_last() {
                     let h = &head.docs[h];
-                    if h.path != image && h.has_anchor(&ch.anchor) {
+                    let gone = head
+                        .by_path
+                        .get(&image)
+                        .is_none_or(|&i| left(i as usize, &ch.anchor, Some(ch.frozen)))
+                        && between.iter().all(|&i| left(i, &ch.anchor, None));
+                    if gone && h.path != image && h.has_anchor(&ch.anchor) {
                         self.anchors.insert(
                             (d.path.clone(), ch.anchor.clone()),
                             (h.path.clone(), ch.anchor.clone()),
@@ -211,25 +251,24 @@ impl Renames {
                     }
                 }
             }
+            // An alias of a requirement moves with its line, so 1 step is
+            // enough. An alias of the holder's own requirement is a claim.
             for &i in &d.reqs {
                 let key = &d.parsed.reqs[i].key;
-                let mut seen: Vec<(u32, usize)> = Vec::new();
-                let mut from = first.clone();
-                let mut name = key.as_str();
-                while let Some(at) = from.iter().find_map(|n| {
-                    let alias = new_alias(&format!("{n}#{name}"))?;
+                let stays = head
+                    .by_path
+                    .get(&image)
+                    .is_some_and(|&i| head.docs[i as usize].req(key).is_some());
+                let at = first.iter().find_map(|n| {
+                    let alias = new_alias(&format!("{n}#{key}"))?;
                     match head.req_aliases.get(&alias).map(Vec::as_slice) {
                         Some([at]) => Some(*at),
                         _ => None,
                     }
-                    .filter(|at| !seen.contains(at))
-                }) {
-                    seen.push(at);
-                    from = names(at.0 as usize).collect();
-                    let h = &head.docs[at.0 as usize];
-                    name = h.parsed.reqs[at.1].key.as_str();
-                }
-                if let Some(&(h, r)) = seen.last() {
+                });
+                if let Some((h, r)) = at
+                    && !stays
+                {
                     let h = &head.docs[h as usize];
                     if h.path != image {
                         self.anchors.insert(
@@ -555,9 +594,7 @@ pub fn keep_in_plan(
     let decisions: Vec<(&Doc, String)> = before
         .docs
         .iter()
-        .filter(|d| {
-            d.ty == DocType::Decision && d.status_str() == "accepted" && d.generated.is_none()
-        })
+        .filter(|d| d.ty == DocType::Decision && d.status_str() == "accepted")
         .map(|d| (d, end(&d.path)))
         .filter(|(_, at)| writes.contains_key(at))
         .collect();
@@ -614,7 +651,11 @@ pub fn keep_in_plan(
             .collect())
     };
     let (base_files, head_files) = plan_snapshots(before, &after, read, &of_new)?;
-    let renames = Renames::read(before, &after, &base_files, &head_files);
+    let head_text = |p: &str| {
+        let bytes = of_new(&[p.to_string()]).ok()?.remove(p)?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let renames = Renames::read(before, &after, &base_files, &head_files, &head_text);
     let paths: Vec<String> = decisions.iter().map(|(d, _)| d.path.clone()).collect();
     let originals = read(&paths)?;
     for (d, at) in decisions {
@@ -810,7 +851,8 @@ mod tests {
     fn renames(base: &[(&str, &str)], head: &[(&str, &str)]) -> (Corpus, Renames) {
         let (b, bs) = corpus(base);
         let (h, hs) = corpus(head);
-        let r = Renames::read(&b, &h, &bs, &hs);
+        let text = |p: &str| head.iter().find(|f| f.0 == p).map(|f| f.1.to_string());
+        let r = Renames::read(&b, &h, &bs, &hs, &text);
         (b, r)
     }
 
@@ -838,7 +880,10 @@ mod tests {
         let (b, r) = renames(
             &[("docs/a.md", base), ("docs/c.md", "# C\n")],
             &[
-                ("docs/a.md", "# A\n\n## Old part\n\nSee [B](b.md).\n"),
+                (
+                    "docs/a.md",
+                    "# A\n\n## Old part\n\nThis section moved to [B](b.md#old-part).\n",
+                ),
                 (
                     "docs/b.md",
                     "---\ntype: requirements\nstatus: active\naliases: [a#old-part]\n---\n# B\n\n## Old part\n\nText.\n\n## Requirements\n\n- **halt**: The pump SHALL stop. <!-- aliases: a#stop -->\n",
@@ -887,6 +932,30 @@ mod tests {
         ];
         let (_, r) = renames(&files, &files);
         assert!(r.is_empty());
+    }
+
+    #[test]
+    fn an_alias_of_a_section_or_requirement_that_stays_is_no_rename() {
+        let req = |body: &str| format!("---\ntype: requirements\nstatus: active\n{body}");
+        let item = "- **stop**: The pump SHALL stop.";
+        let a = req(&format!("---\n# A\n\n## Old\n\nText.\n\n{item}\n"));
+        let claim = req(&format!(
+            "aliases: [a#old]\n---\n# B\n\n## Old\n\nOther.\n\n{item} <!-- aliases: a#stop -->\n"
+        ));
+        let (_, r) = renames(
+            &[("docs/a.md", &a)],
+            &[("docs/a.md", &a), ("docs/b.md", &claim)],
+        );
+        assert!(r.is_empty(), "{r:?}");
+        // A pointer that the base has already is no new move.
+        let pointer = "# A\n\n## Old\n\nThis section moved to [C](c.md#old).\n";
+        let claim = "---\naliases: [z#old]\n---\n# B\n\n## Old\n";
+        let a = format!("---\naliases: [z]\n---\n{pointer}");
+        let (_, r) = renames(
+            &[("docs/a.md", &a)],
+            &[("docs/a.md", &a), ("docs/b.md", claim)],
+        );
+        assert!(r.is_empty(), "{r:?}");
     }
 
     #[test]

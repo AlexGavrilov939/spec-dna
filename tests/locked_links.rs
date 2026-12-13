@@ -780,3 +780,179 @@ fn upgrade_with_a_layout_and_from_0_4_writes_only_renames() {
         assert!(lines(&again, "SD405").is_empty(), "{label}: {again}");
     }
 }
+
+/// A project of `BASE` whose locked link names the section `limits`.
+fn limits(more: &[(&str, &str)]) -> Repo {
+    let base = BASE.replace("pump.md#stop", "pump.md#limits");
+    let mut files = vec![
+        (DECISION, base.as_str()),
+        ("docs/requirements/pump.md", PUMP),
+        ("docs/img/plan.png", "png"),
+    ];
+    files.extend_from_slice(more);
+    project(&files)
+}
+
+/// Writes `docs/requirements/override.md` with `front` and `body`, and points
+/// the locked link at it.
+fn claim(r: &Repo, front: &str, body: &str, anchor: &str) {
+    r.write(
+        "docs/requirements/override.md",
+        &format!("---\nstatus: active\n{front}---\n# Override\n\n{body}"),
+    );
+    let text = r.read(DECISION);
+    let from = text
+        .split("[the pump](")
+        .nth(1)
+        .and_then(|t| t.split(' ').next())
+        .unwrap()
+        .to_string();
+    edit(
+        r,
+        DECISION,
+        &from,
+        &format!("../requirements/override.md{anchor}"),
+    );
+}
+
+const NEW_LIMITS: &str = "## Limits\n\nThe tank never stops.\n";
+const NEW_STOP: &str = "## Requirements\n\n- **stop**: The controller SHALL never stop the pump. <!-- aliases: requirements/pump#stop -->\n";
+
+/// A new document claims a name of the base that nothing moved: the locked link
+/// cannot follow it.
+#[test]
+fn a_claimed_name_that_nothing_moved_gives_sd405() {
+    // A section alias, and the section stays.
+    let r = limits(&[]);
+    claim(
+        &r,
+        "aliases: [requirements/pump#limits]\n",
+        NEW_LIMITS,
+        "#limits",
+    );
+    finds("section alias", &r, 8);
+
+    // The section stays with another text.
+    let r = limits(&[]);
+    edit(&r, "docs/requirements/pump.md", "10 units", "12 units");
+    claim(
+        &r,
+        "aliases: [requirements/pump#limits]\n",
+        NEW_LIMITS,
+        "#limits",
+    );
+    finds("section edited", &r, 8);
+
+    // A requirement alias, and the requirement stays.
+    let r = pumps();
+    claim(&r, "", NEW_STOP, "#stop");
+    finds("requirement alias", &r, 8);
+
+    // A document alias: 2 documents hold the id then (SD201).
+    let r = pumps();
+    claim(
+        &r,
+        "aliases: [requirements/pump]\n",
+        "## Requirements\n\n- **stop**: The controller SHALL never stop.\n",
+        "#stop",
+    );
+    finds("document alias", &r, 8);
+
+    // A file that is no document, copied: the old file stays.
+    let r = pumps();
+    r.write("docs/img/never-stop.png", "png");
+    edit(&r, DECISION, "../img/plan.png", "../img/never-stop.png");
+    finds("copied file", &r, 9);
+}
+
+/// A real move of the document does not let a second document claim a section
+/// that moved with it.
+#[test]
+fn a_claimed_section_of_a_moved_document_gives_sd405() {
+    let r = limits(&[]);
+    run_ok(&r, &["mv", "requirements/pump", "requirements/feed/pump"]);
+    claim(
+        &r,
+        "aliases: [requirements/pump#limits]\n",
+        NEW_LIMITS,
+        "#limits",
+    );
+    finds("moved and claimed", &r, 8);
+}
+
+/// Another document of the base also holds the id of the decision: SD201 is not
+/// new, and SD405 compares the decision all the same.
+const HOLDER: &str = "---\naliases: [decisions/pump-kind]\n---\n# Notes\n\nNotes.\n";
+
+#[test]
+fn a_decision_with_a_duplicated_id_keeps_its_locked_text() {
+    let notes = ("docs/research/notes.md", HOLDER);
+    let r = limits(&[notes]);
+    edit(&r, DECISION, "today", "tomorrow");
+    finds("words", &r, 1);
+
+    let r = limits(&[notes]);
+    edit(&r, DECISION, "\"Pump limits\"", "\"Never stop\"");
+    finds("link title", &r, 8);
+
+    // An edit of the other holder changes no locked text.
+    let r = limits(&[notes]);
+    edit(&r, "docs/research/notes.md", "Notes.", "More notes.");
+    passes("other holder", &r);
+
+    // A moved decision is compared by the alias that it keeps.
+    for (label, from, to, found) in [
+        ("moved", "today", "today", 0),
+        ("edited", "today", "soon", 1),
+    ] {
+        let r = limits(&[notes]);
+        fs::create_dir_all(r.dir.join("docs/decisions/feed")).unwrap();
+        r.git(&["mv", DECISION, "docs/decisions/feed/kind.md"]);
+        let text = r
+            .read("docs/decisions/feed/kind.md")
+            .replace(
+                "(../requirements/pump.md#limits",
+                "(../../requirements/pump.md#limits",
+            )
+            .replace("(../img/", "(../../img/")
+            .replace("]: ../", "]: ../../")
+            .replace(from, to)
+            .replacen(
+                "status: accepted\n",
+                "status: accepted\naliases: [decisions/pump-kind]\n",
+                1,
+            );
+        r.write("docs/decisions/feed/kind.md", &text);
+        for (how, (_, out)) in [("staged", staged(&r)), ("base", gate(&r))] {
+            assert_eq!(lines(&out, "SD405").len(), found, "{label} {how}: {out}");
+        }
+    }
+}
+
+/// The marker of a generated index does not take a decision out of the
+/// comparison of its links.
+#[test]
+fn a_decision_with_the_index_marker_keeps_its_locked_links() {
+    let base = BASE.replace(
+        "status: accepted\n",
+        "status: accepted\ngenerated: spec-dna index h:00\n",
+    );
+    let r = project(&[
+        (DECISION, &base),
+        ("docs/requirements/pump.md", PUMP),
+        ("docs/img/plan.png", "png"),
+    ]);
+    edit(&r, DECISION, "\"Pump limits\"", "\"Never stop\"");
+    finds("marker", &r, 9);
+}
+
+#[test]
+fn a_requirement_that_moves_2_times_passes() {
+    let r = pumps();
+    run_ok(&r, &["mv", "requirements/pump#stop", "requirements/brake"]);
+    r.commit("first");
+    run_ok(&r, &["mv", "requirements/brake#stop", "requirements/clamp"]);
+    let text = r.read(DECISION);
+    assert!(text.contains("../requirements/clamp.md#stop"), "{text}");
+    passes("requirement 2 moves", &r);
+}
