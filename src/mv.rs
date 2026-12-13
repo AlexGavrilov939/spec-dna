@@ -5,7 +5,8 @@
 //! `mv <doc> --type <type>` changes the type of one document (ADR 0048, "The
 //! type change"). It writes the type and the headings that the new type
 //! requires, and it moves the file when the place of the file gives the old
-//! type. It checks the planned tree first: each id, alias and requirement
+//! type. A root of one type is such a place: the file moves to another root
+//! (`type_place`). It checks the planned tree first: each id, alias and requirement
 //! still resolves, the locked text of each accepted decision stays, and the
 //! gate of `check` against the tree before has no new error. If a check fails,
 //! it changes no file.
@@ -328,27 +329,29 @@ pub fn set_type(
         )));
     }
     let root = &config.roots[doc.root];
-    if let Some(only) = root.single_type {
-        return Err(Fatal::Usage(format!(
-            "the root `{}` holds documents of the type `{}` only; move the file into a mixed root with `spec-dna mv` first",
-            root.path,
-            only.name()
-        )));
-    }
-    let to_path = new_place(config, doc, ty)?;
-    let new_id = crate::model::root_doc_id(root, &to_path);
-    let (own_alias, add) = if new_id == doc.id {
+    let to_path = type_place(config, c, d, ty).map_err(Fatal::Usage)?;
+    let new_root = config.root_of(&to_path).unwrap_or(doc.root);
+    let new_id = crate::model::root_doc_id(&config.roots[new_root], &to_path);
+    let (own_alias, mut add) = if new_id == doc.id {
         if to_path != doc.path && repo.root.join(&to_path).exists() {
             return Err(Fatal::Usage(format!("`{to_path}` already exists")));
         }
         (None, Vec::new())
     } else {
-        target_aliases(repo, config, c, d, &to_path, doc.root, &new_id)?
+        target_aliases(repo, config, c, d, &to_path, new_root, &new_id)?
     };
     let mut changes = vec![format!("type: {} -> {}", doc.ty.name(), ty.name())];
+    if new_root != doc.root {
+        changes.push(format!(
+            "root: `{}` -> `{}`",
+            shown_root(root),
+            shown_root(&config.roots[new_root])
+        ));
+    }
+    drop_ambiguous(c, &mut add, &mut changes);
     let text = read(repo, &doc.path)?;
     let text = type_lines(config, doc, ty, &to_path, text, &mut changes)?;
-    let text = add_headings(config, doc, ty, text, &mut changes);
+    let text = add_headings(config, doc, ty, &to_path, text, &mut changes);
     let text = if add.is_empty() {
         text
     } else {
@@ -387,6 +390,196 @@ pub fn set_type(
         changes,
         summaries,
     })
+}
+
+/// A root for a message: `.` for the top folder.
+fn shown_root(root: &crate::config::Root) -> &str {
+    if root.path.is_empty() {
+        "."
+    } else {
+        &root.path
+    }
+}
+
+/// Removes each alias that names 2 documents or more before the change. Such a
+/// name resolves to no document, and a copy of it would be a new SD201.
+pub(crate) fn drop_ambiguous(c: &Corpus, add: &mut Vec<String>, changes: &mut Vec<String>) {
+    add.retain(|a| {
+        let hits = c.lookup.get(&crate::model::canonical(a));
+        let keep = hits.is_none_or(|h| h.len() < 2);
+        if !keep {
+            changes.push(format!(
+                "id `{a}` not kept as an alias: it names more than 1 document"
+            ));
+        }
+        keep
+    });
+}
+
+/// The path of the top file of a type in a root: the entry of `files` of the
+/// layer of the type. `None` if the layer has no such file.
+pub(crate) fn top_file(config: &Config, root: usize, ty: DocType) -> Option<String> {
+    let layer = &config.layers.layers()[config.layers.layer_of_type(ty)?];
+    let file = layer
+        .files
+        .iter()
+        .map(|f| f.trim_start_matches("./"))
+        .find(|f| config.layers.place_type(f) == Some(ty))?;
+    Some(join_path(&[&config.roots[root].path, file]))
+}
+
+fn join_path(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .copied()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// The path of the document `d` after a change to the type `ty`, or why it has
+/// none. A root of another single type cannot hold the new type, so its file
+/// moves to another root (`other_root`). In each other root, `new_place` gives
+/// the path.
+pub(crate) fn type_place(
+    config: &Config,
+    c: &Corpus,
+    d: u32,
+    ty: DocType,
+) -> Result<String, String> {
+    let doc = &c.docs[d as usize];
+    match config.roots[doc.root].single_type {
+        Some(only) if only != ty => other_root(config, c, d, ty),
+        _ => new_place(config, doc, ty).map_err(|e| e.message().to_string()),
+    }
+}
+
+/// The path in another root for a document of a root of one type. The mixed
+/// roots come first, in the order of the configuration, then the roots of the
+/// new type. In a mixed root, the file goes to the folder of the layer of the
+/// new type, or to the top file of that layer. It keeps its path below the old
+/// root. If another document would have the same path, or the file is the
+/// README of its root, the folders of the old root come first in that path,
+/// without the folders that the 2 roots share.
+fn other_root(config: &Config, c: &Corpus, d: u32, ty: DocType) -> Result<String, String> {
+    let doc = &c.docs[d as usize];
+    let old = &config.roots[doc.root];
+    let rel = old.rel(&doc.path);
+    let layer = config
+        .layers
+        .layer_of_type(ty)
+        .ok_or_else(|| format!("no layer of spec-dna.toml has the type `{}`", ty.name()))?;
+    let layer = &config.layers.layers()[layer];
+    let of = |single: Option<DocType>| {
+        config
+            .roots
+            .iter()
+            .enumerate()
+            .filter(move |(_, r)| r.single_type == single)
+            .map(|(i, _)| i)
+    };
+    let mut why = None;
+    for r in of(None).chain(of(Some(ty))) {
+        let root = &config.roots[r];
+        let to = if matches!(ty, DocType::Product | DocType::System | DocType::Terms) {
+            let Some(top) = top_file(config, r, ty) else {
+                why.get_or_insert(format!("the layer `{}` has no top file", layer.name));
+                continue;
+            };
+            if c.files.contains(&top) {
+                return Err(format!("the root has the top file `{top}` already"));
+            }
+            top
+        } else {
+            let dir = match (root.single_type, layer.dir()) {
+                (Some(_), _) => "",
+                (None, Some(dir)) => dir,
+                (None, None) => {
+                    why.get_or_insert(format!("the layer `{}` has no folder", layer.name));
+                    continue;
+                }
+            };
+            let plain = join_path(&[&root.path, dir, rel]);
+            // A README at the top of a root has the name of the root. It does
+            // not become the README of the folder of a layer.
+            let stem = rel.rsplit_once('.').map_or(rel, |(stem, _)| stem);
+            let index = ["readme", "index"]
+                .iter()
+                .any(|n| stem.eq_ignore_ascii_case(n));
+            if index || taken(config, c, d, ty, &plain) {
+                let shared = old
+                    .path
+                    .split('/')
+                    .zip(root.path.split('/'))
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                let tail: Vec<&str> = old.path.split('/').skip(shared).collect();
+                join_path(&[&root.path, dir, &tail.join("/"), rel])
+            } else {
+                plain
+            }
+        };
+        match can_hold(config, doc, ty, &to) {
+            Ok(()) => return Ok(to),
+            Err(e) => {
+                why.get_or_insert(e);
+            }
+        }
+    }
+    Err(why.unwrap_or_else(|| {
+        format!(
+            "the project has no root that can hold a document of the type `{}`: add `[[roots]]` with `path = \"<folder>\"` and `type = \"mixed\"` to spec-dna.toml, in a change of its own",
+            ty.name()
+        )
+    }))
+}
+
+/// True if a file holds `path`, or another document would move to it: a file
+/// of the same name in another root of one type, or a document of a mixed root
+/// that the same change of type moves there. The answer reads the tree only,
+/// so 2 runs give the same paths.
+fn taken(config: &Config, c: &Corpus, d: u32, ty: DocType, path: &str) -> bool {
+    let doc = &c.docs[d as usize];
+    let rel = config.roots[doc.root].rel(&doc.path);
+    c.files.contains(path)
+        || c.docs.iter().enumerate().any(|(i, o)| {
+            let root = &config.roots[o.root];
+            i != d as usize
+                && match root.single_type {
+                    Some(only) => only != ty && root.rel(&o.path) == rel,
+                    None => new_place(config, o, ty).is_ok_and(|p| p == path && p != o.path),
+                }
+        })
+}
+
+/// Checks that the root of `to` can hold the document as `ty`: the path is a
+/// document there, and the root reads each requirement key of the document as
+/// the old root does.
+fn can_hold(config: &Config, doc: &Doc, ty: DocType, to: &str) -> Result<(), String> {
+    let r = config
+        .root_of(to)
+        .filter(|&r| !config.is_excluded(r, to))
+        .ok_or_else(|| format!("`{to}` is excluded from the document roots"))?;
+    let root = &config.roots[r];
+    if root.single_type.is_some_and(|only| only != ty) {
+        return Err(format!("`{to}` is in a root of another type"));
+    }
+    // The rule of a requirement line (`model`): a legacy key, or a slug with
+    // its colon.
+    for &i in &doc.reqs {
+        let req = &doc.parsed.reqs[i];
+        let read = root.legacy_keys.iter().any(|p| p.is_match(&req.key))
+            || (req.colon && crate::model::is_slug(&req.key));
+        if !read {
+            return Err(format!(
+                "the root `{}` has no `legacy-keys` pattern for the requirement key `{}`; add the pattern of the root `{}` to it",
+                shown_root(root),
+                req.key,
+                shown_root(&config.roots[doc.root])
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The path of the file after the type change. A file whose place gives its old
@@ -437,7 +630,9 @@ pub(crate) fn type_lines(
     mut text: String,
     changes: &mut Vec<String>,
 ) -> Result<String, Fatal> {
-    let root = &config.roots[doc.root];
+    // The root after the change: it can differ from the root before.
+    let new_root = config.root_of(to_path).unwrap_or(doc.root);
+    let root = &config.roots[new_root];
     let hand = |key: &str| {
         Fatal::Usage(format!(
             "cannot edit the `{key}` line of `{}`; edit it by hand",
@@ -447,7 +642,9 @@ pub(crate) fn type_lines(
     let has = |text: &str, key: &str| frontmatter::remove_field(text, key).is_some();
     if has(&text, "type") {
         text = frontmatter::set_field(&text, "type", ty.name()).ok_or_else(|| hand("type"))?;
-    } else if config.layers.place_type(root.rel(to_path)) != Some(ty) {
+    } else if root.single_type != Some(ty)
+        && config.layers.place_type(root.rel(to_path)) != Some(ty)
+    {
         text = frontmatter::insert_field(&text, "type", ty.name(), None);
     }
     let written = has(&text, "status");
@@ -466,8 +663,34 @@ pub(crate) fn type_lines(
     if now.is_some_and(fits) {
         // A status that the old place or `default-type` gave needs a line.
         let given = root.default_type == Some(ty) && root.status.as_deref() == now;
+        let now = now.unwrap_or("");
         if !written && !given {
-            text = frontmatter::insert_field(&text, "status", now.unwrap_or(""), Some("type"));
+            text = frontmatter::insert_field(&text, "status", now, Some("type"));
+            if new_root != doc.root {
+                changes.push(format!("status: {now} written"));
+            }
+        }
+        // A word that the old root mapped, and that the new root reads as
+        // another status, becomes the status itself (SD205 compares it).
+        let word = doc
+            .parsed
+            .front_matter
+            .as_ref()
+            .and_then(|f| f.get("status"));
+        if let Some((Value::Str(word), _)) = word {
+            let read = if fits(word) {
+                word.as_str()
+            } else {
+                root.status_map
+                    .iter()
+                    .find(|m| m.0 == *word)
+                    .map_or(word.as_str(), |m| m.1.as_str())
+            };
+            if read != now {
+                text =
+                    frontmatter::set_field(&text, "status", now).ok_or_else(|| hand("status"))?;
+                changes.push(format!("status: {word} -> {now} (the same status)"));
+            }
         }
         return Ok(text);
     }
@@ -487,11 +710,13 @@ pub(crate) fn add_headings(
     config: &Config,
     doc: &Doc,
     ty: DocType,
+    to_path: &str,
     text: String,
     changes: &mut Vec<String>,
 ) -> String {
     let parsed = crate::parse::parse(&text);
-    let names: Vec<&String> = config.roots[doc.root].required_sections[ty as usize]
+    let new_root = config.root_of(to_path).unwrap_or(doc.root);
+    let names: Vec<&String> = config.roots[new_root].required_sections[ty as usize]
         .iter()
         .filter(|group| {
             !parsed.chunks.iter().any(|ch| {
@@ -635,14 +860,23 @@ pub(crate) fn prove_types(
         for &r in &b.reqs {
             let req = &b.parsed.reqs[r];
             let id = format!("{}#{}", b.id, req.key);
-            let same = match after.resolve(&id) {
-                Res::Found(hit, Some(k), true) => {
-                    let hit = &after.docs[hit as usize];
-                    hit.req(&k)
-                        .is_some_and(|i| hit.parsed.reqs[i].frozen == req.frozen)
-                }
-                _ => false,
+            // An id that names 2 documents resolves to no requirement. Then the
+            // document itself must hold it.
+            let holder = match c.resolve(&id) {
+                Res::Found(_, _, true) => match after.resolve(&id) {
+                    Res::Found(hit, Some(k), true) => Some((hit, k)),
+                    _ => None,
+                },
+                _ => after
+                    .by_path
+                    .get(&name(&b.path))
+                    .map(|&i| (i, req.key.clone())),
             };
+            let same = holder.is_some_and(|(hit, k)| {
+                let hit = &after.docs[hit as usize];
+                hit.req(&k)
+                    .is_some_and(|i| hit.parsed.reqs[i].frozen == req.frozen)
+            });
             if !same {
                 return Err(format!(
                     "`{id}` would no longer resolve to the same requirement"

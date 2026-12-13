@@ -646,10 +646,13 @@ fn adopt_runs_on_the_project_that_init_set_up() {
     let (code, out, err) = adopt(&r, &["--dry-run"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("docs/invariants.md ("), "{out}");
-    // `init` gives the folder `notes` a root of one type.
+    // `init` gives the folder `notes` a root of one type. Its documents can
+    // move into the mixed root.
     let principles = entry(&out, "docs/notes/principles.md");
-    assert!(principles.contains("offers: none"), "{principles}");
-    assert!(principles.contains("into a mixed root"), "{principles}");
+    assert!(
+        principles.contains("offers: rule, product, system, terms"),
+        "{principles}"
+    );
     let out = adopt_with(&r, "[types]\n\"docs/invariants.md\" = \"rule\"\n");
     // The place of the file gave no type, so it stays, as with `mv --type`.
     assert!(
@@ -658,4 +661,132 @@ fn adopt_runs_on_the_project_that_init_set_up() {
     );
     r.commit("adopt");
     assert!(sd907(&r).is_empty(), "{}", check_all(&r));
+}
+
+// Roots of one type -------------------------------------------------------
+
+/// 1 mixed root and 2 roots of one type, with a file of the same name in both.
+fn single_roots() -> Repo {
+    let cfg = "profile = \"standard\"\n\n[change]\npolicy = \"three-class\"\n\n[rules]\nSD608 = \"off\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[[roots]]\npath = \"docs/procedures\"\ntype = \"procedure\"\nstatus = \"active\"\nstatus-map = { live = \"active\" }\n\n[[roots]]\npath = \"docs/runbooks\"\ntype = \"procedure\"\nstatus = \"active\"\n";
+    let r = Repo::with_config(cfg);
+    r.write(
+        "docs/procedures/rules.md",
+        "---\nstatus: live\n---\n# Field rules\n\n## Steps\n\n- **dry-pipe**: The team SHALL keep the pipe dry.\n",
+    );
+    r.write(
+        "docs/runbooks/rules.md",
+        "# Night rules\n\n## Steps\n\nClose the valve. See [field](../procedures/rules.md#steps).\n",
+    );
+    r.write(
+        "docs/runbooks/glossary.md",
+        "# Glossary\n\n## Steps\n\n- **closed-valve**: The team SHALL close the valve.\n",
+    );
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r
+}
+
+#[test]
+fn documents_of_roots_of_one_type_move_into_the_mixed_root() {
+    let r = single_roots();
+    let (code, out, err) = adopt(&r, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    for path in ["docs/procedures/rules.md", "docs/runbooks/rules.md"] {
+        let e = entry(&out, path);
+        assert!(e.contains("offers: rule, requirements, interface"), "{e}");
+    }
+    let answers = "[types]\n\"docs/procedures/rules.md\" = \"rule\"\n\"docs/runbooks/rules.md\" = \"rule\"\n\"docs/runbooks/glossary.md\" = \"rule\"\n";
+    let out = adopt_with(&r, answers);
+    for moved in [
+        "docs/procedures/rules.md -> docs/rules/procedures/rules.md",
+        "docs/runbooks/glossary.md -> docs/rules/glossary.md",
+    ] {
+        assert!(out.contains(moved), "{moved}: {out}");
+    }
+    // `rules` names 2 documents (SD201). One of them moves. The other stays,
+    // because the id would name no document.
+    assert!(out.contains("Not changed"), "{out}");
+    assert!(out.contains("the id `rules` names 2 documents"), "{out}");
+    let field = r.read("docs/rules/procedures/rules.md");
+    assert!(field.contains("status: active\n"), "{field}");
+    assert!(!field.contains("live"), "{field}");
+    let night = r.read("docs/runbooks/rules.md");
+    assert!(
+        night.contains("(../rules/procedures/rules.md#steps)"),
+        "{night}"
+    );
+    r.commit("adopt");
+    let (code, out, err) = r.run(&["check", "--base", "HEAD~1"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_no_error(&r);
+    // Each id and requirement of the base that named one document resolves.
+    for id in [
+        "glossary",
+        "glossary#closed-valve",
+        "rules/glossary",
+        "rules/procedures/rules#dry-pipe",
+        "rules",
+    ] {
+        let (code, out, err) = r.run(&["show", id]);
+        assert_eq!(code, 0, "{id}: {out}{err}");
+    }
+    // The old path of the moved file does not name the other document.
+    let file = self::answers(&r, answers);
+    let (code, _, err) = adopt(&r, &["--answers", &file]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("names no document"), "{err}");
+    assert_eq!(status(&r), "");
+    // A run for the other document moves it: its id is its own now. In the
+    // same change, the gate reads the id of the base as that document, so the
+    // first one gives SD205. The user must merge the first change first.
+    let base = r.git_out(&["rev-parse", "HEAD~1"]);
+    let out = adopt_with(&r, "[types]\n\"docs/runbooks/rules.md\" = \"rule\"\n");
+    assert!(
+        out.contains("docs/runbooks/rules.md -> docs/rules/rules.md"),
+        "{out}"
+    );
+    r.commit("second");
+    let (code, out, err) = r.run(&["check", "--base", "HEAD~1"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out, err) = r.run(&["check", "--base", &base]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("SD205"), "{out}{err}");
+}
+
+#[test]
+fn readme_files_of_2_roots_both_move() {
+    let r = single_roots();
+    r.write(
+        "docs/procedures/README.md",
+        "---\nstatus: live\n---\n# Field rules\n\n## Steps\n\nKeep the tap dry.\n",
+    );
+    r.write(
+        "docs/runbooks/README.md",
+        "# Night rules\n\n## Steps\n\nClose the tap.\n",
+    );
+    r.commit("readme");
+    origin_head(&r.dir, "main");
+    let answers = "[types]\n\"docs/procedures/README.md\" = \"rule\"\n\"docs/runbooks/README.md\" = \"rule\"\n";
+    let out = adopt_with(&r, answers);
+    for moved in [
+        "docs/procedures/README.md -> docs/rules/procedures/README.md",
+        "docs/runbooks/README.md -> docs/rules/runbooks/README.md",
+    ] {
+        assert!(out.contains(moved), "{moved}: {out}");
+    }
+    assert!(!out.contains("Not changed"), "{out}");
+    r.commit("adopt");
+    let (code, out, err) = r.run(&["check", "--base", "HEAD~1"]);
+    assert_eq!(code, 0, "{out}{err}");
+    for id in [
+        "procedures",
+        "runbooks",
+        "rules/procedures",
+        "rules/runbooks",
+    ] {
+        let (code, out, err) = r.run(&["show", id]);
+        assert_eq!(code, 0, "{id}: {out}{err}");
+    }
+    let out = adopt_with(&r, answers);
+    assert!(out.contains("nothing to change"), "{out}");
 }

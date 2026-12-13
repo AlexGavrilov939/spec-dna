@@ -552,3 +552,226 @@ fn a_type_change_accepts_the_renames_of_the_diff() {
         assert_accepted(profile, &r);
     }
 }
+
+// A root of one type (ADR 0048, "The command"): the file moves to another root.
+
+/// 1 mixed root and 2 roots of the type `procedure`. `status` gives each file
+/// with no status, and the first root maps the word `live`.
+const ROOTS: &str = "[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[[roots]]\npath = \"docs/procedures\"\ntype = \"procedure\"\nstatus = \"active\"\nstatus-map = { live = \"active\" }\n\n[[roots]]\npath = \"docs/runbooks\"\ntype = \"procedure\"\nstatus = \"active\"\n";
+
+fn rooted(profile: &str, roots: &str, files: &[(&str, &str)]) -> Repo {
+    let policy = if profile == "lite" {
+        "two-class"
+    } else {
+        "three-class"
+    };
+    let r = Repo::with_config(&format!(
+        "profile = \"{profile}\"\n\n[change]\npolicy = \"{policy}\"\n\n[rules]\nSD608 = \"off\"\n\n{roots}"
+    ));
+    for (path, text) in files {
+        r.write(path, text);
+    }
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "work"]);
+    r
+}
+
+fn two_roots(profile: &str) -> Repo {
+    rooted(
+        profile,
+        ROOTS,
+        &[
+            (
+                "docs/procedures/release.md",
+                "# Release\n\n## Steps\n\nOpen the valve. See [prime](prime.md).\n",
+            ),
+            (
+                "docs/procedures/prime.md",
+                "---\nstatus: live\n---\n# Prime\n\n## Steps\n\nStart the pump.\n",
+            ),
+            (
+                "docs/runbooks/release.md",
+                "# Night release\n\n## Steps\n\nClose the valve. See [release](../procedures/release.md).\n",
+            ),
+            (
+                "docs/notes/intro.md",
+                "---\ntype: research\n---\n# Intro\n\nSee [prime](../procedures/prime.md#steps).\n",
+            ),
+        ],
+    )
+}
+
+fn assert_resolves(r: &Repo, name: &str) {
+    let (code, out, err) = r.run(&["show", name]);
+    assert_eq!(code, 0, "{name}: {out}{err}");
+}
+
+/// The gate after the change: no new error. A move of the files must not make
+/// an error of the tree new either.
+fn assert_no_new_error(label: &str, r: &Repo) {
+    let (code, out) = gate(r);
+    assert_eq!(code, 0, "{label}: {out}");
+    assert!(
+        lines(&out, "SD205").is_empty() && lines(&out, "SD202").is_empty(),
+        "{label}: {out}"
+    );
+}
+
+#[test]
+fn a_file_of_a_root_of_one_type_moves_to_the_mixed_root() {
+    for profile in PROFILES {
+        let r = two_roots(profile);
+        let out = assert_mv_type(&r, "docs/procedures/prime.md", "rule");
+        assert!(exists(&r, "docs/rules/prime.md"), "{profile}: {out}");
+        assert!(!exists(&r, "docs/procedures/prime.md"), "{profile}: {out}");
+        let text = r.read("docs/rules/prime.md");
+        // The word `live` of the old root gives the status `active`, and the
+        // new root does not read it.
+        assert!(text.contains("status: active\n"), "{text}");
+        assert!(!text.contains("live"), "{text}");
+        assert!(text.contains("aliases:\n  - prime\n"), "{text}");
+        assert!(
+            r.read("docs/notes/intro.md")
+                .contains("(../rules/prime.md#steps)")
+        );
+        assert!(
+            r.read("docs/procedures/release.md")
+                .contains("[prime](../rules/prime.md)")
+        );
+        assert_no_new_error(profile, &r);
+        assert_resolves(&r, "prime");
+        assert_resolves(&r, "rules/prime");
+    }
+}
+
+#[test]
+fn two_files_of_one_name_in_2_roots_get_2_paths() {
+    // 2 `README.md` files have 2 ids: each takes the name of its root.
+    let r = rooted(
+        "standard",
+        ROOTS,
+        &[
+            (
+                "docs/procedures/README.md",
+                "# Field\n\n## Steps\n\nOpen the valve. See [night](../runbooks/README.md).\n",
+            ),
+            (
+                "docs/runbooks/README.md",
+                "# Night\n\n## Steps\n\nClose the valve.\n",
+            ),
+        ],
+    );
+    assert_mv_type(&r, "procedures", "rule");
+    assert_mv_type(&r, "runbooks", "rule");
+    let first = r.read("docs/rules/procedures/README.md");
+    // The status of the old root gets a line.
+    assert!(first.contains("status: active\n"), "{first}");
+    // A README keeps the name of its root, and the 2 moves keep the link
+    // between the 2 files.
+    assert!(first.contains("[night](../runbooks/README.md)"), "{first}");
+    assert!(exists(&r, "docs/rules/runbooks/README.md"));
+    assert_no_new_error("readme", &r);
+    for name in [
+        "procedures",
+        "runbooks",
+        "rules/procedures",
+        "rules/runbooks",
+    ] {
+        assert_resolves(&r, name);
+    }
+}
+
+#[test]
+fn a_file_whose_id_names_2_documents_keeps_no_alias() {
+    // `release` names 2 documents (SD201), so no alias can keep it.
+    let r = two_roots("standard");
+    let out = assert_mv_type(&r, "docs/procedures/release.md", "rule");
+    assert!(out.contains("not kept as an alias"), "{out}");
+    let moved = r.read("docs/rules/procedures/release.md");
+    assert!(
+        moved.contains("[prime](../../procedures/prime.md)"),
+        "{moved}"
+    );
+    assert!(!moved.contains("aliases:"), "{moved}");
+    assert_no_new_error("release", &r);
+    assert_resolves(&r, "rules/procedures/release");
+    // The id names the other document now.
+    assert_resolves(&r, "release");
+}
+
+#[test]
+fn a_file_at_the_second_path_stops_the_move() {
+    let r = two_roots("standard");
+    r.write(
+        "docs/rules/procedures/release.md",
+        "# Old release\n\n## Rules\n\nWait.\n",
+    );
+    r.commit("taken");
+    let (code, out, err) = mv_type(&r, "docs/procedures/release.md", "rule");
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(err.contains("docs/rules/procedures/release.md"), "{err}");
+    assert_eq!(status_of_tree(&r), "");
+}
+
+const REQUIREMENTS_ROOT: &str = "[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[[roots]]\npath = \"specs\"\ntype = \"requirements\"\nstatus = \"active\"\nlegacy-keys = [\"R-{n}\"]\n";
+
+const TANK: &str =
+    "# Tank\n\n## Requirements\n\n- **R-1**: The controller SHALL stop the pump at 90 percent.\n";
+
+#[test]
+fn a_root_without_the_legacy_keys_of_the_old_root_is_refused() {
+    let r = rooted("standard", REQUIREMENTS_ROOT, &[("specs/tank.md", TANK)]);
+    let (code, out, err) = mv_type(&r, "tank", "rule");
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(err.contains("legacy-keys"), "{err}");
+    assert!(err.contains("R-1"), "{err}");
+    assert_eq!(status_of_tree(&r), "");
+
+    let roots = REQUIREMENTS_ROOT.replace(
+        "type = \"mixed\"\n",
+        "type = \"mixed\"\nlegacy-keys = [\"R-{n}\"]\n",
+    );
+    let r = rooted("standard", &roots, &[("specs/tank.md", TANK)]);
+    assert_mv_type(&r, "tank", "rule");
+    assert!(exists(&r, "docs/rules/tank.md"));
+    assert_no_new_error("tank", &r);
+    assert_resolves(&r, "tank#R-1");
+}
+
+#[test]
+fn a_root_of_the_new_type_takes_the_file_without_a_mixed_root() {
+    let roots = "[[roots]]\npath = \"docs/procedures\"\ntype = \"procedure\"\nstatus = \"active\"\n\n[[roots]]\npath = \"docs/rules\"\ntype = \"rule\"\n";
+    let r = rooted(
+        "standard",
+        roots,
+        &[(
+            "docs/procedures/prime.md",
+            "# Prime\n\n## Steps\n\nStart the pump.\n",
+        )],
+    );
+    assert_mv_type(&r, "prime", "rule");
+    let text = r.read("docs/rules/prime.md");
+    assert!(text.contains("status: active\n"), "{text}");
+    assert!(!text.contains("type:"), "{text}");
+    assert_no_new_error("prime", &r);
+    assert_resolves(&r, "prime");
+}
+
+#[test]
+fn no_root_that_can_hold_the_type_names_what_to_add() {
+    let roots =
+        "[[roots]]\npath = \"docs/procedures\"\ntype = \"procedure\"\nstatus = \"active\"\n";
+    let r = rooted(
+        "standard",
+        roots,
+        &[(
+            "docs/procedures/prime.md",
+            "# Prime\n\n## Steps\n\nStart the pump.\n",
+        )],
+    );
+    let (code, out, err) = mv_type(&r, "prime", "rule");
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(err.contains("type = \"mixed\""), "{err}");
+    assert_eq!(status_of_tree(&r), "");
+}

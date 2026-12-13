@@ -2190,11 +2190,33 @@ The third form changes the type of one document. In the second form, `--type` is
 - The place of a file can give its old type. Then the file moves to the folder of the layer of the new type, the old id becomes an alias, and the relative links follow the file. A file whose place gives no type stays, and `mv` writes its `type` line.
 - The status stays. A document with no status gets the first status of the new type.
 - For a document in force, SD205 accepts only the directions of [its table](diagnostics.md#a-type-change-that-sd205-accepts). Another direction gives a new SD205, so `mv` writes nothing. In the profile `lite`, SD205 is a warning, and `mv` writes such a change unless another new error follows.
-- A root of one type keeps each file in its type, and `mv` stops with exit code 2.
+- A root of one type is a place that gives the old type. The file moves to [another root](#the-new-root-of-a-type-change).
 
 Before `mv` changes a file, it checks the planned tree against the current tree. Each id, alias and requirement resolves to the same target. Each requirement that the new type adds is a list item of the text. The locked text of each accepted decision stays, and an accepted decision keeps its type. There is no new error of `check`, for example SD702 for a document that is not in force and is over the budget of the new type, or SD203 for a bold list item whose key is not a slug. If a check fails, `mv` changes nothing and exits with code 1. The check does not run the change checks, such as SD917 and SD921: run `check` after the command.
 
 With `--json`, the field `kind` is `type`. A type change prints one line for each change, such as `type: procedure -> rule`.
+
+### The new root of a type change
+
+A root of one type cannot hold another type, so the file moves. `mv` takes the first root that can hold the document. The mixed roots come first, in the order of `spec-dna.toml`, then the roots of the new type. `mv` never edits `spec-dna.toml`.
+
+The path in the new root follows these rules:
+
+- A mixed root takes the file into the folder of the layer of the new type. A root of the new type takes it at its top.
+- The path below the old root stays. For example, `docs/procedures/release.md` becomes `docs/rules/release.md`.
+- If another document would have the same path, the folders of the old root come first in the path: `docs/rules/procedures/release.md`. A `README` or `index` file at the top of a root also gets these folders, so it does not become the `README` of a layer. Below a layer of `requirements`, such a folder is an area.
+
+The document keeps what the old root gave it:
+
+- The status stays. `mv` writes a `status` line if the new root does not give the same status. It writes the status itself for a word that only the `status-map` of the old root reads.
+- The old id stays as an alias. An old id that names 2 documents or more (SD201) is no alias. It names another document after the move, and the output says so. Move that other document only after this change is merged. In the same change, `check` reads the old id as that document and gives SD205.
+- The new type decides the required sections of the new root.
+
+`mv` stops with exit code 2 in these cases:
+
+- The project has no mixed root and no root of the new type. Add `[[roots]]` with `type = "mixed"` in a change of its own.
+- The layer of the new type has no folder, or the new path is excluded from the roots.
+- The new root has no `legacy-keys` pattern for a requirement key of the document. Add the pattern to that root.
 
 ## refresh
 
@@ -2844,7 +2866,7 @@ These limits apply:
 - `product`, `system` and `terms` need a layer with a top file of that name, and the root has no such file yet.
 - A document with requirements gets no top type.
 - A document that is not in force and is over the hard budget of a type cannot get that type. Split it first with `spec-dna mv <doc>#<section> <new doc>`.
-- A document in a root of one type keeps its type. Move it into a mixed root with `spec-dna mv` first.
+- A document in a root of one type moves to [another root](#the-new-root-of-a-type-change). The list shows why a document cannot move.
 - An inactive document, a stub, a generated index and a document of a change are no candidates.
 - `types` of `spec-dna.toml` and the layers limit the list.
 
@@ -2859,22 +2881,22 @@ The answers file is TOML with one table, `[types]`. A key names a document by it
 "procedures/release" = "keep"
 ```
 
-A key that names no document, and a type that the list does not offer, stop `adopt` with exit code 2. A second run can read the same file: the old path resolves by the alias of the move.
+A key that names no document, and a type that the list does not offer, stop `adopt` with exit code 2. A second run can read the same file: the old path resolves by the alias of the move. A file whose old id was [no alias](#the-new-root-of-a-type-change) is the exception. Its old path names no document, so remove that line.
 
 ### The change and the proof
 
-`adopt` changes each type as [`mv <doc> --type`](#mv) does. Thus it adds the required headings, and it moves a file whose place gave its old type. It moves a `product`, `system` or `terms` document to the top file of its root and gives it `applies-to: ["**"]`. It edits each link to a moved file in the documents.
+`adopt` changes each type as [`mv <doc> --type`](#mv) does. Thus it adds the required headings, and it moves a file whose place gave its old type, also out of a root of one type. The plan shows the new path. It moves a `product`, `system` or `terms` document to the top file of its root and gives it `applies-to: ["**"]`. From a root of another type, the top file is the one of the [new root](#the-new-root-of-a-type-change). It edits each link to a moved file in the documents.
 
-`adopt` checks each selected document alone first. A document that fails a check keeps its type, and the output names it with the reason under `Not changed`. In `strict`, for example, a procedure with a bold requirement and no test cannot become a rule (SD608). `adopt` then changes the other documents.
+`adopt` checks the selected documents in the sequence of their paths, each with the documents that it took before. A document that fails a check keeps its type, and the output names it with the reason under `Not changed`. In `strict`, for example, a procedure with a bold requirement and no test cannot become a rule (SD608). `adopt` then changes the other documents. So if 2 documents have the same id (SD201) and both would move, only the first one moves. Move the other one [after this change is merged](#the-new-root-of-a-type-change).
 
-It then proves the whole plan:
+The proof of the plan is this:
 
 - Each id and alias still resolves.
 - Each requirement still resolves to the same requirement.
 - Each accepted decision keeps its locked text.
 - `check` has no new error.
 
-If the proof fails, `adopt` writes nothing.
+`adopt` writes only a plan that passes.
 
 A document in force that becomes a rule over the budget of a rule is budget debt, and `check` gives no error for it ([SD704](diagnostics.md#budgets-sd701-to-sd704)). Requirements that move into `rules` or `interfaces` change a high-risk layer. Then SD917 and SD921 apply, and in `strict` they are errors. Write a `higher-risk` intent first.
 

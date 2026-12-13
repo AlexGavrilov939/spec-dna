@@ -264,21 +264,19 @@ fn word_of(language: &str, d: &Doc) -> Option<String> {
         .map(|(_, w)| w.to_string())
 }
 
-/// The path of the top file of a type in the root of a document: the entry of
-/// `files` of the layer of the type. `None` if the layer has no such file.
-fn top_file(cfg: &Config, root: usize, ty: DocType) -> Option<String> {
-    let layer = &cfg.layers.layers()[cfg.layers.layer_of_type(ty)?];
-    let file = layer
-        .files
-        .iter()
-        .map(|f| f.trim_start_matches("./"))
-        .find(|f| cfg.layers.place_type(f) == Some(ty))?;
-    let root = &cfg.roots[root].path;
-    Some(if root.is_empty() {
-        file.to_string()
-    } else {
-        format!("{root}/{file}")
-    })
+/// The path of a document after a change to a type, or why it has none. A top
+/// type goes to the top file of its root. The other cases are those of `mv
+/// --type` (`mv::type_place`).
+fn place(cfg: &Config, c: &Corpus, d: u32, ty: DocType) -> Result<String, String> {
+    let doc = &c.docs[d as usize];
+    let holds = cfg.roots[doc.root]
+        .single_type
+        .is_none_or(|only| only == ty);
+    if TOP_TYPES.contains(&ty) && holds {
+        return mv::top_file(cfg, doc.root, ty)
+            .ok_or_else(|| format!("the layer of `{}` has no top file", ty.name()));
+    }
+    mv::type_place(cfg, c, d, ty)
 }
 
 fn serves_all(d: &Doc) -> bool {
@@ -287,7 +285,8 @@ fn serves_all(d: &Doc) -> bool {
 
 /// The types that step 1 offers for a document (ADR 0045, step 1; ADR 0048,
 /// "The type change").
-fn offers(cfg: &Config, c: &Corpus, d: &Doc) -> Offers {
+fn offers(cfg: &Config, c: &Corpus, index: u32) -> Offers {
+    let d = &c.docs[index as usize];
     let mut out = Offers::default();
     if d.moved_to.is_some() || d.generated.is_some() || d.is_inactive() || d.ty.is_intent_type() {
         return out;
@@ -303,7 +302,7 @@ fn offers(cfg: &Config, c: &Corpus, d: &Doc) -> Offers {
     } else if is_top {
         // A top file that `context` does not serve: `adopt` can give it its
         // `applies-to`. A file with an `applies-to` of its own keeps it.
-        match top_file(cfg, d.root, d.ty) {
+        match mv::top_file(cfg, d.root, d.ty) {
             Some(top) if top == d.path && !d.applies_to.is_empty() => Vec::new(),
             Some(_) => vec![d.ty],
             None => Vec::new(),
@@ -313,22 +312,7 @@ fn offers(cfg: &Config, c: &Corpus, d: &Doc) -> Offers {
     } else {
         std::iter::once(DocType::Rule).chain(TOP_TYPES).collect()
     };
-    let root = &cfg.roots[d.root];
     for ty in list {
-        // `mv --type` changes no type in a root of one type.
-        if let Some(only) = root.single_type {
-            if ty != only {
-                out.blocked.push((
-                    ty,
-                    format!(
-                        "the root `{}` holds documents of the type `{}` only; move the file into a mixed root with `spec-dna mv` first",
-                        root.path,
-                        only.name()
-                    ),
-                ));
-            }
-            continue;
-        }
         let top = TOP_TYPES.contains(&ty);
         if !cfg.allows(ty)
             || cfg.layers.layer_of_type(ty).is_none()
@@ -336,16 +320,17 @@ fn offers(cfg: &Config, c: &Corpus, d: &Doc) -> Offers {
         {
             continue;
         }
-        if top {
-            match top_file(cfg, d.root, ty) {
-                None => continue,
-                Some(t) if t != d.path && c.files.contains(&t) => {
-                    out.blocked
-                        .push((ty, format!("the root has the top file `{t}` already")));
-                    continue;
-                }
-                Some(_) => {}
+        match place(cfg, c, index, ty) {
+            Err(why) => {
+                out.blocked.push((ty, why));
+                continue;
             }
+            Ok(to) if top && to != d.path && c.files.contains(&to) => {
+                out.blocked
+                    .push((ty, format!("the root has the top file `{to}` already")));
+                continue;
+            }
+            Ok(_) => {}
         }
         let (_, hard) = cfg.budgets[ty as usize];
         if !in_force && hard > 0 && d.parsed.body_chars > hard {
@@ -374,11 +359,7 @@ fn candidates(s: &State) -> Vec<Candidate> {
             .enumerate()
             .filter(|(_, d)| !INSTRUCTIONS.contains(&d.path.as_str()))
             .filter_map(|(i, d)| {
-                let offers = offers(s.cfg, &s.c, d);
-                if offers.types.is_empty() && offers.blocked.is_empty() {
-                    return None;
-                }
-                let found = Candidate {
+                let mut found = Candidate {
                     doc: i as u32,
                     named: s
                         .instructions
@@ -387,9 +368,14 @@ fn candidates(s: &State) -> Vec<Candidate> {
                         .map(|(file, _)| *file)
                         .collect(),
                     word: word_of(&s.cfg.language, d),
-                    offers,
+                    offers: Offers::default(),
                 };
-                (found.strength() > 0).then_some(found)
+                if found.strength() == 0 {
+                    return None;
+                }
+                found.offers = offers(s.cfg, &s.c, i as u32);
+                let listed = !found.offers.types.is_empty() || !found.offers.blocked.is_empty();
+                listed.then_some(found)
             })
             .collect();
     out.sort_by(|a, b| {
@@ -498,11 +484,16 @@ fn named_doc(s: &State, key: &str) -> Option<u32> {
     }
     let path = key.trim_start_matches("./");
     let root = s.cfg.root_of(path)?;
-    match s
-        .c
-        .resolve(&crate::model::root_doc_id(&s.cfg.roots[root], path))
-    {
-        Res::Found(d, None, true) => Some(d),
+    // The old path of a moved file resolves by the alias of the move. A file
+    // of another root with that id as its own id is another document.
+    let id = crate::model::root_doc_id(&s.cfg.roots[root], path);
+    match s.c.resolve(&id) {
+        Res::Found(d, None, true) => {
+            let doc = &s.c.docs[d as usize];
+            let other = doc.root != root
+                && crate::model::canonical(&doc.id) == crate::model::canonical(&id);
+            (!other).then_some(d)
+        }
         _ => None,
     }
 }
@@ -536,28 +527,25 @@ struct Plan {
 fn change_of(repo: &Repo, s: &State, d: u32, ty: DocType) -> Result<Change, String> {
     let (cfg, c) = (s.cfg, &s.c);
     let doc = &c.docs[d as usize];
-    let root = &cfg.roots[doc.root];
     let said = |e: Fatal| e.message().to_string();
     let top = TOP_TYPES.contains(&ty);
-    let to = match top {
-        true => top_file(cfg, doc.root, ty)
-            .ok_or_else(|| format!("the layer of `{}` has no top file", ty.name()))?,
-        false => mv::new_place(cfg, doc, ty).map_err(said)?,
-    };
-    let id = crate::model::root_doc_id(root, &to);
-    let (dropped, add) = if id == doc.id {
+    let to = place(cfg, c, d, ty)?;
+    let new_root = cfg.root_of(&to).unwrap_or(doc.root);
+    let id = crate::model::root_doc_id(&cfg.roots[new_root], &to);
+    let (dropped, mut add) = if id == doc.id {
         if to != doc.path && repo.root.join(&to).exists() {
             return Err(format!("`{to}` already exists"));
         }
         (None, Vec::new())
     } else {
-        mv::target_aliases(repo, cfg, c, d, &to, doc.root, &id).map_err(said)?
+        mv::target_aliases(repo, cfg, c, d, &to, new_root, &id).map_err(said)?
     };
     let retyped = doc.ty != ty || doc.type_failed;
     let mut lines = Vec::new();
     if retyped {
         lines.push(format!("type: {} -> {}", doc.ty.name(), ty.name()));
     }
+    mv::drop_ambiguous(c, &mut add, &mut lines);
     let mut text = s
         .texts
         .get(&doc.path)
@@ -565,7 +553,7 @@ fn change_of(repo: &Repo, s: &State, d: u32, ty: DocType) -> Result<Change, Stri
         .ok_or_else(|| format!("cannot read {}", doc.path))?;
     text = mv::type_lines(cfg, doc, ty, &to, text, &mut lines).map_err(said)?;
     if retyped {
-        text = mv::add_headings(cfg, doc, ty, text, &mut lines);
+        text = mv::add_headings(cfg, doc, ty, &to, text, &mut lines);
     }
     if top && !serves_all(doc) {
         if let Some(without) = crate::frontmatter::remove_field(&text, "applies-to") {
@@ -651,7 +639,7 @@ fn binding_rules(
             continue;
         };
         let doc = &c.docs[d as usize];
-        let found = offers(s.cfg, c, doc);
+        let found = offers(s.cfg, c, d);
         if found.types.contains(&ty) {
             wanted.push((d, ty));
         } else if doc.ty == ty && !doc.type_failed {
@@ -674,7 +662,7 @@ fn binding_rules(
     }
     wanted.sort_by(|a, b| c.docs[a.0 as usize].path.cmp(&c.docs[b.0 as usize].path));
     let mut taken: HashSet<String> = HashSet::new();
-    let mut single: Option<Corpus> = None;
+    let mut after: Option<Corpus> = None;
     for (d, ty) in wanted {
         let path = c.docs[d as usize].path.clone();
         let change = match change_of(repo, s, d, ty) {
@@ -684,7 +672,8 @@ fn binding_rules(
                 continue;
             }
         };
-        let id = crate::model::root_doc_id(&s.cfg.roots[c.docs[d as usize].root], &change.to);
+        let new_root = s.cfg.root_of(&change.to).unwrap_or(c.docs[d as usize].root);
+        let id = crate::model::root_doc_id(&s.cfg.roots[new_root], &change.to);
         let new_id = crate::model::canonical(&id);
         if taken.contains(&new_id) {
             plan.refused.push((
@@ -693,25 +682,34 @@ fn binding_rules(
             ));
             continue;
         }
-        match prove(s, &[&change]) {
-            Ok(after) => {
+        // Each proof holds the changes that the run took before, so one
+        // document that breaks the set is the one that stays.
+        let mut set: Vec<&Change> = plan.changes.iter().collect();
+        set.push(&change);
+        match prove(s, &set) {
+            Ok(corpus) => {
                 taken.insert(new_id);
-                single = Some(after);
+                after = Some(corpus);
                 plan.changes.push(change);
             }
-            Err(why) => plan.refused.push((path, why)),
+            Err(mut why) => {
+                let old = &c.docs[d as usize].id;
+                if c.lookup
+                    .get(&crate::model::canonical(old))
+                    .is_some_and(|v| v.len() > 1)
+                {
+                    why = format!(
+                        "{why}; the id `{old}` names 2 documents or more (SD201), so give one of them another id first"
+                    );
+                }
+                plan.refused.push((path, why));
+            }
         }
     }
-    if plan.changes.is_empty() {
+    let Some(after) = after else {
         return Ok((plan, None));
-    }
-    let all: Vec<&Change> = plan.changes.iter().collect();
-    let after = match single {
-        Some(after) if all.len() == 1 => after,
-        _ => prove(s, &all).map_err(|e| {
-            Fatal::Refused(format!("the proof failed, so adopt wrote nothing: {e}"))
-        })?,
     };
+    let all: Vec<&Change> = plan.changes.iter().collect();
     (plan.moves, plan.texts) = assemble(s, &all);
     plan.notes = notes(s, &plan, &after);
     Ok((plan, Some(after)))
@@ -741,6 +739,19 @@ fn notes(s: &State, plan: &Plan, after: &Corpus) -> Vec<String> {
                 "`context` does not serve {} to each target: look at its `applies-to` and at the `context` key of its layer",
                 x.to
             ));
+        }
+    }
+    for x in &plan.changes {
+        let (from, to) = (c.docs[x.d as usize].root, s.cfg.root_of(&x.to));
+        if let Some(to) = to.filter(|&to| to != from) {
+            let (a, b) = (&s.cfg.roots[from], &s.cfg.roots[to]);
+            if (a.profile, &a.rules, a.enforce_budgets) != (b.profile, &b.rules, b.enforce_budgets)
+            {
+                out.push(format!(
+                    "{} moves into a root with another `profile`, `rules` or `enforce-budgets`",
+                    x.to
+                ));
+            }
         }
     }
     let high_risk = plan.changes.iter().any(|x| {
