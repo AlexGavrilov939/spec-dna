@@ -43,8 +43,7 @@ impl Index {
     pub fn save(&self) -> std::io::Result<()> {
         let dir = self.path.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(dir)?;
-        let tmp = dir.join(format!(".index.{}.tmp", std::process::id()));
-        std::fs::write(&tmp, encode(&self.entries))?;
+        let tmp = crate::mv::write_temp(dir, &encode(&self.entries))?;
         std::fs::rename(&tmp, &self.path).inspect_err(|_| {
             let _ = std::fs::remove_file(&tmp);
         })

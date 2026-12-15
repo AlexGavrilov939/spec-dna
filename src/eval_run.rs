@@ -2103,8 +2103,7 @@ pub(crate) fn write_result(
         .collect();
     // The text goes to a temporary file first. A hidden name that does not end
     // with `.json` is no result file, so no reader sees a half-written file.
-    let tmp = folder.join(format!(".{prefix}-{stamp}.{}.tmp", std::process::id()));
-    fs::write(&tmp, text.as_bytes())
+    let tmp = crate::mv::write_temp(&folder, text.as_bytes())
         .map_err(|e| Fatal::Io(format!("cannot write `{dir}`: {e}")))?;
     let result = place_result(&folder, &tmp, dir, prefix, &stamp);
     let _ = fs::remove_file(&tmp);
@@ -2118,13 +2117,7 @@ pub(crate) fn write_result(
 pub(crate) fn replace_result(repo: &Repo, rel: &str, compact: &str) -> Result<(), Fatal> {
     let text = json::pretty(&json::parse(compact).map_err(Fatal::Io)?);
     let path = repo.root.join(rel);
-    let tmp = path.with_file_name(format!(
-        ".{}.{}.tmp",
-        path.file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-        std::process::id()
-    ));
-    fs::write(&tmp, text.as_bytes())
+    let tmp = crate::mv::write_temp(path.parent().unwrap_or(&repo.root), text.as_bytes())
         .map_err(|e| Fatal::Io(format!("cannot write `{rel}`: {e}")))?;
     fs::rename(&tmp, &path).map_err(|e| {
         let _ = fs::remove_file(&tmp);

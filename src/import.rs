@@ -337,9 +337,13 @@ fn check_paths(repo: &Repo, tree: &Tree, plan: &Plan) -> Result<(), Fatal> {
     for p in &paths {
         if let Some(m) = finish::path_problem(&repo.root, p) {
             let cut = m.split("; `finish`").next().unwrap_or(&m).to_string();
-            return Err(Fatal::Refused(format!(
-                "{cut}; import does not write or move through a link. Replace the link, commit the change, then run `spec-dna import` again"
-            )));
+            let note = crate::mv::refusal_note("import", p, &m);
+            let then = if m.contains("symbolic link") {
+                ". Replace the link, commit the change, then run `spec-dna import` again"
+            } else {
+                ""
+            };
+            return Err(Fatal::Refused(format!("{cut}; {note}{then}")));
         }
     }
     for p in &paths {

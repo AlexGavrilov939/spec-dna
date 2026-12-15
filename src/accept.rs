@@ -1304,8 +1304,8 @@ fn refuse_uncovered_in(
 /// Writes a file through a temporary file and a rename, so a reader never sees
 /// a half file.
 fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
-    let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, text)?;
+    let dir = path.parent().unwrap_or(std::path::Path::new("."));
+    let tmp = crate::mv::write_temp(dir, text.as_bytes())?;
     std::fs::rename(&tmp, path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })

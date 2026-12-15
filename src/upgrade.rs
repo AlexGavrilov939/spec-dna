@@ -1539,9 +1539,13 @@ fn link_problem(root: &Path, path: &str) -> Option<String> {
     }
     finish::path_problem(root, path).map(|m| {
         let cut = m.split("; `finish`").next().unwrap_or(&m).to_string();
-        format!(
-            "{cut}; upgrade does not write or move through a link. Replace the link, commit the change, then run `spec-dna upgrade` again"
-        )
+        let note = crate::mv::refusal_note("upgrade", path, &m);
+        let then = if m.contains("symbolic link") {
+            ". Replace the link, commit the change, then run `spec-dna upgrade` again"
+        } else {
+            ""
+        };
+        format!("{cut}; {note}{then}")
     })
 }
 

@@ -336,11 +336,31 @@ pub(crate) fn refuse_links<'a>(
         if let Some(m) = crate::finish::path_problem(&repo.root, p) {
             let cut = m.split("; `finish`").next().unwrap_or(&m).to_string();
             return Err(Fatal::Refused(format!(
-                "{cut}; {command} does not write or move through a link, so nothing changed"
+                "{cut}; {}, so nothing changed",
+                refusal_note(command, p, &m)
             )));
         }
     }
     Ok(())
+}
+
+/// The part of a refusal that says what `command` does not do. It names the
+/// cause that `path_problem` found, so the note is true for each cause.
+pub(crate) fn refusal_note(command: &str, path: &str, problem: &str) -> String {
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.contains(&"..") {
+        format!("{command} does not write a path that leaves the repository")
+    } else if parts.contains(&"") {
+        format!("{command} does not write a path that has an empty part")
+    } else if parts.contains(&".") {
+        format!("{command} does not write a path that has a `.` part")
+    } else if problem.contains("symbolic link") {
+        format!("{command} does not write or move through a link")
+    } else if problem.contains("is outside the repository") {
+        format!("{command} does not write a path that is outside the repository")
+    } else {
+        format!("{command} writes nothing to a path that it cannot read")
+    }
 }
 
 /// Writes the move of one document from `from` to `to`, which can be the same
@@ -1460,11 +1480,54 @@ pub(crate) fn read(repo: &Repo, path: &str) -> Result<String, Fatal> {
     std::fs::read_to_string(repo.root.join(path)).map_err(|e| Fatal::Io(format!("{path}: {e}")))
 }
 
+/// Writes `text` to `path` in one step: a temporary file, then a rename. The
+/// rename replaces a link at `path` and does not write to its target.
 pub fn write(path: &Path, text: &str) -> Result<(), Fatal> {
-    let tmp = path.with_extension("spec-dna.tmp");
-    std::fs::write(&tmp, text)
-        .and_then(|_| std::fs::rename(&tmp, path))
-        .map_err(|e| Fatal::Io(format!("{}: {e}", path.display())))
+    let io = |e: std::io::Error| Fatal::Io(format!("{}: {e}", path.display()));
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let tmp = write_temp(dir, text.as_bytes()).map_err(io)?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        io(e)
+    })
+}
+
+/// Makes a new file in `dir` that holds `bytes`, and returns its path. The name
+/// has the id of the process and a count, and the call makes the file with
+/// `create_new`. So the call never writes through a name that exists: a link
+/// (also a link that points to nothing) or a file with that name gives the next
+/// name, and no write leaves the folder. If the write fails, the call removes
+/// the file. The caller renames the file, or removes it.
+pub(crate) fn write_temp(dir: &Path, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    for _ in 0..1000 {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let tmp = dir.join(format!(".spec-dna-{}-{n}.tmp", std::process::id()));
+        let made = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp);
+        match made {
+            Ok(mut f) => {
+                return match f.write_all(bytes) {
+                    Ok(()) => Ok(tmp),
+                    Err(e) => {
+                        drop(f);
+                        let _ = std::fs::remove_file(&tmp);
+                        Err(e)
+                    }
+                };
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "cannot find a free name for a temporary file",
+    ))
 }
 
 #[cfg(test)]

@@ -1413,7 +1413,8 @@ fn check_paths(repo: &Repo, s: &State, plan: &Plan) -> Result<(), Fatal> {
         if let Some(m) = finish::path_problem(&repo.root, p) {
             let cut = m.split("; `finish`").next().unwrap_or(&m).to_string();
             return Err(Fatal::Refused(format!(
-                "{cut}; adopt does not write or move through a link, so it wrote nothing"
+                "{cut}; {}, so it wrote nothing",
+                mv::refusal_note("adopt", p, &m)
             )));
         }
     }
