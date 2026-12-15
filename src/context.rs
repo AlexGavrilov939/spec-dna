@@ -2936,8 +2936,14 @@ pub fn search(
                     };
                     o = o.strs("headings", &names);
                 }
-                if f.part == PART_INACTIVE {
-                    o = o.str("status", d.status_str());
+                // An inactive document has its status and its successors, with
+                // and without `--include-inactive`.
+                if d.is_inactive() {
+                    let next: Vec<String> = successors(c, d)
+                        .iter()
+                        .map(|&s| c.docs[s as usize].id.clone())
+                        .collect();
+                    o = o.str("status", d.status_str()).strs("successors", &next);
                 }
                 o.end()
             });

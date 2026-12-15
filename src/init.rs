@@ -257,8 +257,9 @@ pub struct Plan {
     pub custom: Option<(Graph, bool)>,
     /// The layers that `settle` adds to the graph of `small` or `default`,
     /// one for each type that a root needs and the graph has no layer for.
-    /// Each is the table that `spec-dna layer add <name> --types <type>`
-    /// writes. `settle` computes the list again at each call.
+    /// Each is the layer of the default graph for its type, with the edges
+    /// to the layers that the graph has (`default_layer`). `settle` computes
+    /// the list again at each call.
     pub extra_layers: Vec<layer::Layer>,
     /// The areas of `requirements/`. Empty: one folder.
     pub areas: Vec<String>,
@@ -420,6 +421,21 @@ impl Plan {
             return base;
         }
         let mut layers = base.layers().to_vec();
+        // A written layer that moves to the added layer in the default graph
+        // moves to it (`layer add --moved-from`). A written layer that names
+        // it in `linked-from` in the default graph names it too.
+        for extra in &self.extra_layers {
+            for from in moved_from(&extra.name, &base) {
+                if let Some(l) = layers.iter_mut().find(|l| l.name == from) {
+                    l.moves_to.push(extra.name.clone());
+                }
+            }
+            for from in linked_from_names(&extra.name, &base) {
+                if let Some(l) = layers.iter_mut().find(|l| l.name == from) {
+                    l.linked_from.push(extra.name.clone());
+                }
+            }
+        }
         layers.extend(self.extra_layers.iter().cloned());
         // `settle` makes a list that fits the graph. A list that does not fit
         // (a graph that changed after `settle`) gives the graph with no layer
@@ -3517,8 +3533,8 @@ const ADDED_LAYERS_MARK: &str = "has no layer for the type of a root, so `init` 
 /// Makes the roots and the layer graph fit each other. A root of one type, or
 /// a mixed root with a `default-type`, needs a layer that has that type. If
 /// the graph of `small` or `default` has none, `settle` adds the layer to
-/// `plan.extra_layers`: the table that `spec-dna layer add <name> --types
-/// <type>` writes, with the name that the `default` graph uses for the type.
+/// `plan.extra_layers`: the layer that the default graph has for the type,
+/// with its keys and its edges to the layers that the graph has.
 /// No root changes. One note names each layer that `init` added and its
 /// roots. The names of the layers that `small` and `default` have never
 /// collide with such a name, so no case drops a root. `custom` changes no
@@ -3552,9 +3568,7 @@ fn settle(plan: &mut Plan) {
             roots.push(r.path.clone());
             continue;
         }
-        let mut l = layer::Layer::new(&new_layer_name(needs));
-        l.types.push(needs);
-        added.push((l, vec![r.path.clone()]));
+        added.push((default_layer(needs, &graph), vec![r.path.clone()]));
     }
     if !added.is_empty() {
         let items: Vec<String> = added
@@ -3570,7 +3584,7 @@ fn settle(plan: &mut Plan) {
             })
             .collect();
         let mut note = format!(
-            "the {choice} graph {ADDED_LAYERS_MARK}{}. Each layer is the table that `spec-dna layer add <name> --types <type>` writes; edit or remove it in spec-dna.toml",
+            "the {choice} graph {ADDED_LAYERS_MARK}{}. Each layer is the layer of the default graph for its type; edit or remove it in spec-dna.toml",
             items.join(", ")
         );
         // A file with a `types` list gets the new types, as `layer add` does.
@@ -3608,6 +3622,7 @@ fn settle(plan: &mut Plan) {
 /// folder needs one. The call reads only.
 fn layer_hints(detected: &[Row], roots: &[config::Root], graph: &Graph) -> Option<String> {
     let mut cmds: Vec<String> = Vec::new();
+    let mut hand_edges: Vec<(String, Vec<String>)> = Vec::new();
     let mut seen: Vec<DocType> = Vec::new();
     for row in detected {
         let Some(t) = row.ty else { continue };
@@ -3630,9 +3645,14 @@ fn layer_hints(detected: &[Row], roots: &[config::Root], graph: &Graph) -> Optio
             name = dir.replace('/', "-");
         }
         seen.push(t);
+        let from = linked_from_names(&new_layer_name(t), graph);
+        if !from.is_empty() && cmds.len() < 2 {
+            hand_edges.push((name.clone(), from));
+        }
         cmds.push(format!(
-            "spec-dna layer add {name} --types {} --dir {dir}",
-            t.name()
+            "spec-dna layer add {name} --types {} --dir {dir}{}",
+            t.name(),
+            layer_add_options(t, graph)
         ));
     }
     if cmds.is_empty() {
@@ -3640,6 +3660,15 @@ fn layer_hints(detected: &[Row], roots: &[config::Root], graph: &Graph) -> Optio
     }
     let more = cmds.len().saturating_sub(2);
     cmds.truncate(2);
+    // `layer add` has no option for the `linked-from` list of another layer.
+    let by_hand: Vec<String> = hand_edges
+        .iter()
+        .take(2)
+        .flat_map(|(new, from)| {
+            from.iter()
+                .map(move |f| format!("`{new}` to `linked-from` of `{f}`"))
+        })
+        .collect();
     let mut note = format!(
         "a mixed root of spec-dna.toml has no `default-type`, and a folder inside it has a type but no layer, so its documents give SD303. Run, and commit `spec-dna.toml` and the skill: {}",
         cmds.iter()
@@ -3647,12 +3676,97 @@ fn layer_hints(detected: &[Row], roots: &[config::Root], graph: &Graph) -> Optio
             .collect::<Vec<_>>()
             .join(" and ")
     );
+    if !by_hand.is_empty() {
+        note.push_str(&format!(
+            ". The default graph also needs these edges, and `layer add` has no option for them: add by hand {}",
+            by_hand.join(" and ")
+        ));
+    }
     if more > 0 {
         note.push_str(&format!(
             ". {more} more folder(s) need the same; run `spec-dna init --reconfigure` after these"
         ));
     }
     Some(note)
+}
+
+/// The layer of the default graph for a type: its name, `keep`, `context` and
+/// limits. Its `moves-to` and `linked-from` lists name only the layers that
+/// `present` has. A type that the default graph has no layer for gives a layer
+/// with the defaults of each key. Only `interface`, `procedure` and `research`
+/// can need a layer.
+fn default_layer(t: DocType, present: &Graph) -> layer::Layer {
+    let default = Graph::default_graph();
+    let mut l = match default.layer_of_type(t) {
+        Some(i) => default.layers()[i].clone(),
+        None => {
+            let mut l = layer::Layer::new(t.name());
+            l.types.push(t);
+            l
+        }
+    };
+    l.moves_to.retain(|n| present.index(n).is_some());
+    l.linked_from.retain(|n| present.index(n).is_some());
+    l
+}
+
+/// The layers of `present` that move to the layer `name` in the default
+/// graph. `layer add` writes them with `--moved-from`.
+fn moved_from(name: &str, present: &Graph) -> Vec<String> {
+    Graph::default_graph()
+        .layers()
+        .iter()
+        .filter(|l| l.moves_to.iter().any(|m| m == name))
+        .filter(|l| present.index(&l.name).is_some())
+        .map(|l| l.name.clone())
+        .collect()
+}
+
+/// The layers of `present` that have the layer `name` in their `linked-from`
+/// list in the default graph.
+fn linked_from_names(name: &str, present: &Graph) -> Vec<String> {
+    Graph::default_graph()
+        .layers()
+        .iter()
+        .filter(|l| l.linked_from.iter().any(|m| m == name))
+        .filter(|l| present.index(&l.name).is_some())
+        .map(|l| l.name.clone())
+        .collect()
+}
+
+/// The options of `layer add` after `--types` and `--dir` that write the layer
+/// of the default graph for a type, with its edges to the layers of `present`.
+fn layer_add_options(t: DocType, present: &Graph) -> String {
+    let l = default_layer(t, present);
+    let mut out = String::new();
+    let mut add = |key: &str, value: String| out.push_str(&format!(" --{key} {value}"));
+    let from = moved_from(&new_layer_name(t), present);
+    if !from.is_empty() {
+        add("moved-from", from.join(","));
+    }
+    if l.keep != layer::Keep::Forever {
+        add("keep", l.keep.name().to_string());
+    }
+    if l.context != layer::ContextMode::Always {
+        add("context", l.context.name().to_string());
+    }
+    if !l.moves_to.is_empty() {
+        add("moves-to", l.moves_to.join(","));
+    }
+    if !l.linked_from.is_empty() {
+        add("linked-from", l.linked_from.join(","));
+    }
+    for (key, n) in [
+        ("max-docs", l.max_docs),
+        ("max-chars", l.max_chars),
+        ("max-started", l.max_started),
+        ("stale-days", l.stale_days),
+    ] {
+        if let Some(n) = n {
+            add(key, n.to_string());
+        }
+    }
+    out
 }
 
 /// The name of the layer that `settle` adds for a type: the name that the

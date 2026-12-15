@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use crate::config::{Config, DEFAULT_BUDGETS};
+use crate::config::Config;
 use crate::context::{Places, always_served};
 use crate::evidence::needs_evidence;
 use crate::json::{self, Obj};
@@ -30,7 +30,7 @@ impl Debt {
 
 /// A document that has no budget.
 struct Unbudgeted {
-    id: String,
+    path: String,
     /// The name of the type, or `none` for a document with no valid type.
     ty: &'static str,
     chars: u32,
@@ -38,27 +38,6 @@ struct Unbudgeted {
 
 /// How many documents `no budget` names in the short form.
 const LARGEST: usize = 3;
-
-/// The size, in characters, that no budget and no area budget gives: the
-/// largest hard budget of a type in the configuration. A document over it would
-/// be in debt, whatever its type.
-fn fallback_reference(cfg: &Config) -> u32 {
-    let hard = |b: &[(u32, u32)]| b.iter().map(|b| b.1).max().unwrap_or(0);
-    match hard(&cfg.budgets) {
-        0 => hard(&DEFAULT_BUDGETS),
-        n => n,
-    }
-}
-
-/// The size over which `--list` names a document that has no budget: the soft
-/// budget of an area, or, when no area budget is set, the largest hard budget
-/// of a type.
-fn reference(cfg: &Config) -> u32 {
-    match cfg.area_budget {
-        Some((soft, _)) if soft > 0 => soft,
-        _ => fallback_reference(cfg),
-    }
-}
 
 /// True if no debt can apply to the document: its type has no hard budget, or
 /// it has no valid type (SD303), so no budget applies (ADR 0047). A stub and a
@@ -74,10 +53,8 @@ pub struct Order {
     /// By type, then by path.
     debt: Vec<Debt>,
     /// The documents of a type with no hard budget, the largest first, then by
-    /// id.
+    /// path.
     no_budget: Vec<Unbudgeted>,
-    /// The size over which `--list` names a document of `no_budget`.
-    reference: u32,
     /// The path and the body characters of each document that `context` serves
     /// to each target.
     served: Vec<(String, u64)>,
@@ -121,12 +98,12 @@ pub fn measure(cfg: &Config, c: &Corpus) -> Order {
         .iter()
         .filter(|d| has_no_budget(cfg, d))
         .map(|d| Unbudgeted {
-            id: d.id.clone(),
+            path: d.path.clone(),
             ty: if d.type_failed { "none" } else { d.ty.name() },
             chars: d.parsed.body_chars,
         })
         .collect();
-    no_budget.sort_by(|a, b| b.chars.cmp(&a.chars).then_with(|| a.id.cmp(&b.id)));
+    no_budget.sort_by(|a, b| b.chars.cmp(&a.chars).then_with(|| a.path.cmp(&b.path)));
 
     let served = always_served(c, &Places::new(c, cfg))
         .into_iter()
@@ -178,7 +155,6 @@ pub fn measure(cfg: &Config, c: &Corpus) -> Order {
     Order {
         debt,
         no_budget,
-        reference: reference(cfg),
         served,
         requirements,
         unpinned,
@@ -214,11 +190,6 @@ impl Order {
 
     fn no_budget_chars(&self) -> u64 {
         self.no_budget.iter().map(|d| u64::from(d.chars)).sum()
-    }
-
-    /// The documents of `no_budget` that are over the reference size.
-    fn no_budget_over(&self) -> impl Iterator<Item = &Unbudgeted> {
-        self.no_budget.iter().filter(|d| d.chars > self.reference)
     }
 
     fn served_chars(&self) -> u64 {
@@ -272,7 +243,7 @@ impl Order {
                 .no_budget
                 .iter()
                 .take(LARGEST)
-                .map(|d| format!("{} ({})", d.id, d.chars))
+                .map(|d| format!("{} ({})", d.path, d.chars))
                 .collect();
             format!(
                 "no budget: {}, {} characters; largest: {}",
@@ -282,12 +253,11 @@ impl Order {
             )
         });
         if list {
-            lines.extend(self.no_budget_over().map(|d| {
-                format!(
-                    "  {}: {} characters, over the size of {}",
-                    d.id, d.chars, self.reference
-                )
-            }));
+            lines.extend(
+                self.no_budget
+                    .iter()
+                    .map(|d| format!("  {}: {} characters", d.path, d.chars)),
+            );
         }
         lines.push(format!(
             "always served: {}, {} characters",
@@ -339,9 +309,9 @@ impl Order {
             .raw("types", &json::array(types));
         let entry = |d: &Unbudgeted| {
             Obj::new()
-                .str("id", &d.id)
+                .str("path", &d.path)
                 .str("type", d.ty)
-                .num("chars", d.chars)
+                .num("characters", d.chars)
                 .end()
         };
         let mut no_budget = Obj::new()
@@ -370,9 +340,7 @@ impl Order {
                     .end()
             });
             debt = debt.raw("items", &json::array(items));
-            no_budget = no_budget
-                .num("reference", self.reference)
-                .raw("items", &json::array(self.no_budget_over().map(entry)));
+            no_budget = no_budget.raw("items", &json::array(self.no_budget.iter().map(entry)));
             let items = self
                 .served
                 .iter()

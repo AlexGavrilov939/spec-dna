@@ -114,3 +114,28 @@ A migration is done when all of these are true:
 This ADR amends no accepted text. ADR 0001, amendment of 2026-11-08 (0.2.0), item "Adoption", stays true: `init` never edits a document.
 
 ## Amendments
+
+### 2026-12-15: the interface of `adopt` and a line of `stats --order` (0.10.0)
+
+Status: proposed. The owner accepts it.
+
+The build made these choices of the interface. These rules apply in place of the named text:
+
+- "Without a terminal, the command needs `--answers`, else it stops with exit code 2": `--dry-run` also runs with no terminal. A run with nothing to ask needs neither option. Nothing to ask means: no candidate can get a type, no document in debt can be split, and `spec-dna.toml` holds the budget keys.
+- "The answers file is TOML": the file has up to 3 tables. `[types]` gives a type or `keep` for a document. `[split]` gives `split` or `keep` for a document. `[budgets]` has only the key `hold`, `true` or `false`. A key of `[types]` or `[split]` names a document by its id, an alias or its path. An unknown table or key, a key that names no document, and a type that the list does not offer are usage errors (exit code 2), as a bad answers file of `init` is. Each later step adds a table of its own.
+- `--json`: one object on one line. [docs/commands.md](../commands.md#the-object-of---json) gives the keys. These keys carry data that the text gives in words:
+  - A candidate has `named_by`, the instruction files that name it (an empty list if none), and `word`, the word of the list in its file name or title (or `null`). These are the 2 signals of step 1.
+  - Each item of `changes` has `type`, the new type, next to `to`, the new path.
+  - `config_only` is `true` if the run writes only `spec-dna.toml`. It has the meaning of the same key of `import --json`.
+  - `order` holds `before` and `after` as `stats --order --json` gives them.
+- `stats --order`, the list of lines: a line `no budget` comes after the budget debt. It counts the documents that no budget debt can reach: a document of a type with no hard budget (by default `research` and `plan`), and a document with no valid type. It gives their characters and names the 3 largest. A stub and a generated index do not count. The line also prints with 0 documents.
+  - `--json` gives the key `no_budget`, with `documents`, `characters` and `largest`.
+  - An entry of `largest`, and an item of `items`, has `path`, `type` and `characters`, as an item of `budget_debt` has. `type` is `none` for a document with no valid type.
+  - `--list` names each such document, the largest first, so `items` has `documents` entries. The list has no threshold and no reference size.
+
+Consequences:
+
+- Good: the budget debt does not look small when the largest documents of a corpus have no budget.
+- Good: a script reads the signals, the new type and the configuration run with no parse of English text.
+- Bad: `stats --order` has 1 more line, and `--list` can name many `research` documents.
+- Neutral: no new code and no new key of `spec-dna.toml`.

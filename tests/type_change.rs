@@ -333,6 +333,11 @@ fn mv_type_reports_json() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("\"kind\":\"type\""), "{out}");
     assert!(out.contains("\"to\":\"rules/prime\""), "{out}");
+    assert!(out.contains("\"type\":\"rule\""), "{out}");
+    assert!(
+        out.contains("\"lines\":[\"type: procedure -> rule\""),
+        "{out}"
+    );
 }
 
 /// `check` of the working tree and of the index, before a commit.

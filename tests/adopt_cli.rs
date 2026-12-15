@@ -1218,12 +1218,16 @@ fn json_has_the_candidates_the_plan_and_the_state() {
         "\"debt\":[{\"path\":\"docs/requirements/tank.md\",\"id\":\"requirements/tank\",",
         "\"hard\":400,\"sections\":2}]",
         "\"budgets_held\":false",
-        "\"changes\":[],\"splits\":[],\"config\":false,\"edited\":[],\"failed\":[]",
+        "\"changes\":[],\"splits\":[],\"config_only\":false,\"edited\":[],\"failed\":[]",
         "\"order\":{\"before\":{",
         "\"after\":{",
     ] {
         assert!(out.contains(want), "{want}: {out}");
     }
+    assert!(
+        !out.contains("\"signals\"") && !out.contains("\"config\":"),
+        "{out}"
+    );
     assert_eq!(status(&r), "");
 
     let file = answers(&r, DEBT);
@@ -1232,7 +1236,7 @@ fn json_has_the_candidates_the_plan_and_the_state() {
     assert_eq!(out.lines().count(), 1, "{out}");
     for want in [
         "\"dry_run\":false,\"written\":true,",
-        "\"changes\":[{\"path\":\"docs/procedures/prime.md\",\"to\":\"docs/rules/prime.md\",\"lines\":[\"type: procedure -> rule\"",
+        "\"changes\":[{\"path\":\"docs/procedures/prime.md\",\"to\":\"docs/rules/prime.md\",\"type\":\"rule\",\"lines\":[\"type: procedure -> rule\"",
         "\"splits\":[{\"path\":\"docs/requirements/tank.md\",\"parts\":[\"docs/requirements/tank-filling.md\",\"docs/requirements/tank-draining.md\"],",
         "\"edited\":[\"docs/decisions/tank-size.md\"]",
         "\"notes\":[",
@@ -1240,6 +1244,26 @@ fn json_has_the_candidates_the_plan_and_the_state() {
         assert!(out.contains(want), "{want}: {out}");
     }
     assert!(exists(&r, "docs/rules/prime.md"));
+}
+
+#[test]
+fn json_gives_the_names_and_the_word_of_each_candidate_in_keys() {
+    let r = project("standard", "", &[]);
+    let (code, out, err) = adopt(&r, &["--dry-run", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(out.lines().count(), 1, "{out}");
+    for want in [
+        "\"named_by\":[\"AGENTS.md\"",
+        "\"word\":\"glossary\"",
+        "\"word\":null",
+        "\"config_only\":false",
+    ] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+    assert!(
+        !out.contains("\"signals\"") && !out.contains("\"config\":"),
+        "{out}"
+    );
 }
 
 #[test]

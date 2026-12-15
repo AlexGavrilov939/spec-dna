@@ -640,7 +640,7 @@ fn a_tree_past_init_gets_the_command_that_fixes_sd303() {
     r.commit("init");
     let (_, out, _) = r.run(&["check", "--all"]);
     assert!(out.contains("SD303"), "the repro has SD303: {out}");
-    let cmd = "spec-dna layer add research --types research --dir notes";
+    let cmd = "spec-dna layer add research --types research --dir notes --context on-request --moves-to decisions,requirements --linked-from decisions,requirements";
     let want = format!("`{cmd}`");
     // `init` with a current file, a dry run of it, and `--reconfigure` all
     // give the one command. The layer takes the name of the default graph.
@@ -655,9 +655,8 @@ fn a_tree_past_init_gets_the_command_that_fixes_sd303() {
     }
     // The command is a copy-paste line: it fixes SD303 and writes the layer
     // that `layer add` writes.
-    let (code, out, err) = r.run(&[
-        "layer", "add", "research", "--types", "research", "--dir", "notes",
-    ]);
+    let args: Vec<&str> = cmd.split(' ').skip(1).collect();
+    let (code, out, err) = r.run(&args);
     assert_eq!(code, 0, "{out}{err}");
     assert!(
         r.read("spec-dna.toml")
@@ -692,7 +691,21 @@ fn an_added_layer_is_the_table_that_layer_add_writes() {
     let (code, out, err) = r2.run(&["init", "--non-interactive"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(!r2.layers().contains(&"research".to_string()));
-    let (code, out, err) = r2.run(&["layer", "add", "research", "--types", "research"]);
+    // The default graph gives `research` its context and its edges, so the
+    // command names them (they are the options that `init` prints).
+    let (code, out, err) = r2.run(&[
+        "layer",
+        "add",
+        "research",
+        "--types",
+        "research",
+        "--context",
+        "on-request",
+        "--moves-to",
+        "decisions,requirements",
+        "--linked-from",
+        "decisions,requirements",
+    ]);
     assert_eq!(code, 0, "{out}{err}");
     assert_eq!(table(&r2.read("spec-dna.toml"), "research"), added);
 }
@@ -703,13 +716,13 @@ fn the_dry_run_shows_the_added_layers_and_writes_nothing() {
     let (code, out, err) = r.run(&["init", "--non-interactive", "--dry-run"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(
-        out.contains("note: the small graph has no layer for the type of a root, so `init` adds `[layers.procedures]` with `types = [\"procedure\"]` (for the root `docs`), `[layers.research]` with `types = [\"research\"]` (for the root `docs/notes`). Each layer is the table that `spec-dna layer add <name> --types <type>` writes; edit or remove it in spec-dna.toml"),
+        out.contains("note: the small graph has no layer for the type of a root, so `init` adds `[layers.procedures]` with `types = [\"procedure\"]` (for the root `docs`), `[layers.research]` with `types = [\"research\"]` (for the root `docs/notes`). Each layer is the layer of the default graph for its type; edit or remove it in spec-dna.toml"),
         "{out}"
     );
     // 7 layers of the small graph and the 2 new ones.
     assert!(out.contains("-> 9 [layers.*] tables"), "{out}");
     assert!(
-        out.contains("[layers.research]\ntypes = [\"research\"]\n"),
+        out.contains("[layers.research]\ntypes = [\"research\"]\nmoves-to = [\"decisions\", \"requirements\"]\nlinked-from = [\"decisions\", \"requirements\"]\ncontext = \"on-request\"\n"),
         "{out}"
     );
     assert!(!r.exists("spec-dna.toml"));
@@ -1122,4 +1135,226 @@ fn guard_reconfigure_with_another_graph_gives_no_sd202_and_no_sd205() {
         assert!(!out.contains(" SD202 "), "{profile}: {out}");
         assert!(!out.contains(" SD205 "), "{profile}: {out}");
     }
+}
+
+// The added layers are the layers of the default graph.
+
+/// The table of one layer in a configuration, without its blank line.
+fn layer_table(cfg: &str, name: &str) -> String {
+    let head = format!("[layers.{name}]\n");
+    let at = cfg
+        .find(&head)
+        .unwrap_or_else(|| panic!("no {name}: {cfg}"));
+    cfg[at..]
+        .split("\n\n")
+        .next()
+        .unwrap()
+        .trim_end()
+        .to_string()
+}
+
+/// The line `key = ...` of a table, or an empty string.
+fn table_line(table: &str, key: &str) -> String {
+    table
+        .lines()
+        .find(|l| l.starts_with(&format!("{key} = ")))
+        .unwrap_or("")
+        .to_string()
+}
+
+#[test]
+fn an_added_research_layer_has_the_context_and_the_edges_of_the_default_graph() {
+    let r = Repo::empty();
+    for i in 1..=3 {
+        r.write(
+            &format!("docs/notes/n{i}.md"),
+            &format!("# Note {i}\n\nSome text.\n"),
+        );
+    }
+    r.commit("docs");
+    let (code, out, err) = r.run(&["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let cfg = r.read("spec-dna.toml");
+    assert_eq!(
+        layer_table(&cfg, "research"),
+        "[layers.research]\ntypes = [\"research\"]\nmoves-to = [\"decisions\", \"requirements\"]\nlinked-from = [\"decisions\", \"requirements\"]\ncontext = \"on-request\""
+    );
+    // No layer moves to `research`, and the layers of the small graph keep
+    // their lists.
+    assert_eq!(
+        table_line(&layer_table(&cfg, "intent"), "moves-to"),
+        "moves-to = [\"rules\", \"requirements\", \"decisions\"]"
+    );
+}
+
+/// A tree whose mixed root has the `default-type` `interface`, after
+/// `init --reconfigure` with the small graph: `init` adds `interfaces`.
+fn interface_repo() -> Repo {
+    let r = Repo::empty();
+    // A mixed root of interfaces: the small graph has no layer for them.
+    r.write(
+        "spec-dna.toml",
+        &format!(
+            "spec-dna = \"{}\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\ndefault-type = \"interface\"\n",
+            env!("CARGO_PKG_VERSION")
+        ),
+    );
+    r.write(
+        "docs/calls.md",
+        "---\nstatus: active\n---\n# Calls\n\n## Requirements\n\n- **status**: The interface SHALL return 200 for a valid call.\n",
+    );
+    r.commit("docs");
+    let (code, out, err) = r.init_with(
+        "graph = \"small\"\nchange-policy = \"three-class\"\ngate = \"block\"\n",
+        &["--reconfigure"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("init");
+    r
+}
+
+#[test]
+fn the_intent_layer_moves_to_an_added_interface_layer_and_a_delta_to_it_gives_no_sd914() {
+    let r = interface_repo();
+    let cfg = r.read("spec-dna.toml");
+    assert_eq!(
+        layer_table(&cfg, "intent")
+            .lines()
+            .find(|l| l.starts_with("moves-to"))
+            .unwrap(),
+        "moves-to = [\"rules\", \"requirements\", \"decisions\", \"interfaces\"]"
+    );
+    assert_eq!(
+        layer_table(&cfg, "interfaces"),
+        "[layers.interfaces]\ntypes = [\"interface\"]"
+    );
+    // A delta line for the added layer is valid.
+    let (code, out, err) = r.run(&["show", "calls#status", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let hash = out
+        .split("\"hash\":\"")
+        .nth(1)
+        .and_then(|s| s.split('"').next())
+        .expect("a hash")
+        .to_string();
+    r.write(
+        "docs/intent/dose/intent.md",
+        "---\nstatus: draft\n---\n# Dose\n\n## Intent\n\nText.\n",
+    );
+    r.write(
+        "docs/intent/dose/spec.md",
+        &format!(
+            "---\nstatus: draft\n---\n# Spec\n\n## Delta\n\n- CHANGE calls#status@{hash}: The interface SHALL return 201 for a valid call.\n"
+        ),
+    );
+    let (_, out, err) = r.run(&["check", "--all"]);
+    assert!(!out.contains("SD914"), "{out}{err}");
+    // The same file without the edge: the layer of the target is out of the
+    // `moves-to` list of `intent`, so the line gives SD914.
+    let cut = cfg.replace(", \"interfaces\"]", "]");
+    assert_ne!(cut, cfg);
+    r.write("spec-dna.toml", &cut);
+    let (_, out, err) = r.run(&["check", "--all"]);
+    assert!(out.contains("SD914"), "{out}{err}");
+}
+
+#[test]
+fn the_command_of_the_note_writes_the_table_that_init_writes_for_a_new_tree() {
+    // For each type: the folder name that detection reads as that type, and
+    // the layer that the default graph names for it.
+    for (folder, ty, name) in [
+        ("notes", "research", "research"),
+        ("contracts", "interface", "interfaces"),
+        ("runbooks", "procedure", "procedures"),
+    ] {
+        // The tree that `init` sets up in one step: the folder is a root.
+        let fresh = Repo::empty();
+        fresh.write("README.md", "# Valves\n");
+        for i in 1..=3 {
+            fresh.write(
+                &format!("docs/{folder}/n{i}.md"),
+                &format!("# Item {i}\n\nSome text.\n"),
+            );
+        }
+        fresh.commit("docs");
+        let (code, out, err) = fresh.run(&["init", "--non-interactive"]);
+        assert_eq!(code, 0, "{folder}: {out}{err}");
+        let want = layer_table(&fresh.read("spec-dna.toml"), name);
+        assert!(
+            want.contains(&format!("types = [\"{ty}\"]")),
+            "{folder}: {want}"
+        );
+        let want_intent = table_line(
+            &layer_table(&fresh.read("spec-dna.toml"), "intent"),
+            "moves-to",
+        );
+
+        // The tree past `init`: a mixed root with no `default-type`.
+        let r = Repo::empty();
+        r.write("README.md", "# Valves\n");
+        for i in 1..=3 {
+            r.write(
+                &format!("docs/{folder}/n{i}.md"),
+                &format!("# Item {i}\n\nSome text.\n"),
+            );
+        }
+        r.commit("docs");
+        let (code, out, err) = r.init_with("[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n", &[]);
+        assert_eq!(code, 0, "{folder}: {out}{err}");
+        r.commit("init");
+        let (code, out, err) = r.run(&["init", "--non-interactive"]);
+        assert_eq!(code, 0, "{folder}: {out}{err}");
+        let line = out
+            .lines()
+            .find(|l| l.starts_with("note: a mixed root of spec-dna.toml"))
+            .unwrap_or_else(|| panic!("{folder}: {out}"));
+        let cmd = line
+            .split('`')
+            .find(|p| p.starts_with("spec-dna layer add "))
+            .unwrap_or_else(|| panic!("{folder}: {line}"));
+        let args: Vec<&str> = cmd.split(' ').skip(1).collect();
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 0, "{folder}: {cmd}: {out}{err}");
+        let cfg = r.read("spec-dna.toml");
+        // The command gives the folder with `dir`, and `init` gives the root.
+        let got: Vec<String> = layer_table(&cfg, name)
+            .lines()
+            .filter(|l| !l.starts_with("dir = "))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(got.join("\n"), want, "{folder}: {cmd}");
+        assert_eq!(
+            table_line(&layer_table(&cfg, "intent"), "moves-to"),
+            want_intent,
+            "{folder}: {cmd}"
+        );
+    }
+}
+
+#[test]
+fn the_incidents_layer_lists_an_added_layer_and_a_link_from_it_gives_no_sd901() {
+    let r = interface_repo();
+    let cfg = r.read("spec-dna.toml");
+    assert_eq!(
+        table_line(&layer_table(&cfg, "incidents"), "linked-from"),
+        "linked-from = [\"rules\", \"decisions\", \"requirements\", \"intent\", \"interfaces\"]"
+    );
+    // A link from an interface to an incident.
+    r.write(
+        "docs/incidents/2026-01-flood.md",
+        "---\nstatus: closed\n---\n# Flood\n\nThe valve stayed open.\n",
+    );
+    r.write(
+        "docs/calls.md",
+        "---\nstatus: active\n---\n# Calls\n\nSee the [flood](incidents/2026-01-flood.md).\n\n## Requirements\n\n- **status**: The interface SHALL return 200 for a valid call.\n",
+    );
+    let (_, out, err) = r.run(&["check", "--all"]);
+    assert!(!out.contains("SD901"), "{out}{err}");
+    // The same file without the edge: the link goes to a layer that is less
+    // stable, and the target does not list the layer of the source.
+    let cut = cfg.replace(", \"interfaces\"]\ncontext", "]\ncontext");
+    assert_ne!(cut, cfg);
+    r.write("spec-dna.toml", &cut);
+    let (_, out, err) = r.run(&["check", "--all"]);
+    assert!(out.contains("SD901"), "{out}{err}");
 }

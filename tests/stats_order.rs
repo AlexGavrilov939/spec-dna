@@ -462,7 +462,7 @@ fn research(n: usize) -> String {
     format!("# Notes\n\n{}\n", filler(n))
 }
 
-/// The ids and the sizes that the `no budget` line names.
+/// The paths and the sizes that the `no budget` line names.
 fn named(out: &str) -> Vec<(String, u64)> {
     let l = line(out, "no budget:");
     let Some((_, names)) = l.split_once("; largest: ") else {
@@ -471,8 +471,8 @@ fn named(out: &str) -> Vec<(String, u64)> {
     names
         .split(", ")
         .map(|n| {
-            let (id, chars) = n.trim_end_matches(')').split_once(" (").unwrap();
-            (id.to_string(), chars.parse().unwrap())
+            let (path, chars) = n.trim_end_matches(')').split_once(" (").unwrap();
+            (path.to_string(), chars.parse().unwrap())
         })
         .collect()
 }
@@ -497,14 +497,14 @@ fn a_document_of_a_type_with_no_budget_shows_on_its_own_line() {
     let names = named(&out);
     assert_eq!(
         names.iter().map(|n| n.0.as_str()).collect::<Vec<_>>(),
-        ["research/big", "research/small"],
+        ["docs/research/big.md", "docs/research/small.md"],
         "{out}"
     );
     assert!(names[0].1 >= 1000 && names[1].1 < 100, "{out}");
     assert_eq!(
         line(&out, "no budget:"),
         format!(
-            "no budget: 2 documents, {} characters; largest: research/big ({}), research/small ({})",
+            "no budget: 2 documents, {} characters; largest: docs/research/big.md ({}), docs/research/small.md ({})",
             names[0].1 + names[1].1,
             names[0].1,
             names[1].1
@@ -528,26 +528,38 @@ fn the_line_names_the_3_largest_documents_and_counts_all() {
     let names = named(&out);
     assert_eq!(
         names.iter().map(|n| n.0.as_str()).collect::<Vec<_>>(),
-        ["research/d", "research/b", "research/c"],
+        [
+            "docs/research/d.md",
+            "docs/research/b.md",
+            "docs/research/c.md"
+        ],
         "{out}"
     );
     assert!(
         line(&out, "no budget:").starts_with("no budget: 4 documents, "),
         "{out}"
     );
-    assert!(!out.contains("research/a"), "{out}");
+    assert!(!out.contains("docs/research/a.md"), "{out}");
 }
 
 #[test]
-fn equal_documents_come_in_the_order_of_their_ids() {
+fn equal_documents_come_in_the_order_of_their_paths() {
     let r = Repo::with_config(MIXED);
     for name in ["c", "a", "b"] {
         r.write(&format!("docs/research/{name}.md"), &research(10));
     }
     r.commit("base");
     let out = order(&r, &[]);
-    let ids: Vec<String> = named(&out).into_iter().map(|n| n.0).collect();
-    assert_eq!(ids, ["research/a", "research/b", "research/c"], "{out}");
+    let paths: Vec<String> = named(&out).into_iter().map(|n| n.0).collect();
+    assert_eq!(
+        paths,
+        [
+            "docs/research/a.md",
+            "docs/research/b.md",
+            "docs/research/c.md"
+        ],
+        "{out}"
+    );
 }
 
 #[test]
@@ -589,7 +601,7 @@ fn a_stub_a_generated_index_and_a_type_with_a_budget_are_not_counted() {
     let names = named(&out);
     assert_eq!(
         names.iter().map(|n| n.0.as_str()).collect::<Vec<_>>(),
-        ["research/big"],
+        ["docs/research/big.md"],
         "{out}"
     );
     assert!(
@@ -614,7 +626,7 @@ fn a_budget_in_the_configuration_takes_a_type_out_of_the_line() {
 }
 
 #[test]
-fn list_names_the_documents_over_the_soft_budget_of_an_area() {
+fn list_names_each_document_that_has_no_budget_largest_first() {
     let r = Repo::with_config(&format!(
         "{MIXED}\n[budgets.area]\nsoft = 400\nhard = 800\n"
     ));
@@ -623,48 +635,79 @@ fn list_names_the_documents_over_the_soft_budget_of_an_area() {
     r.write("docs/research/small.md", &research(10));
     r.commit("base");
     let out = order(&r, &["--list"]);
-    let big = named(&out)[0].1;
-    let mid = named(&out)[1].1;
-    assert!(big > 400 && mid > 100 && mid < 400, "{out}");
+    let names = named(&out);
+    assert_eq!(names.len(), 3, "{out}");
     let listed: Vec<&str> = out
         .lines()
         .skip_while(|l| !l.starts_with("no budget:"))
         .skip(1)
         .take_while(|l| l.starts_with("  "))
         .collect();
-    assert_eq!(
-        listed,
-        [format!(
-            "  research/big: {big} characters, over the size of 400"
-        )]
-    );
+    let expected: Vec<String> = names
+        .iter()
+        .map(|(path, chars)| format!("  {path}: {chars} characters"))
+        .collect();
+    assert_eq!(listed, expected, "{out}");
+    assert!(!out.contains("over the size"), "{out}");
 
     let json = order(&r, &["--list", "--json"]);
+    let items: Vec<String> = names
+        .iter()
+        .map(|(path, chars)| {
+            format!("{{\"path\":\"{path}\",\"type\":\"research\",\"characters\":{chars}}}")
+        })
+        .collect();
     assert!(
-        json.contains(&format!(
-            "\"reference\":400,\"items\":[{{\"id\":\"research/big\",\"type\":\"research\",\"chars\":{big}}}]}}"
-        )),
+        json.contains(&format!("\"items\":[{}]}}", items.join(","))),
         "{json}"
     );
-    // Without --list, no item and no size.
+    assert!(!json.contains("reference"), "{json}");
+    // Without --list, no item.
     let out = order(&r, &[]);
-    assert!(!out.contains("over the size"), "{out}");
-    assert!(!order(&r, &["--json"]).contains("reference"));
+    assert_eq!(out.lines().count(), 5, "{out}");
+    assert!(!order(&r, &["--json"]).contains("\"items\""));
 }
 
 #[test]
-fn with_no_area_budget_list_uses_the_largest_hard_budget_of_a_type() {
-    // The default largest hard budget is 28,000 characters (`procedure`).
+fn list_has_one_item_for_each_document_and_largest_keeps_3() {
+    let r = Repo::with_config(MIXED);
+    for (name, n) in [("a", 10), ("b", 30), ("c", 20), ("d", 40)] {
+        r.write(&format!("docs/research/{name}.md"), &research(n));
+    }
+    r.commit("base");
+    let out = order(&r, &["--list"]);
+    let listed: Vec<&str> = out
+        .lines()
+        .skip_while(|l| !l.starts_with("no budget:"))
+        .skip(1)
+        .take_while(|l| l.starts_with("  "))
+        .collect();
+    assert_eq!(listed.len(), 4, "{out}");
+    assert!(listed[0].starts_with("  docs/research/d.md: "), "{out}");
+    assert!(listed[3].starts_with("  docs/research/a.md: "), "{out}");
+    let json = order(&r, &["--list", "--json"]);
+    let at = json.find("\"no_budget\"").unwrap();
+    let end = json.find("\"always_served\"").unwrap();
+    let part = &json[at..end];
+    assert!(
+        part.starts_with("\"no_budget\":{\"documents\":4,"),
+        "{json}"
+    );
+    let (largest, items) = part.split_once("\"items\":").unwrap();
+    assert_eq!(largest.matches("\"path\":").count(), 3, "{json}");
+    assert_eq!(items.matches("\"path\":").count(), 4, "{json}");
+}
+
+#[test]
+fn list_names_a_small_document_that_has_no_budget() {
+    // The area budget and the hard budgets of the types do not matter.
     let r = Repo::with_config(MIXED);
     r.write("docs/research/big.md", &research(6000));
     r.write("docs/research/mid.md", &research(3000));
     r.commit("base");
     let out = order(&r, &["--list"]);
-    assert!(
-        out.contains("\n  research/big: ") && out.contains(" characters, over the size of 28000\n"),
-        "{out}"
-    );
-    assert!(!out.contains("  research/mid: "), "{out}");
+    assert!(out.contains("\n  docs/research/big.md: "), "{out}");
+    assert!(out.contains("\n  docs/research/mid.md: "), "{out}");
 }
 
 #[test]
@@ -711,11 +754,13 @@ fn a_large_document_with_no_valid_type_is_on_the_line_too() {
     let out = order(&r, &[]);
     let names = named(&out);
     assert_eq!(names.len(), 1, "{out}");
-    assert_eq!(names[0].0, "notes/big", "{out}");
+    assert_eq!(names[0].0, "docs/notes/big.md", "{out}");
     assert!(names[0].1 > 5000, "{out}");
     let json = order(&r, &["--json"]);
     assert!(
-        json.contains("\"largest\":[{\"id\":\"notes/big\",\"type\":\"none\",\"chars\":"),
+        json.contains(
+            "\"largest\":[{\"path\":\"docs/notes/big.md\",\"type\":\"none\",\"characters\":"
+        ),
         "{json}"
     );
 }

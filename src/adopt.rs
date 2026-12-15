@@ -1313,6 +1313,7 @@ fn json_text(
     let candidates = list.iter().map(|x| {
         let d = doc(x.doc);
         let offers: Vec<String> = x.offers.types.iter().map(|t| t.name().into()).collect();
+        let named: Vec<String> = x.named.iter().map(|f| (*f).to_string()).collect();
         let blocked = x
             .offers
             .blocked
@@ -1324,7 +1325,8 @@ fn json_text(
             .str("type", d.ty.name())
             .opt_str("status", d.status.as_deref())
             .num("characters", d.parsed.body_chars)
-            .str("signals", &x.signals())
+            .strs("named_by", &named)
+            .opt_str("word", x.word.as_deref())
             .strs("offers", &offers)
             .raw("blocked", &json::array(blocked))
             .end()
@@ -1345,6 +1347,7 @@ fn json_text(
         Obj::new()
             .str("path", &doc(x.d).path)
             .str("to", &x.to)
+            .str("type", x.ty.name())
             .strs("lines", &x.lines)
             .end()
     });
@@ -1379,7 +1382,7 @@ fn json_text(
         .bool("budgets_held", !holds_no_debt(s.cfg))
         .raw("changes", &json::array(changes))
         .raw("splits", &json::array(splits))
-        .bool("config", passes && plan.held.is_some())
+        .bool("config_only", passes && plan.held.is_some())
         .strs("edited", &links)
         .raw("failed", &json::array(failed))
         .strs("notes", &plan.notes)

@@ -34,6 +34,8 @@ pub struct Moved {
     /// For a move of a whole document: the alias that the move dropped,
     /// because it is the new id.
     pub alias_dropped: Option<String>,
+    /// For a type change: the new type.
+    pub new_type: Option<String>,
     /// For a move of a whole document: the changes of the `type` and `status`
     /// lines that the new place needs, one text line for each.
     pub changes: Vec<String>,
@@ -88,6 +90,7 @@ pub fn run(
         alias_dropped: None,
         changes: Vec::new(),
         summaries,
+        new_type: None,
     })
 }
 
@@ -189,6 +192,7 @@ fn move_document(
         alias_dropped: own_alias,
         changes,
         summaries,
+        new_type: None,
     })
 }
 
@@ -436,6 +440,7 @@ pub fn set_type(
         alias_dropped: own_alias,
         changes,
         summaries,
+        new_type: Some(ty.name().to_string()),
     })
 }
 

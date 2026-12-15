@@ -5912,6 +5912,9 @@ fn report_move(m: &mv::Moved, json: bool) {
         if m.kind == "document" || m.kind == "type" {
             o = o.opt_str("alias_dropped", m.alias_dropped.as_deref());
         }
+        if let Some(t) = &m.new_type {
+            o = o.str("type", t).strs("lines", &m.changes);
+        }
         // A project with no summary, or a move that changes no pin, adds no key.
         if !m.summaries.is_empty() {
             o = o.strs("summaries", &m.summaries);

@@ -78,3 +78,18 @@ Before any paid run, a check with no cost runs the built binary on the tree of a
 - Neutral: the test script stays in the lab, so the repository gets no new eval form and no new command.
 
 ## Amendments
+
+### 2026-12-15: the count of the search gate
+
+Status: accepted under the owner's word of 2026-12-15.
+
+The [amendment of 2026-12-15 of ADR 0046](0046-search-with-no-target.md#2026-12-15-inactive-documents-close-scores-and-short-searches) changes the output of a search. The list `documents` can take up to 5 more documents with a close score, and up to 3 inactive documents. This rule applies in place of "names 25 or more of the 36 governing documents of the 12 trial tasks in its output" in "The free check":
+
+- The search gate counts each governing document that the whole output names, in each list of `--json`, the inactive documents too.
+- The run of 2026-12-13 had at most 10 active documents in the list `documents`. It found 24 of the 36 governing documents.
+- The owner counts the gate as met. Thus the free check does not stop the paid batch.
+
+Consequences:
+
+- Bad: the measure of the gate changed after a result under the floor. The rejected option 4 says that a margin that we choose after the data moves the goal. A count of the whole output does not compare with the count of 2026-12-13.
+- Bad: the 12 new tasks stay the only sign of a search that fits the trial tasks. The report gives their counts.

@@ -595,7 +595,7 @@ Each item has the id, the type, the size in characters and the title of its docu
 - A query of function words only matches nothing. The first list is still there.
 - The same input gives the same output.
 
-`--json` has `version`, `entries` and `paths` (both empty), `query`, `budget`, `used` and `estimated_tokens`. In place of `units`, it has the lists `always`, `summaries`, `documents` and `on_request`. Each item has `id`, `type`, `title` and `chars`. An item of `always` also has `headings`. Each other item also has `anchor`, which is empty for an item with no anchor. The items of `inactive documents` are in `documents`, after the active items. Each of them also has `status`, after `chars`. An item of an active document has no `status`, and with `--include-inactive` no item has it. `used` is the number of characters of the text output after its first line.
+`--json` has `version`, `entries` and `paths` (both empty), `query`, `budget`, `used` and `estimated_tokens`. In place of `units`, it has the lists `always`, `summaries`, `documents` and `on_request`. Each item has `id`, `type`, `title` and `chars`. An item of `always` also has `headings`. Each other item also has `anchor`, which is empty for an item with no anchor. The items of `inactive documents` are in `documents`, after the active items. So, with no `--include-inactive`, `documents` holds up to 18 items: up to 15 active ones and up to 3 inactive ones. The item of an inactive document, with or without `--include-inactive`, also has `status` and `successors`, in this order, after `chars`. `successors` is the list of the ids of the documents that name it in `supersedes`, and it is empty if there is none. It is the same list that a unit of `context --json` with a target gives. An item of an active document has neither field. `used` is the number of characters of the text output after its first line.
 
 ### The summary of a source file: 4 rules
 
@@ -2031,7 +2031,7 @@ Exit codes: 0 done; 2 usage or an unknown group; 3 configuration; 4 git.
 budget debt: 2 documents, 3100 characters over the hard budget
   requirements: 1 document, 2000 characters
   decision: 1 document, 1100 characters
-no budget: 3 documents, 91000 characters; largest: research/survey (88000), research/log (2100), research/notes (900)
+no budget: 3 documents, 91000 characters; largest: research/survey.md (88000), research/log.md (2100), research/notes.md (900)
 always served: 3 documents, 5200 characters
 coverage: 2 of 3 active requirements pinned by a summary (66.7 percent)
 unread requirement lines: 2
@@ -2040,7 +2040,7 @@ unread requirement lines: 2
 | Line | Value | An item of `--list` |
 | --- | --- | --- |
 | Budget debt | The documents over the hard budget of their type, and the number of characters above it, by type. These are the documents that get SD702, SD703 or SD704 when they are compared with a base. A stub, a generated index and a document with no valid type have no budget. | The path, the characters and the budget of the document |
-| No budget | The documents that no debt can reach: a document of a type that has no hard budget (by default `research` and `plan`), and a document with no valid type (SD303), which has no budget at all. A `[budgets.<type>]` table can give a hard budget to a type, or take it away. The line gives the number of these documents, their characters, and the 3 largest by characters (a tie goes by id). A stub and a generated index are not counted. The line prints also with 0 documents (`no budget: 0 documents`), so that its absence never means that all is well. A document in this line is not in the budget debt, also when it is very large. | Each document that is over the size of `[budgets.area]` `soft`, or over the largest hard budget of a type when `[budgets.area]` has no `soft`. The id and the characters of the document, and that size |
+| No budget | The documents that no debt can reach: a document of a type that has no hard budget (by default `research` and `plan`), and a document with no valid type (SD303), which has no budget at all. A `[budgets.<type>]` table can give a hard budget to a type, or take it away. The line gives the number of these documents, their characters, and the 3 largest by characters, each by its path (a tie goes by path). A stub and a generated index are not counted. The line prints also with 0 documents (`no budget: 0 documents`). A document in this line is not in the budget debt, also when it is very large. | Each document of this line, the largest first. The path and the characters of the document |
 | Always served | The documents that `context` serves to each target, and their characters. These are each rule in any layer that is not inactive, with no `applies-to` or with the entry `**`, and each top file with the entry `**`. A document of a layer with `context = "on-request"` is not one of them. | The path and the characters of the document, in the order of the layers |
 | Coverage | The share of active requirements that a `summary` pins. An active requirement is a requirement of an `active` document of the type `requirements`, `interface` or `rule`. A stale pin counts, and `check` reports the stale text. A summary can pin only a requirement of a source layer of the roll-up (the layer `requirements`, or the layers that [`rolls-up`](config.md#the-key-rolls-up) names). So a requirement of a `rule` or `interface` document outside these layers lowers the share, and no correct pin changes that. With no active requirement, the line is `coverage: n/a (no active requirement)`. | The id of each requirement that no summary pins |
 | Unread requirement lines | The lines with a `legacy-keys` token that `check` does not read as a requirement: the data of SD806. A line counts one time, also when the SD806 message counts 2 tokens of it. Without `legacy-keys`, the number is 0. The number does not change with the severity of SD806. | The path, the line and the first token |
@@ -2050,13 +2050,13 @@ A character is a character of the body of a document, as for the budgets.
 With `--json`, the output is one object with one key for each line:
 
 ```json
-{"budget_debt":{"documents":2,"over":3100,"types":[{"type":"requirements","documents":1,"over":2000},{"type":"decision","documents":1,"over":1100}]},"no_budget":{"documents":3,"characters":91000,"largest":[{"id":"research/survey","type":"research","chars":88000},{"id":"research/log","type":"research","chars":2100},{"id":"research/notes","type":"research","chars":900}]},"always_served":{"documents":3,"characters":5200},"coverage":{"pinned":2,"requirements":3,"percent":66.7},"unread_requirements":{"lines":2}}
+{"budget_debt":{"documents":2,"over":3100,"types":[{"type":"requirements","documents":1,"over":2000},{"type":"decision","documents":1,"over":1100}]},"no_budget":{"documents":3,"characters":91000,"largest":[{"path":"research/survey.md","type":"research","characters":88000},{"path":"research/log.md","type":"research","characters":2100},{"path":"research/notes.md","type":"research","characters":900}]},"always_served":{"documents":3,"characters":5200},"coverage":{"pinned":2,"requirements":3,"percent":66.7},"unread_requirements":{"lines":2}}
 ```
 
 - `over` is a number of characters above the hard budget. `characters` is a full size.
 - `percent` is `null` with no active requirement.
-- With `--list`, `budget_debt`, `no_budget`, `always_served` and `unread_requirements` have an array `items`, and `coverage` has an array `unpinned` of requirement ids. With `--list`, `no_budget` also has `reference`, the size in characters that an item must pass.
-- An item of `no_budget` and an entry of its array `largest` have `id`, `type` and `chars`. `type` is `none` for a document with no valid type. The 3 entries of `largest` are the largest documents, whatever the size.
+- With `--list`, `budget_debt`, `no_budget`, `always_served` and `unread_requirements` have an array `items`, and `coverage` has an array `unpinned` of requirement ids.
+- An item of `no_budget` and an entry of its array `largest` have `path`, `type` and `characters`. `type` is `none` for a document with no valid type. With `--list`, `items` has one entry for each document of the line, so it has `documents` entries. The 3 entries of `largest` are the largest of them.
 - An item of `budget_debt` has `path`, `type`, `characters`, `hard` and `over`. An item of `always_served` has `path` and `characters`. An item of `unread_requirements` has `path`, `line` and `token`.
 
 `stats --order` warns on a pin mismatch. Exit codes: 0 printed; 2 usage; 3 configuration; 4 git.
@@ -2206,7 +2206,7 @@ The third form changes the type of one document. In the second form, `--type` is
 
 Before `mv` changes a file, it checks the planned tree against the current tree. Each id, alias and requirement resolves to the same target. Each requirement that the new type adds is a list item of the text. The locked text of each accepted decision stays, and an accepted decision keeps its type. There is no new error of `check`, for example SD702 for a document that is not in force and is over the budget of the new type, or SD203 for a bold list item whose key is not a slug. If a check fails, `mv` changes nothing and exits with code 1. The check does not run the change checks, such as SD917 and SD921: run `check` after the command.
 
-With `--json`, the field `kind` is `type`. A type change prints one line for each change, such as `type: procedure -> rule`.
+With `--json`, the field `kind` is `type`. A type change prints one line for each change, such as `type: procedure -> rule`. The object has these fields, in this order: `kind`, `from`, `to`, `alias`, `files`, `alias_dropped` (the dropped alias, or `null`), `type` (the new type), `lines` (a list of the lines of the change, as the text prints them) and, only if the list is not empty, `summaries`.
 
 ### The new root of a type change
 
@@ -2831,7 +2831,7 @@ These limits apply:
 ## adopt
 
 ```text
-spec-dna adopt [--dry-run] [--answers <file>]
+spec-dna adopt [--dry-run] [--answers <file>] [--json]
 ```
 
 `adopt` puts the binding documents of a project into the layers that `context` serves to each target, and it holds the budget debt. Run it after `init`, on a clean tree. The reasons are in [ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md) and [ADR 0047](adr/0047-budget-debt-and-the-split-of-a-document.md).
@@ -2994,18 +2994,18 @@ With `--json`, stdout has one object on one line. An error message of exit code 
 | `version` | The version of spec-dna |
 | `dry_run` | `true` with `--dry-run` |
 | `written` | `true` if the run wrote files |
-| `candidates` | For each candidate: `path`, `id`, `type`, `status` (or `null`), `characters`, `signals`, `offers`, and `blocked` with `type` and `reason` |
+| `candidates` | For each candidate: `path`, `id`, `type`, `status` (or `null`), `characters`, `named_by` (the instruction files that name the document, or an empty list), `word` (the matched word of the list in its file name or title, or `null`), `offers`, and `blocked` with `type` and `reason` |
 | `debt` | For each document over its hard budget: `path`, `id`, `type`, `characters`, `hard`, and `sections` that can move |
 | `budgets_held` | `true` if `spec-dna.toml` holds the debt before the run |
-| `changes` | For each document that changes its type: `path`, `to` and the `lines` of the change |
+| `changes` | For each document that changes its type: `path`, `to` (the new path), `type` (the new type) and the `lines` of the change |
 | `splits` | For each split: `path`, `parts`, and the characters `before` and `after` |
-| `config` | `true` if the plan changes `spec-dna.toml` |
+| `config_only` | `true` if the run writes only `spec-dna.toml`, as in [`import --json`](#import) |
 | `edited` | The other files that change for their links |
 | `failed` | For each change that cannot be made: `path` and `reason`. It is not empty only with exit code 1 |
 | `notes` | The texts of the `note:` lines |
 | `order` | `before` and `after`, each as [`stats --order --json`](#stats---order) |
 
-If `failed` is not empty, `changes`, `splits` and `edited` are empty, `config` is `false`, and `after` is equal to `before`.
+If `failed` is not empty, `changes`, `splits` and `edited` are empty, `config_only` is `false`, and `after` is equal to `before`.
 
 | Code | Meaning of `adopt` |
 | --- | --- |

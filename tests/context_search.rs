@@ -535,8 +535,8 @@ fn an_active_document_never_loses_its_place_to_an_inactive_one() {
 }
 
 #[test]
-fn the_json_has_the_field_status_on_the_inactive_item_only() {
-    let r = repo();
+fn the_json_has_status_and_successors_on_the_inactive_item_only() {
+    let r = with_decisions();
     r.write(
         "docs/procedures/flush.md",
         &doc("status: active\n", "Flush", &[("Run", "Flush the drain.")]),
@@ -549,36 +549,73 @@ fn the_json_has_the_field_status_on_the_inactive_item_only() {
             &[("Run", "Flush the drain.")],
         ),
     );
-    let out = ok(&r, &["context", "--query", "drain", "--json"]);
-    assert_eq!(out.matches("\"status\":").count(), 1, "{out}");
-    let active = "{\"id\":\"procedures/flush\",\"type\":\"procedure\",\"title\":\"Flush\",\"anchor\":\"run\",\"chars\":";
-    let item = "{\"id\":\"procedures/old\",\"type\":\"procedure\",\"title\":\"Old flush\",\"anchor\":\"run\",\"chars\":";
-    let a = out.find(active).unwrap_or_else(|| panic!("{out}"));
-    let e = out.find(item).unwrap_or_else(|| panic!("{out}"));
-    // The 4 keys stay, and the inactive item follows the active one.
-    assert!(a < e, "{out}");
-    assert!(
-        out.contains("\"documents\":[{\"id\":\"procedures/flush"),
-        "{out}"
+    r.write(
+        "docs/decisions/old-drain.md",
+        &decision(
+            "status: superseded\n",
+            "Old drain choice",
+            "Flush the drain by hand.",
+        ),
     );
-    assert!(
-        out.contains(",\"status\":\"rejected\"}],\"on_request\":[]}"),
-        "{out}"
+    r.write(
+        "docs/decisions/new-drain.md",
+        &decision(
+            "status: accepted\nsupersedes: [decisions/old-drain]\n",
+            "New drain choice",
+            "Flush the drain by timer.",
+        ),
     );
-    assert!(!out[a..e].contains("\"status\""), "{out}");
-    assert!(!out.contains("inactive"), "{out}");
-    // With `--include-inactive`, the item has no status.
-    let all = ok(
-        &r,
+    for args in [
+        &["context", "--query", "drain", "--json"][..],
         &[
             "context",
             "--query",
             "drain",
             "--json",
             "--include-inactive",
-        ],
-    );
-    assert!(!all.contains("\"status\""), "{all}");
+        ][..],
+    ] {
+        let out = ok(&r, args);
+        // The 2 inactive items have both fields, after `chars`. No active
+        // item has one.
+        assert_eq!(out.matches("\"status\":").count(), 2, "{args:?} {out}");
+        assert_eq!(out.matches("\"successors\":").count(), 2, "{args:?} {out}");
+        let item = |id: &str| {
+            let at = out
+                .find(&format!("{{\"id\":\"{id}\""))
+                .unwrap_or_else(|| panic!("{args:?} {out}"));
+            let end = out[at..].find('}').unwrap();
+            &out[at..at + end]
+        };
+        assert!(
+            item("procedures/old").ends_with(",\"status\":\"rejected\",\"successors\":[]"),
+            "{args:?} {out}"
+        );
+        assert!(
+            item("decisions/old-drain")
+                .ends_with(",\"status\":\"superseded\",\"successors\":[\"decisions/new-drain\"]"),
+            "{args:?} {out}"
+        );
+        for id in ["procedures/flush", "decisions/new-drain"] {
+            let it = item(id);
+            assert!(
+                !it.contains("\"status\"") && !it.contains("\"successors\""),
+                "{args:?} {out}"
+            );
+        }
+        assert!(!out.contains("inactive"), "{out}");
+    }
+    // With no `--include-inactive`, the active items come before the inactive
+    // ones.
+    let out = ok(&r, &["context", "--query", "drain", "--json"]);
+    let at = |id: &str| {
+        out.find(&format!("{{\"id\":\"{id}\""))
+            .unwrap_or_else(|| panic!("{out}"))
+    };
+    let last_active = at("procedures/flush").max(at("decisions/new-drain"));
+    let first_inactive = at("procedures/old").min(at("decisions/old-drain"));
+    assert!(last_active < first_inactive, "{out}");
+    assert!(out.ends_with("],\"on_request\":[]}\n"), "{out}");
 }
 
 /// `n` documents of one score, and `m` of a lower one: only a word of the
