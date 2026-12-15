@@ -26,7 +26,7 @@ Option 1.
 - The added layer is the layer of the default graph for that type, with its name, `keep`, `context` and limits. Its `moves-to` and `linked-from` lists name only the layers that the written graph has. This is the rule of the small graph ([config.md](../config.md#default-graph)). Thus an added `research` layer has `context = "on-request"`.
 - If the default graph names the added layer in the `moves-to` or `linked-from` list of a written layer, that written layer names it too. Thus the layer `intent` moves to an added `interfaces` or `procedures` layer, so a delta can target it (SD914).
 - The root stays as detection found it. One note names each added layer and its roots.
-- `custom` adds no layer and changes no root. A tree that is past `init` can have a mixed root with no `default-type`. For it, `init` prints the `layer add` command that gives the same table and the same `moves-to` edges (`--moved-from`). It changes no file for it.
+- `custom` adds no layer and changes no root. A tree that is past `init` can have a mixed root with no `default-type`. For it, `init` prints 2 commands, for one type at each run. The command `layer add` gives the same table and the same `moves-to` edges (`--moved-from`). A second command adds a root, with its `status`, for each folder of that type, because a layer has one `dir` only. Then `init` writes the hook of the new root. `init` changes no file for it.
 - If `spec-dna.toml` has a `types` list, `init` adds the type of each added layer to the list, as `layer add` does. This is the only case where `init` changes `types`.
 
 ### Rejected

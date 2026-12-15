@@ -3617,60 +3617,87 @@ fn settle(plan: &mut Plan) {
 
 /// For a tree that is past `init`: the note that gives the commands to fix SD303
 /// where the file has a mixed root with no `default-type`, and a detected
-/// folder of one type inside it has no layer. A layer with `--dir` gives the
-/// type to the documents of that folder. At most 2 commands. `None` if no
-/// folder needs one. The call reads only.
+/// folder of one type inside it gets no type from its place. A type has one
+/// layer at most, and a layer has one `dir`. So the fix of a type is 2 lines:
+/// `layer add` for the layer (if the graph has none), and one `printf` that
+/// appends a root of that type, with its status, for each folder of the type.
+/// The note gives the commands of the first type. The call reads only.
 fn layer_hints(detected: &[Row], roots: &[config::Root], graph: &Graph) -> Option<String> {
-    let mut cmds: Vec<String> = Vec::new();
-    let mut hand_edges: Vec<(String, Vec<String>)> = Vec::new();
-    let mut seen: Vec<DocType> = Vec::new();
+    // The folders of each type, in the order of detection.
+    let mut groups: Vec<(DocType, Vec<&Row>)> = Vec::new();
     for row in detected {
         let Some(t) = row.ty else { continue };
-        if graph.layer_of_type(t).is_some() || seen.contains(&t) {
+        // A layer with the type has the folder of its documents, or the
+        // project chose it: the note is for a type that no layer has.
+        if graph.layer_of_type(t).is_some() || roots.iter().any(|r| r.path == row.path) {
             continue;
         }
-        if roots.iter().any(|r| r.path == row.path) {
-            continue;
-        }
-        let Some(root) = roots.iter().find(|r| {
-            r.single_type.is_none()
-                && r.default_type.is_none()
-                && row.path.starts_with(&format!("{}/", r.path))
-        }) else {
+        // The deepest root that holds the folder.
+        let Some(root) = roots
+            .iter()
+            .filter(|r| row.path.starts_with(&format!("{}/", r.path)))
+            .max_by_key(|r| r.path.len())
+        else {
             continue;
         };
-        let dir = &row.path[root.path.len() + 1..];
-        let mut name = new_layer_name(t);
-        if graph.index(&name).is_some() {
-            name = dir.replace('/', "-");
+        if root.single_type.is_some() || root.default_type.is_some() {
+            continue;
         }
-        seen.push(t);
-        let from = linked_from_names(&new_layer_name(t), graph);
-        if !from.is_empty() && cmds.len() < 2 {
-            hand_edges.push((name.clone(), from));
+        // A layer with this `dir` gives the type to the documents already.
+        if graph
+            .place_type(&format!("{}/x.md", &row.path[root.path.len() + 1..]))
+            .is_some()
+        {
+            continue;
         }
-        cmds.push(format!(
-            "spec-dna layer add {name} --types {} --dir {dir}{}",
-            t.name(),
-            layer_add_options(t, graph)
-        ));
+        match groups.iter_mut().find(|(g, _)| *g == t) {
+            Some((_, rows)) => rows.push(row),
+            None => groups.push((t, vec![row])),
+        }
     }
-    if cmds.is_empty() {
-        return None;
+    let (t, rows) = groups.first()?;
+    let t = *t;
+    let mut by_hand: Vec<String> = Vec::new();
+    let mut name = new_layer_name(t);
+    if graph.index(&name).is_some() {
+        name = rows[0].path.rsplit('/').next().unwrap_or(&name).to_string();
     }
-    let more = cmds.len().saturating_sub(2);
-    cmds.truncate(2);
-    // `layer add` has no option for the `linked-from` list of another layer.
-    let by_hand: Vec<String> = hand_edges
-        .iter()
-        .take(2)
-        .flat_map(|(new, from)| {
-            from.iter()
-                .map(move |f| format!("`{new}` to `linked-from` of `{f}`"))
-        })
-        .collect();
+    for f in linked_from_names(&new_layer_name(t), graph) {
+        by_hand.push(format!("`{name}` to `linked-from` of `{f}`"));
+    }
+    let mut cmds: Vec<String> = vec![format!(
+        "spec-dna layer add {name} --types {}{}",
+        t.name(),
+        layer_add_options(t, graph)
+    )];
+    // A path with another character needs a quote that `printf` and TOML read
+    // in different ways, so it gets no command.
+    let safe = |p: &str| {
+        p.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
+    };
+    let (easy, odd): (Vec<&&Row>, Vec<&&Row>) = rows.iter().partition(|r| safe(&r.path));
+    if !easy.is_empty() {
+        let tables: Vec<String> = easy
+            .iter()
+            .map(|r| {
+                let status = r
+                    .status
+                    .as_ref()
+                    .map(|s| format!("\\nstatus = \"{s}\""))
+                    .unwrap_or_default();
+                format!(
+                    "\\n[[roots]]\\npath = \"{}\"\\ntype = \"{}\"{status}\\n",
+                    r.path,
+                    t.name()
+                )
+            })
+            .collect();
+        cmds.push(format!("printf '{}' >> spec-dna.toml", tables.join("")));
+    }
+    let more: usize = groups[1..].iter().map(|(_, r)| r.len()).sum();
     let mut note = format!(
-        "a mixed root of spec-dna.toml has no `default-type`. A folder inside it has a type but no layer, so its documents give SD303. Run these commands, then commit `spec-dna.toml` and the skill: {}",
+        "a mixed root of spec-dna.toml has no `default-type`. A folder inside it has a type that its place does not give, so its documents give SD303. Run these commands in this order, in the directory of `spec-dna.toml`: {}. Then run `spec-dna init` (a new root changes the hook of the harness), and commit `spec-dna.toml`, the skill and the files that `init` changes",
         cmds.iter()
             .map(|c| format!("`{c}`"))
             .collect::<Vec<_>>()
@@ -3682,9 +3709,16 @@ fn layer_hints(detected: &[Row], roots: &[config::Root], graph: &Graph) -> Optio
             by_hand.join(" and ")
         ));
     }
+    if !odd.is_empty() {
+        note.push_str(&format!(
+            ". The name of {} has a special character, so add a `[[roots]]` table with `type = \"{}\"` for each of them by hand (docs/config.md)",
+            list_quoted(&odd.iter().map(|r| r.path.clone()).collect::<Vec<_>>()),
+            t.name()
+        ));
+    }
     if more > 0 {
         note.push_str(&format!(
-            ". {more} more folder(s) need the same. Run `spec-dna init --reconfigure` after these commands"
+            ". {more} more folder(s) of other types need the same. Run `spec-dna init` again after these commands, and it gives the commands of the next type"
         ));
     }
     Some(note)

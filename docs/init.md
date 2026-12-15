@@ -104,11 +104,18 @@ The added layer has these rules:
 - The `interfaces` layer is also a default of `high-risk-layers`, as in the `default` graph.
 - Edit or remove the table in `spec-dna.toml` if you do not want the layer.
 
-`custom` adds no layer and changes no root. A tree that is past `init` can have a mixed root with no `default-type`, and a folder inside it that has a type but no layer. For this case, `init` prints a note with the exact command, at most 2 commands. `init` does so with a `spec-dna.toml`, also with `--reconfigure`. For example: `spec-dna layer add research --types research --dir notes --context on-request --moves-to decisions,requirements --linked-from decisions,requirements`.
+`custom` adds no layer and changes no root. A tree that is past `init` can have a mixed root with no `default-type`, and a folder inside it that has a type but gets no type from its place. For this case, `init` prints a note with the exact commands. `init` does so with a `spec-dna.toml`, also with `--reconfigure`. A type is in one layer at most, and a layer has one `dir`. So the note gives, for the first type that needs a fix, 2 lines. Run them in the directory of `spec-dna.toml`. A type needs a fix if no layer has it:
 
-- The command writes the same table as the layer that `init` adds for a new tree, with the key `dir`.
-- The command names only the layers that the file has. For `interfaces` and `procedures`, it adds `--moved-from intent`.
+1. `spec-dna layer add <name> --types <type> ...`. For example: `spec-dna layer add research --types research --context on-request --moves-to decisions,requirements --linked-from decisions,requirements`.
+2. One `printf '...' >> spec-dna.toml` that appends a `[[roots]]` table for each folder of the type, with the `type` and the `status` that `init` gives to the root of a new project. For example: `printf '\n[[roots]]\npath = "docs/runbooks"\ntype = "procedure"\nstatus = "active"\n' >> spec-dna.toml`.
+
+- The layer is the same table as the layer that `init` adds for a new tree, with no key `dir`. The root gives the type to its documents, and its `status` gives the status. Thus `spec-dna check --all` gives no SD303 and no SD304 for the plain documents of the folder.
+- The layer names only the layers that the file has. For `interfaces` and `procedures`, it adds `--moved-from intent`.
 - `layer add` has no option for the `linked-from` list of another layer, so the note also names the edges that you add by hand, such as `interfaces` in the `linked-from` list of `incidents`.
+- A folder whose path has a character other than a letter, a digit, `.`, `_`, `-` or `/` gets no `printf`. The note names it, and you add its `[[roots]]` table by hand.
+- A new root changes the hook of the harness (`--intent <root>/intent`). Run `spec-dna init` after the commands, and commit the files that it changes. Without this step, `spec-dna check --all` gives SD502.
+- If folders of other types need the same, the note gives their number. Run `spec-dna init` again, and it gives the commands of the next type.
+- If a layer has the type already, the note stays away: that case is not in this rule.
 - `init` changes no file for it.
 
 This rule also applies to a top-level directory, such as `rfcs/`. The names `incident` and `postmortem` are also common names of code directories. They give a type only inside a documentation tree, or to a directory that is mostly Markdown. Agent directories (`.claude/skills`, `.claude/agents`, `.cursor/rules`) give `procedure`. A root becomes mixed if the front matter of its documents names another type.

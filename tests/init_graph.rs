@@ -630,8 +630,49 @@ fn a_types_list_grows_with_the_added_layers_and_the_interface_layer_is_high_risk
     assert!(!out.contains("SD303"), "{out}");
 }
 
+/// The commands of the note for a tree that is past `init`: the parts in
+/// backticks that start with `spec-dna layer add` or `printf`.
+fn note_commands(out: &str) -> Vec<String> {
+    let line = out
+        .lines()
+        .find(|l| l.starts_with("note: a mixed root of spec-dna.toml"))
+        .unwrap_or_else(|| panic!("no note: {out}"));
+    line.split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|p| p.starts_with("spec-dna layer add ") || p.starts_with("printf "))
+        .map(str::to_string)
+        .collect()
+}
+
+impl Repo {
+    /// Runs one command of the note as a user copies it: in a shell, in the
+    /// directory of the repository.
+    fn shell(&self, cmd: &str) {
+        let bin_dir = Path::new(BIN).parent().unwrap();
+        let path = format!(
+            "{}:{}",
+            bin_dir.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let out = Command::new("sh")
+            .arg("-c")
+            .arg(cmd)
+            .env("PATH", path)
+            .current_dir(&self.dir)
+            .output()
+            .expect("sh runs");
+        assert!(
+            out.status.success(),
+            "{cmd}: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
 #[test]
-fn a_tree_past_init_gets_the_command_that_fixes_sd303() {
+fn a_tree_past_init_gets_the_commands_that_fix_sd303() {
     // The file that 0.10.0 candidates wrote: a mixed root with no
     // `default-type`, and no root or layer for the folder of notes.
     let r = plain_repo();
@@ -640,10 +681,11 @@ fn a_tree_past_init_gets_the_command_that_fixes_sd303() {
     r.commit("init");
     let (_, out, _) = r.run(&["check", "--all"]);
     assert!(out.contains("SD303"), "the repro has SD303: {out}");
-    let cmd = "spec-dna layer add research --types research --dir notes --context on-request --moves-to decisions,requirements --linked-from decisions,requirements";
-    let want = format!("`{cmd}`");
+    let layer = "spec-dna layer add research --types research --context on-request --moves-to decisions,requirements --linked-from decisions,requirements";
+    let roots =
+        "printf '\\n[[roots]]\\npath = \"docs/notes\"\\ntype = \"research\"\\n' >> spec-dna.toml";
     // `init` with a current file, a dry run of it, and `--reconfigure` all
-    // give the one command. The layer takes the name of the default graph.
+    // give the 2 commands. The layer takes the name of the default graph.
     for args in [
         vec!["init", "--non-interactive"],
         vec!["init", "--non-interactive", "--dry-run"],
@@ -651,25 +693,143 @@ fn a_tree_past_init_gets_the_command_that_fixes_sd303() {
     ] {
         let (code, out, err) = r.run(&args);
         assert_eq!(code, 0, "{args:?}: {out}{err}");
-        assert!(out.contains(&want), "{args:?}: {out}");
+        assert_eq!(note_commands(&out), [layer, roots], "{args:?}: {out}");
     }
-    // The command is a copy-paste line: it fixes SD303 and writes the layer
-    // that `layer add` writes.
-    let args: Vec<&str> = cmd.split(' ').skip(1).collect();
-    let (code, out, err) = r.run(&args);
-    assert_eq!(code, 0, "{out}{err}");
+    // The commands are copy-paste lines: they fix SD303, and the layer is the
+    // table that `layer add` writes.
+    r.shell(layer);
+    r.shell(roots);
     assert!(
         r.read("spec-dna.toml")
-            .contains("[layers.research]\ntypes = [\"research\"]\ndir = \"notes\"\n"),
+            .contains("[layers.research]\ntypes = [\"research\"]\nmoves-to"),
         "{}",
         r.read("spec-dna.toml")
     );
     r.commit("layer");
     let (_, out, _) = r.run(&["check", "--all"]);
     assert!(!out.contains("SD303"), "{out}");
-    // With the layer in the file, the note is gone.
+    // With the layer and the root in the file, the note is gone.
     let (_, out, _) = r.run(&["init", "--non-interactive"]);
     assert!(!out.contains("layer add research"), "{out}");
+    assert!(!out.contains("a mixed root of spec-dna.toml"), "{out}");
+}
+
+#[test]
+fn the_commands_of_the_note_cover_each_folder_of_a_type_and_leave_no_sd303_or_sd304() {
+    // 2 folders of one type under a mixed root with no `default-type`: a
+    // layer has one `dir`, so the note gives one root for each folder.
+    let r = Repo::empty();
+    r.write("README.md", "# Valves\n");
+    for folder in ["runbooks", "playbooks"] {
+        for i in 1..=3 {
+            r.write(
+                &format!("docs/{folder}/{folder}-{i}.md"),
+                &format!("# Procedure {i}\n\nOpen the valve.\n"),
+            );
+        }
+    }
+    r.commit("docs");
+    let (code, out, err) = r.init_with(
+        "harness = \"lean\"\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n",
+        &[],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("init");
+    let (_, out, _) = r.run(&["check", "--all"]);
+    assert_eq!(out.matches("SD303 type-invalid").count(), 6, "{out}");
+    let (code, out, err) = r.run(&["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let cmds = note_commands(&out);
+    assert_eq!(cmds.len(), 2, "{out}");
+    assert!(
+        cmds[1].contains("docs/runbooks") && cmds[1].contains("docs/playbooks"),
+        "each folder has a root: {}",
+        cmds[1]
+    );
+    for c in &cmds {
+        r.shell(c);
+    }
+    // A new root changes the hook of the harness: `init` writes it.
+    let (code, out, err) = r.run(&["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("fix");
+    let (_, out, _) = r.run(&["check", "--all"]);
+    assert!(!out.contains("SD303 type-invalid"), "{out}");
+    assert!(!out.contains("SD304 status-invalid"), "{out}");
+    assert!(out.contains("0 errors"), "{out}");
+    // The next run has nothing to say.
+    let (_, out, _) = r.run(&["init", "--non-interactive"]);
+    assert!(!out.contains("a mixed root of spec-dna.toml"), "{out}");
+}
+
+#[test]
+fn a_type_with_a_layer_gets_no_note() {
+    // The default graph has the layer `procedures`, and the documents name
+    // their type: `check --all` is clean, so the note must stay away.
+    let r = Repo::empty();
+    r.write("README.md", "# Valves\n");
+    for i in 1..=3 {
+        r.write(
+            &format!("docs/runbooks/step-{i}.md"),
+            &format!("---\ntype: procedure\nstatus: active\n---\n# Step {i}\n\nOpen the valve.\n"),
+        );
+    }
+    r.commit("docs");
+    let (code, out, err) = r.init_with(
+        "graph = \"default\"\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n",
+        &[],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("init");
+    let (_, out, _) = r.run(&["check", "--all"]);
+    assert!(!out.contains("SD303 type-invalid"), "{out}");
+    for args in [
+        vec!["init", "--non-interactive"],
+        vec!["init", "--reconfigure", "--non-interactive", "--dry-run"],
+    ] {
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 0, "{args:?}: {out}{err}");
+        assert!(!out.contains("a mixed root of spec-dna.toml"), "{out}");
+    }
+}
+
+#[test]
+fn the_note_counts_the_folders_of_the_other_types() {
+    // A folder of a second type: the note gives the commands of the first
+    // type and says how many folders are left. The next run gives the rest.
+    let r = Repo::empty();
+    r.write("README.md", "# Valves\n");
+    for folder in ["runbooks", "playbooks", "notes"] {
+        for i in 1..=3 {
+            r.write(
+                &format!("docs/{folder}/{folder}-{i}.md"),
+                &format!("# Item {i}\n\nSome text.\n"),
+            );
+        }
+    }
+    r.commit("docs");
+    let (code, out, err) = r.init_with("[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("init");
+    for round in 0..2 {
+        let (code, out, err) = r.run(&["init", "--non-interactive"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let cmds = note_commands(&out);
+        assert_eq!(cmds.len(), 2, "round {round}: {out}");
+        // `notes` (research) comes first; the 2 folders of procedures are left.
+        assert_eq!(
+            out.contains("2 more folder(s) of other types need the same"),
+            round == 0,
+            "round {round}: {out}"
+        );
+        for c in &cmds {
+            r.shell(c);
+        }
+        r.commit("fix");
+    }
+    let (_, out, _) = r.run(&["check", "--all"]);
+    assert!(!out.contains("SD303 type-invalid"), "{out}");
+    assert!(!out.contains("SD304 status-invalid"), "{out}");
 }
 
 #[test]
