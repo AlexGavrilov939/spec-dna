@@ -324,6 +324,25 @@ fn moved_texts(
     Ok((updated, others))
 }
 
+/// Stops a move that would write or move through a symbolic link, or write a
+/// path outside the repository. It reads only the metadata of each path, and it
+/// runs before the first change, so a refusal changes no file and no index.
+pub(crate) fn refuse_links<'a>(
+    repo: &Repo,
+    command: &str,
+    paths: impl IntoIterator<Item = &'a str>,
+) -> Result<(), Fatal> {
+    for p in paths {
+        if let Some(m) = crate::finish::path_problem(&repo.root, p) {
+            let cut = m.split("; `finish`").next().unwrap_or(&m).to_string();
+            return Err(Fatal::Refused(format!(
+                "{cut}; {command} does not write or move through a link, so nothing changed"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Writes the move of one document from `from` to `to`, which can be the same
 /// path, and the texts of the other documents. Returns the changed paths.
 fn write_move(
@@ -333,6 +352,13 @@ fn write_move(
     updated: &str,
     others: Vec<(String, String)>,
 ) -> Result<Vec<String>, Fatal> {
+    refuse_links(
+        repo,
+        "mv",
+        [from, to]
+            .into_iter()
+            .chain(others.iter().map(|(p, _)| p.as_str())),
+    )?;
     let dest = repo.root.join(to);
     let mut files = vec![from.to_string()];
     if from != to {

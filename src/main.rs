@@ -4663,6 +4663,7 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             "the index would break references, so nothing changed: {e}"
         ))
     })?;
+    mv::refuse_links(repo, "index", changed.keys().map(String::as_str))?;
     for (p, t) in &changed {
         let f = repo.root.join(p);
         if let Some(dir) = f.parent() {

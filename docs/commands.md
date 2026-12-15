@@ -2196,6 +2196,8 @@ If a check fails, `mv` changes nothing. It names each requirement that the move 
 
 The move of a whole document checks the same rule of SD405 before it writes.
 
+`mv` does not write or move through a symbolic link. This rule applies to each form of `mv`, to `--dry-run` of `--split` and to `index`. If a path that `mv` writes is, or goes through, a symbolic link (for example, a layer folder that is a link to a folder outside the repository), or leaves the repository, `mv` names the path and exits with code 1. It changes no file and no index entry.
+
 The check does not count SD641 and SD642, because a move can change what a summary must pin. `mv` writes no pin. It prints one line that names each roll-up document that the move makes stale, for example ``roll-up: the move changes the frontier of summaries/a, summaries/b``. The line also says what to do next. `--json` has the list `summaries`, only if the list is not empty.
 
 A move inside one area makes no summary stale, because each pin resolves through the alias and the hash stays. A move to another area makes stale the summary of each area that the move leaves or enters. Edit each such summary, then run `refresh` ([refresh](#refresh)).

@@ -166,6 +166,8 @@ struct Planned {
 fn write_all(repo: &Repo, changed: &HashMap<String, String>) -> Result<(), Fatal> {
     let mut paths: Vec<&String> = changed.keys().collect();
     paths.sort();
+    // A link in a path stops the move before the first write.
+    crate::mv::refuse_links(repo, "mv", paths.iter().map(|p| p.as_str()))?;
     for p in paths {
         let at = repo.root.join(p);
         if let Some(dir) = at.parent() {
@@ -596,7 +598,7 @@ pub struct SectionPart {
     pub to: String,
     pub to_path: String,
     pub to_type: DocType,
-    /// The characters of the section in the source.
+    /// The characters of the new file.
     pub chars: u32,
     /// The hard budget of the type of the new document, or 0.
     pub hard: u32,
@@ -729,7 +731,11 @@ pub fn run_sections(
     dry_run: bool,
 ) -> Result<Sections, Fatal> {
     let (out, changed, _) = plan_sections(repo, config, c, base, name, HashMap::new())?;
-    if !dry_run {
+    if dry_run {
+        // The preview refuses what the write refuses.
+        let paths = changed.keys().map(String::as_str);
+        crate::mv::refuse_links(repo, "mv", paths)?;
+    } else {
         write_all(repo, &changed)?;
     }
     Ok(out)
@@ -846,6 +852,14 @@ pub(crate) fn plan_sections(
     let after = now.ok_or_else(|| Fatal::Refused(format!("`{}` has no part", out.doc)))?;
     if let Some(&at) = after.by_path.get(&doc.path) {
         out.chars.1 = after.docs[at as usize].parsed.body_chars;
+    }
+    // The size of each new file after the whole plan, not of its section in the
+    // source: a later part can change an earlier file, such as a link, and the
+    // new file has its own front matter, headings and pointer lines.
+    for part in &mut out.parts {
+        if let Some(&at) = after.by_path.get(&part.to_path) {
+            part.chars = after.docs[at as usize].parsed.body_chars;
+        }
     }
     out.summaries = rollup_effect(config, c, &after);
     Ok((out, overlay, after))
