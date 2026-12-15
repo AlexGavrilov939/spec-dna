@@ -3670,7 +3670,7 @@ fn layer_hints(detected: &[Row], roots: &[config::Root], graph: &Graph) -> Optio
         })
         .collect();
     let mut note = format!(
-        "a mixed root of spec-dna.toml has no `default-type`, and a folder inside it has a type but no layer, so its documents give SD303. Run, and commit `spec-dna.toml` and the skill: {}",
+        "a mixed root of spec-dna.toml has no `default-type`. A folder inside it has a type but no layer, so its documents give SD303. Run these commands, then commit `spec-dna.toml` and the skill: {}",
         cmds.iter()
             .map(|c| format!("`{c}`"))
             .collect::<Vec<_>>()
@@ -3678,13 +3678,13 @@ fn layer_hints(detected: &[Row], roots: &[config::Root], graph: &Graph) -> Optio
     );
     if !by_hand.is_empty() {
         note.push_str(&format!(
-            ". The default graph also needs these edges, and `layer add` has no option for them: add by hand {}",
+            ". The default graph also has these edges. `layer add` has no option for them, so add them by hand: {}",
             by_hand.join(" and ")
         ));
     }
     if more > 0 {
         note.push_str(&format!(
-            ". {more} more folder(s) need the same; run `spec-dna init --reconfigure` after these"
+            ". {more} more folder(s) need the same. Run `spec-dna init --reconfigure` after these commands"
         ));
     }
     Some(note)

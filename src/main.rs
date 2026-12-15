@@ -257,12 +257,12 @@ was the same at the end, and that a process wrote the report during the run.",
         "Assembles the sections that an agent needs for the targets. With
 --query, the sections that match the words of the text come first. With
 --query and no target, it lists the rules that apply to each target and the
-documents that match, with no section text, and, in a part of their own, up to
-3 inactive documents (superseded, retired, rejected or closed). With
+documents that match, with no section text. A separate part lists up to 3
+inactive documents that match (superseded, retired, rejected or closed). With
 --group, it serves no document of an area outside the group, and it counts
-them in one line; a target that names such a document serves it. A
-superseded, retired or rejected document is only listed, unless
---include-inactive is set or a target names it.",
+them in one line; a target that names such a document serves it. With a
+target, a superseded, retired or rejected document is only listed, unless
+--include-inactive is set or the target names it.",
     ),
     (
         "show",
@@ -581,8 +581,9 @@ indicator.
 
 With --order, prints how ordered the corpus of the working tree is: the budget
 debt (the documents and the characters over the hard budget, by type), the
-documents that have no budget (a type with none, or no valid type), which no debt reaches (their count, their
-characters and the 3 largest), the documents that `context` serves to each target (count and characters), the
+documents that no debt reaches, because their type has no budget or they have
+no valid type (their count, their characters and the 3 largest), the
+documents that `context` serves to each target (count and characters), the
 share of active requirements that a summary pins, and the number of
 unread requirement lines, which `check` does not read (SD806). --list names
 each item. It has no threshold, and its exit code is no gate.

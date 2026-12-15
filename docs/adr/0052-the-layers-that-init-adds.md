@@ -22,11 +22,11 @@ How does `init` keep such a root, with a layer that has the keys and the edges o
 
 Option 1.
 
-- With the answer `small` or `default`, `init` adds a layer for each type that a root needs and that the graph does not have. A root needs the type of a root of one type, or the `default-type` of a mixed root. Detection gives no root of another such type, so only `interface`, `procedure` and `research` can need a layer.
+- With the answer `small` or `default`, `init` adds a layer for each type that a root needs and that the graph does not have. A root of one type needs that type. A mixed root needs its `default-type`. Detection gives no root of another such type, so only `interface`, `procedure` and `research` can need a layer.
 - The added layer is the layer of the default graph for that type, with its name, `keep`, `context` and limits. Its `moves-to` and `linked-from` lists name only the layers that the written graph has. This is the rule of the small graph ([config.md](../config.md#default-graph)). Thus an added `research` layer has `context = "on-request"`.
-- Each written layer whose `moves-to` or `linked-from` list in the default graph names the added layer names it too. Thus the layer `intent` moves to an added `interfaces` or `procedures` layer, so a delta can target it (SD914).
+- If the default graph names the added layer in the `moves-to` or `linked-from` list of a written layer, that written layer names it too. Thus the layer `intent` moves to an added `interfaces` or `procedures` layer, so a delta can target it (SD914).
 - The root stays as detection found it. One note names each added layer and its roots.
-- `custom` adds no layer and changes no root. For a mixed root with no `default-type` in a tree past `init`, `init` prints the `layer add` command that gives the same table and the same `moves-to` edges (`--moved-from`). It changes no file for it.
+- `custom` adds no layer and changes no root. A tree that is past `init` can have a mixed root with no `default-type`. For it, `init` prints the `layer add` command that gives the same table and the same `moves-to` edges (`--moved-from`). It changes no file for it.
 - If `spec-dna.toml` has a `types` list, `init` adds the type of each added layer to the list, as `layer add` does. This is the only case where `init` changes `types`.
 
 ### Rejected

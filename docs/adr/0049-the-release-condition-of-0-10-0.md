@@ -91,5 +91,5 @@ The [amendment of 2026-12-15 of ADR 0046](0046-search-with-no-target.md#2026-12-
 
 Consequences:
 
-- Bad: the measure of the gate changed after a result under the floor. The rejected option 4 says that a margin that we choose after the data moves the goal. A count of the whole output does not compare with the count of 2026-12-13.
+- Bad: the measure of the gate changed after a result under the floor. The rejected option 4 says that a margin set after the data changes the goal. A count of the whole output does not compare with the count of 2026-12-13.
 - Bad: the 12 new tasks stay the only sign of a search that fits the trial tasks. The report gives their counts.
