@@ -3345,7 +3345,7 @@ fn init_on_an_existing_project_adds_one_line() {
     assert!(out.contains("wrote AGENTS.md\n"), "{out}");
     // The line of 400 bytes or fewer, a line feed and the skill description.
     let bytes = prefix_bytes(&out);
-    assert!(bytes <= 401 + 111, "{out}");
+    assert!(bytes <= 401 + 140, "{out}");
     // The output names the bytes of the new `AGENTS.md`.
     let agents_bytes = agents_md_bytes(&out);
     assert!(

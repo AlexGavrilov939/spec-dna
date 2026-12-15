@@ -116,9 +116,9 @@ const CASES: [Case; 3] = [
 const LINE_EDITS: [(&str, &str); 2] = [
     (
         "If a task edits code or docs, run `spec-dna context <files>` once. Before a commit, run `spec-dna check`. Rules: test first (tdd), cause first (debug), proof before done (verify), review is data (review), isolated work (execute). Detail: `spec-dna skill show <name>`. ",
-        "Start each task or question with `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`). ",
+        "Start each task or question with 2 or 3 searches of 2 to 4 words each: `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`). ",
     ),
-    ("h:b9b4ed5ebfbbd534", "h:2dde6401ba212718"),
+    ("h:b9b4ed5ebfbbd534", "h:3d183b83cb86870d"),
 ];
 
 /// The changes of the adapter skill of `standard` and `strict`: the
@@ -131,13 +131,13 @@ const SKILL_EDITS: [(&str, &str); 4] = [
     ),
     (
         "1. If the task changes code or docs, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). Do not run it for a question without edits. The output",
-        "1. At the start of each task, also for a question, run `spec-dna context --query \"<words>\"` before a text search. Write 3 to 8 words: identifiers from the code and terms in the language of the documents. Read a section with `spec-dna show <id>#<anchor>`. Before an edit, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). The output",
+        "1. At the start of each task, also for a question, run 2 or 3 searches before a text search: `spec-dna context --query \"<words>\"`. Write 2 to 4 words in each search, not the whole question. Use identifiers from the code and terms in the language of the documents. Read a section with `spec-dna show <id>#<anchor>`. Before an edit, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). The output",
     ),
     (
         "for a size warning (SD701, SD703, SD704). For a size error (SD702), do one of these actions: put your new text into a new document and link it, or move whole sections with one `spec-dna mv <doc-id>#<section>... <to>`. Then the old ids stay as aliases.\n",
         "for a size warning (SD701, SD703 or SD704 as a warning). For the error SD702, do one of these actions: put your new text into a new document and link it, or move whole sections with one `spec-dna mv <doc-id>#<section>... <to>`. Then the old ids stay as aliases. For a new error SD704, the document must fit its hard budget: move whole sections, or run `spec-dna mv <doc-id> --split`.\n",
     ),
-    ("h:db6d78d0bad41f9d", "h:5518e02d84c433c2"),
+    ("h:db6d78d0bad41f9d", "h:872b37cabc73d0a1"),
 ];
 
 fn project(case: &Case) -> Repo {

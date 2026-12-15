@@ -37,7 +37,7 @@ pub(crate) use approval_sentence;
 /// `check` before a commit, the skills of the 5 disciplines (D3) with the
 /// command that prints the detail (D4), and the approval rule of the owner (Q5).
 const LINE_BODY: &str = concat!(
-    "Start each task or question with `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`). ",
+    "Start each task or question with 2 or 3 searches of 2 to 4 words each: `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`). ",
     approval_sentence!()
 );
 
@@ -61,7 +61,7 @@ const V093_SKILL_DESCRIPTION: &str = "Loads and checks the specs for a task. Use
 /// request carries it, so each line must change what the agent does.
 const SKILL_BODY: &str = "# spec-dna
 
-1. At the start of each task, also for a question, run `spec-dna context --query \"<words>\"` before a text search. Write 3 to 8 words: identifiers from the code and terms in the language of the documents. Read a section with `spec-dna show <id>#<anchor>`. Before an edit, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). The output gives the sections in priority order: rules, the entry, the sections that cite the files, their decisions. Each section has an id.
+1. At the start of each task, also for a question, run 2 or 3 searches before a text search: `spec-dna context --query \"<words>\"`. Write 2 to 4 words in each search, not the whole question. Use identifiers from the code and terms in the language of the documents. Read a section with `spec-dna show <id>#<anchor>`. Before an edit, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). The output gives the sections in priority order: rules, the entry, the sections that cite the files, their decisions. Each section has an id.
 2. Read a listed section with `spec-dna show <id>#<anchor>` only if the task needs it. Before you read a long code file, run `spec-dna outline <file>`, and read only the line range that you need.
 3. Before you edit a document, run `spec-dna show --conventions <type>` once for its type. Follow the project conventions that it prints. `context` serves them first when a target is a document of that type.
 4. Keep the documents true in the same change. Write a requirement as `- **<key>**: <sentence>`. Use a lowercase slug key, an EARS pattern and an uppercase BCP 14 keyword. Cite it as `<doc-id>#<key>`. To link a test to a requirement, write `covers: <doc-id>#<key>` in the test.
@@ -636,7 +636,7 @@ mod tests {
         // project plans fits in 400 bytes. The line of `lite` has no byte to
         // spare.
         assert_eq!(line_for(LITE, "99.99.99").len(), 400);
-        assert_eq!(line_for(STD, "99.99.99").len(), 358);
+        assert_eq!(line_for(STD, "99.99.99").len(), 396);
         for p in Profile::ALL {
             let l = line_for(p, "99.99.99");
             let body = line_body(p);
@@ -673,7 +673,7 @@ mod tests {
         assert_eq!(skill_description(Profile::Strict), skill_description(STD));
         assert_eq!(
             line_body(STD),
-            "Start each task or question with `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`). An agent writes an approval commit only when the owner says so explicitly in the chat."
+            "Start each task or question with 2 or 3 searches of 2 to 4 words each: `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`). An agent writes an approval commit only when the owner says so explicitly in the chat."
         );
         assert_eq!(line_profile(&line(LITE)), LITE);
         assert_eq!(line_profile(&line(STD)), STD);
@@ -799,8 +799,9 @@ mod tests {
         assert_eq!(starts, ["1. ", "2. ", "8. "]);
         assert_eq!(b[changed[1]], format!("{}{SENTENCE}", a[changed[1]]));
         for w in [
-            "At the start of each task, also for a question, run `spec-dna context --query \"<words>\"` before a text search.",
-            "Write 3 to 8 words: identifiers from the code and terms in the language of the documents.",
+            "At the start of each task, also for a question, run 2 or 3 searches before a text search: `spec-dna context --query \"<words>\"`.",
+            "Write 2 to 4 words in each search, not the whole question.",
+            "Use identifiers from the code and terms in the language of the documents.",
             "Read a section with `spec-dna show <id>#<anchor>`.",
             "Before an edit, run `spec-dna context <file>...` once.",
         ] {
@@ -834,15 +835,16 @@ mod tests {
     #[test]
     fn prefix_stays_small() {
         // The line in one instruction file plus the skill description. The
-        // line has 400 bytes or fewer (D6), and a line feed ends it. With the
-        // line feed, the line of `standard` is shorter than that of `lite`,
-        // and each request of `standard` has fewer bytes than one of `lite`.
+        // line has 400 bytes or fewer (D6), and a line feed ends it. The line
+        // of `standard` is 38 bytes longer than before the amendment of
+        // 2026-12-15 (ADR 0046), so each request of `standard` has 21 bytes
+        // more than one of `lite`.
         for p in Profile::ALL {
             let bytes = line(p).len() + 1 + skill_prefix_bytes(p);
-            assert!(bytes <= 401 + 111, "{}: {bytes} bytes", p.name());
+            assert!(bytes <= 401 + 140, "{}: {bytes} bytes", p.name());
         }
         let total = |p| line_for(p, "0.10.0").len() + 1 + skill_prefix_bytes(p);
-        assert_eq!((total(LITE), total(STD)), (509 + 1, 493 + 1 - 1));
+        assert_eq!((total(LITE), total(STD)), (509 + 1, 531));
     }
 
     #[test]

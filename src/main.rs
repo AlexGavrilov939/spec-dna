@@ -257,7 +257,8 @@ was the same at the end, and that a process wrote the report during the run.",
         "Assembles the sections that an agent needs for the targets. With
 --query, the sections that match the words of the text come first. With
 --query and no target, it lists the rules that apply to each target and the
-documents that match, with no section text. With
+documents that match, with no section text, and, in a part of their own, up to
+3 inactive documents (superseded, retired, rejected or closed). With
 --group, it serves no document of an area outside the group, and it counts
 them in one line; a target that names such a document serves it. A
 superseded, retired or rejected document is only listed, unless

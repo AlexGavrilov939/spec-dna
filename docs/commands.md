@@ -575,7 +575,8 @@ The rank gives a section that matches more weight for each word of the query tha
 | --- | --- | --- |
 | `rules for each target` | Each rule with no `applies-to` or with the entry `**`, and each top file with the entry `**`, as [`stats --order`](#stats---order) counts them. Each item also has the headings of its sections | None |
 | `summaries` | The summaries that match | 3 |
-| `documents` | The other documents that match | 10 |
+| `documents` | The other active documents that match | 10, or up to 15 when the scores are close |
+| `inactive documents` | The inactive documents of each type that match, with no `--include-inactive` | 3 |
 | `research and on-request documents` | The `research` documents and the documents of the layers with `context = "on-request"` that match | 3 |
 
 Each item has the id, the type, the size in characters and the title of its document. These rules apply:
@@ -583,13 +584,18 @@ Each item has the id, the type, the size in characters and the title of its docu
 - A document is in 1 list at most.
 - The score of a document is the score of its best section. Documents with the same score come by id.
 - The anchor of an item is that of the best section below the title. If only the title section matches, the item has no anchor.
-- A superseded, retired, rejected or closed document is in no list, unless `--include-inactive` is set. Its item then has its status and successor. A stub of `mv` and a generated index are in no list.
-- `--group` keeps its meaning, and one line counts the documents of another area that match.
+- `documents` lists its first 10 documents. After the 10th, it adds each next document with a score of 90% or more of the score of the 10th, up to 15 documents in all. No key or option changes these numbers.
+- An inactive document has the status `superseded`, `retired`, `rejected` or `closed`. The search ranks it together with the active documents, so the scores do not change with `--include-inactive`.
+- With no `--include-inactive`, an inactive document is only in `inactive documents`, also when it is a summary, a `research` document or a document of an `on-request` layer.
+- With `--include-inactive`, an inactive document is in the list of its kind, by its score, and the list `inactive documents` is not in the output.
+- The line of an inactive document ends with its status and its successors, as a stub line does: ``[<status>; successor: `<id>`]``, or `[<status>]` with no successor.
+- A stub of `mv` and a generated index are in no list.
+- `--group` keeps its meaning, and one line counts the documents of another area that match, the inactive ones too.
 - The output stays inside `context.budget`, or `--budget`. The lines of the documents come first, and the headings take the room that is left. One line says how many lines did not fit. The first line and these note lines are always there.
 - A query of function words only matches nothing. The first list is still there.
 - The same input gives the same output.
 
-`--json` has `version`, `entries` and `paths` (both empty), `query`, `budget`, `used` and `estimated_tokens`. In place of `units`, it has the lists `always`, `summaries`, `documents` and `on_request`. Each item has `id`, `type`, `title` and `chars`. An item of `always` also has `headings`. Each other item also has `anchor`, which is empty for an item with no anchor. `used` is the number of characters of the text output after its first line.
+`--json` has `version`, `entries` and `paths` (both empty), `query`, `budget`, `used` and `estimated_tokens`. In place of `units`, it has the lists `always`, `summaries`, `documents` and `on_request`. Each item has `id`, `type`, `title` and `chars`. An item of `always` also has `headings`. Each other item also has `anchor`, which is empty for an item with no anchor. The items of `inactive documents` are in `documents`, after the active items. Each of them also has `status`, after `chars`. An item of an active document has no `status`, and with `--include-inactive` no item has it. `used` is the number of characters of the text output after its first line.
 
 ### The summary of a source file: 4 rules
 

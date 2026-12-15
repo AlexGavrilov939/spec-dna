@@ -97,3 +97,44 @@ ADR 0010 is accepted and locked, so this ADR does not edit it. When the owner ac
 - ADR 0010, "Amends", the sentence that starts "The one line that `init` writes". In `standard` and `strict`, the line names the search, `context` before an edit and `check` before a commit. It also names the 5 skills of the disciplines and `spec-dna skill show`. The discipline block of the adapter skill keeps the 5 rules. In `lite`, the text of ADR 0010 stays true. In each profile, the line has 400 bytes or fewer, it is one line, and it imports no file.
 
 ## Amendments
+
+### 2026-12-15: inactive documents, close scores and short searches
+
+The owner decided these 3 changes on 2026-12-15. Option 1 stays: a search lists documents and serves no section text. These rules apply in place of the named text.
+
+Inactive documents. This replaces "A document that is not active is out, unless `--include-inactive` is set". An inactive document has the status `superseded`, `retired`, `rejected` or `closed`, and from 0.10.1 also `withdrawn` ([ADR 0048](0048-changes-of-a-document-in-force.md)). A rejected or superseded decision says what not to do. [ADR 0001](0001-information-model.md), amendment of 2026-11-08, also lists such a document in `context`.
+
+- A search ranks the inactive and the active documents in one BM25 pool, with or without `--include-inactive`. A stub of `mv` and a generated index stay out.
+- With no `--include-inactive`, a fifth part `<!-- inactive documents -->` comes after the part `documents`. It lists at most 3 inactive documents that match, best first. Each line ends with the status and the successors, as a stub line of `context` does.
+- The part holds each inactive document that matches, of each type: also a summary, a `research` document and a document of an `on-request` layer.
+- `--json` keeps its 4 keys. The items of the part are in `documents`, after the active items. Each has the field `status` after `chars`. An item of an active document has no `status`.
+- With `--include-inactive`, the lists stay as before, and no item has `status`.
+- The line of `--group` also counts the inactive documents of another area that match.
+
+Close scores. This replaces "at most 10" in item 3 of "The form". After its 10th item, the part `documents` adds each next document with a score of 90% or more of the score of the 10th. It lists 15 at most, also with `--include-inactive`. 90% and 15 are fixed rules of the build, with no key and no option. On a large corpus, many documents get almost the same score for one query, so a fixed limit of 10 drops documents that the rank cannot tell from the 10th. No measurement gave the 2 numbers, and the other parts keep at most 3 each.
+
+The agent text of `standard` and `strict`. This replaces the line, its byte counts and the first 2 items of step 1 in "The agent text". The first step of an agent is 2 or 3 searches of 2 to 4 words each, not the whole question. The line:
+
+```text
+Start each task or question with 2 or 3 searches of 2 to 4 words each: `spec-dna context --query "<words>"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`). An agent writes an approval commit only when the owner says so explicitly in the chat.
+```
+
+With its marker, the line has 394 bytes for 0.10.0 and 396 bytes for `99.99.99`. "Not the whole question" does not fit in 400 bytes, so only step 1 says it. The first 2 items of step 1 become 3:
+
+- At the start of each task, also for a question, run 2 or 3 searches before a text search.
+- Write 2 to 4 words in each search, not the whole question.
+- Use identifiers from the code and terms in the language of the documents.
+
+The skill description and the 3 texts of `lite` do not change.
+
+Consequences:
+
+- Good: a question of the form "is this allowed" gets the rejected and superseded decisions that match, with their successors.
+- Good: a document with a score close to the 10th is in the list.
+- Bad: the inactive documents change the idf and the mean length of the sections, so the order of the active documents can change a little.
+- Bad: `documents` can have 5 more lines. The inactive part costs at most 3 lines and its comment line. The budget still caps the output.
+- Bad: an inactive `research` or `on-request` document can take 1 of the 3 places of a rejected or superseded decision.
+- Bad: a consumer of `--json` must read `status` to tell an inactive item of `documents` from an active one. With `--include-inactive`, it cannot.
+- Bad: the search still does not translate. A query in one language does not find a text in another one, except by identifiers.
+- Bad: this replaces "Good: in `standard` and `strict`, each request carries 16 bytes fewer". The line is 38 bytes longer than above. With the description, each request carries 22 bytes more than in 0.9.3.
+- Bad: the search gate of [ADR 0049](0049-the-release-condition-of-0-10-0.md) counts the documents that the output names, with queries from before the new agent text. The output can name 8 more documents, so a count after this amendment does not compare with a count before it.

@@ -90,7 +90,8 @@
 //! while the cap has room.
 //!
 //! `context --query` with no target and no code path is a search (ADR 0046,
-//! `search`). It prints 4 lists of documents and no section text.
+//! `search`). It prints 5 lists of documents (the inactive documents have one of their own)
+//! and no section text.
 //!
 //! The order of the layers is the order of the graph: by level from 0 up, and
 //! the order of the configuration inside one level (`Graph::context_order`).
@@ -2593,20 +2594,44 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
     format!("{head}{}\n", out.trim_end())
 }
 
-/// The number of summaries, of documents, and of documents of `research` and
-/// of `on-request` layers that a search lists at most (ADR 0046).
-const SEARCH_LIMITS: [usize; 3] = [3, 10, 3];
+/// The lists of a search, in the order of the output: the index of
+/// `SEARCH_PARTS`.
+const PART_ALWAYS: usize = 0;
+const PART_SUMMARIES: usize = 1;
+const PART_DOCUMENTS: usize = 2;
+const PART_INACTIVE: usize = 3;
+const PART_COLD: usize = 4;
+
+/// The number of documents that each list of a search holds at most (ADR
+/// 0046): summaries, documents, inactive documents, and documents of `research`
+/// and of `on-request` layers. For the documents, it is the floor: see
+/// `SEARCH_EXTRA`.
+const SEARCH_LIMITS: [usize; 5] = [0, 3, 10, 3, 3];
+
+/// The number of documents after the floor that the list `documents` can take
+/// in addition, and the part of the score of the last document of the floor
+/// that each of them needs. The scores of one query on a large corpus are
+/// flat, so a sharp cut at 10 drops documents that the rank cannot tell from
+/// the 10th. The list never has more than `SEARCH_LIMITS[PART_DOCUMENTS] +
+/// SEARCH_EXTRA` documents.
+const SEARCH_EXTRA: usize = 5;
+const SEARCH_CLOSE: f64 = 0.90;
 
 /// The comment line of each list of a search, in the order of the output.
-const SEARCH_PARTS: [&str; 4] = [
+const SEARCH_PARTS: [&str; 5] = [
     "rules for each target",
     "summaries",
     "documents",
+    "inactive documents",
     "research and on-request documents",
 ];
 
-/// The key of each list of a search in `--json`.
+/// The key of each list of a search in `--json`. The inactive documents are
+/// items of `documents`, after the active ones.
 const SEARCH_KEYS: [&str; 4] = ["always", "summaries", "documents", "on_request"];
+
+/// The index in `SEARCH_KEYS` of the key of each part of `SEARCH_PARTS`.
+const PART_KEY: [usize; 5] = [0, 1, 2, 2, 3];
 
 /// One document that a search can list.
 struct Found {
@@ -2623,12 +2648,16 @@ struct Found {
 /// first, and by id in one score. It also returns the number of documents of
 /// another area that match (`--group`). A stub and a generated index are no
 /// documents of a search.
+///
+/// An inactive document (see `is_inactive`) is ranked with the others, but it is
+/// listed in a part of its own, after the documents, unless `include_inactive`
+/// is set: then it is a document like the others.
 fn find(c: &Corpus, places: &Places, query: &Query, include_inactive: bool) -> (Vec<Found>, usize) {
     let always = always_served(c, places);
     let mut out: Vec<Found> = always
         .iter()
         .map(|&doc| Found {
-            part: 0,
+            part: PART_ALWAYS,
             doc,
             chunk: None,
         })
@@ -2636,7 +2665,7 @@ fn find(c: &Corpus, places: &Places, query: &Query, include_inactive: bool) -> (
     let docs: Vec<u32> = (0..c.docs.len() as u32)
         .filter(|&i| {
             let d = &c.docs[i as usize];
-            d.moved_to.is_none() && d.generated.is_none() && (include_inactive || !d.is_inactive())
+            d.moved_to.is_none() && d.generated.is_none()
         })
         .collect();
     let texts: Vec<String> = docs.iter().map(|&d| read_doc(c, query.root, d)).collect();
@@ -2675,17 +2704,30 @@ fn find(c: &Corpus, places: &Places, query: &Query, include_inactive: bool) -> (
     }
     matched.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
     let mut ranked: Vec<Found> = Vec::new();
-    let mut taken = [0usize; 3];
-    for (_, _, d, j) in matched {
-        let part = if places.on_request[d as usize] || c.docs[d as usize].ty == DocType::Research {
-            3
-        } else if c.docs[d as usize].ty == DocType::Summary {
-            1
+    let mut taken = [0usize; 5];
+    // The score of the last document of the floor of the list `documents`.
+    let mut floor_score = 0.0;
+    for (score, _, d, j) in matched {
+        let doc = &c.docs[d as usize];
+        let part = if !include_inactive && doc.is_inactive() {
+            PART_INACTIVE
+        } else if places.on_request[d as usize] || doc.ty == DocType::Research {
+            PART_COLD
+        } else if doc.ty == DocType::Summary {
+            PART_SUMMARIES
         } else {
-            2
+            PART_DOCUMENTS
         };
-        if taken[part - 1] < SEARCH_LIMITS[part - 1] {
-            taken[part - 1] += 1;
+        let floor = SEARCH_LIMITS[part];
+        let room = taken[part] < floor
+            || (part == PART_DOCUMENTS
+                && taken[part] < floor + SEARCH_EXTRA
+                && score >= SEARCH_CLOSE * floor_score);
+        if room {
+            taken[part] += 1;
+            if part == PART_DOCUMENTS && taken[part] == floor {
+                floor_score = score;
+            }
             ranked.push(Found {
                 part,
                 doc: d,
@@ -2733,7 +2775,7 @@ fn fit(
     room: usize,
 ) -> (Vec<bool>, Vec<bool>, usize) {
     let mut used = 0;
-    let mut open = [false; 4];
+    let mut open = [false; SEARCH_PARTS.len()];
     let mut listed = vec![false; found.len()];
     let mut with_headings = vec![false; found.len()];
     let mut dropped = 0;
@@ -2777,7 +2819,7 @@ fn dropped_line(n: usize) -> String {
     ))
 }
 
-/// `spec-dna context --query` with no target (ADR 0046): 4 lists of
+/// `spec-dna context --query` with no target (ADR 0046): 5 lists of
 /// documents, with no section text. The output stays inside `budget`, except
 /// its first line and the notes, which are always there.
 pub fn search(
@@ -2804,7 +2846,11 @@ pub fn search(
                 title_of(d),
                 inactive_note(c, d)
             );
-            let names = if f.part == 0 { headings(d) } else { Vec::new() };
+            let names = if f.part == PART_ALWAYS {
+                headings(d)
+            } else {
+                Vec::new()
+            };
             let extra = (!names.is_empty()).then(|| format!("  sections: {}\n", names.join("; ")));
             (line, extra)
         })
@@ -2818,7 +2864,7 @@ pub fn search(
         )
     };
     let mut notes = String::new();
-    if found.iter().all(|f| f.part == 0) && other_area == 0 {
+    if found.iter().all(|f| f.part == PART_ALWAYS) && other_area == 0 {
         notes.push_str(&comment_line("no document matches the query"));
     }
     if let Some(g) = places.group.as_ref().filter(|_| other_area > 0) {
@@ -2866,29 +2912,32 @@ pub fn search(
         .strs("query", &query.terms)
         .num("budget", budget)
         .num("used", used);
-    for (part, key) in SEARCH_KEYS.iter().enumerate() {
+    for (k, key) in SEARCH_KEYS.iter().enumerate() {
         let items = found
             .iter()
             .enumerate()
-            .filter(|(i, f)| listed[*i] && f.part == part)
+            .filter(|(i, f)| listed[*i] && PART_KEY[f.part] == k)
             .map(|(i, f)| {
                 let d = &c.docs[f.doc as usize];
                 let mut o = Obj::new()
                     .str("id", &d.id)
                     .str("type", d.ty.name())
                     .str("title", title_of(d));
-                if part > 0 {
+                if k > 0 {
                     let anchor = f.chunk.map_or("", |j| d.parsed.chunks[j].anchor.as_str());
                     o = o.str("anchor", anchor);
                 }
                 o = o.num("chars", d.parsed.body_chars);
-                if part == 0 {
+                if k == 0 {
                     let names = if with_headings[i] {
                         headings(d)
                     } else {
                         Vec::new()
                     };
                     o = o.strs("headings", &names);
+                }
+                if f.part == PART_INACTIVE {
+                    o = o.str("status", d.status_str());
                 }
                 o.end()
             });

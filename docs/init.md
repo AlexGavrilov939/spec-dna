@@ -6,7 +6,7 @@ This page describes `spec-dna init`: what it detects, the questions that it asks
 
 The spec-dna line has 400 bytes or fewer, with its marker. The profile gives its text ([ADR 0046](adr/0046-search-with-no-target.md)). In `standard` and `strict`, it names these items:
 
-- the search for each task or question (`spec-dna context --query "<words>"`)
+- 2 or 3 searches of 2 to 4 words each at the start of each task or question (`spec-dna context --query "<words>"`)
 - `spec-dna context <files>` before an edit, and `spec-dna check` before a commit
 - the skills of the 5 disciplines and the command `spec-dna skill show <name>`
 - the approval rule: an agent writes an approval commit only when the owner says so explicitly in the chat ([agents.md](agents.md))

@@ -35,7 +35,7 @@ Rule 10: `init` edits no document. With 30 documents or more it prints the candi
 
 ### Search with no target (ADR 0046)
 
-Rule 11: `spec-dna context --query "<words>"` with no target and no `--path` prints 4 lists: the rules and top files that apply to each target, at most 3 summaries, at most 10 documents and at most 3 documents of `research` and of `on-request` layers. It prints no section text, stays inside the budget and is deterministic. `--json` has the shape of ADR 0046. A query with a target keeps its form of 0.9.3.
+Rule 11: `spec-dna context --query "<words>"` with no target and no `--path` prints at most 5 lists: the rules and top files that apply to each target, at most 3 summaries, 10 documents or up to 15 when the scores are close, at most 3 inactive documents and at most 3 documents of `research` and of `on-request` layers (ADR 0046, amendment of 2026-12-15). It prints no section text, stays inside the budget and is deterministic. `--json` has the shape of ADR 0046. A query with a target keeps its form of 0.9.3.
 
 Rule 12: the rank adds a weight for the title, and the prefix rule for a word with a letter outside ASCII (ADR 0046, "The rank"). The retrieval benchmark of `bench/` sets the weight.
 

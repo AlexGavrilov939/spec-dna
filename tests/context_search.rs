@@ -64,6 +64,7 @@ fn ids(out: &str, name: &str) -> Vec<String> {
 const ALWAYS: &str = "rules for each target";
 const SUMMARIES: &str = "summaries";
 const DOCUMENTS: &str = "documents";
+const INACTIVE: &str = "inactive documents";
 const COLD: &str = "research and on-request documents";
 
 /// A project with 1 rule, 1 top file and 1 document of each part.
@@ -172,7 +173,7 @@ fn the_same_input_gives_the_same_output() {
 #[test]
 fn each_part_has_its_limit_and_ties_go_by_id() {
     let r = repo();
-    for i in 0..12 {
+    for i in 0..20 {
         r.write(
             &format!("docs/procedures/p{i:02}.md"),
             &doc(
@@ -194,10 +195,12 @@ fn each_part_has_its_limit_and_ties_go_by_id() {
     }
     let out = search(&r, "flush drain");
     assert_eq!(ids(&out, SUMMARIES).len(), 3, "{out}");
-    assert_eq!(ids(&out, DOCUMENTS).len(), 10, "{out}");
+    // The scores are equal, so the list takes the floor of 10 and the 5 more.
+    assert_eq!(ids(&out, DOCUMENTS).len(), 15, "{out}");
     assert_eq!(ids(&out, COLD).len(), 3, "{out}");
     assert_eq!(ids(&out, DOCUMENTS)[0], "procedures/p00#run", "{out}");
     assert_eq!(ids(&out, DOCUMENTS)[9], "procedures/p09#run", "{out}");
+    assert_eq!(ids(&out, DOCUMENTS)[14], "procedures/p14#run", "{out}");
     // The limits are the design, so nothing "did not fit".
     assert!(!out.contains("did not fit"), "{out}");
 }
@@ -313,7 +316,7 @@ fn the_budget_of_the_configuration_applies() {
 }
 
 #[test]
-fn an_inactive_document_needs_include_inactive() {
+fn an_inactive_document_has_its_own_part_unless_include_inactive_is_set() {
     let r = repo();
     r.write(
         "docs/procedures/old.md",
@@ -329,9 +332,16 @@ fn an_inactive_document_needs_include_inactive() {
     );
     let out = search(&r, "flush");
     assert_eq!(ids(&out, DOCUMENTS), ["procedures/new#run"], "{out}");
+    // An inactive document has a part of its own.
+    assert_eq!(
+        ids(&out, INACTIVE),
+        ["procedures/old#run", "rules/old#run"],
+        "{out}"
+    );
     assert!(ids(&out, ALWAYS).is_empty(), "{out}");
     let all = ok(&r, &["context", "--query", "flush", "--include-inactive"]);
     assert_eq!(ids(&all, DOCUMENTS).len(), 3, "{all}");
+    assert!(!all.contains(&format!("<!-- {INACTIVE} -->")), "{all}");
     assert!(all.contains("[retired]"), "{all}");
     // An inactive rule is not a rule for each target.
     assert!(ids(&all, ALWAYS).is_empty(), "{all}");
@@ -367,6 +377,391 @@ fn a_group_leaves_out_other_areas_and_counts_them() {
     );
     let (code, _, err) = run(&r, &["context", "--query", "flow", "--group", "none"]);
     assert_eq!(code, 2, "{err}");
+}
+
+/// A decision with a status, one section, and a front matter.
+fn decision(front: &str, title: &str, body: &str) -> String {
+    doc(front, title, &[("Decision Outcome", body)])
+}
+
+fn with_decisions() -> Repo {
+    Repo::with_config(&format!(
+        "[layers.decisions]\ntypes = [\"decision\"]\n\n{LAYERS}{ROOTS}"
+    ))
+}
+
+#[test]
+fn an_inactive_decision_is_listed_after_the_documents_with_its_status_and_successor() {
+    let r = with_decisions();
+    r.write(
+        "docs/decisions/old-drain.md",
+        &decision(
+            "status: superseded\n",
+            "Old drain choice",
+            "Flush the drain by hand.",
+        ),
+    );
+    r.write(
+        "docs/decisions/new-drain.md",
+        &decision(
+            "status: accepted\nsupersedes: [decisions/old-drain]\n",
+            "New drain choice",
+            "Flush the drain by timer.",
+        ),
+    );
+    r.write(
+        "docs/decisions/no-drain.md",
+        &decision(
+            "status: rejected\n",
+            "Rejected drain choice",
+            "Flush the drain never.",
+        ),
+    );
+    r.write(
+        "docs/procedures/flush.md",
+        &doc("status: active\n", "Flush", &[("Run", "Flush the drain.")]),
+    );
+    // An inactive research document goes to the inactive part too.
+    r.write(
+        "docs/research/old-notes.md",
+        &doc(
+            "status: retired\n",
+            "Old notes",
+            &[("Seen", "Flush the drain.")],
+        ),
+    );
+    let out = search(&r, "flush drain");
+    let mut active = ids(&out, DOCUMENTS);
+    active.sort();
+    assert_eq!(
+        active,
+        [
+            "decisions/new-drain#decision-outcome",
+            "procedures/flush#run"
+        ],
+        "{out}"
+    );
+    let mut inactive = ids(&out, INACTIVE);
+    inactive.sort();
+    assert_eq!(
+        inactive,
+        [
+            "decisions/no-drain#decision-outcome",
+            "decisions/old-drain#decision-outcome",
+            "research/old-notes#seen"
+        ],
+        "{out}"
+    );
+    assert!(ids(&out, COLD).is_empty(), "{out}");
+    let lines = part(&out, INACTIVE).join("\n");
+    assert!(
+        lines.contains("Old drain choice [superseded; successor: `decisions/new-drain`]"),
+        "{out}"
+    );
+    assert!(lines.contains("Rejected drain choice [rejected]"), "{out}");
+    let at = |p: &str| out.find(&format!("<!-- {p} -->")).unwrap();
+    assert!(at(DOCUMENTS) < at(INACTIVE), "{out}");
+    // No section text.
+    assert!(!out.contains("by hand"), "{out}");
+}
+
+#[test]
+fn at_most_3_inactive_documents_are_listed_best_first_and_ties_go_by_id() {
+    let r = repo();
+    for i in 0..4 {
+        r.write(
+            &format!("docs/procedures/e{i}.md"),
+            &doc(
+                "status: retired\n",
+                &format!("Step {i}"),
+                &[("Run", "Flush the drain.")],
+            ),
+        );
+    }
+    r.write(
+        "docs/procedures/e9.md",
+        &doc(
+            "status: rejected\n",
+            "Flush drain",
+            &[("Run", "Flush the drain.")],
+        ),
+    );
+    let out = search(&r, "flush drain");
+    assert_eq!(
+        ids(&out, INACTIVE),
+        [
+            "procedures/e9#run",
+            "procedures/e0#run",
+            "procedures/e1#run"
+        ],
+        "{out}"
+    );
+    assert!(ids(&out, DOCUMENTS).is_empty(), "{out}");
+    assert!(!out.contains("no document matches"), "{out}");
+}
+
+#[test]
+fn an_active_document_never_loses_its_place_to_an_inactive_one() {
+    let r = repo();
+    for i in 0..10 {
+        r.write(
+            &format!("docs/procedures/a{i}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Step {i}"),
+                &[("Run", "Flush the drain.")],
+            ),
+        );
+    }
+    // The inactive documents have a better score: the title has the words.
+    for i in 0..4 {
+        r.write(
+            &format!("docs/procedures/e{i}.md"),
+            &doc(
+                "status: retired\n",
+                "Flush drain",
+                &[("Run", "Flush the drain.")],
+            ),
+        );
+    }
+    let out = search(&r, "flush drain");
+    let active = ids(&out, DOCUMENTS);
+    assert_eq!(active.len(), 10, "{out}");
+    assert!(
+        active.iter().all(|id| id.starts_with("procedures/a")),
+        "{out}"
+    );
+    assert_eq!(ids(&out, INACTIVE).len(), 3, "{out}");
+}
+
+#[test]
+fn the_json_has_the_field_status_on_the_inactive_item_only() {
+    let r = repo();
+    r.write(
+        "docs/procedures/flush.md",
+        &doc("status: active\n", "Flush", &[("Run", "Flush the drain.")]),
+    );
+    r.write(
+        "docs/procedures/old.md",
+        &doc(
+            "status: rejected\n",
+            "Old flush",
+            &[("Run", "Flush the drain.")],
+        ),
+    );
+    let out = ok(&r, &["context", "--query", "drain", "--json"]);
+    assert_eq!(out.matches("\"status\":").count(), 1, "{out}");
+    let active = "{\"id\":\"procedures/flush\",\"type\":\"procedure\",\"title\":\"Flush\",\"anchor\":\"run\",\"chars\":";
+    let item = "{\"id\":\"procedures/old\",\"type\":\"procedure\",\"title\":\"Old flush\",\"anchor\":\"run\",\"chars\":";
+    let a = out.find(active).unwrap_or_else(|| panic!("{out}"));
+    let e = out.find(item).unwrap_or_else(|| panic!("{out}"));
+    // The 4 keys stay, and the inactive item follows the active one.
+    assert!(a < e, "{out}");
+    assert!(
+        out.contains("\"documents\":[{\"id\":\"procedures/flush"),
+        "{out}"
+    );
+    assert!(
+        out.contains(",\"status\":\"rejected\"}],\"on_request\":[]}"),
+        "{out}"
+    );
+    assert!(!out[a..e].contains("\"status\""), "{out}");
+    assert!(!out.contains("inactive"), "{out}");
+    // With `--include-inactive`, the item has no status.
+    let all = ok(
+        &r,
+        &[
+            "context",
+            "--query",
+            "drain",
+            "--json",
+            "--include-inactive",
+        ],
+    );
+    assert!(!all.contains("\"status\""), "{all}");
+}
+
+/// `n` documents of one score, and `m` of a lower one: only a word of the
+/// query is in the body of the second ones.
+fn flat(r: &Repo, n: usize, m: usize) {
+    for i in 0..n {
+        r.write(
+            &format!("docs/procedures/a{i:02}.md"),
+            &doc(
+                "status: active\n",
+                "Flush drain",
+                &[("Run", "Flush the drain.")],
+            ),
+        );
+    }
+    for i in 0..m {
+        r.write(
+            &format!("docs/procedures/b{i:02}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Step {i}"),
+                &[("Run", "Check the drain.")],
+            ),
+        );
+    }
+}
+
+#[test]
+fn the_documents_after_the_10th_need_a_score_close_to_the_10th() {
+    // 12 documents with the score of the 10th: all 12 are in the list.
+    let r = repo();
+    flat(&r, 12, 0);
+    assert_eq!(ids(&search(&r, "flush drain"), DOCUMENTS).len(), 12);
+    // 20 of them: the list stops at 15.
+    let r = repo();
+    flat(&r, 20, 0);
+    let out = search(&r, "flush drain");
+    assert_eq!(ids(&out, DOCUMENTS).len(), 15, "{out}");
+    // 12 of them and 5 with a lower score: the list stops inside the 11th to
+    // the 15th, at the first document that is not close to the 10th.
+    let r = repo();
+    flat(&r, 12, 5);
+    let out = search(&r, "flush drain");
+    let found = ids(&out, DOCUMENTS);
+    assert_eq!(found.len(), 12, "{out}");
+    assert!(
+        found.iter().all(|id| id.starts_with("procedures/a")),
+        "{out}"
+    );
+    // 10 of them and 5 with a lower score: the floor of 10 only.
+    let r = repo();
+    flat(&r, 10, 5);
+    let out = search(&r, "flush drain");
+    let found = ids(&out, DOCUMENTS);
+    assert_eq!(found.len(), 10, "{out}");
+    assert!(
+        found.iter().all(|id| id.starts_with("procedures/a")),
+        "{out}"
+    );
+    // 5 of them and 12 with a lower score: the 10th has the lower score, so
+    // the 11th to the 15th are close to it.
+    let r = repo();
+    flat(&r, 5, 12);
+    let out = search(&r, "flush drain");
+    assert_eq!(ids(&out, DOCUMENTS).len(), 15, "{out}");
+}
+
+#[test]
+fn a_stub_is_no_inactive_document() {
+    let r = repo();
+    r.write(
+        "docs/procedures/flush.md",
+        &doc("status: active\n", "Flush", &[("Run", "Flush the drain.")]),
+    );
+    r.write(
+        "docs/procedures/stub.md",
+        "---\nmoved-to: procedures/flush\n---\n# Flush the drain\n\nMoved to flush: flush the drain.\n",
+    );
+    let out = search(&r, "flush drain");
+    assert_eq!(ids(&out, DOCUMENTS), ["procedures/flush#run"], "{out}");
+    assert!(!out.contains("stub"), "{out}");
+    assert!(!out.contains(&format!("<!-- {INACTIVE} -->")), "{out}");
+    let all = ok(&r, &["context", "--query", "drain", "--include-inactive"]);
+    assert!(!all.contains("procedures/stub"), "{all}");
+}
+
+#[test]
+fn no_document_matches_only_when_the_4_parts_are_empty() {
+    let r = repo();
+    r.write(
+        "docs/procedures/old.md",
+        &doc("status: retired\n", "Old", &[("Run", "Flush the drain.")]),
+    );
+    // Only an inactive document matches: the result is not empty.
+    let out = search(&r, "flush");
+    assert_eq!(ids(&out, INACTIVE), ["procedures/old#run"], "{out}");
+    assert!(!out.contains("no document matches"), "{out}");
+    // Nothing matches.
+    let out = search(&r, "zebra");
+    assert!(
+        out.contains("<!-- no document matches the query -->"),
+        "{out}"
+    );
+    assert!(!out.contains(&format!("<!-- {INACTIVE} -->")), "{out}");
+}
+
+#[test]
+fn an_inactive_document_of_another_area_is_counted_by_the_group() {
+    let r = Repo::with_config(&format!(
+        "areas = [\"pumps\", \"valves\"]\n[groups]\nops = [\"pumps\"]\nfarm = [\"valves\"]\n{LAYERS}{ROOTS}"
+    ));
+    for (area, status) in [("pumps", "retired"), ("valves", "rejected")] {
+        r.write(
+            &format!("docs/requirements/{area}/flow.md"),
+            &doc(
+                &format!("status: {status}\n"),
+                "Flow",
+                &[(
+                    "Requirements",
+                    "- **flow**: The system SHALL keep the flow.",
+                )],
+            ),
+        );
+    }
+    let out = ok(&r, &["context", "--query", "flow", "--group", "ops"]);
+    assert_eq!(
+        ids(&out, INACTIVE),
+        ["requirements/pumps/flow#requirements"],
+        "{out}"
+    );
+    assert!(
+        out.contains("<!-- group ops: 1 document of another area not served;"),
+        "{out}"
+    );
+    assert!(!out.contains("valves/flow"), "{out}");
+}
+
+#[test]
+fn the_inactive_part_goes_last_in_the_budget_and_pays_its_comment_with_its_first_line() {
+    let r = repo();
+    for i in 0..3 {
+        r.write(
+            &format!("docs/procedures/a{i}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Flush number {i}"),
+                &[("Run", "Flush the drain.")],
+            ),
+        );
+        r.write(
+            &format!("docs/procedures/e{i}.md"),
+            &doc(
+                "status: retired\n",
+                &format!("Old flush {i}"),
+                &[("Run", "Flush the drain.")],
+            ),
+        );
+    }
+    r.commit("x");
+    let mut seen = false;
+    for budget in (300usize..1200).step_by(7) {
+        let (code, out, err) = r.run(&[
+            "context",
+            "--query",
+            "flush drain",
+            "--budget",
+            &budget.to_string(),
+        ]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(out.chars().count() <= budget, "{budget}: {out}");
+        let active = ids(&out, DOCUMENTS).len();
+        let inactive_n = ids(&out, INACTIVE).len();
+        // The lines drop from the end: an inactive line needs all active ones.
+        assert!(inactive_n == 0 || active == 3, "{budget}: {out}");
+        // A comment with no line under it is not possible.
+        assert_eq!(
+            out.contains(&format!("<!-- {INACTIVE} -->")),
+            inactive_n > 0,
+            "{budget}: {out}"
+        );
+        seen |= inactive_n > 0 && inactive_n < 3;
+    }
+    assert!(seen, "no budget cut the inactive part");
 }
 
 #[test]
@@ -688,7 +1083,7 @@ fn the_cap_reads_the_budget_that_the_started_change_leaves() {
 
 // --- the text for agents (ADR 0046) ---
 
-const STANDARD_LINE: &str = "Start each task or question with `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`).";
+const STANDARD_LINE: &str = "Start each task or question with 2 or 3 searches of 2 to 4 words each: `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`).";
 const LITE_LINE: &str = "If a task edits code or docs, run `spec-dna context <files>` once. Before a commit, run `spec-dna check`. Rules: test first (tdd),";
 const ADAPTER_SKILL: &str = ".claude/skills/spec-dna/SKILL.md";
 
@@ -727,7 +1122,7 @@ fn init_writes_the_line_the_description_and_step_1_of_the_profile() {
             "{profile}: {skill}"
         );
         assert_eq!(
-            skill.contains("1. At the start of each task, also for a question, run `spec-dna context --query \"<words>\"` before a text search."),
+            skill.contains("1. At the start of each task, also for a question, run 2 or 3 searches before a text search: `spec-dna context --query \"<words>\"`."),
             !lite,
             "{profile}: {skill}"
         );
