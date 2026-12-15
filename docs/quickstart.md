@@ -167,7 +167,7 @@ spec-dna new terms                       # docs/terms.md: a top file has no id
 spec-dna new intent add-drip-lines       # docs/intent/add-drip-lines/intent.md: one change
 ```
 
-A new project has the small graph, with no layer for `procedure`, `interface` and `research`. `spec-dna layer add` adds a layer ([commands.md](commands.md#layer-add)).
+A new project has the small graph, with no layer for `procedure`, `interface` and `research`. If a detected root has one of these types, `init` adds the layer for it, and a note says so. `spec-dna layer add` adds a layer later ([commands.md](commands.md#layer-add)).
 
 There are 16 types: `product`, `system`, `terms`, `roadmap`, `questions`, `rule`, `requirements`, `interface`, `decision`, `procedure`, `incident`, `research`, `intent`, `spec`, `plan` and `summary`. [docs/types.md](types.md) gives their statuses, required sections, budgets and templates. `context` serves the layers in the order of the graph, from the most stable layer. It never serves a `research` document unless a target names it.
 

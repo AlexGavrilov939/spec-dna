@@ -5254,7 +5254,7 @@ fn init_asks_on_a_terminal() {
     for want in [
         "1. Profile (lite, standard, strict) [standard]: ",
         "    Documents found: 9. small: foundation, pending, rules, requirements, decisions, intent and incidents (fewer than 30 documents).",
-        "    Found types that the small graph has no layer for: procedure, research. A root of such a type is not written with the small graph.",
+        "    Found types that the small graph has no layer for: procedure, research. `init` adds a layer for each one that a root needs, as `spec-dna layer add <name> --types <type>` does.",
         "2. Layer graph (small, default, custom) [small]: ",
         "    Areas found: none. An area is a folder of requirements/.",
         "3. Areas of requirements/ (names, or none) [none]: ",

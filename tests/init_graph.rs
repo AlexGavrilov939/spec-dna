@@ -385,7 +385,7 @@ fn the_old_types_answer_names_graph() {
 }
 
 #[test]
-fn a_root_of_a_type_without_a_layer_is_not_written() {
+fn a_root_of_a_type_without_a_layer_gets_the_layer() {
     let r = Repo::empty();
     for i in 0..3 {
         r.write(
@@ -400,16 +400,22 @@ fn a_root_of_a_type_without_a_layer_is_not_written() {
     r.commit("docs");
     let (code, out, err) = r.run(&["init", "--non-interactive", "--dry-run"]);
     assert_eq!(code, 0, "{out}{err}");
+    // The small graph has no layer for `procedure` and `research`: `init`
+    // adds them, and keeps both roots. One note names the layers.
     assert!(
-        out.contains("note: root `docs/runbooks` of type `procedure` is not written: the small graph has no layer with that type"),
+        out.contains("note: the small graph has no layer for the type of a root, so `init` adds `[layers.procedures]` with `types = [\"procedure\"]` (for the roots `docs`, `docs/runbooks`), `[layers.research]` with `types = [\"research\"]` (for the root `rfcs`)"),
+        "{out}"
+    );
+    assert!(!out.contains("is not written"), "{out}");
+    assert!(
+        out.contains("path = \"docs/runbooks\"\ntype = \"procedure\""),
         "{out}"
     );
     assert!(
-        out.contains("note: root `rfcs` of type `research` is not written"),
+        out.contains("[layers.procedures]\ntypes = [\"procedure\"]\n"),
         "{out}"
     );
-    assert!(!out.contains("path = \"docs/runbooks\""), "{out}");
-    // The note about proposals comes also when the graph drops the root.
+    // The note about proposals comes also in the small graph.
     assert!(
         out.contains("To start an open proposal, run `spec-dna new intent <slug>`"),
         "{out}"
@@ -457,8 +463,9 @@ fn the_answers_can_leave_no_root_and_init_writes_the_root_of_a_new_project() {
         "---\nname: mine\ndescription: mine\n---\n\nMine.\n",
     );
     r.commit("agent");
-    // The agent folder is a root of procedures. The small graph has none.
-    let (code, out, err) = r.run(&["init", "--non-interactive"]);
+    // The agent folder is a root of procedures. The answers drop it, so no
+    // detected root is left.
+    let (code, out, err) = r.init_with("drop = [\".claude/agents\"]\n", &[]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(
         out.contains(
@@ -471,6 +478,245 @@ fn the_answers_can_leave_no_root_and_init_writes_the_root_of_a_new_project() {
         cfg.ends_with("[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"),
         "{cfg}"
     );
+}
+
+/// A repository of plain Markdown with no front matter: a note folder and a
+/// decision. A synthetic project.
+fn plain_repo() -> Repo {
+    let r = Repo::empty();
+    r.write("README.md", "# Valves\n");
+    for i in 1..=3 {
+        r.write(
+            &format!("docs/notes/n{i}.md"),
+            &format!("# Note {i}\n\nSome text.\n"),
+        );
+    }
+    r.write(
+        "docs/decisions/0001-postgres.md",
+        "# Use Postgres\n\nWe use it.\n",
+    );
+    r.commit("docs");
+    r
+}
+
+#[test]
+fn init_leaves_no_sd303_for_the_documents_of_a_root_that_it_wrote() {
+    let r = plain_repo();
+    let (code, out, err) = r.run(&["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("note: the small graph has no layer for the type of a root, so `init` adds `[layers.procedures]`"),
+        "{out}"
+    );
+    let layers = r.layers();
+    assert!(
+        layers.ends_with(&["procedures".to_string(), "research".to_string()]),
+        "{layers:?}"
+    );
+    let cfg = r.read("spec-dna.toml");
+    assert!(
+        cfg.contains("[layers.research]\ntypes = [\"research\"]\n"),
+        "{cfg}"
+    );
+    // The root keeps its place and its default type.
+    assert!(
+        cfg.contains("path = \"docs/notes\"\ntype = \"research\""),
+        "{cfg}"
+    );
+    assert!(cfg.contains("default-type = \"procedure\""), "{cfg}");
+    r.commit("init");
+    // Only the decision has errors: SD304 and SD305 (no status, no section).
+    // They are not about the type.
+    let (_, out, err) = r.run(&["check", "--all"]);
+    assert!(!out.contains("SD303"), "{out}{err}");
+    assert!(out.contains("0001-postgres.md:1: error SD304"), "{out}");
+}
+
+#[test]
+fn init_adds_the_layer_for_a_repository_with_one_single_type_folder() {
+    let r = Repo::empty();
+    for i in 1..=3 {
+        r.write(
+            &format!("docs/notes/n{i}.md"),
+            &format!("# Note {i}\n\nSome text.\n"),
+        );
+    }
+    r.commit("docs");
+    let (code, out, err) = r.init_with("", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains(
+            "`[layers.research]` with `types = [\"research\"]` (for the root `docs/notes`)"
+        ),
+        "{out}"
+    );
+    assert!(r.layers().contains(&"research".to_string()), "{out}");
+    r.commit("init");
+    let (code, out, err) = r.run(&["check", "--all"]);
+    assert!(!out.contains("SD303"), "{out}{err}");
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn a_second_init_and_reconfigure_add_no_layer_twice() {
+    let r = plain_repo();
+    let (code, out, err) = r.init_with("", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    let first = r.layers();
+    let count = |cfg: &str| cfg.matches("[layers.research]").count();
+    assert_eq!(count(&r.read("spec-dna.toml")), 1);
+    r.commit("init");
+    for args in [
+        vec!["init", "--non-interactive"],
+        vec!["init", "--reconfigure", "--non-interactive"],
+    ] {
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 0, "{args:?}: {out}{err}");
+        assert_eq!(r.layers(), first, "{args:?}");
+        assert_eq!(count(&r.read("spec-dna.toml")), 1, "{args:?}");
+        assert!(!out.contains("so `init` adds"), "{args:?}: {out}");
+    }
+    // The answer `small` again gives the same layers: the added layers
+    // come from the roots, they are not stacked on the current file.
+    let (code, out, err) = r.init_with("graph = \"small\"\n", &["--reconfigure"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(r.layers(), first);
+    let (_, out, _) = r.run(&["check", "--all"]);
+    assert!(!out.contains("SD303"), "{out}");
+}
+
+#[test]
+fn a_types_list_grows_with_the_added_layers_and_the_interface_layer_is_high_risk() {
+    // A folder of contracts gives the type `interface`. The default graph
+    // names its layer `interfaces`, and the default of `high-risk-layers`
+    // has that name: the added layer is a high-risk layer, as in `default`.
+    let r = Repo::empty();
+    for i in 1..=3 {
+        r.write(
+            &format!("docs/contracts/c{i}.md"),
+            &format!("# Call {i}\n\nThe call.\n"),
+        );
+    }
+    r.commit("docs");
+    let (code, out, err) = r.run(&["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let cfg = r.read("spec-dna.toml");
+    assert!(
+        cfg.contains("high-risk-layers = [\"interfaces\", \"rules\"]"),
+        "{cfg}"
+    );
+    assert!(r.layers().contains(&"interfaces".to_string()));
+    // A file with a `types` list gets the new types, as `layer add` does.
+    let cfg = cfg.replacen(
+        "profile = \"standard\"",
+        "profile = \"standard\"\ntypes = [\"rule\", \"decision\"]",
+        1,
+    );
+    r.write("spec-dna.toml", &cfg);
+    r.commit("init");
+    let (code, out, _) = r.init_with("graph = \"small\"\n", &["--reconfigure"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("`init` also adds `interface` to the list `types`"),
+        "{out}"
+    );
+    assert!(
+        r.read("spec-dna.toml")
+            .contains("types = [\"rule\", \"decision\", \"interface\"]"),
+        "{}",
+        r.read("spec-dna.toml")
+    );
+    let (_, out, _) = r.run(&["check", "--all"]);
+    assert!(!out.contains("SD303"), "{out}");
+}
+
+#[test]
+fn a_tree_past_init_gets_the_command_that_fixes_sd303() {
+    // The file that 0.10.0 candidates wrote: a mixed root with no
+    // `default-type`, and no root or layer for the folder of notes.
+    let r = plain_repo();
+    let (code, out, err) = r.init_with("[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("init");
+    let (_, out, _) = r.run(&["check", "--all"]);
+    assert!(out.contains("SD303"), "the repro has SD303: {out}");
+    let cmd = "spec-dna layer add research --types research --dir notes";
+    let want = format!("`{cmd}`");
+    // `init` with a current file, a dry run of it, and `--reconfigure` all
+    // give the one command. The layer takes the name of the default graph.
+    for args in [
+        vec!["init", "--non-interactive"],
+        vec!["init", "--non-interactive", "--dry-run"],
+        vec!["init", "--reconfigure", "--non-interactive", "--dry-run"],
+    ] {
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 0, "{args:?}: {out}{err}");
+        assert!(out.contains(&want), "{args:?}: {out}");
+    }
+    // The command is a copy-paste line: it fixes SD303 and writes the layer
+    // that `layer add` writes.
+    let (code, out, err) = r.run(&[
+        "layer", "add", "research", "--types", "research", "--dir", "notes",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        r.read("spec-dna.toml")
+            .contains("[layers.research]\ntypes = [\"research\"]\ndir = \"notes\"\n"),
+        "{}",
+        r.read("spec-dna.toml")
+    );
+    r.commit("layer");
+    let (_, out, _) = r.run(&["check", "--all"]);
+    assert!(!out.contains("SD303"), "{out}");
+    // With the layer in the file, the note is gone.
+    let (_, out, _) = r.run(&["init", "--non-interactive"]);
+    assert!(!out.contains("layer add research"), "{out}");
+}
+
+#[test]
+fn an_added_layer_is_the_table_that_layer_add_writes() {
+    let r = plain_repo();
+    let (code, out, err) = r.run(&["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let cfg = r.read("spec-dna.toml");
+    let table = |c: &str, name: &str| -> String {
+        let head = format!("[layers.{name}]\n");
+        let at = c.find(&head).unwrap();
+        c[at..].split("\n\n").next().unwrap().trim_end().to_string()
+    };
+    let added = table(&cfg, "research");
+    // The same layer by hand, in a project with the small graph only.
+    let r2 = Repo::empty();
+    r2.write("docs/product-notes.md", "# Notes\n");
+    r2.commit("docs");
+    let (code, out, err) = r2.run(&["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!r2.layers().contains(&"research".to_string()));
+    let (code, out, err) = r2.run(&["layer", "add", "research", "--types", "research"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(table(&r2.read("spec-dna.toml"), "research"), added);
+}
+
+#[test]
+fn the_dry_run_shows_the_added_layers_and_writes_nothing() {
+    let r = plain_repo();
+    let (code, out, err) = r.run(&["init", "--non-interactive", "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("note: the small graph has no layer for the type of a root, so `init` adds `[layers.procedures]` with `types = [\"procedure\"]` (for the root `docs`), `[layers.research]` with `types = [\"research\"]` (for the root `docs/notes`). Each layer is the table that `spec-dna layer add <name> --types <type>` writes; edit or remove it in spec-dna.toml"),
+        "{out}"
+    );
+    // 7 layers of the small graph and the 2 new ones.
+    assert!(out.contains("-> 9 [layers.*] tables"), "{out}");
+    assert!(
+        out.contains("[layers.research]\ntypes = [\"research\"]\n"),
+        "{out}"
+    );
+    assert!(!r.exists("spec-dna.toml"));
+    // The default graph has both layers: no note, and no extra table.
+    let (code, out, err) = r.init_with("graph = \"default\"\n", &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("so `init` adds"), "{out}");
 }
 
 /// A project with folders of requirements: the areas.

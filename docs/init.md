@@ -91,7 +91,7 @@ The name of a directory gives the type of the root:
 
 `init` never proposes the types `intent`, `spec` and `plan`, because they are valid only as `intent/<slug>/intent.md`. A flat folder of proposals or changes (`rfcs`, `proposals`, `changes`, `tasks`, `plans`, `enhancements`) and the prefixes `RFC`, `RFD`, `KEP` and `PEP` give `research`. The preview then says: to start an open proposal, run `spec-dna new intent <slug>`.
 
-`init` writes no root for a type that no layer of the chosen graph has. The `small` graph has no layer for `interface`, `procedure` and `research`. The preview gives a note for each such root. A mixed root whose detected default type has no layer loses its `default-type`. If `init` writes no root, the project gets the root of a new project. Choose `default` at question 2 to keep these roots.
+A root needs a layer that has its type: the type of a root of one type, or the `default-type` of a mixed root. The `small` graph has no layer for `interface`, `procedure` and `research`. For each such type, `init` adds the layer to the graph that it writes. The layer is the table that `spec-dna layer add <name> --types <type>` writes, with the name that the `default` graph uses (`interfaces`, `procedures`, `research`). The root stays as detected, so `spec-dna check --all` gives no SD303 for it. The preview and the output of `init` give one note that names each added layer and its root. Edit or remove the table in `spec-dna.toml` if you do not want it. A file that has the key `types` gets the new types in that list, as `layer add` does, and the note says so. The `interfaces` layer is also a default of `high-risk-layers`, as in the `default` graph. If the answers drop each root, the project gets the root of a new project. `custom` adds no layer and changes no root. A tree that is past `init` can have a mixed root with no `default-type`, and a folder inside it that has a type but no layer. For this case, `init` (with a `spec-dna.toml`, also with `--reconfigure`) prints a note with the exact command, at most 2: for example, `spec-dna layer add research --types research --dir notes`. It changes no file for it.
 
 This rule also applies to a top-level directory, such as `rfcs/`. The names `incident` and `postmortem` are also common names of code directories. They give a type only inside a documentation tree, or to a directory that is mostly Markdown. Agent directories (`.claude/skills`, `.claude/agents`, `.cursor/rules`) give `procedure`. A root becomes mixed if the front matter of its documents names another type.
 
@@ -129,7 +129,7 @@ Question 5 has 2 prompts: the gate and the approvers. Question 12 has 2 prompts:
 | # | Question | Default |
 | --- | --- | --- |
 | 1 | The profile: `lite`, `standard` or `strict` ([profiles.md](profiles.md)). In a new project, the answer also sets the defaults of the questions 4, 5, 12, 13 and 14 ([The preset of a profile](#the-preset-of-a-profile)) | `standard` |
-| 2 | The layer graph: `small`, `default` or `custom`. The question shows the number of documents and the types that the small graph has no layer for. `custom` keeps the `[layers]` tables of the current `spec-dna.toml`, so it is only for `--reconfigure` | By the number of documents: fewer than 30 gives `small`, 30 or more gives `default`. In `--reconfigure`, `custom` |
+| 2 | The layer graph: `small`, `default` or `custom`. The question shows the number of documents and the types that the small graph has no layer for (`init` adds a layer for each such type that a root needs). `custom` keeps the `[layers]` tables of the current `spec-dna.toml`, so it is only for `--reconfigure` | By the number of documents: fewer than 30 gives `small`, 30 or more gives `default`. In `--reconfigure`, `custom` |
 | 3 | The areas of `requirements/`: folder names, or `none` for one folder. The question shows the detected areas | The detected areas, at most 8. `none` if fewer than 2 are detected |
 | 4 | The change policy: `three-class`, `two-class` or `none` ([config.md](config.md#the-table-change)) | `three-class` in a new project, and `two-class` for `lite`. In `--reconfigure`, the current policy; `none` for a file with no `[change]` table |
 | 5 | The gate: `block`, `warn` or `off`. It sets the severity of SD910. Then the approvers: the e-mails whose approval commits count, or `none` ([The approvers](#the-approvers)). `init` does not ask the question if the policy is `none`, and it does not ask the approvers for the profile `strict` | `block` in a new project, and `warn` for `lite`. In `--reconfigure`, the current gate. For the approvers, see [The approvers](#the-approvers) |
@@ -357,7 +357,7 @@ The preview starts with the 14 answers and how `init` applied each one. A line g
 
 Answer 2 writes the `[layers.<name>]` tables. Answers 4 and 5 write the `[change]` table. Answer 12 (the harness level) writes the `[harness]` table and the harness files. Answer 13 (the models) writes the `[harness.roles]` table. Answer 14 (the evals) writes the table `[evals]` and the starter files.
 
-If the level is `none`, answer 13 shows `-` and says `writes nothing`. A `note:` line follows the answers for each root that `init` did not write, and for a folder of proposals.
+If the level is `none`, answer 13 shows `-` and says `writes nothing`. A `note:` line follows the answers for the layers that `init` added to the graph and for a folder of proposals.
 
 Then the preview shows the full `spec-dna.toml` and each file to create or change:
 
@@ -542,7 +542,7 @@ A suffix with a digit, such as `:0` in a cloud model id, stays part of the model
 
 `init --reconfigure` asks the questions again. The defaults are the current values. They are the profile, the graph (`custom`), the areas, the evidence rule, the test globs, the roots and the evals state (question 14).
 
-With `custom`, `init` writes the current `[layers.<name>]` tables again, in the same order. A file that has no such tables stays without them. Another answer replaces the tables, and a root of a type that the new graph has no layer for is not written.
+With `custom`, `init` writes the current `[layers.<name>]` tables again, in the same order. A file that has no such tables stays without them. Another answer replaces the tables. If the new graph has no layer for the type of a root, `init` adds the layer, as the mapping rules above say. A second run of `init --reconfigure` reads the added layer as a current table, so it adds none twice.
 
 `init` does not change the keys that no question asks for:
 

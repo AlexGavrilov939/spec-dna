@@ -255,6 +255,11 @@ pub struct Plan {
     /// For `custom`: the graph of the current file, and true if the file has
     /// the tables `[layers]`. `None` if there is no current file.
     pub custom: Option<(Graph, bool)>,
+    /// The layers that `settle` adds to the graph of `small` or `default`,
+    /// one for each type that a root needs and the graph has no layer for.
+    /// Each is the table that `spec-dna layer add <name> --types <type>`
+    /// writes. `settle` computes the list again at each call.
+    pub extra_layers: Vec<layer::Layer>,
     /// The areas of `requirements/`. Empty: one folder.
     pub areas: Vec<String>,
     /// The answer to question 4: `[change] policy`.
@@ -395,19 +400,48 @@ pub struct Plan {
 impl Plan {
     /// The layer graph that the answer to question 2 gives.
     fn layers(&self) -> Graph {
-        match self.graph {
-            // The caller checked that there is a current file.
-            GraphChoice::Custom => self
-                .custom
-                .as_ref()
-                .map_or_else(|| Graph::implied(&[]), |c| c.0.clone()),
+        let base = match self.graph {
+            // The caller checked that there is a current file. `custom` adds
+            // no layer.
+            GraphChoice::Custom => {
+                return self
+                    .custom
+                    .as_ref()
+                    .map_or_else(|| Graph::implied(&[]), |c| c.0.clone());
+            }
             // The roll-up is off in `lite` (design 0.8.0, D50): the default
             // graph that `init` writes has no layer `summaries` there.
             GraphChoice::Default if self.profile == Profile::Lite => {
                 Graph::default_graph_without_summaries()
             }
             size => Graph::of_size(size.name()).expect("a size has a graph"),
+        };
+        if self.extra_layers.is_empty() {
+            return base;
         }
+        let mut layers = base.layers().to_vec();
+        layers.extend(self.extra_layers.iter().cloned());
+        // `settle` makes a list that fits the graph. A list that does not fit
+        // (a graph that changed after `settle`) gives the graph with no layer
+        // added.
+        Graph::new(layers).unwrap_or(base)
+    }
+
+    /// The key `types` of the new file, for `--reconfigure` with a file that
+    /// has the key: the current list, and the types of the layers that
+    /// `settle` added, as `layer add` does. Empty if the file has no list: a
+    /// file with no list allows each type.
+    fn types_list(&self) -> Vec<DocType> {
+        let mut all = self.kept_types.clone();
+        if all.is_empty() {
+            return all;
+        }
+        for t in self.extra_layers.iter().flat_map(|l| l.types.iter()) {
+            if !all.contains(t) {
+                all.push(*t);
+            }
+        }
+        all
     }
 
     /// True if the new file has the tables `[layers.*]`. `custom` keeps what
@@ -1120,6 +1154,7 @@ fn defaults(facts: &Facts, root: Option<&str>) -> Plan {
         preset: Profile::Standard,
         graph: GraphChoice::of_size(documents),
         custom: None,
+        extra_layers: Vec::new(),
         areas: facts.areas.clone(),
         change_policy: ChangePolicy::ThreeClass,
         change_gate: Gate::Block,
@@ -1616,6 +1651,14 @@ pub fn render(plan: &Plan) -> String {
         }
     }
     for k in kept_top {
+        // The list `types` grows with the types of the layers that `settle`
+        // added.
+        let grown = plan.types_list();
+        if k.starts_with("types = ") && grown.len() != plan.kept_types.len() {
+            let names: Vec<String> = grown.iter().map(|t| t.name().to_string()).collect();
+            out.push_str(&format!("types = {}\n", toml_list(&names)));
+            continue;
+        }
         out.push_str(&format!("{k}\n"));
     }
     // Rules: the answers that differ from the profile. The answers replace the
@@ -3468,49 +3511,85 @@ const RESTART: &str = "Restart Claude Code. Then check: the header shows the mai
 const RESTART_NO_ADVISOR: &str =
     "Restart Claude Code. Then check: the header shows the main model, and @ lists the agents.";
 
-/// Makes the roots fit the layer graph. A root that holds one type is not
-/// written if no layer has that type. A mixed root keeps its place, but loses
-/// its `default-type` and its status if no layer has the default type. In
-/// both cases a note says why. `custom` changes no root: the roots of the
-/// current file are the choice of the file. The call is idempotent.
+/// The words that mark the note that names the layers that `settle` adds.
+const ADDED_LAYERS_MARK: &str = "has no layer for the type of a root, so `init` adds ";
+
+/// Makes the roots and the layer graph fit each other. A root of one type, or
+/// a mixed root with a `default-type`, needs a layer that has that type. If
+/// the graph of `small` or `default` has none, `settle` adds the layer to
+/// `plan.extra_layers`: the table that `spec-dna layer add <name> --types
+/// <type>` writes, with the name that the `default` graph uses for the type.
+/// No root changes. One note names each layer that `init` added and its
+/// roots. The names of the layers that `small` and `default` have never
+/// collide with such a name, so no case drops a root. `custom` changes no
+/// root and adds no layer: the file of the project is the choice. The call
+/// is idempotent.
 fn settle(plan: &mut Plan) {
+    plan.extra_layers.clear();
+    plan.notes.retain(|n| !n.contains(ADDED_LAYERS_MARK));
     if plan.layout || plan.graph == GraphChoice::Custom {
         return;
     }
     let graph = plan.layers();
-    let has = |t: DocType| graph.layer_of_type(t).is_some();
     let choice = plan.graph.name();
-    let mut notes = Vec::new();
     // The note comes from the roots that detection found, also if the graph
     // has no layer for them.
     if has_proposals(&plan.rows) && !plan.notes.iter().any(|n| n == PROPOSALS_NOTE) {
-        notes.push(PROPOSALS_NOTE.to_string());
+        plan.notes.push(PROPOSALS_NOTE.to_string());
     }
-    plan.rows.retain_mut(|r| {
-        match r.ty {
-            Some(t) if !has(t) => {
-                notes.push(format!(
-                    "root `{}` of type `{}` is not written: the {choice} graph has no layer with that type. Choose `default` at question 2, or add a layer with `spec-dna layer add` and a root by hand",
-                    r.path,
-                    t.name()
-                ));
-                return false;
-            }
-            None if !r.no_default_type && !has(r.default_type) => {
-                notes.push(format!(
-                    "root `{}` has no `default-type`: the {choice} graph has no layer with its detected default type `{}`. A document with no type and no layer folder gives SD303",
-                    r.path,
-                    r.default_type.name()
-                ));
-                r.no_default_type = true;
-                r.status = None;
-            }
-            _ => {}
+    // The layers to add, each with the roots that need it.
+    let mut added: Vec<(layer::Layer, Vec<String>)> = Vec::new();
+    for r in &plan.rows {
+        let needs = match r.ty {
+            Some(t) => t,
+            None if !r.no_default_type => r.default_type,
+            None => continue,
+        };
+        if graph.layer_of_type(needs).is_some() {
+            continue;
         }
-        true
-    });
-    plan.notes.extend(notes);
-    // A configuration needs a root. If the graph left none, the project gets
+        if let Some((_, roots)) = added.iter_mut().find(|(l, _)| l.types.contains(&needs)) {
+            roots.push(r.path.clone());
+            continue;
+        }
+        let mut l = layer::Layer::new(&new_layer_name(needs));
+        l.types.push(needs);
+        added.push((l, vec![r.path.clone()]));
+    }
+    if !added.is_empty() {
+        let items: Vec<String> = added
+            .iter()
+            .map(|(l, roots)| {
+                format!(
+                    "`[layers.{}]` with `types = [\"{}\"]` (for the {} {})",
+                    l.name,
+                    l.types[0].name(),
+                    if roots.len() == 1 { "root" } else { "roots" },
+                    list_quoted(roots)
+                )
+            })
+            .collect();
+        let mut note = format!(
+            "the {choice} graph {ADDED_LAYERS_MARK}{}. Each layer is the table that `spec-dna layer add <name> --types <type>` writes; edit or remove it in spec-dna.toml",
+            items.join(", ")
+        );
+        // A file with a `types` list gets the new types, as `layer add` does.
+        let grown: Vec<String> = added
+            .iter()
+            .map(|(l, _)| l.types[0])
+            .filter(|t| !plan.kept_types.is_empty() && !plan.kept_types.contains(t))
+            .map(|t| t.name().to_string())
+            .collect();
+        if !grown.is_empty() {
+            note.push_str(&format!(
+                ". `init` also adds {} to the list `types`",
+                list_quoted(&grown)
+            ));
+        }
+        plan.notes.push(note);
+    }
+    plan.extra_layers = added.into_iter().map(|(l, _)| l).collect();
+    // A configuration needs a root. If the answers left none, the project gets
     // the root of a new project.
     if plan.rows.is_empty() {
         plan.rows = layout_rows(&plan.root);
@@ -3520,6 +3599,78 @@ fn settle(plan: &mut Plan) {
             plan.root
         ));
     }
+}
+
+/// For a tree that is past `init`: the note that gives the commands to fix SD303
+/// where the file has a mixed root with no `default-type`, and a detected
+/// folder of one type inside it has no layer. A layer with `--dir` gives the
+/// type to the documents of that folder. At most 2 commands. `None` if no
+/// folder needs one. The call reads only.
+fn layer_hints(detected: &[Row], roots: &[config::Root], graph: &Graph) -> Option<String> {
+    let mut cmds: Vec<String> = Vec::new();
+    let mut seen: Vec<DocType> = Vec::new();
+    for row in detected {
+        let Some(t) = row.ty else { continue };
+        if graph.layer_of_type(t).is_some() || seen.contains(&t) {
+            continue;
+        }
+        if roots.iter().any(|r| r.path == row.path) {
+            continue;
+        }
+        let Some(root) = roots.iter().find(|r| {
+            r.single_type.is_none()
+                && r.default_type.is_none()
+                && row.path.starts_with(&format!("{}/", r.path))
+        }) else {
+            continue;
+        };
+        let dir = &row.path[root.path.len() + 1..];
+        let mut name = new_layer_name(t);
+        if graph.index(&name).is_some() {
+            name = dir.replace('/', "-");
+        }
+        seen.push(t);
+        cmds.push(format!(
+            "spec-dna layer add {name} --types {} --dir {dir}",
+            t.name()
+        ));
+    }
+    if cmds.is_empty() {
+        return None;
+    }
+    let more = cmds.len().saturating_sub(2);
+    cmds.truncate(2);
+    let mut note = format!(
+        "a mixed root of spec-dna.toml has no `default-type`, and a folder inside it has a type but no layer, so its documents give SD303. Run, and commit `spec-dna.toml` and the skill: {}",
+        cmds.iter()
+            .map(|c| format!("`{c}`"))
+            .collect::<Vec<_>>()
+            .join(" and ")
+    );
+    if more > 0 {
+        note.push_str(&format!(
+            ". {more} more folder(s) need the same; run `spec-dna init --reconfigure` after these"
+        ));
+    }
+    Some(note)
+}
+
+/// The name of the layer that `settle` adds for a type: the name that the
+/// `default` graph gives to the layer of the type, or the name of the type.
+fn new_layer_name(t: DocType) -> String {
+    Graph::default_graph()
+        .layer_of_type(t)
+        .map(|i| Graph::default_graph().layers()[i].name.clone())
+        .unwrap_or_else(|| t.name().to_string())
+}
+
+/// A list of items in backticks, with commas.
+fn list_quoted(items: &[String]) -> String {
+    items
+        .iter()
+        .map(|i| format!("`{i}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The note for a folder of proposals or changes. A flat folder of them
@@ -3860,7 +4011,7 @@ fn ask(plan: &mut Plan, facts: &Facts, io: &mut Ask) -> Result<(), String> {
         .collect();
     if !outside.is_empty() && plan.graph != GraphChoice::Custom {
         io.say(&format!(
-            "    Found types that the small graph has no layer for: {}. A root of such a type is not written with the small graph.",
+            "    Found types that the small graph has no layer for: {}. `init` adds a layer for each one that a root needs, as `spec-dna layer add <name> --types <type>` does.",
             list(&outside)
         ));
     }
@@ -4536,6 +4687,12 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     settle_approvals_hook(&mut plan);
     settle_advisor(&mut plan);
     settle_report_hooks(&mut plan, !exists, own_agents);
+    if exists
+        && plan.graph == GraphChoice::Custom
+        && let Some(n) = layer_hints(&facts.rows, &repo.load_config()?.roots, &plan.layers())
+    {
+        plan.notes.push(n);
+    }
     let mut offered = before.clone();
     // The offered defaults are the defaults of the profile that was chosen.
     offered.apply_preset(plan.profile);
@@ -4578,7 +4735,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         });
     }
     refuse_links(repo, &new_harness)?;
-    let types = adapters::project_types(&plan.layers(), &plan.kept_types);
+    let types = adapters::project_types(&plan.layers(), &plan.types_list());
     changes.extend(adapter_changes(
         &disk(repo),
         &plan.adapters,
@@ -5337,6 +5494,18 @@ fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
         refuse_links(repo, h)?;
     }
     let (chosen, mut changes) = adapters_of(&disk(repo), cfg)?;
+    // A file that an old `init` wrote can have a mixed root with no
+    // `default-type` and a folder with no layer: the note gives the commands.
+    let hint = if cfg
+        .roots
+        .iter()
+        .any(|r| r.single_type.is_none() && r.default_type.is_none())
+    {
+        let (facts, _) = detect_repo(repo)?;
+        layer_hints(&facts.rows, &cfg.roots, &cfg.layers)
+    } else {
+        None
+    };
     let hrun = match &cfg.harness {
         Some(h) => {
             let mut h = h.clone();
@@ -5372,8 +5541,10 @@ fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
         if let Some(h) = &hrun {
             print_harness(h, false);
         }
-        for n in typos_note(&disk(repo))
-            .into_iter()
+        for n in hint
+            .iter()
+            .cloned()
+            .chain(typos_note(&disk(repo)))
             .chain(test_hook_notes(&disk(repo)))
         {
             println!("note: {n}");
@@ -5403,8 +5574,10 @@ fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
         report(&written, &chosen, cfg.profile, &changes);
         report_harness(hrun.as_ref(), &written);
         report_commit(&written);
-        for n in typos_note(&disk(repo))
-            .into_iter()
+        for n in hint
+            .iter()
+            .cloned()
+            .chain(typos_note(&disk(repo)))
             .chain(test_hook_notes(&disk(repo)))
         {
             println!("note: {n}");

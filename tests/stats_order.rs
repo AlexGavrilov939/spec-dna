@@ -55,6 +55,7 @@ fn an_empty_project_gives_zeros_and_no_share() {
         order(&r, &[]),
         concat!(
             "budget debt: 0 documents, 0 characters over the hard budget\n",
+            "no budget: 0 documents\n",
             "always served: 0 documents, 0 characters\n",
             "coverage: n/a (no active requirement)\n",
             "unread requirement lines: 0\n",
@@ -64,6 +65,7 @@ fn an_empty_project_gives_zeros_and_no_share() {
         order(&r, &["--json"]),
         concat!(
             r#"{"budget_debt":{"documents":0,"over":0,"types":[]},"#,
+            r#""no_budget":{"documents":0,"characters":0,"largest":[]},"#,
             r#""always_served":{"documents":0,"characters":0},"#,
             r#""coverage":{"pinned":0,"requirements":0,"percent":null},"#,
             r#""unread_requirements":{"lines":0}}"#,
@@ -453,4 +455,267 @@ fn the_help_lists_the_order_form() {
     assert_eq!(code, 0);
     assert!(out.contains("stats --order [--list] [--json]"), "{out}");
     assert!(out.contains("unread requirement lines"), "{out}");
+}
+
+/// A research document whose body has about `n` words.
+fn research(n: usize) -> String {
+    format!("# Notes\n\n{}\n", filler(n))
+}
+
+/// The ids and the sizes that the `no budget` line names.
+fn named(out: &str) -> Vec<(String, u64)> {
+    let l = line(out, "no budget:");
+    let Some((_, names)) = l.split_once("; largest: ") else {
+        return Vec::new();
+    };
+    names
+        .split(", ")
+        .map(|n| {
+            let (id, chars) = n.trim_end_matches(')').split_once(" (").unwrap();
+            (id.to_string(), chars.parse().unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn a_document_of_a_type_with_no_budget_shows_on_its_own_line() {
+    // The soft budget of an area is 400 characters here.
+    let r = Repo::with_config(&format!(
+        "{MIXED}\n[budgets.area]\nsoft = 400\nhard = 800\n"
+    ));
+    r.write("docs/research/big.md", &research(200));
+    r.write("docs/research/small.md", &research(10));
+    r.commit("base");
+    let (code, out, err) = r.run(&["check", "--all"]);
+    assert_eq!(code, 0, "no error for a research document: {out}{err}");
+
+    let out = order(&r, &[]);
+    assert_eq!(
+        line(&out, "budget debt:"),
+        "budget debt: 0 documents, 0 characters over the hard budget"
+    );
+    let names = named(&out);
+    assert_eq!(
+        names.iter().map(|n| n.0.as_str()).collect::<Vec<_>>(),
+        ["research/big", "research/small"],
+        "{out}"
+    );
+    assert!(names[0].1 >= 1000 && names[1].1 < 100, "{out}");
+    assert_eq!(
+        line(&out, "no budget:"),
+        format!(
+            "no budget: 2 documents, {} characters; largest: research/big ({}), research/small ({})",
+            names[0].1 + names[1].1,
+            names[0].1,
+            names[1].1
+        )
+    );
+    // The line comes right after the debt line, and the short form names no
+    // document in a list.
+    let lines: Vec<&str> = out.lines().collect();
+    assert!(lines[1].starts_with("no budget:"), "{out}");
+    assert_eq!(lines.len(), 5, "{out}");
+}
+
+#[test]
+fn the_line_names_the_3_largest_documents_and_counts_all() {
+    let r = Repo::with_config(MIXED);
+    for (name, n) in [("a", 10), ("b", 30), ("c", 20), ("d", 40)] {
+        r.write(&format!("docs/research/{name}.md"), &research(n));
+    }
+    r.commit("base");
+    let out = order(&r, &[]);
+    let names = named(&out);
+    assert_eq!(
+        names.iter().map(|n| n.0.as_str()).collect::<Vec<_>>(),
+        ["research/d", "research/b", "research/c"],
+        "{out}"
+    );
+    assert!(
+        line(&out, "no budget:").starts_with("no budget: 4 documents, "),
+        "{out}"
+    );
+    assert!(!out.contains("research/a"), "{out}");
+}
+
+#[test]
+fn equal_documents_come_in_the_order_of_their_ids() {
+    let r = Repo::with_config(MIXED);
+    for name in ["c", "a", "b"] {
+        r.write(&format!("docs/research/{name}.md"), &research(10));
+    }
+    r.commit("base");
+    let out = order(&r, &[]);
+    let ids: Vec<String> = named(&out).into_iter().map(|n| n.0).collect();
+    assert_eq!(ids, ["research/a", "research/b", "research/c"], "{out}");
+}
+
+#[test]
+fn a_corpus_with_no_such_document_says_so() {
+    let r = Repo::with_config(&format!("{MIXED}\n{SMALL}"));
+    let item = format!("- **flow**: The pump SHALL move water. {}\n", filler(60));
+    r.write("docs/requirements/pumps.md", &requirements("active", &item));
+    r.commit("base");
+    let out = order(&r, &["--list"]);
+    assert_eq!(line(&out, "no budget:"), "no budget: 0 documents");
+    let json = order(&r, &["--json"]);
+    assert!(
+        json.contains("\"no_budget\":{\"documents\":0,\"characters\":0,\"largest\":[]}"),
+        "{json}"
+    );
+}
+
+#[test]
+fn a_stub_a_generated_index_and_a_type_with_a_budget_are_not_counted() {
+    let r = Repo::with_config(MIXED);
+    r.write("docs/research/big.md", &research(100));
+    r.write(
+        "docs/research/moved.md",
+        &format!(
+            "---\nmoved-to: research/big\n---\n# Moved\n\n{}\n",
+            filler(300)
+        ),
+    );
+    r.commit("base");
+    let (code, out, err) = r.run(&["index", "docs/research"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let index = r.read("docs/research/README.md");
+    assert!(index.contains("generated: spec-dna index"), "{index}");
+    r.write(
+        "docs/rules/plain.md",
+        "---\nstatus: active\n---\n# A rule\n\nEach valve has a label.\n",
+    );
+    let out = order(&r, &[]);
+    let names = named(&out);
+    assert_eq!(
+        names.iter().map(|n| n.0.as_str()).collect::<Vec<_>>(),
+        ["research/big"],
+        "{out}"
+    );
+    assert!(
+        line(&out, "no budget:").starts_with("no budget: 1 document, "),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_budget_in_the_configuration_takes_a_type_out_of_the_line() {
+    let r = Repo::with_config(&format!(
+        "{MIXED}\n[budgets.research]\nsoft = 100\nhard = 200\n"
+    ));
+    r.write("docs/research/big.md", &research(200));
+    r.commit("base");
+    let out = order(&r, &[]);
+    assert_eq!(line(&out, "no budget:"), "no budget: 0 documents");
+    assert!(
+        line(&out, "budget debt:").starts_with("budget debt: 1 document, "),
+        "{out}"
+    );
+}
+
+#[test]
+fn list_names_the_documents_over_the_soft_budget_of_an_area() {
+    let r = Repo::with_config(&format!(
+        "{MIXED}\n[budgets.area]\nsoft = 400\nhard = 800\n"
+    ));
+    r.write("docs/research/big.md", &research(200));
+    r.write("docs/research/mid.md", &research(60));
+    r.write("docs/research/small.md", &research(10));
+    r.commit("base");
+    let out = order(&r, &["--list"]);
+    let big = named(&out)[0].1;
+    let mid = named(&out)[1].1;
+    assert!(big > 400 && mid > 100 && mid < 400, "{out}");
+    let listed: Vec<&str> = out
+        .lines()
+        .skip_while(|l| !l.starts_with("no budget:"))
+        .skip(1)
+        .take_while(|l| l.starts_with("  "))
+        .collect();
+    assert_eq!(
+        listed,
+        [format!(
+            "  research/big: {big} characters, over the size of 400"
+        )]
+    );
+
+    let json = order(&r, &["--list", "--json"]);
+    assert!(
+        json.contains(&format!(
+            "\"reference\":400,\"items\":[{{\"id\":\"research/big\",\"type\":\"research\",\"chars\":{big}}}]}}"
+        )),
+        "{json}"
+    );
+    // Without --list, no item and no size.
+    let out = order(&r, &[]);
+    assert!(!out.contains("over the size"), "{out}");
+    assert!(!order(&r, &["--json"]).contains("reference"));
+}
+
+#[test]
+fn with_no_area_budget_list_uses_the_largest_hard_budget_of_a_type() {
+    // The default largest hard budget is 28,000 characters (`procedure`).
+    let r = Repo::with_config(MIXED);
+    r.write("docs/research/big.md", &research(6000));
+    r.write("docs/research/mid.md", &research(3000));
+    r.commit("base");
+    let out = order(&r, &["--list"]);
+    assert!(
+        out.contains("\n  research/big: ") && out.contains(" characters, over the size of 28000\n"),
+        "{out}"
+    );
+    assert!(!out.contains("  research/mid: "), "{out}");
+}
+
+#[test]
+fn the_json_key_comes_after_the_debt_and_the_old_keys_stay() {
+    let r = Repo::with_config(MIXED);
+    r.write("docs/research/big.md", &research(10));
+    r.commit("base");
+    let json = order(&r, &["--json"]);
+    let at = |k: &str| {
+        json.find(&format!("\"{k}\":"))
+            .unwrap_or_else(|| panic!("{json}"))
+    };
+    assert!(
+        at("budget_debt") < at("no_budget")
+            && at("no_budget") < at("always_served")
+            && at("always_served") < at("coverage")
+            && at("coverage") < at("unread_requirements"),
+        "{json}"
+    );
+    assert!(
+        json.contains("\"no_budget\":{\"documents\":1,\"characters\":"),
+        "{json}"
+    );
+}
+
+#[test]
+fn a_large_document_with_no_budget_gives_no_exit_code_and_no_finding() {
+    let r = Repo::with_config(MIXED);
+    r.write("docs/research/big.md", &research(20000));
+    r.commit("base");
+    let (code, out, err) = r.run(&["stats", "--order", "--list"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.is_empty(), "{err}");
+}
+
+#[test]
+fn a_large_document_with_no_valid_type_is_on_the_line_too() {
+    // A mixed root with no rule for the place of the file: SD303, no type.
+    let r = Repo::with_config(MIXED);
+    r.write("docs/notes/big.md", &research(2000));
+    r.commit("base");
+    let (_, out, err) = r.run(&["check", "--all"]);
+    assert!(format!("{out}{err}").contains("SD303"), "{out}{err}");
+    let out = order(&r, &[]);
+    let names = named(&out);
+    assert_eq!(names.len(), 1, "{out}");
+    assert_eq!(names[0].0, "notes/big", "{out}");
+    assert!(names[0].1 > 5000, "{out}");
+    let json = order(&r, &["--json"]);
+    assert!(
+        json.contains("\"largest\":[{\"id\":\"notes/big\",\"type\":\"none\",\"chars\":"),
+        "{json}"
+    );
 }

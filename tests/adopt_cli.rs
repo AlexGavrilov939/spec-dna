@@ -515,8 +515,11 @@ fn the_word_list_of_the_language_applies() {
     let (_, out, _) = adopt(&r, &["--dry-run"]);
     assert!(out.contains("word \"grundsätze\""), "{out}");
     assert!(out.contains("word \"invariants\""), "{out}");
-    // The list of another language does not apply.
-    assert!(!out.contains("правила"), "{out}");
+    // The list of another language does not apply. The `no budget` line of
+    // `stats --order` names each research document, so only the candidates
+    // are read.
+    let candidates = out.split("stats --order").next().unwrap();
+    assert!(!candidates.contains("правила"), "{out}");
 }
 
 // SD907 ----------------------------------------------------------------------
