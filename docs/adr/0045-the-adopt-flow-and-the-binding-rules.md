@@ -117,7 +117,7 @@ This ADR amends no accepted text. ADR 0001, amendment of 2026-11-08 (0.2.0), ite
 
 ### 2026-12-15: the interface of `adopt` and a line of `stats --order` (0.10.0)
 
-Status: proposed. The owner accepts it.
+Status: accepted under the owner's word of 2026-12-16.
 
 The build made these choices of the interface. These rules apply in place of the named text:
 

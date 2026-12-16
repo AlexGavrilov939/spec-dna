@@ -140,4 +140,4 @@ This ADR amends [ADR 0001](0001-information-model.md). ADR 0001 is accepted, so 
 
 ### 2026-12-15: the layers that `init` adds (0.10.0)
 
-[ADR 0052](0052-the-layers-that-init-adds.md), which is proposed, amends "Layer graph" and D6 of the design of 0.6.0.
+[ADR 0052](0052-the-layers-that-init-adds.md), which is accepted, amends "Layer graph" and D6 of the design of 0.6.0.
