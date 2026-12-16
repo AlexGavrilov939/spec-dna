@@ -39,11 +39,19 @@ fn words(text: &str) -> impl Iterator<Item = String> + '_ {
         .map(str::to_lowercase)
 }
 
+/// The largest length of a term, in characters. `terms` cuts a longer word to
+/// this length, so the match, the echo of the terms and the size of the output
+/// have a bound that does not depend on the query. A real word is shorter.
+pub const MAX_TERM_CHARS: usize = 64;
+
 /// Returns the distinct terms of a query, in the order that they first occur.
-/// A term is a word of at least 2 characters that is not a function word.
+/// A term is a word of at least 2 characters that is not a function word. A
+/// word of more than `MAX_TERM_CHARS` characters is cut to that length before
+/// the other checks, so 2 long words with the same start are 1 term.
 pub fn terms(query: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for w in words(query) {
+        let w: String = w.chars().take(MAX_TERM_CHARS).collect();
         if w.chars().count() >= 2 && !STOP.contains(&w.as_str()) && !out.contains(&w) {
             out.push(w);
         }
@@ -54,7 +62,9 @@ pub fn terms(query: &str) -> Vec<String> {
 /// The largest number of terms that a search uses. The rank compares each word
 /// of each section with each term, so the search time grows with the number of
 /// terms. The agent text asks for 2 to 4 words in each search (ADR 0046), so 40
-/// terms leave room for a whole task question.
+/// terms leave room for a whole task question. Each term has at most
+/// `MAX_TERM_CHARS` characters, so the terms together have at most
+/// `MAX_TERMS * MAX_TERM_CHARS` characters.
 pub const MAX_TERMS: usize = 40;
 
 /// Returns the terms of a query that the search uses, and the number of terms

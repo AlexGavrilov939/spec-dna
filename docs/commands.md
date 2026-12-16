@@ -567,7 +567,7 @@ With `--query` (the task in plain words) and a target, the sections that match i
 
 The rank gives a section that matches more weight for each word of the query that the title of its document has. 2 words match if they are equal. They also match if the first one starts the second one, has 4 characters or more, and the second one has at most 3 more characters. If 1 of the 2 words has a letter outside ASCII, they also match if their common start has 4 characters or more, and each word has at most 3 more characters than it.
 
-`--query` uses at most 40 terms. `context` drops the function words and the repeats first, and then keeps the first 40 terms in the order of the query. With more terms, the text output has the line `<!-- N more terms of the query were not used (limit 40) -->` (for 1 term: `<!-- 1 more term of the query was not used (limit 40) -->`), and `--json` has the key `ignored_terms`, a number, after `query`. A query of 40 terms or fewer has neither. In a search, the budget counts the line. With a target, the budget does not count it, as for the other comment lines.
+`--query` uses at most 40 terms. `context` drops the function words and the repeats first, and then keeps the first 40 terms in the order of the query. With more terms, the text output has the line `<!-- N more terms of the query were not used (limit 40) -->` (for 1 term: `<!-- 1 more term of the query was not used (limit 40) -->`), and `--json` has the key `ignored_terms`, a number, after `query`. A query of 40 terms or fewer has neither. A term longer than 64 characters is cut to 64 characters for the match. The first line of the text output shows each term cut to 40 characters, with `...` after a cut term. In a search, the budget counts the line. With a target, the budget does not count it, as for the other comment lines.
 
 ### Search with no target
 
@@ -593,7 +593,7 @@ Each item has the id, the type, the size in characters and the title of its docu
 - The line of an inactive document ends with its status and its successors, as a stub line does: ``[<status>; successor: `<id>`]``, or `[<status>]` with no successor.
 - A stub of `mv` and a generated index are in no list.
 - `--group` keeps its meaning, and one line counts the documents of another area that match, the inactive ones too.
-- The output stays inside `context.budget`, or `--budget`. The lines of the documents come first, and the headings take the room that is left. One line says how many lines did not fit. The first line and the note lines, the line of the term limit included, are always there.
+- The output stays inside `context.budget`, or `--budget`. The lines of the documents come first, and the headings take the room that is left. One line says how many lines did not fit. The first line and the note lines, the line of the term limit included, are always there. The first line is short: it shows at most 40 terms.
 - A query of function words only matches nothing. The first list is still there.
 - The same input gives the same output.
 
@@ -3153,6 +3153,10 @@ The message names the file, the rule and the supported version. An `openspec/` f
 Each command that writes a file in the repository checks each path before its first write. If a path is, or goes through, a symbolic link, or leaves the repository, the command names the path and the link, writes no file and exits with code 1. The rule applies to `init`, `upgrade`, `adopt`, `import`, `new`, `layer add`, `refresh`, `mv`, `history`, `index`, `approve`, `accept`, `finish`, `evidence stamp`, `evidence run`, `eval pack` and `eval run`. `eval pack` checks the folder `<[evals] dir>/pack` and each file in it. `eval run` checks the folder of its results and the file of `--resume` before the first run. `evidence run` runs its program before the check. When the refusal comes, the program has run, and no report gets a stamp.
 
 With `--dry-run`, `init`, `upgrade`, `adopt`, `import`, `finish` and `mv <doc> --split` check too, so their preview is the preview of a write. The other commands check only when they write.
+
+A dangling symbolic link at the path of a document, inside a document root, is an exception. A command that reads the corpus (for example `check`, `mv` and `history`) fails at that read with exit code 4 and the name of the path, and writes nothing. The check above does not run then.
+
+The exit code of a path that leaves the repository, with `..` or as an absolute path, depends on where the path comes from. A path that the command takes as an argument, and that must be a document id, a folder below a root or a folder below the repository, gives exit code 2 (usage error). These are `new`, `eval run --out`, `eval run --resume`, and `index` or `history` with a path that is under no document root. `mv` and `history` build the destination below a root from the argument, so a destination with `..` or an absolute path reaches the check of the write or the preservation check, and gives exit code 1. A path that the command builds itself, and that leaves the repository, gives exit code 1.
 
 A command replaces a file in 2 steps: it writes a new temporary file, then it renames that file to the path. The new file has the mode of the old file.
 

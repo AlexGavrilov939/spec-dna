@@ -5118,6 +5118,41 @@ fn link_in(repo: &Repo, changes: &[Change]) -> Option<(String, String)> {
     None
 }
 
+/// True if the link at `at` (a path in the repository) with the text `to`
+/// names the file `AGENTS.md` of the repository root. The text is relative to
+/// the folder of the link, or absolute. The check compares the resolved
+/// paths, so `./AGENTS.md`, `sub/../AGENTS.md` and an absolute path of the
+/// file are the same file.
+fn names_agents_file(repo: &Repo, at: &str, to: &str) -> bool {
+    use std::path::{Component, Path, PathBuf};
+    // The existing part resolves with the file system. A part that does not
+    // exist is normalized in the text, so `.` and `..` do not matter.
+    fn resolve(p: &Path) -> PathBuf {
+        if let Ok(c) = std::fs::canonicalize(p) {
+            return c;
+        }
+        let mut out = PathBuf::new();
+        for part in p.components() {
+            match part {
+                Component::ParentDir => {
+                    out.pop();
+                }
+                Component::CurDir => {}
+                other => out.push(other.as_os_str()),
+            }
+        }
+        match (out.parent(), out.file_name()) {
+            (Some(dir), Some(name)) => std::fs::canonicalize(dir)
+                .map(|d| d.join(name))
+                .unwrap_or(out),
+            _ => out,
+        }
+    }
+    let at_dir = Path::new(at).parent().unwrap_or(Path::new(""));
+    let target = repo.root.join(at_dir).join(to);
+    resolve(&target) == resolve(&repo.root.join(adapters::AGENTS))
+}
+
 /// Stops `init` if a path of the changes is, or goes through, a link. The
 /// refusal says what to do. A `CLAUDE.md` that is a link to `AGENTS.md` gets
 /// the file with the import: with that file, `init` writes its line in
@@ -5127,10 +5162,7 @@ fn refuse_change_links(repo: &Repo, changes: &[Change]) -> Result<(), Fatal> {
     match crate::mv::refuse_links(repo, "init", changes.iter().map(|c| c.path.as_str())) {
         Err(Fatal::Refused(m)) if m.contains("symbolic link") => {
             let end = match link_in(repo, changes) {
-                Some((at, to))
-                    if at == adapters::CLAUDE
-                        && (to == adapters::AGENTS || to == "./AGENTS.md") =>
-                {
+                Some((at, to)) if at == adapters::CLAUDE && names_agents_file(repo, &at, &to) => {
                     ". Replace the link with a file that holds the line `@AGENTS.md`, then run `spec-dna init` again. Claude Code reads `AGENTS.md` through this import"
                 }
                 _ => ". Replace the link with a file or a folder, then run `spec-dna init` again",

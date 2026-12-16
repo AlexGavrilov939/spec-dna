@@ -91,6 +91,9 @@ pub struct Opts {
     /// The type of a new destination. Default: the type of its root, or
     /// `research` for the history of a decision, or the type of the source.
     pub ty: Option<DocType>,
+    /// The name of the command in a refusal. `None` is `mv`. `history` sets
+    /// its own name.
+    pub command: Option<&'static str>,
 }
 
 enum Part {
@@ -140,7 +143,7 @@ pub fn run(
         add_headings: false,
     };
     let planned = plan(repo, config, c, base, parts, dest, &how)?;
-    write_all(repo, &planned.changed)?;
+    write_all(repo, opts.command.unwrap_or("mv"), &planned.changed)?;
     Ok(planned.split)
 }
 
@@ -163,11 +166,11 @@ struct Planned {
     headings: Vec<String>,
 }
 
-fn write_all(repo: &Repo, changed: &HashMap<String, String>) -> Result<(), Fatal> {
+fn write_all(repo: &Repo, command: &str, changed: &HashMap<String, String>) -> Result<(), Fatal> {
     let mut paths: Vec<&String> = changed.keys().collect();
     paths.sort();
     // A link in a path stops the move before the first write.
-    crate::mv::refuse_links(repo, "mv", paths.iter().map(|p| p.as_str()))?;
+    crate::mv::refuse_links(repo, command, paths.iter().map(|p| p.as_str()))?;
     for p in paths {
         let at = repo.root.join(p);
         if let Some(dir) = at.parent() {
@@ -736,7 +739,7 @@ pub fn run_sections(
         let paths = changed.keys().map(String::as_str);
         crate::mv::refuse_links(repo, "mv", paths)?;
     } else {
-        write_all(repo, &changed)?;
+        write_all(repo, "mv", &changed)?;
     }
     Ok(out)
 }

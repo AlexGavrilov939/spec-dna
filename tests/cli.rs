@@ -8317,6 +8317,40 @@ fn init_with_a_configuration_refuses_a_link_before_the_preview() {
     }
 }
 
+/// A `CLAUDE.md` link that names the `AGENTS.md` of the repository with an
+/// absolute path, or with a `..` part, gets the same advice as the plain name.
+#[cfg(unix)]
+#[test]
+fn init_gives_the_agents_advice_for_each_form_of_the_link_to_agents_md() {
+    let advice = "Replace the link with a file that holds the line `@AGENTS.md`";
+    for form in ["absolute", "dotdot", "dotdot-no-folder", "dangling"] {
+        let r = Repo::empty();
+        if form != "dangling" {
+            r.write("AGENTS.md", "# Agents\n");
+        }
+        if form == "dotdot" {
+            fs::create_dir(r.dir.join("sub")).unwrap();
+        }
+        let to = match form {
+            "absolute" => r.dir.join("AGENTS.md").to_string_lossy().into_owned(),
+            _ => "sub/../AGENTS.md".to_string(),
+        };
+        std::os::unix::fs::symlink(&to, r.dir.join("CLAUDE.md")).unwrap();
+        r.commit("a link");
+        let (code, out, err) = init_without_harness_with(&r, &["--dry-run"]);
+        assert_eq!(code, 1, "{form}: {out}{err}");
+        assert!(err.contains(advice), "{form}: {err}");
+    }
+    // A link to another file in the same folder keeps the generic ending.
+    let r = Repo::empty();
+    r.write("real.md", "# Real\n");
+    std::os::unix::fs::symlink("sub/../real.md", r.dir.join("CLAUDE.md")).unwrap();
+    r.commit("a link");
+    let (code, out, err) = init_without_harness_with(&r, &["--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(!err.contains("@AGENTS.md"), "{err}");
+}
+
 /// A link that is not `CLAUDE.md` to `AGENTS.md` gets the generic ending.
 #[cfg(unix)]
 #[test]

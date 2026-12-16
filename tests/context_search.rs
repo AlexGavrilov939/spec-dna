@@ -1391,3 +1391,88 @@ fn the_limit_keeps_the_terms_that_a_section_has_if_they_are_in_the_first_40() {
     late.push("valve".into());
     assert!(found(&late).is_empty(), "{late:?}");
 }
+
+/// The most characters that the header of a search can have above the budget:
+/// 40 terms of at most 40 characters and `...`, each with 1 space, and 300
+/// characters for the rest of the header line and the notes.
+const HEADER_BOUND: usize = 40 * (40 + 3 + 1) + 300;
+
+#[test]
+fn the_header_of_a_search_echoes_at_most_40_characters_of_each_term() {
+    let r = project();
+    // 40 distinct words of 35 characters: the header shows them in full.
+    let long: Vec<String> = (0..40)
+        .map(|i| format!("q{i:02}{}", "z".repeat(32)))
+        .collect();
+    assert!(long.iter().all(|w| w.chars().count() == 35));
+    let out = ok(
+        &r,
+        &["context", "--query", &long.join(" "), "--budget", "300"],
+    );
+    let n = out.chars().count();
+    assert!(
+        n <= 300 + HEADER_BOUND,
+        "{n} is above the budget plus the bound {HEADER_BOUND}: {out}"
+    );
+    assert_eq!(shown_terms(&out, false), long, "{out}");
+    // Words of 100 characters: the header cuts each term to 40 characters.
+    let huge: Vec<String> = (0..40)
+        .map(|i| format!("q{i:02}{}", "z".repeat(98)))
+        .collect();
+    let out = ok(
+        &r,
+        &["context", "--query", &huge.join(" "), "--budget", "300"],
+    );
+    assert!(out.chars().count() <= 300 + HEADER_BOUND, "{out}");
+    let cut: Vec<String> = huge.iter().map(|w| format!("{}...", &w[..40])).collect();
+    assert_eq!(shown_terms(&out, false), cut, "{out}");
+    // The same holds for a request with a target.
+    let out = ok(
+        &r,
+        &["context", "requirements/valves", "--query", &huge.join(" ")],
+    );
+    assert_eq!(shown_terms(&out, false), cut, "{out}");
+}
+
+#[test]
+fn one_word_of_200000_characters_gives_a_small_output() {
+    let r = project();
+    let word = "a".repeat(200_000);
+    let query = format!("{word} valve");
+    for args in [
+        vec!["context", "--query", &query, "--budget", "500"],
+        vec!["context", "--query", &query, "--budget", "500", "--json"],
+        vec!["context", "requirements/valves", "--query", &query],
+    ] {
+        let out = ok(&r, &args);
+        assert!(out.len() < 4_000, "{args:?}: {} bytes", out.len());
+    }
+    // The term is cut to 64 characters for the match, and to 40 in the header.
+    let out = ok(&r, &["context", "--query", &word, "--budget", "500"]);
+    assert_eq!(
+        shown_terms(&out, false),
+        [format!("{}...", "a".repeat(40))],
+        "{out}"
+    );
+    let out = ok(&r, &["context", "--query", &word, "--json"]);
+    assert_eq!(shown_terms(&out, true), ["a".repeat(64)], "{out}");
+}
+
+#[test]
+fn a_term_of_64_characters_or_less_is_not_cut() {
+    let r = project();
+    // 2 words with the same first 64 characters are 1 term.
+    let (a, b) = (
+        format!("{}x", "k".repeat(64)),
+        format!("{}y", "k".repeat(64)),
+    );
+    let out = ok(&r, &["context", "--query", &format!("{a} {b}"), "--json"]);
+    assert_eq!(shown_terms(&out, true), ["k".repeat(64)], "{out}");
+    // A normal query is the same with a budget that has room.
+    let out = ok(&r, &["context", "--query", QUERY_30, "--budget", "8000"]);
+    assert_eq!(
+        shown_terms(&out, false),
+        QUERY_30.split(' ').collect::<Vec<_>>(),
+        "{out}"
+    );
+}

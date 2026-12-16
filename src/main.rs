@@ -4190,7 +4190,7 @@ fn split_opts(a: &Args) -> Result<split::Opts, Fatal> {
             ))
         })?),
     };
-    Ok(split::Opts { ty })
+    Ok(split::Opts { ty, command: None })
 }
 
 fn mv(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
@@ -4563,6 +4563,7 @@ fn history(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     args.push(dest);
     let opts = split::Opts {
         ty: Some(model::DocType::Research),
+        command: Some("history"),
     };
     let m = mv::run(repo, &cfg, &c, base.as_ref(), &args, &opts, false)?;
     report_move(&m, a.json);

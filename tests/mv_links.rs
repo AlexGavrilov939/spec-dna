@@ -150,6 +150,26 @@ fn a_split_through_a_link_is_refused_and_a_normal_folder_works() {
 }
 
 #[test]
+fn history_through_a_link_is_refused_and_names_history() {
+    let files = [("docs/decisions/kind.md", KIND)];
+    let c = case("history", "research", true, &files);
+    let args = ["history", "decisions/kind", "docs/research/kind-history.md"];
+    assert_refused(&c, &args, "research");
+    let (_, _, err) = c.repo.run(&args);
+    assert!(
+        err.contains("history does not write or move through a link"),
+        "{err}"
+    );
+    assert!(!err.contains("mv does not"), "{err}");
+    // A normal folder works.
+    let c = case("history-ok", "research", false, &files);
+    let (code, out, err) = c
+        .repo
+        .run(&["history", "decisions/kind", "research/kind-history"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
 fn the_printed_size_of_a_split_part_is_the_size_of_the_new_file() {
     let files = [("docs/decisions/kind.md", KIND)];
     let c = case("size", "research", false, &files);

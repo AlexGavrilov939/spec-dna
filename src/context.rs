@@ -2589,7 +2589,7 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
     let query = a
         .query
         .as_ref()
-        .map_or(String::new(), |q| format!(" (query: {})", q.join(" ")));
+        .map_or(String::new(), |q| format!(" (query: {})", echo_terms(q)));
     let head = format!(
         "<!-- spec-dna context {}: {}{query}; {full} sections in full, {stubs} listed; {} of {} characters; about {} tokens (estimated) -->\n\n",
         crate::adapters::VERSION,
@@ -2821,6 +2821,26 @@ fn fit(
     (listed, with_headings, dropped)
 }
 
+/// The most characters of one term in the header of a search. The header shows
+/// each longer term cut to this length, with `...` after it. With the limits
+/// `rank::MAX_TERMS` and `rank::MAX_TERM_CHARS`, the echo of the terms has at
+/// most `MAX_TERMS * (ECHO_TERM_CHARS + 3 + 1)` characters, with the spaces.
+const ECHO_TERM_CHARS: usize = 40;
+
+/// The terms for the header: separated by a space, each cut to
+/// `ECHO_TERM_CHARS` characters. The header is not a list of the terms for the
+/// rank: the JSON output has them.
+fn echo_terms(terms: &[String]) -> String {
+    let cut: Vec<String> = terms
+        .iter()
+        .map(|t| match t.char_indices().nth(ECHO_TERM_CHARS) {
+            Some((i, _)) => format!("{}...", &t[..i]),
+            None => t.clone(),
+        })
+        .collect();
+    cut.join(" ")
+}
+
 fn comment_line(text: &str) -> String {
     format!("<!-- {text} -->\n")
 }
@@ -2881,7 +2901,7 @@ pub fn search(
         })
         .collect();
 
-    let terms = query.terms.join(" ");
+    let terms = echo_terms(&query.terms);
     let head = |used: usize, tokens: usize| {
         format!(
             "<!-- spec-dna context {}: search (query: {terms}); {used} of {budget} characters; about {tokens} tokens (estimated); read with `spec-dna show <id>#<anchor>` -->\n",
