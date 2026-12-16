@@ -65,6 +65,33 @@ status: approved
 - `README.md` The commands and the version.
 - `docs/install.md` The version.
 - `CHANGELOG.md` The entry of the version.
+- `.claude/agents/ownership.md` The owner of each new module and path.
+- `bench/results/retrieval-search-title-weight.json` The retrieval measurement for the weight of the title.
+- `bench/retrieval/**` The retrieval benchmark and its page.
+- `docs/adr/0005-layout-and-layers.md` The pointer to ADR 0052.
+- `docs/adr/0045-the-adopt-flow-and-the-binding-rules.md` The amendment of the flow.
+- `docs/adr/0046-search-with-no-target.md` The amendment of the search.
+- `docs/adr/0047-budget-debt-and-the-split-of-a-document.md` The amendment of the budget debt.
+- `docs/adr/0049-the-release-condition-of-0-10-0.md` The amendment of the gate count.
+- `docs/adr/0052-the-layers-that-init-adds.md` The layers that `init` adds (a new file).
+- `docs/dev/0.10.0.md` The design notes of the version.
+- `docs/evals.md` The result file of `eval run` and its link check.
+- `docs/harness.md` The agent text and its size.
+- `docs/troubleshooting.md` The refusal on a link.
+- `src/accept.rs` The link check of the acceptance record.
+- `src/approve.rs` The link check of an approval.
+- `src/eval_pack.rs` The link check of the pack.
+- `src/finish.rs` The temporary file of the plan write.
+- `src/harness.rs` The text of the agent line, in its test module.
+- `src/index.rs` The temporary file of the cache.
+- `src/report.rs` The link check of a stamped report.
+- `tests/accept_cmd.rs`, `tests/approve_cmd.rs`, `tests/branch_approval.rs` The link checks of the record and of the approval.
+- `tests/context_layers.rs`, `tests/init_graph.rs`, `tests/layer_cmd.rs` The layers that `init` adds.
+- `tests/eval_ab.rs`, `tests/eval_pack.rs`, `tests/eval_run.rs`, `tests/evidence_reports.rs`, `tests/rollup_refresh.rs` The link checks of the writes.
+- `tests/mv_links.rs` The link and temporary-file checks of `mv` (a new file).
+- `tests/outside_helper.rs` The test of the helper that proves a write stays inside the repository (a new file).
+- `tests/common/outside.rs` The helper that proves a write stays inside the repository (a new file).
+- `tests/fixtures/upgrade/**` The synthetic projects of 0.9.3 for the `upgrade` tests (110 files, all synthetic).
 
 ## Order
 
