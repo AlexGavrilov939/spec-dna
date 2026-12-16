@@ -1049,6 +1049,9 @@ fn read_result_file(repo: &Repo, file: &str) -> Result<json::Value, Fatal> {
             "give a result file below the repository root, with no `..` and the end `.json`".into(),
         ));
     }
+    // The run writes its result into this file again. A link in its path is a
+    // refusal now, before a run costs money.
+    crate::mv::refuse_links(repo, "eval run", [file])?;
     let text = fs::read(repo.root.join(file)).map_err(|e| bad(format!("cannot read it ({e})")))?;
     let text = String::from_utf8(text).map_err(|_| bad("it is not UTF-8".into()))?;
     json::parse(&text).map_err(|e| bad(format!("it is not valid JSON ({e})")))

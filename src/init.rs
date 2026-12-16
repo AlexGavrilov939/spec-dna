@@ -4904,6 +4904,9 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     )?;
     let (skeleton, skeleton_notes) = skeleton_changes(repo, &plan, &parsed.evidence_tests);
     changes.extend(skeleton);
+    // The check of the links comes before the preview, also with `--dry-run`:
+    // a preview must not show a write that the run refuses.
+    refuse_change_links(repo, &changes)?;
     plan.notes.extend(skeleton_notes);
     let pack_exists = repo.root.join(&plan.evals_table.dir).join("pack").exists();
     profile_notes(&mut plan, pack_exists);
@@ -5088,8 +5091,61 @@ fn evals_commands(written: &[String]) -> Vec<String> {
     }
 }
 
+/// The first link in the path of a change: its place in the repository and
+/// the text that it names.
+fn link_in(repo: &Repo, changes: &[Change]) -> Option<(String, String)> {
+    for c in changes {
+        let mut cur = repo.root.clone();
+        let mut shown = String::new();
+        for part in c.path.split('/') {
+            cur.push(part);
+            if !shown.is_empty() {
+                shown.push('/');
+            }
+            shown.push_str(part);
+            match std::fs::symlink_metadata(&cur) {
+                Ok(m) if m.file_type().is_symlink() => {
+                    let to = std::fs::read_link(&cur)
+                        .map(|t| t.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    return Some((shown, to));
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+    }
+    None
+}
+
+/// Stops `init` if a path of the changes is, or goes through, a link. The
+/// refusal says what to do. A `CLAUDE.md` that is a link to `AGENTS.md` gets
+/// the file with the import: with that file, `init` writes its line in
+/// `AGENTS.md` only. `init` runs this check before the preview, also with
+/// `--dry-run`, and `apply` runs it again before the first write.
+fn refuse_change_links(repo: &Repo, changes: &[Change]) -> Result<(), Fatal> {
+    match crate::mv::refuse_links(repo, "init", changes.iter().map(|c| c.path.as_str())) {
+        Err(Fatal::Refused(m)) if m.contains("symbolic link") => {
+            let end = match link_in(repo, changes) {
+                Some((at, to))
+                    if at == adapters::CLAUDE
+                        && (to == adapters::AGENTS || to == "./AGENTS.md") =>
+                {
+                    ". Replace the link with a file that holds the line `@AGENTS.md`, then run `spec-dna init` again. Claude Code reads `AGENTS.md` through this import"
+                }
+                _ => ". Replace the link with a file or a folder, then run `spec-dna init` again",
+            };
+            Err(Fatal::Refused(format!("{m}{end}")))
+        }
+        other => other,
+    }
+}
+
 /// Writes the changes. Returns the paths.
 fn apply(repo: &Repo, changes: &[Change]) -> Result<Vec<String>, Fatal> {
+    // A link in the path of a change is a refusal. The check comes before the
+    // first change, so a refusal changes nothing.
+    refuse_change_links(repo, changes)?;
     let mut written = Vec::new();
     for c in changes {
         let p = repo.root.join(&c.path);
@@ -5669,6 +5725,8 @@ fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
         }
         None => None,
     };
+    // Before the preview, also with `--dry-run`.
+    refuse_change_links(repo, &changes)?;
     if o.dry_run {
         if o.json {
             println!(

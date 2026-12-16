@@ -877,6 +877,11 @@ fn the_usage_errors_stay() {
             err.contains("`context` needs a target id, path, or --path"),
             "{args:?}: {err}"
         );
+        // The message names the search.
+        assert!(
+            err.contains("`--query \"<words>\"` searches with no target"),
+            "{args:?}: {err}"
+        );
     }
     for args in [
         &["context", "--query"][..],
@@ -1191,4 +1196,198 @@ fn a_change_of_the_profile_gives_sd502_for_the_line_until_init_writes_it_again()
     let (code, out, err) = run(&r, &["check", "--all"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(!out.contains("SD502"), "{out}");
+}
+
+/// The first `n` distinct words that the limit tests use. A word has 6 letters.
+/// No word is the prefix of another word, so no word matches another word.
+fn words(n: usize) -> Vec<String> {
+    let letters = [
+        "b", "d", "f", "g", "k", "l", "m", "n", "p", "r", "s", "t", "v", "z",
+    ];
+    let vowels = ["a", "e", "i", "o", "u"];
+    let mut out = Vec::new();
+    'all: for a in letters {
+        for b in letters {
+            for c in letters {
+                for v in vowels {
+                    out.push(format!("{a}{v}{b}{v}{c}x"));
+                    if out.len() == n {
+                        break 'all;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The query of the golden tests: 30 words, of which 8 are in the project.
+const QUERY_30: &str = "close valve water bed pump stop frost name file zone stick minute controller flush drain restart backoff limit gate summary field notes finding purpose requirement rule step area seen rank";
+
+/// Compares the output with the golden file. The file has `VERSION` in place of
+/// the version of the binary. `UPDATE_GOLDEN=1` writes the file.
+fn golden(name: &str, actual: &str) {
+    let actual = actual.replace(VERSION, "VERSION");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(name);
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&path, &actual).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("missing golden {name}; run with UPDATE_GOLDEN=1"));
+    assert_eq!(actual, expected, "golden {name} differs");
+}
+
+/// A query of 30 terms is below the limit of 40. The output uses all 30 terms
+/// and has no note. The golden files hold this output.
+#[test]
+fn a_query_of_30_terms_keeps_all_30_terms_and_has_no_note() {
+    let r = project();
+    let words: Vec<&str> = QUERY_30.split(' ').collect();
+    assert_eq!(words.len(), 30);
+    for (name, args) in [
+        ("search-30.txt", vec!["context", "--query", QUERY_30]),
+        (
+            "search-30.json",
+            vec!["context", "--query", QUERY_30, "--json"],
+        ),
+        (
+            "target-30.txt",
+            vec!["context", "requirements/valves", "--query", QUERY_30],
+        ),
+        (
+            "target-30.json",
+            vec![
+                "context",
+                "requirements/valves",
+                "--query",
+                QUERY_30,
+                "--json",
+            ],
+        ),
+    ] {
+        let out = ok(&r, &args);
+        // All 30 words are terms, and the output has no note of the limit.
+        let terms = if args.contains(&"--json") {
+            format!("\"query\":[\"{}\"]", words.join("\",\""))
+        } else {
+            format!("(query: {})", words.join(" "))
+        };
+        assert!(out.contains(&terms), "{out}");
+        assert!(!out.contains("ignored_terms"), "{out}");
+        assert!(!out.contains("were not used"), "{out}");
+        golden(&format!("context-{name}"), &out);
+    }
+}
+
+/// The terms of the query that the output shows: the header of the text form,
+/// or the key `query` of the JSON form.
+fn shown_terms(out: &str, as_json: bool) -> Vec<String> {
+    if as_json {
+        let at = out.find("\"query\":[").unwrap() + "\"query\":[".len();
+        let list = &out[at..at + out[at..].find(']').unwrap()];
+        return list
+            .split(',')
+            .map(|w| w.trim_matches('"').into())
+            .collect();
+    }
+    let at = out.find("(query: ").unwrap() + "(query: ".len();
+    out[at..at + out[at..].find(')').unwrap()]
+        .split(' ')
+        .map(String::from)
+        .collect()
+}
+
+/// Runs the query as a search and as a request with a target, in the text form
+/// and in the JSON form. The second part of each pair is the JSON form.
+fn limit_outputs(r: &Repo, query: &str) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    for target in [None, Some("requirements/valves")] {
+        for json in [false, true] {
+            let mut args = vec!["context"];
+            args.extend(target);
+            args.extend(["--query", query]);
+            if json {
+                args.push("--json");
+            }
+            out.push((ok(r, &args), json));
+        }
+    }
+    out
+}
+
+#[test]
+fn a_query_of_40_terms_is_not_limited() {
+    let r = project();
+    // 40 terms with function words and repeats between them: the limit counts
+    // the terms that are left.
+    let list = words(40);
+    let mut query = String::new();
+    for w in &list {
+        query.push_str(&format!("the {w} a {w} "));
+    }
+    for (out, json) in limit_outputs(&r, &query) {
+        assert_eq!(shown_terms(&out, json), list, "{out}");
+        assert!(!out.contains("ignored_terms"), "{out}");
+        assert!(!out.contains("were not used"), "{out}");
+        assert!(!out.contains("was not used"), "{out}");
+    }
+}
+
+#[test]
+fn a_query_of_41_terms_notes_1_ignored_term() {
+    let r = project();
+    let list = words(41);
+    for (out, json) in limit_outputs(&r, &list.join(" ")) {
+        assert_eq!(shown_terms(&out, json), list[..40], "{out}");
+        if json {
+            assert!(out.contains("\"ignored_terms\":1,"), "{out}");
+        } else {
+            assert_eq!(
+                out.matches("<!-- 1 more term of the query was not used (limit 40) -->\n")
+                    .count(),
+                1,
+                "{out}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_query_of_500_terms_finishes_and_keeps_the_first_40_terms() {
+    let r = project();
+    let list = words(500);
+    for (out, json) in limit_outputs(&r, &list.join(" ")) {
+        assert_eq!(shown_terms(&out, json), list[..40], "{out}");
+        if json {
+            assert!(out.contains("\"ignored_terms\":460,"), "{out}");
+        } else {
+            assert_eq!(
+                out.matches("<!-- 460 more terms of the query were not used (limit 40) -->\n")
+                    .count(),
+                1,
+                "{out}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_limit_keeps_the_terms_that_a_section_has_if_they_are_in_the_first_40() {
+    let r = project();
+    // The word that the valve requirement has is the 40th term. The same word
+    // as the 41st term has no effect.
+    let mut list = words(39);
+    list.push("valve".into());
+    let found = |query: &[String]| ids(&search(&r, &query.join(" ")), DOCUMENTS);
+    assert_eq!(found(&list), ["requirements/valves#requirements"]);
+    list.rotate_right(1);
+    list.push("valve".into());
+    // `valve` is now the first term, and a repeat later does not change it.
+    assert_eq!(found(&list), ["requirements/valves#requirements"]);
+    let mut late = words(40);
+    late.push("valve".into());
+    assert!(found(&late).is_empty(), "{late:?}");
 }

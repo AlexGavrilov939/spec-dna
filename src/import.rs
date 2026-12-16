@@ -334,6 +334,11 @@ fn check_paths(repo: &Repo, tree: &Tree, plan: &Plan) -> Result<(), Fatal> {
         paths.insert(from);
         paths.insert(to);
     }
+    // A run that changes the configuration writes this file only, and it is not
+    // one of the writes of the plan.
+    if plan.config.changed() {
+        paths.insert(CONFIG_PATH);
+    }
     for p in &paths {
         if let Some(m) = finish::path_problem(&repo.root, p) {
             let cut = m.split("; `finish`").next().unwrap_or(&m).to_string();
@@ -699,4 +704,45 @@ pub fn run(repo: &Repo, o: &RunOpts) -> Result<u8, Fatal> {
         }
         Ok(0)
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    /// A run that changes `spec-dna.toml` writes that file only, and the file is
+    /// not one of the writes of the plan. `check_paths` holds the path of the
+    /// configuration too, so a link at that path is a refusal, and a run that
+    /// leaves the configuration as it is writes no such path.
+    #[test]
+    fn check_paths_stops_a_link_at_the_configuration_of_a_config_only_run() {
+        let base = std::env::temp_dir().join(format!("spec-dna-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("repo");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let outside = base.join("outside.toml");
+        std::fs::write(&outside, "kept\n").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(CONFIG_PATH)).unwrap();
+        let repo = Repo::discover(&root).unwrap();
+        let read = |_: &[String]| Ok(HashMap::new());
+        let tree = Tree {
+            files: &[],
+            read: &read,
+        };
+        let mut plan = Plan::default();
+        // No change of the configuration: it is not written, so no refusal.
+        plan.config.old = "a = 1\n".into();
+        plan.config.new = plan.config.old.clone();
+        assert!(check_paths(&repo, &tree, &plan).is_ok());
+        plan.config.new = "a = 2\n".into();
+        let err = check_paths(&repo, &tree, &plan).expect_err("a link is a refusal");
+        assert!(
+            matches!(&err, Fatal::Refused(m) if m.contains("the symbolic link `spec-dna.toml`")),
+            "{}",
+            err.message()
+        );
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "kept\n");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

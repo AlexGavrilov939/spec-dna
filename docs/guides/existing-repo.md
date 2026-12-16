@@ -6,6 +6,7 @@ This guide adds spec-dna to a repository that already has documents. spec-dna do
 
 - Install the spec-dna binary and git ([quickstart.md](../quickstart.md#install)).
 - Start from a clean working tree on a new branch.
+- If `CLAUDE.md` is a symbolic link to `AGENTS.md`, replace it with a file that holds the line `@AGENTS.md`, and commit it. `init` writes through no link.
 - Find the folders that hold your documents: specs, decisions, guides, runbooks, post-mortems and research.
 
 ## Run init on your folders

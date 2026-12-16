@@ -332,11 +332,23 @@ pub(crate) fn refuse_links<'a>(
     command: &str,
     paths: impl IntoIterator<Item = &'a str>,
 ) -> Result<(), Fatal> {
+    refuse_links_then(repo, command, paths, "so nothing changed")
+}
+
+/// Like [`refuse_links`], but `then` is the end of the refusal. A command that
+/// runs a program before the check uses `then` to say what the command did and
+/// kept.
+pub(crate) fn refuse_links_then<'a>(
+    repo: &Repo,
+    command: &str,
+    paths: impl IntoIterator<Item = &'a str>,
+    then: &str,
+) -> Result<(), Fatal> {
     for p in paths {
         if let Some(m) = crate::finish::path_problem(&repo.root, p) {
             let cut = m.split("; `finish`").next().unwrap_or(&m).to_string();
             return Err(Fatal::Refused(format!(
-                "{cut}; {}, so nothing changed",
+                "{cut}; {}, {then}",
                 refusal_note(command, p, &m)
             )));
         }
@@ -1482,14 +1494,45 @@ pub(crate) fn read(repo: &Repo, path: &str) -> Result<String, Fatal> {
 
 /// Writes `text` to `path` in one step: a temporary file, then a rename. The
 /// rename replaces a link at `path` and does not write to its target.
+/// A file that is replaced keeps its mode. The call does not check the path:
+/// the caller runs [`refuse_links`] first, or calls [`write_checked`].
 pub fn write(path: &Path, text: &str) -> Result<(), Fatal> {
-    let io = |e: std::io::Error| Fatal::Io(format!("{}: {e}", path.display()));
+    write_file(path, text).map_err(|e| Fatal::Io(format!("{}: {e}", path.display())))
+}
+
+/// The steps of [`write`]. It returns the error of the file system without
+/// change, so a caller can name the path in its own way.
+pub(crate) fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
-    let tmp = write_temp(dir, text.as_bytes()).map_err(io)?;
-    std::fs::rename(&tmp, path).map_err(|e| {
+    let tmp = write_temp(dir, text.as_bytes())?;
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && meta.is_file()
+    {
+        let _ = std::fs::set_permissions(&tmp, meta.permissions());
+    }
+    std::fs::rename(&tmp, path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
-        io(e)
     })
+}
+
+/// Writes `text` to the file `rel` (a path from the root of the repository).
+/// The steps are: the link guard of [`refuse_links`], the folders of the path,
+/// then [`write`]. A link in the path, or a path that leaves the repository,
+/// gives a refusal and the call changes nothing. `command` names the command in
+/// the refusal. A command that writes more than one file calls [`refuse_links`]
+/// once for all paths before the first write, and then calls [`write`].
+pub(crate) fn write_checked(
+    repo: &Repo,
+    command: &str,
+    rel: &str,
+    text: &str,
+) -> Result<(), Fatal> {
+    refuse_links(repo, command, [rel])?;
+    let full = repo.root.join(rel);
+    if let Some(dir) = full.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| Fatal::Io(format!("{rel}: {e}")))?;
+    }
+    write_file(&full, text).map_err(|e| Fatal::Io(format!("{rel}: {e}")))
 }
 
 /// Makes a new file in `dir` that holds `bytes`, and returns its path. The name
@@ -1668,5 +1711,88 @@ mod tests {
             rewrite_links(text, "docs/a", "docs/d/e", &moves, &c),
             "[z](../../b/z.md)\n"
         );
+    }
+
+    /// Makes a folder with a `.git` folder, so that `Repo::discover` finds it,
+    /// and a folder outside it. The last value is the base folder of both.
+    #[cfg(unix)]
+    fn linked_case(name: &str) -> (Repo, std::path::PathBuf, std::path::PathBuf) {
+        let base = std::env::temp_dir().join(format!("spec-dna-mvw-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("repo");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        (Repo::discover(&root).unwrap(), outside, base)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_checked_writes_a_new_file_and_its_folders() {
+        let (repo, _, base) = linked_case("plain");
+        write_checked(&repo, "x", "a/b/c.md", "text\n").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(repo.root.join("a/b/c.md")).unwrap(),
+            "text\n"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_checked_refuses_a_link_at_the_file_or_in_a_folder() {
+        use std::os::unix::fs::symlink;
+        let (repo, outside, base) = linked_case("links");
+        let victim = outside.join("victim.txt");
+        std::fs::write(&victim, "kept\n").unwrap();
+        std::fs::create_dir_all(repo.root.join("d")).unwrap();
+        // A link to a file, a link to nothing, and a link to a folder.
+        symlink(&victim, repo.root.join("d/file.md")).unwrap();
+        symlink(outside.join("none.txt"), repo.root.join("d/none.md")).unwrap();
+        symlink(&outside, repo.root.join("d/dir")).unwrap();
+        let before = std::fs::metadata(&victim).unwrap().modified().unwrap();
+        for rel in [
+            "d/file.md",
+            "d/none.md",
+            "d/dir/new.md",
+            "d/dir/deep/new.md",
+        ] {
+            let err = write_checked(&repo, "x", rel, "text\n").expect_err(rel);
+            assert!(
+                matches!(&err, Fatal::Refused(m)
+                    if m.contains("the symbolic link") && m.ends_with("so nothing changed")),
+                "{rel}: {}",
+                err.message()
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept\n");
+        assert_eq!(
+            std::fs::metadata(&victim).unwrap().modified().unwrap(),
+            before
+        );
+        let mut names: Vec<_> = std::fs::read_dir(&outside)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["victim.txt"], "a file was made outside");
+        // A path that leaves the repository is a refusal too.
+        assert!(write_checked(&repo, "x", "../outside/new.md", "t").is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_keeps_the_mode_of_the_file_that_it_replaces() {
+        use std::os::unix::fs::PermissionsExt;
+        let (repo, _, base) = linked_case("mode");
+        let at = repo.root.join("run.sh");
+        std::fs::write(&at, "old\n").unwrap();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o750)).unwrap();
+        write(&at, "new\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&at).unwrap(), "new\n");
+        let mode = std::fs::metadata(&at).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o750);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

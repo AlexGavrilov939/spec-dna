@@ -51,6 +51,23 @@ pub fn terms(query: &str) -> Vec<String> {
     out
 }
 
+/// The largest number of terms that a search uses. The rank compares each word
+/// of each section with each term, so the search time grows with the number of
+/// terms. The agent text asks for 2 to 4 words in each search (ADR 0046), so 40
+/// terms leave room for a whole task question.
+pub const MAX_TERMS: usize = 40;
+
+/// Returns the terms of a query that the search uses, and the number of terms
+/// that it does not use. The limit `MAX_TERMS` applies after `terms` drops
+/// the function words and the repeats. The search keeps the first terms, in
+/// the order that they first occur in the query.
+pub fn limited_terms(query: &str) -> (Vec<String>, usize) {
+    let mut out = terms(query);
+    let ignored = out.len().saturating_sub(MAX_TERMS);
+    out.truncate(MAX_TERMS);
+    (out, ignored)
+}
+
 /// A word matches a term if they are equal. A word also matches a term if all
 /// of these conditions are true:
 ///
@@ -155,6 +172,26 @@ mod tests {
             ["übersicht", "der", "sitzung", "prüfen"]
         );
         assert!(terms("a to of").is_empty());
+    }
+
+    #[test]
+    fn the_limit_applies_after_function_words_and_repeats() {
+        let word = |i: usize| format!("t{i}x");
+        // 40 terms with repeats and function words between them: no term is lost.
+        let mut query = String::new();
+        for i in 0..MAX_TERMS {
+            query.push_str(&format!("the {} a {} ", word(i), word(i / 2)));
+        }
+        let (kept, ignored) = limited_terms(&query);
+        assert_eq!(kept.len(), MAX_TERMS);
+        assert_eq!(ignored, 0);
+        assert_eq!(kept, terms(&query));
+        // 500 terms: the first 40 stay, in the order of their first occurrence.
+        let query: Vec<String> = (0..500).map(word).collect();
+        let (kept, ignored) = limited_terms(&query.join(" "));
+        assert_eq!(kept, query[..MAX_TERMS]);
+        assert_eq!(ignored, 460);
+        assert_eq!(limited_terms("").1, 0);
     }
 
     #[test]

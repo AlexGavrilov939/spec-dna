@@ -4221,3 +4221,39 @@ fn eval_run_prints_the_version_of_the_pin_that_it_writes_into_the_copies() {
     );
     assert!(err.contains("pin of the copies"), "{err}");
 }
+
+/// `--resume` writes its result into the same file again. A link in the path of
+/// that file, to a folder outside the repository, is a refusal that comes before
+/// the first run: no agent starts, and the file outside stays as it was.
+#[cfg(unix)]
+#[test]
+fn a_resume_file_behind_a_link_is_a_refusal_before_a_run() {
+    use common::outside::Outside;
+    let fx = Fx::new(&["brainstorm"], &["tdd"], 1);
+    let (code, out, err) = fx.run(&["tdd", "--max-total-usd", "100", "--runs", "1", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let name = fx.results()[0].clone();
+    let text = fs::read_to_string(fx.repo.dir.join("evals/results").join(&name)).unwrap();
+    let o = Outside::named(&name, Some(&text));
+    o.link_dir(&fx.repo.dir.join("evals/linked"));
+    let before = fx.calls().len();
+    let file = format!("evals/linked/{name}");
+    let (code, out, err) = fx.run(&[
+        "tdd",
+        "--resume",
+        &file,
+        "--runs",
+        "2",
+        "--max-total-usd",
+        "100",
+        "--json",
+    ]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        err.contains("the symbolic link `evals/linked`")
+            && err.contains("eval run does not write or move through a link, so nothing changed"),
+        "{err}"
+    );
+    assert_eq!(fx.calls().len(), before, "an agent started");
+    o.assert_untouched("eval run --resume");
+}

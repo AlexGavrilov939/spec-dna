@@ -244,6 +244,8 @@ pub struct Assembly {
     pub used: u32,
     /// The query terms that the ranking used.
     pub query: Option<Vec<String>>,
+    /// The number of query terms that the limit removed.
+    pub ignored_terms: usize,
     /// The documents that the request reaches and that the plan does not serve,
     /// because their layer has `context = "on-request"`. For each layer, the
     /// name and the number of documents, in the order of `context`.
@@ -467,6 +469,9 @@ pub fn always_served(c: &Corpus, places: &Places) -> Vec<u32> {
 pub struct Query<'a> {
     pub root: &'a Path,
     pub terms: Vec<String>,
+    /// The number of terms of the query that the limit `rank::MAX_TERMS`
+    /// removed. The output has a note if the number is above 0.
+    pub ignored: usize,
 }
 
 pub fn resolve_target(c: &Corpus, t: &str) -> Option<(u32, Option<String>)> {
@@ -1475,6 +1480,7 @@ pub fn assemble(
         budget: total_budget,
         used: used + tier_used,
         query: terms,
+        ignored_terms: query.map_or(0, |q| q.ignored),
         held: count_held(c, places, &held.into_inner()),
         other_area: places.group.clone().map(|g| (g, other.into_inner().len())),
         summary_by,
@@ -2484,6 +2490,9 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
             .strs("paths", &a.paths);
         if let Some(q) = &a.query {
             body = body.strs("query", q);
+            if a.ignored_terms > 0 {
+                body = body.num("ignored_terms", a.ignored_terms);
+            }
         }
         let mut body = body
             .num("budget", a.budget)
@@ -2573,6 +2582,9 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
             "<!-- {} more sections did not fit; raise --budget to list them -->\n",
             a.omitted
         ));
+    }
+    if a.ignored_terms > 0 {
+        out.push_str(&ignored_terms_line(a.ignored_terms));
     }
     let query = a
         .query
@@ -2813,6 +2825,19 @@ fn comment_line(text: &str) -> String {
     format!("<!-- {text} -->\n")
 }
 
+/// The note for the query terms that the limit `rank::MAX_TERMS` removed.
+fn ignored_terms_line(n: usize) -> String {
+    let (terms, were) = if n == 1 {
+        ("term", "was")
+    } else {
+        ("terms", "were")
+    };
+    comment_line(&format!(
+        "{n} more {terms} of the query {were} not used (limit {})",
+        crate::rank::MAX_TERMS
+    ))
+}
+
 fn dropped_line(n: usize) -> String {
     comment_line(&format!(
         "{n} more lines did not fit; raise --budget to see them"
@@ -2864,6 +2889,9 @@ pub fn search(
         )
     };
     let mut notes = String::new();
+    if query.ignored > 0 {
+        notes.push_str(&ignored_terms_line(query.ignored));
+    }
     if found.iter().all(|f| f.part == PART_ALWAYS) && other_area == 0 {
         notes.push_str(&comment_line("no document matches the query"));
     }
@@ -2909,9 +2937,11 @@ pub fn search(
         .str("version", crate::adapters::VERSION)
         .strs("entries", &[])
         .strs("paths", &[])
-        .strs("query", &query.terms)
-        .num("budget", budget)
-        .num("used", used);
+        .strs("query", &query.terms);
+    if query.ignored > 0 {
+        out = out.num("ignored_terms", query.ignored);
+    }
+    out = out.num("budget", budget).num("used", used);
     for (k, key) in SEARCH_KEYS.iter().enumerate() {
         let items = found
             .iter()

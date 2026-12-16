@@ -2070,9 +2070,19 @@ pub(crate) fn tokens_json(t: &Tokens) -> String {
         .end()
 }
 
-/// Makes the folder of `--out`, and checks that it is a folder.
+/// Makes the folder of `--out`, and checks that it is a folder. A link in the
+/// path of the folder is a refusal, and each result file goes into this folder,
+/// so no result leaves the repository. The check comes before the first run.
 pub(crate) fn make_out_dir(repo: &Repo, dir: &str) -> Result<(), Fatal> {
     let folder = repo.root.join(dir);
+    // A file in the place of a folder of the path stops `create_dir_all` below
+    // with exit code 4, and nothing can be written under a file, so the check
+    // of the links has no work then.
+    let under_a_file =
+        fs::symlink_metadata(&folder).is_err_and(|e| e.kind() == std::io::ErrorKind::NotADirectory);
+    if !under_a_file {
+        crate::mv::refuse_links(repo, "eval run", [dir])?;
+    }
     fs::create_dir_all(&folder).map_err(|e| Fatal::Io(format!("cannot make `{dir}`: {e}")))?;
     if folder.is_dir() {
         Ok(())
@@ -2113,16 +2123,12 @@ pub(crate) fn write_result(
 /// Replaces the result file `rel` (from the repository root) with the pretty
 /// text of `compact`. The text goes to a hidden temporary file in the same
 /// folder, and a rename puts it in place, so a reader sees the old file or the
-/// new one, never a half file.
+/// new one, never a half file. The new file has the mode of the old file.
 pub(crate) fn replace_result(repo: &Repo, rel: &str, compact: &str) -> Result<(), Fatal> {
+    crate::mv::refuse_links(repo, "eval run", [rel])?;
     let text = json::pretty(&json::parse(compact).map_err(Fatal::Io)?);
-    let path = repo.root.join(rel);
-    let tmp = crate::mv::write_temp(path.parent().unwrap_or(&repo.root), text.as_bytes())
-        .map_err(|e| Fatal::Io(format!("cannot write `{rel}`: {e}")))?;
-    fs::rename(&tmp, &path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        Fatal::Io(format!("cannot write `{rel}`: {e}"))
-    })
+    crate::mv::write_file(&repo.root.join(rel), &text)
+        .map_err(|e| Fatal::Io(format!("cannot write `{rel}`: {e}")))
 }
 
 /// Gives the temporary file its final name. A hard link never replaces a file
@@ -2188,6 +2194,26 @@ pub(crate) fn utc_time(secs: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn replace_result_keeps_the_mode_of_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("spec-dna-replace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::create_dir_all(root.join("evals")).unwrap();
+        let file = root.join("evals/result.json");
+        fs::write(&file, "{}").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o750)).unwrap();
+        let repo = Repo::discover(&root).unwrap();
+        replace_result(&repo, "evals/result.json", r#"{"a":1}"#).unwrap();
+        let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        let text = fs::read_to_string(&file).unwrap();
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(mode, 0o750);
+        assert!(text.contains("\"a\": 1"), "{text}");
+    }
 
     #[test]
     fn the_time_is_utc() {

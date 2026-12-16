@@ -817,3 +817,66 @@ fn approve_stops_on_a_pin_of_another_version() {
     let (code, out, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
     assert_eq!(code, 3, "{out}{err}");
 }
+
+/// `approve` writes the status line of an artifact, and the list of a record,
+/// with the text of `HEAD` as a base. A tracked link at the path, to a file
+/// outside the repository or to nothing, must give a refusal that names the
+/// link, with no commit, no change in the tree and nothing outside.
+#[cfg(unix)]
+mod links {
+    use super::*;
+    use common::outside::Outside;
+
+    fn refused_for_a_link(victim: Option<&str>, path: &str) {
+        let r = start_branch();
+        step(
+            &r,
+            AGENT,
+            "intent draft",
+            &[(INTENT, &intent("draft", "higher-risk"))],
+        );
+        let out = Outside::new(victim);
+        // The link takes the place of the file, in a commit of its own.
+        std::fs::remove_file(r.dir.join(path)).unwrap();
+        out.link_file(&r.dir.join(path));
+        r.commit_as("link", AGENT);
+        let before = head(&r);
+        let status = r.git_out(&["status", "--porcelain"]);
+        let (code, o, err) = approve(&r, APPROVER, &["valve-timeout", "intent"]);
+        assert!(err.contains("no approval commit was made"), "{o}{err}");
+        // A link that points to nothing stops the read of the change first.
+        // A link to a file stops at the check of the path.
+        if victim.is_some() {
+            assert_eq!(code, 1, "{o}{err}");
+            assert!(
+                err.contains(&format!("`{path}` is, or goes through, the symbolic link"))
+                    && err.contains(
+                        "approve does not write or move through a link, so nothing changed"
+                    ),
+                "{err}"
+            );
+        } else {
+            assert!(code != 0, "{o}{err}");
+        }
+        assert_eq!(head(&r), before, "no commit");
+        assert_eq!(r.git_out(&["status", "--porcelain"]), status);
+        assert!(
+            std::fs::symlink_metadata(r.dir.join(path))
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the link stays"
+        );
+        out.assert_untouched("approve");
+    }
+
+    #[test]
+    fn approve_does_not_write_through_a_link_to_a_file() {
+        refused_for_a_link(Some(&intent("draft", "higher-risk")), INTENT);
+    }
+
+    #[test]
+    fn approve_does_not_write_through_a_link_that_points_to_nothing() {
+        refused_for_a_link(None, INTENT);
+    }
+}

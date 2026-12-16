@@ -18,6 +18,8 @@
 
 pub mod import;
 mod md_lint;
+#[cfg(unix)]
+pub mod outside;
 // Only some test crates use it.
 #[allow(unused_imports)]
 pub use md_lint::md_lint;

@@ -7,6 +7,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// A folder outside the repository, for the tests of the links.
+#[cfg(unix)]
+#[path = "common/outside.rs"]
+mod outside;
+
 const BIN: &str = env!("CARGO_BIN_EXE_spec-dna");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Fixtures and tests pin this version. The helpers write the version of the
@@ -8157,4 +8162,181 @@ fn new_refuses_the_slug_that_the_cost_report_keeps_for_a_session_with_no_change(
     // Another slug is fine.
     let (code, out, err) = r.run(&["new", "intent", "assigned-later"]);
     assert_eq!(code, 0, "{out}{err}");
+}
+
+/// `new` writes one document. A folder of its path that is a link to a folder
+/// outside the repository must give a refusal that names the link, and the
+/// folder outside must stay as it was.
+#[cfg(unix)]
+#[test]
+fn new_does_not_write_through_a_link() {
+    for dangling in [false, true] {
+        let r = Repo::empty();
+        let (code, out, err) = r.init_old_root();
+        assert_eq!(code, 0, "{out}{err}");
+        let (code, out, err) = r.run(&["new", "requirements", "probe"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let place = out.split_whitespace().nth(1).unwrap().to_string();
+        let folder = Path::new(&place).parent().unwrap().to_path_buf();
+        fs::remove_file(r.dir.join(&place)).unwrap();
+        if !dangling {
+            // The folder of the document is a link to a folder outside.
+            fs::remove_dir_all(r.dir.join(&folder)).unwrap();
+        }
+        let o = outside::Outside::new(None);
+        if dangling {
+            // The file itself is a link that points to nothing.
+            o.link_file(&r.dir.join(&place));
+        } else {
+            o.link_dir(&r.dir.join(&folder));
+        }
+        r.commit("link");
+        let (code, out, err) = r.run(&["new", "requirements", "probe"]);
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(
+            err.contains("the symbolic link")
+                && err.contains("new does not write or move through a link, so nothing changed"),
+            "{err}"
+        );
+        o.assert_untouched("new");
+    }
+}
+
+/// `init` writes the adapter files, the workflow and the configuration. A link
+/// in the path of one of them, to a file outside the repository, to nothing or
+/// to a folder, is a refusal that names the link: init changes nothing, and
+/// nothing outside changes. A link to a folder is the case that wrote outside
+/// the repository before.
+#[cfg(unix)]
+#[test]
+fn init_does_not_write_through_a_link() {
+    // The place of the link, the link to a folder, and the text of the file that
+    // the link names, if there is one.
+    let cases = [
+        ("AGENTS.md", false, Some("outside\n")),
+        ("AGENTS.md", false, None),
+        (".claude", true, None),
+    ];
+    for (at, folder, victim) in cases {
+        let r = Repo::empty();
+        let o = outside::Outside::new(victim);
+        if folder {
+            o.link_dir(&r.dir.join(at));
+        } else {
+            o.link_file(&r.dir.join(at));
+        }
+        r.commit("a link");
+        let (code, out, err) = r.init_without_harness();
+        assert_eq!(code, 1, "{at}: {out}{err}");
+        assert!(
+            err.contains(&format!("the symbolic link `{at}`"))
+                && err.contains("init does not write or move through a link, so nothing changed"),
+            "{at}: {err}"
+        );
+        assert!(!r.dir.join("spec-dna.toml").exists(), "init wrote a file");
+        o.assert_untouched("init");
+    }
+}
+
+/// Runs `init` with the answers of `init_without_harness` and the extra
+/// arguments `more`.
+#[cfg(unix)]
+fn init_without_harness_with(r: &Repo, more: &[&str]) -> (i32, String, String) {
+    let answers = PathBuf::from(format!("{}-answers-link.toml", r.dir.display()));
+    fs::write(&answers, "harness = \"none\"\n").unwrap();
+    let mut args = vec!["init", "--answers", answers.to_str().unwrap()];
+    args.extend(more);
+    let out = r.run(&args);
+    let _ = fs::remove_file(&answers);
+    out
+}
+
+/// A `CLAUDE.md` that is a link to `AGENTS.md` stops `init` before the preview,
+/// also with `--dry-run`, and the message says what to do. With a real
+/// `CLAUDE.md` whose only line is `@AGENTS.md`, `init` writes its line in
+/// `AGENTS.md` only.
+#[cfg(unix)]
+#[test]
+fn init_refuses_claude_md_that_links_to_agents_md_before_the_preview() {
+    let r = Repo::empty();
+    r.write("AGENTS.md", "# Agents\n");
+    std::os::unix::fs::symlink("AGENTS.md", r.dir.join("CLAUDE.md")).unwrap();
+    r.commit("a link");
+    let agents = fs::read(r.dir.join("AGENTS.md")).unwrap();
+    for more in [&["--dry-run"][..], &[][..]] {
+        let (code, out, err) = init_without_harness_with(&r, more);
+        assert_eq!(code, 1, "{more:?}: {out}{err}");
+        assert!(
+            out.trim().is_empty(),
+            "{more:?}: a preview came first: {out}"
+        );
+        assert!(
+            err.contains("the symbolic link `CLAUDE.md`")
+                && err.contains("so nothing changed. Replace the link with a file that holds the line `@AGENTS.md`, then run `spec-dna init` again. Claude Code reads `AGENTS.md` through this import"),
+            "{more:?}: {err}"
+        );
+        assert_eq!(fs::read(r.dir.join("AGENTS.md")).unwrap(), agents);
+        assert!(!r.dir.join("spec-dna.toml").exists(), "{more:?}");
+    }
+    // The file that the message asks for.
+    fs::remove_file(r.dir.join("CLAUDE.md")).unwrap();
+    r.write("CLAUDE.md", "@AGENTS.md\n");
+    r.commit("an import");
+    let (code, out, err) = init_without_harness_with(&r, &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        r.read("AGENTS.md").contains("spec-dna"),
+        "{}",
+        r.read("AGENTS.md")
+    );
+    assert_eq!(r.read("CLAUDE.md"), "@AGENTS.md\n");
+}
+
+/// With a `spec-dna.toml` that exists, `init` checks the links before the
+/// preview too.
+#[cfg(unix)]
+#[test]
+fn init_with_a_configuration_refuses_a_link_before_the_preview() {
+    let r = Repo::empty();
+    let (code, out, err) = r.init_without_harness();
+    assert_eq!(code, 0, "{out}{err}");
+    fs::remove_dir_all(r.dir.join(".claude")).unwrap();
+    fs::create_dir(r.dir.join("elsewhere")).unwrap();
+    std::os::unix::fs::symlink("elsewhere", r.dir.join(".claude")).unwrap();
+    r.commit("a link");
+    for more in [&["--dry-run"][..], &[][..]] {
+        let (code, out, err) = r.run(&[&["init"], more].concat());
+        assert_eq!(code, 1, "{more:?}: {out}{err}");
+        assert!(out.trim().is_empty(), "{more:?}: {out}");
+        assert!(
+            err.contains("the symbolic link `.claude`")
+                && err.contains("Replace the link with a file or a folder, then run"),
+            "{more:?}: {err}"
+        );
+        assert!(!r.dir.join("elsewhere/skills").exists(), "{more:?}");
+    }
+}
+
+/// A link that is not `CLAUDE.md` to `AGENTS.md` gets the generic ending.
+#[cfg(unix)]
+#[test]
+fn init_refuses_another_link_with_the_generic_ending() {
+    for (at, to) in [("AGENTS.md", "real.md"), ("CLAUDE.md", "real.md")] {
+        let r = Repo::empty();
+        r.write("real.md", "# Real\n");
+        std::os::unix::fs::symlink(to, r.dir.join(at)).unwrap();
+        r.commit("a link");
+        for more in [&["--dry-run"][..], &[][..]] {
+            let (code, out, err) = init_without_harness_with(&r, more);
+            assert_eq!(code, 1, "{at} {more:?}: {out}{err}");
+            assert!(out.trim().is_empty(), "{at} {more:?}: {out}");
+            assert!(
+                err.contains(&format!("the symbolic link `{at}`"))
+                    && err.contains("so nothing changed. Replace the link with a file or a folder, then run `spec-dna init` again"),
+                "{at} {more:?}: {err}"
+            );
+            assert!(!err.contains("@AGENTS.md"), "{at}: {err}");
+            assert!(!r.dir.join("spec-dna.toml").exists(), "{at} {more:?}");
+        }
+    }
 }

@@ -1,0 +1,35 @@
+<!-- spec-dna context VERSION: requirements/valves (query: close valve water bed pump stop frost name file zone stick minute controller flush drain restart backoff limit gate summary field notes finding purpose requirement rule step area seen rank); 8 sections in full, 0 listed; 790 of 8000 characters; about 199 tokens (estimated) -->
+
+<!-- terms#terms h:9a748fe9e781beea terms applies -->
+# Terms
+
+<!-- terms#words h:139b35b00572506c terms applies -->
+## Words
+
+A zone is one bed.
+
+<!-- rules/naming#naming h:82bbb5ff55fd6d3f rule/active rule -->
+# Naming
+
+<!-- rules/naming#names h:1e817cbbed9c90d0 rule/active rule -->
+## Names
+
+A name is short.
+
+<!-- rules/naming#files h:a01a4ed85db86a54 rule/active rule -->
+## Files
+
+One file each.
+
+<!-- requirements/valves#requirements h:6ef86a3a792a8a93 requirements/active entry -->
+## Requirements
+
+- **close**: The controller SHALL close each valve after 10 minutes.
+
+<!-- requirements/valves#valve-control h:c2641289a274d9f4 requirements/active entry -->
+# Valve control
+
+<!-- requirements/valves#purpose h:4047055c7c8b5e2c requirements/active more -->
+## Purpose
+
+Water each bed.

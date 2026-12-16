@@ -3233,13 +3233,18 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let no_target = a.positional.is_empty() && a.paths.is_empty();
     if no_target && a.query.is_none() {
         return Err(Fatal::Usage(
-            "`context` needs a target id, path, or --path".into(),
+            "`context` needs a target id, path, or --path; `--query \"<words>\"` searches with no target"
+                .into(),
         ));
     }
     let (cfg, mut c) = load_head(repo, a)?;
-    let query = a.query.as_deref().map(|q| context::Query {
-        root: &repo.root,
-        terms: rank::terms(q),
+    let query = a.query.as_deref().map(|q| {
+        let (terms, ignored) = rank::limited_terms(q);
+        context::Query {
+            root: &repo.root,
+            terms,
+            ignored,
+        }
     });
     let budget = a.budget.unwrap_or(cfg.context_budget);
     // With no target and no `--path`, `--query` is a search (ADR 0046).
@@ -3709,6 +3714,9 @@ fn new_doc(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     } else {
         None
     };
+    // A link in the path of the new document is a refusal. The check comes
+    // before the first change.
+    mv::refuse_links(repo, "new", [path.as_str()])?;
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| Fatal::Io(e.to_string()))?;
     }
@@ -3874,6 +3882,13 @@ fn layer_add(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     // not refuse with "layer exists". If the file of the configuration cannot be
     // written after the skill, the old skill comes back.
     if !a.dry_run {
+        // A link in the path of the configuration, or of the skill, is a refusal.
+        // The check comes before the first write.
+        let mut files = vec![config::FILE_NAME];
+        if skill_write.is_some() {
+            files.push(adapters::SKILL);
+        }
+        mv::refuse_links(repo, "layer add", files)?;
         if let Some((old, new_text)) = &skill_write {
             mv::write(&skill_path, new_text)?;
             if let Err(e) = mv::write(&path, &out) {
@@ -4389,6 +4404,18 @@ fn refresh(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     }
     // With `--dry-run`, the lines say what the command would do.
     let verb = |done: &'static str, plan: &'static str| if a.dry_run { plan } else { done };
+    // A link in the path of a document that the command changes is a refusal.
+    // The check comes before the first write.
+    if !a.dry_run {
+        mv::refuse_links(
+            repo,
+            "refresh",
+            plans
+                .iter()
+                .filter(|(_, changed)| *changed)
+                .map(|(p, _)| p.path.as_str()),
+        )?;
+    }
     let (mut refreshed, mut held, mut refused) = (Vec::new(), Vec::new(), Vec::new());
     for (p, changed) in &plans {
         if *changed && !a.dry_run {

@@ -7547,3 +7547,88 @@ fn check_with_reports_and_no_key_gives_no_draft_note_where_the_codes_are_off() {
         assert!(!out.contains("draft_covered"), "{profile}: {out}{err}");
     }
 }
+
+// A stamp is never written through a link
+
+/// The stamp of a report goes to `<report>.stamp`. A link at that path, to a
+/// file outside the repository or to nothing, is a refusal that names the link.
+/// The link stays, and nothing outside changes. The link is untracked: a tracked
+/// stamp has its own refusal (SD615).
+#[cfg(unix)]
+mod stamp_links {
+    use super::*;
+    use common::outside::Outside;
+
+    fn good_report() -> String {
+        junit(
+            "pytest",
+            &[("tests.test_valves", "test_closes_on_timeout", "")],
+        )
+    }
+
+    fn linked_repo(out: &Outside) -> Repo {
+        let r = pr("strict", REPORTS, &[("tests/test_valves.py", PY_TEST)]);
+        std::fs::create_dir_all(r.dir.join("reports")).unwrap();
+        out.link_file(&r.dir.join("reports/out.xml.stamp"));
+        r
+    }
+
+    fn assert_link_refused(r: &Repo, err: &str, tail: &str) {
+        assert!(
+            err.contains("`reports/out.xml.stamp` is, or goes through, the symbolic link `reports/out.xml.stamp`"),
+            "{err}"
+        );
+        assert!(err.contains(tail), "{err}");
+        let meta = std::fs::symlink_metadata(r.dir.join("reports/out.xml.stamp")).unwrap();
+        assert!(meta.file_type().is_symlink(), "the link stays");
+    }
+
+    #[test]
+    fn evidence_stamp_does_not_write_through_a_link() {
+        for victim in [Some("victim\n"), None] {
+            let out = Outside::new(victim);
+            let r = linked_repo(&out);
+            r.write("reports/out.xml", &good_report());
+            let (code, o, err) = r.run(&["evidence", "stamp"]);
+            assert_eq!(code, 1, "{o}{err}");
+            assert_link_refused(
+                &r,
+                &err,
+                "evidence stamp does not write or move through a link, so nothing got a stamp",
+            );
+            out.assert_untouched("evidence stamp");
+        }
+    }
+
+    #[test]
+    fn evidence_run_does_not_write_through_a_link() {
+        for victim in [Some("victim\n"), None] {
+            let out = Outside::new(victim);
+            let r = linked_repo(&out);
+            let src = std::env::temp_dir().join(format!(
+                "spec-dna-report-src-{}-{}.xml",
+                std::process::id(),
+                victim.is_some()
+            ));
+            std::fs::write(&src, good_report()).unwrap();
+            let (code, o, err) = r.run(&[
+                "evidence",
+                "run",
+                "--",
+                "sh",
+                "-c",
+                "cp \"$0\" reports/out.xml",
+                &src.display().to_string(),
+            ]);
+            let _ = std::fs::remove_file(&src);
+            assert_eq!(code, 1, "{o}{err}");
+            assert_link_refused(
+                &r,
+                &err,
+                "so no report got a stamp; the program ran, and each old stamp stays",
+            );
+            assert!(r.dir.join("reports/out.xml").is_file(), "the program ran");
+            out.assert_untouched("evidence run");
+        }
+    }
+}

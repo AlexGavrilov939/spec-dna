@@ -409,6 +409,33 @@ fn a_document_with_no_read_requirement_counts_each_line_with_a_key() {
 }
 
 #[test]
+fn a_type_change_to_rule_makes_the_prose_keys_of_a_procedure_count() {
+    let r = Repo::with_config(LEGACY);
+    // A procedure is not read for requirements. Its prose names the keys of
+    // other documents. After the change to `rule`, the document has no
+    // requirement of its own, so each line with a key counts (SD806).
+    r.write(
+        "docs/procedures/deploy.md",
+        "---\nstatus: active\n---\n# Deploy\n\nStep one follows R-7 of the pump spec.\n\nStep two waits, because R-12 needs a dry valve.\n",
+    );
+    r.commit("base");
+    let (_, out, err) = r.run(&["check", "--all"]);
+    assert!(!format!("{out}{err}").contains(" SD806 "), "{out}{err}");
+    assert_eq!(
+        line(&order(&r, &[]), "unread requirement lines:"),
+        "unread requirement lines: 0"
+    );
+    let (code, out, err) = r.run(&["mv", "docs/procedures/deploy.md", "--type", "rule"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("retype");
+    assert_eq!(sd806_count(&r, "docs/rules/deploy.md"), 2);
+    assert_eq!(
+        line(&order(&r, &[]), "unread requirement lines:"),
+        "unread requirement lines: 2"
+    );
+}
+
+#[test]
 fn a_usage_error_is_exit_code_2_and_comes_before_the_configuration() {
     let r = Repo::with_config("this is not a configuration = [\n");
     for args in [

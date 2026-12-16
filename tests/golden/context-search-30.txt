@@ -1,0 +1,13 @@
+<!-- spec-dna context VERSION: search (query: close valve water bed pump stop frost name file zone stick minute controller flush drain restart backoff limit gate summary field notes finding purpose requirement rule step area seen rank); 477 of 8000 characters; about 120 tokens (estimated); read with `spec-dna show <id>#<anchor>` -->
+<!-- rules for each target -->
+- `terms` terms, 38 chars: Terms
+  sections: Words
+- `rules/naming` rule, 63 chars: Naming
+  sections: Names; Files
+<!-- summaries -->
+- `summaries/valves#now` summary, 43 chars: Valve summary
+<!-- documents -->
+- `requirements/valves#requirements` requirements, 132 chars: Valve control
+- `rules/pumps-only#pumps` rule, 38 chars: Pumps only
+<!-- research and on-request documents -->
+- `research/valves#findings` research, 56 chars: Field notes
