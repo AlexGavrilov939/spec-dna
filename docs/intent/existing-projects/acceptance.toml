@@ -1,0 +1,108 @@
+format = 2
+change = "existing-projects"
+scope = [".claude/agents/ownership.md", "CHANGELOG.md", "Cargo.lock", "Cargo.toml", "README.md", "bench/results/retrieval-search-title-weight.json", "bench/results/retrieval-synthetic-medium.json", "bench/retrieval/**", "budgets.amendment-growth", "docs/README.md", "docs/adr/0005-layout-and-layers.md", "docs/adr/0045-the-adopt-flow-and-the-binding-rules.md", "docs/adr/0046-search-with-no-target.md", "docs/adr/0047-budget-debt-and-the-split-of-a-document.md", "docs/adr/0049-the-release-condition-of-0-10-0.md", "docs/adr/0052-the-layers-that-init-adds.md", "docs/agents.md", "docs/commands.md", "docs/concepts.md", "docs/config.md", "docs/dev/0.10.0.md", "docs/diagnostics.md", "docs/evals.md", "docs/glossary.md", "docs/guides/existing-repo.md", "docs/harness.md", "docs/init.md", "docs/install.md", "docs/profiles.md", "docs/quickstart.md", "docs/releases/0.10.0.md", "docs/releases/README.md", "docs/troubleshooting.md", "docs/types.md", "schema/spec-dna.schema.json", "scripts/demo-replay.sh", "spec-dna.toml", "src/accept.rs", "src/adapters.rs", "src/adopt.rs", "src/approve.rs", "src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/eval_ab.rs", "src/eval_pack.rs", "src/eval_run.rs", "src/finish.rs", "src/floor.rs", "src/harness.rs", "src/import.rs", "src/import_docs.rs", "src/import_proof.rs", "src/index.rs", "src/init.rs", "src/lifecycle.rs", "src/main.rs", "src/model.rs", "src/mv.rs", "src/order.rs", "src/parse.rs", "src/rank.rs", "src/registry.rs", "src/renames.rs", "src/report.rs", "src/split.rs", "src/upgrade.rs", "src/upgrade_docs.rs", "src/upgrade_proof.rs", "tests/accept_cmd.rs", "tests/adopt_cli.rs", "tests/approve_cmd.rs", "tests/branch_approval.rs", "tests/budget_debt.rs", "tests/cli.rs", "tests/common/mod.rs", "tests/common/outside.rs", "tests/context_layers.rs", "tests/context_search.rs", "tests/eval_ab.rs", "tests/eval_pack.rs", "tests/eval_run.rs", "tests/evidence_reports.rs", "tests/fixtures/upgrade/**", "tests/golden/**", "tests/in_force.rs", "tests/init_graph.rs", "tests/layer_cmd.rs", "tests/locked_links.rs", "tests/mv_links.rs", "tests/outside_helper.rs", "tests/rollup_refresh.rs", "tests/stats_order.rs", "tests/type_change.rs", "tests/upgrade_0100.rs"]
+paths = ["Cargo.lock", "Cargo.toml", "bench/results/retrieval-search-title-weight.json", "bench/retrieval/run.py", "scripts/demo-replay.sh", "src/accept.rs", "src/adapters.rs", "src/adopt.rs", "src/approve.rs", "src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/eval_ab.rs", "src/eval_pack.rs", "src/eval_run.rs", "src/finish.rs", "src/floor.rs", "src/harness.rs", "src/import.rs", "src/import_docs.rs", "src/import_proof.rs", "src/index.rs", "src/init.rs", "src/main.rs", "src/model.rs", "src/mv.rs", "src/order.rs", "src/rank.rs", "src/renames.rs", "src/report.rs", "src/split.rs", "src/upgrade.rs", "src/upgrade_docs.rs", "src/upgrade_proof.rs", "tests/accept_cmd.rs", "tests/adopt_cli.rs", "tests/approve_cmd.rs", "tests/branch_approval.rs", "tests/budget_debt.rs", "tests/cli.rs", "tests/common/mod.rs", "tests/common/outside.rs", "tests/context_layers.rs", "tests/context_search.rs", "tests/eval_ab.rs", "tests/eval_pack.rs", "tests/eval_run.rs", "tests/evidence_reports.rs", "tests/fixtures/upgrade/make.sh", "tests/fixtures/upgrade/recorded/v093-lite.txt", "tests/fixtures/upgrade/recorded/v093-strict.txt", "tests/fixtures/upgrade/recorded/v093.txt", "tests/fixtures/upgrade/v093-lite/.claude/settings.json", "tests/fixtures/upgrade/v093-lite/.pre-commit-config.yaml", "tests/fixtures/upgrade/v093-lite/evals/check.sh", "tests/fixtures/upgrade/v093-lite/evals/example.json", "tests/fixtures/upgrade/v093-lite/evals/fixtures/example/notes.txt", "tests/fixtures/upgrade/v093-lite/src/schedule.sh", "tests/fixtures/upgrade/v093-lite/tests/schedule_test.sh", "tests/fixtures/upgrade/v093-strict/.claude/settings.json", "tests/fixtures/upgrade/v093-strict/.pre-commit-config.yaml", "tests/fixtures/upgrade/v093-strict/evals/check.sh", "tests/fixtures/upgrade/v093-strict/evals/example.json", "tests/fixtures/upgrade/v093-strict/evals/fixtures/example/notes.txt", "tests/fixtures/upgrade/v093-strict/src/schedule.sh", "tests/fixtures/upgrade/v093-strict/tests/schedule_test.sh", "tests/fixtures/upgrade/v093/.claude/settings.json", "tests/fixtures/upgrade/v093/.pre-commit-config.yaml", "tests/fixtures/upgrade/v093/evals/check.sh", "tests/fixtures/upgrade/v093/evals/example.json", "tests/fixtures/upgrade/v093/evals/fixtures/example/notes.txt", "tests/fixtures/upgrade/v093/src/schedule.sh", "tests/fixtures/upgrade/v093/tests/schedule_test.sh", "tests/golden/agents-skills/lite/init.txt", "tests/golden/check-all.json", "tests/golden/check-all.txt", "tests/golden/context-search-30.json", "tests/golden/context-search-30.txt", "tests/golden/context-target-30.json", "tests/golden/context-target-30.txt", "tests/in_force.rs", "tests/init_graph.rs", "tests/layer_cmd.rs", "tests/locked_links.rs", "tests/mv_links.rs", "tests/outside_helper.rs", "tests/rollup_refresh.rs", "tests/stats_order.rs", "tests/type_change.rs", "tests/upgrade_0100.rs"]
+tree = "53cd67399b15c044"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "0d41f2643459ae61"
+session = "08c3bd28-4a56-4afd-999b-1d0054a41746"
+agent = "claude-code"
+model = "claude-opus-5-5"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof at 9f7dd4f0 (b55dc6e0 deletes the old record only): cargo fmt --check, cargo clippy --all-targets -- -D warnings and pre-commit run --all-files pass. cargo test: 5079 passed, 0 failed, 5 ignored, with the 8 tests of Proof (304 tests). Binary of this tree (0.10.0) on PATH. Changed files against ae5fcda5 are all in scope (the change folder aside); tests/fixtures/upgrade has 100 changed files, all synthetic (v093, v093-lite, v093-strict, recorded, make.sh)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Links, init: CLAUDE.md as a relative, ./ or absolute link to AGENTS.md (also --dry-run, and on a tree past init) gives exit 1 and the @AGENTS.md fix; .claude, evals, .github as links out, AGENTS.md as a link out, dangling links at the skill file and at spec-dna.toml, an untracked link at .claude/settings.json: exit 1, nothing changed. A hard link of AGENTS.md: the outside file keeps its text."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Links, other writers (fresh read of the write sites of src/): hard links of a moved, a rewritten or an approved document (mv, mv --type, mv --split, index --replace, approve, upgrade); an NFD name of a linked layer folder; --stub into a linked folder; new into a linked layer and onto a dangling link; layer add with SKILL.md as a link; a dangling acceptance.toml; a linked intent folder; a stamp link, a linked reports folder, and a stamp link that the program of evidence run makes; a linked evals folder; spec-dna.toml as a link with adopt hold = true; upgrade with .claude/skills or CLAUDE.md as a link; mv to ../.git/hooks. Each one is refused with nothing changed, or writes by rename and keeps the outside file."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Odd text: a project with CRLF and a BOM in AGENTS.md, CLAUDE.md with @AGENTS.md and no final newline, CRLF, BOM and no-final-newline documents, a 1.2 MB line. init, a second init, check --all, adopt (5 types and a move), a second adopt (nothing to change), stats --order and a search pass. upgrade of the v093 fixture with CRLF and BOM adapters, then a second upgrade: no change, check passes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A document with Latin-1 bytes (not UTF-8) that adopt types or rewrites for a moved link."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "stats --order: text, --list, --json, --list --json; stats alone, --order --sdlc, --sdlc --order, --list alone, --group, --since, --base, an argument: exit 2; no spec-dna.toml or a bad one: exit 3. A second --order passes. Outside git it gives exit 3, as the other commands."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "context --query with no target: empty, spaces, stop words only (always list only), 40, 41 and 45 terms (note line and ignored_terms after query), a 100-character term (cut to 40 with ... in the first line), 50 repeats, Cyrillic, Greek, CJK, an emoji, 50,000 terms, a 400,000-character word, --json; --budget 0 to 8000 keeps the output inside the budget when the budget holds the first line. Deterministic."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD907 and init: 29 documents no SD907, 30 a warning in standard and strict, off in lite, an error with SD907 = error, off with layers = off. init prints the candidates and names adopt at 35 documents, not at 1. ADR 0052: a project of 9 documents with runbooks and research folders gets the procedures and research layers, the roots stay, check has 0 errors."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 4, 5, 16, 17, 19, 22: mv --type in 5 directions (2 accepted, 3 refused); 10 hand edits for SD205 (only the type with its heading, and white space, pass); research to rule by hand gives SD702, procedure to rule by mv gives debt; a chain to accepted passes, a chain to proposed and a cycle fail (SD402, SD403); amendment growth 2000 passes and 6000 fails with the key 4000; SD704 = error makes a body edit new, budgets = error and strict do not; a tree pinned to 0.9.3 runs a fake 0.9.3 of SPEC_DNA_VERSIONS, upgrade does not."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 20: in the locked text, a changed destination, angle destination, title, anchor, encoded or ./ form, and the destination, title or rest of a reference definition each give SD405; an amendment link can change; mv rewrites a plain, a titled and a reference link and check passes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 21: a locked link with an angle-bracket or a percent-encoded destination to a document that mv, mv --type or adopt moves."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "adopt bad input: no terminal, --json alone, an extra argument, bad TOML, an unknown document, type, table or budgets key, a type not offered, 2 names of one document, a missing answers file: exit 2; answers in the repository and a dirty tree (also --dry-run): exit 1; a split of a document not in debt: a note, nothing written."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/adopt.rs"
+line = 197
+text = "adopt loses data in a file that is not UTF-8. State::read takes the texts of import_docs::corpus_of (src/import_docs.rs:986, from_utf8_lossy) and adopt.rs:1457 writes them back. Repro: commit docs/coding-rules.md = printf '# R\\xe8gles de code\\n\\n## Style\\n\\nUse the names.\\nSee [deploy](procedures/deploy-rules.md).\\n', answers [types] \"procedures/deploy-rules\" = \"rule\"; spec-dna adopt --answers a.toml gives exit 0, 'docs/coding-rules.md: links to the moved text', 'changed 1 document', and stages the file; xxd shows '2320 52ef bfbd 676c' (was '2320 52e8 676c'): each Latin-1 byte became U+FFFD. The same with \"docs/coding-rules.md\" = \"rule\". mv coding-rules --type rule on that file gives exit 4 'stream did not contain valid UTF-8' and writes nothing, and docs/commands.md says that upgrade and import stop on such a file."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/mv.rs"
+line = 1313
+text = "Rule 21 is not met: new_dest keeps a destination that starts with '<' (also a percent-encoded one), and neither mv nor the kept links of adopt (src/adopt.rs:692) list that link. Repro: accepted docs/decisions/kind.md, Decision Outcome 'Use it. See [angle](<../procedures/prime.md>).'; spec-dna mv procedures/prime procedures/prime2 gives exit 0 and prints only 'moved document procedures/prime -> procedures/prime2 (alias kept: procedures/prime)'; check --base HEAD: 0 new errors; after the commit check --all prints 'docs/decisions/kind.md:8: info: the locked text links `../procedures/prime.md`, which no longer exists'. The same with mv procedures/prime --type rule, with adopt --answers (\"procedures/prime\" = \"rule\", src/adopt.rs), and with [enc](../procedures/%70rime.md). In a document that is not locked, the 2-argument mv leaves such a link too, and check then gives a new SD102."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/existing-projects/plan.md"
+text = "Files says tests/fixtures/upgrade/** has 110 files. The diff against ae5fcda5 has 100: 96 in v093, v093-lite and v093-strict, 3 in recorded and make.sh."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/rank.rs"
+line = 55
+text = "terms drops repeats with out.contains, before the limit of 40, so the time is quadratic in the number of words: 25,000 terms 0.37 s, 50,000 terms 1.64 s, 100,000 terms (689 KB) 8.6 s for context --query."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/adopt.rs"
+text = "A CRLF or BOM file gets mixed text: adopt writes the aliases lines with LF into CRLF front matter and puts the front matter before a BOM (the BOM then starts the H1 line); mv --split (src/split.rs) writes LF pointers and front matter into CRLF files; init and upgrade add LF lines to CRLF AGENTS.md and CLAUDE.md. check passes."
