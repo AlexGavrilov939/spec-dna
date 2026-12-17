@@ -143,3 +143,14 @@ Consequences:
 - Bad: the search still does not translate. A query in one language does not find a text in another one, except by identifiers.
 - Bad: this replaces "Good: in `standard` and `strict`, each request carries 16 bytes fewer". The line is 38 bytes longer than before this amendment. With the description, each request carries 22 bytes more than in 0.9.3.
 - Bad: the search gate of [ADR 0049](0049-the-release-condition-of-0-10-0.md) counts the documents that the output names, with queries from before the new agent text. The output can name 8 more documents, so a count after this amendment does not compare with a count before it.
+
+### 2026-12-16: the first list is never cut
+
+Status: accepted under the owner's word of 2026-12-16.
+
+The [amendment of 2026-12-16 of ADR 0045](0045-the-adopt-flow-and-the-binding-rules.md#2026-12-16-a-limit-for-the-rules-and-top-files) says that no rule or top file drops out of `context`. In a search, this rule applies in place of "The output stays inside `context.budget`": the lines of the first list are never cut, also over the budget, as the first line and the notes. The search keeps its lists, its lines and its rank. It has no share and no short entry, because it serves no section text.
+
+Consequences:
+
+- Good: each rule and top file for each target is in each search.
+- Bad: with many such documents, a search can be over its budget.

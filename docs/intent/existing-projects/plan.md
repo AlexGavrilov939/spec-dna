@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # An existing project that migrates gets ordered: plan
 
@@ -8,12 +8,12 @@ status: approved
 - `Cargo.toml` The version 0.10.0.
 - `Cargo.lock` The version 0.10.0.
 - `spec-dna.toml` The pin 0.10.0, in the commit of the version.
-- `src/main.rs` The forms of `stats`, `context`, `mv` and the command `adopt`.
-- `src/order.rs` `stats --order` (a new file).
+- `src/main.rs` The forms of `stats`, `context`, `mv` and the command `adopt`, and the help text of `stats --order`.
+- `src/order.rs` `stats --order` (a new file) and its line `each request`.
 - `src/model.rs` The requirement lines that `check` does not read.
 - `src/renames.rs` The renames of the diff and the match of 2 texts (a new file).
-- `src/adopt.rs` `adopt` (a new file).
-- `src/context.rs` The search with no target, the documents that are always served and the cap of the rules.
+- `src/adopt.rs` `adopt` (a new file) and its note on the share.
+- `src/context.rs` The search with no target, the documents that are always served, the share of the rules and top files, and the short entries.
 - `src/rank.rs` The weight of the title and the prefix rule.
 - `src/adapters.rs` The line, the description and step 1 of each profile.
 - `src/init.rs` The candidate list and the text of the profile.
@@ -39,6 +39,10 @@ status: approved
 - `tests/type_change.rs` The type change, `mv --type` and issue #283 (a new file).
 - `tests/adopt_cli.rs` `adopt`, `SD907` and the list of `init` (a new file).
 - `tests/context_search.rs` The search, the agent text and the cap (a new file).
+- `tests/context_short.rs` The share and the short entries (a new file).
+- `tests/context_layers.rs` The cases of the tier `summary` where the rules are over the share.
+- `tests/context_change.rs` The tier `change` where the rules are over the share.
+- `tests/fixtures/context-short/**` The synthetic tree of the golden test of the share (new files).
 - `tests/budget_debt.rs` The budget debt and `mv --split` (a new file).
 - `tests/locked_links.rs` SD405 and issue #282 (a new file).
 - `tests/in_force.rs` The chain of replacements.
@@ -55,7 +59,7 @@ status: approved
 - `docs/init.md` The candidate list and the text for agents.
 - `docs/agents.md` The text for agents.
 - `docs/quickstart.md` The line of the agent.
-- `docs/concepts.md` The limits of the gate.
+- `docs/concepts.md` The limits of the gate and the share of the rules.
 - `docs/glossary.md` The new terms.
 - `docs/guides/existing-repo.md` The steps with `adopt`.
 - `docs/README.md` The map, if a page is new.
@@ -69,10 +73,10 @@ status: approved
 - `bench/results/retrieval-search-title-weight.json` The retrieval measurement for the weight of the title.
 - `bench/retrieval/**` The retrieval benchmark and its page.
 - `docs/adr/0005-layout-and-layers.md` The pointer to ADR 0052.
-- `docs/adr/0045-the-adopt-flow-and-the-binding-rules.md` The amendment of the flow.
-- `docs/adr/0046-search-with-no-target.md` The amendment of the search.
+- `docs/adr/0045-the-adopt-flow-and-the-binding-rules.md` The amendments of the flow and of the share of the rules.
+- `docs/adr/0046-search-with-no-target.md` The amendments of the search.
 - `docs/adr/0047-budget-debt-and-the-split-of-a-document.md` The amendment of the budget debt.
-- `docs/adr/0049-the-release-condition-of-0-10-0.md` The amendment of the gate count.
+- `docs/adr/0049-the-release-condition-of-0-10-0.md` The amendments of the gate count and of the free check.
 - `docs/adr/0052-the-layers-that-init-adds.md` The layers that `init` adds (a new file).
 - `docs/dev/0.10.0.md` The design notes of the version.
 - `docs/evals.md` The result file of `eval run` and its link check.
@@ -129,9 +133,17 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 - [x] t30: Write the limits, the terms and the map. R: `docs-editor`. Files: `docs/concepts.md`, `docs/glossary.md`, `docs/README.md`. Verify: `cargo test --test docs_links` passes.
 - [x] t31: Write the page of the version and the entry of the changelog. R: `release-engineer`. Files: `docs/releases/0.10.0.md`, `docs/releases/README.md`, `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
 - [x] t32: Write the version and the new commands in the front pages. R: `docs-editor`. Files: `README.md`, `docs/install.md`, `docs/quickstart.md`. Verify: `cargo test --test readme` passes.
-- [x] t33: Run the search gate of ADR 0049 on a copy of the trial tree in the lab. R: the main session. Files: none: the data stays in the lab. Verify: the report gives the count for both task sets.
+- [ ] t38: Record the outputs of the binary of 70fa9f70 for a first tier far inside the share (under 1/4 of the budget): `context` with a target, with a target and `--query`, and with `--path`, and a search, each in text and with `--json`. Do it before the code of t39. R: `test-engineer`. Files: `tests/context_short.rs`, `tests/golden/context-short/fits.txt`. Verify: the file holds the 8 outputs of 70fa9f70 for the fixture of the test.
+- [ ] t39: Write the share, the short entries, the one function for the form and the characters of the first tier, and the module text of `context` (rules 3 and 14). R: `context-engineer`. Files: `src/context.rs`, `tests/context_short.rs`, `tests/context_search.rs`. Verify: `cargo test --test context_short --test context_search` passes.
+- [ ] t40: Never cut the lines of the first list of a search (rule 11). R: `context-engineer`. Files: `src/context.rs`, `tests/context_search.rs`. Verify: `cargo test --test context_search` passes.
+- [ ] t41: Add the line `each request` and the key `per_request` to `stats --order`, and to its help text (rule 1). R: `core-engineer`. Files: `src/order.rs`, `src/main.rs`, `tests/stats_order.rs`. Verify: `cargo test --test stats_order` passes.
+- [ ] t42: Add the note of the share to `adopt` (rule 8). R: `init-engineer`. Files: `src/adopt.rs`, `tests/adopt_cli.rs`. Verify: `cargo test --test adopt_cli` passes, and a dry run writes nothing.
+- [x] t43: Choose the share from 1/4, 1/3 and 1/2 in the lab by the rule of the lab ledger, with free tools only: the search gate, `stats --order` and the recorded `context` calls, with one binary for each value. Then set `RULE_SHARE` and replace each "VALUE: to set". R: the main session, and `context-engineer` for the constant. Files: `src/context.rs`, `docs/adr/0045-the-adopt-flow-and-the-binding-rules.md`, `docs/commands.md`. Verify: the lab report gives the numbers of each value, and `cargo test` passes.
+- [ ] t44: Check the pages against the build. R: `docs-editor`. Files: `docs/commands.md`, `docs/concepts.md`, `docs/glossary.md`. Verify: `cargo test --test docs_links` passes, and `pre-commit run --all-files` passes.
+- [ ] t45: Write the share and the short entries in the page of the version and in the changelog. R: `release-engineer`. Files: `docs/releases/0.10.0.md`, `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
+- [ ] t33: Run the search gate of ADR 0049, amendment of 2026-12-16, with the final binary on the tree of arm B after `adopt` with the answers of the owner. R: the main session. Files: none: the data stays in the lab. Verify: the report gives 25 or more of 36 for the trial tasks, 11 or more of 27 for the control set, and the counts of the recorded `context` calls for the report only.
 - [ ] t34: Run the paired benchmark against v0.9.3. R: `test-engineer`. Files: none: the result goes into the text of the pull request. Verify: the median ratio of `check`, `status`, `next` and `finish --dry-run` is 1.10 or less.
-- [x] t35: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
+- [ ] t35: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.
 - [ ] t36: Run the acceptance pass with the line that `spec-dna next existing-projects` prints. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 - [ ] t37: Run `spec-dna finish existing-projects --dry-run`, read the diff, then run `spec-dna finish existing-projects`. R: the main session. Files: none: `finish` deletes the folder of the change. Verify: the second command ends with exit code 0.
 
@@ -139,9 +151,10 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 
 - The release is large. The cut order of the design applies: `mv --split`, then the weight of the title and the prefix rule, then `SD907`.
 - SD405 reads more text. A false finding stops a current project. Each command that writes links has a test that proves its result with SD405.
-- `context` changes for a project with long rules.
+- `context` changes for a project with long rules. Over the share, a query serves no rule section in full: the agent reads it with `show`.
+- The search gate does not read the share, so it gives the same count for each of the 3 values.
 
 ## Proof
 
 - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and `pre-commit run --all-files` pass.
-- `cargo test --test stats_order --test type_change --test adopt_cli --test context_search --test budget_debt --test locked_links --test in_force --test upgrade_0100` passes.
+- `cargo test --test stats_order --test type_change --test adopt_cli --test context_search --test context_short --test budget_debt --test locked_links --test in_force --test upgrade_0100` passes.

@@ -139,3 +139,19 @@ Consequences:
 - Good: a script reads the signals, the new type and the configuration run, and it does not parse English text.
 - Bad: `stats --order` has 1 more line, and `--list` can name many `research` documents.
 - Neutral: no new code and no new key of `spec-dna.toml`.
+
+### 2026-12-16: a limit for the rules and top files
+
+Status: accepted under the owner's word of 2026-12-16.
+
+This replaces "The rules in `context`" from "In 0.10.0" to "stubs by id", and "Bad: a rule over 6,000 characters is debt". [The share](../commands.md#the-share-of-the-rules-and-top-files) gives the detail.
+
+- The share is 1/RULE_SHARE of the budget that the tier `change` leaves. It is a half, and a constant. Only a half serves a rule of 3,000 characters in full at the default budget.
+- A first tier inside the share is in full. If a document of it then gets no line, the tier packs first.
+- Else each document is a short entry: the id and title, up to 12 headings and the title section, then the full text, while the share has room. Short entries pack first. An id line is never cut, so `used` can pass the budget.
+- One function gives the form and the characters to `context`, `stats --order` and `adopt`.
+
+Consequences:
+
+- Good: no rule or top file drops out of the output.
+- Bad: a short entry serves no section that matches `--query`.

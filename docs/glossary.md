@@ -113,6 +113,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | run stamp | The stamp that `spec-dna evidence run` writes: `kind run`, with the exit code and the command of the program. It proves that spec-dna started the program on one code tree, that the tree was the same at the end, and that a process wrote the report during the run. It does not prove that the program ran the tests | | [test-report](test-report.md#the-kinds-of-a-stamp) |
 | search | `spec-dna context --query` with no target. It lists documents with no section text | | [commands](commands.md#search-with-no-target) |
 | section id | `<document id>#<heading slug>`: the unit that `context` gives to an agent | | [concepts](concepts.md#context) |
+| short entry | The form of a rule or top file in `context` when the rules and top files are over their share of the budget: its id, its title, its headings and its title section. Read the rest with `spec-dna show <id>` | | [commands](commands.md#the-short-entry) |
 | skill | A `SKILL.md` folder that gives a procedure to the agent. `spec-dna skill show <name>` prints the text of a skill of the workflow pack | | [harness](harness.md) |
 | skipped task | A task of a plan with the label `Skip:` and a reason. It is not needed. `next`, `status` and the counts treat it as closed, and `finish` leaves its hours out | | [types](types.md#tasks-of-a-plan) |
 | slug | The name of a change or a document in an id, in lowercase words with hyphens, such as `sensor-timeout` | | [change guide](guides/change.md) |

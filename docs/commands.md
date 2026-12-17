@@ -475,16 +475,7 @@ With no target and no `--path`, `context` needs `--query`, and it is a [search](
 9. The other sections.
 10. The spec, the plan and the intent of each started change that names the path (the tier `change`, [below](#the-started-change-of-a-source-file)). This item applies only to a request with a code path, no document target and no `--query`. The tier packs first, and it comes last in the output.
 
-The rules and top files of item 3 have a cap ([ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md), "The rules in `context`"). In full text and in stubs together, they use at most a half of the budget. With the tier `change`, the cap is a half of the budget that this tier leaves. If their sections fit in the cap, the cap changes nothing. If not, `context` does these steps:
-
-1. It lists the first section of each of these documents as a stub.
-2. It lists more of their sections as stubs, in at most a half of the cap.
-3. It serves the listed sections in full, while the cap has room.
-4. It lists more of their sections as stubs, while the cap has room.
-
-Each step stops at the cap. A long document thus does not hide the next one.
-
-The count of omitted sections has each section with no line. The cap does not apply to a section that `[conventions]` or the tier `summary` names.
+The rules and top files of item 3 have a share of the budget. They are in full only inside the share. Above it, each one is a short entry, or in full while the share has room. No document of item 3 drops out of the output. [The share of the rules and top files](#the-share-of-the-rules-and-top-files) gives the rules.
 
 The tier `summary` ([design](dev/0.8.0.md#d56-context-the-tier-summary)) exists only in a project that has a roll-up document: a `summary`, or a `system` or `product` document with `rests-on` ([refresh](#refresh)). It serves the chain of the request:
 
@@ -522,7 +513,7 @@ The share of the tier is at most a half of the budget, and it never takes the ro
 
 Thus a project with many rules still gets the summary of an area. The comparison is with the same tree with no roll-up. The goal is that its rules lose at most the room of the best detail section and of the floor. A stub line that a rule keeps is no part of this loss.
 
-This is a goal, not a guarantee. The stub lines of the tier come first, so at a tight budget a rule can get no line and be absent from the output. A section is also in full or not. A rule that is not in full stays listed while the budget has room for its stub line.
+This is a goal, not a guarantee, because a section is in full or not. A rule is never absent from the output: if this order leaves a document of the first tier with no line, the first tier gets its room before item 1. The first tier also gets its room first when it is short entries ([The share of the rules and top files](#the-share-of-the-rules-and-top-files)).
 
 A summary is not in full at each budget:
 
@@ -569,6 +560,71 @@ The rank gives a section that matches more weight for each word of the query tha
 
 `--query` uses at most 40 terms. `context` drops the function words and the repeats first, and then keeps the first 40 terms in the order of the query. With more terms, the text output has the line `<!-- N more terms of the query were not used (limit 40) -->` (for 1 term: `<!-- 1 more term of the query was not used (limit 40) -->`), and `--json` has the key `ignored_terms`, a number, after `query`. A query of 40 terms or fewer has neither. A term longer than 64 characters is cut to 64 characters for the match. The first line of the text output shows each term cut to 40 characters, with `...` after a cut term. In a search, the budget counts the line. With a target, the budget does not count it, as for the other comment lines.
 
+### The share of the rules and top files
+
+This rule applies to each request with a target or a `--path` ([ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md), amendment of 2026-12-16). A [search](#search-with-no-target) has no share.
+
+The first tier is item 3 of the list above: the rules and top files of the request. These documents keep their own rules and are not in the first tier: a document that a target names (an entry), and a document of the tier `summary`. A section that `[conventions]` names keeps its place.
+
+The share is `1/RULE_SHARE` of the budget that the tier `change` leaves. It is a half: 4,000 of the 8,000 characters of the default, with no tier `change`. It is a constant of the build. No key and no option change it.
+
+The full text of the first tier is the characters of its sections as `context` plans them. A section in full counts its header line and its text. A section that the plan only lists counts its stub line. With `--query`, a section that matches can be in full, so the query can change the full text.
+
+The first tier has one of 2 forms:
+
+- In full, when its full text fits in the share. `context` packs as before this rule, and the output does not change. If that packing leaves a document of the first tier with no line, the first tier packs again: in full, after the tier `change` and before all other sections. Only then does the output change.
+- Short entries, when its full text is over the share. Each document is a short entry, or it is in full when the share has room for it ([below](#the-packing-of-the-short-entries)).
+
+#### The short entry
+
+A short entry has up to 3 parts, in this order:
+
+1. The line of the document: ``- `<id>` <type>, <chars> chars: <title>``. `<chars>` is the size of the body, as in a search. A title of more than 80 characters is cut to 80, with `...` after it.
+2. The line of its headings: `sections: <heading>; <heading>; and <n> more`, with 2 spaces before it. The headings are those of the top level below the title: of the other sections of the document, those with the smallest level number (`##` comes before `###`). The line has at most 12 of them, in the order of the document, each cut to 40 characters with `...` after it. `and <n> more` counts the other headings of that level, and it is not there when there are none. A document with no such heading has no line of headings.
+3. Its title section: the first section of level 1, in full, with its header line, as `context` serves a section. This is the summary of the document. A document with no section of level 1, or with no text below its title, has none.
+
+In the output, the short entries come after the sections of `[conventions]` and before all other sections, in the order of the layers, below this line:
+
+```text
+<!-- rules and top files in short; read the rest with `spec-dna show <id>` -->
+```
+
+#### The packing of the short entries
+
+The first tier packs after the tier `change` and before all other sections, the sections of `[conventions]` included, in 4 steps:
+
+1. The line of each document. These lines are never cut. With many documents, they can be over the share and over the budget. `used` counts them, so `used` can be more than the budget.
+2. The line of headings of each document, in the order of the layers, while the share has room. A line that does not fit is not in the output, and a later line can still fit.
+3. The title section of each document that has one, in the same order and by the same rule.
+4. The full text of each document, in place of its short entry, in the same order and by the same rule. It costs its full text less the parts of its short entry.
+
+`used` counts each part, a title section with its header line. The comment line above the short entries does not count, as for the other comment lines.
+
+A document that step 4 takes is in full: it serves its sections as a first tier in full does, in their place in the output, and it has no short entry. A document with a short entry serves no other section: no section in full and no stub line, also with `--query`. The line of omitted sections does not count its sections. The counts `sections in full` and `listed` of the first line do not count the short entries.
+
+The other sections pack as before, in the budget that the tier `change` and the first tier leave. For a code path with no document target and no `--query`, the first tier thus gets its room before the best detail section and the tier `summary`.
+
+Thus each document of the first tier is in each output, at each budget, `--budget 0` included.
+
+With `--json`, the key `short` holds the short entries, after `omitted`, `summary_by` and `changes`, and before `units`. Each item has these keys:
+
+- `id`, `type`, `title` (not cut) and `chars`;
+- `headings`: the headings of the line of headings, not cut, or an empty list with no such line;
+- `more`: the number of the headings of the top level that `headings` does not hold;
+- `title_section`: `id`, `hash`, `chars` and `text`, or `null` when the entry has no title section.
+
+A document in full is in `units`, as before. A request with no short entry has no key `short`.
+
+#### The characters of each request
+
+`stats --order` and `adopt` give the characters that `used` counts for a first tier of the documents that are always served ([stats --order](#stats---order)), with the share of `context.budget`, no tier `change` and no `--query`. It is the full text when that fits in the share, else the characters of the 4 steps. The form is `in full` or `short entries`: `short entries` when 1 or more documents have a short entry. One function gives the number and the form to `context`, `stats --order` and `adopt`, and it runs no request.
+
+A request with the same first tier and the same share gives the same short entries, and at most the full text in the form `in full`. A request can differ in these cases:
+
+- a target adds the rules and top files whose `applies-to` matches it, and a target that names one of these documents takes it out of the first tier;
+- the tier `summary` takes a `product` or `system` document with `rests-on`;
+- `--query` can change the full text, and `--budget` and the tier `change` change the share.
+
 ### Search with no target
 
 `context --query` with no target and no `--path` finds the documents for a task or a question ([ADR 0046](adr/0046-search-with-no-target.md)). It prints no section text. Read a section with `spec-dna show <id>#<anchor>`. The output has these lists:
@@ -594,6 +650,7 @@ Each item has the id, the type, the size in characters and the title of its docu
 - A stub of `mv` and a generated index are in no list.
 - `--group` keeps its meaning, and one line counts the documents of another area that match, the inactive ones too.
 - The output stays inside `context.budget`, or `--budget`. The lines of the documents come first, and the headings take the room that is left. One line says how many lines did not fit. The first line and the note lines, the line of the term limit included, are always there. The first line is short: it shows at most 40 terms.
+- The lines of the documents of `rules for each target` are always there too, also over the budget ([ADR 0046](adr/0046-search-with-no-target.md), amendment of 2026-12-16). A search has no share and no short entry: it keeps its lists, its lines and its rank.
 - A query of function words only matches nothing. The first list is still there.
 - The same input gives the same output.
 
@@ -2039,6 +2096,7 @@ budget debt: 2 documents, 3100 characters over the hard budget
   decision: 1 document, 1100 characters
 no budget: 3 documents, 91000 characters; largest: research/survey.md (88000), research/log.md (2100), research/notes.md (900)
 always served: 3 documents, 5200 characters
+  each request: 1450 characters, short entries
 coverage: 2 of 3 active requirements pinned by a summary (66.7 percent)
 unread requirement lines: 2
 ```
@@ -2047,7 +2105,7 @@ unread requirement lines: 2
 | --- | --- | --- |
 | Budget debt | The documents over the hard budget of their type, and the number of characters above it, by type. These are the documents that get SD702, SD703 or SD704 when they are compared with a base. A stub, a generated index and a document with no valid type have no budget. | The path, the characters and the budget of the document |
 | No budget | The documents that no debt can reach. They are the documents of a type that has no hard budget (by default `research` and `plan`) and the documents with no valid type (SD303). A document with no valid type has no budget at all. A `[budgets.<type>]` table can give a hard budget to a type, or take it away. The line gives the number of these documents and their characters. It names the 3 largest by characters, each by its path (a tie goes by path). The line does not count a stub or a generated index. The line also prints with 0 documents (`no budget: 0 documents`). | Each document of this line, the largest first. The path and the characters of the document |
-| Always served | The documents that `context` serves to each target, and their characters. These are each rule in any layer that is not inactive, with no `applies-to` or with the entry `**`, and each top file with the entry `**`. A document of a layer with `context = "on-request"` is not one of them. | The path and the characters of the document, in the order of the layers |
+| Always served | The documents that `context` serves to each target, and their characters. These are each rule in any layer that is not inactive, with no `applies-to` or with the entry `**`, and each top file with the entry `**`. A document of a layer with `context = "on-request"` is not one of them. The line below it, `each request`, gives the characters that `context` gives these documents in each request, and the form: `in full` or `short entries` ([The share of the rules and top files](#the-characters-of-each-request)). This line has no threshold either. | The path and the characters of the document, in the order of the layers |
 | Coverage | The share of active requirements that a `summary` pins. An active requirement is a requirement of an `active` document of the type `requirements`, `interface` or `rule`. A stale pin counts, and `check` reports the stale text. A summary can pin only a requirement of a source layer of the roll-up (the layer `requirements`, or the layers that [`rolls-up`](config.md#the-key-rolls-up) names). So a requirement of a `rule` or `interface` document outside these layers lowers the share, and no correct pin changes that. With no active requirement, the line is `coverage: n/a (no active requirement)`. | The id of each requirement that no summary pins |
 | Unread requirement lines | The lines with a `legacy-keys` token that `check` does not read as a requirement: the data of SD806. A line counts one time, also when the SD806 message counts 2 tokens of it. Without `legacy-keys`, the number is 0. The number does not change with the severity of SD806. | The path, the line and the first token |
 
@@ -2056,10 +2114,11 @@ A character is a character of the body of a document, as for the budgets.
 With `--json`, the output is one object with one key for each line:
 
 ```json
-{"budget_debt":{"documents":2,"over":3100,"types":[{"type":"requirements","documents":1,"over":2000},{"type":"decision","documents":1,"over":1100}]},"no_budget":{"documents":3,"characters":91000,"largest":[{"path":"research/survey.md","type":"research","characters":88000},{"path":"research/log.md","type":"research","characters":2100},{"path":"research/notes.md","type":"research","characters":900}]},"always_served":{"documents":3,"characters":5200},"coverage":{"pinned":2,"requirements":3,"percent":66.7},"unread_requirements":{"lines":2}}
+{"budget_debt":{"documents":2,"over":3100,"types":[{"type":"requirements","documents":1,"over":2000},{"type":"decision","documents":1,"over":1100}]},"no_budget":{"documents":3,"characters":91000,"largest":[{"path":"research/survey.md","type":"research","characters":88000},{"path":"research/log.md","type":"research","characters":2100},{"path":"research/notes.md","type":"research","characters":900}]},"always_served":{"documents":3,"characters":5200,"per_request":{"characters":1450,"share":4000,"mode":"short"}},"coverage":{"pinned":2,"requirements":3,"percent":66.7},"unread_requirements":{"lines":2}}
 ```
 
 - `over` is a number of characters above the hard budget. `characters` is a full size.
+- `per_request` is the line `each request`: `characters`, `share` (the share of `context.budget` in characters) and `mode` (`full` or `short`). It comes after `characters`, and before `items` with `--list`. The example has the share of a half.
 - `percent` is `null` with no active requirement.
 - With `--list`, `budget_debt`, `no_budget`, `always_served` and `unread_requirements` have an array `items`, and `coverage` has an array `unpinned` of requirement ids.
 - An item of `no_budget` and an entry of its array `largest` have `path`, `type` and `characters`. `type` is `none` for a document with no valid type. With `--list`, `items` has one entry for each document of the line, so it has `documents` entries. The 3 entries of `largest` are the largest of them.
@@ -2996,6 +3055,14 @@ The output has these parts:
 - or `Cannot apply`, with the reason of each document, and no `Changes`;
 - a `note:` line for each thing that you must still do, such as an old path that `AGENTS.md` names;
 - [`stats --order`](#stats---order) before and after the changes. A run with `Cannot apply` does not print it.
+
+The line `each request` of `stats --order` after the changes gives the characters that `context` will give the rules and top files for each target in each request. `adopt` computes it from the plan, with the answers, before it writes and also in a dry run. When the plan changes documents and this line says `short entries` (their full text is over the share), a `note:` line warns:
+
+```text
+note: the rules and top files for each target have 52000 characters in full, over the share of 4000; each request gets them as short entries, 2900 characters
+```
+
+The full text is over the share of [The share of the rules and top files](#the-characters-of-each-request), so `context` serves each of them as a short entry. The example has the share of a half. A run that changes no document gives no such note. `--json` has the note in `notes`, and the numbers in `per_request` of `order.after`.
 
 #### The object of `--json`
 

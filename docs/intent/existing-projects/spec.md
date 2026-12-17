@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # An existing project that migrates gets ordered: spec
 
@@ -9,11 +9,11 @@ None. This repository has no layer of requirements. The change sets the rules be
 
 ### `stats --order` (ADR 0045, design item 7)
 
-Rule 1: `spec-dna stats --order [--list] [--json]` prints the budget debt by type (documents and characters over the hard budget), the documents that `context` serves to each target (count and characters), the share of active requirements that a summary pins, and the requirement lines that `check` does not read.
+Rule 1: `spec-dna stats --order [--list] [--json]` prints the budget debt by type (documents and characters over the hard budget), the documents that `context` serves to each target (count, characters, and the characters and form that each request gives them by rule 14), the share of active requirements that a summary pins, and the requirement lines that `check` does not read.
 
 Rule 2: it reads files and git only. It has no threshold. Exit codes: 0 printed, 2 usage, 3 configuration, 4 git. `--order` with `--sdlc` is a usage error, and `stats` with neither stays one.
 
-Rule 3: one function says which documents `context` serves to each target. Rules 1, 9 and 11 use it.
+Rule 3: one function says which documents `context` serves to each target. Rules 1, 9 and 11 use it. One function gives the form and the characters of the first tier for a share. Rules 1, 8 and 14 use it.
 
 ### The type change (ADR 0048, ADR 0047)
 
@@ -27,7 +27,7 @@ Rule 7: `spec-dna mv <doc> --type <type>` changes the type, adds the required he
 
 ### `adopt` (ADR 0045)
 
-Rule 8: `spec-dna adopt [--dry-run] [--answers <file>]` runs the steps of binding rules and top files, and of budget debt. It needs a clean tree and an answer for each change, proves the result before it writes, moves files with `git mv`, never commits and never deletes a document. A change of `spec-dna.toml` is a run of its own. A second run after the commit changes nothing. At the end it prints `stats --order` before and after. The exit codes, the candidate signals and the offered types are those of ADR 0045.
+Rule 8: `spec-dna adopt [--dry-run] [--answers <file>]` runs the steps of binding rules and top files, and of budget debt. It needs a clean tree and an answer for each change, proves the result before it writes, moves files with `git mv`, never commits and never deletes a document. A change of `spec-dna.toml` is a run of its own. A second run after the commit changes nothing. At the end it prints `stats --order` before and after. A run that changes documents adds a note when, after it, the rules and top files for each target are short entries (rule 14). The exit codes, the candidate signals and the offered types are those of ADR 0045.
 
 Rule 9: `SD907` (group `layers`, off in `lite`, a warning in `standard` and `strict`) reports a project of 30 documents or more in which `context` serves no document to each target.
 
@@ -35,13 +35,13 @@ Rule 10: `init` edits no document. With 30 documents or more it prints the candi
 
 ### Search with no target (ADR 0046)
 
-Rule 11: `spec-dna context --query "<words>"` with no target and no `--path` prints at most 5 lists: the rules and top files that apply to each target, at most 3 summaries, 10 documents or up to 15 when the scores are close, at most 3 inactive documents and at most 3 documents of `research` and of `on-request` layers (ADR 0046, amendment of 2026-12-15). It prints no section text, stays inside the budget and is deterministic. `--json` has the shape of ADR 0046. A query with a target keeps its form of 0.9.3.
+Rule 11: `spec-dna context --query "<words>"` with no target and no `--path` prints at most 5 lists: the rules and top files that apply to each target, at most 3 summaries, 10 documents or up to 15 when the scores are close, at most 3 inactive documents and at most 3 documents of `research` and of `on-request` layers (ADR 0046, amendment of 2026-12-15). It prints no section text, stays inside the budget except the lines of the first list, which are never cut, and is deterministic. `--json` has the shape of ADR 0046. A query with a target keeps its form of 0.9.3.
 
 Rule 12: the rank adds a weight for the title, and the prefix rule for a word with a letter outside ASCII (ADR 0046, "The rank"). The retrieval benchmark of `bench/` sets the weight.
 
 Rule 13: in `standard` and `strict`, `init` and `upgrade` write the line, the skill description and step 1 of the skill body of ADR 0046. In `lite` they keep the 3 texts of 0.9.3. The adapter check reads the text of the profile.
 
-Rule 14: in `context <target>`, the rules and top files take at most half of the budget that the tier `change` leaves. `context` lists the other rule sections as stubs by id.
+Rule 14: in `context` with a target or a `--path`, the rules and top files of the first tier are in full only when they fit in the share of ADR 0045 (amendment of 2026-12-16), a constant part of the budget that the tier `change` leaves. Above it, each one is a short entry (its id and title, at most 12 headings and its title section), or in full while the share has room. No document of the first tier drops out of the output.
 
 ### Budget debt (ADR 0047)
 
@@ -82,8 +82,7 @@ Rule 22: `upgrade` of a project of 0.9.3 moves the pin and the adapter text of i
 ## Concerns
 
 - [x] A current project gets new errors from SD405, SD702 and an explicit SD704 entry. Resolved: ADR 0003 allows a fix of an error rule, and the release notes list each one.
-- [x] `context <target>` changes for a project with long rules (rule 14). Resolved: the owner accepted it with the design.
-- [x] The output of `check` must not get slower. Resolved: the paired benchmark against 0.9.3 stays within 1.10.
+- [x] `context <target>` changes for a project with long rules (rule 14). Resolved: the owner accepted it with the design.- [x] The output of `check` must not get slower. Resolved: the paired benchmark against 0.9.3 stays within 1.10.
 
 ## Open questions
 

@@ -93,3 +93,22 @@ Consequences:
 
 - Bad: the measure of the gate changed after a result under the floor. The rejected option 4 says that a margin set after the data changes the goal. A count of the whole output does not compare with the count of 2026-12-13.
 - Bad: the 12 new tasks stay the only sign of a search that fits the trial tasks. The report gives their counts.
+
+### 2026-12-16: the free check and the search gate
+
+Status: accepted under the owner's word of 2026-12-16.
+
+The owner decided this on 2026-12-16. It applies in place of the item "A target" of "The free check", and in place of "The owner counts the gate as met. Thus the free check does not stop the paid batch." in the amendment of 2026-12-15:
+
+- The check with the recorded `context` calls (the target of "The free check") is for the report only and does not block the measurement, because 4 of its 10 calls cannot run (they name summary ids that the migrated tree does not have).
+- The search gate stays: at least 25 of the 36 governing documents of the 12 trial tasks on the final binary, whole-output count as in the amendment of 2026-12-15, and the control set not below 11 of 27.
+- The gate runs on the arm B tree after `adopt` with the owner's answers.
+
+The control set is the 12 new tasks, with the task question as the query. Their key has 27 governing documents. For the control set, this replaces "This part does not gate". The trial tasks with the task question as the query still do not gate.
+
+Consequences:
+
+- Good: the gate reads the final binary, so a later change of `context` or of the rank cannot pass with an old count.
+- Good: the [amendment of 2026-12-16 of ADR 0045](0045-the-adopt-flow-and-the-binding-rules.md#2026-12-16-a-limit-for-the-rules-and-top-files) gives each rule and top file a line in each output, so the recorded calls are no longer the only sign that they reach an agent.
+- Bad: no rule of the tag reads the recorded `context` calls. The report gives their counts.
+- Bad: the floor of the control set is its count before the build. It shows a search that fits the trial tasks, and it does not show a better search.

@@ -185,7 +185,7 @@ Reference: [guides/change.md](guides/change.md), [config.md](config.md#the-table
 
 The unit is a section, with its id and its hash. Thus an agent can cite what it read. A spec names the hash of each requirement that it changes, and `finish` stops if that text changed after the author read it (SD914). A budget limits the size of the output. `context` lists a section that does not fit with its id, hash and size. It counts the documents of `on-request` layers in one line and does not give them.
 
-The rules and top files use at most a half of the budget that the tier `change` leaves. `context` lists their other sections as stubs.
+The rules and top files are in full only inside a share of the budget that the tier `change` leaves. Above it, each one is a short entry (its id, its title, its headings and its title section) or, while the share has room, in full. No rule or top file drops out of the output ([commands.md](commands.md#the-share-of-the-rules-and-top-files)).
 
 `spec-dna context --query "<words>"` with no target is a search over the whole corpus. It lists the rules that apply to each target and the documents that match, with no section text. It does not translate: a query in one language does not find a text in another one, except by identifiers.
 
