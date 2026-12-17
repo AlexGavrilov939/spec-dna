@@ -914,19 +914,37 @@ fn title_with_text(chunks: &[Chunk], text: impl FnOnce() -> Option<String>) -> O
         return Some(j);
     };
     let section = range_text(&text, ch);
-    let mut lines = section.lines();
-    let first = lines.next().unwrap_or("");
-    let mut below: Vec<&str> = lines.collect();
-    // The underline of a heading with `=` signs.
-    let atx = first.trim_start().starts_with('#');
-    if !atx
-        && below
-            .first()
-            .is_some_and(|l| !l.trim().is_empty() && l.trim().chars().all(|x| x == '=' || x == '-'))
+    let lines: Vec<&str> = section.lines().collect();
+    // The title is its heading line. A title with `=` underneath is all the
+    // lines up to and including the underline.
+    let heading_lines = if lines
+        .first()
+        .is_some_and(|l| l.trim_start().starts_with('#'))
     {
-        below.remove(0);
-    }
-    below.iter().any(|l| !l.trim().is_empty()).then_some(j)
+        1
+    } else {
+        lines
+            .iter()
+            .position(|l| !l.trim().is_empty() && l.trim().chars().all(|x| x == '='))
+            .map_or(1, |u| u + 1)
+    };
+    lines[heading_lines.min(lines.len())..]
+        .iter()
+        .any(|l| is_text_line(l))
+        .then_some(j)
+}
+
+/// True if a line below a title is text for a reader. A blank line, a line
+/// that is only an HTML comment and a rule line (`---`, `***`, `___`) show no
+/// text. A comment over more than one line counts as text.
+fn is_text_line(line: &str) -> bool {
+    let l = line.trim();
+    let rule = l.len() >= 3
+        && ['-', '*', '_']
+            .iter()
+            .any(|&m| l.chars().all(|x| x == m || x == ' '));
+    let comment = l.starts_with("<!--") && l.ends_with("-->") && l.matches("<!--").count() == 1;
+    !(l.is_empty() || rule || comment)
 }
 
 /// The sizes of the parts of the short entry of one document, and its full
@@ -1889,6 +1907,7 @@ pub fn assemble(
     // conventions leave it no line, it gets its line of the document. This
     // takes room, so the packing can leave another such document with no line:
     // it repeats until each one has a line.
+    let mut dropped = vec![false; tier_docs.len()];
     loop {
         let lacking: Vec<usize> = (0..tier_docs.len())
             .filter(|&k| forms[k] == Form::Full && !has_line(k, &packing, &skip))
@@ -1905,6 +1924,26 @@ pub fn assemble(
         }
         packing = pack(&skip, budget.saturating_sub(first_used));
     }
+    // A document has its line of the document or a section in the output, not
+    // both. The packing with less room can take a section of a document that
+    // has its line, and a section that a convention names stays in the output
+    // when its document has a short entry. If the line is only the id line,
+    // it goes, and its characters go back. The packing stays valid, as it uses
+    // less room than before.
+    for k in 0..tier_docs.len() {
+        let only_id = forms[k]
+            == Form::Short {
+                headings: false,
+                title: false,
+            };
+        let section_in_output = plan_of[&tier_docs[k]]
+            .iter()
+            .any(|&i| (packing.listed[i] || packing.full[i]) && !skip[i]);
+        if only_id && section_in_output {
+            dropped[k] = true;
+            first_used = first_used.saturating_sub(sizes[k].line);
+        }
+    }
     let Packing {
         listed,
         full,
@@ -1915,7 +1954,9 @@ pub fn assemble(
     let short: Vec<ShortEntry> = forms
         .iter()
         .zip(&shorts)
-        .filter_map(|(form, s)| match *form {
+        .zip(&dropped)
+        .filter_map(|((form, s), &dropped)| match *form {
+            Form::Short { .. } if dropped => None,
             Form::Short { headings, title } => {
                 let shown = if headings {
                     s.shown().0.to_vec()
@@ -3986,6 +4027,15 @@ mod tests {
                 "{heading}"
             );
         }
+        // A title over 2 lines, a comment line and a rule line are no text.
+        assert_eq!(title("T one\nT two\n===\n\n## One\n\nx\n"), None);
+        assert_eq!(
+            title("T one\nT two\n===\n\nText.\n\n## One\n\nx\n"),
+            Some(0)
+        );
+        assert_eq!(title("# T\n\n<!-- x -->\n\n## One\n\nx\n"), None);
+        assert_eq!(title("# T\n\n---\n\n## One\n\nx\n"), None);
+        assert_eq!(title("# T\n\n<!-- x\ny -->\n\n## One\n\nx\n"), Some(0));
         // With no text of the document, the section counts as text.
         let chunks = crate::parse::parse("# Title `x`\n\n## One\n\nx\n").chunks;
         assert_eq!(title_with_text(&chunks, || None), Some(0));

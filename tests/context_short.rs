@@ -1106,3 +1106,110 @@ fn a_title_with_markup_and_no_text_below_it_has_no_title_section() {
         assert!(!out.contains("<!-- rules/marked#title"), "{title}: {out}");
     }
 }
+
+// A rule that has an id line has no section of its own in the output.
+
+/// A rule file with a title of `title` characters `H`, then `words` words, and
+/// the extra text `more`.
+fn plain_rule(title: &str, words: usize, more: &str) -> String {
+    format!(
+        "---\nstatus: active\n---\n# {title}\n\n{}{more}",
+        "word ".repeat(words)
+    )
+}
+
+fn three_named_rules() -> Repo {
+    let r = repo("[conventions]\nrequirements = [\"rules/r0\", \"rules/r1\", \"rules/r2\"]\n\n");
+    r.write("docs/rules/r0.md", &plain_rule(&"H".repeat(38), 35, ""));
+    r.write(
+        "docs/rules/r1.md",
+        &plain_rule(
+            &"H".repeat(24),
+            39,
+            &format!("\n\n## {}\n\n{}", "S".repeat(41), "w ".repeat(19)),
+        ),
+    );
+    r.write("docs/rules/r2.md", &plain_rule("HHHHH", 39, ""));
+    r.write(
+        "docs/requirements/valves.md",
+        "---\nstatus: active\n---\n# V\n\n## Requirements\n\n- **close**: The controller SHALL close.\n",
+    );
+    r.commit("base");
+    r
+}
+
+/// The documents with an id line in a text output that also have a section
+/// header in it.
+fn id_and_section(out: &str) -> Vec<String> {
+    ids(out)
+        .into_iter()
+        .filter(|id| {
+            out.lines().any(|l| {
+                l.starts_with(&format!("<!-- {id}#")) || l.starts_with(&format!("- `{id}#"))
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn a_rule_with_an_id_line_has_no_section_of_its_own_in_the_output() {
+    let r = three_named_rules();
+    for budget in [300, 250, 350, 400] {
+        let b = budget.to_string();
+        let out = ctx(&r, &["requirements/valves", "--budget", &b]);
+        assert!(id_and_section(&out).is_empty(), "{budget}: {out}");
+        for doc in ["rules/r0", "rules/r1", "rules/r2"] {
+            assert!(in_text(&out, doc), "{budget} {doc}: {out}");
+        }
+        let json = ctx(&r, &["requirements/valves", "--budget", &b, "--json"]);
+        for id in short_ids_json(&json) {
+            assert!(
+                !json.contains(&format!("\"doc\":\"{id}\"")),
+                "{budget} {id}: {json}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_title_of_2_lines_a_comment_or_a_rule_line_has_no_title_section() {
+    let body = section(2, "Alpha", &filler(2500)) + &section(2, "Beta", &filler(2500));
+    for (name, below) in [
+        ("setext", ""),
+        ("comment", "\n<!-- x -->\n"),
+        ("rule line", "\n---\n"),
+    ] {
+        let r = repo("");
+        let head = if name == "setext" {
+            "---\nstatus: active\n---\nT one\nT two\n===\n".to_string()
+        } else {
+            format!("---\nstatus: active\n---\n# T one\n{below}")
+        };
+        r.write("docs/rules/marked.md", &format!("{head}{body}"));
+        r.write("docs/rules/other.md", &big_rule("Other"));
+        r.write("docs/requirements/valves.md", &target(1));
+        r.commit("base");
+        let json = ctx(&r, &["requirements/valves", "--json"]);
+        let part = short_part(&json).unwrap_or_else(|| panic!("no short entry: {json}"));
+        assert!(part.contains("\"id\":\"rules/marked\""), "{name}: {part}");
+        assert!(!part.contains("\"title_section\":{"), "{name}: {part}");
+        let out = ctx(&r, &["requirements/valves"]);
+        assert!(!out.contains("<!-- rules/marked#"), "{name}: {out}");
+    }
+}
+
+#[test]
+fn a_title_of_2_lines_with_text_below_it_has_a_title_section() {
+    let r = repo("");
+    let body = section(2, "Alpha", &filler(2500)) + &section(2, "Beta", &filler(2500));
+    r.write(
+        "docs/rules/marked.md",
+        &format!("---\nstatus: active\n---\nT one\nT two\n===\n\nA text.\n{body}"),
+    );
+    r.write("docs/rules/other.md", &big_rule("Other"));
+    r.write("docs/requirements/valves.md", &target(1));
+    r.commit("base");
+    let json = ctx(&r, &["requirements/valves", "--json"]);
+    let part = short_part(&json).unwrap_or_else(|| panic!("no short entry: {json}"));
+    assert!(part.contains("\"title_section\":{"), "{part}");
+}
