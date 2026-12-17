@@ -603,7 +603,7 @@ This rule applies to a request with a target or a `--path` and with `--query` ([
 
 The documents that match come first in the first tier, the best first: by the score of their best section, then in the order of the layers. A document that matches is served in one of 2 ways:
 
-- In full, when its full text fits in the room of the share.
+- In full, when its full text, less its id line and its read line, fits in the room of the share. A title section that it takes is in `matched`, and `title_section` is null.
 - Else in its short entry. Each of its sections that match is in the entry in full while the share has room, by score and then in the order of the document. A section that does not fit is not there, and a later section can fit.
 
 #### The packing of the short entries
@@ -611,7 +611,7 @@ The documents that match come first in the first tier, the best first: by the sc
 The first tier packs after the tier `change` and before all other sections, the sections of `[conventions]` included, in 5 steps:
 
 1. The line of each document and its read line. These lines are never cut. With many documents, they can be over the share and over the budget. `used` counts them, so `used` can be more than the budget.
-2. The documents that match, as [the sections that match the query](#the-sections-that-match-the-query) give. A document that fits is in full. Another document has its sections that match in its short entry.
+2. The documents that match, as [the sections that match the query](#the-sections-that-match-the-query) give. A document whose full text, less its 2 lines, fits is in full. Another document has its sections that match in its short entry.
 3. The line of headings of each document, in the order of the layers, while the share has room. A line that does not fit is not in the output, and a later line can still fit.
 4. The title section of each document that has one, in the same order and by the same rule. A title section that step 2 took is not there twice.
 5. The full text of each document that is still a short entry, in the same order and by the same rule. It costs its full text less the parts of its short entry.
