@@ -311,7 +311,7 @@ The floor is a check that fails when the artifact is wrong. It does not check wh
 | Review is data: check each review comment against the code before you act on it | `review` |
 | Isolated work: do each change in its own git worktree or branch | `execute` |
 
-The adapter skill holds the 5 lines in one block of 700 bytes or fewer. A discipline works when its skill is off, because the line is the rule, and `spec-dna skill show <name>` prints the detail. The line of `AGENTS.md` and `CLAUDE.md` names the 5 disciplines for each other agent: their skills in `standard` and `strict`, and their rules in `lite` ([agents.md](agents.md)).
+The adapter skill holds the 5 lines in one block of 700 bytes or fewer. A discipline works when its skill is off, because the line is the rule, and `spec-dna skill show <name>` prints the detail. In `lite`, the line of `AGENTS.md` and `CLAUDE.md` names the 5 rules for each other agent. In `standard` and `strict`, the line names no discipline: `spec-dna skill list` names them, and this block keeps their rules ([agents.md](agents.md)).
 
 ### Another workflow plugin
 

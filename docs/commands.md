@@ -166,7 +166,7 @@ With a change policy other than `none`, the preview has a note with the `CODEOWN
 
 `init` writes these adapters:
 
-- one line of 400 bytes or fewer in `AGENTS.md`. In `standard` and `strict`, `init` writes it by default, also next to a `CLAUDE.md`. In `lite`, it writes it if the file exists or if neither file exists. The line names the 5 disciplines, `spec-dna skill show <name>` and the approval rule. In `standard` and `strict`, it also names the search `context --query` ([agents.md](agents.md#instruction-files));
+- one line of 400 bytes or fewer in `AGENTS.md`. In `standard` and `strict`, `init` writes it by default, also next to a `CLAUDE.md`. In `lite`, it writes it if the file exists or if neither file exists. In `standard` and `strict`, the line names the search `context --query`, the read of a rule marked `not the text` with `spec-dna show <id>`, `spec-dna skill show <name>` and a short form of the approval rule. In `lite`, it names the 5 disciplines, `spec-dna skill show <name>` and the whole approval rule ([agents.md](agents.md#instruction-files));
 - one line in `CLAUDE.md`, unless `CLAUDE.md` imports such an `AGENTS.md`;
 - the skill `.claude/skills/spec-dna/SKILL.md` of the Claude Code adapter;
 - with the answer `agents-skills` (`standard` and `strict` only), these items:

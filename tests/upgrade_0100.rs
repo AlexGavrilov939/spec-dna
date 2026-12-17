@@ -111,14 +111,15 @@ const CASES: [Case; 3] = [
     },
 ];
 
-/// The changes of the line of `standard` and `strict` (ADR 0046): the text and
-/// the hash of its marker.
+/// The changes of the line of `standard` and `strict` (ADR 0046 and ADR 0053):
+/// the text, with the approval sentence that the new line shortens, and the
+/// hash of its marker.
 const LINE_EDITS: [(&str, &str); 2] = [
     (
-        "If a task edits code or docs, run `spec-dna context <files>` once. Before a commit, run `spec-dna check`. Rules: test first (tdd), cause first (debug), proof before done (verify), review is data (review), isolated work (execute). Detail: `spec-dna skill show <name>`. ",
-        "Start each task or question with 2 or 3 searches of 2 to 4 words each: `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`). ",
+        "If a task edits code or docs, run `spec-dna context <files>` once. Before a commit, run `spec-dna check`. Rules: test first (tdd), cause first (debug), proof before done (verify), review is data (review), isolated work (execute). Detail: `spec-dna skill show <name>`. An agent writes an approval commit only when the owner says so explicitly in the chat.",
+        "Start each task or question with 2-3 searches: `spec-dna context --query \"<2-4 words>\"`. Before you answer on the subject of a rule marked `not the text`, run `spec-dna show <id>`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: `spec-dna skill show <name>`. Approval commits only on the owner's word in the chat.",
     ),
-    ("h:b9b4ed5ebfbbd534", "h:3d183b83cb86870d"),
+    ("h:b9b4ed5ebfbbd534", "h:b38e414be6256b9c"),
 ];
 
 /// The changes of the adapter skill of `standard` and `strict`: the
@@ -130,14 +131,14 @@ const SKILL_EDITS: [(&str, &str); 4] = [
         "description: Finds and checks the specs for a task or a question. Use it at the start of each task, before an edit, and before a commit.\n",
     ),
     (
-        "1. If the task changes code or docs, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). Do not run it for a question without edits. The output",
-        "1. At the start of each task, also for a question, run 2 or 3 searches before a text search: `spec-dna context --query \"<words>\"`. Write 2 to 4 words in each search, not the whole question. Use identifiers from the code and terms in the language of the documents. Read a section with `spec-dna show <id>#<anchor>`. Before an edit, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). The output",
+        "1. If the task changes code or docs, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). Do not run it for a question without edits. The output gives the sections in priority order: rules, the entry, the sections that cite the files, their decisions. Each section has an id.",
+        "1. At the start of each task, also for a question, run 2 or 3 searches before a text search: `spec-dna context --query \"<words>\"`. Write 2 to 4 words in each search, not the whole question. Use identifiers from the code and terms in the language of the documents. Read a section with `spec-dna show <id>#<anchor>`. Before an edit, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). The output gives the sections in priority order: rules, the entry, the sections that cite the files, their decisions. Each section has an id. A rule or top file with the line `not the text` is only a short entry. Before you answer or edit on its subject, read it with `spec-dna show <id>`.",
     ),
     (
         "for a size warning (SD701, SD703, SD704). For a size error (SD702), do one of these actions: put your new text into a new document and link it, or move whole sections with one `spec-dna mv <doc-id>#<section>... <to>`. Then the old ids stay as aliases.\n",
         "for a size warning (SD701, SD703 or SD704 as a warning). For the error SD702, do one of these actions: put your new text into a new document and link it, or move whole sections with one `spec-dna mv <doc-id>#<section>... <to>`. Then the old ids stay as aliases. For a new error SD704, the document must fit its hard budget: move whole sections, or run `spec-dna mv <doc-id> --split`.\n",
     ),
-    ("h:db6d78d0bad41f9d", "h:872b37cabc73d0a1"),
+    ("h:db6d78d0bad41f9d", "h:a8cb298ab66f2df5"),
 ];
 
 fn project(case: &Case) -> Repo {
@@ -358,4 +359,112 @@ fn a_tree_pinned_to_0_9_3_runs_the_binary_0_9_3_until_upgrade_moves_the_pin() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(!out.contains("binary 0.9.3:"), "{out}");
     assert!(!err.contains(&line), "{err}");
+}
+
+/// The text of the line of `standard` and `strict` in the commit 72e5c702: the
+/// 0.10.0 line before ADR 0053, with its approval sentence.
+const LINE_72E5C702: &str = "Start each task or question with 2 or 3 searches of 2 to 4 words each: `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`). An agent writes an approval commit only when the owner says so explicitly in the chat.";
+
+/// The 2 sentences that ADR 0053 adds to step 1 of the adapter skill.
+const STEP_1_ADDED: &str = " A rule or top file with the line `not the text` is only a short entry. Before you answer or edit on its subject, read it with `spec-dna show <id>`.";
+
+/// The hash of a marker: the first 8 bytes of SHA-256 over the text with each
+/// run of white space as one space.
+fn marker_hash(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    Sha256::digest(text.as_bytes())[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Writes the texts of the commit 72e5c702 over the generated line and the
+/// generated skill: the tree of a project that ran a build of 0.10.0 before
+/// ADR 0053. The marker of each file keeps the version 0.10.0.
+fn write_the_texts_of_72e5c702(repo: &Repo) {
+    let marker = format!(
+        "<!-- spec-dna v{VERSION} h:{} -->",
+        marker_hash(LINE_72E5C702)
+    );
+    for path in ["AGENTS.md", "CLAUDE.md"] {
+        let text = repo.read(path);
+        let lines: Vec<String> = text
+            .lines()
+            .map(|l| {
+                if l.starts_with("Start each task or question") {
+                    format!("{LINE_72E5C702}{marker}")
+                } else {
+                    l.to_string()
+                }
+            })
+            .collect();
+        assert!(
+            text.lines().any(|l| l.starts_with("Start each task")),
+            "{path}"
+        );
+        repo.write(path, &format!("{}\n", lines.join("\n")));
+    }
+    for path in [
+        ".claude/skills/spec-dna/SKILL.md",
+        ".agents/skills/spec-dna/SKILL.md",
+    ] {
+        if !repo.dir.join(path).is_file() {
+            continue;
+        }
+        let text = repo.read(path);
+        let begin = text.find("<!-- spec-dna:begin skill ").expect("the block");
+        let body_start = begin + text[begin..].find('\n').unwrap() + 1;
+        let end = body_start
+            + text[body_start..]
+                .find("\n<!-- spec-dna:end skill -->")
+                .unwrap();
+        let body = text[body_start..end].replace(STEP_1_ADDED, "");
+        assert_ne!(body, &text[body_start..end], "{path}");
+        let header = format!(
+            "<!-- spec-dna:begin skill v{VERSION} h:{} -->\n",
+            marker_hash(&body)
+        );
+        repo.write(
+            path,
+            &format!("{}{header}{body}{}", &text[..begin], &text[end..]),
+        );
+    }
+}
+
+/// `upgrade` and `init` write the line and the skill of ADR 0053 over the
+/// texts of the commit 72e5c702, with no SD502 left, and a second run writes
+/// nothing.
+#[test]
+fn the_line_of_72e5c702_is_rewritten_by_upgrade_and_by_init() {
+    for case in CASES.iter().filter(|c| c.new_text) {
+        for command in ["upgrade", "init"] {
+            let name = format!("{} {command}", case.fixture);
+            let repo = project(case);
+            let (code, out, err) = repo.run(&["upgrade"]);
+            assert_eq!(code, 0, "{name}: {out}{err}");
+            repo.commit("upgrade");
+            let new = tree_bytes(&repo.dir);
+
+            write_the_texts_of_72e5c702(&repo);
+            repo.commit("the texts of 72e5c702");
+            assert_ne!(tree_bytes(&repo.dir), new, "{name}");
+            let (code, out, err) = repo.run(&["check", "--all"]);
+            assert_eq!(code, 1, "{name}: {out}{err}");
+            assert!(out.contains("SD502"), "{name}: {out}");
+
+            let (code, out, err) = repo.run(&[command]);
+            assert_eq!(code, 0, "{name}: {out}{err}");
+            assert_eq!(tree_bytes(&repo.dir), new, "{name}: {out}");
+            let (code, out, err) = repo.run(&["check", "--all"]);
+            assert_eq!(code, 0, "{name}: {out}{err}");
+            assert!(!out.contains("SD502"), "{name}: {out}");
+
+            repo.commit("again");
+            let (code, out, err) = repo.run(&[command]);
+            assert_eq!(code, 0, "{name}: {out}{err}");
+            assert_eq!(tree_bytes(&repo.dir), new, "{name}: {out}");
+            assert_eq!(status(&repo), "", "{name}");
+        }
+    }
 }

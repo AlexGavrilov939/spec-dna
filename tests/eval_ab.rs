@@ -1175,16 +1175,16 @@ fn the_arm_without_has_no_skill_no_discipline_and_denies_the_command() {
     let file = skill_path("tdd");
     assert!(fx.has_file(with, &file));
     assert!(!fx.has_file(without, &file));
-    // The line of `AGENTS.md` and of `CLAUDE.md` names the skill in `with` only
-    // (ADR 0046: the list `Skills:` in `standard`).
+    // The line of `AGENTS.md` and of `CLAUDE.md` names no discipline in
+    // `standard`, so it is the same in both arms (ADR 0053).
     for f in ["AGENTS.md", "CLAUDE.md"] {
-        assert!(fx.text(with, f).contains("Skills: tdd, debug,"), "{f}");
         let t = fx.text(without, f);
-        // The other skills stay, and the marker is a well-formed line.
+        assert_eq!(fx.text(with, f), t, "{f}");
         assert!(
-            t.contains("Skills: debug, verify, review, execute ("),
+            t.contains("Skills: `spec-dna skill show <name>`."),
             "{f}: {t}"
         );
+        assert!(!t.contains("tdd"), "{f}: {t}");
         assert!(t.contains("<!-- spec-dna v"), "{f}: {t}");
     }
     // The adapter skill loses the bullet of the discipline, and no other one.
@@ -2327,8 +2327,12 @@ fn the_fixture_text_of_the_instruction_files_stays_in_both_arms() {
         );
         assert!(fx.text(n, "CLAUDE.md").contains("Fixture notes."), "{n}");
     }
-    assert!(fx.text(0, "AGENTS.md").contains("Skills: tdd, debug,"));
-    assert!(fx.text(1, "AGENTS.md").contains("Skills: debug, verify,"));
+    // The line is the same in both arms (ADR 0053).
+    assert!(
+        fx.text(0, "AGENTS.md")
+            .contains("Skills: `spec-dna skill show <name>`.")
+    );
+    assert_eq!(fx.text(0, "AGENTS.md"), fx.text(1, "AGENTS.md"));
 }
 
 /// A copy of `lite` keeps the line of 0.9.3, with the list `Rules:`, in both
@@ -4049,11 +4053,14 @@ fn the_arm_with_has_acceptor_md_and_the_arm_without_has_the_review_of_0_7_1() {
         let text = fx.text(without, file);
         assert!(!text.contains("acceptor"), "{file}: {text}");
     }
-    // The review of 0.7.1 is a skill of the arm, so its discipline stays in the
-    // line of `AGENTS.md` in both arms (the target `review` removes it).
+    // The line of `AGENTS.md` names no discipline, so it is the same in both
+    // arms (ADR 0053).
     for n in [with, without] {
         let text = fx.text(n, "AGENTS.md");
-        assert!(text.contains("verify, review, execute ("), "{n}: {text}");
+        assert!(
+            text.contains("Skills: `spec-dna skill show <name>`."),
+            "{n}: {text}"
+        );
     }
     // Only `without` denies `spec-dna skill`, so it cannot read the new text.
     let denies = |n: usize| fx.args(n).iter().any(|a| a == "Bash(spec-dna skill:*)");

@@ -1228,7 +1228,7 @@ fn the_first_list_of_a_search_is_never_cut() {
 
 // --- the text for agents (ADR 0046) ---
 
-const STANDARD_LINE: &str = "Start each task or question with 2 or 3 searches of 2 to 4 words each: `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`).";
+const STANDARD_LINE: &str = "Start each task or question with 2-3 searches: `spec-dna context --query \"<2-4 words>\"`. Before you answer on the subject of a rule marked `not the text`, run `spec-dna show <id>`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: `spec-dna skill show <name>`. Approval commits only on the owner's word in the chat.";
 const LITE_LINE: &str = "If a task edits code or docs, run `spec-dna context <files>` once. Before a commit, run `spec-dna check`. Rules: test first (tdd),";
 const ADAPTER_SKILL: &str = ".claude/skills/spec-dna/SKILL.md";
 

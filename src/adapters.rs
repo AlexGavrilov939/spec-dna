@@ -21,9 +21,9 @@ pub const SKILL: &str = ".claude/skills/spec-dna/SKILL.md";
 pub const SKILL_COPY: &str = ".agents/skills/spec-dna/SKILL.md";
 pub const PATHS: [&str; 3] = [AGENTS, CLAUDE, SKILL];
 
-/// The sentence of the approval rule (Q5). The line of `AGENTS.md` and the
-/// body of each skill (`harness_text::APPROVAL_RULE`) both use it, so they
-/// state the same words. A macro, because `concat!` needs a literal.
+/// The sentence of the approval rule (Q5). The line of `lite` and the body of
+/// each skill (`harness_text::APPROVAL_RULE`) both use it, so they state the
+/// same words. The line of `standard` and `strict` has a short form (ADR 0053). A macro, because `concat!` needs a literal.
 macro_rules! approval_sentence {
     () => {
         "An agent writes an approval commit only when the owner says so explicitly in the chat."
@@ -31,15 +31,14 @@ macro_rules! approval_sentence {
 }
 pub(crate) use approval_sentence;
 
-/// The text of the line of `standard` and `strict` (ADR 0046). The whole line,
-/// with its marker, has 400 bytes or fewer (D6), and each request carries it.
-/// It names the search for a task or a question, `context` before an edit,
-/// `check` before a commit, the skills of the 5 disciplines (D3) with the
-/// command that prints the detail (D4), and the approval rule of the owner (Q5).
-const LINE_BODY: &str = concat!(
-    "Start each task or question with 2 or 3 searches of 2 to 4 words each: `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`). ",
-    approval_sentence!()
-);
+/// The text of the line of `standard` and `strict` (ADR 0053, "The agent
+/// text"). The whole line, with its marker, has 400 bytes or fewer (D6), and
+/// each request carries it. It names the search for a task or a question, the
+/// read of a rule marked `not the text`, `context` before an edit, `check`
+/// before a commit, the command that prints a skill, and a short form of the
+/// approval rule of the owner (ADR 0018). It names no discipline: `skill list`
+/// names them, and the discipline block of the adapter skill keeps their rules.
+const LINE_BODY: &str = "Start each task or question with 2-3 searches: `spec-dna context --query \"<2-4 words>\"`. Before you answer on the subject of a rule marked `not the text`, run `spec-dna show <id>`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: `spec-dna skill show <name>`. Approval commits only on the owner's word in the chat.";
 
 /// The line of `lite`: the line that 0.9.3 wrote (ADR 0046). Never change this
 /// constant: a change of `lite` needs a decision of the owner.
@@ -61,7 +60,7 @@ const V093_SKILL_DESCRIPTION: &str = "Loads and checks the specs for a task. Use
 /// request carries it, so each line must change what the agent does.
 const SKILL_BODY: &str = "# spec-dna
 
-1. At the start of each task, also for a question, run 2 or 3 searches before a text search: `spec-dna context --query \"<words>\"`. Write 2 to 4 words in each search, not the whole question. Use identifiers from the code and terms in the language of the documents. Read a section with `spec-dna show <id>#<anchor>`. Before an edit, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). The output gives the sections in priority order: rules, the entry, the sections that cite the files, their decisions. Each section has an id.
+1. At the start of each task, also for a question, run 2 or 3 searches before a text search: `spec-dna context --query \"<words>\"`. Write 2 to 4 words in each search, not the whole question. Use identifiers from the code and terms in the language of the documents. Read a section with `spec-dna show <id>#<anchor>`. Before an edit, run `spec-dna context <file>...` once. Give all the files that you plan to change (or a document id). The output gives the sections in priority order: rules, the entry, the sections that cite the files, their decisions. Each section has an id. A rule or top file with the line `not the text` is only a short entry. Before you answer or edit on its subject, read it with `spec-dna show <id>`.
 2. Read a listed section with `spec-dna show <id>#<anchor>` only if the task needs it. Before you read a long code file, run `spec-dna outline <file>`, and read only the line range that you need.
 3. Before you edit a document, run `spec-dna show --conventions <type>` once for its type. Follow the project conventions that it prints. `context` serves them first when a target is a document of that type.
 4. Keep the documents true in the same change. Write a requirement as `- **<key>**: <sentence>`. Use a lowercase slug key, an EARS pattern and an uppercase BCP 14 keyword. Cite it as `<doc-id>#<key>`. To link a test to a requirement, write `covers: <doc-id>#<key>` in the test.
@@ -313,18 +312,16 @@ pub fn line_without(skill: &str, profile: Profile) -> String {
 }
 
 /// The line without the discipline of `skill`, for a profile and a version. In
-/// `lite`, the skill goes from the list `Rules:`, and in `standard` and `strict`
-/// from the list `Skills:` (ADR 0046).
+/// `lite`, the skill goes from the list `Rules:`. The line of `standard` and
+/// `strict` names no discipline (ADR 0053), so it stays as it is: the arm
+/// `without` changes only the discipline block and the skill folder.
 fn line_without_for(skill: &str, profile: Profile, version: &str) -> String {
     let full = line_body(profile);
     let body = match DISCIPLINE_ITEMS.iter().find(|d| d.0 == skill) {
-        Some((name, item, _)) => match profile {
-            Profile::Lite => body_without(full, "Rules: ", ". Detail:", item),
-            Profile::Standard | Profile::Strict => {
-                body_without(full, "Skills: ", " (`spec-dna skill show", name)
-            }
-        },
-        None => full.to_string(),
+        Some((_, item, _)) if profile == Profile::Lite => {
+            body_without(full, "Rules: ", ". Detail:", item)
+        }
+        _ => full.to_string(),
     };
     marked(&body, version)
 }
@@ -612,16 +609,22 @@ mod tests {
         for r in &rules {
             assert!(r.len() <= 140, "{} bytes: {r}", r.len());
         }
-        // The line of each profile names the 5 skills, the command and the
-        // approval rule.
+        // The line of `lite` names the 5 skills, the command and the whole
+        // approval sentence. The line of `standard` and `strict` names no
+        // discipline and has the short form of the approval rule (ADR 0053).
         for p in Profile::ALL {
             let l = line(p);
             assert!(l.len() <= 400, "{}: {} bytes: {l}", p.name(), l.len());
-            for w in ["tdd", "debug", "verify", "review", "execute"] {
-                assert!(l.contains(w), "{}: {w}", p.name());
-            }
             assert!(l.contains("`spec-dna skill show <name>`"));
-            assert!(l.contains(approval_sentence!()));
+            let lite = p == Profile::Lite;
+            for w in ["tdd", "debug", "verify", "review", "execute"] {
+                assert_eq!(l.contains(w), lite, "{}: {w}", p.name());
+            }
+            assert_eq!(l.contains(approval_sentence!()), lite, "{}", p.name());
+            assert_eq!(
+                l.contains("Approval commits only on the owner's word in the chat."),
+                !lite
+            );
         }
         // The skill body holds the block and the rule of D5.
         let skill = skill_file(&[]);
@@ -636,7 +639,8 @@ mod tests {
         // project plans fits in 400 bytes. The line of `lite` has no byte to
         // spare.
         assert_eq!(line_for(LITE, "99.99.99").len(), 400);
-        assert_eq!(line_for(STD, "99.99.99").len(), 396);
+        assert_eq!(line_for(STD, "99.99.99").len(), 398);
+        assert_eq!(line_for(STD, "0.10.0").len(), 396);
         for p in Profile::ALL {
             let l = line_for(p, "99.99.99");
             let body = line_body(p);
@@ -673,7 +677,7 @@ mod tests {
         assert_eq!(skill_description(Profile::Strict), skill_description(STD));
         assert_eq!(
             line_body(STD),
-            "Start each task or question with 2 or 3 searches of 2 to 4 words each: `spec-dna context --query \"<words>\"`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: tdd, debug, verify, review, execute (`spec-dna skill show <name>`). An agent writes an approval commit only when the owner says so explicitly in the chat."
+            "Start each task or question with 2-3 searches: `spec-dna context --query \"<2-4 words>\"`. Before you answer on the subject of a rule marked `not the text`, run `spec-dna show <id>`. Before an edit: `spec-dna context <files>`. Before a commit: `spec-dna check`. Skills: `spec-dna skill show <name>`. Approval commits only on the owner's word in the chat."
         );
         assert_eq!(line_profile(&line(LITE)), LITE);
         assert_eq!(line_profile(&line(STD)), STD);
@@ -837,46 +841,49 @@ mod tests {
         // The line in one instruction file plus the skill description. The
         // line has 400 bytes or fewer (D6), and a line feed ends it. The line
         // of `standard` is 38 bytes longer than before the amendment of
-        // 2026-12-15 (ADR 0046), so each request of `standard` has 21 bytes
-        // more than one of `lite`.
+        // 2026-12-15 (ADR 0046) and 2 bytes longer after ADR 0053, so each
+        // request of `standard` has 23 bytes more than one of `lite`.
         for p in Profile::ALL {
             let bytes = line(p).len() + 1 + skill_prefix_bytes(p);
             assert!(bytes <= 401 + 140, "{}: {bytes} bytes", p.name());
         }
         let total = |p| line_for(p, "0.10.0").len() + 1 + skill_prefix_bytes(p);
-        assert_eq!((total(LITE), total(STD)), (509 + 1, 531));
+        assert_eq!((total(LITE), total(STD)), (509 + 1, 533));
     }
 
     #[test]
     fn each_discipline_item_is_in_the_line_and_in_the_block() {
         for (skill, item, bullet) in DISCIPLINE_ITEMS {
             assert!(V093_LINE_BODY.contains(item), "{skill}");
-            assert!(LINE_BODY.contains(skill), "{skill}");
+            assert!(!LINE_BODY.contains(skill), "{skill}");
             assert!(DISCIPLINES.contains(bullet), "{skill}");
             assert!(DISCIPLINES.contains(&format!("(`{skill}`)")), "{skill}");
         }
     }
 
     #[test]
-    fn the_line_without_a_discipline_loses_one_item_and_keeps_a_valid_marker() {
+    fn the_line_without_a_discipline_loses_one_item_of_lite_and_keeps_a_valid_marker() {
         for p in Profile::ALL {
             for (skill, item, _) in DISCIPLINE_ITEMS {
                 let l = line_without(skill, p);
-                assert!(!l.contains(item), "{skill}: {l}");
-                assert!(!l.contains(skill), "{skill}: {l}");
                 let (_, _, version, hash, body) = find_line(&l).expect("a generated line");
                 assert_eq!(version, VERSION);
                 assert_eq!(hash, hex(&hash_normalized(body)));
                 assert_eq!(line_profile(&l), line_profile(&line(p)));
                 assert!(l.contains("`spec-dna skill show <name>`"), "{l}");
+                if p == Profile::Lite {
+                    assert!(!l.contains(item), "{skill}: {l}");
+                    assert!(!l.contains(skill), "{skill}: {l}");
+                } else {
+                    // ADR 0053: the line has no discipline, so it stays.
+                    assert_eq!(l, line(p), "{skill}");
+                }
             }
             // A skill with no discipline keeps the line.
             assert_eq!(line_without("specify", p), line(p));
         }
         assert!(line_without("tdd", LITE).contains("Rules: cause first (debug), proof"));
         assert!(line_without("execute", LITE).contains("review is data (review). Detail:"));
-        assert!(line_without("tdd", STD).contains("Skills: debug, verify, review, execute (`"));
-        assert!(line_without("execute", STD).contains("verify, review (`spec-dna skill show"));
         // The last item of the list: the sentence goes too.
         assert_eq!(
             body_without(

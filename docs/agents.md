@@ -16,7 +16,7 @@ For a change of the requirements, the agent also follows the change lifecycle: `
 
 ## Instruction files
 
-`init` writes these steps as one line into the instruction file of the agent. The line also names the skills of the 5 disciplines (in `lite`, their 5 rules), the command `spec-dna skill show <name>` and the approval rule. Question 10 of `init` chooses the files: `agents-md`, `claude-md` and `skill`. In `standard` and `strict`, it also has the value `agents-skills` ([The copies in `.agents/skills/`](#the-copies-in-agentsskills)).
+`init` writes these steps as one line into the instruction file of the agent. In `standard` and `strict`, the line also tells the agent to run `spec-dna show <id>` before it answers on the subject of a rule marked `not the text`. It names the command `spec-dna skill show <name>`, not the 5 disciplines, and a short form of the approval rule. In `lite`, the line names the 5 rules of the disciplines, the command and the whole approval rule. Question 10 of `init` chooses the files: `agents-md`, `claude-md` and `skill`. In `standard` and `strict`, it also has the value `agents-skills` ([The copies in `.agents/skills/`](#the-copies-in-agentsskills)).
 
 The default of question 10 depends on the profile:
 
@@ -41,7 +41,7 @@ The line is short, because each agent request sends it again. It has 400 bytes o
 The profile gives the text of the line. It names these items:
 
 - The commands of each task: `spec-dna context <files>` before an edit, and `spec-dna check` before a commit. In `standard` and `strict`, also `spec-dna context --query "<words>"` at the start of each task or question.
-- The 5 disciplines. In `standard` and `strict`, the line names their skills: `tdd`, `debug`, `verify`, `review` and `execute`. In `lite`, it names each rule with its skill: test first (`tdd`), cause first (`debug`), proof before done (`verify`), review is data (`review`) and isolated work (`execute`). [harness.md](harness.md#disciplines) gives the rules.
+- The 5 disciplines. In `standard` and `strict`, the line names none of them: `spec-dna skill list` names the skills `tdd`, `debug`, `verify`, `review` and `execute`, and the adapter skill keeps their rules. In `lite`, it names each rule with its skill: test first (`tdd`), cause first (`debug`), proof before done (`verify`), review is data (`review`) and isolated work (`execute`). [harness.md](harness.md#disciplines) gives the rules.
 - The command `spec-dna skill show <name>`. It prints the text of a skill. An agent with no skill folder runs it for the step that `spec-dna next` names.
 - The approval rule: an agent writes an approval commit only when the owner says so explicitly in the chat.
 

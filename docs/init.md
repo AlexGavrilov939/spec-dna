@@ -6,14 +6,15 @@ This page describes `spec-dna init`: what it detects, the questions that it asks
 
 The spec-dna line has 400 bytes or fewer, with its marker. The profile gives its text ([ADR 0046](adr/0046-search-with-no-target.md)). In `standard` and `strict`, it names these items:
 
-- 2 or 3 searches of 2 to 4 words each at the start of each task or question (`spec-dna context --query "<words>"`)
+- 2-3 searches at the start of each task or question (`spec-dna context --query "<2-4 words>"`)
+- `spec-dna show <id>` before an answer on the subject of a rule marked `not the text` ([ADR 0053](adr/0053-rules-that-match-a-query.md))
 - `spec-dna context <files>` before an edit, and `spec-dna check` before a commit
-- the skills of the 5 disciplines and the command `spec-dna skill show <name>`
-- the approval rule: an agent writes an approval commit only when the owner says so explicitly in the chat ([agents.md](agents.md))
+- the command `spec-dna skill show <name>`, which prints the text of a skill. The line does not name the 5 disciplines: `spec-dna skill list` names them, and the adapter skill keeps their rules.
+- the approval rule in a short form: approval commits only on the owner's word in the chat. Each skill has the whole sentence ([agents.md](agents.md))
 
 In `lite`, the line has no search. It names `spec-dna context` and `spec-dna check`, the 5 rules of the disciplines, the command and the approval rule.
 
-The skill description and step 1 of the skill `spec-dna` also differ: in `standard` and `strict`, they name the search, also for a question. `init` and `upgrade` write the texts of the profile, and `check` compares with them (SD502). After a change of the profile, run `init` to write them again.
+The skill description and step 1 of the skill `spec-dna` also differ: in `standard` and `strict`, they name the search, also for a question. Step 1 of the skill also tells the agent to read a rule or top file with the line `not the text` by `spec-dna show <id>`. `init` and `upgrade` write the texts of the profile, and `check` compares with them (SD502). After a change of the profile, run `init` to write them again.
 
 `init` prints the bytes that the adapters add to each request, so you see the cost of the line and of the skill description.
 
