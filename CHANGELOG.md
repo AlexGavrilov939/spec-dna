@@ -4,23 +4,22 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
-## [0.10.0] - unreleased
+## [0.10.0] - 2026-12-17
+
+Cost gain not shown. The measurement of 2026-12-17 (commit `1173d8bd`): 24 lookup tasks, 1 private corpus of about 2,300 Markdown documents, 1 model, 6 runs for each task and arm (288 runs), a blind grader. A is the own instructions of the project, B is the same documents after `adopt`. On the 12 deciding tasks, the cost ratio is R = 0.959 (95% interval 0.863 to 1.110). [ADR 0049](docs/adr/0049-the-release-condition-of-0-10-0.md#2026-12-17-the-result-of-the-batch-and-a-release-with-no-claim-of-cost) needed R of 0.90 or less with an upper bound below 1.00, so that rule was not met. The owner changed the release rule after the measurement, and 0.10.0 is released with no claim about cost. The 3 rules of quality held. Deciding set, A and B: runs that missed a governing document 10 and 7, wrong answers 5 and 4, an outdated rule given as current 3 and 1, right answers 57 and 55 of 72. Older set of 12 tasks: R = 0.804 (0.688 to 0.957), missed 22 and 20, wrong 1 and 0, outdated 2 and 2, right 56 and 57. Limits: 1 private corpus, lookup tasks only, 24 tasks, 1 model. The commit that ships also has later fixes that the measurement did not cover.
+
+Closed hole of 0.9.3: `mv`, `history`, `new`, `init` and `eval pack` wrote files outside the repository when a folder on the path was a symbolic link to a folder outside (`init` replaced files in a linked `.claude`, `eval pack` wrote 932 files through a linked `evals`). 0.10.0 refuses with exit code 1 and writes nothing. You are at risk if a document folder, a layer folder, `.claude`, `.claude/skills` or `evals` is a link. List the links with `git ls-files -s | grep '^120000'` and `find . -type l -not -path './.git/*'`. Replace a link that points outside with a real folder in the repository, or keep it out of the paths that spec-dna writes ([details](docs/releases/0.10.0.md#the-closed-hole-of-093)).
 
 0.10.0 helps an existing project to put its documents in order, and closes 2 holes of the gate (#282, #283). [Full notes](docs/releases/0.10.0.md).
 
 Upgrade from 0.9.3: install 0.10.0, run `spec-dna upgrade --pin-file <spec-dna-pin.toml>` on a clean tree, and commit the paths that it prints.
 
-- `adopt` writes nothing and exits with code 1 if one change of the answers cannot be made or fails a check.
-- Added: `adopt`, `stats --order`, `mv <doc> --type`, `mv <doc> --split`, `budgets.amendment-growth`, the warning SD907, and the candidates of `adopt` in the output of `init`. The line `no budget` of `stats --order` names the largest documents that have no budget, such as a `research` document or a document with no valid type. The budget debt does not count them. `init` now adds the layer for the type of a root that the graph has no layer for (`procedures`, `interfaces`, `research`), and it keeps the root. So `check` gives no SD303 for it. Before, `init` dropped the root or its `default-type`.
-- Check your scripts: `context --query` with no target is now a search and no longer exits with code 2. `mv --dry-run` with a form other than `--split` now exits with code 2. In 0.9.3, the file moved.
-- Check your scripts: stricter file writes: a command refuses to write through a link or over a file it did not make. It exits with code 1 and writes nothing. A path with `..` that you give for a place under a root can exit with code 2 (see Writes and symbolic links in `docs/commands.md`). In `init` this includes a `CLAUDE.md` that is a link to `AGENTS.md`: replace it with a file that holds `@AGENTS.md`.
-- `mv --split` asks no question. Without a terminal, `--answers` or `--dry-run`, `adopt` exits with code 2 until it has nothing to ask, the budget keys included.
-- In `context`, the rules and top files take at most a half of the budget that the tier `change` leaves. Over that share, each of them is a short entry (title, headings and id) and none drops out of the list. `adopt` and `stats --order` print the characters that each request carries. `--query` uses at most 40 terms. A longer query gets a note line, and `--json` gets the key `ignored_terms`.
-- SD405 now reports a changed link of an accepted decision (#282), and `index --replace` on such a decision can exit with code 1.
-- SD702 now reports a type change that puts a document over its new budget, such as `research` to `rule`, also when only `spec-dna.toml` changes the type (#283).
-- With `SD704 = "error"` in `[rules]`, an edit of a document over its hard budget is now a new error.
-- SD205 accepts some type changes, SD402 accepts a chain of replacements, and a `mv` of another document no longer counts as growth (#252).
+- Added: `adopt`, `stats --order`, `mv <doc> --type`, `mv <doc> --split`, `budgets.amendment-growth`, the warning SD907, and the candidates of `adopt` in the output of `init`. `init` now adds the layer for the type of a root that the graph has no layer for, so `check` gives no SD303 for it.
+- Check your scripts: `context --query` with no target is now a search, not exit code 2. `mv --dry-run` with a form other than `--split` exits with code 2. `mv --split` asks no question. Without a terminal, `adopt` needs `--answers` or `--dry-run`. `context <target>` gives the rules and top files at most a half of the budget, as short entries over it, and `--query` uses at most 40 terms.
+- SD405 reports a changed link of an accepted decision (#282), and SD702 a type change that puts a document over its new budget (#283). With `SD704 = "error"`, an edit of a document over its hard budget is a new error. SD205 and SD402 accept more changes, and a `mv` of another document is no growth (#252).
 - `upgrade` writes new agent text in `standard` and `strict`, which starts each task with a search. `lite` keeps its text.
+- Fixes after the measurement: a file that is not UTF-8 stops `adopt`, `mv`, `index` and `history`; `mv`, `adopt`, `import` and `upgrade` follow links in angle brackets or with percent-encoding; `init` refuses a linked `CLAUDE.md` before its questions; the read line quotes an id with a space or backtick; a search with no term prints a note; `adopt` notes a rule with lines that `check` does not read.
+- Known limits: with thousands of rules, `context <target>` prints a short entry for each rule (about 302,000 characters for 3,000 rules, with the same time as 0.9.3). The guard against writes through a link was not tested on Windows.
 - Not in 0.10.0, planned for 0.10.1: repeated statements, old change folders, other requirement line forms, paths in `mv` and `withdrawn`.
 
 ## [0.9.3] - 2026-12-13
