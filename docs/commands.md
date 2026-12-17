@@ -2096,7 +2096,7 @@ budget debt: 2 documents, 3100 characters over the hard budget
   decision: 1 document, 1100 characters
 no budget: 3 documents, 91000 characters; largest: research/survey.md (88000), research/log.md (2100), research/notes.md (900)
 always served: 3 documents, 5200 characters
-  each request: 1450 characters, short entries
+  each request: 1630 characters, short entries
 coverage: 2 of 3 active requirements pinned by a summary (66.7 percent)
 unread requirement lines: 2
 ```
@@ -3059,7 +3059,7 @@ The output has these parts:
 The line `each request` of `stats --order` after the changes gives the characters that `context` will give the rules and top files for each target in each request. `adopt` computes it from the plan, with the answers, before it writes and also in a dry run. When the plan changes documents and this line says `short entries` (their full text is over the share), a `note:` line warns:
 
 ```text
-note: the rules and top files for each target have 52000 characters in full, over the share of 4000; each request gets them as short entries, 2900 characters
+note: the rules and top files for each target have 52000 characters in full, over the share of 4000; each request gets them as short entries, 3080 characters
 ```
 
 The full text is over the share of [The share of the rules and top files](#the-characters-of-each-request), so `context` serves each of them as a short entry. The example has the share of a half. A run that changes no document gives no such note. `--json` has the note in `notes`, and the numbers in `per_request` of `order.after`.

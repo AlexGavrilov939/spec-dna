@@ -255,6 +255,169 @@ fn a_tier_inside_the_share_gives_the_output_of_the_base() {
     assert!(share > 0 && mode == "full", "{share} {mode}");
 }
 
+// --- a tier over the share, with no query that matches a rule ------------------
+
+/// The read line of a short entry (ADR 0053), with its end of line.
+fn read_line(id: &str) -> String {
+    format!("  not the text: read it with `spec-dna show {id}`\n")
+}
+
+/// The text without the read lines, and the number of read lines that it had.
+/// A read line counts only if it has the exact form, follows an id line, and
+/// names the id of that line.
+fn strip_read_lines(text: &str) -> (String, usize) {
+    let mut out = String::new();
+    let mut removed = 0;
+    let mut last_id: Option<String> = None;
+    for line in text.split_inclusive('\n') {
+        if let Some(id) = &last_id
+            && line == read_line(id)
+        {
+            removed += 1;
+            last_id = None;
+            continue;
+        }
+        last_id = line
+            .strip_prefix("- `")
+            .and_then(|r| r.split_once("` "))
+            .filter(|(id, rest)| !id.contains('#') && rest.contains(" chars: "))
+            .map(|(id, _)| id.to_string());
+        out.push_str(line);
+    }
+    (out, removed)
+}
+
+/// The text with the number of `used` and the estimate of the tokens replaced
+/// by `N` and `T`, in the first line of a text output and in a `--json` output.
+fn mask_used(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.split_inclusive('\n') {
+        let mut line = line.to_string();
+        if line.starts_with("<!-- spec-dna context ")
+            && let Some(at) = line.find(" characters; about ")
+        {
+            let (head, tail) = line.split_at(at);
+            let of = head.rfind(" of ").expect("`N of M` in the first line");
+            let used_at = head[..of].rfind(' ').expect("a space before `N of M`") + 1;
+            let words = tail.trim_start_matches(" characters; about ");
+            let rest = words.trim_start_matches(|c: char| c.is_ascii_digit());
+            line = format!(
+                "{}N{} characters; about T{rest}",
+                &head[..used_at],
+                &head[of..]
+            );
+        }
+        for key in ["\"estimated_tokens\":", "\"used\":"] {
+            if let Some(at) = line.find(key) {
+                let from = at + key.len();
+                let digits = line[from..]
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .count();
+                line.replace_range(from..from + digits, "N");
+            }
+        }
+        out.push_str(&line);
+    }
+    out
+}
+
+/// The files of the fixture that the golden file `context-short/over.txt` was
+/// recorded on. The fixture is synthetic: a top file and 3 rules, each with a
+/// full text over the share, 2 requirements documents, a procedure and a source
+/// file. Its first tier is over the share at the default budget, and the room
+/// of the share and of the budget holds the read lines.
+fn over_repo() -> Repo {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/context-short/over");
+    let r = repo("");
+    for (path, bytes) in tree_bytes(&dir) {
+        r.write(&path, std::str::from_utf8(&bytes).unwrap());
+    }
+    r.commit("x");
+    r
+}
+
+/// The 8 calls of the golden file `over.txt`: a target, a target with
+/// `--query`, `--path` with `--query` and a search, each in text and with
+/// `--json`. The query matches no rule and no top file.
+const OVER_CALLS: [&[&str]; 8] = [
+    &["requirements/valves"],
+    &["requirements/valves", "--json"],
+    &["requirements/valves", "--query", "close valve"],
+    &["requirements/valves", "--query", "close valve", "--json"],
+    &["--path", "src/pumps/pump.py", "--query", "close valve"],
+    &[
+        "--path",
+        "src/pumps/pump.py",
+        "--query",
+        "close valve",
+        "--json",
+    ],
+    &["--query", "close valve"],
+    &["--query", "close valve", "--json"],
+];
+
+/// The blocks of a record: the lines `$ spec-dna context ...` and the output.
+fn blocks(record: &str) -> Vec<&str> {
+    let mut at: Vec<usize> = record
+        .match_indices("$ spec-dna context ")
+        .map(|m| m.0)
+        .collect();
+    at.push(record.len());
+    at.windows(2).map(|w| &record[w[0]..w[1]]).collect()
+}
+
+/// The `used` of a block of the record: the header line is the line of the
+/// command, and the next line starts a text output or is the whole `--json`.
+fn used_of_block(block: &str) -> usize {
+    let body = block.split_once('\n').unwrap().1;
+    if body.starts_with('{') {
+        num(body, "used")
+    } else {
+        used_of_text(body)
+    }
+}
+
+/// The golden file is the record of the 8 outputs of the binary of 72e5c702,
+/// the commit before the read line. No test rewrites it: `UPDATE_GOLDEN` has no
+/// effect here, because a record of the new binary would prove nothing. To
+/// record it again, build 72e5c702, make a repository from the fixture folder
+/// with the configuration of `repo("")`, commit it, run the 8 calls of
+/// `OVER_CALLS` and write the blocks as this test joins them. Do it only if the
+/// fixture changes.
+#[test]
+fn a_tier_over_the_share_with_no_match_changes_only_the_read_lines_used_and_tokens() {
+    let r = over_repo();
+    let mut record = Vec::new();
+    for args in OVER_CALLS {
+        let out = ctx(&r, args);
+        record.push(format!("$ spec-dna context {}\n{out}", args.join(" ")));
+    }
+    let actual = record.join("\n").replace(VERSION, "VERSION");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/context-short/over.txt");
+    let expected = std::fs::read_to_string(&path).expect("the golden file over.txt");
+    let (stripped, removed) = strip_read_lines(&actual);
+    // 4 documents of the first tier, in each of the 4 text outputs. The 4
+    // outputs of `--json` have no read line.
+    assert_eq!(removed, 16, "{actual}");
+    assert_eq!(mask_used(&stripped), mask_used(&expected));
+    // `used` counts the read lines, and nothing else changed: the 4 ids are
+    // `terms`, `rules/logging`, `rules/naming` and `rules/review`.
+    let lines: usize = ["terms", "rules/logging", "rules/naming", "rules/review"]
+        .iter()
+        .map(|id| read_line(id).chars().count())
+        .sum();
+    assert_eq!(lines, 4 * 46 + 5 + 13 + 12 + 12);
+    let (old, new) = (blocks(&expected), blocks(&actual));
+    assert_eq!(old.len(), 8);
+    assert_eq!(new.len(), 8);
+    for (o, n) in old.iter().zip(&new) {
+        assert_eq!(used_of_block(n), used_of_block(o) + lines, "{n}");
+    }
+    // The fixture is over the share, so the tier has short entries.
+    assert_eq!(per_request(&r).2, "short");
+}
+
 // --- the short entries --------------------------------------------------------
 
 #[test]
@@ -368,13 +531,15 @@ fn the_heading_line_has_the_top_level_at_most_12_cut_to_40() {
         "{out}"
     );
     let lines: Vec<&str> = out.lines().collect();
-    // The line after the id line of a document.
+    // The line after the read line of a document. The read line is the line
+    // after its id line (ADR 0053).
     let after = |id: &str| {
         let at = lines
             .iter()
             .position(|l| l.starts_with(&format!("- `{id}` ")))
             .unwrap_or_else(|| panic!("no id line of {id}: {out}"));
-        lines[at + 1]
+        assert_eq!(lines[at + 1], read_line(id).trim_end(), "{out}");
+        lines[at + 2]
     };
     let twelve_names: Vec<String> = (0..12).map(|i| format!("H{i:02}")).collect();
     assert_eq!(
@@ -513,7 +678,8 @@ fn put_rules(r: &Repo, n: usize, size: usize) {
 
 #[test]
 fn the_steps_fill_headings_then_title_sections_then_full_text_first_fit() {
-    // The room that the 3 steps share is the share. The test sets the size of
+    // The room that the steps 3 to 5 share is the share, less the lines of the
+    // step 1. The test sets the size of
     // its fixture from the share, so it holds for each value of the share.
     let r = repo("[context]\nbudget = 2500\n");
     let mut a = String::new();
@@ -553,24 +719,27 @@ fn the_steps_fill_headings_then_title_sections_then_full_text_first_fit() {
         r.commit("x");
         n += 1;
     }
-    // After the id lines, the share has 370 to 420 characters.
+    // After the id lines and the read lines, the share has 300 to 420
+    // characters. A filler adds its id line and its read line, about 110
+    // characters, so the loop can stop at 310 and not at 370 (ADR 0053).
     let left = room(&r);
-    assert!((350..=450).contains(&left), "{left}");
+    assert!((300..=450).contains(&left), "{left}");
     let out = ctx(&r, &["--path", "src/none.py"]);
     let mut want = vec!["rules/a".to_string(), "rules/b".to_string()];
     want.extend((0..n).map(|i| format!("rules/z{i:02}")));
     assert_eq!(ids(&out), want, "{out}");
-    // Step 2: the line of A does not fit, and the later line of B fits.
+    // Step 3: the line of headings of A does not fit, and the later line of B
+    // fits.
     assert_eq!(out.matches("\n  sections: ").count(), 1, "{out}");
     assert!(out.contains("  sections: Heading of rule B 00; "), "{out}");
-    // Step 3: the title section of A does not fit, and the later one of B
+    // Step 4: the title section of A does not fit, and the later one of B
     // fits. The title section of A would fit before the line of B, so the
     // steps go one after the other, not document by document.
     assert!(!out.contains("intro-a"), "{out}");
     assert!(out.contains("<!-- rules/b#rule-b h:"), "{out}");
     assert!(out.contains("intro-b is short."), "{out}");
     assert_eq!(out.matches("<!-- rules/").count(), 1, "{out}");
-    // Step 4: no full text fits.
+    // Step 5: no full text fits.
     assert!(!out.contains("body-b"), "{out}");
     assert!(!out.contains("<!-- rules/a#"), "{out}");
 }
@@ -918,7 +1087,11 @@ fn an_entry_and_a_summary_tier_document_keep_their_rules() {
 }
 
 #[test]
-fn a_query_does_not_change_the_short_entries() {
+fn a_query_that_matches_no_rule_does_not_change_the_short_entries() {
+    // ADR 0053 changed this test. A rule with a section that matches the query
+    // now serves it in its short entry, so the queries that match are in the
+    // tests of "the sections that match" below. A query that matches no rule
+    // keeps the short entries of the request with no query.
     let r = repo("");
     for name in ["a", "b", "c"] {
         let text = format!("zebra {}", filler(2500));
@@ -935,17 +1108,575 @@ fn a_query_does_not_change_the_short_entries() {
     r.commit("x");
     let plain = ctx(&r, &["requirements/valves", "--json"]);
     let base = short_part(&plain).unwrap_or_else(|| panic!("{plain}"));
-    for query in ["zebra", "zebra word", "valve", "alpha beta"] {
+    // A query with no term, and a query with terms that no rule has.
+    for query in ["valve", "the of", "valve minutes"] {
         let json = ctx(&r, &["requirements/valves", "--query", query, "--json"]);
         assert_eq!(short_part(&json), Some(base), "{query}");
-        // A short entry serves no section that matches the query.
         let out = ctx(&r, &["requirements/valves", "--query", query]);
-        // The first line shows the query, so the text below it is the test.
         let body: Vec<&str> = out.lines().skip(1).collect();
         assert!(!body.iter().any(|l| l.contains("zebra")), "{query}: {out}");
         assert!(!out.contains("<!-- rules/"), "{query}: {out}");
         assert_eq!(ids(&out), ["rules/a", "rules/b", "rules/c"], "{out}");
     }
+}
+
+// --- the read line (ADR 0053) -------------------------------------------------
+
+#[test]
+fn the_read_line_follows_each_id_line_in_the_exact_form() {
+    let r = repo("");
+    for name in ["a", "b", "c"] {
+        r.write(
+            &format!("docs/rules/{name}.md"),
+            &big_rule(&format!("Rule {}", name.to_uppercase())),
+        );
+    }
+    r.write("docs/requirements/valves.md", &target(0));
+    r.commit("x");
+    for args in [
+        vec!["requirements/valves"],
+        vec!["--path", "src/x.py"],
+        vec!["requirements/valves", "--query", "valve"],
+    ] {
+        let out = ctx(&r, &args);
+        let lines: Vec<&str> = out.lines().collect();
+        for id in ["rules/a", "rules/b", "rules/c"] {
+            let at = lines
+                .iter()
+                .position(|l| l.starts_with(&format!("- `{id}` ")))
+                .unwrap_or_else(|| panic!("{id}: {out}"));
+            let want = read_line(id);
+            assert_eq!(
+                lines[at + 1],
+                want.trim_end_matches('\n'),
+                "{args:?}: {out}"
+            );
+            // 46 characters with the end of line, and the characters of the id.
+            assert_eq!(want.chars().count(), 46 + id.chars().count());
+        }
+        assert_eq!(out.matches("not the text").count(), 3, "{out}");
+        // `--json` has no key for it.
+        let mut json_args = args.clone();
+        json_args.push("--json");
+        let json = ctx(&r, &json_args);
+        assert!(!json.contains("not the text"), "{json}");
+        assert!(!json.contains("\"read\""), "{json}");
+    }
+}
+
+#[test]
+fn a_short_entry_inside_the_share_has_no_read_line() {
+    // A tier inside the share is in full. Its documents have no short entry, and
+    // a document with no section is the one entry that it has: an id line only.
+    let r = repo("");
+    r.write("docs/rules/small.md", &plain_rule("Small", 40, ""));
+    r.write("docs/rules/empty.md", "---\nstatus: active\n---\n");
+    r.write("docs/requirements/valves.md", &target(1));
+    r.commit("x");
+    for args in [
+        vec!["requirements/valves"],
+        vec!["--path", "src/x.py"],
+        vec!["requirements/valves", "--query", "valve"],
+    ] {
+        let out = ctx(&r, &args);
+        assert!(out.contains("- `rules/empty` rule, "), "{out}");
+        assert!(out.contains("<!-- rules/small#"), "{out}");
+        assert!(!out.contains("not the text"), "{args:?}: {out}");
+    }
+    // Over the share, the document with no section has its read line too.
+    r.write("docs/rules/big.md", &big_rule("Big"));
+    r.commit("x");
+    let out = ctx(&r, &["requirements/valves"]);
+    assert!(out.contains(&read_line("rules/empty")), "{out}");
+    assert!(out.contains(&read_line("rules/big")), "{out}");
+}
+
+#[test]
+fn the_read_lines_are_never_cut_and_used_counts_them() {
+    let r = repo("");
+    put_rules(&r, 120, 100);
+    r.commit("x");
+    for budget in [0usize, 300, 8000] {
+        let b = budget.to_string();
+        let out = ctx(&r, &["--path", "src/x.py", "--budget", &b]);
+        assert_eq!(ids(&out).len(), 120, "{budget}: {out}");
+        let (plain, removed) = strip_read_lines(&out);
+        assert_eq!(removed, 120, "{budget}: {out}");
+        // Each short entry has its read line: the characters of the 120 lines.
+        let lines: usize = (0..120)
+            .map(|i| read_line(&format!("rules/r{i:02}")).chars().count())
+            .sum();
+        assert_eq!(out.chars().count() - plain.chars().count(), lines);
+        let json = ctx(&r, &["--path", "src/x.py", "--budget", &b, "--json"]);
+        let ids_cost: usize = id_lines(&out).iter().map(|l| l.chars().count() + 1).sum();
+        if budget < 1000 {
+            // The lines are over the budget, and `used` counts them.
+            assert!(num(&json, "used") >= ids_cost + lines, "{budget}: {json}");
+        }
+    }
+}
+
+#[test]
+fn the_read_line_goes_with_an_id_line_that_drops() {
+    // The rules `r0` to `r2` are named as a whole by `[conventions]`. A big
+    // rule puts the tier over its share, so each short entry has a read line.
+    // At some budgets a section of a convention is in the output, and then the
+    // id line of its rule goes. The read line goes with it.
+    let r = three_named_rules();
+    r.write("docs/rules/zbig.md", &big_rule("Big"));
+    r.commit("x");
+    let mut dropped = 0;
+    for budget in (0..=900).step_by(30) {
+        let b = budget.to_string();
+        let out = ctx(&r, &["requirements/valves", "--budget", &b]);
+        let (_, removed) = strip_read_lines(&out);
+        assert_eq!(removed, ids(&out).len(), "{budget}: {out}");
+        assert_eq!(
+            out.matches("not the text").count(),
+            removed,
+            "{budget}: {out}"
+        );
+        for doc in ["rules/r0", "rules/r1", "rules/r2"] {
+            let has_id = ids(&out).contains(&doc.to_string());
+            assert_eq!(
+                out.contains(&read_line(doc)),
+                has_id,
+                "{budget} {doc}: {out}"
+            );
+            assert!(in_text(&out, doc), "{budget} {doc}: {out}");
+            dropped += usize::from(!has_id);
+        }
+        // `--json` has the same short entries and no read line.
+        let json = ctx(&r, &["requirements/valves", "--budget", &b, "--json"]);
+        assert_eq!(short_ids_json(&json), ids(&out), "{budget}: {json}");
+    }
+    assert!(dropped > 0, "no budget dropped an id line");
+}
+
+#[test]
+fn per_request_counts_the_read_lines() {
+    let r = repo("");
+    for name in ["a", "b", "c"] {
+        r.write(
+            &format!("docs/rules/{name}.md"),
+            &big_rule(&format!("Rule {}", name.to_uppercase())),
+        );
+    }
+    r.commit("x");
+    let (characters, share, mode) = per_request(&r);
+    assert_eq!(mode, "short");
+    // A request that reaches no other document serves the tier alone: the
+    // characters of `stats --order` are its `used`.
+    let json = ctx(&r, &["--path", "src/none.py", "--json"]);
+    assert_eq!(characters, num(&json, "used"), "{json}");
+    let out = ctx(&r, &["--path", "src/none.py"]);
+    let (_, removed) = strip_read_lines(&out);
+    assert_eq!(removed, 3);
+    let lines: usize = ["a", "b", "c"]
+        .iter()
+        .map(|n| read_line(&format!("rules/{n}")).chars().count())
+        .sum();
+    // The id lines, the read lines and the parts that the share holds.
+    assert!(characters > lines, "{characters} {lines}");
+    assert!(characters <= share.max(lines + 600), "{characters} {share}");
+}
+
+// --- the sections that match the query (ADR 0053) -----------------------------
+
+/// A rule with sections that the query `zebra` matches. Each section has
+/// `n` repeats of `zebra` and about 1,500 characters. The text of a section is
+/// `filler`, so the other words match no query of these tests.
+fn zebra_rule(title: &str, sections: &[(&str, usize)]) -> String {
+    let body: String = sections
+        .iter()
+        .map(|(heading, n)| {
+            section(
+                2,
+                heading,
+                &format!("{} {}", "zebra ".repeat(*n), filler(1500)),
+            )
+        })
+        .collect();
+    rule(title, "", &body)
+}
+
+/// A project with 3 rules that no query of these tests matches, over the share,
+/// and the target `requirements/valves`.
+fn matching_repo() -> Repo {
+    let r = repo("");
+    for name in ["a", "b", "c"] {
+        r.write(
+            &format!("docs/rules/{name}.md"),
+            &big_rule(&format!("Rule {}", name.to_uppercase())),
+        );
+    }
+    r.write("docs/requirements/valves.md", &target(0));
+    r
+}
+
+/// The ids of the sections in the headers of a text output, in order.
+fn section_ids(out: &str) -> Vec<String> {
+    out.lines()
+        .filter_map(|l| l.strip_prefix("<!-- "))
+        .filter_map(|l| l.split_once(" h:"))
+        .map(|(id, _)| id.to_string())
+        .collect()
+}
+
+/// The ids of the sections of `matched` in the item of `doc` of the key
+/// `short`, or `None` if the item has no such key.
+fn matched_ids(json: &str, doc: &str) -> Option<Vec<String>> {
+    let part = short_part(json)?;
+    // The items of `short` start with `{"id":"<id>","type":"`. The sections of
+    // `title_section` and `matched` start with `{"id":"<id>","hash":"`.
+    let mut starts: Vec<(usize, &str)> = Vec::new();
+    for (at, _) in part.match_indices("{\"id\":\"") {
+        let rest = &part[at + "{\"id\":\"".len()..];
+        let (id, tail) = rest.split_once('"')?;
+        if tail.starts_with(",\"type\":\"") {
+            starts.push((at, id));
+        }
+    }
+    let k = starts.iter().position(|(_, id)| *id == doc)?;
+    let end = starts.get(k + 1).map_or(part.len(), |s| s.0);
+    let item = &part[starts[k].0..end];
+    let m = item.find("\"matched\":[")?;
+    Some(
+        item[m..]
+            .split("{\"id\":\"")
+            .skip(1)
+            .filter_map(|s| s.split_once('"').map(|(id, _)| id.to_string()))
+            .collect(),
+    )
+}
+
+#[test]
+fn a_large_matching_rule_shows_its_sections_by_score_and_comes_first() {
+    let r = matching_repo();
+    // `z` is the last rule in the order of the layers. Its sections: the best
+    // match, a weaker match, and no match.
+    r.write(
+        "docs/rules/z.md",
+        &zebra_rule("Rule Z", &[("Gamma", 0), ("Beta", 1), ("Alpha", 4)]),
+    );
+    r.commit("x");
+    let plain = ctx(&r, &["requirements/valves"]);
+    assert_eq!(ids(&plain), ["rules/a", "rules/b", "rules/c", "rules/z"]);
+    let out = ctx(&r, &["requirements/valves", "--query", "zebra"]);
+    // The rule that matches comes first, with its read line. The other short
+    // entries follow in the order of the layers.
+    assert_eq!(
+        ids(&out),
+        ["rules/z", "rules/a", "rules/b", "rules/c"],
+        "{out}"
+    );
+    assert!(out.contains(&read_line("rules/z")), "{out}");
+    // Its sections that match, by score: Alpha has more matches than Beta. The
+    // section Gamma has no match, so it is not there.
+    let sections = section_ids(&out);
+    let alpha = sections
+        .iter()
+        .position(|s| s == "rules/z#alpha")
+        .unwrap_or_else(|| panic!("{out}"));
+    let beta = sections
+        .iter()
+        .position(|s| s == "rules/z#beta")
+        .unwrap_or_else(|| panic!("{out}"));
+    assert!(alpha < beta, "{out}");
+    assert!(!sections.contains(&"rules/z#gamma".to_string()), "{out}");
+    // They are inside its entry: after its id line, before the next entry.
+    let at = |needle: &str| {
+        out.find(needle)
+            .unwrap_or_else(|| panic!("{needle}: {out}"))
+    };
+    assert!(at("- `rules/z` rule") < at("<!-- rules/z#alpha"), "{out}");
+    assert!(at("<!-- rules/z#beta") < at("- `rules/a` rule"), "{out}");
+    // Each has its header line and its text, and an empty line.
+    assert!(
+        out.contains("## Alpha\n\nzebra zebra zebra zebra  word"),
+        "{out}"
+    );
+    let json = ctx(&r, &["requirements/valves", "--query", "zebra", "--json"]);
+    assert_eq!(
+        short_ids_json(&json),
+        ["rules/z", "rules/a", "rules/b", "rules/c"]
+    );
+    assert_eq!(
+        matched_ids(&json, "rules/z"),
+        Some(vec![
+            "rules/z#alpha".to_string(),
+            "rules/z#beta".to_string()
+        ]),
+        "{json}"
+    );
+    for other in ["rules/a", "rules/b", "rules/c"] {
+        assert_eq!(matched_ids(&json, other), None, "{other}: {json}");
+    }
+    // `used` counts each section with its header line. The counts `sections in
+    // full` and `listed` of the first line do not count them.
+    let none = ctx(&r, &["requirements/valves", "--query", "nothingmatches"]);
+    let counts = |text: &str| {
+        let first = text.lines().next().unwrap();
+        let at = first.find("); ").unwrap() + 3;
+        first[at..].split("; ").next().unwrap().to_string()
+    };
+    assert_eq!(counts(&out), counts(&none), "{out}");
+    let section_chars: usize = ["rules/z#alpha", "rules/z#beta"]
+        .iter()
+        .map(|id| {
+            let at = out.find(&format!("<!-- {id} h:")).unwrap();
+            // The text of a section has no empty line, so the section ends at
+            // the next header or the next id line.
+            let rest = &out[at + 1..];
+            let end = ["\n\n<!--", "\n\n- `"]
+                .iter()
+                .filter_map(|m| rest.find(m))
+                .min()
+                .unwrap();
+            rest[..end].chars().count()
+        })
+        .sum();
+    assert!(
+        used_of_text(&out) >= used_of_text(&none) + section_chars,
+        "{out}"
+    );
+}
+
+#[test]
+fn the_documents_that_match_pack_in_the_order_of_their_best_score() {
+    let r = matching_repo();
+    // 2 rules with a section of the same size that the query matches. The
+    // better match is later in the order of the layers, and the share has room
+    // for 1 of the 2 sections after the lines.
+    r.write(
+        "docs/rules/y.md",
+        &zebra_rule("Rule Y", &[("Alpha", 1), ("Beta", 0), ("Gamma", 0)]),
+    );
+    r.write(
+        "docs/rules/z.md",
+        &zebra_rule("Rule Z", &[("Alpha", 6), ("Beta", 0), ("Gamma", 0)]),
+    );
+    r.commit("x");
+    let out = ctx(
+        &r,
+        &[
+            "requirements/valves",
+            "--query",
+            "zebra",
+            "--budget",
+            "5000",
+        ],
+    );
+    let order = ids(&out);
+    assert_eq!(order[0], "rules/z", "{out}");
+    assert!(
+        section_ids(&out).contains(&"rules/z#alpha".to_string()),
+        "{out}"
+    );
+    // A tie in the score keeps the order of the layers.
+    let json = ctx(
+        &r,
+        &[
+            "requirements/valves",
+            "--query",
+            "zebra",
+            "--budget",
+            "5000",
+            "--json",
+        ],
+    );
+    assert!(
+        short_ids_json(&json).starts_with(&["rules/z".to_string()]),
+        "{json}"
+    );
+}
+
+#[test]
+fn a_section_that_does_not_fit_is_not_there_and_a_later_one_can_fit() {
+    let r = matching_repo();
+    // The best section is large and does not fit in the share. The weaker
+    // section is small, and it fits.
+    let huge = format!("zebra zebra zebra zebra {}", filler(9000));
+    let small = "zebra stays small.";
+    r.write(
+        "docs/rules/z.md",
+        &rule(
+            "Rule Z",
+            "",
+            &(section(2, "Huge", &huge) + &section(2, "Small", small)),
+        ),
+    );
+    r.commit("x");
+    let out = ctx(&r, &["requirements/valves", "--query", "zebra"]);
+    assert!(out.contains(small), "{out}");
+    assert!(
+        section_ids(&out).contains(&"rules/z#small".to_string()),
+        "{out}"
+    );
+    assert!(
+        !section_ids(&out).contains(&"rules/z#huge".to_string()),
+        "{out}"
+    );
+}
+
+#[test]
+fn the_sections_that_match_stay_inside_the_share() {
+    let r = matching_repo();
+    // 6 sections of 1,500 characters that match: the share holds some of them.
+    r.write(
+        "docs/rules/z.md",
+        &zebra_rule(
+            "Rule Z",
+            &[
+                ("A1", 3),
+                ("A2", 3),
+                ("A3", 3),
+                ("A4", 3),
+                ("A5", 3),
+                ("A6", 3),
+            ],
+        ),
+    );
+    r.commit("x");
+    let share = share(&r);
+    let out = ctx(&r, &["--path", "src/none.py", "--query", "zebra"]);
+    let json = ctx(&r, &["--path", "src/none.py", "--query", "zebra", "--json"]);
+    let shown = section_ids(&out).len();
+    assert!((1..6).contains(&shown), "{shown}: {out}");
+    // The tier uses the share, and its id lines and read lines can pass it.
+    let lines: usize = id_lines(&out)
+        .iter()
+        .map(|l| l.chars().count() + 1)
+        .sum::<usize>()
+        + out.matches("not the text").count() * 60;
+    assert!(num(&json, "used") <= share.max(lines) + 100, "{json}");
+}
+
+#[test]
+fn a_section_that_a_convention_names_is_not_a_match() {
+    let r = repo("[conventions]\nrequirements = [\"docs/rules/z.md#alpha\"]\n\n");
+    for name in ["a", "b", "c"] {
+        r.write(
+            &format!("docs/rules/{name}.md"),
+            &big_rule(&format!("Rule {}", name.to_uppercase())),
+        );
+    }
+    // The only section that matches is the section of the convention. Without
+    // it, the rule is still over the share.
+    r.write(
+        "docs/rules/z.md",
+        &(zebra_rule("Rule Z", &[("Alpha", 4)])
+            + &section(2, "Beta", &filler(2500))
+            + &section(2, "Gamma", &filler(2500))),
+    );
+    r.write("docs/requirements/valves.md", &target(0));
+    r.commit("x");
+    let out = ctx(&r, &["requirements/valves", "--query", "zebra"]);
+    // The section is in the output once, as a convention, and the rule is
+    // where it was in the order of the layers.
+    let count = section_ids(&out)
+        .iter()
+        .filter(|s| *s == "rules/z#alpha")
+        .count();
+    assert_eq!(count, 1, "{out}");
+    assert!(
+        out.contains("rules/z#alpha h:") && out.contains(" convention -->"),
+        "{out}"
+    );
+    assert_eq!(
+        ids(&out).last().map(String::as_str),
+        Some("rules/z"),
+        "{out}"
+    );
+    let json = ctx(&r, &["requirements/valves", "--query", "zebra", "--json"]);
+    assert_eq!(matched_ids(&json, "rules/z"), None, "{json}");
+}
+
+#[test]
+fn no_query_means_that_no_document_matches() {
+    let r = matching_repo();
+    r.write(
+        "docs/rules/z.md",
+        &zebra_rule("Rule Z", &[("Alpha", 4), ("Beta", 1), ("Gamma", 0)]),
+    );
+    r.commit("x");
+    // With no query, and with a query that has no term (words of a function
+    // list only), nothing matches: the output is the output of before.
+    let plain = ctx(&r, &["requirements/valves"]);
+    let words = ctx(&r, &["requirements/valves", "--query", "the of a"]);
+    assert_eq!(
+        ids(&plain),
+        ["rules/a", "rules/b", "rules/c", "rules/z"],
+        "{plain}"
+    );
+    assert_eq!(ids(&words), ids(&plain), "{words}");
+    assert!(!plain.contains("zebra"), "{plain}");
+    assert!(!words.contains("zebra"), "{words}");
+    for args in [
+        vec!["requirements/valves", "--json"],
+        vec!["requirements/valves", "--query", "the of a", "--json"],
+    ] {
+        let json = ctx(&r, &args);
+        assert!(!json.contains("\"matched\""), "{args:?}: {json}");
+    }
+}
+
+#[test]
+fn the_key_matched_is_there_only_for_an_entry_with_a_match() {
+    let r = matching_repo();
+    r.write(
+        "docs/rules/z.md",
+        &zebra_rule("Rule Z", &[("Alpha", 4), ("Beta", 1), ("Gamma", 0)]),
+    );
+    r.commit("x");
+    let json = ctx(&r, &["requirements/valves", "--query", "zebra", "--json"]);
+    assert_eq!(json.matches("\"matched\":[").count(), 1, "{json}");
+    let part = short_part(&json).unwrap();
+    // The key is after `title_section` in the item.
+    let at = part.find("\"title_section\":").unwrap();
+    assert!(part.find("\"matched\":[").unwrap() > at, "{part}");
+    // The id, hash, chars and text of a section.
+    let m = &part[part.find("\"matched\":[").unwrap()..];
+    for key in ["\"id\":", "\"hash\":", "\"chars\":", "\"text\":"] {
+        assert!(m.contains(key), "{key}: {m}");
+    }
+    // A request with a code path has the same form.
+    let json = ctx(&r, &["--path", "src/none.py", "--query", "zebra", "--json"]);
+    assert_eq!(json.matches("\"matched\":[").count(), 1, "{json}");
+}
+
+#[test]
+fn a_matching_rule_that_fits_in_the_room_of_the_share_is_in_full() {
+    let r = matching_repo();
+    // 4 sections of about 250 characters: the full text fits after the lines.
+    r.write(
+        "docs/rules/z.md",
+        &rule(
+            "Rule Z",
+            "",
+            &(section(2, "Alpha", &format!("zebra {}", filler(200)))
+                + &section(2, "Beta", &filler(200))),
+        ),
+    );
+    r.commit("x");
+    // No query: the rule is a short entry or in full by step 5, as before.
+    let out = ctx(&r, &["requirements/valves", "--query", "zebra"]);
+    assert!(!ids(&out).contains(&"rules/z".to_string()), "{out}");
+    assert!(
+        section_ids(&out).contains(&"rules/z#alpha".to_string()),
+        "{out}"
+    );
+    assert!(
+        section_ids(&out).contains(&"rules/z#beta".to_string()),
+        "{out}"
+    );
+    assert!(!out.contains(&read_line("rules/z")), "{out}");
+    let json = ctx(&r, &["requirements/valves", "--query", "zebra", "--json"]);
+    assert!(
+        !short_ids_json(&json).contains(&"rules/z".to_string()),
+        "{json}"
+    );
+    assert!(json.contains("\"doc\":\"rules/z\""), "{json}");
 }
 
 #[test]

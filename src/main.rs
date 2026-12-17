@@ -265,10 +265,16 @@ them in one line; a target that names such a document serves it. With a
 target, a superseded, retired or rejected document is only listed, unless
 --include-inactive is set or the target names it. The rules and top files of
 each request are in full only inside a share of the budget that remains after
-the started change. Above it, each one is a short entry: its id and title, its
-headings and its title section. Read the rest with show <id>. No rule or top
-file drops out of the output, also with --budget 0. A search has no share, and
-the lines of its first list are never cut.",
+the started change. Above it, each one is a short entry: its id and title, the
+line `not the text: read it with spec-dna show <id>`, its headings and its
+title section. Read the rest with show <id>. With --query, a short entry also
+has its sections that match the words, and the best match comes first. No rule
+or top file drops out of the output, also with --budget 0. A search shows its
+first list in the same way when the full text of the first list is over the
+share of the budget of the search. Each item of the first list then has the read
+line, and a part after the first list gives the best section of each rule or top
+file that matches the words. The lines of the first list and their read lines
+are never cut.",
     ),
     (
         "show",

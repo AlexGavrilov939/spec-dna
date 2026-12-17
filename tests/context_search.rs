@@ -288,6 +288,18 @@ fn the_output_stays_inside_the_budget() {
             &budget.to_string(),
         ]);
         assert_eq!(code, 0, "{out}{err}");
+        // The full text of the 6 rules is between 1,500 and 4,000 characters, so
+        // the first list is over the share (ADR 0053) up to a budget of 3,000,
+        // and each of its items has a read line. At 8,000 the first list has
+        // none. The floor includes the read lines.
+        let reads = out.matches("  not the text: read it with").count();
+        assert!(reads == 6 || reads == 0, "{budget}: {out}");
+        if budget <= 3000 {
+            assert_eq!(reads, 6, "{budget}: {out}");
+        }
+        if budget >= 8000 {
+            assert_eq!(reads, 0, "{budget}: {out}");
+        }
         assert!(
             out.chars().count() <= budget || below(&out).chars().count() <= floor,
             "{budget}: {} {floor} {out}",
@@ -968,7 +980,8 @@ fn long_rule(title: &str, n: usize, size: usize) -> String {
 
 /// The characters that the first tier takes in a text output: the header and
 /// the text of a section in full, the line of a stub, the id line of a short
-/// entry and its line of headings.
+/// entry, its read line and its line of headings (ADR 0053 added the read line,
+/// so the helper counts it).
 fn rule_cost(out: &str) -> usize {
     let mut total = 0;
     let mut in_rule = false;
@@ -976,7 +989,9 @@ fn rule_cost(out: &str) -> usize {
         if line.starts_with("<!--") {
             in_rule = line.starts_with("<!-- rules/");
         }
-        let line_of_rules = line.starts_with("- `rules/") || line.starts_with("  sections: ");
+        let line_of_rules = line.starts_with("- `rules/")
+            || line.starts_with("  not the text: ")
+            || line.starts_with("  sections: ");
         if in_rule && !line.is_empty() || line_of_rules {
             total += line.chars().count() + 1;
         }
@@ -984,11 +999,11 @@ fn rule_cost(out: &str) -> usize {
     total
 }
 
-/// The characters of the id lines of the short entries and of the stub lines
-/// of the rules: the lines that no share cuts.
+/// The characters of the id lines and the read lines of the short entries and
+/// of the stub lines of the rules: the lines that no share cuts.
 fn id_cost(out: &str) -> usize {
     out.lines()
-        .filter(|l| l.starts_with("- `rules/"))
+        .filter(|l| l.starts_with("- `rules/") || l.starts_with("  not the text: "))
         .map(|l| l.chars().count() + 1)
         .sum()
 }
@@ -1107,10 +1122,18 @@ fn a_code_path_has_the_same_share() {
     let out = ok(&r, &["context", "src/valve.py"]);
     assert!(out.contains("- `rules/long` rule, "), "{out}");
     assert_inside_the_share(&out, share);
+    // ADR 0053 changed this part. The query `word` matches the sections of the
+    // rule, so its short entry serves the ones that the share holds, best first.
+    // It is still a short entry with its id line, and the share holds.
     let query = ok(&r, &["context", "src/valve.py", "--query", "word"]);
     assert!(query.contains("- `rules/long` rule, "), "{query}");
-    assert_eq!(count(&query, "<!-- rules/long"), 0, "{query}");
+    let served = count(&query, "<!-- rules/long#part-");
+    assert!((1..12).contains(&served), "{served}: {query}");
     assert_inside_the_share(&query, share);
+    // A query that matches no section of the rule gives the entry of before.
+    let none = ok(&r, &["context", "src/valve.py", "--query", "zebra"]);
+    assert_eq!(count(&none, "<!-- rules/long"), 0, "{none}");
+    assert_inside_the_share(&none, share);
 }
 
 #[test]
@@ -1220,10 +1243,455 @@ fn the_first_list_of_a_search_is_never_cut() {
             120,
             "{budget}: {json}"
         );
-        // The lines are over the budget: the budget does not cut them.
+        // The lines are over the budget: the budget does not cut them. Each of
+        // them has its read line, because the first list is over the share (ADR
+        // 0053), and the read lines are never cut either.
         let budget: usize = budget.parse().unwrap();
         assert!(out.chars().count() > budget.max(1000), "{budget}: {out}");
+        assert_eq!(
+            out.matches("  not the text: read it with").count(),
+            120,
+            "{out}"
+        );
+        assert!(!json.contains("not the text"), "{budget}: {json}");
     }
+}
+
+// --- the read line and the rules that match (ADR 0053) -----------------------
+
+/// About `n` characters of words that no query of these tests matches.
+fn filler(n: usize) -> String {
+    "word ".repeat(n / 5).trim_end().to_string()
+}
+
+/// A rule with 2 long sections, so its full text is over the share. `alpha` is
+/// the start of its first section.
+fn big_rule(title: &str, alpha: &str) -> String {
+    doc(
+        "status: active\n",
+        title,
+        &[
+            ("Alpha", &format!("{alpha} {}", filler(2400))),
+            ("Beta", &filler(2400)),
+        ],
+    )
+}
+
+/// A project whose first list is over the share: 3 rules of about 5,000
+/// characters. The rule `rules/zed` has the word `zebra` in its section
+/// `Alpha`.
+fn over_the_share() -> Repo {
+    let r = repo();
+    r.write("docs/rules/aaa.md", &big_rule("Rule Aaa", "first"));
+    r.write("docs/rules/bbb.md", &big_rule("Rule Bbb", "second"));
+    r.write("docs/rules/zed.md", &big_rule("Rule Zed", "zebra zebra"));
+    r
+}
+
+/// The read line of a short entry (ADR 0053), with its end of line.
+fn read_line(id: &str) -> String {
+    format!("  not the text: read it with `spec-dna show {id}`\n")
+}
+
+const MATCH: &str = "rules and top files that match the query";
+
+/// The lines of the part of the sections that match: from its comment up to the
+/// next list.
+fn match_part(out: &str) -> String {
+    let at = out
+        .find(&format!("<!-- {MATCH} -->\n"))
+        .unwrap_or_else(|| panic!("no part {MATCH}: {out}"));
+    let rest = &out[at..];
+    let end = [SUMMARIES, DOCUMENTS, INACTIVE, COLD]
+        .iter()
+        .filter_map(|n| rest.find(&format!("<!-- {n} -->")))
+        .min()
+        .unwrap_or(rest.len());
+    rest[..end].to_string()
+}
+
+#[test]
+fn a_search_over_the_share_has_the_read_line_on_each_item_of_the_first_list() {
+    let r = over_the_share();
+    let out = search(&r, "zebra");
+    let lines: Vec<&str> = out.lines().collect();
+    for id in ["rules/aaa", "rules/bbb", "rules/zed"] {
+        let at = lines
+            .iter()
+            .position(|l| l.starts_with(&format!("- `{id}` ")))
+            .unwrap_or_else(|| panic!("{id}: {out}"));
+        // The read line is after the id line and before the line of headings.
+        assert_eq!(lines[at + 1], read_line(id).trim_end(), "{out}");
+        assert!(lines[at + 2].starts_with("  sections: "), "{out}");
+        assert_eq!(read_line(id).chars().count(), 46 + id.chars().count());
+    }
+    assert_eq!(out.matches("not the text").count(), 3, "{out}");
+    // `--json` has no key for it.
+    let json = ok(&r, &["context", "--query", "zebra", "--json"]);
+    assert!(!json.contains("not the text"), "{json}");
+}
+
+#[test]
+fn a_search_has_the_same_tree_inside_the_share_and_over_it() {
+    let r = over_the_share();
+    r.commit("x");
+    // The tree is the same. At a budget of 64,000 the share is far over its full
+    // text, so the output is the output of before ADR 0053.
+    for args in [
+        vec!["context", "--query", "zebra", "--budget", "64000"],
+        vec!["context", "--query", "zebra", "--budget", "64000", "--json"],
+    ] {
+        let out = ok(&r, &args);
+        assert!(!out.contains("not the text"), "{out}");
+        assert!(!out.contains(MATCH), "{out}");
+        assert!(!out.contains("\"matched\""), "{out}");
+    }
+    let inside = ok(&r, &["context", "--query", "zebra", "--budget", "64000"]);
+    assert!(
+        inside.contains("<!-- documents -->") || inside.contains("<!-- rules for each target -->")
+    );
+    // At the default budget, the share is under the full text.
+    let over = ok(&r, &["context", "--query", "zebra"]);
+    assert_eq!(over.matches("not the text").count(), 3, "{over}");
+    assert!(over.contains(MATCH), "{over}");
+    // The lists keep their items, with and without the read lines.
+    for name in [ALWAYS, DOCUMENTS] {
+        assert_eq!(ids(&inside, name), ids(&over, name), "{name}");
+    }
+}
+
+#[test]
+fn the_first_list_is_short_when_its_full_text_is_over_the_share_of_the_search_budget() {
+    let r = over_the_share();
+    r.commit("x");
+    // The full text of the first list is the characters of `stats --order` when
+    // the tier is in full.
+    let (code, stats, err) = r.run(&["stats", "--order", "--json", "--budget", "64000"]);
+    let _ = (code, err);
+    let _ = stats;
+    let at = |budget: usize| {
+        ok(
+            &r,
+            &[
+                "context",
+                "--query",
+                "zebra",
+                "--budget",
+                &budget.to_string(),
+            ],
+        )
+    };
+    // Find the budget where the read lines go. It is twice the full text.
+    let (mut low, mut high) = (100usize, 64000usize);
+    assert!(at(low).contains("not the text"));
+    assert!(!at(high).contains("not the text"));
+    while high - low > 1 {
+        let mid = (low + high) / 2;
+        if at(mid).contains("not the text") {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    // `high` is the least budget with no read line: its share, `high / 2`, is
+    // the full text of the first list.
+    let full = high / 2;
+    assert!(full > 4000 && full < 32000, "{full}");
+    assert!(at(2 * full - 2).contains("not the text"));
+    assert!(!at(2 * full).contains("not the text"));
+}
+
+#[test]
+fn a_rule_that_the_list_documents_would_hold_gets_its_best_section_in_the_new_part() {
+    let r = over_the_share();
+    r.write(
+        "docs/procedures/zebra.md",
+        &doc("status: active\n", "Zebra", &[("Run", "A zebra crosses.")]),
+    );
+    let out = search(&r, "zebra");
+    // The part is after the first list and before `documents`.
+    let at = |needle: &str| {
+        out.find(needle)
+            .unwrap_or_else(|| panic!("{needle}: {out}"))
+    };
+    assert!(
+        at("- `rules/zed` rule") < at(&format!("<!-- {MATCH} -->")),
+        "{out}"
+    );
+    assert!(
+        at(&format!("<!-- {MATCH} -->")) < at("<!-- documents -->"),
+        "{out}"
+    );
+    let part = match_part(&out);
+    // Its best section is `Alpha`, with the header line, the text, an empty
+    // line, and the tier `rule`.
+    assert!(
+        part.starts_with(&format!("<!-- {MATCH} -->\n<!-- rules/zed#alpha h:")),
+        "{part}"
+    );
+    assert!(
+        part.contains(" rule/active rule -->\n## Alpha\n\nzebra zebra word"),
+        "{part}"
+    );
+    assert!(part.ends_with("\n\n"), "{part}");
+    // The rule that does not match has no section, and the list `documents`
+    // is what it was.
+    assert_eq!(part.matches("<!-- rules/").count(), 1, "{part}");
+    assert_eq!(ids(&out, DOCUMENTS), ["procedures/zebra#run"], "{out}");
+    // The line of the first list has no anchor.
+    assert!(out.contains("- `rules/zed` rule, "), "{out}");
+    // The note of an empty search is not there when a rule matches, also with
+    // no other document.
+    let only = search(&over_the_share(), "zebra");
+    assert!(!only.contains("no document matches the query"), "{only}");
+}
+
+#[test]
+fn a_top_file_that_matches_has_the_tier_applies() {
+    let r = over_the_share();
+    r.write(
+        "docs/terms.md",
+        &doc(
+            "applies-to: [\"**\"]\n",
+            "Terms",
+            &[("Words", &format!("quokka {}", filler(2400)))],
+        ),
+    );
+    let out = search(&r, "quokka");
+    let part = match_part(&out);
+    assert!(part.contains("<!-- terms#words h:"), "{part}");
+    assert!(
+        part.contains(" terms applies -->\n## Words\n\nquokka word"),
+        "{part}"
+    );
+}
+
+/// `n` procedures that the query `flush drain` matches with one score: the
+/// same title and the same text.
+fn same_score(r: &Repo, n: usize) {
+    for i in 0..n {
+        r.write(
+            &format!("docs/procedures/p{i:02}.md"),
+            &doc(
+                "status: active\n",
+                "Flush drain",
+                &[("Run", "Flush the drain.")],
+            ),
+        );
+    }
+}
+
+/// A rule over the share whose section `Run` has the text of the procedures of
+/// `same_score`. Its title has `extra` more words, which lower the score of its
+/// title section a little. The score of the rule is the score of its best
+/// section, and its title section has the best score.
+fn flush_rule(extra: usize) -> String {
+    doc(
+        "status: active\n",
+        &format!("Flush drain {}", "pipe ".repeat(extra)),
+        &[("Run", "Flush the drain."), ("Other", &filler(5000))],
+    )
+}
+
+#[test]
+fn a_first_list_document_matches_in_the_first_10_or_in_the_first_15_near_the_10th() {
+    // The rule has the score of each procedure, and its id is after theirs. So
+    // `n` procedures are before it.
+    let matches = |n: usize| -> bool {
+        let r = repo();
+        same_score(&r, n);
+        r.write("docs/rules/flush.md", &flush_rule(0));
+        let out = search(&r, "flush drain");
+        out.contains("<!-- rules/flush#run h:")
+    };
+    // At most 9 before it: it is one of the first 10.
+    assert!(matches(0));
+    assert!(matches(9));
+    // 10 to 14 before it, with the score of the 10th: it is one of the first 15.
+    assert!(matches(10));
+    assert!(matches(14));
+    // 15 before it: the list `documents` has 15 items, and it would be the 16th.
+    assert!(!matches(15));
+    assert!(!matches(20));
+}
+
+#[test]
+fn a_first_list_document_after_the_10th_needs_90_percent_of_the_10th() {
+    // 10 procedures have the best score. A rule with the same text and more
+    // words in its title has a lower score. A few words keep it over 90% of the
+    // 10th. Many words bring it under.
+    let run = |extra: usize| -> (bool, Vec<String>) {
+        let r = repo();
+        same_score(&r, 10);
+        r.write("docs/rules/flush.md", &flush_rule(extra));
+        let out = search(&r, "flush drain");
+        (
+            out.contains("<!-- rules/flush#run h:"),
+            ids(&out, DOCUMENTS),
+        )
+    };
+    let (near, list_near) = run(3);
+    let (far, list_far) = run(30);
+    assert!(near);
+    assert!(!far);
+    // The first list takes no place of the list `documents`: its 10 items are
+    // the same in both searches.
+    assert_eq!(list_near.len(), 10);
+    assert_eq!(list_near, list_far);
+}
+
+#[test]
+fn the_documents_list_is_the_same_with_and_without_the_new_part() {
+    let build = || {
+        let r = repo();
+        same_score(&r, 12);
+        r.write("docs/rules/flush.md", &flush_rule(0));
+        r
+    };
+    let r = build();
+    let over = ok(&r, &["context", "--query", "flush drain"]);
+    let inside = ok(
+        &r,
+        &["context", "--query", "flush drain", "--budget", "64000"],
+    );
+    assert!(over.contains("<!-- rules/flush#run h:"), "{over}");
+    assert!(!inside.contains("<!-- rules/flush#run h:"), "{inside}");
+    assert_eq!(ids(&over, DOCUMENTS), ids(&inside, DOCUMENTS));
+    assert_eq!(ids(&over, DOCUMENTS).len(), 12);
+}
+
+#[test]
+fn a_rule_with_a_match_in_its_title_section_only_has_its_title_section() {
+    let r = repo();
+    // The word is in the title and in the text below the title. No other
+    // section has it.
+    r.write(
+        "docs/rules/quokka.md",
+        &format!(
+            "---\nstatus: active\n---\n# Quokka rule\n\nA quokka is small.\n\n## Alpha\n\n{}\n\n## Beta\n\n{}\n",
+            filler(2400),
+            filler(2400)
+        ),
+    );
+    let out = search(&r, "quokka");
+    let part = match_part(&out);
+    assert!(part.contains("<!-- rules/quokka#quokka-rule h:"), "{part}");
+    assert!(
+        part.contains("# Quokka rule\n\nA quokka is small.\n\n"),
+        "{part}"
+    );
+    assert!(!part.contains("## Alpha"), "{part}");
+}
+
+#[test]
+fn the_new_part_takes_the_room_that_is_left_and_the_headings_go_first() {
+    let r = repo();
+    // 2 rules over the share. `big` has a best section of about 1,500
+    // characters, and `small` a section of about 150.
+    let section_of = |n: usize, hits: usize| format!("{} {}", "quokka ".repeat(hits), filler(n));
+    r.write(
+        "docs/rules/big.md",
+        &doc(
+            "status: active\n",
+            "Big",
+            &[("Alpha", &section_of(1500, 6)), ("Beta", &filler(4000))],
+        ),
+    );
+    r.write(
+        "docs/rules/small.md",
+        &doc(
+            "status: active\n",
+            "Small",
+            &[("Alpha", &section_of(150, 1)), ("Beta", &filler(4000))],
+        ),
+    );
+    r.commit("x");
+    let at = |budget: usize| {
+        let b = budget.to_string();
+        let (code, out, err) = r.run(&["context", "--query", "quokka", "--budget", &b]);
+        assert_eq!(code, 0, "{out}{err}");
+        out
+    };
+    let full = at(8000);
+    assert!(full.contains("<!-- rules/big#alpha h:"), "{full}");
+    assert!(full.contains("<!-- rules/small#alpha h:"), "{full}");
+    // The best document comes first.
+    assert!(
+        full.find("<!-- rules/big#alpha").unwrap() < full.find("<!-- rules/small#alpha").unwrap(),
+        "{full}"
+    );
+    // Step 1: the lines. Step 2: the sections, each while it fits. Step 3: the
+    // lines of headings. At each budget the lines of the first list and their
+    // read lines are there.
+    let (mut small_only, mut headings_only, mut no_room) = (false, false, false);
+    for budget in (0..=900).step_by(20) {
+        let out = at(budget);
+        assert_eq!(out.matches("not the text").count(), 2, "{budget}: {out}");
+        assert_eq!(ids(&out, ALWAYS).len(), 2, "{budget}: {out}");
+        let (small, big) = (
+            out.contains("<!-- rules/small#alpha h:"),
+            out.contains("<!-- rules/big#alpha h:"),
+        );
+        // A section is a whole one, or it is not there.
+        if big {
+            assert!(out.contains(&"quokka ".repeat(6)), "{budget}: {out}");
+        }
+        // A section that does not fit is not there, and a later one can fit.
+        small_only |= small && !big;
+        // The note counts the lines of headings that did not fit, and no
+        // section.
+        let gone = 2 - out.matches("  sections: ").count();
+        if gone > 0 {
+            let note =
+                format!("<!-- {gone} more lines did not fit; raise --budget to see them -->");
+            assert!(out.contains(&note), "{budget}: {out}");
+            no_room = true;
+        } else {
+            assert!(!out.contains("did not fit"), "{budget}: {out}");
+            // The lines of headings take the room that the sections leave.
+            headings_only |= !small && !big;
+        }
+    }
+    assert!(small_only && headings_only && no_room);
+    // With more room, the best section comes first.
+    let more = at(8000);
+    assert!(
+        more.find("<!-- rules/big#alpha").unwrap() < more.find("<!-- rules/small#alpha").unwrap(),
+        "{more}"
+    );
+}
+
+#[test]
+fn the_json_has_the_key_matched_after_always_and_only_with_a_section() {
+    let r = over_the_share();
+    let json = ok(&r, &["context", "--query", "zebra", "--json"]);
+    let at = |key: &str| {
+        json.find(&format!("\"{key}\":"))
+            .unwrap_or_else(|| panic!("{key}: {json}"))
+    };
+    assert!(at("always") < at("matched"), "{json}");
+    assert!(at("matched") < at("summaries"), "{json}");
+    let part = &json[at("matched")..at("summaries")];
+    for key in [
+        "\"id\":\"rules/zed#alpha\"",
+        "\"hash\":",
+        "\"chars\":",
+        "\"text\":\"## Alpha\\n\\nzebra zebra word",
+    ] {
+        assert!(part.contains(key), "{key}: {part}");
+    }
+    assert_eq!(part.matches("{\"id\"").count(), 1, "{part}");
+    // A search that matches no rule, and a first list inside its share, have no
+    // key.
+    for args in [
+        vec!["context", "--query", "nothingmatches", "--json"],
+        vec!["context", "--query", "zebra", "--budget", "64000", "--json"],
+    ] {
+        let json = ok(&r, &args);
+        assert!(!json.contains("\"matched\""), "{args:?}: {json}");
+    }
+    // The key `always` still has its 4 keys: the read line is no key.
+    assert!(json.contains("\"headings\":[\"Alpha\",\"Beta\"]"), "{json}");
 }
 
 // --- the text for agents (ADR 0046) ---

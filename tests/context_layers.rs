@@ -2732,11 +2732,15 @@ fn a_title_over_a_quarter_of_the_budget_gives_the_floor_of_the_stub_lines() {
     // The title section of `mounts` is over 1,000 characters, a quarter of
     // 4,000. The floor then has the room of the stub lines only. The rules of
     // this tree are short entries (their full text is 11,676 characters, over
-    // the share of 2,000), and they take their room first. The tier has the room
-    // of 3 stub lines, and `product`, last in the fill order, gets none.
+    // the share of 2,000), and they take their room first. Before ADR 0053 the
+    // tier had the room of 3 stub lines, and `product`, last in the fill order,
+    // got none. Now each short entry has a read line, which takes room of the
+    // share. The share then holds 2 title sections of the rules, not 5, and the
+    // tier gets the room of 2 more stub lines.
     let tier = measure_args(&r, &["--path", SLEW], 4_000).tier;
-    let stubs: Vec<(String, bool)> = TITLES[1..]
+    let stubs: Vec<(String, bool)> = TITLES
         .iter()
+        .chain(&["summaries/telescopes/mounts#motion"])
         .map(|id| (id.to_string(), false))
         .collect();
     assert_eq!(tier, stubs);
@@ -3109,20 +3113,23 @@ const BEFORE_D101: [(&str, u64); 12] = [
 /// The digests of the same requests for the budgets below the budget of the
 /// first tier. There the first tier is over its share, so it is short entries,
 /// which replace the stub lines and the sections of its documents, and the
-/// other sections have less room. These values are new in 0.10.0. The tree of
-/// `crowded` has no rule, so it has no such budget.
+/// other sections have less room. These values are new in 0.10.0. ADR 0053
+/// changed them: each short entry has a read line, which takes room, and a
+/// document with a section that matches the query serves it. The values of
+/// `BEFORE_D101` did not change, because a tier inside its share has no short
+/// entry. The tree of `crowded` has no rule, so it has no such budget.
 const WITH_SHORT_ENTRIES: [(&str, u64); 11] = [
-    ("mature, path", 0x3588_d338_2276_7348),
-    ("mature, positional path", 0x3588_d338_2276_7348),
-    ("mature, folder", 0xeefb_1e1e_84e0_3c7e),
-    ("mature, target and path", 0xa1f7_788e_ee94_2a1f),
-    ("mature, target", 0x83fd_9d48_c329_976b),
-    ("many rules, path", 0x7d12_ecde_821d_038f),
-    ("applies, path with no citation", 0xe585_6b14_9567_9373),
-    ("applies, 2 paths", 0x76c6_561b_b732_7a6a),
-    ("sized, path", 0xac4f_11a1_1b13_d1cb),
-    ("repro-1 of a query, path", 0xc476_b218_285c_b8ef),
-    ("repro-2 of a query, path", 0xb955_81a2_6ccb_a952),
+    ("mature, path", 0x22a0_6463_f7cc_7acd),
+    ("mature, positional path", 0x22a0_6463_f7cc_7acd),
+    ("mature, folder", 0xd3ff_b1ba_3867_9b39),
+    ("mature, target and path", 0xa90b_b3fa_e055_9965),
+    ("mature, target", 0x9fe1_f6ca_2a77_30fc),
+    ("many rules, path", 0xdd32_4bbd_88f6_026d),
+    ("applies, path with no citation", 0xc617_fefc_c293_9b6a),
+    ("applies, 2 paths", 0xbaf9_69f5_374c_e354),
+    ("sized, path", 0x3aed_36df_da1c_295c),
+    ("repro-1 of a query, path", 0x8c49_a71d_7a79_f345),
+    ("repro-2 of a query, path", 0x382f_95c0_b32f_5dcb),
 ];
 
 #[test]

@@ -85,30 +85,40 @@
 //! leaves them out. A research document of the folder stays held. `render` prints
 //! the note `started change`, and `--json` has the key `changes`.
 //!
-//! The first tier (ADR 0045, amendment of 2026-12-16): the rules and top files of
-//! step 0. It has a share of the budget that the tier `change` leaves:
-//! `1 / RULE_SHARE`. A document that a target names, and a document that the
-//! tier `summary` took, are not in it. A section that a convention names keeps
-//! its place.
+//! The first tier (ADR 0045, amendment of 2026-12-16; ADR 0053): the rules and
+//! top files of step 0. It has a share of the budget that the tier `change`
+//! leaves: `1 / RULE_SHARE`. A document that a target names, and a document that
+//! the tier `summary` took, are not in it. A section that a convention names
+//! keeps its place.
 //!
 //! - If the full text of the tier fits in the share, it packs with the other
 //!   sections, and the output is the output of before the share. If that leaves
 //!   a document of the tier with no line, the tier packs again: first, in full.
-//! - Else each document is a short entry (`ShortDoc`): its line, its line of
-//!   headings, and its title section. The tier packs first, after the tier
-//!   `change` and before the sections of the conventions, in 4 steps
-//!   (`pack_first_tier`). The lines are never cut, so `used` can pass the
-//!   budget. A document in full in step 4 has no short entry. A document with a
-//!   short entry has no other section in the output.
+//!   Its short entries have no read line, and no section matches.
+//! - Else each document is a short entry (`ShortDoc`): its id line, its read
+//!   line, its line of headings, its title section, and its sections that match
+//!   the query. The tier packs first, after the tier `change` and before the
+//!   sections of the conventions, in 5 steps (`pack_first_tier`). The id lines
+//!   and the read lines are never cut, so `used` can pass the budget. A
+//!   document in full in step 2 or in step 5 has no short entry. A document with
+//!   a short entry has no other section in the output.
+//!
+//! A section matches when its score in the rank of the request is above 0. A
+//! request with no `--query`, or with a query that has no term, has no match. A
+//! section that a convention names is not a match. The short entries with
+//! sections that match come first, best score first.
 //!
 //! The other sections pack in the budget that the tier `change` and the first
 //! tier leave. `per_request` gives the characters of the tier for `stats
-//! --order` and `adopt`, with no request.
+//! --order` and `adopt`, with no request. It counts the read lines.
 //!
 //! `context --query` with no target and no code path is a search (ADR 0046,
-//! `search`). It prints 5 lists of documents (the inactive documents have one of their own)
-//! and no section text. It has no share and no short entry. The lines of its
-//! first list are never cut.
+//! `search`). It prints 5 lists of documents (the inactive documents have one of
+//! their own). The lines of its first list and their read lines are never cut.
+//! When the full text of the first list is over the share of the budget of the
+//! search (ADR 0053), each item of the first list has a read line, and a part
+//! after the first list has one section of each document of the first list that
+//! the list `documents` would hold. Else a search has no section text.
 //!
 //! The order of the layers is the order of the graph: by level from 0 up, and
 //! the order of the configuration inside one level (`Graph::context_order`).
@@ -297,6 +307,12 @@ pub struct ShortEntry {
     pub more: usize,
     /// The title section, if the output has it.
     pub title: Option<usize>,
+    /// True if the entry has the read line (ADR 0053). It has it when the first
+    /// tier is over its share.
+    pub read: bool,
+    /// The sections of the document that match the query and that the share
+    /// holds, best first (ADR 0053). They come after the title section.
+    pub matched: Vec<usize>,
 }
 
 /// What the plan needs to know of the layer of each document. The index of a
@@ -771,6 +787,18 @@ const ENTRY_HEADING_CHARS: usize = 40;
 const SHORT_NOTE: &str =
     "<!-- rules and top files in short; read the rest with `spec-dna show <id>` -->\n";
 
+/// The read line of a short entry of a first tier over its share (ADR 0053): it
+/// follows the id line, and it says that the entry is not the text. It is a
+/// part of the line of the document, so it is never cut. With its end of line,
+/// it has 46 characters and the characters of the id.
+fn read_line(id: &str) -> String {
+    format!("  not the text: read it with `spec-dna show {id}`\n")
+}
+
+/// The comment line of the part of a search that holds the sections of the rules
+/// and top files that match the query (ADR 0053).
+const MATCH_NOTE: &str = "rules and top files that match the query";
+
 /// `text` cut to `max` characters, with `...` after it if it was longer.
 fn cut_to(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
@@ -806,11 +834,7 @@ impl ShortDoc {
         let doc = &c.docs[d as usize];
         ShortDoc {
             doc: d,
-            tier: if doc.ty == DocType::Rule {
-                Tier::Rule
-            } else {
-                Tier::Concern
-            },
+            tier: first_tier_of(c, d),
             line: format!(
                 "- `{}` {}, {} chars: {}\n",
                 doc.id,
@@ -867,10 +891,12 @@ impl ShortDoc {
         let headings = self.headings_line();
         EntrySizes {
             line: self.line.chars().count() as u32,
+            read: read_line(&c.docs[self.doc as usize].id).chars().count() as u32,
             headings: (!headings.is_empty()).then(|| headings.chars().count() as u32),
             title: self.title_cost(c),
             full,
             chunkless: c.docs[self.doc as usize].parsed.chunks.is_empty(),
+            hits: Vec::new(),
         }
     }
 }
@@ -947,11 +973,27 @@ fn is_text_line(line: &str) -> bool {
     !(l.is_empty() || rule || comment)
 }
 
+/// A section of a document of the first tier that matches the query: its score
+/// in the rank of the request is above 0 (ADR 0053).
+#[derive(Clone, Debug, PartialEq)]
+struct Hit {
+    /// The index of the section in the document.
+    chunk: usize,
+    /// Its score in the rank.
+    score: f64,
+    /// Its header line and its text, in characters.
+    cost: u32,
+    /// True for the title section that the short entry would have.
+    is_title: bool,
+}
+
 /// The sizes of the parts of the short entry of one document, and its full
 /// text, in characters.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 struct EntrySizes {
     line: u32,
+    /// The read line. It is in the entry only when the tier is over its share.
+    read: u32,
     headings: Option<u32>,
     title: Option<u32>,
     /// The full text: the characters of its sections as `context` plans them.
@@ -961,6 +1003,9 @@ struct EntrySizes {
     /// True for a document with no section. It has no full text to serve, so
     /// its line is its only way into the output.
     chunkless: bool,
+    /// The sections that match the query, in the order of the document. A
+    /// request with no query has none.
+    hits: Vec<Hit>,
 }
 
 /// What the first tier gives for one document.
@@ -980,24 +1025,37 @@ struct FirstTier {
     /// packs with the other sections, as it did before the share.
     fits: bool,
     /// The characters that the tier uses: its full text, or the characters of
-    /// the 4 steps. For a tier that fits, the lines of the documents with no
+    /// the 5 steps. For a tier that fits, the lines of the documents with no
     /// section come after the full text.
     used: u32,
+    /// For each document, the sections of step 2 that its short entry has, as
+    /// indexes in `EntrySizes::hits`, best first.
+    matched: Vec<Vec<usize>>,
+    /// The documents that have a short entry, in the order of the output: first
+    /// those with sections of step 2, in the order of step 2, then the others in
+    /// the order of the input.
+    order: Vec<usize>,
 }
 
 /// Packs the first tier in `share` characters (ADR 0045, amendment of
-/// 2026-12-16), as a pure function of the sizes. The tier is in full if its
-/// full text fits. Else it has 4 steps, and each of the steps 2 to 4 goes in
-/// the order of the documents and skips a part that does not fit:
+/// 2026-12-16; ADR 0053), as a pure function of the sizes. The tier is in full
+/// if its full text fits. Else it has 5 steps. Each of the steps 2 to 5 skips a
+/// part that does not fit, and a later part can fit:
 ///
-/// 1. the line of each document. It is never cut, so `used` can pass `share`;
-/// 2. the line of headings of each document;
-/// 3. the title section of each document;
-/// 4. the full text of each document, in place of its short entry. It costs its
-///    full text less the parts of its entry.
+/// 1. the id line and the read line of each document. They are never cut, so
+///    `used` can pass `share`;
+/// 2. the documents that match, the best score first, and then in the order of
+///    the input. A document whose full text fits in the room of the share is in
+///    full, in place of its short entry. Else each of its sections that match
+///    is in its short entry, by score and then in the order of the document;
+/// 3. the line of headings of each document, in the order of the input;
+/// 4. the title section of each document, except a title section that step 2
+///    took;
+/// 5. the full text of each document that is still a short entry, in place of
+///    its short entry. It costs its full text less all the parts of its entry.
 ///
 /// A document with no section is a short entry also when the tier fits. The
-/// rule that each document is in the output needs it.
+/// rule that each document is in the output needs it. Then it has no read line.
 fn pack_first_tier(docs: &[EntrySizes], share: u32) -> FirstTier {
     let full: u64 = docs.iter().map(|d| u64::from(d.full)).sum();
     let lines = |only_chunkless: bool| -> u64 {
@@ -1007,8 +1065,9 @@ fn pack_first_tier(docs: &[EntrySizes], share: u32) -> FirstTier {
             .sum()
     };
     let cap = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
+    let none = || vec![Vec::new(); docs.len()];
     if full <= u64::from(share) {
-        let forms = docs
+        let forms: Vec<Form> = docs
             .iter()
             .map(|d| {
                 if d.chunkless {
@@ -1021,39 +1080,91 @@ fn pack_first_tier(docs: &[EntrySizes], share: u32) -> FirstTier {
                 }
             })
             .collect();
+        let order = (0..docs.len())
+            .filter(|&i| forms[i] != Form::Full)
+            .collect();
         return FirstTier {
             forms,
             fits: true,
             used: cap(full + lines(true)),
+            matched: none(),
+            order,
         };
     }
     let share = u64::from(share);
-    let mut used = lines(false);
-    let mut headings = vec![false; docs.len()];
-    let mut titles = vec![false; docs.len()];
+    let n = docs.len();
+    let parts = |d: &EntrySizes| u64::from(d.line) + u64::from(d.read);
+    let mut used: u64 = docs.iter().map(parts).sum();
+    let mut whole = vec![false; n];
+    let mut matched: Vec<Vec<usize>> = none();
+    // Step 2. The documents that match, the best section first. A tie keeps the
+    // order of the input.
+    let best = |d: &EntrySizes| d.hits.iter().map(|h| h.score).fold(0.0, f64::max);
+    let mut with_hits: Vec<usize> = (0..n).filter(|&i| !docs[i].hits.is_empty()).collect();
+    with_hits.sort_by(|&a, &b| best(&docs[b]).total_cmp(&best(&docs[a])).then(a.cmp(&b)));
+    for &i in &with_hits {
+        let d = &docs[i];
+        if !d.chunkless && used - parts(d) + u64::from(d.full) <= share {
+            used = used - parts(d) + u64::from(d.full);
+            whole[i] = true;
+            continue;
+        }
+        let mut by_score: Vec<usize> = (0..d.hits.len()).collect();
+        by_score.sort_by(|&a, &b| {
+            d.hits[b]
+                .score
+                .total_cmp(&d.hits[a].score)
+                .then(d.hits[a].chunk.cmp(&d.hits[b].chunk))
+        });
+        for h in by_score {
+            let cost = u64::from(d.hits[h].cost);
+            if used + cost <= share {
+                used += cost;
+                matched[i].push(h);
+            }
+        }
+    }
+    // Step 3.
+    let mut headings = vec![false; n];
     for (i, d) in docs.iter().enumerate() {
-        if let Some(n) = d.headings.map(u64::from)
-            && used + n <= share
+        if let Some(k) = d.headings.map(u64::from)
+            && !whole[i]
+            && used + k <= share
         {
-            used += n;
+            used += k;
             headings[i] = true;
         }
     }
+    // Step 4.
+    let mut titles = vec![false; n];
     for (i, d) in docs.iter().enumerate() {
-        if let Some(n) = d.title.map(u64::from)
-            && used + n <= share
+        let taken = matched[i].iter().any(|&h| d.hits[h].is_title);
+        if let Some(k) = d.title.map(u64::from)
+            && !whole[i]
+            && !taken
+            && used + k <= share
         {
-            used += n;
+            used += k;
             titles[i] = true;
         }
     }
+    // Step 5.
     let mut forms = Vec::new();
     for (i, d) in docs.iter().enumerate() {
-        let parts = u64::from(d.line)
+        if whole[i] {
+            forms.push(Form::Full);
+            continue;
+        }
+        let entry = parts(d)
             + d.headings.filter(|_| headings[i]).map_or(0, u64::from)
-            + d.title.filter(|_| titles[i]).map_or(0, u64::from);
-        if !d.chunkless && used - parts + u64::from(d.full) <= share {
-            used = used - parts + u64::from(d.full);
+            + d.title.filter(|_| titles[i]).map_or(0, u64::from)
+            + matched[i]
+                .iter()
+                .map(|&h| u64::from(d.hits[h].cost))
+                .sum::<u64>();
+        if !d.chunkless && used - entry + u64::from(d.full) <= share {
+            used = used - entry + u64::from(d.full);
+            matched[i].clear();
             forms.push(Form::Full);
         } else {
             forms.push(Form::Short {
@@ -1062,10 +1173,23 @@ fn pack_first_tier(docs: &[EntrySizes], share: u32) -> FirstTier {
             });
         }
     }
+    let shorts = |i: &usize| forms[*i] != Form::Full;
+    let mut order: Vec<usize> = with_hits
+        .iter()
+        .copied()
+        .filter(|&i| !matched[i].is_empty() && shorts(&i))
+        .collect();
+    let mut placed = vec![false; n];
+    for &i in &order {
+        placed[i] = true;
+    }
+    order.extend((0..n).filter(|&i| shorts(&i) && !placed[i]));
     FirstTier {
         forms,
         fits: false,
         used: cap(used),
+        matched,
+        order,
     }
 }
 
@@ -1073,8 +1197,8 @@ fn pack_first_tier(docs: &[EntrySizes], share: u32) -> FirstTier {
 /// documents that `context` serves to each target, and the form of them (ADR
 /// 0045, amendment of 2026-12-16). `stats --order` and `adopt` print it.
 pub struct PerRequest {
-    /// The full text if it fits in the share, else the characters of the 4
-    /// steps of the short entries.
+    /// The full text if it fits in the share, else the characters of the 5
+    /// steps of the short entries, with their read lines.
     pub characters: u32,
     /// The full text of the first tier.
     pub full: u32,
@@ -1084,36 +1208,51 @@ pub struct PerRequest {
     pub short: bool,
 }
 
+/// The tier of the sections of a document of the first tier: `rule` for a rule,
+/// else `applies`.
+fn first_tier_of(c: &Corpus, d: u32) -> Tier {
+    if c.docs[d as usize].ty == DocType::Rule {
+        Tier::Rule
+    } else {
+        Tier::Concern
+    }
+}
+
+/// The full text of one document of the first tier, in characters, for a request
+/// with no query: the sections of the document as step 0 of `assemble` plans
+/// them.
+fn first_tier_full(c: &Corpus, d: u32, tier: Tier) -> u32 {
+    let mut plan: Vec<(u32, usize, Tier)> = Vec::new();
+    let mut rest: Vec<(u32, usize)> = Vec::new();
+    let mut seen: HashSet<(u32, usize)> = HashSet::new();
+    let mut add = |plan: &mut Vec<(u32, usize, Tier)>, d: u32, ch: usize, t: Tier| {
+        if seen.insert((d, ch)) {
+            plan.push((d, ch, t));
+        }
+    };
+    normative_units(c, d, tier, &mut plan, &mut rest, &mut add);
+    for (d, j) in rest {
+        add(&mut plan, d, j, Tier::Rest);
+    }
+    plan.iter()
+        .map(|&(d, j, tier)| {
+            let (full, stub) = unit_costs(c, d, j, tier, false);
+            unit_need(full, stub, !matches!(tier, Tier::Rest | Tier::Related))
+        })
+        .sum()
+}
+
 /// The first tier of a request with no query and no tier `change`, at the
 /// budget `budget` (`context.budget`), for the documents that `always_served`
 /// gives. It runs no request: it plans the sections of each document as step 0
-/// of `assemble` does.
+/// of `assemble` does. A tier over its share has a read line in each short
+/// entry (ADR 0053), and the characters count it.
 pub fn per_request(c: &Corpus, places: &Places, budget: u32, read: ReadDoc) -> PerRequest {
     let docs = always_served(c, places);
     let mut shorts: Vec<ShortDoc> = docs.iter().map(|&d| ShortDoc::new(c, d)).collect();
     let fulls: Vec<u32> = shorts
         .iter()
-        .map(|short| {
-            let d = short.doc;
-            let mut plan: Vec<(u32, usize, Tier)> = Vec::new();
-            let mut rest: Vec<(u32, usize)> = Vec::new();
-            let mut seen: HashSet<(u32, usize)> = HashSet::new();
-            let mut add = |plan: &mut Vec<(u32, usize, Tier)>, d: u32, ch: usize, t: Tier| {
-                if seen.insert((d, ch)) {
-                    plan.push((d, ch, t));
-                }
-            };
-            normative_units(c, d, short.tier, &mut plan, &mut rest, &mut add);
-            for (d, j) in rest {
-                add(&mut plan, d, j, Tier::Rest);
-            }
-            plan.iter()
-                .map(|&(d, j, tier)| {
-                    let (full, stub) = unit_costs(c, d, j, tier, false);
-                    unit_need(full, stub, !matches!(tier, Tier::Rest | Tier::Related))
-                })
-                .sum()
-        })
+        .map(|short| first_tier_full(c, short.doc, short.tier))
         .collect();
     let share = budget / RULE_SHARE;
     let full = fulls.iter().fold(0u32, |a, &b| a.saturating_add(b));
@@ -1628,13 +1767,15 @@ pub fn assemble(
 
     // The packing order: the order of the plan, or the ranking under a query.
     let terms = query.map(|q| q.terms.clone()).filter(|t| !t.is_empty());
-    let (order, mut eligible) = match (query, &terms) {
+    let (order, mut eligible, scores) = match (query, &terms) {
         (Some(q), Some(terms)) => rank_plan(c, q.root, terms, &plan, &pinned),
         _ => (
             (0..plan.len()).collect(),
             plan.iter()
                 .map(|p| !matches!(p.2, Tier::Rest | Tier::Related))
                 .collect::<Vec<bool>>(),
+            // A request with no query has no score, so no section matches.
+            vec![0.0; plan.len()],
         ),
     };
     // An inactive document that no target names is only listed.
@@ -1735,7 +1876,8 @@ pub fn assemble(
     let share = budget / RULE_SHARE;
     // The text of the documents is only for the title sections of short
     // entries: a tier that fits reads none.
-    if needs.iter().fold(0u32, |a, &b| a.saturating_add(b)) > share {
+    let over = needs.iter().fold(0u32, |a, &b| a.saturating_add(b)) > share;
+    if over {
         for (short, &d) in shorts.iter_mut().zip(&tier_docs) {
             short.find_title(c, read);
             // A title section that a convention names keeps its place there.
@@ -1749,12 +1891,36 @@ pub fn assemble(
             }
         }
     }
-    let sizes: Vec<EntrySizes> = shorts
+    let mut sizes: Vec<EntrySizes> = shorts
         .iter()
         .zip(&needs)
         .map(|(s, &need)| s.sizes(c, need))
         .collect();
+    // The sections of each document that match the query (ADR 0053): a section
+    // of the plan with a score above 0 in the rank of the request. A section that
+    // a convention names is in no list of `members`, so it is no match. A request
+    // with no query has no score above 0. A tier that fits has no short entry
+    // that a match could change.
+    if over {
+        for (k, size) in sizes.iter_mut().enumerate() {
+            let tier = shorts[k].tier;
+            let mut hits: Vec<Hit> = members[k]
+                .iter()
+                .filter(|&&i| scores[i] > 0.0)
+                .map(|&i| Hit {
+                    chunk: plan[i].1,
+                    score: scores[i],
+                    cost: unit_costs(c, plan[i].0, plan[i].1, tier, false).0,
+                    is_title: shorts[k].title == Some(plan[i].1),
+                })
+                .collect();
+            hits.sort_by_key(|h| h.chunk);
+            size.hits = hits;
+        }
+    }
     let packed = pack_first_tier(&sizes, share);
+    // The read line is in each short entry of a tier over its share.
+    let read_cost = |k: usize| if packed.fits { 0 } else { sizes[k].read };
 
     // The packing of the other sections, with the sections in `skip` out of it,
     // in `room` characters. The tier `summary` is in the plan before the rules
@@ -1866,9 +2032,10 @@ pub fn assemble(
     // A document has a line if one of its sections is listed or in full, or its
     // sections are packed with the first tier.
     let has_line = |k: usize, packing: &Packing, skip: &[bool]| {
-        plan_of[&tier_docs[k]]
-            .iter()
-            .any(|&i| packing.listed[i] || packing.full[i] || (skip[i] && doc_of[i].is_some()))
+        plan_of.get(&tier_docs[k]).is_some_and(|v| {
+            v.iter()
+                .any(|&i| packing.listed[i] || packing.full[i] || (skip[i] && doc_of[i].is_some()))
+        })
     };
     if packed.fits {
         by_tier = (0..tier_docs.len()).any(|k| {
@@ -1890,8 +2057,12 @@ pub fn assemble(
                 let s = &sizes[k];
                 first_used = first_used
                     .saturating_add(s.line)
+                    .saturating_add(read_cost(k))
                     .saturating_add(if headings { s.headings.unwrap_or(0) } else { 0 })
                     .saturating_add(if title { s.title.unwrap_or(0) } else { 0 });
+                for &h in &packed.matched[k] {
+                    first_used = first_used.saturating_add(s.hits[h].cost);
+                }
                 for &i in &members[k] {
                     skip[i] = true;
                 }
@@ -1920,7 +2091,9 @@ pub fn assemble(
                 headings: false,
                 title: false,
             };
-            first_used = first_used.saturating_add(sizes[k].line);
+            first_used = first_used
+                .saturating_add(sizes[k].line)
+                .saturating_add(read_cost(k));
         }
         packing = pack(&skip, budget.saturating_sub(first_used));
     }
@@ -1935,13 +2108,16 @@ pub fn assemble(
             == Form::Short {
                 headings: false,
                 title: false,
-            };
-        let section_in_output = plan_of[&tier_docs[k]]
-            .iter()
-            .any(|&i| (packing.listed[i] || packing.full[i]) && !skip[i]);
+            }
+            && packed.matched[k].is_empty();
+        let section_in_output = plan_of.get(&tier_docs[k]).is_some_and(|v| {
+            v.iter()
+                .any(|&i| (packing.listed[i] || packing.full[i]) && !skip[i])
+        });
+        // The read line goes with the id line.
         if only_id && section_in_output {
             dropped[k] = true;
-            first_used = first_used.saturating_sub(sizes[k].line);
+            first_used = first_used.saturating_sub(sizes[k].line + read_cost(k));
         }
     }
     let Packing {
@@ -1951,13 +2127,26 @@ pub fn assemble(
         file_full,
         used,
     } = packing;
-    let short: Vec<ShortEntry> = forms
+    // The short entries with sections of step 2 come first, in the order of step
+    // 2. The other short entries follow in the order of the layers, with a
+    // document that the loop above made a short entry.
+    let lead: Vec<usize> = packed
+        .order
         .iter()
-        .zip(&shorts)
-        .zip(&dropped)
-        .filter_map(|((form, s), &dropped)| match *form {
-            Form::Short { .. } if dropped => None,
+        .copied()
+        .filter(|&k| !packed.matched[k].is_empty() && matches!(forms[k], Form::Short { .. }))
+        .collect();
+    let mut is_lead = vec![false; forms.len()];
+    for &k in &lead {
+        is_lead[k] = true;
+    }
+    let short: Vec<ShortEntry> = lead
+        .into_iter()
+        .chain((0..forms.len()).filter(|&k| !is_lead[k]))
+        .filter_map(|k| match forms[k] {
+            Form::Short { .. } if dropped[k] => None,
             Form::Short { headings, title } => {
+                let s = &shorts[k];
                 let shown = if headings {
                     s.shown().0.to_vec()
                 } else {
@@ -1969,6 +2158,11 @@ pub fn assemble(
                     more: s.headings.len() - shown.len(),
                     headings: shown,
                     title: if title { s.title } else { None },
+                    read: !packed.fits,
+                    matched: packed.matched[k]
+                        .iter()
+                        .map(|&h| sizes[k].hits[h].chunk)
+                        .collect(),
                 })
             }
             Form::Full => None,
@@ -2732,7 +2926,8 @@ fn count_held(c: &Corpus, places: &Places, held: &BTreeSet<u32>) -> Vec<(String,
 }
 
 /// Returns the packing order under a query. It also returns the sections that
-/// the assembly can serve in full. The order is:
+/// the assembly can serve in full, and the score of each section of the plan.
+/// The order is:
 ///
 /// - the sections that a target names
 /// - the sections that match, best first
@@ -2745,7 +2940,7 @@ fn rank_plan(
     terms: &[String],
     plan: &[(u32, usize, Tier)],
     pinned: &HashSet<(u32, usize)>,
-) -> (Vec<usize>, Vec<bool>) {
+) -> (Vec<usize>, Vec<bool>, Vec<f64>) {
     let mut texts: std::collections::HashMap<u32, String> = std::collections::HashMap::new();
     for &(d, _, _) in plan {
         texts.entry(d).or_insert_with(|| read_doc(c, root, d));
@@ -2781,7 +2976,7 @@ fn rank_plan(
             .then(a.cmp(&b))
     });
     let eligible = (0..plan.len()).map(|i| class(i) != 3).collect();
-    (order, eligible)
+    (order, eligible, scores)
 }
 
 /// A section of a document as the rank reads it. `text` is the file of the
@@ -2994,7 +3189,11 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
             .entry(u.doc)
             .or_insert_with(|| read_doc(c, root, u.doc));
     }
-    for e in a.short.iter().filter(|e| e.title.is_some()) {
+    for e in a
+        .short
+        .iter()
+        .filter(|e| e.title.is_some() || !e.matched.is_empty())
+    {
         texts
             .entry(e.doc)
             .or_insert_with(|| read_doc(c, root, e.doc));
@@ -3096,15 +3295,29 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
                     }
                     None => "null".to_string(),
                 };
-                Obj::new()
+                let mut o = Obj::new()
                     .str("id", &d.id)
                     .str("type", d.ty.name())
                     .str("title", title_of(d))
                     .num("chars", d.parsed.body_chars)
                     .strs("headings", &e.headings)
                     .num("more", e.more)
-                    .raw("title_section", &title)
-                    .end()
+                    .raw("title_section", &title);
+                // The sections that match the query (ADR 0053). An entry with no
+                // such section has no key.
+                if !e.matched.is_empty() {
+                    let items = e.matched.iter().map(|&j| {
+                        let ch = &d.parsed.chunks[j];
+                        Obj::new()
+                            .str("id", &section_id(d, j))
+                            .str("hash", &hex(&ch.hash))
+                            .num("chars", ch.chars)
+                            .str("text", chunk_text(&texts[&e.doc], d, j))
+                            .end()
+                    });
+                    o = o.raw("matched", &json::array(items));
+                }
+                o.end()
             });
             body = body.raw("short", &json::array(entries));
         }
@@ -3144,6 +3357,9 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
             let d = &c.docs[e.doc as usize];
             let entry = ShortDoc::new(c, e.doc);
             out.push_str(&entry.line);
+            if e.read {
+                out.push_str(&read_line(&d.id));
+            }
             if !e.headings.is_empty() {
                 out.push_str(&entry.headings_line());
             }
@@ -3153,7 +3369,14 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
                     out.push_str(chunk_text(&texts[&e.doc], d, j));
                     out.push_str("\n\n");
                 }
-                None => out.push('\n'),
+                // A section that matches ends with an empty line too.
+                None if e.matched.is_empty() => out.push('\n'),
+                None => {}
+            }
+            for &j in &e.matched {
+                out.push_str(&header(d, j, e.tier.name()));
+                out.push_str(chunk_text(&texts[&e.doc], d, j));
+                out.push_str("\n\n");
             }
         }
     }
@@ -3301,7 +3524,18 @@ struct Found {
 /// An inactive document (see `is_inactive`) is ranked with the others, but it is
 /// listed in a part of its own, after the documents, unless `include_inactive`
 /// is set: then it is a document like the others.
-fn find(c: &Corpus, places: &Places, query: &Query, include_inactive: bool) -> (Vec<Found>, usize) {
+///
+/// It also returns the sections of the first list that match (ADR 0053): for
+/// each document of the first list that the list `documents` would hold, its
+/// anchor section, or its title section if only that one matches. The best
+/// document comes first, and a tie goes by id. The scores are the scores of
+/// the list `documents`, so the ranking costs no second pass.
+fn find(
+    c: &Corpus,
+    places: &Places,
+    query: &Query,
+    include_inactive: bool,
+) -> (Vec<Found>, usize, Vec<(u32, usize)>) {
     let always = always_served(c, places);
     let mut out: Vec<Found> = always
         .iter()
@@ -3325,6 +3559,9 @@ fn find(c: &Corpus, places: &Places, query: &Query, include_inactive: bool) -> (
     }
     let scores = crate::rank::bm25(&query.terms, &sections);
     let mut matched: Vec<(f64, &str, u32, Option<usize>)> = Vec::new();
+    // The documents of the first list that have a section with a score above 0:
+    // their score, id, index and section.
+    let mut first_hits: Vec<(f64, &str, u32, usize)> = Vec::new();
     let mut other_area = 0;
     let mut at = 0;
     for &d in &docs {
@@ -3348,6 +3585,11 @@ fn find(c: &Corpus, places: &Places, query: &Query, include_inactive: bool) -> (
             } else {
                 matched.push((score, &doc.id, d, anchor));
             }
+        } else if score > 0.0
+            && !places.other_area[d as usize]
+            && let Some(j) = anchor.or(title)
+        {
+            first_hits.push((score, &doc.id, d, j));
         }
         at += n;
     }
@@ -3356,7 +3598,9 @@ fn find(c: &Corpus, places: &Places, query: &Query, include_inactive: bool) -> (
     let mut taken = [0usize; 5];
     // The score of the last document of the floor of the list `documents`.
     let mut floor_score = 0.0;
-    for (score, _, d, j) in matched {
+    // The scores and ids of the list `documents`, in its order.
+    let mut listed: Vec<(f64, &str)> = Vec::new();
+    for (score, id, d, j) in matched {
         let doc = &c.docs[d as usize];
         let part = if !include_inactive && doc.is_inactive() {
             PART_INACTIVE
@@ -3374,6 +3618,9 @@ fn find(c: &Corpus, places: &Places, query: &Query, include_inactive: bool) -> (
                 && score >= SEARCH_CLOSE * floor_score);
         if room {
             taken[part] += 1;
+            if part == PART_DOCUMENTS {
+                listed.push((score, id));
+            }
             if part == PART_DOCUMENTS && taken[part] == floor {
                 floor_score = score;
             }
@@ -3387,7 +3634,25 @@ fn find(c: &Corpus, places: &Places, query: &Query, include_inactive: bool) -> (
     // A stable sort: each list keeps the order of the rank.
     ranked.sort_by_key(|f| f.part);
     out.extend(ranked);
-    (out, other_area)
+    // A document of the first list is ranked alone with the items of the list
+    // `documents`. It takes no place there. It matches when it is one of the
+    // first 10 of them, or one of the first 15 with a score of 90% or more of the
+    // score of the 10th.
+    let floor = SEARCH_LIMITS[PART_DOCUMENTS];
+    let mut hits: Vec<(f64, &str, u32, usize)> = first_hits
+        .into_iter()
+        .filter(|&(score, id, _, _)| {
+            let before = listed
+                .iter()
+                .filter(|&&(s, other)| score.total_cmp(&s).is_lt() || (s == score && other < id))
+                .count();
+            before < floor
+                || (before < floor + SEARCH_EXTRA && score >= SEARCH_CLOSE * listed[floor - 1].0)
+        })
+        .collect();
+    hits.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    let hits = hits.into_iter().map(|(_, _, d, j)| (d, j)).collect();
+    (out, other_area, hits)
 }
 
 fn title_of(d: &Doc) -> &str {
@@ -3410,20 +3675,37 @@ fn headings(d: &Doc) -> Vec<String> {
         .collect()
 }
 
-/// Which lines of a search are in the budget: for each document, its line
-/// and its line of headings. The first result is true for each document with
-/// a line, the second one for each with headings, and the last one is the
-/// number of lines that did not fit.
+/// The result of `fit`: which parts of a search are in the budget.
+struct Fit {
+    /// True for each document with a line.
+    listed: Vec<bool>,
+    /// True for each document with a line of headings.
+    with_headings: Vec<bool>,
+    /// True for each section of the part of the sections that match.
+    sections: Vec<bool>,
+    /// The number of lines that did not fit.
+    dropped: usize,
+}
+
+/// Which parts of a search are in the budget (ADR 0046; ADR 0053). It has 3
+/// steps:
 ///
-/// The lines of the documents come first, in the order of the lists. The lines
-/// of the first list always fit, also over `room`. Of the other lists, the first
-/// line that does not fit ends them. A comment line of a list is paid
-/// with its first document. The lines of headings take the room that is left.
+/// 1. For each document, its line, with its read line if it has one. The lines
+///    come in the order of the lists. The lines of the first list always fit,
+///    also over `room`. Of the other lists, the first line that does not fit
+///    ends them. A comment line of a list is paid with its first document.
+/// 2. The sections of the rules and top files that match, in their order, each
+///    while it fits in the room that is left. A section that does not fit is not
+///    there, and a later one can fit. The comment line of the part is paid with
+///    its first section. `sections` has the characters of each section, with its
+///    header line and its empty line.
+/// 3. The lines of headings, with the room that is left.
 fn fit(
     found: &[Found],
     lines: &[(String, Option<String>)],
+    sections: &[usize],
     room: usize,
-) -> (Vec<bool>, Vec<bool>, usize) {
+) -> Fit {
     let mut used = 0;
     let mut open = [false; SEARCH_PARTS.len()];
     let mut listed = vec![false; found.len()];
@@ -3446,6 +3728,20 @@ fn fit(
             dropped += 1;
         }
     }
+    let mut paid = false;
+    let mut fits = vec![false; sections.len()];
+    for (k, &chars) in sections.iter().enumerate() {
+        let comment = if paid {
+            0
+        } else {
+            comment_line(MATCH_NOTE).chars().count()
+        };
+        if used + comment + chars <= room {
+            used += comment + chars;
+            paid = true;
+            fits[k] = true;
+        }
+    }
     for (i, (_, extra)) in lines.iter().enumerate() {
         let Some(extra) = extra else {
             continue;
@@ -3458,7 +3754,12 @@ fn fit(
             dropped += 1;
         }
     }
-    (listed, with_headings, dropped)
+    Fit {
+        listed,
+        with_headings,
+        sections: fits,
+        dropped,
+    }
 }
 
 /// The most characters of one term in the header of a search. The header shows
@@ -3505,9 +3806,15 @@ fn dropped_line(n: usize) -> String {
 }
 
 /// `spec-dna context --query` with no target (ADR 0046): 5 lists of
-/// documents, with no section text. The output stays inside `budget`, except
-/// its first line, the notes and the lines of the first list, which are always
-/// there. A search has no share and no short entry.
+/// documents. The output stays inside `budget`, except its first line, the notes
+/// and the lines of the first list with their read lines, which are always
+/// there.
+///
+/// The first list is in short when the full text of its documents is over the
+/// share of `budget` (ADR 0053). Each of its items then has the read line of a
+/// short entry. A part after the first list then has one section of each of its
+/// documents that matches the query. A search has no title section and no other
+/// part of a short entry.
 pub fn search(
     c: &Corpus,
     places: &Places,
@@ -3516,7 +3823,43 @@ pub fn search(
     include_inactive: bool,
     as_json: bool,
 ) -> String {
-    let (found, other_area) = find(c, places, query, include_inactive);
+    let (found, other_area, first_hits) = find(c, places, query, include_inactive);
+    // The first list is in short when its full text is over the share. A first
+    // list that fits keeps the output of before ADR 0053.
+    let first: Vec<u32> = found
+        .iter()
+        .filter(|f| f.part == PART_ALWAYS)
+        .map(|f| f.doc)
+        .collect();
+    let over = first
+        .iter()
+        .map(|&d| first_tier_full(c, d, first_tier_of(c, d)))
+        .fold(0u32, u32::saturating_add)
+        > budget / RULE_SHARE;
+    // The sections of the part of the rules and top files that match: the
+    // header line, the text and an empty line, as `context` serves a section.
+    let mut texts: HashMap<u32, String> = HashMap::new();
+    let part_sections: Vec<(u32, usize, String)> = if over {
+        first_hits
+            .iter()
+            .map(|&(d, j)| {
+                let doc = &c.docs[d as usize];
+                let text = texts.entry(d).or_insert_with(|| read_doc(c, query.root, d));
+                let section = format!(
+                    "{}{}\n\n",
+                    header(doc, j, first_tier_of(c, d).name()),
+                    chunk_text(text, doc, j)
+                );
+                (d, j, section)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let section_chars: Vec<usize> = part_sections
+        .iter()
+        .map(|(_, _, t)| t.chars().count())
+        .collect();
     let lines: Vec<(String, Option<String>)> = found
         .iter()
         .map(|f| {
@@ -3525,13 +3868,16 @@ pub fn search(
                 Some(j) => section_id(d, j),
                 None => d.id.clone(),
             };
-            let line = format!(
+            let mut line = format!(
                 "- `{id}` {}, {} chars: {}{}\n",
                 d.ty.name(),
                 d.parsed.body_chars,
                 title_of(d),
                 inactive_note(c, d)
             );
+            if over && f.part == PART_ALWAYS {
+                line.push_str(&read_line(&d.id));
+            }
             let names = if f.part == PART_ALWAYS {
                 headings(d)
             } else {
@@ -3553,7 +3899,7 @@ pub fn search(
     if query.ignored > 0 {
         notes.push_str(&ignored_terms_line(query.ignored));
     }
-    if found.iter().all(|f| f.part == PART_ALWAYS) && other_area == 0 {
+    if found.iter().all(|f| f.part == PART_ALWAYS) && other_area == 0 && part_sections.is_empty() {
         notes.push_str(&comment_line("no document matches the query"));
     }
     if let Some(g) = places.group.as_ref().filter(|_| other_area > 0) {
@@ -3564,15 +3910,40 @@ pub fn search(
     }
     let max = budget as usize;
     let room = max.saturating_sub(head(max, max).chars().count() + notes.chars().count());
-    let (mut listed, mut with_headings, mut dropped) = fit(&found, &lines, room);
-    if dropped > 0 {
+    let mut fitted = fit(&found, &lines, &section_chars, room);
+    if fitted.dropped > 0 {
         let room = room.saturating_sub(dropped_line(2 * found.len()).chars().count());
-        (listed, with_headings, dropped) = fit(&found, &lines, room);
+        fitted = fit(&found, &lines, &section_chars, room);
     }
+    let Fit {
+        listed,
+        with_headings,
+        sections: in_part,
+        dropped,
+    } = fitted;
 
+    // The part of the sections that match comes after the first list.
+    let in_budget: Vec<&(u32, usize, String)> = part_sections
+        .iter()
+        .zip(&in_part)
+        .filter_map(|(section, &fits)| fits.then_some(section))
+        .collect();
+    let part_text = |out: &mut String| {
+        if !in_budget.is_empty() {
+            out.push_str(&comment_line(MATCH_NOTE));
+        }
+        for (_, _, text) in &in_budget {
+            out.push_str(text);
+        }
+    };
     let mut body = String::new();
     let mut open = None;
+    let mut part_done = false;
     for (i, f) in found.iter().enumerate() {
+        if !part_done && f.part != PART_ALWAYS {
+            part_done = true;
+            part_text(&mut body);
+        }
         if !listed[i] {
             continue;
         }
@@ -3584,6 +3955,9 @@ pub fn search(
         if with_headings[i] {
             body.push_str(lines[i].1.as_deref().unwrap_or_default());
         }
+    }
+    if !part_done {
+        part_text(&mut body);
     }
     body.push_str(&notes);
     if dropped > 0 {
@@ -3604,6 +3978,20 @@ pub fn search(
     }
     out = out.num("budget", budget).num("used", used);
     for (k, key) in SEARCH_KEYS.iter().enumerate() {
+        // The key `matched` comes after `always`, and only with a section.
+        if k == 1 && !in_budget.is_empty() {
+            let items = in_budget.iter().map(|(d, j, _)| {
+                let doc = &c.docs[*d as usize];
+                let ch = &doc.parsed.chunks[*j];
+                Obj::new()
+                    .str("id", &section_id(doc, *j))
+                    .str("hash", &hex(&ch.hash))
+                    .num("chars", ch.chars)
+                    .str("text", chunk_text(&texts[d], doc, *j))
+                    .end()
+            });
+            out = out.raw("matched", &json::array(items));
+        }
         let items = found
             .iter()
             .enumerate()
@@ -3879,6 +4267,8 @@ mod tests {
             title,
             full,
             chunkless: false,
+            read: 0,
+            hits: Vec::new(),
         }
     }
 
@@ -3976,6 +4366,159 @@ mod tests {
             assert!(pack_first_tier(&docs, share).fits);
         }
         assert!(!pack_first_tier(&docs, 499).fits);
+    }
+
+    /// The sizes of a document with a read line of `read` characters and the
+    /// sections that match.
+    fn matching(mut e: EntrySizes, read: u32, hits: &[(usize, f64, u32, bool)]) -> EntrySizes {
+        e.read = read;
+        e.hits = hits
+            .iter()
+            .map(|&(chunk, score, cost, is_title)| Hit {
+                chunk,
+                score,
+                cost,
+                is_title,
+            })
+            .collect();
+        e
+    }
+
+    #[test]
+    fn the_read_line_is_in_step_1_and_never_cut() {
+        let docs = [
+            matching(sizes(50, Some(40), Some(100), 900), 30, &[]),
+            matching(sizes(60, None, None, 900), 30, &[]),
+        ];
+        let p = pack_first_tier(&docs, 0);
+        assert_eq!(p.forms, [short(false, false), short(false, false)]);
+        assert_eq!(p.used, 50 + 30 + 60 + 30);
+        // A tier that fits has no read line, and its `used` does not count it.
+        let p = pack_first_tier(&docs, 5000);
+        assert!(p.fits);
+        assert_eq!(p.used, 1800);
+    }
+
+    #[test]
+    fn a_document_with_no_section_has_no_read_line_inside_the_share() {
+        let mut empty = matching(sizes(30, None, None, 0), 20, &[]);
+        empty.chunkless = true;
+        let docs = [sizes(50, None, None, 100), empty];
+        assert_eq!(pack_first_tier(&docs, 1000).used, 130);
+        // Over the share it is a short entry like the others, with a read line.
+        assert_eq!(pack_first_tier(&docs, 10).used, 50 + 30 + 20);
+    }
+
+    #[test]
+    fn step_2_puts_the_best_score_first_and_the_others_in_the_order_of_the_input() {
+        let docs = [
+            matching(sizes(10, None, None, 900), 5, &[]),
+            matching(sizes(10, None, None, 900), 5, &[(1, 1.0, 100, false)]),
+            matching(sizes(10, None, None, 900), 5, &[]),
+            matching(sizes(10, None, None, 900), 5, &[(2, 3.0, 100, false)]),
+        ];
+        let p = pack_first_tier(&docs, 400);
+        assert_eq!(p.order, [3, 1, 0, 2]);
+        assert_eq!(p.matched, [vec![], vec![0], vec![], vec![0]]);
+        assert_eq!(p.used, 4 * 15 + 200);
+    }
+
+    #[test]
+    fn step_2_takes_a_small_matching_document_in_full() {
+        // The full text of the first document, 80, fits in the room that is
+        // left of the share after the lines. It costs its full text less its
+        // id line and read line.
+        let docs = [
+            matching(sizes(10, None, None, 80), 5, &[(0, 2.0, 40, false)]),
+            matching(sizes(10, None, None, 900), 5, &[]),
+        ];
+        let p = pack_first_tier(&docs, 120);
+        assert_eq!(p.forms[0], Form::Full);
+        assert_eq!(p.matched[0], Vec::<usize>::new());
+        assert_eq!(p.order, [1]);
+        assert_eq!(p.used, 80 + 15);
+    }
+
+    #[test]
+    fn step_2_takes_the_sections_by_score_and_skips_one_that_does_not_fit() {
+        // The best section of 70 does not fit. A later one of 20 fits, and the
+        // order of the sections is the score.
+        let docs = [matching(
+            sizes(10, Some(5), None, 900),
+            5,
+            &[
+                (1, 1.0, 20, false),
+                (2, 9.0, 70, false),
+                (3, 2.0, 30, false),
+                (4, 2.0, 25, false),
+            ],
+        )];
+        let p = pack_first_tier(&docs, 80);
+        // 15 for the entry. The section of 70 has the best score, but 15 + 70 is
+        // over 80. The 2 sections with the score 2.0 come in the order of the
+        // document: 30 and 25. The section of 20 then does not fit: 70 + 20 is
+        // over 80. The line of headings takes the 5 that are left.
+        let chunks: Vec<usize> = p.matched[0]
+            .iter()
+            .map(|&h| docs[0].hits[h].chunk)
+            .collect();
+        assert_eq!(chunks, [3, 4]);
+        assert_eq!(p.used, 15 + 30 + 25 + 5);
+    }
+
+    #[test]
+    fn step_2_never_passes_the_share_and_a_title_that_it_took_is_not_in_step_4() {
+        let docs = [
+            matching(
+                sizes(10, Some(10), Some(40), 900),
+                5,
+                &[(0, 5.0, 40, true), (1, 4.0, 40, false)],
+            ),
+            matching(sizes(10, Some(10), Some(40), 900), 5, &[]),
+        ];
+        let p = pack_first_tier(&docs, 120);
+        // Lines 30, then the title section of the first document (40) and the
+        // section after it (40): 110. The headings take 10 more: 120. No title
+        // fits for the second document.
+        assert_eq!(p.matched[0], [0, 1]);
+        assert_eq!(p.forms[0], short(true, false));
+        assert_eq!(p.forms[1], short(false, false));
+        assert_eq!(p.used, 120);
+    }
+
+    #[test]
+    fn step_5_costs_the_full_text_less_the_sections_of_step_2() {
+        let docs = [matching(
+            sizes(10, Some(10), Some(30), 100),
+            5,
+            &[(0, 1.0, 30, false)],
+        )];
+        // The full text, 100, is one over the share of 99. The entry has all its
+        // parts, and the full text costs 100 less them: 100 again.
+        let p = pack_first_tier(&docs, 99);
+        assert_eq!(p.forms[0], short(true, true));
+        let docs = [
+            matching(sizes(10, Some(10), Some(30), 100), 5, &[]),
+            matching(sizes(10, None, None, 90), 5, &[(0, 1.0, 30, false)]),
+        ];
+        // The second document matches, its full text, 90, fits at step 2: 30 +
+        // 75 = 105 <= 110.
+        let p = pack_first_tier(&docs, 110);
+        assert_eq!(p.forms[1], Form::Full);
+        assert_eq!(p.order, [0]);
+    }
+
+    #[test]
+    fn a_tier_that_fits_ignores_the_sections_that_match() {
+        let docs = [matching(
+            sizes(10, None, None, 50),
+            5,
+            &[(0, 1.0, 30, false)],
+        )];
+        let p = pack_first_tier(&docs, 100);
+        assert!(p.fits);
+        assert_eq!(p.matched, [Vec::<usize>::new()]);
+        assert!(p.order.is_empty());
     }
 
     #[test]

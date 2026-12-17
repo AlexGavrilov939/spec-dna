@@ -953,6 +953,38 @@ fn used_of_text(out: &str) -> usize {
 }
 
 #[test]
+fn each_request_counts_the_read_lines_of_the_short_entries() {
+    // Over the share, each short entry has a read line (ADR 0053), and the line
+    // `each request` counts it. Inside the share, there is no short entry and no
+    // read line.
+    let read_chars = |out: &str| -> (usize, usize) {
+        let lines: Vec<&str> = out
+            .lines()
+            .filter(|l| l.starts_with("  not the text: read it with `spec-dna show "))
+            .collect();
+        (
+            lines.len(),
+            lines.iter().map(|l| l.chars().count() + 1).sum(),
+        )
+    };
+    for (with, short) in [(long(), true), (fits(), false)] {
+        let json = order(&with, &["--json"]);
+        let wanted = number_after(&json[json.find("\"per_request\"").unwrap()..], "characters");
+        let (code, out, err) = with.run(&["context", "requirements/pumps"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let (n, chars) = read_chars(&out);
+        if short {
+            // The 3 rules of `long`: each read line has 46 characters and the
+            // characters of the id.
+            assert_eq!(n, 3, "{out}");
+            assert!(wanted > chars && chars >= 3 * 46, "{wanted} {chars}");
+        } else {
+            assert_eq!(n, 0, "{out}");
+        }
+    }
+}
+
+#[test]
 fn per_request_equals_what_context_adds() {
     for (with, words) in [(fits(), "in full"), (long(), "short entries")] {
         // The same project with no rule and no top file.

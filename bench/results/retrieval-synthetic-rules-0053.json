@@ -1,0 +1,349 @@
+{
+  "about": "ADR 0053: the read line and the sections that match. Synthetic corpora of bench/gen/gen.py (default seed, 40 tasks). A copy of each corpus has the type rule on its guides. Only the summaries are here. The synthetic tasks have no task text, so --query and --search do not change these rows.",
+  "before": "release build of commit 72e5c702",
+  "after": "release build of the change of ADR 0053 on commit 8e6a9b61",
+  "budgets": [
+    4000,
+    8000,
+    12000
+  ],
+  "runs": 1,
+  "corpora": {
+    "medium": {
+      "before": [
+        {
+          "budget": 4000,
+          "tasks": 40,
+          "recall_full_mean": 0.719,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.732,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 12,
+          "chars_median": 3811.0,
+          "two_step_chars_median": 5238.0,
+          "baseline_chars_median": 11115.0,
+          "tokens_est_median": 1001.0
+        },
+        {
+          "budget": 8000,
+          "tasks": 40,
+          "recall_full_mean": 0.998,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.759,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 39,
+          "chars_median": 5271.0,
+          "two_step_chars_median": 5271.0,
+          "baseline_chars_median": 11115.0,
+          "tokens_est_median": 1366.5
+        },
+        {
+          "budget": 12000,
+          "tasks": 40,
+          "recall_full_mean": 1.0,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.755,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 40,
+          "chars_median": 5271.0,
+          "two_step_chars_median": 5271.0,
+          "baseline_chars_median": 11115.0,
+          "tokens_est_median": 1367.0
+        }
+      ],
+      "after": [
+        {
+          "budget": 4000,
+          "tasks": 40,
+          "recall_full_mean": 0.719,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.732,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 12,
+          "chars_median": 3811.0,
+          "two_step_chars_median": 5238.0,
+          "baseline_chars_median": 11115.0,
+          "tokens_est_median": 1001.0
+        },
+        {
+          "budget": 8000,
+          "tasks": 40,
+          "recall_full_mean": 0.998,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.759,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 39,
+          "chars_median": 5271.0,
+          "two_step_chars_median": 5271.0,
+          "baseline_chars_median": 11115.0,
+          "tokens_est_median": 1366.5
+        },
+        {
+          "budget": 12000,
+          "tasks": 40,
+          "recall_full_mean": 1.0,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.755,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 40,
+          "chars_median": 5271.0,
+          "two_step_chars_median": 5271.0,
+          "baseline_chars_median": 11115.0,
+          "tokens_est_median": 1367.0
+        }
+      ]
+    },
+    "medium-rules": {
+      "before": [
+        {
+          "budget": 4000,
+          "tasks": 40,
+          "recall_full_mean": 0.594,
+          "recall_listed_mean": 0.681,
+          "precision_mean": 0.697,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 11,
+          "chars_median": 3761.5,
+          "two_step_chars_median": 3791.0,
+          "baseline_chars_median": 11115.0,
+          "tokens_est_median": 1004.0
+        },
+        {
+          "budget": 8000,
+          "tasks": 40,
+          "recall_full_mean": 0.97,
+          "recall_listed_mean": 0.97,
+          "precision_mean": 0.752,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 35,
+          "chars_median": 5081.5,
+          "two_step_chars_median": 5081.5,
+          "baseline_chars_median": 11115.0,
+          "tokens_est_median": 1319.5
+        },
+        {
+          "budget": 12000,
+          "tasks": 40,
+          "recall_full_mean": 1.0,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.755,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 40,
+          "chars_median": 5223.0,
+          "two_step_chars_median": 5223.0,
+          "baseline_chars_median": 11115.0,
+          "tokens_est_median": 1355.0
+        }
+      ],
+      "after": [
+        {
+          "budget": 4000,
+          "tasks": 40,
+          "recall_full_mean": 0.563,
+          "recall_listed_mean": 0.651,
+          "precision_mean": 0.667,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 11,
+          "chars_median": 3704.0,
+          "two_step_chars_median": 3822.0,
+          "baseline_chars_median": 11115.0,
+          "tokens_est_median": 993.0
+        },
+        {
+          "budget": 8000,
+          "tasks": 40,
+          "recall_full_mean": 0.97,
+          "recall_listed_mean": 0.97,
+          "precision_mean": 0.752,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 35,
+          "chars_median": 5081.5,
+          "two_step_chars_median": 5081.5,
+          "baseline_chars_median": 11115.0,
+          "tokens_est_median": 1319.5
+        },
+        {
+          "budget": 12000,
+          "tasks": 40,
+          "recall_full_mean": 1.0,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.755,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 40,
+          "chars_median": 5223.0,
+          "two_step_chars_median": 5223.0,
+          "baseline_chars_median": 11115.0,
+          "tokens_est_median": 1355.0
+        }
+      ]
+    },
+    "large": {
+      "before": [
+        {
+          "budget": 4000,
+          "tasks": 40,
+          "recall_full_mean": 0.763,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.754,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 15,
+          "chars_median": 3808.5,
+          "two_step_chars_median": 4498.5,
+          "baseline_chars_median": 10484.5,
+          "tokens_est_median": 1000.0
+        },
+        {
+          "budget": 8000,
+          "tasks": 40,
+          "recall_full_mean": 0.992,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.785,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 39,
+          "chars_median": 4576.5,
+          "two_step_chars_median": 4576.5,
+          "baseline_chars_median": 10484.5,
+          "tokens_est_median": 1193.5
+        },
+        {
+          "budget": 12000,
+          "tasks": 40,
+          "recall_full_mean": 1.0,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.781,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 40,
+          "chars_median": 4576.5,
+          "two_step_chars_median": 4576.5,
+          "baseline_chars_median": 10484.5,
+          "tokens_est_median": 1193.5
+        }
+      ],
+      "after": [
+        {
+          "budget": 4000,
+          "tasks": 40,
+          "recall_full_mean": 0.763,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.754,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 15,
+          "chars_median": 3808.5,
+          "two_step_chars_median": 4498.5,
+          "baseline_chars_median": 10484.5,
+          "tokens_est_median": 1000.0
+        },
+        {
+          "budget": 8000,
+          "tasks": 40,
+          "recall_full_mean": 0.992,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.785,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 39,
+          "chars_median": 4576.5,
+          "two_step_chars_median": 4576.5,
+          "baseline_chars_median": 10484.5,
+          "tokens_est_median": 1193.5
+        },
+        {
+          "budget": 12000,
+          "tasks": 40,
+          "recall_full_mean": 1.0,
+          "recall_listed_mean": 1.0,
+          "precision_mean": 0.781,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 40,
+          "chars_median": 4576.5,
+          "two_step_chars_median": 4576.5,
+          "baseline_chars_median": 10484.5,
+          "tokens_est_median": 1193.5
+        }
+      ]
+    },
+    "large-rules": {
+      "before": [
+        {
+          "budget": 4000,
+          "tasks": 40,
+          "recall_full_mean": 0.639,
+          "recall_listed_mean": 0.701,
+          "precision_mean": 0.708,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 12,
+          "chars_median": 3635.5,
+          "two_step_chars_median": 3748.0,
+          "baseline_chars_median": 10484.5,
+          "tokens_est_median": 964.5
+        },
+        {
+          "budget": 8000,
+          "tasks": 40,
+          "recall_full_mean": 0.94,
+          "recall_listed_mean": 0.94,
+          "precision_mean": 0.77,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 32,
+          "chars_median": 4552.5,
+          "two_step_chars_median": 4552.5,
+          "baseline_chars_median": 10484.5,
+          "tokens_est_median": 1187.5
+        },
+        {
+          "budget": 12000,
+          "tasks": 40,
+          "recall_full_mean": 0.989,
+          "recall_listed_mean": 0.989,
+          "precision_mean": 0.78,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 39,
+          "chars_median": 4552.5,
+          "two_step_chars_median": 4552.5,
+          "baseline_chars_median": 10484.5,
+          "tokens_est_median": 1187.5
+        }
+      ],
+      "after": [
+        {
+          "budget": 4000,
+          "tasks": 40,
+          "recall_full_mean": 0.628,
+          "recall_listed_mean": 0.692,
+          "precision_mean": 0.701,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 12,
+          "chars_median": 3634.5,
+          "two_step_chars_median": 3779.0,
+          "baseline_chars_median": 10484.5,
+          "tokens_est_median": 975.5
+        },
+        {
+          "budget": 8000,
+          "tasks": 40,
+          "recall_full_mean": 0.937,
+          "recall_listed_mean": 0.937,
+          "precision_mean": 0.767,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 32,
+          "chars_median": 4552.5,
+          "two_step_chars_median": 4552.5,
+          "baseline_chars_median": 10484.5,
+          "tokens_est_median": 1187.5
+        },
+        {
+          "budget": 12000,
+          "tasks": 40,
+          "recall_full_mean": 0.989,
+          "recall_listed_mean": 0.989,
+          "precision_mean": 0.78,
+          "critical_full_mean": null,
+          "tasks_all_required_full": 39,
+          "chars_median": 4552.5,
+          "two_step_chars_median": 4552.5,
+          "baseline_chars_median": 10484.5,
+          "tokens_est_median": 1187.5
+        }
+      ]
+    }
+  }
+}
