@@ -160,6 +160,10 @@ Then `init` asks at most 14 questions, with the found values as defaults. Questi
 
 `--dry-run` shows this preview only. Without a terminal, `init` uses the defaults. `init` never edits a document. [init.md](init.md) gives the details.
 
+Before it reads the configuration, asks a question or reads an answer file, `init` checks 4 files: `spec-dna.toml`, `AGENTS.md`, `CLAUDE.md` and `.claude/skills/spec-dna/SKILL.md`. If one of them is, or goes through, a symbolic link (also `.claude`, `.claude/skills` or `.claude/skills/spec-dna`), `init` names the link, asks no question, writes nothing and exits with code 1 ([Writes and symbolic links](#writes-and-symbolic-links)). This is true also for a link that points outside the repository, for a link that points to nothing, and with `--dry-run`, `--json`, `--non-interactive`, `--answers` and `--reconfigure`. The check does not wait for the answers, so a link at `CLAUDE.md` stops `init` also when the answers do not choose that adapter.
+
+The same check stops `init` with exit code 1 if `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `.claude/settings.json`, `.pre-commit-config.yaml` or `.husky/pre-commit` is not valid UTF-8. The message names each such file, and `init` asks and writes nothing.
+
 `--approver <e-mail>` gives an approver for `[change] approvers`. The flag can repeat, and `--approver=<e-mail>` is the same. A new configuration and `--reconfigure` read it. The e-mail of an agent or a bot, such as `noreply@anthropic.com`, gives exit code 2 and writes nothing. The answers key `approvers` has the same effect. Without a flag, an answer or a person to list, `init` writes `approval = "base"` and a note ([init.md](init.md#the-approvers)).
 
 With a change policy other than `none`, the preview has a note with the `CODEOWNERS` line for the specs. `--json` has the field `codeowners`. `init` never writes the `CODEOWNERS` file.
@@ -560,6 +564,8 @@ The rank gives a section that matches more weight for each word of the query tha
 
 `--query` uses at most 40 terms. `context` drops the function words and the repeats first, and then keeps the first 40 terms in the order of the query. With more terms, the text output has the line `<!-- N more terms of the query were not used (limit 40) -->` (for 1 term: `<!-- 1 more term of the query was not used (limit 40) -->`), and `--json` has the key `ignored_terms`, a number, after `query`. A query of 40 terms or fewer has neither. A term longer than 64 characters is cut to 64 characters for the match. The first line of the text output shows each term cut to 40 characters, with `...` after a cut term. In a search, the budget counts the line. With a target, the budget does not count it, as for the other comment lines.
 
+A `--query` can have no term: it has no word of 2 characters or more that is not a function word (for example, it is empty or it has only spaces). Nothing is ranked then, and the exit code is 0. In a search, the text output has the line `<!-- the query has no terms, so nothing was ranked -->`, and `--json` has the key `note` with the same text, after `query`. A search also keeps its line `no document matches the query`. A request with a target or a `--path` has no such line and no such key. A query with 1 term or more has neither the line nor the key.
+
 ### The share of the rules and top files
 
 This rule applies to each request with a target or a `--path` ([ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md), amendment of 2026-12-16). A [search](#search-with-no-target) reads the share for its first list only.
@@ -587,6 +593,15 @@ A short entry has up to 5 parts, in this order:
     ```
 
     Each short entry of a first tier over its share has this line. A first tier inside its share has no read line.
+
+    An id with a character other than `A-Za-z0-9._/#:@+-` is in single quotes, so that a POSIX shell gives it to `show` as one argument. A `'` in the id is `'\''`. The code span has 1 backtick more than the longest run of backticks in the id. For the ids `a b` and ``a`b``:
+
+    ```text
+      not the text: read it with `spec-dna show 'a b'`
+      not the text: read it with ``spec-dna show 'a`b'``
+    ```
+
+    `show` does not find an id with a `#`, a `:` with no `/` before it, a `-` at the start, or `@` and 4 to 64 hex digits at the end. Quotes do not change that. Read such a document with `spec-dna show ./<path>`.
 3. The line of its headings: `sections: <heading>; <heading>; and <n> more`, with 2 spaces before it. The headings are those of the top level below the title: of the other sections of the document, those with the smallest level number (`##` comes before `###`). The line has at most 12 of them, in the order of the document, each cut to 40 characters with `...` after it. `and <n> more` counts the other headings of that level, and it is not there when there are none. A document with no such heading has no line of headings.
 4. Its title section: the first section of level 1, in full, with its header line, as `context` serves a section. This is the summary of the document. A document with no section of level 1, or with no text below its title, has none.
 5. Its sections that match the query ([below](#the-sections-that-match-the-query)), each with its header line, its text and an empty line, as the title section has. A request with no match has none.
@@ -2357,6 +2372,23 @@ The document keeps what the old root gave it:
 - The layer of the new type has no folder, or the new path is excluded from the roots.
 - The new root has no `legacy-keys` pattern for a requirement key of the document. Add the pattern to that root.
 
+### The forms of a link destination
+
+`mv` changes a link destination in a document that moves, and in a document that links to the moved file or section. The same rules apply to the moves of `mv <doc> --type`, `mv --split` and `adopt`. A destination is read in these forms:
+
+- in angle brackets, also with a space: `[x](<../a b.md>)`;
+- with percent-encoding in any case of the hex digits (`%20`, `%2F`, `%2f`, `%C3%A9`);
+- with an anchor: `[x](a.md#steps)`;
+- with a title: `[x](a.md "t")` and `[x](<a.md> 'title')`;
+- as a reference definition: `[x]: <a.md>` and `[x]: a.md "t"`;
+- as an image: `![i](a.md)`.
+
+`mv` decodes the destination to a path before it compares the path with the moved file. It writes the new path in the style of the old destination: it keeps the angle brackets, the anchor and the title. If the old destination has percent-encoding, the new path has it too, with the case of the old hex digits and `%2F` for each slash if the old destination has `%2F`. A character of the new path that needs no escape stays as it is. A new path with a space gets `%20` in a destination with no angle brackets.
+
+In the locked text of an accepted decision, a destination in each of these forms is a rename in the same cases as a plain destination. `mv` changes a destination that does not name the moved file or section in no byte.
+
+If a document that `mv`, `index` or `history` must read as text is not valid UTF-8, the command stops with exit code 4 and names the path. It changes no file. A write would change each byte that is no UTF-8 into the replacement character (U+FFFD). Convert the file to UTF-8, commit, and run the command again.
+
 ### Split a document by its sections
 
 The fourth form splits one document by its level 2 sections ([ADR 0047](adr/0047-budget-debt-and-the-split-of-a-document.md)). It takes one document and no destination.
@@ -2985,6 +3017,8 @@ It never commits, never deletes a document and never changes `AGENTS.md` or `CLA
 
 Without a terminal, `adopt` needs `--answers` or `--dry-run`. In other cases it stops with exit code 2. It needs none if no candidate can get a type, no document in debt can be split and the budget keys are written.
 
+If 1 document or more of the committed tree is not valid UTF-8, `adopt` stops with exit code 1, also with `--dry-run`, and writes nothing. The message names the path of each such document. A write would change each byte that is no UTF-8 into the replacement character (U+FFFD). Convert the file to UTF-8, commit, and run `adopt` again.
+
 ### Candidates
 
 A candidate is a document with 1 or both of these signals:
@@ -3099,6 +3133,12 @@ The proof of the plan is this, for the changes of both steps together:
 `adopt` writes only a plan that passes.
 
 In a locked text, `adopt` changes a link destination only for a rename of the change. It keeps each other link, even if the link then finds no file, and a `note:` line names it. An example is a link to 1 of 2 documents that have the same id.
+
+`adopt` follows a link in each form that [`mv`](#mv) follows ([The forms of a link destination](#the-forms-of-a-link-destination)).
+
+If a document becomes a rule, and 1 line or more of it have a token of a `legacy-keys` pattern that `check` does not read as a requirement, `check` gives SD806 for it, and `stats --order` counts these lines as unread. This is the case for a document with no list item that starts with a bold key. A `note:` line names each such document, with the number of its lines, the first 5 line numbers of the new file and the token of each. Write each requirement as a list item that starts with its bold key. `--json` has the line in `notes`.
+
+The line ends and the first character of a file stay as they are. If a file has CRLF at each line end, the lines that `adopt` adds have CRLF. If a file that `adopt` must edit starts with a byte order mark (BOM), the command stops with exit code 1 and names the file. The reader of the front matter does not read a front matter after a BOM. Remove the BOM, commit, and run `adopt` again.
 
 A document in force that becomes a rule over the budget of a rule is budget debt, and `check` gives no error for it ([SD704](diagnostics.md#budgets-sd701-to-sd704)). Requirements that move into `rules` or `interfaces` change a high-risk layer. Then SD917 and SD921 apply, and in `strict` they are errors. Write a `higher-risk` intent first.
 

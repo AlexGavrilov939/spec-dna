@@ -4627,6 +4627,13 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let existing = old.map(|o| mv::read(repo, &o.path)).transpose()?;
     let id = model::root_doc_id(&cfg.roots[root], &path);
     let entries = registry::entries_for(&c, &path, &id);
+    // The title of an entry comes from the text of its file. A byte that is no
+    // UTF-8 would be U+FFFD in the new index.
+    for e in &entries {
+        if std::fs::read(repo.root.join(&e.path)).is_ok_and(|b| std::str::from_utf8(&b).is_err()) {
+            return Err(mv::not_utf8(&e.path));
+        }
+    }
     if entries.is_empty() {
         return Err(Fatal::NotFound(format!(
             "no documents under `{}` for the index",

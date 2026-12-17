@@ -2047,3 +2047,80 @@ fn a_term_of_64_characters_or_less_is_not_cut() {
         "{out}"
     );
 }
+
+// A query with no term: the note says that nothing was ranked.
+
+/// The text of the note and of the `--json` key `note`.
+const NO_TERMS: &str = "the query has no terms, so nothing was ranked";
+
+/// The queries that have no term after the tokenizer: empty, only spaces, only
+/// function words, and only words of 1 letter.
+const NO_TERM_QUERIES: [&str; 4] = ["", "   ", "the a of", "a i"];
+
+#[test]
+fn a_search_with_no_term_notes_that_nothing_was_ranked() {
+    let r = project();
+    for query in NO_TERM_QUERIES {
+        let out = search(&r, query);
+        assert_eq!(
+            out.matches(&format!("<!-- {NO_TERMS} -->\n")).count(),
+            1,
+            "[{query}] {out}"
+        );
+        // The note is a comment line, as the other notes. The first list is still
+        // there, with its own note.
+        assert!(
+            out.contains("<!-- no document matches the query -->"),
+            "{out}"
+        );
+        assert_eq!(ids(&out, ALWAYS), ["terms", "rules/naming"], "{out}");
+        let json = ok(&r, &["context", "--query", query, "--json"]);
+        assert!(json.contains(&format!("\"note\":\"{NO_TERMS}\"")), "{json}");
+        assert!(json.contains("\"query\":[],\"note\":"), "{json}");
+        // The budget counts the note: `used` is the characters of the body.
+        let body = out.split_once('\n').unwrap().1;
+        assert!(
+            out.contains(&format!("{} of 8000", body.chars().count())),
+            "{out}"
+        );
+    }
+}
+
+#[test]
+fn a_query_with_a_term_has_no_note_that_nothing_was_ranked() {
+    let r = project();
+    for query in ["valve", "the valve", "zebra"] {
+        assert!(!search(&r, query).contains("no terms"));
+        let json = ok(&r, &["context", "--query", query, "--json"]);
+        assert!(!json.contains("\"note\""), "{json}");
+    }
+    // A search with no `--query` is a mistake, and a target with no `--query`
+    // has no note.
+    let out = ok(&r, &["context", "requirements/valves"]);
+    assert!(!out.contains("no terms"), "{out}");
+}
+
+#[test]
+fn a_target_with_a_query_of_no_term_gives_the_output_of_no_query() {
+    // A request with a document target takes a query with no term as no query,
+    // so it has no note. The digests of `tests/context_layers.rs` pin this
+    // output too. A request with `--path` has no note either.
+    let r = project();
+    let args = ["context", "requirements/valves"];
+    let plain = ok(&r, &args);
+    let plain_json = ok(&r, &[args.as_slice(), &["--json"]].concat());
+    for query in NO_TERM_QUERIES {
+        let text = ok(&r, &[args.as_slice(), &["--query", query]].concat());
+        assert_eq!(text, plain, "[{query}]");
+        let json = ok(
+            &r,
+            &[args.as_slice(), &["--query", query, "--json"]].concat(),
+        );
+        assert_eq!(json, plain_json, "[{query}]");
+        let path = ok(
+            &r,
+            &["context", "--path", "src/pumps/a.py", "--query", query],
+        );
+        assert!(!path.contains("no terms"), "[{query}] {path}");
+    }
+}

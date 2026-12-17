@@ -790,9 +790,31 @@ const SHORT_NOTE: &str =
 /// The read line of a short entry of a first tier over its share (ADR 0053): it
 /// follows the id line, and it says that the entry is not the text. It is a
 /// part of the line of the document, so it is never cut. With its end of line,
-/// it has 46 characters and the characters of the id.
+/// it has 46 characters and the characters of the id, for an id that needs no
+/// quotes.
+///
+/// An id with a character other than `A-Za-z0-9._/#:@+-` is in single quotes, so
+/// that a POSIX shell gives it to `show` as one argument. A `'` in the id is
+/// `'\''`. The code span has 1 backtick more than the longest run of backticks
+/// in the id, so that the id cannot end the span.
 fn read_line(id: &str) -> String {
-    format!("  not the text: read it with `spec-dna show {id}`\n")
+    let safe = !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._/#:@+-".contains(c));
+    let arg = if safe {
+        id.to_string()
+    } else {
+        format!("'{}'", id.replace('\'', "'\\''"))
+    };
+    let mut run = 0;
+    let mut longest = 0;
+    for c in id.chars() {
+        run = if c == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    let fence = "`".repeat(longest + 1);
+    format!("  not the text: read it with {fence}spec-dna show {arg}{fence}\n")
 }
 
 /// The comment line of the part of a search that holds the sections of the rules
@@ -3799,6 +3821,13 @@ fn ignored_terms_line(n: usize) -> String {
     ))
 }
 
+/// The note of a search for a `--query` with no term after the tokenizer: it is
+/// empty, it has only spaces, or it has only terms that the rank drops. It is
+/// also the value of the `--json` key `note`. A request with a target takes such
+/// a query as no query, and it has no note: the digests of
+/// `tests/context_layers.rs` pin that output.
+const NO_TERMS: &str = "the query has no terms, so nothing was ranked";
+
 fn dropped_line(n: usize) -> String {
     comment_line(&format!(
         "{n} more lines did not fit; raise --budget to see them"
@@ -3899,6 +3928,9 @@ pub fn search(
     if query.ignored > 0 {
         notes.push_str(&ignored_terms_line(query.ignored));
     }
+    if query.terms.is_empty() {
+        notes.push_str(&comment_line(NO_TERMS));
+    }
     if found.iter().all(|f| f.part == PART_ALWAYS) && other_area == 0 && part_sections.is_empty() {
         notes.push_str(&comment_line("no document matches the query"));
     }
@@ -3973,6 +4005,9 @@ pub fn search(
         .strs("entries", &[])
         .strs("paths", &[])
         .strs("query", &query.terms);
+    if query.terms.is_empty() {
+        out = out.str("note", NO_TERMS);
+    }
     if query.ignored > 0 {
         out = out.num("ignored_terms", query.ignored);
     }
@@ -4397,6 +4432,50 @@ mod tests {
         let p = pack_first_tier(&docs, 5000);
         assert!(p.fits);
         assert_eq!(p.used, 1800);
+    }
+
+    #[test]
+    fn the_read_line_quotes_only_an_id_that_needs_it() {
+        // An id of only `A-Za-z0-9._/#:@+-` keeps the line of before, also the 4
+        // shapes that `show` cannot find.
+        for id in [
+            "rules/a",
+            "a:b",
+            "-lead",
+            "rules/a#b",
+            "rules/x@abcdef12",
+            "a+b.c_d",
+        ] {
+            assert_eq!(
+                read_line(id),
+                format!("  not the text: read it with `spec-dna show {id}`\n")
+            );
+        }
+        assert_eq!(
+            read_line("a b"),
+            "  not the text: read it with `spec-dna show 'a b'`\n"
+        );
+        assert_eq!(
+            read_line("a`b"),
+            "  not the text: read it with ``spec-dna show 'a`b'``\n"
+        );
+        assert_eq!(
+            read_line("a``b`"),
+            "  not the text: read it with ```spec-dna show 'a``b`'```\n"
+        );
+        assert_eq!(
+            read_line("a'b"),
+            "  not the text: read it with `spec-dna show 'a'\\''b'`\n"
+        );
+        assert_eq!(
+            read_line("é"),
+            "  not the text: read it with `spec-dna show 'é'`\n"
+        );
+        // The empty id is 1 empty argument.
+        assert_eq!(
+            read_line(""),
+            "  not the text: read it with `spec-dna show ''`\n"
+        );
     }
 
     #[test]

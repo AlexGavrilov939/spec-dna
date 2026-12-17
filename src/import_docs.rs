@@ -971,8 +971,20 @@ pub fn link_map(read: &Read) -> HashMap<String, String> {
 }
 
 /// The corpus of the tree before the import: the documents of the roots with
-/// their texts.
+/// their texts. A file that is not valid UTF-8 has its text with the
+/// replacement character: use `corpus_and_bad` to find such a file.
 pub fn corpus_of(tree: &Tree, cfg: &Config) -> Result<(Corpus, HashMap<String, String>), Fatal> {
+    corpus_and_bad(tree, cfg).map(|(c, texts, _)| (c, texts))
+}
+
+/// The corpus of a tree, the text of each document, and the paths of the
+/// documents that are not valid UTF-8.
+pub type CorpusRead = (Corpus, HashMap<String, String>, Vec<String>);
+
+/// `corpus_of`, and the paths of the documents that are not valid UTF-8, in
+/// path order. A command that writes a document back must stop on such a
+/// path: the text of the corpus has U+FFFD for each byte that is no UTF-8.
+pub fn corpus_and_bad(tree: &Tree, cfg: &Config) -> Result<CorpusRead, Fatal> {
     let docs: Vec<String> = tree
         .files
         .iter()
@@ -982,12 +994,18 @@ pub fn corpus_of(tree: &Tree, cfg: &Config) -> Result<(Corpus, HashMap<String, S
     let bytes = (tree.read)(&docs)?;
     let mut texts = HashMap::new();
     let mut parsed = Vec::new();
+    let mut bad = Vec::new();
     for p in &docs {
-        let t = String::from_utf8_lossy(bytes.get(p).map_or(&[][..], |b| b)).into_owned();
+        let raw = bytes.get(p).map_or(&[][..], |b| b);
+        if std::str::from_utf8(raw).is_err() {
+            bad.push(p.clone());
+        }
+        let t = String::from_utf8_lossy(raw).into_owned();
         parsed.push((p.clone(), Arc::new(parse(&t))));
         texts.insert(p.clone(), t);
     }
-    Ok((Corpus::build(cfg, tree.files.to_vec(), parsed), texts))
+    bad.sort();
+    Ok((Corpus::build(cfg, tree.files.to_vec(), parsed), texts, bad))
 }
 
 /// Builds the plan of the documents (D21, D22 step 2, I8 and I17).
@@ -1283,9 +1301,12 @@ pub fn link_target(c: &Corpus, from: &str, target: &str) -> Option<String> {
         return None;
     }
     let path = &target[..target.find(['#', '?']).unwrap_or(target.len())];
+    // The parser of the Markdown text takes the angle brackets away and keeps
+    // the escapes.
+    let path = mv::percent_decode(path)?;
     let resolved = match path.strip_prefix('/') {
         Some(abs) => crate::model::join("", abs),
-        None => crate::model::join(mv::parent(from), path),
+        None => crate::model::join(mv::parent(from), &path),
     }?;
     (c.files.contains(&resolved) || c.dirs.contains(&resolved)).then_some(resolved)
 }

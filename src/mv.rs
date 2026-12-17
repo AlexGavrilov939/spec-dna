@@ -1249,7 +1249,9 @@ pub(crate) fn parent(path: &str) -> &str {
 /// the old path of each moved file, and each moved folder that a link can
 /// name, to its new path. One pass reads the tree before any move (`c`), so a
 /// batch of moves needs one call for each document. It does not change links
-/// that do not resolve, external links or code blocks.
+/// that do not resolve, external links or code blocks. It reads the same
+/// destinations as `split::map_links` (a destination in angle brackets, with
+/// percent-encoding, with a title, in a reference definition or of an image).
 pub(crate) fn rewrite_links(
     text: &str,
     old_dir: &str,
@@ -1257,45 +1259,171 @@ pub(crate) fn rewrite_links(
     moves: &HashMap<String, String>,
     c: &Corpus,
 ) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut fence: Option<&str> = None;
-    for line in text.split_inclusive('\n') {
-        let t = line.trim_start();
-        if let Some(f) = fence {
-            if t.starts_with(f) {
-                fence = None;
-            }
-            out.push_str(line);
-            continue;
-        }
-        if t.starts_with("```") || t.starts_with("~~~") {
-            fence = Some(&t[..3]);
-            out.push_str(line);
-            continue;
-        }
-        let mut rest = line;
-        // Reference definitions: `[label]: dest`.
-        if t.starts_with('[')
-            && let Some(i) = t.find("]: ")
+    crate::split::map_links(text, &|d| Some(new_dest(d, old_dir, new_dir, moves, c)))
+}
+
+/// The bytes of a percent-encoded text. `None` if the bytes are no UTF-8.
+/// A `%` with no 2 hex digits after it stays as it is.
+pub(crate) fn percent_decode(s: &str) -> Option<String> {
+    if !s.contains('%') {
+        return Some(s.to_string());
+    }
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2]))
         {
-            let lead = line.len() - t.len() + i + 3;
-            let dest_end = line[lead..]
-                .find(char::is_whitespace)
-                .map_or(line.len(), |j| lead + j);
-            out.push_str(&line[..lead]);
-            out.push_str(&new_dest(&line[lead..dest_end], old_dir, new_dir, moves, c));
-            rest = &line[dest_end..];
+            out.push(h * 16 + l);
+            i += 3;
+            continue;
         }
-        while let Some(i) = rest.find("](") {
-            out.push_str(&rest[..i + 2]);
-            rest = &rest[i + 2..];
-            let end = rest
-                .find(|ch: char| ch == ')' || ch.is_whitespace())
-                .unwrap_or(rest.len());
-            out.push_str(&new_dest(&rest[..end], old_dir, new_dir, moves, c));
-            rest = &rest[end..];
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).ok()
+}
+
+fn hex(c: u8) -> Option<u8> {
+    char::from(c).to_digit(16).map(|d| d as u8)
+}
+
+/// One link destination, as the text writes it: with or without angle
+/// brackets, with or without percent-encoding, and with an anchor or a query.
+/// The functions that compare a destination with a path read `path`. The
+/// functions that write a destination use `render`, which keeps the style of
+/// the text.
+pub(crate) struct Dest<'a> {
+    angle: bool,
+    /// The path, with no escape, no anchor and no query. It is empty for
+    /// `#anchor`.
+    pub path: String,
+    raw: &'a str,
+    /// The anchor or the query as written, with its `#` or `?`.
+    pub suffix: &'a str,
+}
+
+impl<'a> Dest<'a> {
+    /// The destination of a link text. `None` if it is no path of the
+    /// repository: an empty one, a URL, a mail address, a destination in
+    /// angle brackets with no end, or a path that is no UTF-8.
+    pub fn parse(dest: &'a str) -> Option<Dest<'a>> {
+        let (angle, inner) = match dest.strip_prefix('<') {
+            Some(rest) => (true, rest.strip_suffix('>')?),
+            None => (false, dest),
+        };
+        if inner.is_empty()
+            || inner.starts_with("//")
+            || inner.contains("://")
+            || inner.starts_with("mailto:")
+        {
+            return None;
         }
-        out.push_str(rest);
+        let split = inner.find(['#', '?']).unwrap_or(inner.len());
+        let (raw, suffix) = inner.split_at(split);
+        Some(Dest {
+            angle,
+            path: percent_decode(raw)?,
+            raw,
+            suffix,
+        })
+    }
+
+    /// The anchor, with no `#` and with no escape.
+    pub fn anchor(&self) -> Option<String> {
+        let a = self.suffix.strip_prefix('#')?;
+        Some(percent_decode(a).unwrap_or_else(|| a.to_string()))
+    }
+
+    /// The destination for `path` and `suffix` (`#anchor`, or empty), in the
+    /// style of this one: the angle brackets stay. A text with a valid escape
+    /// has escapes in the new path too, in the case of its hex digits, and
+    /// `%2F` for a slash if it has it. A new path that needs an escape gets
+    /// one also in a text with no escape.
+    pub fn render(&self, path: &str, suffix: &str) -> String {
+        let escapes = escapes_of(self.raw);
+        let plain = |c: char| c.is_ascii_alphanumeric() || "-._~/!$&'*+,;=:@".contains(c);
+        let body = if !escapes.is_empty() {
+            // The case of the first escape of a letter, and of the escape of
+            // a slash.
+            let lower = escapes
+                .iter()
+                .find(|e| e.1.is_ascii_alphabetic())
+                .is_some_and(|e| e.1.is_ascii_lowercase());
+            let slash = escapes
+                .iter()
+                .find(|e| e.0 == b'/')
+                .map(|e| e.1.is_ascii_lowercase());
+            encode(
+                path,
+                &|c| plain(c) && (c != '/' || slash.is_none()),
+                lower,
+                slash,
+            )
+        } else if path.contains(['%', '<', '>', '\n', '\r'])
+            || (!self.angle && path.contains([' ', '\t', '(', ')']))
+        {
+            encode(path, &|c| plain(c) && !c.is_whitespace(), false, None)
+        } else {
+            path.to_string()
+        };
+        if self.angle {
+            format!("<{body}{suffix}>")
+        } else {
+            format!("{body}{suffix}")
+        }
+    }
+}
+
+/// The valid escapes of a text: the byte that each gives, and the first hex
+/// digit of it that is a letter (`0` if both are digits).
+fn escapes_of(raw: &str) -> Vec<(u8, char)> {
+    let b = raw.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 2 < b.len() {
+        if b[i] == b'%'
+            && let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2]))
+        {
+            let letter = [b[i + 1], b[i + 2]]
+                .into_iter()
+                .map(char::from)
+                .find(char::is_ascii_alphabetic)
+                .unwrap_or('0');
+            out.push((h * 16 + l, letter));
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Writes `path` with an escape for each character that `keep` rejects, with
+/// lower-case hex digits if `lower`. `slash` says the case of the escape of a
+/// slash, if it is escaped.
+fn encode(path: &str, keep: &dyn Fn(char) -> bool, lower: bool, slash: Option<bool>) -> String {
+    let mut out = String::with_capacity(path.len());
+    for ch in path.chars() {
+        if keep(ch) {
+            out.push(ch);
+            continue;
+        }
+        let lower = if ch == '/' {
+            slash.unwrap_or(lower)
+        } else {
+            lower
+        };
+        let mut buf = [0; 4];
+        for byte in ch.encode_utf8(&mut buf).bytes() {
+            if lower {
+                out.push_str(&format!("%{byte:02x}"));
+            } else {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        }
     }
     out
 }
@@ -1307,43 +1435,47 @@ pub(crate) fn new_dest(
     moves: &HashMap<String, String>,
     c: &Corpus,
 ) -> String {
-    let keep = dest.to_string();
-    if dest.is_empty()
-        || dest.starts_with('#')
-        || dest.starts_with('<')
-        || dest.starts_with("//")
-        || dest.contains("://")
-        || dest.starts_with("mailto:")
-    {
-        return keep;
+    let keep = || dest.to_string();
+    let Some(d) = Dest::parse(dest) else {
+        return keep();
+    };
+    if d.path.is_empty() {
+        return keep();
     }
-    let split = dest.find(['#', '?']).unwrap_or(dest.len());
-    let (path, suffix) = dest.split_at(split);
-    let resolved = if let Some(abs) = path.strip_prefix('/') {
+    let resolved = if let Some(abs) = d.path.strip_prefix('/') {
         crate::model::join("", abs)
     } else {
-        crate::model::join(old_dir, path)
+        crate::model::join(old_dir, &d.path)
     };
     let Some(resolved) = resolved else {
-        return keep;
+        return keep();
+    };
+    let known = |p: &str| c.files.contains(p) || c.dirs.contains(p);
+    // The file names of the tree are in NFC (`Corpus::resolve_link`).
+    let resolved = if known(&resolved) {
+        resolved
+    } else {
+        crate::hash::nfc(&resolved).into_owned()
     };
     let target = moves.get(&resolved).unwrap_or(&resolved).clone();
     if target == resolved && old_dir == new_dir {
-        return keep;
+        return keep();
     }
-    if !(c.files.contains(&resolved) || c.dirs.contains(&resolved)) {
-        return keep;
+    if !known(&resolved) {
+        return keep();
     }
     // A link to a folder keeps its final `/`.
-    let slash = if path.ends_with('/') && !target.is_empty() {
+    let slash = if d.path.ends_with('/') && !target.is_empty() {
         "/"
     } else {
         ""
     };
-    if path.starts_with('/') {
-        return format!("/{target}{slash}{suffix}");
-    }
-    format!("{}{slash}{suffix}", relative(new_dir, &target))
+    let path = if d.path.starts_with('/') {
+        format!("/{target}{slash}")
+    } else {
+        format!("{}{slash}", relative(new_dir, &target))
+    };
+    d.render(&path, d.suffix)
 }
 
 /// Returns the relative path from a directory to a repository path.
@@ -1489,7 +1621,17 @@ fn alias_block(aliases: &[String]) -> String {
 }
 
 pub(crate) fn read(repo: &Repo, path: &str) -> Result<String, Fatal> {
-    std::fs::read_to_string(repo.root.join(path)).map_err(|e| Fatal::Io(format!("{path}: {e}")))
+    let bytes =
+        std::fs::read(repo.root.join(path)).map_err(|e| Fatal::Io(format!("{path}: {e}")))?;
+    String::from_utf8(bytes).map_err(|_| not_utf8(path))
+}
+
+/// The stop for a file that is not valid UTF-8: a text of it would have U+FFFD
+/// for each byte that is no UTF-8, and the command would write that text.
+pub(crate) fn not_utf8(path: &str) -> Fatal {
+    Fatal::Io(format!(
+        "{path}: the file is not valid UTF-8, so the command cannot read it as text without a change of its bytes; convert it to UTF-8, commit, then run the command again"
+    ))
 }
 
 /// Writes `text` to `path` in one step: a temporary file, then a rename. The
@@ -1711,6 +1853,75 @@ mod tests {
             rewrite_links(text, "docs/a", "docs/d/e", &moves, &c),
             "[z](../../b/z.md)\n"
         );
+    }
+
+    #[test]
+    fn a_rewrite_reads_angle_brackets_escapes_titles_definitions_and_images() {
+        let c = corpus(&[("docs/a/x y.md", "# X\n"), ("docs/a/z.md", "# Z\n")]);
+        let moves: std::collections::HashMap<String, String> =
+            [("docs/a/x y.md".to_string(), "docs/b/x y.md".to_string())].into();
+        let text = [
+            "[a](<x y.md#k> \"t\") [b](x%20y.md) [c](x%20y.md 'title') ![d](<x y.md>)",
+            "[e](x%2520y.md) [f](<z.md>) [g](z.md#k \"t\") [h](<https://e.org/x y.md>)",
+            "[i]: <x y.md> \"t\"",
+            "[j]:   x%20y.md#k",
+            "[k]( <x y.md> )",
+            "[m](<x y.md",
+            "```",
+            "[n](x%20y.md)",
+            "```",
+            "",
+        ]
+        .join("\n");
+        let want = [
+            "[a](<../b/x y.md#k> \"t\") [b](../b/x%20y.md) [c](../b/x%20y.md 'title') ![d](<../b/x y.md>)",
+            "[e](x%2520y.md) [f](<z.md>) [g](z.md#k \"t\") [h](<https://e.org/x y.md>)",
+            "[i]: <../b/x y.md> \"t\"",
+            "[j]:   ../b/x%20y.md#k",
+            "[k]( <../b/x y.md> )",
+            "[m](<x y.md",
+            "```",
+            "[n](x%20y.md)",
+            "```",
+            "",
+        ]
+        .join("\n");
+        assert_eq!(rewrite_links(&text, "docs/a", "docs/a", &moves, &c), want);
+    }
+
+    #[test]
+    fn a_destination_keeps_its_style_when_it_is_written_again() {
+        let d = Dest::parse("<../a%2fb%c3%a9.md#top>").unwrap();
+        assert_eq!(d.path, "../a/b\u{e9}.md");
+        assert_eq!(d.suffix, "#top");
+        assert_eq!(d.anchor().as_deref(), Some("top"));
+        assert_eq!(
+            d.render("../c/d\u{e9}.md", "#top"),
+            "<..%2fc%2fd%c3%a9.md#top>"
+        );
+        // A new path with a space needs an escape in a plain destination, and
+        // none in angle brackets.
+        assert_eq!(
+            Dest::parse("a.md").unwrap().render("b c.md", ""),
+            "b%20c.md"
+        );
+        assert_eq!(
+            Dest::parse("<a.md>").unwrap().render("b c.md", ""),
+            "<b c.md>"
+        );
+        // A text that is no path of the repository.
+        for no in [
+            "",
+            "<a.md",
+            "https://e.org/a",
+            "//e.org/a",
+            "mailto:a@b.c",
+            "%ff.md",
+        ] {
+            assert!(Dest::parse(no).is_none(), "{no}");
+        }
+        assert_eq!(percent_decode("a%2").as_deref(), Some("a%2"));
+        assert_eq!(percent_decode("%C3%A9").as_deref(), Some("\u{e9}"));
     }
 
     /// Makes a folder with a `.git` folder, so that `Repo::discover` finds it,

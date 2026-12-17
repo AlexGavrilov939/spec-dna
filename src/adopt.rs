@@ -21,7 +21,7 @@ use crate::config::{self, ChangePolicy, Config};
 use crate::context::{Places, always_served};
 use crate::finish;
 use crate::hash::nfc;
-use crate::import_docs::corpus_of;
+use crate::import_docs::corpus_and_bad;
 use crate::json::{self, Obj};
 use crate::model::{Corpus, Doc, DocType, LinkRes, Res};
 use crate::mv::{self, Retyped};
@@ -190,11 +190,14 @@ struct State<'a, 't> {
     texts: HashMap<String, String>,
     /// The instruction files and their texts.
     instructions: Vec<(&'static str, String)>,
+    /// The documents that are not valid UTF-8. `run` stops on them: a write
+    /// would change each byte that is no UTF-8 into U+FFFD.
+    bad: Vec<String>,
 }
 
 impl<'a, 't> State<'a, 't> {
     fn read(tree: &Tree<'t>, cfg: &'a Config) -> Result<State<'a, 't>, Fatal> {
-        let (mut c, texts) = corpus_of(tree, cfg)?;
+        let (mut c, texts, bad) = corpus_and_bad(tree, cfg)?;
         let has = |p: &str| tree.files.iter().any(|f| f == p);
         // The convention files are no documents. The checks read them.
         let outside: Vec<String> = cfg
@@ -223,6 +226,7 @@ impl<'a, 't> State<'a, 't> {
             c,
             texts,
             instructions,
+            bad,
         })
     }
 }
@@ -620,11 +624,15 @@ fn change_of(repo: &Repo, s: &State, d: u32, ty: DocType) -> Result<Change, Stri
         lines.push(format!("type: {} -> {}", doc.ty.name(), ty.name()));
     }
     mv::drop_ambiguous(c, &mut add, &mut lines);
-    let mut text = s
+    let original = s
         .texts
         .get(&doc.path)
-        .cloned()
         .ok_or_else(|| format!("cannot read {}", doc.path))?;
+    // The edits add lines with LF, and a front matter at the start. The text
+    // has no BOM and only LF while they run: `Ends::restore` then gives the
+    // line ends and the BOM of the file back.
+    let (ends, mut text) = Ends::split(original);
+    let start = text.clone();
     text = mv::type_lines(cfg, doc, ty, &to, text, &mut lines).map_err(said)?;
     if retyped {
         text = mv::add_headings(
@@ -645,13 +653,60 @@ fn change_of(repo: &Repo, s: &State, d: u32, ty: DocType) -> Result<Change, Stri
     if !add.is_empty() {
         text = mv::edit_aliases(&text, &add, dropped.as_deref());
     }
+    // The reader of the front matter does not see it after a BOM, so a new
+    // front matter at the start of the text would be no front matter.
+    if ends.bom && text != start {
+        return Err(
+            "the file starts with a byte order mark (BOM), so spec-dna reads no front matter in it and adopt cannot edit it; remove the BOM, commit, then run `spec-dna adopt` again"
+                .to_string(),
+        );
+    }
     Ok(Change {
         d,
         ty,
         to,
-        text,
+        text: ends.restore(text),
         lines,
     })
+}
+
+/// The BOM and the line end of a file, which the edits of `change_of` keep.
+struct Ends {
+    bom: bool,
+    /// The file has CRLF at each line end and no bare LF.
+    crlf: bool,
+}
+
+impl Ends {
+    /// The ends of `text`, and `text` with no BOM and with LF only. A file
+    /// with CRLF and bare LF (mixed ends) stays as it is.
+    fn split(text: &str) -> (Ends, String) {
+        let (bom, rest) = match text.strip_prefix('\u{feff}') {
+            Some(rest) => (true, rest),
+            None => (false, text),
+        };
+        let crlf =
+            rest.contains("\r\n") && rest.matches('\n').count() == rest.matches("\r\n").count();
+        let lf = if crlf {
+            rest.replace("\r\n", "\n")
+        } else {
+            rest.to_string()
+        };
+        (Ends { bom, crlf }, lf)
+    }
+
+    fn restore(&self, text: String) -> String {
+        let text = if self.crlf {
+            text.replace('\n', "\r\n")
+        } else {
+            text
+        };
+        if self.bom {
+            format!("\u{feff}{text}")
+        } else {
+            text
+        }
+    }
 }
 
 /// The moves and the texts of a set of changes: each link to a file that moves
@@ -1055,6 +1110,35 @@ fn notes(s: &State, plan: &Plan, after: &Corpus) -> Vec<String> {
                 x.to
             ));
         }
+    }
+    // A document that becomes a rule can have lines with a `legacy-keys` token
+    // that `check` does not read as a requirement: it gives SD806, and `stats
+    // --order` counts the lines as unread. One note names each such document.
+    for x in &plan.changes {
+        let was = &c.docs[x.d as usize];
+        let Some(now) = after.by_path.get(&x.to).map(|&i| &after.docs[i as usize]) else {
+            continue;
+        };
+        if now.unread.is_empty() || !was.unread.is_empty() {
+            continue;
+        }
+        let n = now.unread.len();
+        let mut lines: Vec<String> = now
+            .unread
+            .iter()
+            .take(5)
+            .map(|(line, token)| format!("line {line}: `{token}`"))
+            .collect();
+        if n > 5 {
+            lines.push("...".to_string());
+        }
+        out.push(format!(
+            "{} has {n} {} with a `legacy-keys` token that `check` does not read as a requirement ({}), so `check` gives SD806 and `stats --order` counts {} as unread; write each requirement as a list item that starts with its bold key",
+            x.to,
+            if n == 1 { "line" } else { "lines" },
+            lines.join(", "),
+            if n == 1 { "it" } else { "them" },
+        ));
     }
     // Over its share, the first tier is short entries in each request.
     let each = order::each_request(s.cfg, after, &planned_text(s, plan, after));
@@ -1501,6 +1585,22 @@ fn write_all(repo: &Repo, s: &State, plan: &Plan) -> Result<(), Fatal> {
     repo.git.add_paths(&paths).map_err(fail)
 }
 
+/// The stop for the documents that are not valid UTF-8. It names each path
+/// and not its text. Nothing is written yet.
+fn not_utf8(paths: &[String]) -> Fatal {
+    let names: Vec<String> = paths.iter().map(|p| format!("`{p}`")).collect();
+    Fatal::Refused(format!(
+        "{} not valid UTF-8, and adopt would change each byte of it that is no UTF-8: {}; convert the {} to UTF-8, commit, then run `spec-dna adopt` again. adopt changes nothing",
+        if paths.len() == 1 {
+            "1 document is"
+        } else {
+            "some documents are"
+        },
+        names.join(", "),
+        if paths.len() == 1 { "file" } else { "files" },
+    ))
+}
+
 fn unclean_message(paths: &[String]) -> String {
     let shown: Vec<&str> = paths.iter().take(5).map(String::as_str).collect();
     let more = if paths.len() > shown.len() {
@@ -1542,6 +1642,9 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
     let data = TreeData::from_git(&repo.git, "HEAD")?;
     data.with(|tree| {
         let s = State::read(tree, cfg)?;
+        if !s.bad.is_empty() {
+            return Err(not_utf8(&s.bad));
+        }
         let list = candidates(&s);
         let debt = debt(&s);
         let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();

@@ -958,19 +958,20 @@ mod tests {
 
     #[test]
     fn a_new_broken_link_fails_item_5_and_the_links() {
-        // R6: the batch rewrite does not change a destination in angle brackets.
+        // R6: the batch rewrite does not follow a destination with a `(` in
+        // the file name. (It follows a destination in angle brackets.)
         let tree = mem(&[
             ("spec-dna.toml", MIXED),
-            ("docs/a.md", "---\ntype: spec\n---\n# A\n"),
+            ("docs/a(1).md", "---\ntype: spec\n---\n# A\n"),
             (
                 "docs/c.md",
-                "---\ntype: change\nstatus: proposed\n---\n# C\n\nSee [the spec](<a.md>).\n",
+                "---\ntype: change\nstatus: proposed\n---\n# C\n\nSee [the spec](a(1).md).\n",
             ),
         ]);
         let (r, p) = go(&tree, MIXED, false);
         let pr = prove_of(&tree, &r, &p);
         has(&pr, &["a new error", "SD102"]);
-        has(&pr, &["docs/c.md", "link", "a.md"]);
+        has(&pr, &["docs/c.md", "link", "a(1).md"]);
     }
 
     #[test]

@@ -1944,3 +1944,277 @@ fn a_title_of_2_lines_with_text_below_it_has_a_title_section() {
     let part = short_part(&json).unwrap_or_else(|| panic!("no short entry: {json}"));
     assert!(part.contains("\"title_section\":{"), "{part}");
 }
+
+// --- the read line quotes an id that needs it (ADR 0053, amendment of 2026-12-17)
+
+/// Ids of the fixture `quoting_repo`, each with the read line that it must
+/// have. An id of only `A-Za-z0-9._/#:@+-` has the line of before.
+const QUOTED: [(&str, &str); 6] = [
+    (
+        "rules/plain-1.0",
+        "  not the text: read it with `spec-dna show rules/plain-1.0`\n",
+    ),
+    (
+        "rules/a b",
+        "  not the text: read it with `spec-dna show 'rules/a b'`\n",
+    ),
+    (
+        "rules/a`b",
+        "  not the text: read it with ``spec-dna show 'rules/a`b'``\n",
+    ),
+    (
+        "rules/a``b",
+        "  not the text: read it with ```spec-dna show 'rules/a``b'```\n",
+    ),
+    (
+        "rules/a'b",
+        "  not the text: read it with `spec-dna show 'rules/a'\\''b'`\n",
+    ),
+    (
+        "rules/a$b",
+        "  not the text: read it with `spec-dna show 'rules/a$b'`\n",
+    ),
+];
+
+/// A repository with a rule of about 5,000 characters for each id of `ids`, so
+/// the first tier is over the share, and a requirements document.
+fn quoting_repo(ids: &[&str]) -> Repo {
+    let r = repo("");
+    for id in ids {
+        r.write(&format!("docs/{id}.md"), &big_rule("Big"));
+    }
+    r.write("docs/requirements/valves.md", &target(1));
+    r.commit("x");
+    r
+}
+
+/// The 2 forms that have the read line: a target and a search.
+const READ_FORMS: [&[&str]; 2] = [&["requirements/valves"], &["--query", "zebra"]];
+
+#[test]
+fn the_read_line_quotes_an_id_that_needs_it() {
+    let ids: Vec<&str> = QUOTED.iter().map(|q| q.0).collect();
+    let r = quoting_repo(&ids);
+    for args in READ_FORMS {
+        let out = ctx(&r, args);
+        for (id, line) in QUOTED {
+            assert!(out.contains(line), "{args:?} {id}: {out}");
+        }
+        let n = out.matches("  not the text: read it with ").count();
+        assert_eq!(n, QUOTED.len(), "{args:?}: {out}");
+    }
+}
+
+/// The text of the code span of a read line: the command, with no backticks
+/// around it. The span has 1 backtick more than the longest run in the id.
+fn command_of(line: &str) -> String {
+    let span = line
+        .strip_prefix("  not the text: read it with ")
+        .and_then(|l| l.strip_suffix('\n'))
+        .expect("a read line");
+    let n = span.chars().take_while(|&c| c == '`').count();
+    assert!(n >= 1, "{span}");
+    assert!(span.ends_with(&"`".repeat(n)), "{span}");
+    let inner = &span[n..span.len() - n];
+    assert!(!inner.starts_with('`') && !inner.ends_with('`'), "{span}");
+    inner.to_string()
+}
+
+#[test]
+fn a_shell_runs_the_command_of_each_read_line_and_gets_the_document() {
+    let ids: Vec<&str> = QUOTED.iter().map(|q| q.0).collect();
+    let r = quoting_repo(&ids);
+    let bin_dir = Path::new(common::BIN).parent().unwrap();
+    let path = format!(
+        "{}:{}",
+        bin_dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    for args in READ_FORMS {
+        let out = ctx(&r, args);
+        for (id, line) in QUOTED {
+            // The line is in the output: the other test proves its exact text.
+            assert!(out.contains(line), "{args:?} {id}: {out}");
+            let cmd = command_of(line);
+            let got = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(&cmd)
+                .current_dir(&r.dir)
+                .env("PATH", &path)
+                .env("SPEC_DNA_VERSIONS", r.dir.join(".no-versions"))
+                .env_remove("SPEC_DNA_DISPATCHED")
+                .output()
+                .expect("sh runs");
+            let err = String::from_utf8_lossy(&got.stderr);
+            assert!(got.status.success(), "{args:?} {id}: {cmd}: {err}");
+            let (_, want, _) = r.run(&["show", id]);
+            assert!(!want.is_empty(), "{id}");
+            assert_eq!(String::from_utf8_lossy(&got.stdout), want, "{id}: {cmd}");
+        }
+    }
+}
+
+#[test]
+fn the_cost_of_a_quoted_read_line_is_in_used() {
+    let plain = [
+        "rules/p1", "rules/p2", "rules/p3", "rules/p4", "rules/p5", "rules/p6",
+    ];
+    let quoted: Vec<&str> = QUOTED.iter().map(|q| q.0).collect();
+    let (a, b) = (quoting_repo(&plain), quoting_repo(&quoted));
+    for args in READ_FORMS {
+        let slack = |r: &Repo| {
+            let out = ctx(r, args);
+            let body = out.split_once('\n').unwrap().1;
+            (body.chars().count() as i64) - (used_of_text(&out) as i64)
+        };
+        assert_eq!(slack(&a), slack(&b), "{args:?}");
+    }
+}
+
+#[test]
+fn an_id_that_show_cannot_find_keeps_its_unquoted_read_line() {
+    // `#` and `@` with hex digits at the end. The other 2 shapes, `:` with no `/`
+    // before it and `-` at the start, have a unit test of `read_line`: a top
+    // file of the fixture cannot have such an id.
+    let ids = ["rules/a#b", "rules/x@abcdef12"];
+    let r = repo("");
+    let big = top_file(
+        "Big",
+        &(section(2, "Alpha", &filler(2500)) + &section(2, "Beta", &filler(2500))),
+    );
+    for id in ids {
+        r.write(&format!("docs/{id}.md"), &big);
+    }
+    r.write("docs/requirements/valves.md", &target(1));
+    r.commit("x");
+    for args in READ_FORMS {
+        let out = ctx(&r, args);
+        for id in ids {
+            assert!(out.contains(&read_line(id)), "{args:?} {id}: {out}");
+        }
+    }
+}
+
+// --- the empty line of a short entry (ADR 0053, amendment of 2026-12-17) -------
+
+/// The text between the line `MARK` and the header of the target, with the
+/// hash of each header line replaced by `H`.
+fn short_block(out: &str) -> String {
+    let at = out.find(MARK).expect("the line above the short entries");
+    let end = out.find("<!-- requirements/valves#").expect("the target");
+    let mut block = String::new();
+    for line in out[at..end].split_inclusive('\n') {
+        match line.find(" h:") {
+            Some(i) if line.starts_with("<!--") => {
+                block.push_str(&line[..i]);
+                block.push_str(" h:H");
+                block.push_str(&line[i + " h:".len() + 16..]);
+            }
+            _ => block.push_str(line),
+        }
+    }
+    block
+}
+
+/// The first tier of the tests of the empty line: 3 rules, each over the share
+/// with its sections. `Intro` has text below its title, `Match` has a section
+/// with the word `zebra`, and `Plain` has neither.
+fn empty_line_repo() -> Repo {
+    let r = repo("");
+    r.write(
+        "docs/rules/b-intro.md",
+        &rule(
+            "Intro",
+            "The intro text.",
+            &section(2, "Detail", &filler(2500)),
+        ),
+    );
+    r.write(
+        "docs/rules/c-match.md",
+        &rule(
+            "Match",
+            "",
+            &(section(2, "Alpha", &filler(2500)) + &section(2, "Zebra", "The zebra graze here.")),
+        ),
+    );
+    r.write(
+        "docs/rules/d-plain.md",
+        &rule("Plain", "", &section(2, "Beta", &filler(2500))),
+    );
+    r.write("docs/requirements/valves.md", &target(0));
+    r.commit("x");
+    r
+}
+
+#[test]
+fn only_a_short_entry_with_no_section_has_an_empty_line_after_its_lines() {
+    let r = empty_line_repo();
+    // A budget that leaves room for a title section, and not for a full text.
+    let budget = ["--budget", "1200"];
+    let mut args = vec!["requirements/valves"];
+    args.extend(budget);
+    let out = short_block(&ctx(&r, &args));
+    let lines: Vec<&str> = out.lines().collect();
+    // The entry of `Intro`: its lines, then its title section. The empty line
+    // is the end of the section, so it is only 1.
+    let intro = lines
+        .iter()
+        .position(|l| l.starts_with("- `rules/b-intro`"))
+        .expect("the entry of Intro");
+    assert!(lines[intro + 1].starts_with("  not the text:"), "{out}");
+    assert_eq!(lines[intro + 2], "  sections: Detail", "{out}");
+    assert!(
+        lines[intro + 3].starts_with("<!-- rules/b-intro#intro h:H "),
+        "{out}"
+    );
+    assert_eq!(
+        &lines[intro + 4..intro + 7],
+        ["# Intro", "", "The intro text."]
+    );
+    assert_eq!(lines[intro + 7], "", "{out}");
+    // The entry of `Match`: no section, so 1 empty line right after its lines.
+    let plain = lines
+        .iter()
+        .position(|l| l.starts_with("- `rules/c-match`"))
+        .expect("the entry of Match");
+    assert_eq!(plain, intro + 8, "{out}");
+    assert_eq!(lines[plain + 2], "  sections: Alpha; Zebra", "{out}");
+    assert_eq!(lines[plain + 3], "", "{out}");
+    assert!(lines[plain + 4].starts_with("- `rules/d-plain`"), "{out}");
+    assert_eq!(lines[plain + 6], "  sections: Beta", "{out}");
+    assert_eq!(lines[plain + 7], "", "{out}");
+    assert_eq!(lines.len(), plain + 8, "{out}");
+}
+
+#[test]
+fn a_short_entry_with_sections_that_match_has_no_empty_line_before_them() {
+    let r = empty_line_repo();
+    let out = short_block(&ctx(
+        &r,
+        &[
+            "requirements/valves",
+            "--budget",
+            "1200",
+            "--query",
+            "zebra",
+        ],
+    ));
+    let lines: Vec<&str> = out.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("- `rules/c-match`"))
+        .expect("the entry of Match");
+    assert_eq!(lines[at + 2], "  sections: Alpha; Zebra", "{out}");
+    // The section follows the lines with no empty line, and an empty line ends it.
+    assert!(
+        lines[at + 3].starts_with("<!-- rules/c-match#zebra h:H "),
+        "{out}"
+    );
+    assert_eq!(
+        &lines[at + 4..at + 8],
+        ["## Zebra", "", "The zebra graze here.", ""],
+        "{out}"
+    );
+    // The next entry, which has no section, has its own empty line after it.
+    assert!(lines[at + 8].starts_with("- `rules/b-intro`"), "{out}");
+}

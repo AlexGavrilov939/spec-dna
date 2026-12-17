@@ -4720,6 +4720,9 @@ fn answer_error(e: String) -> Fatal {
 pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     // A bad `--approver` stops `init` before it reads or writes anything.
     let flag_approvers = parse_approvers("`--approver`", &o.approvers).map_err(Fatal::Usage)?;
+    // A link in an entry file stops `init` before it reads the configuration,
+    // asks a question or reads an answer file.
+    refuse_entry_links(repo)?;
     let cfg_path = repo.config_path();
     let exists = cfg_path.exists();
     if exists {
@@ -5093,11 +5096,11 @@ fn evals_commands(written: &[String]) -> Vec<String> {
 
 /// The first link in the path of a change: its place in the repository and
 /// the text that it names.
-fn link_in(repo: &Repo, changes: &[Change]) -> Option<(String, String)> {
-    for c in changes {
+fn link_in(repo: &Repo, paths: &[&str]) -> Option<(String, String)> {
+    for path in paths {
         let mut cur = repo.root.clone();
         let mut shown = String::new();
-        for part in c.path.split('/') {
+        for part in path.split('/') {
             cur.push(part);
             if !shown.is_empty() {
                 shown.push('/');
@@ -5159,9 +5162,77 @@ fn names_agents_file(repo: &Repo, at: &str, to: &str) -> bool {
 /// `AGENTS.md` only. `init` runs this check before the preview, also with
 /// `--dry-run`, and `apply` runs it again before the first write.
 fn refuse_change_links(repo: &Repo, changes: &[Change]) -> Result<(), Fatal> {
-    match crate::mv::refuse_links(repo, "init", changes.iter().map(|c| c.path.as_str())) {
+    let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+    refuse_path_links(repo, &paths)
+}
+
+/// The files that `init` can write whatever the answers are: the
+/// configuration, the 2 files of the adapter lines and the adapter skill. A
+/// link in the path of one of them (`.claude`, `.claude/skills` and
+/// `.claude/skills/spec-dna` too) stops `init`.
+fn entry_paths() -> Vec<&'static str> {
+    let mut paths = vec![config::FILE_NAME];
+    paths.extend(adapters::PATHS);
+    paths
+}
+
+/// Stops `init` at once if one of its entry files is, or goes through, a link.
+/// The check runs before `init` reads the configuration, asks a question or
+/// reads an answer file, so a refusal asks nothing and changes nothing. The
+/// check does not wait for the answers: it cannot know which adapters the
+/// answers choose, so it refuses a link in any entry file. The paths that
+/// depend on the answers (the roots, the CI file, the harness files) stay in
+/// the later check of the changes.
+fn refuse_entry_links(repo: &Repo) -> Result<(), Fatal> {
+    refuse_path_links(repo, &entry_paths())?;
+    refuse_not_utf8(repo)
+}
+
+/// The files that `init` reads as text and can change. A lossy read of one of
+/// them would replace it with the generated text.
+const TEXT_FILES: [&str; 6] = [
+    adapters::AGENTS,
+    adapters::CLAUDE,
+    "REVIEW.md",
+    ".claude/settings.json",
+    ".pre-commit-config.yaml",
+    ".husky/pre-commit",
+];
+
+/// Stops `init` if a file of `TEXT_FILES` is not valid UTF-8. A lossy read
+/// would replace the file with the generated text, or change each byte that is
+/// no UTF-8 into U+FFFD. The stop comes before the first question and before
+/// the first write. A file that is absent or cannot be read is no case of this
+/// stop.
+fn refuse_not_utf8(repo: &Repo) -> Result<(), Fatal> {
+    let bad: Vec<String> = TEXT_FILES
+        .into_iter()
+        .filter(|p| {
+            std::fs::read(repo.root.join(p)).is_ok_and(|b| std::str::from_utf8(&b).is_err())
+        })
+        .map(|p| format!("`{p}`"))
+        .collect();
+    if bad.is_empty() {
+        return Ok(());
+    }
+    Err(Fatal::Refused(format!(
+        "{} not valid UTF-8, and init would change each byte of it that is no UTF-8: {}; convert the {} to UTF-8, commit, then run `spec-dna init` again. init changes nothing",
+        if bad.len() == 1 {
+            "1 file is"
+        } else {
+            "some files are"
+        },
+        bad.join(", "),
+        if bad.len() == 1 { "file" } else { "files" },
+    )))
+}
+
+/// The refusal of `refuse_change_links` and `refuse_entry_links` for a list of
+/// paths.
+fn refuse_path_links(repo: &Repo, paths: &[&str]) -> Result<(), Fatal> {
+    match crate::mv::refuse_links(repo, "init", paths.iter().copied()) {
         Err(Fatal::Refused(m)) if m.contains("symbolic link") => {
-            let end = match link_in(repo, changes) {
+            let end = match link_in(repo, paths) {
                 Some((at, to)) if at == adapters::CLAUDE && names_agents_file(repo, &at, &to) => {
                     ". Replace the link with a file that holds the line `@AGENTS.md`, then run `spec-dna init` again. Claude Code reads `AGENTS.md` through this import"
                 }

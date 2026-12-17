@@ -304,26 +304,24 @@ impl Renames {
     /// base document at `from`, in the document that the head holds at `to`.
     /// `None` if `mv` keeps the destination.
     pub fn dest(&self, base: &Corpus, from: &str, to: &str, dest: &str) -> Option<String> {
-        if let Some((path, frag)) = dest.split_once('#')
-            && !(dest.starts_with('<') || path.starts_with("//") || path.contains("://"))
-            && !path.starts_with("mailto:")
+        if let Some(d) = crate::mv::Dest::parse(dest)
+            && let Some(frag) = d.anchor()
         {
-            let file = if path.is_empty() {
+            let file = if d.path.is_empty() {
                 Some(from.to_string())
-            } else if let Some(abs) = path.strip_prefix('/') {
+            } else if let Some(abs) = d.path.strip_prefix('/') {
                 join("", abs)
             } else {
-                join(parent(from), path)
+                join(parent(from), &d.path)
             };
-            if let Some((target, anchor)) =
-                file.and_then(|f| self.anchors.get(&(f, frag.to_string())))
-            {
+            if let Some((target, anchor)) = file.and_then(|f| self.anchors.get(&(f, frag))) {
+                let suffix = format!("#{anchor}");
                 let new = if target == to {
-                    format!("#{anchor}")
-                } else if path.starts_with('/') {
-                    format!("/{target}#{anchor}")
+                    d.render("", &suffix)
+                } else if d.path.starts_with('/') {
+                    d.render(&format!("/{target}"), &suffix)
                 } else {
-                    format!("{}#{anchor}", relative(parent(to), target))
+                    d.render(&relative(parent(to), target), &suffix)
                 };
                 return (new != dest).then_some(new);
             }

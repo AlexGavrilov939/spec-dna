@@ -1459,3 +1459,168 @@ fn a_run_with_no_change_gives_no_note() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(!out.contains(NOTE_START), "{out}");
 }
+
+// Unread lines of a new rule (ADR 0045): the lines that name keys of other
+// documents ------------------------------------------------------------------
+
+/// A procedure with no list item that starts with a bold key. 2 of its lines
+/// have a token of the `legacy-keys` pattern `R-{n}`.
+const KEYED: &str = "# Pump keys\n\n## Steps\n\nOpen the inlet. This follows R-12 and R-14 of the pump limits.\nThe outlet follows R-20.\nA line with no key.\n";
+
+fn keyed(legacy: bool) -> Repo {
+    let r = Repo::with_config(&config(
+        "standard",
+        "\n[budgets]\ngrowth = 0\namendment-growth = 4000\n",
+    ));
+    r.write("docs/procedures/keyed.md", &doc("status: active", KEYED));
+    r.write(
+        "docs/procedures/plain.md",
+        &doc(
+            "status: active",
+            "# Plain\n\n## Steps\n\nOpen the outlet.\n",
+        ),
+    );
+    if legacy {
+        // The pattern belongs to the root: write it in the table of the root.
+        let cfg = r.read("spec-dna.toml").replace(
+            "type = \"mixed\"\n",
+            "type = \"mixed\"\nlegacy-keys = [\"R-{n}\"]\n",
+        );
+        r.write("spec-dna.toml", &cfg);
+    }
+    r.commit("base");
+    r
+}
+
+const KEYED_ANSWERS: &str =
+    "[types]\n\"procedures/keyed\" = \"rule\"\n\"procedures/plain\" = \"rule\"\n";
+
+#[test]
+fn adopt_notes_a_new_rule_whose_lines_have_legacy_keys_and_no_requirement() {
+    let r = keyed(true);
+    let file = answers(&r, KEYED_ANSWERS);
+    let (code, out, err) = adopt(&r, &["--dry-run", "--answers", &file]);
+    assert_eq!(code, 0, "{out}{err}");
+    let notes: Vec<&str> = out
+        .lines()
+        .filter(|l| l.starts_with("note: ") && l.contains("legacy-keys"))
+        .collect();
+    assert_eq!(notes.len(), 1, "one note for each document: {out}");
+    assert!(notes[0].contains("docs/rules/keyed.md"), "{}", notes[0]);
+    assert!(notes[0].contains("has 2 lines"), "{}", notes[0]);
+    // The lines of the new file, with the token of each.
+    assert!(
+        notes[0].contains("(line 12: `R-12`, line 13: `R-20`)"),
+        "{}",
+        notes[0]
+    );
+    assert!(notes[0].contains("SD806"), "{}", notes[0]);
+    assert!(!notes[0].contains("plain"), "{}", notes[0]);
+    // The note is true: the state after the change counts 2 unread lines.
+    let state = out.split("stats --order after:").nth(1).unwrap();
+    assert!(state.contains("unread requirement lines: 2"), "{out}");
+    // `--json` has the note in `notes`, and a run that writes prints it too.
+    let (code, json, err) = adopt(&r, &["--dry-run", "--json", "--answers", &file]);
+    assert_eq!(code, 0, "{json}{err}");
+    assert!(json.contains("\"notes\":["), "{json}");
+    assert!(json.contains("docs/rules/keyed.md has 2 lines"), "{json}");
+    let out = adopt_with(&r, KEYED_ANSWERS);
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with("note: docs/rules/keyed.md")),
+        "{out}"
+    );
+}
+
+#[test]
+fn adopt_gives_no_such_note_without_the_pattern_or_when_the_text_has_a_requirement() {
+    // No `legacy-keys`: the tokens are no keys.
+    let r = keyed(false);
+    let out = adopt_with(&r, KEYED_ANSWERS);
+    assert!(!out.contains("legacy-keys"), "{out}");
+    // A rule with a recognized requirement has no unread line.
+    let r = keyed(true);
+    r.write(
+        "docs/procedures/keyed.md",
+        &doc(
+            "status: active",
+            "# Pump keys\n\n## Steps\n\n- **R-12**: Open the inlet. See R-14.\n",
+        ),
+    );
+    r.commit("keys");
+    let out = adopt_with(&r, KEYED_ANSWERS);
+    assert!(!out.contains("legacy-keys"), "{out}");
+}
+
+// Line ends and a BOM (ADR 0045) -----------------------------------------------
+
+#[test]
+fn adopt_writes_the_added_lines_with_the_line_end_of_the_file() {
+    let crlf =
+        "---\r\nstatus: active\r\n---\r\n# Pump flush\r\n\r\n## Steps\r\n\r\nOpen the outlet.\r\n";
+    let r = project("standard", "", &[]);
+    r.write("docs/procedures/flush.md", crlf);
+    r.commit("crlf");
+    let out = adopt_with(&r, "[types]\n\"procedures/flush\" = \"rule\"\n");
+    let bytes = std::fs::read(r.dir.join("docs/rules/flush.md")).unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.contains("aliases:"), "{text}\n{out}");
+    assert_eq!(
+        text.matches('\n').count(),
+        text.matches("\r\n").count(),
+        "a line with a bare LF: {text:?}"
+    );
+    assert_no_error(&r);
+}
+
+#[test]
+fn adopt_stops_on_a_bom_file_that_it_must_edit_and_keeps_one_that_it_does_not_edit() {
+    let bom = "\u{feff}# Pump flush\n\n## Steps\n\nOpen the outlet.\n";
+    let r = project("standard", "", &[]);
+    r.write("docs/procedures/flush.md", bom);
+    r.commit("bom");
+    // The move adds an alias and a type: the edit would put a front matter
+    // before the BOM, or leave the BOM in the middle of the text.
+    let file = answers(&r, "[types]\n\"procedures/flush\" = \"rule\"\n");
+    let (code, out, err) = adopt(&r, &["--answers", &file]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("byte order mark"), "{out}{err}");
+    assert_eq!(status(&r), "");
+    assert_eq!(
+        std::fs::read(r.dir.join("docs/procedures/flush.md")).unwrap(),
+        bom.as_bytes()
+    );
+}
+
+#[test]
+fn a_locked_link_in_angle_brackets_or_with_escapes_that_is_no_rename_stays_and_is_listed() {
+    // As `a_locked_link_that_is_no_rename_stays_and_is_listed`, with 2 forms of
+    // the destination. Each decision keeps its link, and a note names it.
+    let r = single_roots();
+    for (name, link) in [
+        ("angle", "<../procedures/rules.md#steps>"),
+        ("escape", "../procedures/%72ules.md"),
+    ] {
+        r.write(
+            &format!("docs/decisions/{name}.md"),
+            &format!("---\nstatus: accepted\n---\n# Dry {name}\n\n## Decision Outcome\n\nSee [field]({link}).\n"),
+        );
+    }
+    r.commit("decisions");
+    let out = adopt_with(&r, "[types]\n\"docs/procedures/rules.md\" = \"rule\"\n");
+    for (name, link) in [
+        ("angle", "<../procedures/rules.md#steps>"),
+        ("escape", "../procedures/%72ules.md"),
+    ] {
+        assert!(
+            out.contains(&format!(
+                "note: kept the link `{link}` in the locked text of the decision `decisions/{name}`"
+            )),
+            "{out}"
+        );
+        let text = r.read(&format!("docs/decisions/{name}.md"));
+        assert!(text.contains(&format!("({link})")), "{text}");
+    }
+    let (_, out, err) = r.run(&["check", "--staged"]);
+    assert!(!out.contains("SD405"), "{out}{err}");
+}

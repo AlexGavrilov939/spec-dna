@@ -1433,12 +1433,40 @@ fn shift_headings(text: &str, delta: i32) -> String {
     out
 }
 
+/// The length of the link destination that starts `s`. A destination in angle
+/// brackets ends after its `>`, and it can hold spaces. Another ends before a
+/// `)` or a white space. A `<` with no `>` on the line is the start of a plain
+/// destination.
+fn dest_len(s: &str) -> usize {
+    if s.starts_with('<')
+        && let Some(i) = s.find(['>', '\n'])
+        && s.as_bytes()[i] == b'>'
+    {
+        return i + 1;
+    }
+    s.find(|ch: char| ch == ')' || ch.is_whitespace())
+        .unwrap_or(s.len())
+}
+
 /// Applies `f` to each Markdown link destination outside code blocks: inline
 /// links and images (`](dest)`) and reference definitions (`[label]: dest`).
-/// `f` returns the new destination, or `None` to keep it.
+/// A destination in angle brackets is one text with its brackets. A title
+/// after the destination is no part of it. `f` returns the new destination, or
+/// `None` to keep it.
 pub fn map_links(text: &str, f: &dyn Fn(&str) -> Option<String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut fence: Option<&str> = None;
+    // Writes the white space that stands before a destination, then the
+    // destination, and returns the rest of the line.
+    let one = |out: &mut String, from: &'_ str| {
+        let pad = from.len() - from.trim_start_matches([' ', '\t']).len();
+        let (pad, from) = from.split_at(pad);
+        let end = dest_len(from);
+        let d = &from[..end];
+        out.push_str(pad);
+        out.push_str(&f(d).unwrap_or_else(|| d.to_string()));
+        end + pad.len()
+    };
     for line in text.split_inclusive('\n') {
         let t = line.trim_start();
         if let Some(fe) = fence {
@@ -1458,23 +1486,16 @@ pub fn map_links(text: &str, f: &dyn Fn(&str) -> Option<String>) -> String {
             && let Some(i) = t.find("]: ")
         {
             let lead = line.len() - t.len() + i + 3;
-            let end = line[lead..]
-                .find(char::is_whitespace)
-                .map_or(line.len(), |j| lead + j);
             out.push_str(&line[..lead]);
-            let d = &line[lead..end];
-            out.push_str(&f(d).unwrap_or_else(|| d.to_string()));
-            rest = &line[end..];
+            rest = &line[lead..];
+            let used = one(&mut out, rest);
+            rest = &rest[used..];
         }
         while let Some(i) = rest.find("](") {
             out.push_str(&rest[..i + 2]);
             rest = &rest[i + 2..];
-            let end = rest
-                .find(|ch: char| ch == ')' || ch.is_whitespace())
-                .unwrap_or(rest.len());
-            let d = &rest[..end];
-            out.push_str(&f(d).unwrap_or_else(|| d.to_string()));
-            rest = &rest[end..];
+            let used = one(&mut out, rest);
+            rest = &rest[used..];
         }
         out.push_str(rest);
     }
@@ -1492,16 +1513,10 @@ pub(crate) fn retarget(
     target: &str,
     c: &Corpus,
 ) -> Option<String> {
-    if dest.starts_with('<')
-        || dest.starts_with("//")
-        || dest.contains("://")
-        || dest.starts_with("mailto:")
-    {
-        return None;
-    }
-    let split = dest.find('#').unwrap_or(dest.len());
-    let (path, suffix) = dest.split_at(split);
-    let frag = suffix.strip_prefix('#').unwrap_or("");
+    // A destination in angle brackets and a percent-encoded one are paths too.
+    let d = crate::mv::Dest::parse(dest)?;
+    let path = d.path.as_str();
+    let frag = d.anchor().unwrap_or_default();
     let file = if path.is_empty() {
         orig.to_string()
     } else if let Some(abs) = path.strip_prefix('/') {
@@ -1512,21 +1527,24 @@ pub(crate) fn retarget(
     if !path.is_empty() && !c.files.contains(&file) && !c.dirs.contains(&file) {
         return None;
     }
-    let to = if !frag.is_empty() && moved.contains(&(file.clone(), frag.to_string())) {
-        target
-    } else {
-        file.as_str()
-    };
+    let to_moved = !frag.is_empty() && moved.contains(&(file.clone(), frag.clone()));
+    let to = if to_moved { target } else { file.as_str() };
     if to == file && orig == now {
         return None;
     }
+    // The anchor of a moved section is written as `Renames::dest` writes it.
+    let suffix = if to_moved {
+        format!("#{frag}")
+    } else {
+        d.suffix.to_string()
+    };
     if to == now && !frag.is_empty() {
-        return Some(format!("#{frag}"));
+        return Some(d.render("", &suffix));
     }
     if path.starts_with('/') {
-        return Some(format!("/{to}{suffix}"));
+        return Some(d.render(&format!("/{to}"), &suffix));
     }
-    Some(format!("{}{suffix}", relative(parent(now), to)))
+    Some(d.render(&relative(parent(now), to), &suffix))
 }
 
 /// The preservation check. Returns the numbers of compared requirement
