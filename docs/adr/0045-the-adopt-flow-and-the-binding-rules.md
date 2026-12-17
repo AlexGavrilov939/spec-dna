@@ -155,3 +155,7 @@ Consequences:
 
 - Good: no rule or top file drops out of the output.
 - Bad: a short entry serves no section that matches `--query`.
+
+### 2026-12-17
+
+[ADR 0053](0053-rules-that-match-a-query.md) amends this ADR.

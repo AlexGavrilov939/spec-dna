@@ -112,3 +112,31 @@ Consequences:
 - Good: the [amendment of 2026-12-16 of ADR 0045](0045-the-adopt-flow-and-the-binding-rules.md#2026-12-16-a-limit-for-the-rules-and-top-files) gives each rule and top file a line in each output, so the recorded calls are no longer the only sign that they reach an agent.
 - Bad: no rule of the tag reads the recorded `context` calls. The report gives their counts.
 - Bad: the floor of the control set is its count before the build. It shows a search that fits the trial tasks, and it does not show a better search.
+
+### 2026-12-17: the decision set and the right-answer rule
+
+Status: accepted under the owner's word of 2026-12-17.
+
+The first batch of the build (2026-12-17) failed the rule "Right" with 52 right answers of B against 58 of A. The owner decided that one fix and one confirming batch follow. This applies in place of "The batch" and "The rules", where they differ:
+
+- The batch has 24 tasks: the 12 tasks of the trial, and the 12 new tasks that the control set of the search gate uses. The key of the new tasks was checked on 2026-12-15, and no model ran it before this batch. The SHA-256 of the file of the new tasks starts with `dc064959b96e3125`. Each task has 6 runs in each arm, so the batch has 288 runs.
+- The decision uses the 12 new tasks only: 72 runs in each arm. The 12 old tasks run in the same batch for the report. The report gives the same table for them next to the first.
+- Arm B is the migrated tree of the trial with its 100 placeholder files removed, as the trial removed them. Then `upgrade` and `adopt` with the answers of the owner run. The path map is made again from the renames of git and the aliases of that tree.
+- The grader gets no arm label. A path of the tree of a run does not reach it.
+- Each rule below must hold on the new set:
+
+| Rule | Exact test |
+| --- | --- |
+| Cheaper | As before: R is 0.90 or less, and the upper bound of the 95% interval is below 1.00 |
+| Governing documents | The runs of B that miss 1 or more governing documents: not more than in A |
+| Wrong answers and stale rules | The wrong answers of B: not more than in A. The runs of B that give an outdated rule as current: not more than in A |
+| Right | The right answers of B: not fewer than the right answers of A minus 3 (of 72) |
+
+- A run with no grade counts as wrong and as missed. A run that fails for a reason of the system (no result, an API error, a timeout) runs again once, with the same task, arm and run number. A second failure stays as a failed run.
+- There is no second batch for a better result. If a rule fails, there is no merge and no tag.
+
+Consequences:
+
+- Good: the decision set did not shape the build, because no model ran it and the search gate reads only its total.
+- Bad: the margin of 3 right answers is a rule that we write after a failed batch. The first batch had a difference of 6, so the margin does not make the rule easy.
+- Bad: the new tasks are lookup tasks of the same corpus, so the batch still has one corpus, one agent model and one grader.

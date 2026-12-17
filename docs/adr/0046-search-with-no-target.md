@@ -154,3 +154,7 @@ Consequences:
 
 - Good: each rule and top file for each target is in each search.
 - Bad: with many such documents, a search can be over its budget.
+
+### 2026-12-17: the rules that match a search
+
+[ADR 0053](0053-rules-that-match-a-query.md) amends "The form", "The agent text", "Consequences" and the amendments of 2026-12-15 and 2026-12-16 of this ADR. A search serves the sections of a rule or top file that matches, and the line tells the agent to read a rule marked `not the text`.
