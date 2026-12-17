@@ -603,8 +603,8 @@ This rule applies to a request with a target or a `--path` and with `--query` ([
 
 The documents that match come first in the first tier, the best first: by the score of their best section, then in the order of the layers. A document that matches is served in one of 2 ways:
 
-- In full, when its full text, less its id line and its read line, fits in the room of the share. A title section that it takes is in `matched`, and `title_section` is null.
-- Else in its short entry. Each of its sections that match is in the entry in full while the share has room, by score and then in the order of the document. A section that does not fit is not there, and a later section can fit.
+- In full, when its full text, less its id line and its read line, fits in the room of the share.
+- Else in its short entry. Each of its sections that match is in the entry in full while the share has room, by score and then in the order of the document. A section that does not fit is not there, and a later section can fit. A title section that this step takes is in `matched`, and `title_section` is null.
 
 #### The packing of the short entries
 
