@@ -210,7 +210,7 @@ fn the_skill_verdicts_agree_with_the_release_table() {
             .lines()
             .find(|l| l.contains("evals of the skills"))
             .expect("the line of the skills");
-        let (gain, none) = line.split_once("passed run. ").expect("2 groups");
+        let (gain, none) = line.split_once(". ").expect("2 groups");
         let group = if verdict == "on" { gain } else { none };
         assert!(group.contains(&format!("`{name}`")), "README.md: {name}");
     }

@@ -16,7 +16,7 @@ When AI agents write a large part of the code, the specifications are the main i
 
 1. An agent changes a decision that the team accepted. For example, it edits the text of an accepted decision so that the text agrees with its new code. A review can miss this edit.
 2. References go stale. A change renames a file or a function, but a document still names the old one.
-3. Documents grow. Each task adds text, and nobody removes it. An agent reads whole long files to find one rule, and each task costs more tokens.
+3. Documents grow. Each task adds text, and nobody removes it. An agent reads whole long files to find one rule.
 4. Proposals and plans stay in the tree after the work. An agent cannot tell them from the current truth.
 
 spec-dna gives each change a process and treats the specifications as code. Each document has a type and a stable id. Each requirement has a key and a hash. A check compares each change with its base and reports the change that breaks a rule. The profile says if it also stops it. A change has its own folder, and `finish` deletes the folder when the change is complete.

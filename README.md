@@ -112,7 +112,7 @@ Run the install line again. Then run `spec-dna upgrade` on a clean tree, and com
 - spec-dna is at 0.x. A minor version can rename configuration keys. A diagnostic code keeps its meaning.
 - 2 private projects used it through several releases. That use found problems around approval, acceptance and merged work, which later releases fixed. It did not measure whether agents work better there.
 - In experiments on a synthetic project, 15 of 15 runs were correct with spec-dna, and 6 of 15 without it. The agents read more tokens with it. [Evidence](docs/evidence.md) gives the method and the limits.
-- In small evals of the skills, more runs passed the checks with `specify`, `tdd` and `post-mortem`, and `brainstorm`, `clarify` and `write-plan` cost less for each passed run. `execute`, `review`, `verify`, `finish` and `debug` are [`inconclusive`](docs/evidence.md#the-skill-evals).
+- In small evals of the skills, the verdict is `on` for `specify`, `tdd`, `post-mortem`, `brainstorm`, `clarify` and `write-plan`. `execute`, `review`, `verify`, `finish` and `debug` are [`inconclusive`](docs/evidence.md#the-skill-evals).
 - The measurement of the model team is [`inconclusive`](docs/evidence.md#the-model-team). On all its runs, the team with the advisor cost 1.5 to 1.9 times as much as the other setups, with no gain on the main measure.
 
 <!-- site: skip -->
