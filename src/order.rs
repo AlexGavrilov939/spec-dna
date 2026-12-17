@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use crate::config::Config;
-use crate::context::{Places, always_served};
+use crate::context::{PerRequest, Places, always_served, per_request};
 use crate::evidence::needs_evidence;
 use crate::json::{self, Obj};
 use crate::model::{Corpus, Doc, DocType};
@@ -58,6 +58,8 @@ pub struct Order {
     /// The path and the body characters of each document that `context` serves
     /// to each target.
     served: Vec<(String, u64)>,
+    /// The characters that one request carries for them, and their form.
+    per_request: PerRequest,
     /// The number of active requirements.
     requirements: usize,
     /// The ids of the active requirements that no summary pins.
@@ -72,6 +74,13 @@ pub struct Order {
 pub(crate) fn over_hard(cfg: &Config, d: &Doc) -> Option<u32> {
     let (_, hard) = cfg.budgets[d.ty as usize];
     (hard > 0 && d.parsed.body_chars > hard && !d.is_exempt_from_budgets()).then_some(hard)
+}
+
+/// The characters that one request carries for the rules and top files that
+/// `context` serves to each target, and their form, at `context.budget`. It runs
+/// no request.
+pub fn each_request(cfg: &Config, c: &Corpus) -> PerRequest {
+    per_request(c, &Places::new(c, cfg), cfg.context_budget)
 }
 
 /// Reads the order of a tree.
@@ -105,7 +114,9 @@ pub fn measure(cfg: &Config, c: &Corpus) -> Order {
         .collect();
     no_budget.sort_by(|a, b| b.chars.cmp(&a.chars).then_with(|| a.path.cmp(&b.path)));
 
-    let served = always_served(c, &Places::new(c, cfg))
+    let places = Places::new(c, cfg);
+    let per_request = per_request(c, &places, cfg.context_budget);
+    let served = always_served(c, &places)
         .into_iter()
         .map(|d| {
             let d = &c.docs[d as usize];
@@ -156,6 +167,7 @@ pub fn measure(cfg: &Config, c: &Corpus) -> Order {
         debt,
         no_budget,
         served,
+        per_request,
         requirements,
         unpinned,
         unread,
@@ -264,6 +276,15 @@ impl Order {
             documents(self.served.len()),
             self.served_chars()
         ));
+        lines.push(format!(
+            "  each request: {} characters, {}",
+            self.per_request.characters,
+            if self.per_request.short {
+                "short entries"
+            } else {
+                "in full"
+            }
+        ));
         if list {
             lines.extend(
                 self.served
@@ -321,9 +342,22 @@ impl Order {
                 "largest",
                 &json::array(self.no_budget.iter().take(LARGEST).map(entry)),
             );
+        let per_request = Obj::new()
+            .num("characters", self.per_request.characters)
+            .num("share", self.per_request.share)
+            .str(
+                "mode",
+                if self.per_request.short {
+                    "short"
+                } else {
+                    "full"
+                },
+            )
+            .end();
         let mut served = Obj::new()
             .num("documents", self.served.len())
-            .num("characters", self.served_chars());
+            .num("characters", self.served_chars())
+            .raw("per_request", &per_request);
         let mut coverage = Obj::new()
             .num("pinned", self.pinned())
             .num("requirements", self.requirements)

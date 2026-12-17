@@ -1284,3 +1284,178 @@ fn json_of_a_plan_that_fails_names_each_document() {
     );
     assert_eq!(status(&r), "");
 }
+
+// The note of the share (ADR 0045, amendment of 2026-12-16) ---------------------
+//
+// The tests never write the value of the share. They read the share and the
+// numbers from `order.after` of the `--json` output, and they use fixtures that
+// are far from the share: under 1,000 characters of rules, or over 13,000.
+
+/// 3 procedures of about 4,600 characters each. When the answers make them
+/// rules, the full text of the rules and top files is far over the share.
+fn heavy() -> Repo {
+    let r = Repo::with_config(&config("standard", ""));
+    for name in ["alpha", "beta", "gamma"] {
+        r.write(
+            &format!("docs/procedures/{name}.md"),
+            &doc(
+                "status: active",
+                &format!(
+                    "# Pump {name}\n\n## Steps\n\n{}\n",
+                    "Open the inlet and start the pump. ".repeat(130)
+                ),
+            ),
+        );
+    }
+    r.commit("base");
+    r
+}
+
+const HEAVY_ANSWERS: &str = "[types]\n\"procedures/alpha\" = \"rule\"\n\"procedures/beta\" = \"rule\"\n\"procedures/gamma\" = \"rule\"\n";
+
+const NOTE_START: &str = "note: the rules and top files for each target have ";
+
+/// The part of the `--json` output of a run from `order.after`.
+fn after_of(json: &str) -> &str {
+    json.split("\"after\":{")
+        .nth(1)
+        .unwrap_or_else(|| panic!("no order.after in: {json}"))
+}
+
+/// The first number after `"key":` in a text.
+fn number_after(text: &str, key: &str) -> usize {
+    let pat = format!("\"{key}\":");
+    let at = text
+        .find(&pat)
+        .unwrap_or_else(|| panic!("no key {key}: {text}"))
+        + pat.len();
+    text[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap()
+}
+
+/// The `mode` of `per_request` in a part of the JSON output.
+fn mode_after(text: &str) -> String {
+    let at = text.find("\"per_request\":{").expect("a key per_request");
+    let part = &text[at..];
+    let from = part.find("\"mode\":\"").expect("a key mode") + "\"mode\":\"".len();
+    part[from..].split('"').next().unwrap().to_string()
+}
+
+#[test]
+fn adopt_warns_when_the_answers_make_the_tier_short() {
+    let r = heavy();
+    let before = head(&r);
+    let file = answers(&r, HEAVY_ANSWERS);
+    let (code, json, err) = adopt(&r, &["--dry-run", "--json", "--answers", &file]);
+    assert_eq!(code, 0, "{json}{err}");
+    // The numbers are those of `order.after`.
+    let after = after_of(&json);
+    assert_eq!(mode_after(after), "short", "{json}");
+    let per = &after[after.find("\"per_request\":{").unwrap()..];
+    let (short_chars, share) = (number_after(per, "characters"), number_after(per, "share"));
+    let (code, out, err) = adopt(&r, &["--dry-run", "--answers", &file]);
+    assert_eq!(code, 0, "{out}{err}");
+    let note = out
+        .lines()
+        .find(|l| l.starts_with(NOTE_START))
+        .unwrap_or_else(|| panic!("no note: {out}"));
+    let full: usize = note[NOTE_START.len()..]
+        .split(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(full > share, "{note}");
+    assert_eq!(
+        note,
+        format!(
+            "{NOTE_START}{full} characters in full, over the share of {share}; each request gets them as short entries, {short_chars} characters"
+        )
+    );
+    // The line `each request` of the state after the changes.
+    let state = out.split("stats --order after:").nth(1).unwrap();
+    assert!(
+        state.contains(&format!(
+            "each request: {short_chars} characters, short entries\n"
+        )),
+        "{out}"
+    );
+    // `--json` has the note in `notes`.
+    assert!(json.contains("\"notes\":["), "{json}");
+    // The JSON string has the text with no `note: `.
+    assert!(
+        json.contains(&format!("\"{}", &note["note: ".len()..])),
+        "{json}"
+    );
+    // A dry run writes nothing.
+    assert_eq!(status(&r), "");
+    assert_eq!(head(&r), before);
+    assert!(exists(&r, "docs/procedures/alpha.md"));
+    assert!(!exists(&r, "docs/rules"));
+    // A run that writes gives the same note.
+    let out = adopt_with(&r, HEAVY_ANSWERS);
+    assert!(out.lines().any(|l| l == note), "{out}");
+    assert!(exists(&r, "docs/rules/alpha.md"));
+}
+
+#[test]
+fn adopt_gives_no_note_inside_the_share() {
+    let r = project("standard", "", &[]);
+    let file = answers(&r, ANSWERS);
+    let (code, out, err) = adopt(&r, &["--dry-run", "--answers", &file]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains(NOTE_START), "{out}");
+    let state = out.split("stats --order after:").nth(1).unwrap();
+    assert!(state.contains("always served: 2 documents"), "{out}");
+    assert!(
+        state
+            .lines()
+            .any(|l| l.trim_start().starts_with("each request: ")
+                && l.ends_with(" characters, in full")),
+        "{out}"
+    );
+    let (code, json, err) = adopt(&r, &["--dry-run", "--json", "--answers", &file]);
+    assert_eq!(code, 0, "{json}{err}");
+    assert_eq!(mode_after(after_of(&json)), "full", "{json}");
+    assert!(!json.contains(NOTE_START), "{json}");
+    // The run that writes has no note either.
+    let out = adopt_with(&r, ANSWERS);
+    assert!(!out.contains(NOTE_START), "{out}");
+}
+
+#[test]
+fn a_run_with_no_change_gives_no_note() {
+    let r = heavy();
+    let out = adopt_with(&r, HEAVY_ANSWERS);
+    assert!(out.contains(NOTE_START), "{out}");
+    r.commit("adopt");
+    // The tier is still over its share, and the run changes no document.
+    let (code, stats, err) = r.run(&["stats", "--order"]);
+    assert_eq!(code, 0, "{stats}{err}");
+    assert!(stats.contains(" characters, short entries\n"), "{stats}");
+    let before = head(&r);
+    let out = adopt_with(&r, HEAVY_ANSWERS);
+    assert!(out.contains("nothing to change"), "{out}");
+    assert!(!out.contains(NOTE_START), "{out}");
+    let file = answers(&r, HEAVY_ANSWERS);
+    let (code, json, err) = adopt(&r, &["--dry-run", "--json", "--answers", &file]);
+    assert_eq!(code, 0, "{json}{err}");
+    assert!(!json.contains(NOTE_START), "{json}");
+    assert_eq!(status(&r), "");
+    assert_eq!(head(&r), before);
+    // A project with no candidate and no change has no note.
+    let held = "\n[budgets]\ngrowth = 0\namendment-growth = 4000\n";
+    let r = Repo::with_config(&config("standard", held));
+    r.write(
+        "docs/procedures/flush.md",
+        &doc("status: active", "# Flush\n\n## Steps\n\nOpen.\n"),
+    );
+    r.commit("base");
+    let (code, out, err) = adopt(&r, &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains(NOTE_START), "{out}");
+}

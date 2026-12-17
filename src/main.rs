@@ -158,7 +158,8 @@ writes. spec-dna.toml changes in a run with no document change only. If one
 change of the answers cannot be made or fails a check, adopt writes nothing
 and names the document: set it to \"keep\". It stages the files, never commits
 and never deletes a document. At the end it prints stats --order before and
-after. --json prints one object in place of the text. Without a terminal, and
+after, and a note if, after the change, context gives the rules and top files of
+each target as short entries. --json prints one object in place of the text. Without a terminal, and
 with --json, it needs --answers or --dry-run. Exit codes: 0 done or nothing to
 change, 1 a tree that is not clean, a change that cannot be made or a path
 that adopt does not write, 2 usage, 3 configuration, pin or no project, 4 git
@@ -262,7 +263,12 @@ inactive documents that match (superseded, retired, rejected or closed). With
 --group, it serves no document of an area outside the group, and it counts
 them in one line; a target that names such a document serves it. With a
 target, a superseded, retired or rejected document is only listed, unless
---include-inactive is set or the target names it.",
+--include-inactive is set or the target names it. The rules and top files of
+each request are in full only inside a share of the budget that remains after
+the started change. Above it, each one is a short entry: its id and title, its
+headings and its title section. Read the rest with show <id>. No rule or top
+file drops out of the output, also with --budget 0. A search has no share, and
+the lines of its first list are never cut.",
     ),
     (
         "show",
@@ -583,7 +589,8 @@ With --order, prints how ordered the corpus of the working tree is: the budget
 debt (the documents and the characters over the hard budget, by type), the
 documents that no debt reaches, because their type has no budget or they have
 no valid type (their count, their characters and the 3 largest), the
-documents that `context` serves to each target (count and characters), the
+documents that `context` serves to each target (count and characters, and the
+characters that each request gives them, in full or as short entries), the
 share of active requirements that a summary pins, and the number of
 unread requirement lines, which `check` does not read (SD806). --list names
 each item. It has no threshold, and its exit code is no gate.

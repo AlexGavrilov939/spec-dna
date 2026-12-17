@@ -267,6 +267,7 @@ tests/fixtures/eval-records/         COR
 tests/eval_pack.rs, tests/eval_pack_rest.rs   INI
 tests/eval_pack_pilot/, tests/fixtures/eval-solutions/   INI: the reference and the wrong solutions that prove the checks of the pack
 tests/context_layers.rs              CTX
+tests/context_short.rs               CTX: the share of the rules and top files and the short entries. TST: the golden file of the base, tests/golden/context-short/fits.txt, and its fixture, tests/fixtures/context-short/
 tests/outline.rs                     CTX
 tests/fixtures/outline/, tests/golden/outline/   CTX
 tests/common/import.rs               TST: the fixture projects of `import`

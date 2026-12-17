@@ -1241,7 +1241,11 @@ fn parse_units(json: &str) -> Vec<(String, String, bool)> {
         let at = u.find(&format!("\"{key}\":\"")).unwrap() + key.len() + 4;
         u[at..].split('"').next().unwrap().to_string()
     };
-    json.split("{\"id\":\"")
+    // The key `short` has items with an `id` too: read only the units.
+    json.split("\"units\":[")
+        .last()
+        .unwrap()
+        .split("{\"id\":\"")
         .skip(1)
         .map(|u| {
             let u = format!("{{\"id\":\"{u}");
@@ -2655,7 +2659,20 @@ fn a_code_path_of_a_mature_project_gets_the_summary_of_its_area_at_each_budget()
     let r = mature_graph(Shape::default());
     for budget in [4_000, 8_000, 12_000, 20_000] {
         let m = measure_args(&r, &["--path", SLEW], budget);
-        assert!(m.is_full(MOUNTS), "{budget}: {:?}", m.tier);
+        if budget == 4_000 {
+            // The full text of the rules of this tree is 2,975 characters. It is
+            // over the share of 4,000 characters (2,000), so the rules are
+            // short entries. They take their room first, and the title section
+            // of `mounts` is a stub line. At each other budget, the rules fit in
+            // the share and the output is the output of 0.9.3.
+            assert!(
+                m.has(MOUNTS) && !m.is_full(MOUNTS),
+                "{budget}: {:?}",
+                m.tier
+            );
+        } else {
+            assert!(m.is_full(MOUNTS), "{budget}: {:?}", m.tier);
+        }
     }
 }
 
@@ -2664,10 +2681,21 @@ fn a_code_path_gets_the_summary_of_its_area_with_40_rule_sections() {
     let r = mature_graph(MANY_RULES);
     for budget in [4_000, 8_000, 12_000] {
         let m = measure_args(&r, &["--path", SLEW], budget);
-        assert!(m.is_full(MOUNTS), "{budget}: {:?}", m.tier);
-        // The cap of the rules leaves more room, so the tier serves 3 title
-        // sections in full at 8,000. `product` comes last in the fill order,
-        // and it gets no line there.
+        // The full text of the rules is 11,676 characters, over the share at
+        // each budget of the loop. The rules are short entries and take their
+        // room first. So at 4,000 the title section of `mounts` is a stub line,
+        // and at 8,000 and 12,000 it is in full.
+        if budget == 4_000 {
+            assert!(
+                m.has(MOUNTS) && !m.is_full(MOUNTS),
+                "{budget}: {:?}",
+                m.tier
+            );
+        } else {
+            assert!(m.is_full(MOUNTS), "{budget}: {:?}", m.tier);
+        }
+        // The tier has these title sections at least. `product` comes last in
+        // the fill order, so it can get no line at 4,000.
         let listed: &[&str] = match budget {
             12_000 => &TITLES,
             8_000 => &TITLES[1..],
@@ -2702,9 +2730,16 @@ fn a_title_over_a_quarter_of_the_budget_gives_the_floor_of_the_stub_lines() {
         ..MANY_RULES
     });
     // The title section of `mounts` is over 1,000 characters, a quarter of
-    // 4,000. The floor then has the room of the 4 stub lines only.
+    // 4,000. The floor then has the room of the stub lines only. The rules of
+    // this tree are short entries (their full text is 11,676 characters, over
+    // the share of 2,000), and they take their room first. The tier has the room
+    // of 3 stub lines, and `product`, last in the fill order, gets none.
     let tier = measure_args(&r, &["--path", SLEW], 4_000).tier;
-    assert_eq!(tier, TITLES.map(|id| (id.to_string(), false)));
+    let stubs: Vec<(String, bool)> = TITLES[1..]
+        .iter()
+        .map(|id| (id.to_string(), false))
+        .collect();
+    assert_eq!(tier, stubs);
     // The size of that title section, from an output that has each section.
     let (_, json, _) = r.run(&["context", "--path", SLEW, "--budget", "1000000", "--json"]);
     let chars: usize = json
@@ -3014,18 +3049,22 @@ fn fnv(state: u64, text: &str) -> u64 {
     })
 }
 
+/// The budgets of `digest_under_query`.
+const DIGEST_BUDGETS: [u32; 11] = [
+    300, 1_000, 1_250, 2_000, 4_000, 8_000, 12_000, 16_000, 16_500, 20_500, 24_000,
+];
+
 /// One digest of what `context <args> --query <query>` prints, in text and
-/// with `--json`, for 5 queries and 11 budgets. The last query has no term.
-/// The digest masks the text of the version, but `estimated_tokens` of
-/// `--json` still counts its length.
-fn digest_under_query(r: &Repo, args: &[&str]) -> u64 {
+/// with `--json`, for 5 queries and the budgets of `DIGEST_BUDGETS` that are
+/// `at` or above (`above`), or below it. The last query has no term. The
+/// digest masks the text of the version, but `estimated_tokens` of `--json`
+/// still counts its length.
+fn digest_under_query(r: &Repo, args: &[&str], at: u32, above: bool) -> u64 {
     // `run` commits the tree once.
     r.run(&["check", "--all"]);
     let mut state = 0xcbf2_9ce4_8422_2325;
     for query in ["faults", "dawn", "keep this", "unit", ""] {
-        for budget in [
-            300, 1_000, 1_250, 2_000, 4_000, 8_000, 12_000, 16_000, 16_500, 20_500, 24_000,
-        ] {
+        for budget in DIGEST_BUDGETS.into_iter().filter(|&b| (b >= at) == above) {
             let b = budget.to_string();
             for json in [false, true] {
                 let mut all = vec!["context"];
@@ -3043,25 +3082,47 @@ fn digest_under_query(r: &Repo, args: &[&str]) -> u64 {
     state
 }
 
-/// The digests of a request with `--query`. D101 (ADR 0035, amendment of
-/// 2026-11-28) did not change them. A change of the output of `context` that is
-/// meant for these requests changes these values: in 0.10.0, the cap of the
-/// rules (ADR 0045) and the weight of the title (ADR 0046). A version of
-/// another length also changes them: `estimated_tokens` of `--json` counts the
-/// bytes of the object, which holds `version`. The test prints each value.
+/// The digests of a request with `--query`, for the budgets at which the first
+/// tier (the rules and top files) fits in its share (ADR 0045, amendment of
+/// 2026-12-16). There the output is the output of before the share, so these
+/// values are the values of 0.9.3 (commit 70fa9f70) for the same budgets. D101
+/// (ADR 0035, amendment of 2026-11-28) did not change them. A change of the
+/// output of `context` that is meant for these requests changes these values:
+/// in 0.10.0, the weight of the title (ADR 0046). A version of another length
+/// also changes them: `estimated_tokens` of `--json` counts the bytes of the
+/// object, which holds `version`. The test prints each value.
 const BEFORE_D101: [(&str, u64); 12] = [
-    ("mature, path", 0x3241_26d0_37d0_fae5),
-    ("mature, positional path", 0x3241_26d0_37d0_fae5),
-    ("mature, folder", 0xb191_2380_b70d_dcef),
-    ("mature, target and path", 0x486c_cac2_c4a1_d83e),
-    ("mature, target", 0x5391_8110_b5a7_2399),
-    ("many rules, path", 0x2207_5365_1af8_f101),
-    ("applies, path with no citation", 0x5a5a_49d4_d199_a8bc),
-    ("applies, 2 paths", 0x4f36_618c_481b_343a),
-    ("sized, path", 0xb79a_962d_06b2_b137),
+    ("mature, path", 0xdc75_4054_f37c_b53c),
+    ("mature, positional path", 0xdc75_4054_f37c_b53c),
+    ("mature, folder", 0x8281_74dd_5dbb_adb0),
+    ("mature, target and path", 0xa7a9_ada1_43a4_e493),
+    ("mature, target", 0x5573_a147_3b65_9768),
+    ("many rules, path", 0xc831_e7d8_7c34_3942),
+    ("applies, path with no citation", 0xb34d_495c_3202_08c2),
+    ("applies, 2 paths", 0x8c0c_7c97_5273_6007),
+    ("sized, path", 0x5acd_a511_bbff_b9e9),
     ("crowded, path", 0x30c4_5bf6_1e54_ec4c),
-    ("repro-1 of a query, path", 0xfba8_92f2_5619_5217),
-    ("repro-2 of a query, path", 0xb549_f1c4_a6b1_b228),
+    ("repro-1 of a query, path", 0x3da9_4c42_0e30_1ab4),
+    ("repro-2 of a query, path", 0x8c92_daee_e052_cf20),
+];
+
+/// The digests of the same requests for the budgets below the budget of the
+/// first tier. There the first tier is over its share, so it is short entries,
+/// which replace the stub lines and the sections of its documents, and the
+/// other sections have less room. These values are new in 0.10.0. The tree of
+/// `crowded` has no rule, so it has no such budget.
+const WITH_SHORT_ENTRIES: [(&str, u64); 11] = [
+    ("mature, path", 0x3588_d338_2276_7348),
+    ("mature, positional path", 0x3588_d338_2276_7348),
+    ("mature, folder", 0xeefb_1e1e_84e0_3c7e),
+    ("mature, target and path", 0xa1f7_788e_ee94_2a1f),
+    ("mature, target", 0x83fd_9d48_c329_976b),
+    ("many rules, path", 0x7d12_ecde_821d_038f),
+    ("applies, path with no citation", 0xe585_6b14_9567_9373),
+    ("applies, 2 paths", 0x76c6_561b_b732_7a6a),
+    ("sized, path", 0xac4f_11a1_1b13_d1cb),
+    ("repro-1 of a query, path", 0xc476_b218_285c_b8ef),
+    ("repro-2 of a query, path", 0xb955_81a2_6ccb_a952),
 ];
 
 #[test]
@@ -3077,28 +3138,44 @@ fn a_request_with_a_query_gets_the_output_from_before_d101() {
     let repro_1 = drive_tree(QUERY_REPRO_1, true);
     let repro_2 = drive_tree(QUERY_REPRO_2, true);
     let target = "requirements/telescopes/pointing";
-    let requests: [(&Repo, &[&str]); 12] = [
-        (&mature, &["--path", SLEW]),
-        (&mature, &[SLEW]),
-        (&mature, &["--path", "src/mount/"]),
-        (&mature, &[target, "--path", SLEW]),
-        (&mature, &[target]),
-        (&many, &["--path", SLEW]),
-        (&applies, &["--path", LAMP]),
-        (&applies, &["--path", SLEW, "--path", LAMP]),
-        (&sized, &[DRIVE]),
-        (&crowded, &["src/drive.py"]),
-        (&repro_1, &[DRIVE]),
-        (&repro_2, &[DRIVE]),
+    // The least budget of `DIGEST_BUDGETS` at which the first tier fits in its
+    // share, for each request. Its full text is 2,975 characters for the
+    // trees of the mature graph (4,000 gives a share of 2,000), 11,676 with
+    // many rules, 493 for `sized`, 2,449 and 9,991 for the 2 repros, and the
+    // tree of `crowded` has no rule.
+    let requests: [(&Repo, &[&str], u32); 12] = [
+        (&mature, &["--path", SLEW], 8_000),
+        (&mature, &[SLEW], 8_000),
+        (&mature, &["--path", "src/mount/"], 8_000),
+        (&mature, &[target, "--path", SLEW], 8_000),
+        (&mature, &[target], 8_000),
+        (&many, &["--path", SLEW], 24_000),
+        (&applies, &["--path", LAMP], 8_000),
+        (&applies, &["--path", SLEW, "--path", LAMP], 8_000),
+        (&sized, &[DRIVE], 1_000),
+        (&crowded, &["src/drive.py"], 0),
+        (&repro_1, &[DRIVE], 8_000),
+        (&repro_2, &[DRIVE], 20_500),
     ];
-    let got: Vec<(&str, u64)> = requests
+    let fits: Vec<(&str, u64)> = requests
         .iter()
         .zip(BEFORE_D101)
-        .map(|((r, args), (name, _))| (name, digest_under_query(r, args)))
+        .map(|((r, args, at), (name, _))| (name, digest_under_query(r, args, *at, true)))
+        .collect();
+    let short: Vec<(&str, u64)> = requests
+        .iter()
+        .zip(BEFORE_D101)
+        .filter(|((_, _, at), _)| *at > 0)
+        .map(|((r, args, at), (name, _))| (name, digest_under_query(r, args, *at, false)))
         .collect();
     // `cargo test -- --nocapture` shows each value.
-    for (name, digest) in &got {
+    for (name, digest) in &fits {
         println!("    (\"{name}\", {digest:#018x}),");
     }
-    assert_eq!(got, BEFORE_D101);
+    println!("--");
+    for (name, digest) in &short {
+        println!("    (\"{name}\", {digest:#018x}),");
+    }
+    assert_eq!(fits, BEFORE_D101);
+    assert_eq!(short, WITH_SHORT_ENTRIES);
 }

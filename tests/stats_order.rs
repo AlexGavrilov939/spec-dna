@@ -57,19 +57,32 @@ fn an_empty_project_gives_zeros_and_no_share() {
             "budget debt: 0 documents, 0 characters over the hard budget\n",
             "no budget: 0 documents\n",
             "always served: 0 documents, 0 characters\n",
+            "  each request: 0 characters, in full\n",
             "coverage: n/a (no active requirement)\n",
             "unread requirement lines: 0\n",
         )
     );
+    // The share is a number that the test does not write.
+    let json = order(&r, &["--json"]);
+    let at = json.find("\"share\":").expect("a key share") + "\"share\":".len();
+    let share: String = json[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    assert!(share.parse::<usize>().unwrap() > 0, "{json}");
     assert_eq!(
-        order(&r, &["--json"]),
-        concat!(
-            r#"{"budget_debt":{"documents":0,"over":0,"types":[]},"#,
-            r#""no_budget":{"documents":0,"characters":0,"largest":[]},"#,
-            r#""always_served":{"documents":0,"characters":0},"#,
-            r#""coverage":{"pinned":0,"requirements":0,"percent":null},"#,
-            r#""unread_requirements":{"lines":0}}"#,
-            "\n",
+        json,
+        format!(
+            concat!(
+                r#"{{"budget_debt":{{"documents":0,"over":0,"types":[]}},"#,
+                r#""no_budget":{{"documents":0,"characters":0,"largest":[]}},"#,
+                r#""always_served":{{"documents":0,"characters":0,"#,
+                r#""per_request":{{"characters":0,"share":{},"mode":"full"}}}},"#,
+                r#""coverage":{{"pinned":0,"requirements":0,"percent":null}},"#,
+                r#""unread_requirements":{{"lines":0}}}}"#,
+                "\n",
+            ),
+            share
         )
     );
 }
@@ -192,6 +205,8 @@ fn served(r: &Repo) -> Vec<String> {
         .skip_while(|l| !l.starts_with("always served:"))
         .skip(1)
         .take_while(|l| l.starts_with("  "))
+        // The line `each request` is not an item.
+        .filter(|l| !l.starts_with("  each request: "))
         .map(|l| l.trim().split(':').next().unwrap().to_string())
         .collect()
 }
@@ -275,9 +290,12 @@ fn the_characters_of_the_served_documents_are_their_body_characters() {
         line(&one, "always served:"),
         format!("always served: 1 document, {chars} characters")
     );
+    assert!(order(&r, &["--list", "--json"]).contains(&format!(
+        "\"always_served\":{{\"documents\":1,\"characters\":{chars},\"per_request\":{{"
+    )),);
     assert!(
         order(&r, &["--list", "--json"]).contains(&format!(
-            "\"always_served\":{{\"documents\":1,\"characters\":{chars},\"items\":[{{\"path\":\"docs/rules/plain.md\",\"characters\":{chars}}}]}}"
+            "\"mode\":\"full\"}},\"items\":[{{\"path\":\"docs/rules/plain.md\",\"characters\":{chars}}}]}}"
         )),
     );
 }
@@ -541,7 +559,9 @@ fn a_document_of_a_type_with_no_budget_shows_on_its_own_line() {
     // document in a list.
     let lines: Vec<&str> = out.lines().collect();
     assert!(lines[1].starts_with("no budget:"), "{out}");
-    assert_eq!(lines.len(), 5, "{out}");
+    // 5 lines and the line `each request`, which `always served` has also
+    // with no document.
+    assert_eq!(lines.len(), 6, "{out}");
 }
 
 #[test]
@@ -691,7 +711,7 @@ fn list_names_each_document_that_has_no_budget_largest_first() {
     assert!(!json.contains("reference"), "{json}");
     // Without --list, no item.
     let out = order(&r, &[]);
-    assert_eq!(out.lines().count(), 5, "{out}");
+    assert_eq!(out.lines().count(), 6, "{out}");
     assert!(!order(&r, &["--json"]).contains("\"items\""));
 }
 
@@ -790,4 +810,224 @@ fn a_large_document_with_no_valid_type_is_on_the_line_too() {
         ),
         "{json}"
     );
+}
+
+// The line `each request` and the key `per_request` (ADR 0045, amendment of
+// 2026-12-16). The tests never write the value of the share: they read it from
+// the output, and their fixtures are far from it. A fixture that fits is under
+// 300 characters. A fixture that does not fit is over 15,000.
+
+/// The first number after `"key":` in a text.
+fn number_after(text: &str, key: &str) -> usize {
+    let pat = format!("\"{key}\":");
+    let at = text
+        .find(&pat)
+        .unwrap_or_else(|| panic!("no key {key}: {text}"))
+        + pat.len();
+    text[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap()
+}
+
+/// A rule of about `n` characters.
+fn big_rule(n: usize) -> String {
+    format!(
+        "---\nstatus: active\n---\n# A big rule\n\n## Part\n\n{}\n",
+        "word ".repeat(n / 5)
+    )
+}
+
+/// 2 rules and a top file of under 100 characters each, and a document that
+/// no rule names.
+fn fits() -> Repo {
+    let r = Repo::with_config(MIXED);
+    r.write("docs/rules/plain.md", &rule("", "mplain"));
+    r.write(
+        "docs/rules/star.md",
+        &rule("applies-to: [\"**\"]\n", "mstar"),
+    );
+    r.write(
+        "docs/product.md",
+        &top("applies-to: [\"**\"]\n", "mproduct"),
+    );
+    r.write(
+        "docs/requirements/pumps.md",
+        &requirements("active", "- **a**: The pump SHALL stop.\n"),
+    );
+    r.commit("base");
+    r
+}
+
+/// 3 rules of about 5,000 characters each.
+fn long() -> Repo {
+    let r = Repo::with_config(MIXED);
+    for name in ["a", "b", "c"] {
+        r.write(&format!("docs/rules/{name}.md"), &big_rule(5000));
+    }
+    r.write(
+        "docs/requirements/pumps.md",
+        &requirements("active", "- **a**: The pump SHALL stop.\n"),
+    );
+    r.commit("base");
+    r
+}
+
+#[test]
+fn the_line_each_request_and_the_key_per_request() {
+    for (r, words, mode) in [
+        (fits(), "in full", "full"),
+        (long(), "short entries", "short"),
+    ] {
+        let out = order(&r, &[]);
+        let lines: Vec<&str> = out.lines().collect();
+        let at = lines
+            .iter()
+            .position(|l| l.starts_with("always served: "))
+            .unwrap();
+        // The new line comes right after its line, and the old lines stay.
+        let each = lines[at + 1];
+        assert!(each.starts_with("  each request: "), "{out}");
+        assert!(each.ends_with(&format!(" characters, {words}")), "{out}");
+        assert!(lines[at + 2].starts_with("coverage: "), "{out}");
+        let chars: usize = each["  each request: ".len()..]
+            .split(' ')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let (docs, all) = {
+            let rest = &lines[at]["always served: ".len()..];
+            let docs: usize = rest.split(' ').next().unwrap().parse().unwrap();
+            let all: usize = rest
+                .split(", ")
+                .nth(1)
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap();
+            (docs, all)
+        };
+        // The key is in the object of `always_served`, after `characters`.
+        let json = order(&r, &["--json"]);
+        let share = number_after(&json[json.find("\"per_request\"").unwrap()..], "share");
+        assert!(share > 0, "{json}");
+        assert!(
+            json.contains(&format!(
+                "\"always_served\":{{\"documents\":{docs},\"characters\":{all},\"per_request\":{{\"characters\":{chars},\"share\":{share},\"mode\":\"{mode}\"}}}},\"coverage\":"
+            )),
+            "{json}"
+        );
+        // With `--list`, `items` comes after `per_request`.
+        let listed = order(&r, &["--list", "--json"]);
+        assert!(
+            listed.contains(&format!("\"mode\":\"{mode}\"}},\"items\":[{{\"path\":")),
+            "{listed}"
+        );
+        let text = order(&r, &["--list"]);
+        let list: Vec<&str> = text.lines().collect();
+        let at = list
+            .iter()
+            .position(|l| l.starts_with("always served: "))
+            .unwrap();
+        assert!(list[at + 1].starts_with("  each request: "), "{text}");
+        assert!(
+            list[at + 2..]
+                .iter()
+                .take_while(|l| l.starts_with("  "))
+                .all(|l| l.contains(".md: ")),
+            "{text}"
+        );
+    }
+}
+
+/// The characters that a text output of `context` uses, from its first line.
+fn used_of_text(out: &str) -> usize {
+    let first = out.lines().next().unwrap();
+    let at = first.find(" of ").unwrap();
+    first[..at].rsplit(' ').next().unwrap().parse().unwrap()
+}
+
+#[test]
+fn per_request_equals_what_context_adds() {
+    for (with, words) in [(fits(), "in full"), (long(), "short entries")] {
+        // The same project with no rule and no top file.
+        let without = Repo::with_config(MIXED);
+        without.write(
+            "docs/requirements/pumps.md",
+            &requirements("active", "- **a**: The pump SHALL stop.\n"),
+        );
+        without.commit("base");
+        let out = order(&with, &[]);
+        assert!(out.contains(&format!(" characters, {words}\n")), "{out}");
+        let json = order(&with, &["--json"]);
+        let wanted = number_after(&json[json.find("\"per_request\"").unwrap()..], "characters");
+        assert!(wanted > 0, "{json}");
+        // Both forms of `context`, at the same `context.budget`.
+        for args in [
+            &["context", "requirements/pumps"][..],
+            &["context", "requirements/pumps", "--json"],
+        ] {
+            let (code, a, err) = with.run(args);
+            assert_eq!(code, 0, "{a}{err}");
+            let (code, b, err) = without.run(args);
+            assert_eq!(code, 0, "{b}{err}");
+            let (used_a, used_b) = if args.contains(&"--json") {
+                (number_after(&a, "used"), number_after(&b, "used"))
+            } else {
+                (used_of_text(&a), used_of_text(&b))
+            };
+            assert_eq!(used_a - used_b, wanted, "{args:?}\n{a}\n{b}");
+        }
+    }
+}
+
+#[test]
+fn the_share_follows_context_budget() {
+    // A rule of about 3,000 characters: over the share of a budget of 2,000,
+    // and inside the share of a budget of 64,000.
+    let mut seen: Vec<(usize, usize, String, usize)> = Vec::new();
+    for budget in [2000usize, 4000, 8000, 16000, 64000] {
+        let r = Repo::with_config(&format!(
+            "profile = \"standard\"\n\n[context]\nbudget = {budget}\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
+        ));
+        r.write("docs/rules/a.md", &big_rule(3000));
+        r.commit("base");
+        let json = order(&r, &["--json"]);
+        let part = &json[json.find("\"per_request\"").unwrap()..];
+        let mode = part[part.find("\"mode\":\"").unwrap() + 8..]
+            .split('"')
+            .next()
+            .unwrap()
+            .to_string();
+        seen.push((
+            budget,
+            number_after(part, "share"),
+            mode,
+            number_after(part, "characters"),
+        ));
+    }
+    // The share is a constant part of the budget: it grows with it, and a
+    // budget of 2 times has a share of 2 times (to a rounding of 1).
+    for pair in seen.windows(2) {
+        assert!(pair[0].1 < pair[1].1, "{seen:?}");
+        if pair[1].0 == 2 * pair[0].0 {
+            assert!(pair[1].1.abs_diff(2 * pair[0].1) <= 1, "{seen:?}");
+        }
+    }
+    assert!(seen[0].1 > 0 && seen[0].1 <= seen[0].0, "{seen:?}");
+    // The form follows the share: short entries, then in full, once.
+    assert_eq!(seen[0].2, "short", "{seen:?}");
+    assert_eq!(seen[4].2, "full", "{seen:?}");
+    let modes: Vec<&str> = seen.iter().map(|s| s.2.as_str()).collect();
+    let first_full = modes.iter().position(|m| *m == "full").unwrap();
+    assert!(modes[first_full..].iter().all(|m| *m == "full"), "{seen:?}");
+    // In full, the line gives the full text: the same at each such budget.
+    let full: Vec<usize> = seen.iter().filter(|s| s.2 == "full").map(|s| s.3).collect();
+    assert!(full.windows(2).all(|w| w[0] == w[1]), "{seen:?}");
+    assert!(full[0] > 3000 && full[0] < 3500, "{seen:?}");
 }

@@ -1037,6 +1037,16 @@ fn notes(s: &State, plan: &Plan, after: &Corpus) -> Vec<String> {
             ));
         }
     }
+    // Over its share, the first tier is short entries in each request.
+    let each = order::each_request(s.cfg, after);
+    // A document with no section is a short entry also under the share: the
+    // note is for a full text over the share.
+    if each.short && each.full > each.share {
+        out.push(format!(
+            "the rules and top files for each target have {} characters in full, over the share of {}; each request gets them as short entries, {} characters",
+            each.full, each.share, each.characters
+        ));
+    }
     for x in &plan.changes {
         let (from, to) = (c.docs[x.d as usize].root, s.cfg.root_of(&x.to));
         if let Some(to) = to.filter(|&to| to != from) {

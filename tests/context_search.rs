@@ -1,5 +1,5 @@
-//! `spec-dna context --query` with no target (ADR 0046) and the cap of the
-//! rules in `context <target>` (ADR 0045, "The rules in `context`").
+//! `spec-dna context --query` with no target (ADR 0046) and the share of the
+//! rules in `context <target>` (ADR 0045, amendment of 2026-12-16).
 
 mod common;
 
@@ -268,6 +268,17 @@ fn the_output_stays_inside_the_budget() {
         );
     }
     r.commit("x");
+    // The lines of the first list are never cut (ADR 0046, amendment of
+    // 2026-12-16), so a budget below their size is not kept. The output at
+    // budget 0 has the first list and the notes only. The text below the first
+    // line is the test: the first line has the budget in it.
+    let below = |out: &str| out.lines().skip(1).collect::<Vec<_>>().join("\n");
+    let floor = below(&ok(
+        &r,
+        &["context", "--query", "flush drain", "--budget", "0"],
+    ))
+    .chars()
+    .count();
     for budget in [300usize, 500, 900, 1200, 1600, 3000, 8000] {
         let (code, out, err) = r.run(&[
             "context",
@@ -278,8 +289,8 @@ fn the_output_stays_inside_the_budget() {
         ]);
         assert_eq!(code, 0, "{out}{err}");
         assert!(
-            out.chars().count() <= budget,
-            "{budget}: {} {out}",
+            out.chars().count() <= budget || below(&out).chars().count() <= floor,
+            "{budget}: {} {floor} {out}",
             out.chars().count()
         );
         if budget < 1600 {
@@ -941,7 +952,10 @@ fn a_word_of_the_title_lifts_the_document() {
     );
 }
 
-// The cap of the rules (ADR 0045, "The rules in `context`").
+// The share of the rules and top files (ADR 0045, amendment of 2026-12-16). The
+// tests of the short entries are in `context_short.rs`. Here the rules are long,
+// so the first tier is over its share, and the tests count what the tier uses.
+// The value of the share is not here: each test reads it from `stats --order`.
 
 /// A rule with `n` sections of about `size` characters each.
 fn long_rule(title: &str, n: usize, size: usize) -> String {
@@ -952,8 +966,9 @@ fn long_rule(title: &str, n: usize, size: usize) -> String {
     out
 }
 
-/// The characters that the sections of rules take in a text output: the
-/// header and the text of a section in full, and the line of a stub.
+/// The characters that the first tier takes in a text output: the header and
+/// the text of a section in full, the line of a stub, the id line of a short
+/// entry and its line of headings.
 fn rule_cost(out: &str) -> usize {
     let mut total = 0;
     let mut in_rule = false;
@@ -961,16 +976,55 @@ fn rule_cost(out: &str) -> usize {
         if line.starts_with("<!--") {
             in_rule = line.starts_with("<!-- rules/");
         }
-        let stub = line.starts_with("- `rules/");
-        if in_rule && !line.is_empty() || stub {
+        let line_of_rules = line.starts_with("- `rules/") || line.starts_with("  sections: ");
+        if in_rule && !line.is_empty() || line_of_rules {
             total += line.chars().count() + 1;
         }
     }
     total
 }
 
+/// The characters of the id lines of the short entries and of the stub lines
+/// of the rules: the lines that no share cuts.
+fn id_cost(out: &str) -> usize {
+    out.lines()
+        .filter(|l| l.starts_with("- `rules/"))
+        .map(|l| l.chars().count() + 1)
+        .sum()
+}
+
 fn count(out: &str, start: &str) -> usize {
     out.lines().filter(|l| l.starts_with(start)).count()
+}
+
+/// The share of the rules and top files of the project, in characters, at the
+/// budget of its configuration.
+fn share_of(r: &Repo) -> usize {
+    r.commit("x");
+    let (code, out, err) = r.run(&["stats", "--order", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let at = out.find("\"share\":").expect("a key share") + "\"share\":".len();
+    out[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap()
+}
+
+/// A project whose `context.budget` is `budget`.
+fn repo_with_budget(budget: usize) -> Repo {
+    Repo::with_config(&format!("[context]\nbudget = {budget}\n{LAYERS}{ROOTS}"))
+}
+
+/// The tier uses its share, but its id lines. They are never cut, so they can
+/// be over the share. A few characters are for the end of a line.
+fn assert_inside_the_share(out: &str, share: usize) {
+    let cost = rule_cost(out);
+    assert!(
+        cost <= share.max(id_cost(out)) + 10,
+        "{cost} is over the share {share}\n{out}"
+    );
 }
 
 fn with_target(r: &Repo) {
@@ -988,49 +1042,40 @@ fn with_target(r: &Repo) {
 }
 
 #[test]
-fn long_rules_take_half_of_the_budget_at_most() {
-    let r = repo();
-    with_target(&r);
-    r.write("docs/rules/long.md", &long_rule("Long", 12, 600));
+fn long_rules_are_short_entries_inside_their_share_at_each_budget() {
     for budget in [2000usize, 4000, 8000] {
-        let out = ok(
-            &r,
-            &[
-                "context",
-                "requirements/valves",
-                "--budget",
-                &budget.to_string(),
-            ],
-        );
+        let r = repo_with_budget(budget);
+        with_target(&r);
+        r.write("docs/rules/long.md", &long_rule("Long", 12, 600));
+        let share = share_of(&r);
+        let out = ok(&r, &["context", "requirements/valves"]);
+        assert_inside_the_share(&out, share);
+        assert!(out.contains("SHALL close"), "{budget}: {out}");
+        // A short entry: the id line and the headings. No section in full and
+        // no stub line of the rule.
+        assert!(out.contains("- `rules/long` rule, "), "{budget}: {out}");
         assert!(
-            rule_cost(&out) <= budget / 2,
-            "{budget}: {}\n{out}",
-            rule_cost(&out)
+            out.contains("  sections: Part 0; Part 1; "),
+            "{budget}: {out}"
         );
-        assert!(out.contains("SHALL close"), "{out}");
-    }
-    let out = ok(&r, &["context", "requirements/valves"]);
-    // Some rule sections are in full, and each other one is a stub by id.
-    assert!(count(&out, "<!-- rules/long") >= 3, "{out}");
-    for i in 0..12 {
-        let id = format!("rules/long#part-{i}");
-        assert!(
-            out.contains(&format!("<!-- {id} h:")) || out.contains(&format!("- `{id}` h:")),
-            "{id}: {out}"
-        );
+        assert!(out.contains("; Part 11\n"), "{budget}: {out}");
+        assert_eq!(count(&out, "<!-- rules/long"), 0, "{budget}: {out}");
+        assert_eq!(count(&out, "- `rules/long#"), 0, "{budget}: {out}");
     }
 }
 
 #[test]
-fn the_cap_counts_stubs_and_full_sections_together() {
-    let r = repo();
+fn the_share_counts_the_id_line_the_headings_and_the_text_together() {
+    let r = repo_with_budget(6000);
     with_target(&r);
+    // 30 sections: the line of headings has 12 of them and `and 18 more`.
     r.write("docs/rules/many.md", &long_rule("Many", 30, 200));
-    let out = ok(&r, &["context", "requirements/valves", "--budget", "6000"]);
-    assert!(rule_cost(&out) <= 3000, "{}\n{out}", rule_cost(&out));
-    let stubs = count(&out, "- `rules/many");
-    let full = count(&out, "<!-- rules/many");
-    assert!(stubs > 5 && full > 2, "{full} {stubs}\n{out}");
+    let share = share_of(&r);
+    let out = ok(&r, &["context", "requirements/valves"]);
+    assert_inside_the_share(&out, share);
+    assert!(out.contains("; Part 11; and 18 more\n"), "{out}");
+    assert_eq!(count(&out, "- `rules/many`"), 1, "{out}");
+    assert_eq!(count(&out, "<!-- rules/many"), 0, "{out}");
 }
 
 #[test]
@@ -1040,54 +1085,67 @@ fn each_rule_document_keeps_a_line() {
     r.write("docs/rules/aaa.md", &long_rule("First", 40, 400));
     r.write("docs/rules/bbb.md", &long_rule("Second", 40, 400));
     r.write("docs/rules/ccc.md", &long_rule("Third", 3, 400));
+    let share = share_of(&r);
     for args in [
         &["context", "requirements/valves"][..],
         &["context", "requirements/valves", "--query", "valve"],
     ] {
         let out = ok(&r, args);
         for name in ["aaa", "bbb", "ccc"] {
-            assert!(out.contains(&format!("rules/{name}#")), "{name}: {out}");
+            assert!(out.contains(&format!("rules/{name}")), "{name}: {out}");
         }
-        assert!(rule_cost(&out) <= 4000, "{}\n{out}", rule_cost(&out));
+        assert_inside_the_share(&out, share);
     }
 }
 
 #[test]
-fn a_code_path_has_the_same_cap() {
-    let r = repo();
+fn a_code_path_has_the_same_share() {
+    let r = repo_with_budget(4000);
     r.write("src/valve.py", "def close():\n    pass\n");
     r.write("docs/rules/long.md", &long_rule("Long", 12, 600));
-    let out = ok(&r, &["context", "src/valve.py", "--budget", "4000"]);
-    assert!(rule_cost(&out) <= 2000, "{}\n{out}", rule_cost(&out));
-    let query = ok(
-        &r,
-        &[
-            "context",
-            "src/valve.py",
-            "--budget",
-            "4000",
-            "--query",
-            "word",
-        ],
-    );
-    assert!(rule_cost(&query) <= 2000, "{}\n{query}", rule_cost(&query));
+    let share = share_of(&r);
+    let out = ok(&r, &["context", "src/valve.py"]);
+    assert!(out.contains("- `rules/long` rule, "), "{out}");
+    assert_inside_the_share(&out, share);
+    let query = ok(&r, &["context", "src/valve.py", "--query", "word"]);
+    assert!(query.contains("- `rules/long` rule, "), "{query}");
+    assert_eq!(count(&query, "<!-- rules/long"), 0, "{query}");
+    assert_inside_the_share(&query, share);
 }
 
 #[test]
-fn rules_inside_the_cap_are_in_full() {
+fn rules_inside_the_share_are_in_full() {
     let r = repo();
     with_target(&r);
-    r.write("docs/rules/short.md", &long_rule("Short", 5, 300));
+    // About 600 characters: far under a quarter of the default budget.
+    r.write("docs/rules/short.md", &long_rule("Short", 3, 100));
     let out = ok(&r, &["context", "requirements/valves"]);
     assert_eq!(count(&out, "- `rules/short"), 0, "{out}");
-    assert_eq!(count(&out, "<!-- rules/short"), 6, "{out}");
+    assert_eq!(count(&out, "<!-- rules/short"), 4, "{out}");
+    assert!(!out.contains("rules and top files in short"), "{out}");
+}
+
+/// The characters that a text output of `context` uses, from its first line.
+fn used_of(out: &str) -> usize {
+    let first = out.lines().next().unwrap();
+    let at = first.find(" of ").expect("a first line with `N of M`");
+    first[..at].rsplit(' ').next().unwrap().parse().unwrap()
 }
 
 #[test]
-fn the_cap_reads_the_budget_that_the_started_change_leaves() {
+fn the_share_reads_the_budget_that_the_started_change_leaves() {
+    // A rule of a size between 2 shares: the share of the whole budget, and
+    // the share of the budget that the started change leaves. The test reads
+    // both from `stats --order`, so it holds for each value of the share.
+    let rule = |size: usize| {
+        format!(
+            "---\nstatus: active\n---\n# Long\n\n## Part\n\n{}\n",
+            "word ".repeat(size / 5)
+        )
+    };
     let r = Repo::with_config(ROOTS);
     r.write("src/valve.py", "def close():\n    pass\n");
-    r.write("docs/rules/long.md", &long_rule("Long", 12, 400));
+    r.write("docs/rules/long.md", &rule(1000));
     r.write(
         "docs/intent/close/intent.md",
         "---\nstatus: accepted\n---\n# Close\n\n## Problem\n\nWater runs.\n",
@@ -1099,28 +1157,73 @@ fn the_cap_reads_the_budget_that_the_started_change_leaves() {
             "- [ ] a step of the plan that is long.\n".repeat(60)
         ),
     );
+    let with = ok(&r, &["context", "src/valve.py"]);
+    assert!(with.contains("<!-- started change: close -->"), "{with}");
+    let without = ok(&r, &["context", "src/other.py"]);
+    let change = used_of(&with) - used_of(&without);
+    assert!(change > 1000, "{change}\n{with}");
+    let share_all = share_of(&r);
+    // The share of the budget that the change leaves: the same project with
+    // that budget and no change.
+    let other = repo_with_budget(8000 - change);
+    other.write("docs/rules/long.md", &rule(1000));
+    let share_left = share_of(&other);
+    assert!(share_left < share_all, "{share_left} {share_all}");
+    // The full text of the rule is in the middle of the 2 shares. It is the
+    // text of 1,000 characters, and what the first probe adds to it.
+    let aim = (share_all + share_left) / 2;
+    let probe = used_of(&ok(&r, &["context", "src/other.py", "--budget", "64000"]));
+    r.write("docs/rules/long.md", &rule(1000 + aim - probe));
+    let full = used_of(&ok(&r, &["context", "src/other.py", "--budget", "64000"]));
+    assert!(full.abs_diff(aim) < 20, "{full} {aim}");
+    // A path that the change does not name: the share of the whole budget, and
+    // the rule is in full.
+    let out = ok(&r, &["context", "src/other.py"]);
+    assert_eq!(count(&out, "<!-- rules/long#part"), 1, "{out}");
+    assert_eq!(count(&out, "- `rules/long`"), 0, "{out}");
+    // A path that it names: the share of what the change leaves, and the rule
+    // is a short entry.
     let out = ok(&r, &["context", "src/valve.py"]);
+    assert_eq!(count(&out, "<!-- rules/long#part"), 0, "{out}");
+    assert_eq!(count(&out, "- `rules/long` rule, "), 1, "{out}");
     assert!(out.contains("<!-- started change: close -->"), "{out}");
-    let change: usize = {
-        let mut total = 0;
-        let mut inside = false;
-        for line in out.lines() {
-            if line.starts_with("<!--") {
-                inside = line.starts_with("<!-- intent/");
-            }
-            if inside && !line.is_empty() || line.starts_with("- `intent/") {
-                total += line.chars().count() + 1;
-            }
-        }
-        total
-    };
-    assert!(change > 1000, "{change}\n{out}");
-    // The text of the change tier ends with its blank lines, so allow a few.
-    assert!(
-        rule_cost(&out) <= (8000 - change) / 2 + 20,
-        "{} {change}\n{out}",
-        rule_cost(&out)
+    assert_inside_the_share(&out, share_left);
+}
+
+#[test]
+fn the_first_list_of_a_search_is_never_cut() {
+    let r = repo();
+    for i in 0..120 {
+        r.write(
+            &format!("docs/rules/r{i:03}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Rule {i:03}"),
+                &[("Names", "A name is short."), ("Files", "One file each.")],
+            ),
+        );
+    }
+    r.write(
+        "docs/procedures/flush.md",
+        &doc("status: active\n", "Flush", &[("Run", "Open the valve.")]),
     );
+    r.commit("x");
+    for budget in ["1000", "300", "0"] {
+        let out = ok(&r, &["context", "--query", "valve", "--budget", budget]);
+        assert_eq!(ids(&out, ALWAYS).len(), 120, "{budget}: {out}");
+        let json = ok(
+            &r,
+            &["context", "--query", "valve", "--budget", budget, "--json"],
+        );
+        assert_eq!(
+            json.matches("{\"id\":\"rules/r").count(),
+            120,
+            "{budget}: {json}"
+        );
+        // The lines are over the budget: the budget does not cut them.
+        let budget: usize = budget.parse().unwrap();
+        assert!(out.chars().count() > budget.max(1000), "{budget}: {out}");
+    }
 }
 
 // --- the text for agents (ADR 0046) ---
