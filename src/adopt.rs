@@ -995,6 +995,25 @@ fn held_config(text: &str, cfg: &Config) -> Result<String, String> {
     }
 }
 
+/// The text of a document of the tree after the plan: the text that the plan
+/// writes, or else the text that the tree has now.
+fn planned_text<'a>(
+    s: &'a State,
+    plan: &'a Plan,
+    c: &'a Corpus,
+) -> impl Fn(u32) -> Option<String> + 'a {
+    move |d| {
+        let path = &c.docs[d as usize].path;
+        // The corpus of the tree before the plan has the text of the tree.
+        let planned = if std::ptr::eq(c, &s.c) {
+            None
+        } else {
+            plan.texts.get(path)
+        };
+        planned.or_else(|| s.texts.get(path)).cloned()
+    }
+}
+
 /// What a person must still look at after the plan.
 fn notes(s: &State, plan: &Plan, after: &Corpus) -> Vec<String> {
     let c = &s.c;
@@ -1038,7 +1057,7 @@ fn notes(s: &State, plan: &Plan, after: &Corpus) -> Vec<String> {
         }
     }
     // Over its share, the first tier is short entries in each request.
-    let each = order::each_request(s.cfg, after);
+    let each = order::each_request(s.cfg, after, &planned_text(s, plan, after));
     // A document with no section is a short entry also under the share: the
     // note is for a full text over the share.
     if each.short && each.full > each.share {
@@ -1378,7 +1397,12 @@ fn json_text(
         .failed
         .iter()
         .map(|(path, why)| Obj::new().str("path", path).str("reason", why).end());
-    let measure = |c: &Corpus| order::measure(s.cfg, c).json(false).trim_end().to_string();
+    let measure = |c: &Corpus| {
+        order::measure(s.cfg, c, &planned_text(s, plan, c))
+            .json(false)
+            .trim_end()
+            .to_string()
+    };
     let order = Obj::new()
         .raw("before", &measure(&s.c))
         .raw("after", &measure(if passes { after } else { &s.c }))
@@ -1400,9 +1424,12 @@ fn json_text(
         .end()
 }
 
-fn order_text(cfg: &Config, c: &Corpus, when: &str) -> String {
+fn order_text(s: &State, plan: &Plan, c: &Corpus, when: &str) -> String {
     let mut out = format!("stats --order {when}:\n");
-    for line in order::measure(cfg, c).text(false).lines() {
+    for line in order::measure(s.cfg, c, &planned_text(s, plan, c))
+        .text(false)
+        .lines()
+    {
         out.push_str(&format!("  {line}\n"));
     }
     out
@@ -1593,8 +1620,8 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
         let now = after.as_ref().unwrap_or(&s.c);
         if !o.json {
             print!("{}", plan_text(&s, &plan));
-            print!("{}", order_text(cfg, &s.c, "before"));
-            print!("{}", order_text(cfg, now, "after"));
+            print!("{}", order_text(&s, &plan, &s.c, "before"));
+            print!("{}", order_text(&s, &plan, now, "after"));
         }
         let report = |written: bool| {
             println!(

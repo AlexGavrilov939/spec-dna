@@ -3322,6 +3322,7 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         a.include_inactive,
         &cfg.conventions,
         &places,
+        &context::reader(&c, &repo.root),
     );
     print!("{}", context::render(&c, &repo.root, &asm, a.json));
     Ok(0)
@@ -5441,7 +5442,7 @@ fn stats(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     }
     if a.order {
         let (cfg, c) = load_head(repo, a)?;
-        let order = order::measure(&cfg, &c);
+        let order = order::measure(&cfg, &c, &context::reader(&c, &repo.root));
         print!(
             "{}",
             if a.json {

@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use crate::config::Config;
-use crate::context::{PerRequest, Places, always_served, per_request};
+use crate::context::{PerRequest, Places, ReadDoc, always_served, per_request};
 use crate::evidence::needs_evidence;
 use crate::json::{self, Obj};
 use crate::model::{Corpus, Doc, DocType};
@@ -79,12 +79,12 @@ pub(crate) fn over_hard(cfg: &Config, d: &Doc) -> Option<u32> {
 /// The characters that one request carries for the rules and top files that
 /// `context` serves to each target, and their form, at `context.budget`. It runs
 /// no request.
-pub fn each_request(cfg: &Config, c: &Corpus) -> PerRequest {
-    per_request(c, &Places::new(c, cfg), cfg.context_budget)
+pub fn each_request(cfg: &Config, c: &Corpus, read: ReadDoc) -> PerRequest {
+    per_request(c, &Places::new(c, cfg), cfg.context_budget, read)
 }
 
 /// Reads the order of a tree.
-pub fn measure(cfg: &Config, c: &Corpus) -> Order {
+pub fn measure(cfg: &Config, c: &Corpus, read: ReadDoc) -> Order {
     // The documents that the hard budget of `check` reads (SD702 to SD704).
     let mut debt: Vec<Debt> = c
         .docs
@@ -115,7 +115,7 @@ pub fn measure(cfg: &Config, c: &Corpus) -> Order {
     no_budget.sort_by(|a, b| b.chars.cmp(&a.chars).then_with(|| a.path.cmp(&b.path)));
 
     let places = Places::new(c, cfg);
-    let per_request = per_request(c, &places, cfg.context_budget);
+    let per_request = per_request(c, &places, cfg.context_budget, read);
     let served = always_served(c, &places)
         .into_iter()
         .map(|d| {

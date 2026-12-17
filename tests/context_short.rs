@@ -977,3 +977,132 @@ fn zero_always_served_documents_give_no_block() {
         }
     }
 }
+
+// A document that `[conventions]` names as a whole, and the markup of a title.
+
+/// A project in which `[conventions]` names `rules/style` for `requirements`
+/// documents, and the target is a requirements document.
+fn convention_repo() -> Repo {
+    let r = repo("[conventions]\nrequirements = [\"rules/style\"]\n\n");
+    r.write(
+        "docs/rules/style.md",
+        "---\nstatus: active\n---\n# Style\n\nKeep names short.\n\n## Names\n\nA name has no unit.\n",
+    );
+    r.write(
+        "docs/requirements/valves.md",
+        "---\nstatus: active\n---\n# Valves\n\n## Requirements\n\n- **close**: The controller SHALL close the valve.\n",
+    );
+    r.commit("base");
+    r
+}
+
+/// The headers of the sections in a text output, as `<id> h:<hash>`.
+fn headers(out: &str) -> Vec<String> {
+    out.lines()
+        .filter_map(|l| l.strip_prefix("<!-- "))
+        .filter(|l| l.contains(" h:"))
+        .map(|l| l.split(" h:").next().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_rule_that_a_convention_names_as_a_whole_is_in_the_output_at_each_budget() {
+    let r = convention_repo();
+    for budget in 0..=120 {
+        let out = ctx(
+            &r,
+            &["requirements/valves", "--budget", &budget.to_string()],
+        );
+        assert!(in_text(&out, "rules/style"), "{budget}: {out}");
+        let json = ctx(
+            &r,
+            &[
+                "requirements/valves",
+                "--budget",
+                &budget.to_string(),
+                "--json",
+            ],
+        );
+        assert!(in_json(&json, "rules/style"), "{budget}: {json}");
+    }
+}
+
+#[test]
+fn a_rule_that_a_convention_names_is_in_the_output_once_when_it_fits() {
+    let r = convention_repo();
+    let out = ctx(&r, &["requirements/valves"]);
+    let heads = headers(&out);
+    for id in ["rules/style#style", "rules/style#names"] {
+        assert_eq!(
+            heads.iter().filter(|h| h.starts_with(id)).count(),
+            1,
+            "{out}"
+        );
+    }
+    assert!(ids(&out).is_empty(), "{out}");
+}
+
+#[test]
+fn rules_and_a_top_file_that_conventions_name_are_never_dropped_or_printed_twice() {
+    let r = repo("[conventions]\nrequirements = [\"rules/r1\", \"rules/r3\", \"terms\"]\n\n");
+    for i in 0..5 {
+        r.write(
+            &format!("docs/rules/r{i}.md"),
+            &rule(
+                &format!("Rule {i}"),
+                "Keep it short.",
+                &section(2, "Names", &filler(200)),
+            ),
+        );
+    }
+    r.write("docs/terms.md", &top_file("Terms", "\nA word is a word.\n"));
+    r.write("docs/requirements/valves.md", &target(3));
+    r.commit("base");
+    for budget in (0..=400).step_by(7) {
+        for query in [None, Some("valve")] {
+            let b = budget.to_string();
+            let mut args = vec!["requirements/valves", "--budget", &b];
+            if let Some(q) = query {
+                args.extend(["--query", q]);
+            }
+            let out = ctx(&r, &args);
+            for doc in [
+                "rules/r0", "rules/r1", "rules/r2", "rules/r3", "rules/r4", "terms",
+            ] {
+                assert!(in_text(&out, doc), "{budget} {query:?} {doc}: {out}");
+            }
+            let heads = headers(&out);
+            let mut sorted = heads.clone();
+            sorted.sort();
+            sorted.dedup();
+            assert_eq!(heads.len(), sorted.len(), "{budget} {query:?}: {out}");
+        }
+    }
+}
+
+#[test]
+fn a_title_with_markup_and_no_text_below_it_has_no_title_section() {
+    for title in [
+        "Title with `code`",
+        "Title with a [link](https://example.org/a)",
+        "Title with **bold** words",
+        "Title with closing hashes ##",
+    ] {
+        let r = repo("");
+        r.write(
+            "docs/rules/marked.md",
+            &rule(
+                title,
+                "",
+                &(section(2, "Alpha", &filler(2500)) + &section(2, "Beta", &filler(2500))),
+            ),
+        );
+        r.write("docs/requirements/valves.md", &target(1));
+        r.commit("base");
+        let json = ctx(&r, &["requirements/valves", "--json"]);
+        let part = short_part(&json).unwrap_or_else(|| panic!("no short entry: {json}"));
+        assert!(part.contains("\"title_section\":null"), "{title}: {part}");
+        let out = ctx(&r, &["requirements/valves"]);
+        assert!(!out.contains("<!-- rules/marked#title"), "{title}: {out}");
+    }
+}
