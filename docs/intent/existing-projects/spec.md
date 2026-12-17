@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # An existing project that migrates gets ordered: spec
 
