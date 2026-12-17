@@ -39,12 +39,12 @@ Option 1. Each rule of the output applies only to a first tier over its share. T
 - It is a part of the line of the document: it packs with the id line, it is never cut, and `used` counts it. When the id line goes because a section of the document is in the output for another reason, the read line goes with it.
 - A short entry of a first tier inside its share has no read line. This is a document with no section, or a document that `[conventions]` names and that gets no other line.
 - `--json` has no key for the read line.
-- `per_request` has no query. For a first tier over its share, it now counts the read lines, so `stats --order` and `adopt` give more characters.
+- `per_request` has no query. For a first tier over its share, it counts the read lines, so `stats --order` and `adopt` give more characters.
 
 ### A request with a target or a `--path`
 
-- A document of the first tier matches when the request has `--query` with 1 or more terms, and 1 or more of its sections has a score above 0 in the rank of the request, as for any other document. A section that `[conventions]` names is not a match.
-- With no `--query`, no document matches. Such a request has no BM25 score, so this ADR does not decide a match by the target.
+- A document of the first tier matches when the request has `--query` with 1 or more terms, and 1 or more of its sections has a score above 0 in the rank of the request. A section that `[conventions]` names is not a match.
+- With no `--query`, no document matches.
 - [The packing of the short entries](../commands.md#the-packing-of-the-short-entries) has 5 steps in place of 4:
   1. The id line and the read line of each document. They are never cut.
   2. The documents that match, the best first: by the score of their best section, then in the order of the layers. A document whose full text fits in the room of the share is in full. Else each of its sections that match is in full in its short entry while the share has room, by score and then in the order of the document. A section that does not fit is not there, and a later one can fit.
@@ -90,7 +90,7 @@ Start each task or question with 2-3 searches: `spec-dna context --query "<2-4 w
   ```
 
 - The skill description does not change. `init` and `upgrade` write the line into `AGENTS.md` and `CLAUDE.md`, the skill `.claude/skills/spec-dna/SKILL.md`, and its copy `.agents/skills/spec-dna/SKILL.md` when `[harness] agents-skills = true`. SD502 compares each one with the text of the profile.
-- `lite` keeps its 3 texts of 0.9.3, because 0.10.0 does not change the agent text of `lite`. Its line names no search and no short entry, so an agent of `lite` sees only the read line of the output.
+- `lite` keeps its 3 texts of 0.9.3. Its line names no search and no short entry, so an agent of `lite` sees only the read line of the output.
 - In `standard` and `strict`, the arm `without` of `eval run --ab <skill>` no longer changes the line. It changes the discipline block of the adapter skill and the skill folder. In `lite`, it removes an item of the list `Rules:`, as before.
 
 ### The output that stays
@@ -100,7 +100,7 @@ Start each task or question with 2-3 searches: `spec-dna context --query "<2-4 w
 
 ### Rejected
 
-- Option 2: a text alone serves no text of a rule that matches. In the runs, the agent often did not open a document of a list.
+- Option 2: a text alone serves no text of a rule that matches.
 - The rule in the skill only: the skill was loaded in 0 of the 144 runs.
 - The 5 names in the line: with the rule on a short entry and `spec-dna skill show`, the line has more than 400 bytes.
 - Option 3: the share is a half of the budget already. A larger share takes the room of the target, as the probe of ADR 0045 showed.
@@ -114,7 +114,7 @@ Start each task or question with 2-3 searches: `spec-dna context --query "<2-4 w
 - Neutral: the new part adds no item of another document to the lists of `--json`, so the count of the search gate of [ADR 0049](0049-the-release-condition-of-0-10-0.md) does not change. A count that also reads the text of the sections does not compare with a count before this ADR.
 - Bad: the read lines are never cut. 4 short entries with ids of 20 characters cost 264 characters, and 30 cost about 2,000.
 - Bad: a frequent word of the query can match many sections, and they take the room before the lines of headings and the title sections. In the example, the id lines and read lines take about 560 characters of a share of 4,000.
-- Bad: in a search, the new part comes before `documents`. A section of about 1,500 characters can have about 20 lines, so the first 40 lines can hold fewer items of `documents`. Nobody measured it yet. A free check in the lab counts it before the release, and [the dev page](../dev/0.10.0.md) keeps the position open.
+- Bad: in a search, the new part comes before `documents`. A section of about 1,500 characters can have about 20 lines, so the first 40 lines can hold fewer items of `documents`. Nobody measured it. A free check in the lab counts it before the release, and [the dev page](../dev/0.10.0.md) keeps the position open.
 - Bad: a rule that the list `documents` would not hold gets no section, also when it binds the task.
 - Bad: a request with a target and no `--query` gets no section that matches.
 - Bad: the order of the short entries depends on the query, and a change of `--budget` can change the form of the first list of a search.
@@ -125,7 +125,7 @@ Start each task or question with 2-3 searches: `spec-dna context --query "<2-4 w
 
 ## Amends
 
-ADR 0010, ADR 0018, ADR 0045 and ADR 0046 are accepted, so this ADR does not edit them. These rules apply in place of the named text:
+These rules apply in place of the named text:
 
 - ADR 0045, amendment of 2026-12-16, "Else each document is a short entry" up to "An id line is never cut": a short entry also has the read line and the sections that match. The 5 steps of this ADR pack it, and a read line is never cut either.
 - ADR 0045, amendment of 2026-12-16, "Bad: a short entry serves no section that matches `--query`": with `--query`, a short entry serves its sections that match.
@@ -134,3 +134,10 @@ ADR 0010, ADR 0018, ADR 0045 and ADR 0046 are accepted, so this ADR does not edi
 - ADR 0046, "The agent text" and the amendment of 2026-12-15, the line of `standard` and `strict` and its byte counts; "Consequences", the items on the 5 skills in the line and on the arm `without`: the line and the rules of this ADR.
 - ADR 0010, "Amends", the sentence that starts "The one line that `init` writes", as ADR 0046 amends it: in `standard` and `strict`, the line names the search, the read of a rule marked `not the text`, `context` before an edit, `check` before a commit, `spec-dna skill show <name>` and the approval rule. It does not name the 5 disciplines of D3. In each profile, the line has 400 bytes or fewer, it is one line, and it imports no file.
 - ADR 0018, "The line of `AGENTS.md` and each skill hold it": in `standard` and `strict`, the line holds the short form of this ADR. Each skill, and the line of `lite`, hold the whole sentence.
+
+## Amendment 2026-12-17
+
+- Step 2 takes a document in full when its full text less its id line and read line fits in the room left in the share.
+- A title section that step 2 takes is in `matched`, its `title_section` is null, and step 4 skips it.
+- With a target or a `--path`, only a short entry with no section has an empty line after its lines. An empty line ends each section.
+- The read line quotes an id that needs it, as `docs/commands.md` says, so the 46 characters are for an id with no quotes.

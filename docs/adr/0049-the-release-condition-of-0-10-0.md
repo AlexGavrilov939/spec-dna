@@ -140,3 +140,33 @@ Consequences:
 - Good: the decision set did not shape the build, because no model ran it and the search gate reads only its total.
 - Bad: the margin of 3 right answers is a rule that we write after a failed batch. The first batch had a difference of 6, so the margin does not make the rule easy.
 - Bad: the new tasks are lookup tasks of the same corpus, so the batch still has one corpus, one agent model and one grader.
+
+### 2026-12-17: the result of the batch and a release with no claim of cost
+
+Status: accepted under the owner's word of 2026-12-17.
+
+On the decision set, the rule "Cheaper" failed: R is 0.959, and the 95% interval is 0.863 to 1.110. The other 3 rules held:
+
+| Decision set, 72 runs in each arm | A | B |
+| --- | --- | --- |
+| Runs that miss a governing document | 10 | 7 |
+| Wrong answers | 5 | 4 |
+| Runs that give an outdated rule as current | 3 | 1 |
+| Right answers | 57 | 55 |
+| Partly right answers | 10 | 13 |
+| Sum of the cost in USD | 13.56 | 13.30 |
+
+On the old set, for the report only, R is 0.804 with the interval 0.688 to 0.957, and all 4 rules held. Missed: A 22, B 20. Wrong: 1, 0. Outdated as current: 2, 2. Right: 56, 57. One of the 288 grades has no verdict. It is a run of A, so it counts as wrong and as missed, and it changes no rule.
+
+The owner decided this on 2026-12-17. It applies in place of "there is no tag if a rule fails" in "The batch", and of "If a rule fails, there is no merge and no tag" in the amendment of 2026-12-17 above:
+
+- 0.10.0 is released as tools for existing projects and a fix of the write hole. It makes no claim about cost.
+- The release gives the measured numbers as they are.
+
+The owner ordered this change of an outcome, so the SD605 warning stays.
+
+Consequences:
+
+- Bad: the owner changed the release rule after the measurement, because the rule "Cheaper" failed. As the rejected option 4 says, a rule set after the data changes the goal.
+- Bad: the result has one private corpus, lookup tasks, 24 tasks and one agent model.
+- Good: the 3 rules of quality held on the decision set.
