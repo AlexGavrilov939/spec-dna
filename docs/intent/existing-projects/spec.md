@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # An existing project that migrates gets ordered: spec
 
@@ -66,6 +66,16 @@ Rule 21: no command writes a change that rule 20 refuses. `mv`, `index`, `upgrad
 ### Upgrade
 
 Rule 22: `upgrade` of a project of 0.9.3 moves the pin and the adapter text of its profile, and a second run changes nothing. On a tree pinned to 0.9.3, a binary of 0.10.0 runs the binary 0.9.3 of the versions folder, as ADR 0036 says.
+
+### Refusals and notes after the measurement (ADR 0049, amendment 2026-12-17; ADR 0053, amendment 2026-12-17)
+
+Rule 23: `adopt` and each command that reads a document as text and writes it back stop with an error before they write, and name each file that is not UTF-8. No command writes U+FFFD in place of a byte. `init` does the same for a `CLAUDE.md` or `AGENTS.md` that is not UTF-8.
+
+Rule 24: `mv`, `mv --type`, `adopt`, `import` and `upgrade` find a link to a moved document in each written form of its destination: angle brackets, percent-encoding, an anchor, a title, a reference definition and an image. They rewrite it in a plain document with the style kept, and list it in a locked text, as rule 21 says.
+
+Rule 25: `init` refuses a `CLAUDE.md` that is a link, and each other file that it writes through a link, before it asks its first question. It writes nothing.
+
+Rule 26: a search with a query that has no term prints a note that nothing was ranked, and `--json` has the key `note`. The read line of a short entry quotes an id that needs it for a POSIX shell. `adopt` prints a note for a new `rule` that has lines that `check` does not read.
 
 ## Interfaces
 
