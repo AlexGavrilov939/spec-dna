@@ -475,7 +475,7 @@ With no target and no `--path`, `context` needs `--query`, and it is a [search](
 9. The other sections.
 10. The spec, the plan and the intent of each started change that names the path (the tier `change`, [below](#the-started-change-of-a-source-file)). This item applies only to a request with a code path, no document target and no `--query`. The tier packs first, and it comes last in the output.
 
-The rules and top files of item 3 have a share of the budget. They are in full only inside the share. Above it, each one is a short entry, or in full while the share has room. No document of item 3 drops out of the output. [The share of the rules and top files](#the-share-of-the-rules-and-top-files) gives the rules.
+The rules and top files of item 3 have a share of the budget. They are in full only inside the share. Above it, each one is a short entry, or in full while the share has room. With `--query`, a rule or top file whose sections match the query comes first. No document of item 3 drops out of the output. [The share of the rules and top files](#the-share-of-the-rules-and-top-files) gives the rules.
 
 The tier `summary` ([design](dev/0.8.0.md#d56-context-the-tier-summary)) exists only in a project that has a roll-up document: a `summary`, or a `system` or `product` document with `rests-on` ([refresh](#refresh)). It serves the chain of the request:
 
@@ -562,7 +562,7 @@ The rank gives a section that matches more weight for each word of the query tha
 
 ### The share of the rules and top files
 
-This rule applies to each request with a target or a `--path` ([ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md), amendment of 2026-12-16). A [search](#search-with-no-target) has no share.
+This rule applies to each request with a target or a `--path` ([ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md), amendment of 2026-12-16). A [search](#search-with-no-target) reads the share for its first list only.
 
 The first tier is item 3 of the list above: the rules and top files of the request. These documents keep their own rules and are not in the first tier: a document that a target names (an entry), and a document of the tier `summary`. A section that `[conventions]` names keeps its place.
 
@@ -577,11 +577,19 @@ The first tier has one of 2 forms:
 
 #### The short entry
 
-A short entry has up to 3 parts, in this order:
+A short entry has up to 5 parts, in this order:
 
 1. The line of the document: ``- `<id>` <type>, <chars> chars: <title>``. `<chars>` is the size of the body, as in a search. A title of more than 80 characters is cut to 80, with `...` after it.
-2. The line of its headings: `sections: <heading>; <heading>; and <n> more`, with 2 spaces before it. The headings are those of the top level below the title: of the other sections of the document, those with the smallest level number (`##` comes before `###`). The line has at most 12 of them, in the order of the document, each cut to 40 characters with `...` after it. `and <n> more` counts the other headings of that level, and it is not there when there are none. A document with no such heading has no line of headings.
-3. Its title section: the first section of level 1, in full, with its header line, as `context` serves a section. This is the summary of the document. A document with no section of level 1, or with no text below its title, has none.
+2. The read line, with 2 spaces before it. It says that the entry is not the text, and it gives the command that reads the text:
+
+    ```text
+      not the text: read it with `spec-dna show rules/example`
+    ```
+
+    Each short entry of a first tier over its share has this line. A first tier inside its share has no read line.
+3. The line of its headings: `sections: <heading>; <heading>; and <n> more`, with 2 spaces before it. The headings are those of the top level below the title: of the other sections of the document, those with the smallest level number (`##` comes before `###`). The line has at most 12 of them, in the order of the document, each cut to 40 characters with `...` after it. `and <n> more` counts the other headings of that level, and it is not there when there are none. A document with no such heading has no line of headings.
+4. Its title section: the first section of level 1, in full, with its header line, as `context` serves a section. This is the summary of the document. A document with no section of level 1, or with no text below its title, has none.
+5. Its sections that match the query ([below](#the-sections-that-match-the-query)), each with its header line, its text and an empty line, as the title section has. A request with no match has none.
 
 In the output, the short entries come after the sections of `[conventions]` and before all other sections, in the order of the layers, below this line:
 
@@ -589,18 +597,30 @@ In the output, the short entries come after the sections of `[conventions]` and 
 <!-- rules and top files in short; read the rest with `spec-dna show <id>` -->
 ```
 
+#### The sections that match the query
+
+This rule applies to a request with a target or a `--path` and with `--query` ([ADR 0053](adr/0053-rules-that-match-a-query.md)). A rule or top file of the first tier matches when the query has 1 or more terms and 1 or more of its sections has a score above 0 in the rank of the request, as for any other document. A section that `[conventions]` names is not a match. With no `--query`, no document matches.
+
+The documents that match come first in the first tier, the best first: by the score of their best section, then in the order of the layers. A document that matches is served in one of 2 ways:
+
+- In full, when its full text fits in the room of the share.
+- Else in its short entry. Each of its sections that match is in the entry in full while the share has room, by score and then in the order of the document. A section that does not fit is not there, and a later section can fit.
+
 #### The packing of the short entries
 
-The first tier packs after the tier `change` and before all other sections, the sections of `[conventions]` included, in 4 steps:
+The first tier packs after the tier `change` and before all other sections, the sections of `[conventions]` included, in 5 steps:
 
-1. The line of each document. These lines are never cut. With many documents, they can be over the share and over the budget. `used` counts them, so `used` can be more than the budget.
-2. The line of headings of each document, in the order of the layers, while the share has room. A line that does not fit is not in the output, and a later line can still fit.
-3. The title section of each document that has one, in the same order and by the same rule.
-4. The full text of each document, in place of its short entry, in the same order and by the same rule. It costs its full text less the parts of its short entry.
+1. The line of each document and its read line. These lines are never cut. With many documents, they can be over the share and over the budget. `used` counts them, so `used` can be more than the budget.
+2. The documents that match, as [the sections that match the query](#the-sections-that-match-the-query) give. A document that fits is in full. Another document has its sections that match in its short entry.
+3. The line of headings of each document, in the order of the layers, while the share has room. A line that does not fit is not in the output, and a later line can still fit.
+4. The title section of each document that has one, in the same order and by the same rule. A title section that step 2 took is not there twice.
+5. The full text of each document that is still a short entry, in the same order and by the same rule. It costs its full text less the parts of its short entry.
 
-`used` counts each part, a title section with its header line. The comment line above the short entries does not count, as for the other comment lines.
+`used` counts each part, a section with its header line. The comment line above the short entries does not count, as for the other comment lines. When the line of a document goes because a section of the document is in the output for another reason, its read line goes with it.
 
-A document that step 4 takes is in full: it serves its sections as a first tier in full does, in their place in the output, and it has no short entry. A document with a short entry serves no other section: no section in full and no stub line, also with `--query`. The line of omitted sections does not count its sections. The counts `sections in full` and `listed` of the first line do not count the short entries.
+The short entries of the documents that match come first, in the order of step 2. The other short entries follow in the order of the layers.
+
+A document that step 2 or step 5 takes in full serves its sections as a first tier in full does, in their place in the output, and it has no short entry. A short entry serves no section but the parts above: no other section in full and no stub line. The line of omitted sections does not count its sections. The counts `sections in full` and `listed` of the first line do not count the short entries or their sections that match.
 
 The other sections pack as before, in the budget that the tier `change` and the first tier leave. For a code path with no document target and no `--query`, the first tier thus gets its room before the best detail section and the tier `summary`.
 
@@ -611,27 +631,28 @@ With `--json`, the key `short` holds the short entries, after `omitted`, `summar
 - `id`, `type`, `title` (not cut) and `chars`;
 - `headings`: the headings of the line of headings, not cut, or an empty list with no such line;
 - `more`: the number of the headings of the top level that `headings` does not hold;
-- `title_section`: `id`, `hash`, `chars` and `text`, or `null` when the entry has no title section.
+- `title_section`: `id`, `hash`, `chars` and `text`, or `null` when the entry has no title section;
+- `matched`, after `title_section`: the sections that match, in their order, each with `id`, `hash`, `chars` and `text`. An item with no such section has no key `matched`.
 
-A document in full is in `units`, as before. A request with no short entry has no key `short`.
+The items of `short` are in the order of the output. `--json` has no key for the read line. A document in full is in `units`, as before. A request with no short entry has no key `short`.
 
 #### The characters of each request
 
-`stats --order` and `adopt` give the characters that `used` counts for a first tier of the documents that are always served ([stats --order](#stats---order)), with the share of `context.budget`, no tier `change` and no `--query`. It is the full text when that fits in the share, else the characters of the 4 steps. The form is `in full` or `short entries`: `short entries` when 1 or more documents have a short entry. One function gives the number and the form to `context`, `stats --order` and `adopt`, and it runs no request.
+`stats --order` and `adopt` give the characters that `used` counts for a first tier of the documents that are always served ([stats --order](#stats---order)), with the share of `context.budget`, no tier `change` and no `--query`. It is the full text when that fits in the share, else the characters of the 5 steps with no match. These include the read lines. The form is `in full` or `short entries`: `short entries` when 1 or more documents have a short entry. One function gives the number and the form to `context`, `stats --order` and `adopt`, and it runs no request.
 
-A request with the same first tier and the same share gives the same short entries, and at most the full text in the form `in full`. A request can differ in these cases:
+A request with the same first tier, the same share and no match gives the same short entries, and at most the full text in the form `in full`. A request can differ in these cases:
 
 - a target adds the rules and top files whose `applies-to` matches it, and a target that names one of these documents takes it out of the first tier;
 - the tier `summary` takes a `product` or `system` document with `rests-on`;
-- `--query` can change the full text, and `--budget` and the tier `change` change the share.
+- `--query` can change the full text and add sections that match, and `--budget` and the tier `change` change the share.
 
 ### Search with no target
 
-`context --query` with no target and no `--path` finds the documents for a task or a question ([ADR 0046](adr/0046-search-with-no-target.md)). It prints no section text. Read a section with `spec-dna show <id>#<anchor>`. The output has these lists:
+`context --query` with no target and no `--path` finds the documents for a task or a question ([ADR 0046](adr/0046-search-with-no-target.md)). It prints no section text, but the text of the best section of each rule or top file that matches ([below](#the-rules-and-top-files-that-match-in-a-search)). Read another section with `spec-dna show <id>#<anchor>`. The output has these lists:
 
 | List | Content | Limit |
 | --- | --- | --- |
-| `rules for each target` | Each rule with no `applies-to` or with the entry `**`, and each top file with the entry `**`, as [`stats --order`](#stats---order) counts them. Each item also has the headings of its sections | None |
+| `rules for each target` | Each rule with no `applies-to` or with the entry `**`, and each top file with the entry `**`, as [`stats --order`](#stats---order) counts them. Each item also has the headings of its sections. When the list is [in short](#the-first-list-in-short), each item also has the read line | None |
 | `summaries` | The summaries that match | 3 |
 | `documents` | The other active documents that match | 10, or up to 15 when the scores are close |
 | `inactive documents` | The inactive documents of each type that match, with no `--include-inactive` | 3 |
@@ -649,16 +670,51 @@ Each item has the id, the type, the size in characters and the title of its docu
 - The line of an inactive document ends with its status and its successors, as a stub line does: ``[<status>; successor: `<id>`]``, or `[<status>]` with no successor.
 - A stub of `mv` and a generated index are in no list.
 - `--group` keeps its meaning, and one line counts the documents of another area that match, the inactive ones too.
-- The output stays inside `context.budget`, or `--budget`. The lines of the documents come first, and the headings take the room that is left. One line says how many lines did not fit. The first line and the note lines, the line of the term limit included, are always there. The first line is short: it shows at most 40 terms.
-- The lines of the documents of `rules for each target` are always there too, also over the budget ([ADR 0046](adr/0046-search-with-no-target.md), amendment of 2026-12-16). A search has no share and no short entry: it keeps its lists, its lines and its rank.
+- The output stays inside `context.budget`, or `--budget`. The lines of the documents come first, then the sections of the part that match, and the headings take the room that is left ([The budget of a search](#the-budget-of-a-search)). One line says how many lines did not fit. The line does not count a section that does not fit. The first line and the note lines, the line of the term limit included, are always there. The first line is short: it shows at most 40 terms.
+- The lines of the documents of `rules for each target` are always there too, also over the budget ([ADR 0046](adr/0046-search-with-no-target.md), amendment of 2026-12-16), with their read lines. A search keeps its lists, its lines and its rank. The new part takes no place in a list.
+- The note `no document matches the query` is not in the output when a document of `rules for each target` matches.
 - A query of function words only matches nothing. The first list is still there.
 - The same input gives the same output.
 
-`--json` has `version`, `entries` and `paths` (both empty), `query`, `budget`, `used` and `estimated_tokens`. In place of `units`, it has the lists `always`, `summaries`, `documents` and `on_request`. Each item has `id`, `type`, `title` and `chars`. An item of `always` also has `headings`. Each other item also has `anchor`, which is empty for an item with no anchor.
+`--json` has `version`, `entries` and `paths` (both empty), `query`, `budget`, `used` and `estimated_tokens`. In place of `units`, it has the lists `always`, `summaries`, `documents` and `on_request`. Each item has `id`, `type`, `title` and `chars`. An item of `always` also has `headings`. Each other item also has `anchor`, which is empty for an item with no anchor. `--json` has no key for the read line. When a section is in the part below, `--json` also has the key `matched`, after `always`.
 
 The items of `inactive documents` are in `documents`, after the active items. So, with no `--include-inactive`, `documents` holds up to 18 items: up to 15 active ones and up to 3 inactive ones. The item of an inactive document, with or without `--include-inactive`, also has `status` and `successors`, in this order, after `chars`. `successors` is the list of the ids of the documents that name it in `supersedes`, and it is empty if there is none. It is the same list that a unit of `context --json` with a target gives. An item of an active document has neither field.
 
 `used` is the number of characters of the text output after its first line.
+
+#### The first list in short
+
+The first list is in short when the full text of its documents is over the share of the budget of the search. The budget of the search is `--budget` or `context.budget`, and the share is the same as for a request with a target ([The share of the rules and top files](#the-share-of-the-rules-and-top-files)). In short, each item of `rules for each target` has the read line after its line and before its line of headings:
+
+```text
+- `rules/example` rule, 5852 chars: Example
+  not the text: read it with `spec-dna show rules/example`
+  sections: Step 00; Step 01; and 9 more
+```
+
+The lines of the first list and their read lines are never cut. When the full text of the first list fits in the share, the read lines are not there and the list is as before.
+
+#### The rules and top files that match in a search
+
+A document of `rules for each target` matches when the list `documents` of the same request would hold it. It has the score of its best section. It takes no place in `documents`, so `documents` does not change. This means that the document is one of the first 10, or one of the first 15 with 90% or more of the score of the 10th document. A search ranks each document of the first list alone.
+
+The output has a new part after the first list and before `summaries`, below this line:
+
+```text
+<!-- rules and top files that match the query -->
+```
+
+The part has one section for each document that matches: the section of its anchor, or its title section when only the title section matches. The best document comes first: by score, then by id. Each section has its header line, its text and an empty line, as `context` serves a section. The tier in the header is `rule` for a rule and `applies` for a top file. A search with no such document has no part.
+
+`--json` has the key `matched` after `always`: the sections of the part in their order, each with `id`, `hash`, `chars` and `text`. A search with no such section has no key `matched`.
+
+#### The budget of a search
+
+The budget has 3 steps:
+
+1. The lines of the documents, as before. The lines of the first list and their read lines are never cut.
+2. The sections of the part that match, in their order, each while it fits in the room that is left. A section that does not fit is not there, and a later section can fit. The comment line of the part is paid with its first section.
+3. The lines of headings, with the room that is left.
 
 ### The summary of a source file: 4 rules
 
@@ -2114,11 +2170,11 @@ A character is a character of the body of a document, as for the budgets.
 With `--json`, the output is one object with one key for each line:
 
 ```json
-{"budget_debt":{"documents":2,"over":3100,"types":[{"type":"requirements","documents":1,"over":2000},{"type":"decision","documents":1,"over":1100}]},"no_budget":{"documents":3,"characters":91000,"largest":[{"path":"research/survey.md","type":"research","characters":88000},{"path":"research/log.md","type":"research","characters":2100},{"path":"research/notes.md","type":"research","characters":900}]},"always_served":{"documents":3,"characters":5200,"per_request":{"characters":1450,"share":4000,"mode":"short"}},"coverage":{"pinned":2,"requirements":3,"percent":66.7},"unread_requirements":{"lines":2}}
+{"budget_debt":{"documents":2,"over":3100,"types":[{"type":"requirements","documents":1,"over":2000},{"type":"decision","documents":1,"over":1100}]},"no_budget":{"documents":3,"characters":91000,"largest":[{"path":"research/survey.md","type":"research","characters":88000},{"path":"research/log.md","type":"research","characters":2100},{"path":"research/notes.md","type":"research","characters":900}]},"always_served":{"documents":3,"characters":5200,"per_request":{"characters":1630,"share":4000,"mode":"short"}},"coverage":{"pinned":2,"requirements":3,"percent":66.7},"unread_requirements":{"lines":2}}
 ```
 
 - `over` is a number of characters above the hard budget. `characters` is a full size.
-- `per_request` is the line `each request`: `characters`, `share` (the share of `context.budget` in characters) and `mode` (`full` or `short`). It comes after `characters`, and before `items` with `--list`. The example has the share of a half.
+- `per_request` is the line `each request`: `characters`, `share` (the share of `context.budget` in characters) and `mode` (`full` or `short`). It comes after `characters`, and before `items` with `--list`. The example has the share of a half. For a first tier over its share, `characters` counts the read lines of the short entries. `per_request` has no query, so it counts no section that matches.
 - `percent` is `null` with no active requirement.
 - With `--list`, `budget_debt`, `no_budget`, `always_served` and `unread_requirements` have an array `items`, and `coverage` has an array `unpinned` of requirement ids.
 - An item of `no_budget` and an entry of its array `largest` have `path`, `type` and `characters`. `type` is `none` for a document with no valid type. With `--list`, `items` has one entry for each document of the line, so it has `documents` entries. The 3 entries of `largest` are the largest of them.

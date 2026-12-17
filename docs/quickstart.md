@@ -185,7 +185,7 @@ def test_due_date_is_14_days_later():
 
 The instruction line that `init` wrote tells an agent what to do. The agent can be any coding agent. The steps are the same:
 
-1. At the start of each task, also for a question, the agent runs 2 or 3 searches of 2 to 4 words each with `spec-dna context --query "<words>"`. Each command lists the documents that match, with no section text. The text of the profile `lite` has no such step.
+1. At the start of each task, also for a question, the agent runs 2 or 3 searches of 2 to 4 words each with `spec-dna context --query "<words>"`. Each command lists the documents that match. It gives text only for a rule or top file that matches, and the line `not the text` marks a rule that it lists in short. The text of the profile `lite` has no such step.
 2. Before the agent edits a file, it runs `spec-dna context <path>`. The command gives the sections that cite the file, with their dependencies and decisions.
 3. The agent edits the code and the documents of the change.
 4. Before the work is complete, the agent runs `spec-dna check`. It fixes each new error that `check` reports.
@@ -195,7 +195,7 @@ A person can run the same commands. [Daily use](#daily-use) lists them. The skil
 ## Daily use
 
 ```sh
-# for a task or a question: the documents that match, with no section text
+# for a task or a question: the documents that match
 spec-dna context --query "loan period"
 # before you change a file: the sections that cite it
 spec-dna context src/library/loans.py

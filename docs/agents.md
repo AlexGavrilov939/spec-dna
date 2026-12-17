@@ -6,7 +6,7 @@ spec-dna works with any coding agent that can run a shell command. This page giv
 
 The agent follows these steps in each task:
 
-1. At the start of the task, also for a question, it runs 2 or 3 searches with `spec-dna context --query "<words>"` before a text search. It writes 2 to 4 words in each search, not the whole question: identifiers from the code and terms in the language of the documents. It reads a section with `spec-dna show <id>#<anchor>`.
+1. At the start of the task, also for a question, it runs 2 or 3 searches with `spec-dna context --query "<words>"` before a text search. It writes 2 to 4 words in each search, not the whole question: identifiers from the code and terms in the language of the documents. It reads a section with `spec-dna show <id>#<anchor>`. Before it answers on the subject of a rule marked `not the text`, it reads the rule with `spec-dna show <id>` ([commands.md](commands.md#the-short-entry)).
 2. Before it edits code or documents, it runs `spec-dna context <file>...` for the files that it will change. It reads the sections of the output first.
 3. Before a commit, it runs `spec-dna check`. Exit code 1 means a new error, and the agent fixes it.
 
