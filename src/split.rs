@@ -181,6 +181,18 @@ fn write_all(repo: &Repo, command: &str, changed: &HashMap<String, String>) -> R
     Ok(())
 }
 
+/// True if the document `o` has a link that `check` reads to a section or a
+/// key of a file of `sources`.
+fn links_into(c: &Corpus, o: &crate::model::Doc, sources: &HashSet<&str>) -> bool {
+    o.parsed.refs.iter().any(|r| {
+        r.kind != crate::parse::RefKind::Wiki
+            && matches!(
+                c.resolve_link(&o.path, &r.target),
+                crate::model::LinkRes::File(ref p, _, Some(_)) if sources.contains(p.as_str())
+            )
+    })
+}
+
 fn plan(
     repo: &Repo,
     config: &Config,
@@ -352,6 +364,34 @@ fn plan(
             .get(&(file.to_string(), frag.to_string()))
             .cloned()
     };
+
+    // The files that the plan reads from the tree: the source documents, the
+    // destination and each document with a link to a moved part. A file that
+    // is not valid UTF-8 stops the plan, and the message names each of them.
+    // The stop comes where the plan first reads such a file, so each other
+    // check of the plan keeps its place.
+    let bad: Vec<String> = {
+        let from_parts: HashSet<&str> = moved_anchors.keys().map(|m| m.0.as_str()).collect();
+        let dest_path = dest_doc.map(|t| c.docs[t as usize].path.as_str());
+        let reads = c
+            .docs
+            .iter()
+            .filter(|o| {
+                from_parts.contains(o.path.as_str())
+                    || Some(o.path.as_str()) == dest_path
+                    || links_into(c, o, &from_parts)
+            })
+            .map(|o| o.path.as_str())
+            .filter(|p| !how.overlay.contains_key(*p));
+        crate::mv::non_utf8_paths(repo, reads)
+    };
+    let stop_bad = || crate::mv::not_utf8_all(&bad);
+    if parts
+        .iter()
+        .any(|p| bad.contains(&c.docs[p.doc() as usize].path))
+    {
+        return Err(stop_bad());
+    }
 
     // Cut the parts out of their source documents. A cut has a replacement:
     // empty, or the pointer of a section that moved into a reference document.
@@ -551,6 +591,9 @@ fn plan(
         }
         Some(t) => {
             let d = &c.docs[t as usize];
+            if bad.contains(&d.path) {
+                return Err(stop_bad());
+            }
             let text = load_edit(&d.path)?;
             let text = map_links_checked(&d.path, &text, &|l| {
                 retarget_to(l, &d.path, &d.path, &anchor_there, &to_path, c)
@@ -566,20 +609,17 @@ fn plan(
     };
     changed.insert(to_path.clone(), new_dest);
 
-    // Other documents that link to a moved key or section.
+    // Other documents that link to a moved key or section. Each file of `bad`
+    // that is left is such a document.
+    if !bad.is_empty() {
+        return Err(stop_bad());
+    }
     let sources: HashSet<&str> = moved_anchors.keys().map(|m| m.0.as_str()).collect();
     for o in &c.docs {
         if changed.contains_key(&o.path) {
             continue;
         }
-        let links_here = o.parsed.refs.iter().any(|r| {
-            r.kind != crate::parse::RefKind::Wiki
-                && matches!(
-                    c.resolve_link(&o.path, &r.target),
-                    crate::model::LinkRes::File(ref p, _, Some(_)) if sources.contains(p.as_str())
-                )
-        });
-        if !links_here {
+        if !links_into(c, o, &sources) {
             continue;
         }
         let t = load(&o.path)?;
@@ -1474,6 +1514,24 @@ pub(crate) fn plan_sections(
             doc.path
         )));
     }
+    // The files that the parts read from the tree: the document, and each
+    // document with a link to one of its sections. The check names each file
+    // that is not valid UTF-8. A stop for the document itself comes before the
+    // first read. A stop for a linking document comes after the checks of the
+    // document, where the parts read it first.
+    let bad: Vec<String> = {
+        let source: HashSet<&str> = HashSet::from([doc.path.as_str()]);
+        let reads = c
+            .docs
+            .iter()
+            .filter(|o| o.path == doc.path || links_into(c, o, &source))
+            .map(|o| o.path.as_str())
+            .filter(|p| !overlay.contains_key(*p));
+        crate::mv::non_utf8_paths(repo, reads)
+    };
+    if bad.contains(&doc.path) {
+        return Err(crate::mv::not_utf8_all(&bad));
+    }
     let anchors = movable_sections(
         config,
         doc,
@@ -1515,6 +1573,9 @@ pub(crate) fn plan_sections(
         map_links_checked(path, &text, &|l| {
             retarget_to(l, path, path, &in_part, "part-target.md", c)
         })?;
+    }
+    if !bad.is_empty() {
+        return Err(crate::mv::not_utf8_all(&bad));
     }
     let mut now: Option<Corpus> = None;
     let mut out = Sections {

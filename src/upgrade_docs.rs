@@ -587,10 +587,51 @@ fn stop(path: &str, why: &str) -> Fatal {
 /// path, so the place rule reads the place where the document ends. A
 /// document whose front matter does not parse, or has a form that the edits
 /// cannot change, stops the plan with exit code 3, if it needs an edit.
+#[cfg(test)]
 pub fn edit_docs(
     classified: &Classified,
     fin: &Config,
     dest: &HashMap<String, String>,
+) -> Result<Vec<DocChange>, Fatal> {
+    let mut lossy = Lossy::new();
+    let edits = edit_docs_with(classified, fin, dest, &mut lossy);
+    if lossy.is_empty() {
+        edits
+    } else {
+        Err(lossy_stop(&lossy))
+    }
+}
+
+/// The documents that the plan writes and that are not valid UTF-8: the path,
+/// and the reason that the plan gives for a single file.
+type Lossy = BTreeMap<String, &'static str>;
+
+const LOSSY_READ: &str = "the file is not UTF-8, and upgrade cannot read it";
+const LOSSY_EDIT: &str = "the file is not UTF-8, and the document needs an edit";
+const LOSSY_WRITE: &str =
+    "the file is not UTF-8, and the plan writes it (it moves, or a link in it changes)";
+
+/// The stop for the documents of `lossy`. It names each path, in path order.
+/// The plan writes nothing.
+fn lossy_stop(lossy: &Lossy) -> Fatal {
+    match lossy.iter().collect::<Vec<_>>()[..] {
+        [(path, why)] if *why == LOSSY_READ => Fatal::Config(format!("{path}: {why}")),
+        [(path, why)] => stop(path, why),
+        _ => Fatal::Config(format!(
+            "{} files are not UTF-8, and upgrade cannot read or write them as text: {}; upgrade does not guess. Convert the files to UTF-8, commit the change, then run `spec-dna upgrade` again",
+            lossy.len(),
+            lossy.keys().cloned().collect::<Vec<_>>().join(", ")
+        )),
+    }
+}
+
+/// `edit_docs`, and a document that is not valid UTF-8 and needs an edit goes
+/// to `lossy` and is not edited. The caller stops on `lossy`.
+fn edit_docs_with(
+    classified: &Classified,
+    fin: &Config,
+    dest: &HashMap<String, String>,
+    lossy: &mut Lossy,
 ) -> Result<Vec<DocChange>, Fatal> {
     let mut out = Vec::new();
     for c in &classified.docs {
@@ -732,10 +773,8 @@ pub fn edit_docs(
             ));
         }
         if classified.lossy.contains(&c.path) {
-            return Err(stop(
-                &c.path,
-                "the file is not UTF-8, and the document needs an edit",
-            ));
+            lossy.entry(c.path.clone()).or_insert(LOSSY_EDIT);
+            continue;
         }
         if text.starts_with('\u{feff}') {
             return Err(stop(
@@ -1254,6 +1293,7 @@ fn alias_stop(path: &str, text: &str) -> Option<Fatal> {
 /// at the place where each document ends, the aliases, and the relative links
 /// that the moves change. A stop is `Fatal::Refused`; a form of front matter
 /// that the edits cannot change is `Fatal::Config`.
+#[cfg(test)]
 pub fn plan_docs(
     tree: &Tree,
     classified: &Classified,
@@ -1261,12 +1301,46 @@ pub fn plan_docs(
     layout: bool,
     areas: &[(String, String)],
 ) -> Result<DocsPlan, Fatal> {
+    plan_docs_also(tree, classified, fin, layout, areas, &[])
+}
+
+/// `plan_docs`, and `unreadable` has the files of the adapters and of the
+/// harness that are not UTF-8: the stop for a file that is not UTF-8 names
+/// them too.
+pub fn plan_docs_also(
+    tree: &Tree,
+    classified: &Classified,
+    fin: &Config,
+    layout: bool,
+    areas: &[(String, String)],
+    unreadable: &[String],
+) -> Result<DocsPlan, Fatal> {
+    // A file that is not valid UTF-8 and that the plan writes stops the plan
+    // before any write. The stop names each such file, and it has priority
+    // over another error, which the replacement character can cause.
+    let mut lossy: Lossy = unreadable.iter().map(|p| (p.clone(), LOSSY_READ)).collect();
+    let plan = plan_docs_with(tree, classified, fin, layout, areas, &mut lossy);
+    if lossy.is_empty() {
+        plan
+    } else {
+        Err(lossy_stop(&lossy))
+    }
+}
+
+fn plan_docs_with(
+    tree: &Tree,
+    classified: &Classified,
+    fin: &Config,
+    layout: bool,
+    areas: &[(String, String)],
+    lossy: &mut Lossy,
+) -> Result<DocsPlan, Fatal> {
     let moves = plan_moves(tree, classified, fin, layout, areas)?;
     let dest: HashMap<String, String> = moves
         .iter()
         .map(|m| (m.from.clone(), m.to.clone()))
         .collect();
-    let docs = edit_docs(classified, fin, &dest)?;
+    let docs = edit_docs_with(classified, fin, &dest, lossy)?;
     // The texts of step 3: the documents with the edits of the front matter.
     let edited: HashMap<&str, &str> = docs
         .iter()
@@ -1302,13 +1376,14 @@ pub fn plan_docs(
         if t != classified.texts[path] {
             // The text is lossy for a file that is not UTF-8.
             if classified.lossy.contains(path.as_str()) {
-                return Err(stop(
-                    path,
-                    "the file is not UTF-8, and the plan writes it (it moves, or a link in it changes)",
-                ));
+                lossy.entry(path.clone()).or_insert(LOSSY_WRITE);
+                continue;
             }
             writes.insert(end.to_string(), t);
         }
+    }
+    if !lossy.is_empty() {
+        return Err(lossy_stop(lossy));
     }
     let kept_links = keep_locked_links(tree, fin, &corpus, &moves, &mut writes)?;
     Ok(DocsPlan {

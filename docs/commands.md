@@ -2398,7 +2398,7 @@ If `check` reads a link and `mv` cannot find the bytes of its destination, and t
 
 In the locked text of an accepted decision, a destination in each of these forms is a rename in the same cases as a plain destination. `mv` changes a destination that does not name the moved file or section in no byte.
 
-If a document that `mv`, `index` or `history` must read as text is not valid UTF-8, the command stops with exit code 4 and names the path. It changes no file. A write would change each byte that is no UTF-8 into the replacement character (U+FFFD). Convert the file to UTF-8, commit, and run the command again.
+If a document that `mv`, `index` or `history` must read as text is not valid UTF-8, the command stops with exit code 4 and names each path. It changes no file. A write would change each byte that is no UTF-8 into the replacement character (U+FFFD). Convert the file to UTF-8, commit, and run the command again.
 
 A new line that `mv` writes in a document has the line end of that document. If each line of the document ends with CRLF, each new line has CRLF. A document with LF only, with a mix of line ends, or with a lone CR keeps its line ends. This holds for `mv <doc>`, `--type`, `--stub`, a section move and `--split`.
 

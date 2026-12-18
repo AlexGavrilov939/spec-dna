@@ -20,7 +20,7 @@ use crate::finish;
 use crate::import_config::{self, Needs};
 use crate::import_docs::{
     self, CONFIG_PATH, ConfigChange, Ctx, DocsInput, Places, Plan, Read, State, corpus_of,
-    link_map, plan_docs, similarity,
+    link_map, plan_docs_with, similarity,
 };
 use crate::import_openspec;
 use crate::import_proof::{self, Proof};
@@ -121,7 +121,22 @@ fn types_of(places: &Places, read: &Read) -> Vec<DocType> {
 
 /// The plan of one run on a tree (D21 to D26). The tree has the file
 /// `spec-dna.toml`.
+///
+/// A file that is not valid UTF-8 and that the plan reads or writes stops the
+/// plan before any write. The stop names each such file in path order, and it
+/// has priority over another error, which the replacement character can cause.
 pub fn plan(tree: &Tree, o: &PlanOpts) -> Result<Planned, Fatal> {
+    let mut bad: Vec<String> = Vec::new();
+    let planned = plan_with(tree, o, &mut bad);
+    if bad.is_empty() {
+        return planned;
+    }
+    bad.sort();
+    bad.dedup();
+    Err(import_docs::not_utf8_all(&bad))
+}
+
+fn plan_with(tree: &Tree, o: &PlanOpts, bad: &mut Vec<String>) -> Result<Planned, Fatal> {
     let text = tree_text(tree, CONFIG_PATH)?.ok_or_else(|| {
         Fatal::Config("no spec-dna.toml in the tree: run `spec-dna init` first".into())
     })?;
@@ -152,20 +167,21 @@ pub fn plan(tree: &Tree, o: &PlanOpts) -> Result<Planned, Fatal> {
         places.research_dir()?;
     }
     let (before, _) = corpus_of(tree, &cfg)?;
-    let ctx = |link: &dyn Fn(&str, &str, &str) -> String| -> Result<Read, Fatal> {
-        read_source(
-            &Ctx {
-                tree,
-                cfg: &cfg,
-                places: &places,
-                areas: &o.areas,
-                skip_open: o.skip_open,
-                keep_research: o.keep_research,
-                link,
-                before: &before,
-            },
-            o.source,
-        )
+    let mut ctx = |link: &dyn Fn(&str, &str, &str) -> String| -> Result<Read, Fatal> {
+        let ctx = Ctx {
+            tree,
+            cfg: &cfg,
+            places: &places,
+            areas: &o.areas,
+            skip_open: o.skip_open,
+            keep_research: o.keep_research,
+            link,
+            before: &before,
+            bad: Default::default(),
+        };
+        let read = read_source(&ctx, o.source);
+        bad.extend(ctx.bad.take());
+        read
     };
     // The first pass has the moves. The second pass edits the links with them.
     let first = ctx(&|t, _, _| t.to_string())?;
@@ -205,13 +221,14 @@ pub fn plan(tree: &Tree, o: &PlanOpts) -> Result<Planned, Fatal> {
         new: cplan.text,
         notes: cplan.notes,
     };
-    let mut plan = plan_docs(
+    let mut plan = plan_docs_with(
         &DocsInput {
             tree,
             fin: &fin,
             read: &read,
         },
         change,
+        bad,
     )?;
     plan.notes.extend(report_notes(&plan, &fin, o));
     plan.notes.extend(in_force_notes(

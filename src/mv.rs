@@ -140,6 +140,7 @@ fn move_document(
         )));
     }
     let (own_alias, add) = target_aliases(repo, config, c, d, &to_path, new_root, &new_id)?;
+    refuse_non_utf8_move(repo, c, doc)?;
     let text = read_to_edit(repo, &doc.path)?;
     let orig = text.clone();
     // Everything that can stop the move runs before the first change.
@@ -317,22 +318,49 @@ fn moved_texts(
     let updated = rewrite_links_checked(&doc.path, text, old_dir, parent(to_path), &one, c)?;
     // Relative links from other documents to the moved file.
     let mut others = Vec::new();
-    for o in c.docs.iter().filter(|o| o.path != doc.path) {
-        let points_here = o.parsed.refs.iter().any(|r| {
-            r.kind != crate::parse::RefKind::Wiki
-                && matches!(c.resolve_link(&o.path, &r.target), crate::model::LinkRes::File(ref p, _, _) if *p == doc.path)
-        });
-        if points_here {
-            let t = read(repo, &o.path)?;
-            let dir = parent(&o.path);
-            let nt = rewrite_links_checked(&o.path, &t, dir, dir, &one, c)?;
-            if nt != t {
-                refuse_bom(&o.path, &t)?;
-                others.push((o.path.clone(), nt));
-            }
+    // Each document with a link that is not valid UTF-8 is named, not only the
+    // first one that the loop reads.
+    refuse_non_utf8(repo, linking_here(c, &doc.path).map(|o| o.path.as_str()))?;
+    for o in linking_here(c, &doc.path) {
+        let t = read(repo, &o.path)?;
+        let dir = parent(&o.path);
+        let nt = rewrite_links_checked(&o.path, &t, dir, dir, &one, c)?;
+        if nt != t {
+            refuse_bom(&o.path, &t)?;
+            others.push((o.path.clone(), nt));
         }
     }
     Ok((updated, others))
+}
+
+/// The other documents with a link to the file at `path`. A move of the file
+/// reads each of them.
+fn linking_here<'a>(c: &'a Corpus, path: &'a str) -> impl Iterator<Item = &'a Doc> {
+    c.docs.iter().filter(move |o| {
+        o.path != path
+            && o.parsed.refs.iter().any(|r| {
+                r.kind != crate::parse::RefKind::Wiki
+                    && matches!(c.resolve_link(&o.path, &r.target), crate::model::LinkRes::File(ref p, _, _) if p == path)
+            })
+    })
+}
+
+/// The stop before a move of the document `doc` reads it as text: if the
+/// document is not valid UTF-8, the stop names it and each other file that
+/// the move reads and that is not valid UTF-8. These files are the documents
+/// with a link to `doc`. The check reads bytes only and changes nothing.
+/// A linking document that is not valid UTF-8 and a document that is valid
+/// stop later, at its read, so each other check of the move keeps its place.
+pub(crate) fn refuse_non_utf8_move(repo: &Repo, c: &Corpus, doc: &Doc) -> Result<(), Fatal> {
+    let bad = non_utf8_paths(
+        repo,
+        std::iter::once(doc.path.as_str())
+            .chain(linking_here(c, &doc.path).map(|o| o.path.as_str())),
+    );
+    if bad.contains(&doc.path) {
+        return Err(not_utf8_all(&bad));
+    }
+    Ok(())
 }
 
 /// Stops a move that would write or move through a symbolic link, or write a
@@ -469,6 +497,7 @@ pub fn set_type(
         ));
     }
     drop_ambiguous(c, &mut add, &mut changes);
+    refuse_non_utf8_move(repo, c, doc)?;
     let text = read_to_edit(repo, &doc.path)?;
     let orig = text.clone();
     let text = type_lines(config, doc, ty, &to_path, text, &mut changes)?;
@@ -1807,9 +1836,53 @@ pub(crate) fn refuse_bom(path: &str, text: &str) -> Result<(), Fatal> {
 /// The stop for a file that is not valid UTF-8: a text of it would have U+FFFD
 /// for each byte that is no UTF-8, and the command would write that text.
 pub(crate) fn not_utf8(path: &str) -> Fatal {
-    Fatal::Io(format!(
-        "{path}: the file is not valid UTF-8, so the command cannot read it as text without a change of its bytes; convert it to UTF-8, commit, then run the command again"
-    ))
+    not_utf8_all(&[path.to_string()])
+}
+
+/// The stop for files that are not valid UTF-8. It names each path, in the
+/// order of `paths`, and not the text of a file.
+pub(crate) fn not_utf8_all(paths: &[String]) -> Fatal {
+    Fatal::Io(match paths {
+        [path] => format!(
+            "{path}: the file is not valid UTF-8, so the command cannot read it as text without a change of its bytes; convert it to UTF-8, commit, then run the command again"
+        ),
+        _ => format!(
+            "{} files are not valid UTF-8, so the command cannot read them as text without a change of their bytes: {}; convert them to UTF-8, commit, then run the command again",
+            paths.len(),
+            paths.join(", ")
+        ),
+    })
+}
+
+/// The paths of `paths` whose bytes are not valid UTF-8, in path order, each
+/// one once. A file that the command cannot read is not in the list: the read
+/// of the command gives its own error.
+pub(crate) fn non_utf8_paths<'a>(
+    repo: &Repo,
+    paths: impl IntoIterator<Item = &'a str>,
+) -> Vec<String> {
+    let mut bad: Vec<String> = paths
+        .into_iter()
+        .filter(|p| {
+            std::fs::read(repo.root.join(p)).is_ok_and(|b| std::str::from_utf8(&b).is_err())
+        })
+        .map(str::to_string)
+        .collect();
+    bad.sort();
+    bad.dedup();
+    bad
+}
+
+/// Stops the command when a file of `paths` is not valid UTF-8, and names each
+/// such file. The check reads bytes only, so it runs before the first change.
+pub(crate) fn refuse_non_utf8<'a>(
+    repo: &Repo,
+    paths: impl IntoIterator<Item = &'a str>,
+) -> Result<(), Fatal> {
+    match non_utf8_paths(repo, paths) {
+        bad if bad.is_empty() => Ok(()),
+        bad => Err(not_utf8_all(&bad)),
+    }
 }
 
 /// Writes `text` to `path` in one step: a temporary file, then a rename. The

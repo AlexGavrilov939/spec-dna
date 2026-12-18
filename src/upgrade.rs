@@ -28,7 +28,7 @@ use crate::parse::{ParsedDoc, RefKind, parse};
 use crate::repo::{self, Fatal, Repo};
 use crate::upgrade_config::{self, ConfigOpts};
 use crate::upgrade_docs::{
-    Basis, Classified, DocsPlan, Fate, MoveKind, Tree, TreeData, areas_of, classify, plan_docs,
+    Basis, Classified, DocsPlan, Fate, MoveKind, Tree, TreeData, areas_of, classify, plan_docs_also,
 };
 use crate::upgrade_old::OldConfig;
 use crate::upgrade_proof::{self, Planned, Proof};
@@ -68,6 +68,17 @@ fn must_be_text(path: &str) -> bool {
 /// A path that the plan can write and that is not UTF-8 stops the plan: the
 /// plan would replace it with no way to read it (D210).
 fn read_texts(tree: &Tree) -> Result<HashMap<String, String>, Fatal> {
+    let (out, bad) = read_texts_and_bad(tree)?;
+    if bad.is_empty() {
+        Ok(out)
+    } else {
+        Err(adapters_stop(&bad))
+    }
+}
+
+/// `read_texts`, and the paths of the files that it must read as text and that
+/// are not UTF-8, in path order. The texts have no such file.
+fn read_texts_and_bad(tree: &Tree) -> Result<(HashMap<String, String>, Vec<String>), Fatal> {
     let wanted: Vec<String> = tree
         .files
         .iter()
@@ -79,20 +90,33 @@ fn read_texts(tree: &Tree) -> Result<HashMap<String, String>, Fatal> {
         .cloned()
         .collect();
     let mut out = HashMap::new();
+    let mut bad: Vec<String> = Vec::new();
     for (path, bytes) in (tree.read)(&wanted)? {
         match String::from_utf8(bytes) {
             Ok(t) => {
                 out.insert(path, t);
             }
-            Err(_) if must_be_text(&path) => {
-                return Err(Fatal::Config(format!(
-                    "{path}: the file is not UTF-8, and upgrade cannot read it"
-                )));
-            }
+            Err(_) if must_be_text(&path) => bad.push(path),
             Err(_) => {}
         }
     }
-    Ok(out)
+    bad.sort();
+    Ok((out, bad))
+}
+
+/// The stop for the files that `upgrade` must read as text and that are not
+/// UTF-8. It names each path.
+fn adapters_stop(bad: &[String]) -> Fatal {
+    match bad {
+        [path] => Fatal::Config(format!(
+            "{path}: the file is not UTF-8, and upgrade cannot read it"
+        )),
+        _ => Fatal::Config(format!(
+            "{} files are not UTF-8, and upgrade cannot read them: {}",
+            bad.len(),
+            bad.join(", ")
+        )),
+    }
 }
 
 /// The files that the harness reads, in path order: (path, text).
@@ -507,11 +531,30 @@ pub fn plan(tree: &Tree, opts: &PlanOpts) -> Result<Plan, Fatal> {
     // A project with agent files of its own: `return-states = []`, and the card
     // for the agents of spec-dna only (design 0.8.2, D105). The files are those of
     // the tree, as for the other steps.
-    let own = harness::own_agent_files(&harness_files(&read_texts(tree)?)).len();
-    let states = upgrade_config::repair_states(&final_text, own)?;
+    // A file that is not UTF-8 stops the plan here, as before. The plan of the
+    // documents goes on first, so that the stop names each file of both kinds.
+    let (agent_texts, bad_agents) = read_texts_and_bad(tree)?;
+    let agents_first = |e: Fatal| {
+        if bad_agents.is_empty() {
+            e
+        } else {
+            adapters_stop(&bad_agents)
+        }
+    };
+    let own = harness::own_agent_files(&harness_files(&agent_texts)).len();
+    let states = upgrade_config::repair_states(&final_text, own).map_err(agents_first)?;
     let final_text = states.text.clone();
-    let fin = Config::parse(&final_text).map_err(|e| Fatal::Config(e.to_string()))?;
-    let docs = plan_docs(tree, &classified, &fin, opts.layout, &opts.areas)?;
+    let fin = Config::parse(&final_text)
+        .map_err(|e| Fatal::Config(e.to_string()))
+        .map_err(agents_first)?;
+    let docs = plan_docs_also(
+        tree,
+        &classified,
+        &fin,
+        opts.layout,
+        &opts.areas,
+        &bad_agents,
+    )?;
     let files = plan_files(tree, &fin, from_old)?;
     // An instruction file can be a document too (D231). The 2 plans would
     // write one path, and upgrade does not merge 2 texts, so it stops.

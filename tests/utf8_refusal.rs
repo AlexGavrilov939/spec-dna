@@ -222,6 +222,394 @@ fn upgrade_and_refresh_keep_the_bytes_of_a_file_that_is_no_utf8() {
     assert_eq!(code, 0, "{out}");
 }
 
+// --- A run that finds more than one file that is no UTF-8. ---
+
+/// A document that is no UTF-8 and that links to `link`.
+fn bad_doc(title: &str, link: &str) -> Vec<u8> {
+    let mut b = format!("# {title} ").into_bytes();
+    b.extend_from_slice(b"\xff\xfe\n\n## Text\n\nSee [it](");
+    b.extend_from_slice(link.as_bytes());
+    b.extend_from_slice(b").\n");
+    b
+}
+
+/// A run that stops with `code`, and that changes no file. The message names
+/// each path of `paths` once, in this order, and names no path of `not`.
+fn stops_on_all(r: &Repo, args: &[&str], code: i32, paths: &[&str], not: &[&str]) -> String {
+    let before = tree_bytes(&r.dir);
+    let status = r.git_out(&["status", "--porcelain"]);
+    let (got, out, err) = r.run(args);
+    let said = format!("{out}{err}");
+    assert_eq!(got, code, "{args:?}: {said}");
+    let mut from = 0;
+    for path in paths {
+        let at = said[from..]
+            .find(path)
+            .unwrap_or_else(|| panic!("{args:?}: `{path}` is not named in this order: {said}"));
+        from += at + path.len();
+        assert_eq!(said.matches(path).count(), 1, "{args:?}: {path}: {said}");
+    }
+    for path in not {
+        assert!(!said.contains(path), "{args:?}: `{path}` is named: {said}");
+    }
+    assert!(!said.contains('\u{fffd}'), "{said}");
+    assert_eq!(tree_bytes(&r.dir), before, "{args:?}");
+    assert_eq!(r.git_out(&["status", "--porcelain"]), status, "{args:?}");
+    assert_eq!(staged(r), "");
+    said
+}
+
+const FIRST: &str = "docs/coding-rules.md";
+const SECOND: &str = "docs/notes/second.md";
+const FREE: &str = "docs/notes/unrelated.md";
+
+/// A file that no command of these tests reads.
+fn unrelated() -> (&'static str, Vec<u8>) {
+    (FREE, b"# Free \xff\n\n## Text\n\nA line.\n".to_vec())
+}
+
+#[test]
+fn mv_of_a_document_names_each_file_that_is_no_utf8_and_that_it_reads() {
+    let second = bad_doc("Second", "../procedures/deploy-rules.md#steps");
+    let free = unrelated();
+    let r = project(&[(SECOND, &second), (free.0, &free.1)]);
+    let said = stops_on_all(
+        &r,
+        &["mv", "procedures/deploy-rules", "procedures/deep/deploy2"],
+        4,
+        &[FIRST, SECOND],
+        &[FREE],
+    );
+    assert!(said.contains("2 files are not valid UTF-8"), "{said}");
+}
+
+#[test]
+fn mv_of_a_section_names_each_file_that_is_no_utf8_and_that_it_reads() {
+    // The destination, and a document with a link to the moved section.
+    let second = bad_doc("Second", "../procedures/deploy-rules.md#steps");
+    let free = unrelated();
+    let r = project(&[(SECOND, &second), (free.0, &free.1)]);
+    stops_on_all(
+        &r,
+        &["mv", "procedures/deploy-rules#steps", "coding-rules"],
+        4,
+        &[FIRST, SECOND],
+        &[FREE],
+    );
+}
+
+#[test]
+fn mv_with_a_type_names_each_file_that_is_no_utf8_and_that_it_reads() {
+    let second = bad_doc("Second", "../procedures/deploy-rules.md");
+    let free = unrelated();
+    let r = project(&[(SECOND, &second), (free.0, &free.1)]);
+    stops_on_all(
+        &r,
+        &["mv", "procedures/deploy-rules", "--type", "rule"],
+        4,
+        &[FIRST, SECOND],
+        &[FREE],
+    );
+}
+
+#[test]
+fn mv_with_a_split_names_each_file_that_is_no_utf8_and_that_it_reads() {
+    // The document, and a document with a link to one of its sections.
+    let second = bad_doc("Second", "../coding-rules.md#style");
+    let free = unrelated();
+    let r = project(&[(SECOND, &second), (free.0, &free.1)]);
+    stops_on_all(
+        &r,
+        &["mv", "coding-rules", "--split"],
+        4,
+        &[FIRST, SECOND],
+        &[FREE],
+    );
+}
+
+#[test]
+fn index_names_each_entry_that_is_no_utf8() {
+    let r = project(&[
+        ("docs/procedures/latin.md", LATIN),
+        (
+            "docs/procedures/other.md",
+            b"# Other \xff\n\n## Text\n\nA line.\n",
+        ),
+        (FREE, b"# Free \xff\n\n## Text\n\nA line.\n"),
+    ]);
+    stops_on_all(
+        &r,
+        &["index", "docs/procedures"],
+        4,
+        &["docs/procedures/latin.md", "docs/procedures/other.md"],
+        &[FREE, FIRST],
+    );
+}
+
+#[test]
+fn index_with_replace_names_the_old_file_each_entry_and_each_linking_document() {
+    let second = bad_doc("Second", "../procedures/README.md#steps");
+    let r = project(&[
+        (
+            "docs/procedures/README.md",
+            b"# Procedures \xe8\n\n## Steps\n\nA line.\n",
+        ),
+        ("docs/procedures/latin.md", LATIN),
+        (SECOND, &second),
+        unrelated_pair(),
+    ]);
+    stops_on_all(
+        &r,
+        &["index", "docs/procedures", "--replace"],
+        4,
+        &[
+            SECOND,
+            "docs/procedures/README.md",
+            "docs/procedures/latin.md",
+        ],
+        &[FREE],
+    );
+}
+
+/// The unrelated file, for a list of files.
+fn unrelated_pair() -> (&'static str, &'static [u8]) {
+    (FREE, b"# Free \xff\n\n## Text\n\nA line.\n")
+}
+
+#[test]
+fn history_names_each_file_that_is_no_utf8_and_that_it_reads() {
+    let second = bad_doc("Second", "../coding-rules.md#iteration-log");
+    let r = project_with(
+        "history-sections = { research = [\"Iteration log\"] }\n",
+        &[
+            (
+                FIRST,
+                b"# R\xe8gles\n\n## Style\n\nUse the names.\n\n## Iteration log\n\nA note.\n",
+            ),
+            (SECOND, &second),
+            unrelated_pair(),
+        ],
+    );
+    stops_on_all(
+        &r,
+        &["history", "coding-rules"],
+        4,
+        &[FIRST, SECOND],
+        &[FREE],
+    );
+}
+
+/// The project of Spec Kit or OpenSpec of `tests/common/import.rs`, with
+/// `bad` appended to the bytes of each file of `files`, in 1 commit.
+fn import_project(repo: Repo, files: &[&str], extra: &[(&str, &str)]) -> Repo {
+    for (path, text) in extra {
+        repo.write(path, text);
+    }
+    for path in files {
+        let full = repo.dir.join(path);
+        let mut bytes = std::fs::read(&full).unwrap();
+        bytes.extend_from_slice(b"\nA bad byte: \xff\n");
+        std::fs::write(full, bytes).unwrap();
+    }
+    repo.commit("bad bytes");
+    repo
+}
+
+const SK_1: &str = "specs/001-photo-albums/spec.md";
+const SK_3: &str = "specs/003-album-export/spec.md";
+const OS_AUTH: &str = "openspec/specs/auth/spec.md";
+const OS_BILLING: &str = "openspec/specs/billing/spec.md";
+
+#[test]
+fn import_speckit_names_each_source_that_is_no_utf8() {
+    use common::import as fx;
+    let r = import_project(fx::speckit(), &[SK_3, SK_1], &[]);
+    let said = stops_on_all(&r, &["import", "speckit"], 1, &[SK_1, SK_3], &[]);
+    assert!(said.contains("2 files are not valid UTF-8"), "{said}");
+    // The old message for 1 file.
+    let r = import_project(fx::speckit(), &[SK_3], &[]);
+    let said = stops_on_all(&r, &["import", "speckit"], 1, &[SK_3], &[SK_1]);
+    assert!(
+        said.contains(&format!("`{SK_3}` is not valid UTF-8")),
+        "{said}"
+    );
+}
+
+#[test]
+fn import_speckit_names_each_document_that_it_rewrites_and_that_is_no_utf8() {
+    use common::import as fx;
+    let link = "The first feature has [its own spec](../../specs/001-photo-albums/spec.md).\n";
+    let doc = |title: &str| format!("---\nstatus: active\n---\n# {title}\n\n## Text\n\n{link}");
+    let all = [
+        "docs/requirements/core.md",
+        "docs/requirements/zeta.md",
+        "docs/requirements/alpha.md",
+    ];
+    let r = import_project(
+        fx::speckit(),
+        &all,
+        &[
+            ("docs/requirements/zeta.md", &doc("Zeta")),
+            ("docs/requirements/alpha.md", &doc("Alpha")),
+        ],
+    );
+    stops_on_all(&r, &["import", "speckit"], 1, &all_sorted(&all), &[]);
+}
+
+fn all_sorted<'a>(all: &[&'a str]) -> Vec<&'a str> {
+    let mut v = all.to_vec();
+    v.sort();
+    v
+}
+
+#[test]
+fn import_speckit_names_a_source_and_a_document_together() {
+    use common::import as fx;
+    let r = import_project(fx::speckit(), &[SK_1, "docs/requirements/core.md"], &[]);
+    stops_on_all(
+        &r,
+        &["import", "speckit"],
+        1,
+        &["docs/requirements/core.md", SK_1],
+        &[SK_3],
+    );
+}
+
+#[test]
+fn import_openspec_names_each_source_that_is_no_utf8() {
+    use common::import as fx;
+    let r = import_project(fx::openspec(), &[OS_BILLING, OS_AUTH], &[]);
+    let said = stops_on_all(&r, &["import", "openspec"], 1, &[OS_AUTH, OS_BILLING], &[]);
+    assert!(said.contains("2 files are not valid UTF-8"), "{said}");
+    // The old message for 1 file.
+    let r = import_project(fx::openspec(), &[OS_BILLING], &[]);
+    let said = stops_on_all(&r, &["import", "openspec"], 1, &[OS_BILLING], &[OS_AUTH]);
+    assert!(
+        said.contains(&format!("`{OS_BILLING}` is not valid UTF-8")),
+        "{said}"
+    );
+}
+
+#[test]
+fn import_openspec_names_each_document_that_it_rewrites_and_that_is_no_utf8() {
+    use common::import as fx;
+    let link = "The sign-in rules are in [the auth spec](../../openspec/specs/auth/spec.md).\n";
+    let doc = |title: &str| format!("---\nstatus: active\n---\n# {title}\n\n## Text\n\n{link}");
+    let all = ["docs/requirements/zeta.md", "docs/requirements/alpha.md"];
+    let r = import_project(
+        fx::openspec(),
+        &all,
+        &[
+            ("docs/requirements/zeta.md", &doc("Zeta")),
+            ("docs/requirements/alpha.md", &doc("Alpha")),
+        ],
+    );
+    stops_on_all(&r, &["import", "openspec"], 1, &all_sorted(&all), &[]);
+}
+
+/// The fixture of 0.5 with `\xff` at the end of each file of `files`.
+fn upgrade_project(files: &[&str]) -> Repo {
+    let r = Repo::from_fixture("v05", &[]);
+    for path in files {
+        let full = r.dir.join(path);
+        let mut bytes = std::fs::read(&full).unwrap();
+        bytes.extend_from_slice(b"\nA bad byte: \xff\n");
+        std::fs::write(full, bytes).unwrap();
+    }
+    r.commit("bad bytes");
+    r
+}
+
+#[test]
+fn upgrade_with_a_layout_names_each_document_that_it_writes_and_that_is_no_utf8() {
+    // Both documents move and need an edit. A third one moves too, and it is
+    // valid UTF-8.
+    let both = [
+        "docs/changes/new-sensors/index.md",
+        "docs/changes/add-drip-lines.md",
+    ];
+    let r = upgrade_project(&both);
+    for args in [
+        &["upgrade", "--layout"][..],
+        &["upgrade", "--layout", "--dry-run"],
+    ] {
+        let said = stops_on_all(
+            &r,
+            args,
+            3,
+            &[
+                "docs/changes/add-drip-lines.md",
+                "docs/changes/new-sensors/index.md",
+            ],
+            &["docs/changes/planning/add-pump-timer.md"],
+        );
+        assert!(said.contains("2 files are not UTF-8"), "{said}");
+    }
+    // The old message for 1 file.
+    let r = upgrade_project(&[both[0]]);
+    let said = stops_on_all(
+        &r,
+        &["upgrade", "--layout"],
+        3,
+        &[both[0]],
+        &["docs/changes/add-drip-lines.md"],
+    );
+    assert!(
+        said.contains(&format!("{}: the file is not UTF-8", both[0])),
+        "{said}"
+    );
+}
+
+#[test]
+fn upgrade_names_an_adapter_file_and_a_document_together() {
+    let r = upgrade_project(&["docs/changes/add-drip-lines.md", "AGENTS.md", "CLAUDE.md"]);
+    for args in [
+        &["upgrade", "--layout"][..],
+        &["upgrade", "--layout", "--dry-run"],
+    ] {
+        let said = stops_on_all(
+            &r,
+            args,
+            3,
+            &["AGENTS.md", "CLAUDE.md", "docs/changes/add-drip-lines.md"],
+            &["docs/changes/new-sensors/index.md"],
+        );
+        assert!(said.contains("3 files are not UTF-8"), "{said}");
+    }
+}
+
+#[test]
+fn mv_with_a_split_keeps_the_stop_for_a_document_with_no_section() {
+    // The document has no level 2 section, so the plan stops before it reads
+    // a document that links to it. The message is the old one, with exit code 1.
+    let second = bad_doc("Second", "../procedures/flat.md#flat");
+    let r = project(&[
+        (SECOND, &second),
+        (
+            "docs/procedures/flat.md",
+            b"---\nstatus: active\n---\n# Flat\n\nOpen the inlet.\n",
+        ),
+    ]);
+    let said = stops_on_all(
+        &r,
+        &["mv", "procedures/flat", "--split"],
+        1,
+        &[],
+        &[SECOND, FIRST],
+    );
+    assert!(said.contains("no level 2"), "{said}");
+}
+
+#[test]
+fn upgrade_names_each_adapter_file_that_is_no_utf8() {
+    let r = project(&[
+        ("AGENTS.md", b"# Agents\n\nRead the rules \xe8.\n"),
+        ("CLAUDE.md", b"# Claude\n\nRead the rules \xe8.\n"),
+    ]);
+    let said = stops_on_all(&r, &["upgrade"], 3, &["AGENTS.md", "CLAUDE.md"], &[]);
+    assert!(said.contains("2 files are not UTF-8"), "{said}");
+}
+
 // --- A file with a byte order mark (BOM). ---
 
 const BOM_DOC: &str = "\u{feff}---\nstatus: active\n---\n# Bom\n\n## Notes\n\nOpen the outlet.\n";

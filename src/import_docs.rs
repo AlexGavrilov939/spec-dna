@@ -19,6 +19,7 @@ use crate::parse::{parse, strip_link_destinations};
 use crate::renames::{self, KeptLink};
 use crate::repo::Fatal;
 use crate::upgrade_docs::Tree;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -822,9 +823,22 @@ pub fn with_moved_to(text: &str, id: &str) -> String {
 
 /// The stop for a file that is not valid UTF-8.
 pub fn not_utf8(path: &str) -> Fatal {
-    Fatal::Refused(format!(
-        "`{path}` is not valid UTF-8, and import would change a character of it; convert the file to UTF-8, commit, then run `spec-dna import` again. import changes nothing"
-    ))
+    not_utf8_all(&[path.to_string()])
+}
+
+/// The stop for files that are not valid UTF-8. It names each path, in the
+/// order of `paths`.
+pub fn not_utf8_all(paths: &[String]) -> Fatal {
+    Fatal::Refused(match paths {
+        [path] => format!(
+            "`{path}` is not valid UTF-8, and import would change a character of it; convert the file to UTF-8, commit, then run `spec-dna import` again. import changes nothing"
+        ),
+        _ => format!(
+            "{} files are not valid UTF-8, and import would change a character of each: `{}`; convert the files to UTF-8, commit, then run `spec-dna import` again. import changes nothing",
+            paths.len(),
+            paths.join("`, `")
+        ),
+    })
 }
 
 // --- what a reader gets ---
@@ -844,6 +858,9 @@ pub struct Ctx<'a> {
     pub link: &'a dyn Fn(&str, &str, &str) -> String,
     /// The corpus of the tree before the import.
     pub before: &'a Corpus,
+    /// The files that `text` read and that are not valid UTF-8. The caller
+    /// stops the import on them, and names each one.
+    pub bad: RefCell<Vec<String>>,
 }
 
 impl Ctx<'_> {
@@ -855,17 +872,35 @@ impl Ctx<'_> {
             .map(|(_, a)| a.as_str())
     }
 
-    /// The text of a file of the tree. A file that is not valid UTF-8 stops
-    /// the plan (exit code 1): a copy with the replacement character would
-    /// change a character with no sign in the proof.
+    /// The text of a file of the tree. A file that is not valid UTF-8 has the
+    /// replacement character in this text, and its path goes to `bad`. The
+    /// caller stops the import on `bad` before it writes: a copy with the
+    /// replacement character would change a character with no sign in the
+    /// proof. Thus the reader sees each such file, not only the first.
     pub fn text(&self, path: &str) -> Result<String, Fatal> {
-        let got = (self.tree.read)(&[path.to_string()])?;
-        let bytes = got
-            .get(path)
-            .ok_or_else(|| Fatal::Io(format!("{path}: not in the tree")))?;
-        String::from_utf8(bytes.clone())
+        let bytes = self.bytes_of(path)?;
+        Ok(match String::from_utf8(bytes) {
+            Ok(t) => strip_stub(&t),
+            Err(e) => {
+                self.bad.borrow_mut().push(path.to_string());
+                strip_stub(&String::from_utf8_lossy(e.as_bytes()))
+            }
+        })
+    }
+
+    /// Like `text`, but a file that is not valid UTF-8 is an error and not in
+    /// `bad`. It is for a probe, and its file is not read as text.
+    pub fn text_strict(&self, path: &str) -> Result<String, Fatal> {
+        String::from_utf8(self.bytes_of(path)?)
             .map(|t| strip_stub(&t))
             .map_err(|_| not_utf8(path))
+    }
+
+    fn bytes_of(&self, path: &str) -> Result<Vec<u8>, Fatal> {
+        let got = (self.tree.read)(&[path.to_string()])?;
+        got.get(path)
+            .cloned()
+            .ok_or_else(|| Fatal::Io(format!("{path}: not in the tree")))
     }
 
     /// The files of the tree below a folder (`prefix` ends with `/`), in path
@@ -1009,7 +1044,19 @@ pub fn corpus_and_bad(tree: &Tree, cfg: &Config) -> Result<CorpusRead, Fatal> {
 }
 
 /// Builds the plan of the documents (D21, D22 step 2, I8 and I17).
+#[cfg(test)]
 pub fn plan_docs(input: &DocsInput, config: ConfigChange) -> Result<Plan, Fatal> {
+    plan_docs_with(input, config, &mut Vec::new())
+}
+
+/// `plan_docs`, with the files that are not valid UTF-8 in `bad`: the files of
+/// the reader, and the documents that the plan writes. If `bad` is not empty
+/// at the end of the plan, the plan stops and names each file in path order.
+pub fn plan_docs_with(
+    input: &DocsInput,
+    config: ConfigChange,
+    bad: &mut Vec<String>,
+) -> Result<Plan, Fatal> {
     let DocsInput { tree, fin, read } = input;
     let existing: HashSet<&str> = tree.files.iter().map(String::as_str).collect();
     // 2 sources with one target, also in another case, stop the plan (I8).
@@ -1164,11 +1211,19 @@ pub fn plan_docs(input: &DocsInput, config: ConfigChange) -> Result<Plan, Fatal>
                 .get(path)
                 .is_some_and(|b| std::str::from_utf8(b).is_err())
             {
-                return Err(not_utf8(path));
+                bad.push(path.clone());
+                continue;
             }
             writes.insert(path.clone(), new);
             edited.push(path.clone());
         }
+    }
+    // The stop names each file that is not valid UTF-8 and that the import
+    // reads or writes, in path order. It runs before any write.
+    if !bad.is_empty() {
+        bad.sort();
+        bad.dedup();
+        return Err(not_utf8_all(bad));
     }
     edited.sort();
     // The stubs: the source of a target, if it is a document.
@@ -1741,35 +1796,45 @@ mod tests {
     }
 
     #[test]
-    fn a_source_that_is_not_utf_8_stops_the_read() {
+    fn a_source_that_is_not_utf_8_goes_to_bad_and_the_strict_read_stops() {
         let t = TreeData::from_map(
-            [("a.md".to_string(), b"calf\xe9 MUST\n".to_vec())]
-                .into_iter()
-                .collect(),
+            [
+                ("b.md".to_string(), b"calf\xe9 MUST\n".to_vec()),
+                ("a.md".to_string(), b"calf\xe9 MUST\n".to_vec()),
+            ]
+            .into_iter()
+            .collect(),
         );
-        let e = t
-            .with(|t| {
-                let (before, _) = corpus_of(t, &cfg())?;
-                let places = Places::of(&cfg());
-                Ctx {
-                    tree: t,
-                    cfg: &cfg(),
-                    places: &places,
-                    areas: &[],
-                    skip_open: false,
-                    keep_research: false,
-                    link: &|x, _, _| x.to_string(),
-                    before: &before,
-                }
-                .text("a.md")
-            })
-            .unwrap_err();
-        assert!(matches!(e, Fatal::Refused(_)));
-        assert!(
-            e.message().contains("a.md") && e.message().contains("not valid UTF-8"),
-            "{}",
-            e.message()
-        );
+        t.with(|t| {
+            let (before, _) = corpus_of(t, &cfg())?;
+            let places = Places::of(&cfg());
+            let ctx = Ctx {
+                tree: t,
+                cfg: &cfg(),
+                places: &places,
+                areas: &[],
+                skip_open: false,
+                keep_research: false,
+                link: &|x, _, _| x.to_string(),
+                before: &before,
+                bad: Default::default(),
+            };
+            // The strict read stops on the file, and it records nothing.
+            let e = ctx.text_strict("a.md").unwrap_err();
+            assert!(matches!(e, Fatal::Refused(_)));
+            assert!(
+                e.message().contains("a.md") && e.message().contains("not valid UTF-8"),
+                "{}",
+                e.message()
+            );
+            assert!(ctx.bad.borrow().is_empty());
+            // The text read goes on, so a reader sees each such file.
+            assert!(ctx.text("b.md")?.contains('\u{fffd}'));
+            assert!(ctx.text("a.md")?.contains('\u{fffd}'));
+            assert_eq!(*ctx.bad.borrow(), ["b.md", "a.md"]);
+            Ok::<(), Fatal>(())
+        })
+        .unwrap();
     }
 
     #[test]

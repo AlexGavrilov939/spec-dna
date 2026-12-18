@@ -931,6 +931,7 @@ mod tests {
                 keep_research: keep,
                 link: &|text, _, _| text.to_string(),
                 before: &before,
+                bad: Default::default(),
             })
         });
         Run { read }
@@ -1550,6 +1551,7 @@ mod tests {
                     keep_research: true,
                     link: &|x, _, _| x.to_string(),
                     before: &before,
+                    bad: Default::default(),
                 })
             })
             .unwrap();

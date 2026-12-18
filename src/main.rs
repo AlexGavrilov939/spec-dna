@@ -4624,16 +4624,41 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             )));
         }
     }
-    let existing = old.map(|o| mv::read(repo, &o.path)).transpose()?;
     let id = model::root_doc_id(&cfg.roots[root], &path);
     let entries = registry::entries_for(&c, &path, &id);
+    // The documents with a link to a section of the old file are read too, and
+    // their links go to the entries.
+    let linking: Vec<&model::Doc> = match old {
+        Some(_) => c
+            .docs
+            .iter()
+            .filter(|o| o.path != path)
+            .filter(|o| {
+                o.parsed.refs.iter().any(|r| {
+                    matches!(c.resolve_link(&o.path, &r.target), model::LinkRes::File(ref p, _, Some(_)) if *p == path)
+                })
+            })
+            .collect(),
+        None => Vec::new(),
+    };
     // The title of an entry comes from the text of its file. A byte that is no
-    // UTF-8 would be U+FFFD in the new index.
-    for e in &entries {
-        if std::fs::read(repo.root.join(&e.path)).is_ok_and(|b| std::str::from_utf8(&b).is_err()) {
-            return Err(mv::not_utf8(&e.path));
-        }
+    // UTF-8 would be U+FFFD in the new index. The stop names each file that
+    // the command reads and that is no UTF-8, before the first read as text.
+    // The old file and the entries stop here. A document with a link stops
+    // where the command reads it, so the other checks keep their place.
+    let bad = mv::non_utf8_paths(
+        repo,
+        old.iter()
+            .map(|o| o.path.as_str())
+            .chain(entries.iter().map(|e| e.path.as_str()))
+            .chain(linking.iter().map(|o| o.path.as_str())),
+    );
+    let reads_now =
+        |p: &String| old.is_some_and(|o| o.path == *p) || entries.iter().any(|e| e.path == *p);
+    if bad.iter().any(reads_now) {
+        return Err(mv::not_utf8_all(&bad));
     }
+    let existing = old.map(|o| mv::read(repo, &o.path)).transpose()?;
     if entries.is_empty() {
         return Err(Fatal::NotFound(format!(
             "no documents under `{}` for the index",
@@ -4678,13 +4703,10 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let mut rewritten = 0;
     let mut kept = Vec::new();
     if old.is_some() {
-        for o in c.docs.iter().filter(|o| o.path != path) {
-            let hits = o.parsed.refs.iter().any(|r| {
-                matches!(c.resolve_link(&o.path, &r.target), model::LinkRes::File(ref p, _, Some(_)) if *p == path)
-            });
-            if !hits {
-                continue;
-            }
+        if !bad.is_empty() {
+            return Err(mv::not_utf8_all(&bad));
+        }
+        for o in linking.iter().copied() {
             let t = mv::read(repo, &o.path)?;
             let entry = |dest: &str| registry::entry_link(&c, &o.path, dest, &path, &entries);
             let nt = if o.ty == model::DocType::Decision
