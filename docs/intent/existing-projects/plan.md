@@ -108,6 +108,12 @@ status: approved
 - `tests/outside_helper.rs` The test of the helper that proves a write stays inside the repository (a new file).
 - `tests/common/outside.rs` The helper that proves a write stays inside the repository (a new file).
 - `tests/fixtures/upgrade/**` The synthetic projects of 0.9.3 for the `upgrade` tests (99 new files and 1 changed file, all synthetic).
+- `src/rollup.rs` The hash of a pin is the hash that 0.9.3 wrote.
+- `src/import_speckit.rs` Name each source file that is not valid UTF-8.
+- `src/import_openspec.rs` Name each source file that is not valid UTF-8.
+- `tests/change_model.rs` The version of the parser.
+- `tests/common_helpers.rs` The fixture date, which Git 2.43 writes as `+00:00`.
+- `.github/workflows/build.yml` The job Test runs each test binary.
 
 ## Order
 
@@ -169,7 +175,9 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 - [x] t59: Quote the id of the read line, add the note of a query with no term, and pin the empty line of a short entry (rule 26). R: `context-engineer`. Files: `src/context.rs`, `tests/context_short.rs`, `tests/context_search.rs`. Verify: `cargo test --test context_short --test context_search --test context_layers` passes with no change of a digest.
 - [x] t60: Remove each claim about cost from the front pages and the docs, and add the lookup tasks to the evidence page. R: `docs-editor`. Files: `README.md`, `docs/evidence.md`, `tests/readme.rs`. Verify: `cargo test --test readme` passes.
 - [x] t61: Write the page of the version and the entry of the changelog again: the measurement, no claim about cost, and the closed hole of 0.9.3. R: `release-engineer`. Files: `docs/releases/0.10.0.md`, `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
-- [x] t62: Make the tests pass on Linux and make the CI job run every test binary, and write the stale pins of 0.9.3 and the other changes of `mv` in the notes. R: `test-engineer`. Files: `.github/workflows/build.yml`, `tests/common_helpers.rs`, `tests/context_search.rs`, `docs/commands.md`, `docs/types.md`, `docs/releases/0.10.0.md`, `CHANGELOG.md`. Verify: `cargo test --test common_helpers --test context_search` passes on Linux, and the job Test runs with `--no-fail-fast`.
+- [x] t62: Make the tests pass on Linux and make the CI job run every test binary. R: `test-engineer`. Files: `.github/workflows/build.yml`, `tests/common_helpers.rs`, `tests/context_search.rs`. Verify: `cargo test --test common_helpers --test context_search` passes on Linux, and the job Test runs with `--no-fail-fast`.
+- [x] t63: Keep the hash of a pin as 0.9.3 wrote it, so that no pin becomes stale after `upgrade` (rule 20), and write the limit in the notes. R: `core-engineer`. Files: `src/parse.rs`, `src/index.rs`, `src/model.rs`, `src/rollup.rs`, `tests/change_model.rs`, `tests/upgrade_0100.rs`, `tests/fixtures/upgrade/**`, `docs/types.md`, `docs/releases/0.10.0.md`, `CHANGELOG.md`. Verify: `cargo test --test upgrade_0100 --test change_model` passes, and `check --all` after `upgrade` of the fixture `v093-pins` gives no SD641 and no SD647.
+- [x] t64: Name each file that is not valid UTF-8 in `mv`, `index`, `history`, `import` and `upgrade` (rule 23). R: `hygiene-engineer`. Files: `src/mv.rs`, `src/split.rs`, `src/main.rs`, `src/import.rs`, `src/import_docs.rs`, `src/import_speckit.rs`, `src/import_openspec.rs`, `src/upgrade.rs`, `src/upgrade_docs.rs`, `tests/utf8_refusal.rs`, `docs/commands.md`. Verify: `cargo test --test utf8_refusal` passes.
 - [x] t33: Run the search gate of ADR 0049, amendment of 2026-12-16, with the final binary on the tree of arm B after `adopt` with the answers of the owner. R: the main session. Files: none: the data stays in the lab. Verify: the report gives 25 or more of 36 for the trial tasks, 11 or more of 27 for the control set, and the counts of the recorded `context` calls for the report only.
 - [x] t34: Run the paired benchmark against v0.9.3. R: `test-engineer`. Files: none: the result goes into the text of the pull request. Verify: the median ratio of `check`, `status`, `next` and `finish --dry-run` is 1.10 or less.
 - [x] t35: Run the independent check of the finished work with `checker`. R: `checker`. Files: none: the check edits no file. Verify: the report of `checker` has no open high item.

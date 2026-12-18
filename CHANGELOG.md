@@ -12,14 +12,14 @@ Closed hole of 0.9.3: `mv`, `history`, `new`, `init` and `eval pack` wrote files
 
 0.10.0 helps an existing project to put its documents in order, and closes 2 holes of the gate (#282, #283). [Full notes](docs/releases/0.10.0.md).
 
-Upgrade from 0.9.3: install 0.10.0, run `spec-dna upgrade --pin-file <spec-dna-pin.toml>` on a clean tree, and commit the paths that it prints. The first run of each command builds the cache again once. A pin that 0.9.3 wrote to a document whose text has a footnote definition, or a code span with the text of a link, can be stale. Run `spec-dna check --all`, and run `spec-dna refresh <id> --holds` for each SD641 of that kind. The full notes say which texts it concerns.
+Upgrade from 0.9.3: install 0.10.0, run `spec-dna upgrade --pin-file <spec-dna-pin.toml>` on a clean tree, and commit the paths that it prints. The first run of each command builds the cache again once.
 
 - Added: `adopt`, `stats --order`, `mv <doc> --type`, `mv <doc> --split`, `budgets.amendment-growth`, the warning SD907, and the candidates of `adopt` in the output of `init`. `init` now adds the layer for the type of a root that the graph has no layer for, so `check` gives no SD303 for it.
 - Check your scripts: `context --query` with no target is now a search, not exit code 2. `mv --dry-run` with a form other than `--split` exits with code 2. `mv --split` asks no question. Without a terminal, `adopt` needs `--answers` or `--dry-run`. `context <target>` gives the rules and top files at most a half of the budget, as short entries over it, and `--query` uses at most 40 terms.
 - SD405 reports a changed link of an accepted decision (#282), and SD702 a type change that puts a document over its new budget (#283). With `SD704 = "error"`, an edit of a document over its hard budget is a new error. SD205 and SD402 accept more changes, and a `mv` of another document is no growth (#252).
 - `upgrade` writes new agent text in `standard` and `strict`, which starts each task with a search. `lite` keeps its text.
 - Fixes after the measurement: a file that is not UTF-8 stops `adopt`, `mv`, `index` and `history`; `mv`, `adopt`, `import` and `upgrade` follow links in angle brackets or with percent-encoding; `init` refuses a linked `CLAUDE.md` before its questions; the read line quotes an id with a space or backtick; a search with no term prints a note; `adopt` notes a rule with lines that `check` does not read.
-- Known limits: with thousands of rules, `context <target>` prints a short entry for each rule (about 302,000 characters for 3,000 rules, with the same time as 0.9.3). The guard against writes through a link was not tested on Windows.
+- Known limits: with thousands of rules, `context <target>` prints a short entry for each rule (about 302,000 characters for 3,000 rules, with the same time as 0.9.3). The guard against writes through a link was not tested on Windows. A pin of a document that has a link in a quote or in a list item can go stale after `mv` moves the file that the link names: `mv` names the summary, and `check` gives SD641.
 - Not in 0.10.0, planned for 0.10.1: repeated statements, old change folders, other requirement line forms, paths in `mv` and `withdrawn`.
 
 ## [0.9.3] - 2026-12-13
