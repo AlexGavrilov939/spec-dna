@@ -724,6 +724,18 @@ fn assemble(s: &State, changes: &[&Change]) -> Result<Assembled, Fatal> {
     for (i, d) in c.docs.iter().enumerate() {
         let old_dir = mv::parent(&d.path);
         if let Some(x) = by_doc.get(&(i as u32)) {
+            // The text as the person has it gives the line of a link that
+            // stops the plan: `x.text` has the lines that adopt added.
+            if let Some(original) = s.texts.get(&d.path) {
+                mv::rewrite_links_checked(
+                    &d.path,
+                    original,
+                    old_dir,
+                    mv::parent(&x.to),
+                    &moves,
+                    c,
+                )?;
+            }
             let new = mv::rewrite_links_checked(
                 &c.docs[i].path,
                 &x.text,

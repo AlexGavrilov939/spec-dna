@@ -375,7 +375,8 @@ fn plan(
                 let r = &d.parsed.reqs[req];
                 let (a, b) = item_span(text, r.start as usize, r.end as usize);
                 let item = alias(&dedent(&text[a..b]), d, &r.key);
-                let item = map_links_checked(&d.path, &item, &|l| {
+                let before = lines_before(text, a);
+                let item = map_links_checked_at(&d.path, &item, before, &|l| {
                     retarget_to(l, &d.path, &to_path, &anchor_there, &to_path, c)
                 })?;
                 let ch = &d.parsed.chunks[r.chunk as usize];
@@ -410,7 +411,7 @@ fn plan(
                     body.replace_range(x - a..y - a, &item);
                 }
                 let body = shift_headings(&body, 2 - i32::from(chunks[first].level));
-                let body = map_links_checked(&d.path, &body, &|l| {
+                let body = map_links_checked_at(&d.path, &body, lines_before(text, a), &|l| {
                     retarget_to(l, &d.path, &to_path, &anchor_there, &to_path, c)
                 })?;
                 sections.push(body);
@@ -466,6 +467,11 @@ fn plan(
     for (doc, mut ranges) in cuts {
         let d = &c.docs[doc as usize];
         let mut text = texts[&d.path].clone();
+        // The check of the links runs on the text as the person has it, so a
+        // message names a line that exists there.
+        map_links_checked(&d.path, &text, &|l| {
+            retarget_to(l, &d.path, &d.path, &anchor_there, &to_path, c)
+        })?;
         ranges.sort_by_key(|r| std::cmp::Reverse(r.0));
         for (a, b, keep) in ranges {
             let b = if keep.is_empty() && text[..a].ends_with("\n\n") && text[b..].starts_with('\n')
@@ -489,6 +495,12 @@ fn plan(
         .unwrap_or(c.docs[first_doc as usize].root);
     let dest_names = &config.roots[dest_root].companion_sections[to_type as usize];
     let mut headings = Vec::new();
+    // The text that moves into the destination, for the check of its labels.
+    let incoming: Vec<String> = sections
+        .iter()
+        .cloned()
+        .chain(groups.iter().flat_map(|g| g.1.iter().cloned()))
+        .collect();
     let new_dest = match dest_doc {
         None => {
             let src = &c.docs[first_doc as usize];
@@ -590,6 +602,15 @@ fn plan(
         v.dedup();
         v
     };
+    restore_references(
+        &mut changed,
+        &source_paths,
+        &|p| load(p).ok(),
+        &|label_dest, orig, now| retarget_to(label_dest, orig, now, &anchor_there, &to_path, c),
+        (&to_path, &incoming),
+    )?;
+    // Each line that the move writes has the line end of its document. This
+    // runs after the copy of the definitions, so the lines of a copy have it.
     for (path, text) in changed.iter_mut() {
         let was = load(path)
             .ok()
@@ -599,12 +620,6 @@ fn plan(
             *text = crate::mv::keep_eol(&was, std::mem::take(text));
         }
     }
-    restore_definitions(
-        &mut changed,
-        &source_paths,
-        &|p| load(p).ok(),
-        &|label_dest, orig, now| retarget_to(label_dest, orig, now, &anchor_there, &to_path, c),
-    )?;
     // Each moved section has its anchor in the new document.
     {
         let at = parse(&changed[&to_path]);
@@ -667,87 +682,200 @@ fn plan(
     })
 }
 
-/// A label as the reader of Markdown compares labels: in lower case, with one
-/// space for each run of white space.
-fn norm_label(label: &str) -> String {
-    label
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+/// The number of line ends in `text` before the byte `at`.
+fn lines_before(text: &str, at: usize) -> u32 {
+    u32::try_from(text[..at].matches('\n').count()).unwrap_or(0)
 }
 
-/// The labels of the references of `text` that no definition of `text` gives,
-/// one entry for each use.
-fn broken_labels(text: &str) -> Vec<String> {
+/// The reference links of `text` that the reader finds: for each one the
+/// label (as the reader gives it, so the reader compares it with a definition
+/// with the rules of Markdown: case folding, no outer white space, one space
+/// for each run of white space) and the destination, or `None` if no definition
+/// gives one. Uses in code are no uses.
+fn link_uses(text: &str) -> Vec<(String, Option<String>)> {
+    use pulldown_cmark::{Event, LinkType, Parser, Tag};
     let start = crate::frontmatter::split(text).map_or(0, |(_, s)| s);
-    let mut found = Vec::new();
+    let mut found: Vec<(usize, String, Option<String>)> = Vec::new();
+    let mut broken: Vec<(usize, String)> = Vec::new();
     {
         let mut callback = |link: pulldown_cmark::BrokenLink<'_>| {
-            found.push(norm_label(&link.reference));
+            broken.push((link.span.start, link.reference.to_string()));
             None
         };
-        let parser = pulldown_cmark::Parser::new_with_broken_link_callback(
+        let parser = Parser::new_with_broken_link_callback(
             &text[start..],
             crate::parse::reader_options(),
             Some(&mut callback),
-        );
-        for _ in parser {}
+        )
+        .into_offset_iter();
+        for (ev, range) in parser {
+            if let Event::Start(Tag::Link {
+                link_type: LinkType::Reference | LinkType::Collapsed | LinkType::Shortcut,
+                dest_url,
+                id,
+                ..
+            })
+            | Event::Start(Tag::Image {
+                link_type: LinkType::Reference | LinkType::Collapsed | LinkType::Shortcut,
+                dest_url,
+                id,
+                ..
+            }) = ev
+            {
+                found.push((range.start, id.to_string(), Some(dest_url.to_string())));
+            }
+        }
     }
-    found
+    found.extend(broken.into_iter().map(|(at, l)| (at, l, None)));
+    found.sort_by_key(|f| f.0);
+    found.into_iter().map(|(_, l, d)| (l, d)).collect()
 }
 
-/// The definitions of `text`: the normal label and the text of the definition.
-fn definitions_of(text: &str) -> Vec<(String, String)> {
+/// The footnote references of `text`: the label, and true if a definition of
+/// `text` gives the footnote. The reader reads a reference with no definition
+/// as text, so this finds it as the text `[^label]` that no mark of the
+/// reader splits.
+fn footnote_uses(text: &str) -> Vec<(String, bool)> {
+    use pulldown_cmark::{Event, Parser};
+    let start = crate::frontmatter::split(text).map_or(0, |(_, s)| s);
+    let body = &text[start..];
+    let mut out: Vec<(String, bool)> = Vec::new();
+    // The runs of text events that touch each other.
+    let mut run = String::new();
+    let mut end = usize::MAX;
+    let flush = |run: &mut String, out: &mut Vec<(String, bool)>| {
+        let mut rest = run.as_str();
+        while let Some(i) = rest.find("[^") {
+            let after = &rest[i + 2..];
+            match after.find(']') {
+                Some(j) if j > 0 && !after[..j].contains(char::is_whitespace) => {
+                    out.push((after[..j].to_string(), false));
+                    rest = &after[j + 1..];
+                }
+                _ => rest = after,
+            }
+        }
+        run.clear();
+    };
+    for (ev, range) in Parser::new_ext(body, crate::parse::reader_options()).into_offset_iter() {
+        match ev {
+            Event::Text(t) if range.start == end || run.is_empty() => {
+                // An escape is 2 bytes for 1 character: it is no mark.
+                if range.len() == t.len() {
+                    run.push_str(&t);
+                } else {
+                    flush(&mut run, &mut out);
+                }
+                end = range.end;
+            }
+            Event::Text(t) => {
+                flush(&mut run, &mut out);
+                if range.len() == t.len() {
+                    run.push_str(&t);
+                }
+                end = range.end;
+            }
+            Event::FootnoteReference(l) => {
+                flush(&mut run, &mut out);
+                out.push((l.to_string(), true));
+            }
+            _ => flush(&mut run, &mut out),
+        }
+    }
+    flush(&mut run, &mut out);
+    out
+}
+
+/// True if the reader reads `a` and `b` as one label.
+fn same_label(a: &str, b: &str) -> bool {
+    a == b || {
+        let probe = format!("[{a}]: x\n\n[{b}][]\n");
+        let mut parser = pulldown_cmark::Parser::new_ext(&probe, crate::parse::reader_options());
+        parser.any(|e| {
+            matches!(
+                e,
+                pulldown_cmark::Event::Start(pulldown_cmark::Tag::Link { .. })
+            )
+        })
+    }
+}
+
+/// The definition of the label `label` that wins in `text` (the reader keeps
+/// the first one): its destination and its byte range, without the line end.
+fn find_def(text: &str, label: &str) -> Option<(String, std::ops::Range<usize>)> {
     let start = crate::frontmatter::split(text).map_or(0, |(_, s)| s);
     let body = &text[start..];
     let mut parser = pulldown_cmark::Parser::new_ext(body, crate::parse::reader_options());
     for _ in parser.by_ref() {}
-    let mut out: Vec<(String, String, usize)> = parser
-        .reference_definitions()
-        .iter()
-        .map(|(label, def)| {
-            (
-                norm_label(label),
-                body[def.span.clone()].trim_end().to_string(),
-                def.span.start,
-            )
-        })
-        .collect();
-    out.sort_by_key(|o| o.2);
-    out.into_iter().map(|(l, d, _)| (l, d)).collect()
+    let def = parser.reference_definitions().get(label)?;
+    let (a, mut b) = (def.span.start + start, def.span.end + start);
+    while b > a && matches!(text.as_bytes()[b - 1], b'\n' | b'\r') {
+        b -= 1;
+    }
+    Some((def.dest.to_string(), a..b))
 }
 
-/// The labels that `after` uses with no definition and that `before` did not
-/// leave open: each label has as many uses as `after` has more than `before`.
-fn newly_broken(before: &[String], after: &[String]) -> Vec<String> {
-    let mut open: Vec<&String> = before.iter().collect();
-    let mut out = Vec::new();
-    for l in after {
-        match open.iter().position(|b| *b == l) {
-            Some(i) => {
-                open.remove(i);
+/// The footnote definition of `label` in `text`, with its continuation lines.
+fn find_footnote(text: &str, label: &str) -> Option<std::ops::Range<usize>> {
+    use pulldown_cmark::{Event, Parser, Tag};
+    let start = crate::frontmatter::split(text).map_or(0, |(_, s)| s);
+    let body = &text[start..];
+    for (ev, range) in Parser::new_ext(body, crate::parse::reader_options()).into_offset_iter() {
+        if let Event::Start(Tag::FootnoteDefinition(l)) = ev {
+            let probe_a = format!("[^{l}]: x\n\nu[^{label}]\n");
+            let same = *l == *label
+                || Parser::new_ext(&probe_a, crate::parse::reader_options())
+                    .any(|e| matches!(e, Event::FootnoteReference(_)));
+            if same {
+                let (a, mut b) = (range.start + start, range.end + start);
+                while b > a && matches!(text.as_bytes()[b - 1], b'\n' | b'\r') {
+                    b -= 1;
+                }
+                return Some(a..b);
             }
-            None => out.push(l.clone()),
         }
     }
-    out.sort();
-    out.dedup();
-    out
+    None
 }
 
-/// A reference whose definition stays in another part is a text with no link
-/// in the part that uses it. This puts the definition (its text from the
-/// source document, with its destination for the new place) at the end of each
-/// written text that uses the label without a definition. A label with no
-/// definition in the source documents was open before, and stays open. If a
-/// label is open after that, which was not before, the move stops: no
-/// reference may lose its definition.
-fn restore_definitions(
+/// True if two destinations of one definition name the same place: the same
+/// text, or the same path (from the folder of `at`) and the same anchor.
+fn same_place(a: &str, b: &str, at: &str) -> bool {
+    let split = |d: &str| -> (String, String) {
+        let (p, f) = d.split_once('#').unwrap_or((d, ""));
+        (
+            crate::model::join(parent(at), p).unwrap_or_else(|| p.to_string()),
+            f.to_string(),
+        )
+    };
+    a == b || split(a) == split(b)
+}
+
+/// The text that a part reads with the references and the footnotes that the
+/// source gave it. A reference whose definition stays in another part is a text
+/// with no link in the part that uses it, and a label that the new document
+/// defines in another way is a link to another place. For each written text
+/// this puts right, from the first definition of the source (the one that wins
+/// in the reader, so the same one as before the move):
+///
+/// - a use with no definition gets the definition: the text of the source with
+///   its destination for the new place, at the end of the text. A footnote
+///   gets its definition with its continuation lines the same way;
+/// - a use whose definition in a source document or in a new document
+///   names another place gets the destination of the source definition in the
+///   place of the definition that wins there;
+/// - a use that moves into a document that has the label with another place
+///   stops the move (exit code 1): it names the label and the 2 files.
+///
+/// A use that no definition of the source gave stays as it is. If a use cannot
+/// be put right, the move stops: no reference may change its place or lose its
+/// definition. `to` is the destination and the text that moves into it.
+fn restore_references(
     changed: &mut HashMap<String, String>,
     sources: &[String],
     load: &dyn Fn(&str) -> Option<String>,
     retarget: &dyn Fn(&str, &str, &str) -> Option<String>,
+    (to, incoming): (&str, &[String]),
 ) -> Result<(), Fatal> {
     let originals: Vec<(String, String)> = sources
         .iter()
@@ -755,41 +883,96 @@ fn restore_definitions(
         .collect();
     let mut paths: Vec<String> = changed.keys().cloned().collect();
     paths.sort();
+    let stop = |label: &str, path: &str| {
+        Fatal::Refused(format!(
+            "the move would leave a reference with no definition or with another destination: `[{label}]` in `{path}`, so nothing changed"
+        ))
+    };
     for path in paths {
         let own = load(&path);
-        // The uses that the texts before the move leave open. A document that
-        // takes a part from a source can take its open uses too.
-        let mut before: Vec<String> = own.as_deref().map(broken_labels).unwrap_or_default();
-        if !sources.contains(&path) {
-            before.extend(originals.iter().flat_map(|(_, t)| broken_labels(t)));
-        }
+        let is_source = sources.contains(&path);
+        // The texts that give the definitions that this text must keep.
+        let pool: Vec<(String, String)> = if is_source {
+            own.iter().map(|t| (path.clone(), t.clone())).collect()
+        } else {
+            originals.clone()
+        };
+        // A document that exists and is no source takes the text that moves.
+        let takes = !is_source && own.is_some() && path == to;
         let mut text = changed[&path].clone();
-        let lacking = newly_broken(&before, &broken_labels(&text));
-        if lacking.is_empty() {
-            continue;
+        let mut guard = 0;
+        'again: loop {
+            guard += 1;
+            if guard > 200 {
+                return Err(stop("?", &path));
+            }
+            for (label, _) in link_uses(&text) {
+                let Some((src, src_text, sdef)) = pool.iter().find_map(|(p, t)| {
+                    find_def(t, &label).map(|(_, r)| (p.clone(), t.as_str(), r))
+                }) else {
+                    continue;
+                };
+                let def_text = &src_text[sdef];
+                let want = map_links_checked(&src, def_text, &|d| retarget(d, &src, &path))?;
+                let want_dest = find_def(&want, &label).map(|(d, _)| d);
+                match find_def(&text, &label) {
+                    None => {
+                        text = format!("{}\n\n{}\n", text.trim_end(), want.trim_end());
+                        continue 'again;
+                    }
+                    Some((have, at)) => {
+                        let same = want_dest
+                            .as_deref()
+                            .is_some_and(|w| same_place(w, &have, &path));
+                        if same {
+                            continue;
+                        }
+                        if takes {
+                            // Only a label that the moved text uses changes place.
+                            let moved_uses = incoming
+                                .iter()
+                                .any(|t| link_uses(t).iter().any(|(l, _)| same_label(l, &label)));
+                            if moved_uses {
+                                return Err(Fatal::Refused(format!(
+                                    "the label `[{label}]` has another destination in `{path}` than in `{src}`; the moved text would link to the wrong place, so nothing changed. Rename the label in one of the files, and run the command again"
+                                )));
+                            }
+                            continue;
+                        }
+                        text.replace_range(at, want.trim_end());
+                        continue 'again;
+                    }
+                }
+            }
+            for (label, resolved) in footnote_uses(&text) {
+                if resolved {
+                    continue;
+                }
+                let Some((src, block)) = pool.iter().find_map(|(p, t)| {
+                    find_footnote(t, &label).map(|r| (p.clone(), t[r].to_string()))
+                }) else {
+                    continue;
+                };
+                let want = map_links_checked(&src, &block, &|d| retarget(d, &src, &path))?;
+                let before = text.len();
+                text = format!("{}\n\n{}\n", text.trim_end(), want.trim_end());
+                if text.len() == before {
+                    return Err(stop(&format!("^{label}"), &path));
+                }
+                continue 'again;
+            }
+            break;
         }
-        // The definition is in the document itself, or in a source document.
-        let mut pool: Vec<(String, String)> = Vec::new();
-        if let Some(t) = own {
-            pool.push((path.clone(), t));
-        }
-        pool.extend(originals.iter().cloned());
-        for label in lacking {
-            let found = pool.iter().find_map(|(src, t)| {
-                definitions_of(t)
-                    .into_iter()
-                    .find(|(l, _)| *l == label)
-                    .map(|(_, def)| (src.clone(), def))
-            });
-            if let Some((src, def)) = found {
-                let there = map_links_checked(&src, &def, &|d| retarget(d, &src, &path))?;
-                text = format!("{}\n\n{there}\n", text.trim_end());
+        // A use that a source defined has its definition now.
+        for (label, dest) in link_uses(&text) {
+            if dest.is_none() && pool.iter().any(|(_, t)| find_def(t, &label).is_some()) {
+                return Err(stop(&label, &path));
             }
         }
-        if let Some(label) = newly_broken(&before, &broken_labels(&text)).first() {
-            return Err(Fatal::Refused(format!(
-                "the move would leave a reference with no definition: `[{label}]` in `{path}`, so nothing changed"
-            )));
+        for (label, resolved) in footnote_uses(&text) {
+            if !resolved && pool.iter().any(|(_, t)| find_footnote(t, &label).is_some()) {
+                return Err(stop(&format!("^{label}"), &path));
+            }
         }
         changed.insert(path, text);
     }
@@ -985,6 +1168,29 @@ pub(crate) fn plan_sections(
             "`{}` has no level 2 {which}section that can move, so nothing changed",
             doc.id
         )));
+    }
+    // A link that `check` reads and that no command can write, and that names
+    // a section of a part, would stop a later plan at a text that the person
+    // cannot open (an earlier part). It stops here, with the line of the source.
+    {
+        let text = match overlay.get(&doc.path) {
+            Some(t) => t.clone(),
+            None => read(repo, &doc.path)?,
+        };
+        let names: HashSet<&str> = doc
+            .parsed
+            .chunks
+            .iter()
+            .filter(|ch| ch.level >= 2)
+            .map(|ch| ch.anchor.as_str())
+            .collect();
+        let path = doc.path.as_str();
+        let in_part = |file: &str, frag: &str| {
+            (file == path && names.contains(frag)).then(|| frag.to_string())
+        };
+        map_links_checked(path, &text, &|l| {
+            retarget_to(l, path, path, &in_part, "part-target.md", c)
+        })?;
     }
     let mut now: Option<Corpus> = None;
     let mut out = Sections {
@@ -1667,17 +1873,36 @@ pub fn map_links_checked(
     text: &str,
     f: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String, Fatal> {
-    map_links_strict(text, f).map_err(|(_, bad)| {
-        let list: Vec<String> = bad
-            .iter()
-            .map(|u| format!("{path}:{} `{}`", u.line, u.dest))
-            .collect();
-        Fatal::Refused(format!(
-            "the command cannot write the destination of {}: {}; write each link in a form that it can read (no HTML entity in the destination), so nothing changed",
-            if list.len() == 1 { "this link" } else { "these links" },
-            list.join(", ")
-        ))
-    })
+    map_links_checked_at(path, text, 0, f)
+}
+
+/// `map_links_checked` for a text that starts after `lines` line ends of the
+/// document `path`: the message names the line of the document that a person
+/// can open, and no line of the part.
+pub fn map_links_checked_at(
+    path: &str,
+    text: &str,
+    lines: u32,
+    f: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, Fatal> {
+    map_links_strict(text, f).map_err(|(_, bad)| unwritable_error(path, &bad, lines))
+}
+
+/// The stop for the links that a command cannot write.
+fn unwritable_error(path: &str, bad: &[Unwritable], lines: u32) -> Fatal {
+    let list: Vec<String> = bad
+        .iter()
+        .map(|u| format!("{path}:{} `{}`", u.line + lines, u.dest))
+        .collect();
+    Fatal::Refused(format!(
+        "the command cannot write the destination of {}: {}; write each link in a form that it can read (no HTML entity in the destination), so nothing changed",
+        if list.len() == 1 {
+            "this link"
+        } else {
+            "these links"
+        },
+        list.join(", ")
+    ))
 }
 
 /// `map_links`, and the links that `f` would change and that a command cannot
@@ -2167,26 +2392,15 @@ mod tests {
         let source = "# Long\n\n## A\n\nUse [o][k].\n\n## B\n\nText.\n\n[k]: other.md \"t\"\n";
         let load = |p: &str| (p == "docs/long.md").then(|| source.to_string());
         let same = |d: &str, _: &str, _: &str| Some(format!("../{d}"));
-        // The new file has the use and no definition: the definition follows.
+        let src = ["docs/long.md".to_string()];
         let mut changed = HashMap::from([(
             "docs/part.md".to_string(),
             "# Part\n\n## A\n\nUse [o][k].\n".to_string(),
         )]);
-        restore_definitions(&mut changed, &["docs/long.md".to_string()], &load, &same).unwrap();
+        restore_references(&mut changed, &src, &load, &same, ("docs/part.md", &[])).unwrap();
         assert_eq!(
             changed["docs/part.md"],
             "# Part\n\n## A\n\nUse [o][k].\n\n[k]: ../other.md \"t\"\n"
-        );
-        // A use that no text defines, and that was no open use before, stops it.
-        let mut changed = HashMap::from([(
-            "docs/part.md".to_string(),
-            "# Part\n\nUse [o][zz].\n".to_string(),
-        )]);
-        let e = restore_definitions(&mut changed, &["docs/long.md".to_string()], &load, &same)
-            .unwrap_err();
-        assert!(
-            matches!(&e, Fatal::Refused(m) if m.contains("[zz]")),
-            "{e:?}"
         );
         // A use that the source left open stays open.
         let open = |p: &str| (p == "docs/long.md").then(|| "# L\n\nUse [o][zz].\n".to_string());
@@ -2194,7 +2408,51 @@ mod tests {
             "docs/part.md".to_string(),
             "# Part\n\nUse [o][zz].\n".to_string(),
         )]);
-        restore_definitions(&mut changed, &["docs/long.md".to_string()], &open, &same).unwrap();
+        restore_references(&mut changed, &src, &open, &same, ("docs/part.md", &[])).unwrap();
+        // The definition that wins in the source wins in the part.
+        let two = |p: &str| {
+            (p == "docs/long.md")
+                .then(|| "# L\n\n[r]: a.md\n\nUse [x][r].\n\n[r]: b.md\n".to_string())
+        };
+        let mut changed = HashMap::from([(
+            "docs/part.md".to_string(),
+            "# Part\n\nUse [x][r].\n\n[r]: b.md\n".to_string(),
+        )]);
+        let id = |d: &str, _: &str, _: &str| Some(d.to_string());
+        restore_references(&mut changed, &src, &two, &id, ("docs/part.md", &[])).unwrap();
+        assert_eq!(
+            changed["docs/part.md"],
+            "# Part\n\nUse [x][r].\n\n[r]: a.md\n"
+        );
+        // A footnote gets its definition with its continuation line.
+        let note = |p: &str| {
+            (p == "docs/long.md").then(|| "# L\n\nA[^1].\n\n[^1]: Note.\n    More.\n".to_string())
+        };
+        let mut changed =
+            HashMap::from([("docs/part.md".to_string(), "# Part\n\nA[^1].\n".to_string())]);
+        restore_references(&mut changed, &src, &note, &id, ("docs/part.md", &[])).unwrap();
+        assert_eq!(
+            changed["docs/part.md"],
+            "# Part\n\nA[^1].\n\n[^1]: Note.\n    More.\n"
+        );
+        // A document that exists and has the label with another destination
+        // stops the move if the moved text uses the label.
+        let two_files = |p: &str| match p {
+            "docs/long.md" => Some("# L\n\nUse [x][1].\n\n[1]: b.md\n".to_string()),
+            "docs/c.md" => Some("# C\n\n[1]: a.md\n".to_string()),
+            _ => None,
+        };
+        let mut changed = HashMap::from([(
+            "docs/c.md".to_string(),
+            "# C\n\nUse [x][1].\n\n[1]: a.md\n".to_string(),
+        )]);
+        let moved = ["Use [x][1].".to_string()];
+        let e = restore_references(&mut changed, &src, &two_files, &id, ("docs/c.md", &moved))
+            .unwrap_err();
+        assert!(
+            matches!(&e, Fatal::Refused(m) if m.contains("[1]") && m.contains("docs/c.md") && m.contains("docs/long.md")),
+            "{e:?}"
+        );
     }
 
     #[test]

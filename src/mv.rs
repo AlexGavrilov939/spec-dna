@@ -150,6 +150,7 @@ fn move_document(
         c,
         doc,
         &to_path,
+        &orig,
         &edit_aliases(&text, &add, own_alias.as_deref()),
     )?;
     let updated = keep_eol(&orig, updated);
@@ -305,10 +306,14 @@ fn moved_texts(
     c: &Corpus,
     doc: &Doc,
     to_path: &str,
+    orig: &str,
     text: &str,
 ) -> Result<(String, Vec<(String, String)>), Fatal> {
     let old_dir = parent(&doc.path);
     let one: HashMap<String, String> = HashMap::from([(doc.path.clone(), to_path.to_string())]);
+    // The text as the person has it gives the line of a link that stops the
+    // move: `text` has the lines that the command added.
+    rewrite_links_checked(&doc.path, orig, old_dir, parent(to_path), &one, c)?;
     let updated = rewrite_links_checked(&doc.path, text, old_dir, parent(to_path), &one, c)?;
     // Relative links from other documents to the moved file.
     let mut others = Vec::new();
@@ -473,7 +478,7 @@ pub fn set_type(
     } else {
         edit_aliases(&text, &add, own_alias.as_deref())
     };
-    let (updated, others) = moved_texts(repo, c, doc, &to_path, &text)?;
+    let (updated, others) = moved_texts(repo, c, doc, &to_path, &orig, &text)?;
     let updated = keep_eol(&orig, updated);
     let texts: HashMap<String, String> = others
         .iter()

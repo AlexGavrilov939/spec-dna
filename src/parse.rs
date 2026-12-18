@@ -429,25 +429,34 @@ pub fn link_dests(text: &str) -> Vec<LinkDest> {
     out
 }
 
-fn is_blank(c: u8) -> bool {
-    matches!(c, b' ' | b'\t' | b'\n' | b'\r')
+/// The position after the white space that starts at `i`. After a line end it
+/// also skips the marks of a block quote (`>`, also nested as `> >`); the
+/// indent of a list item is white space. `limit` is the end of the text that
+/// the caller reads. Inline links and reference definitions use this one
+/// routine, so a destination on the next line in a container is found in both.
+fn skip_gap(b: &[u8], mut i: usize, limit: usize) -> usize {
+    let mut new_line = false;
+    while i < limit {
+        match b[i] {
+            b'\n' | b'\r' => new_line = true,
+            b' ' | b'\t' => {}
+            b'>' if new_line => {}
+            _ => break,
+        }
+        i += 1;
+    }
+    i
 }
 
 /// The position of the `(` of an inline link whose text ends at `end`, and the
 /// range of its destination.
 fn inline_dest(b: &[u8], end: usize) -> (Option<usize>, Option<Range<usize>>) {
-    let mut i = end;
-    while b.get(i).is_some_and(|c| is_blank(*c)) {
-        i += 1;
-    }
+    let i = skip_gap(b, end, b.len());
     if b.get(i) != Some(&b']') || b.get(i + 1) != Some(&b'(') {
         return (None, None);
     }
     let paren = i + 1;
-    i += 2;
-    while b.get(i).is_some_and(|c| is_blank(*c)) {
-        i += 1;
-    }
+    let i = skip_gap(b, i + 2, b.len());
     (Some(paren), dest_token(b, i))
 }
 
@@ -468,18 +477,7 @@ fn def_dest(b: &[u8], span: Range<usize>) -> (Option<usize>, Option<Range<usize>
         return (None, None);
     }
     let colon = i + 1;
-    i += 2;
-    let mut new_line = false;
-    while i < span.end {
-        match b[i] {
-            b'\n' | b'\r' => new_line = true,
-            b' ' | b'\t' => {}
-            // The mark of a block quote at the start of a line.
-            b'>' if new_line => {}
-            _ => break,
-        }
-        i += 1;
-    }
+    let i = skip_gap(b, i + 2, span.end);
     (Some(colon), dest_token(b, i).filter(|r| r.end <= span.end))
 }
 

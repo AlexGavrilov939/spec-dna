@@ -315,3 +315,344 @@ fn a_part_of_a_split_says_where_it_was_split_from() {
     );
     assert!(!part.contains("The current text is there"), "{part}");
 }
+
+// --- Round 3: footnotes, a label that is defined twice, a label that the
+// reader folds, a label that the target has, the line of a refusal. ---
+
+fn answers_file(r: &Repo, text: &str) -> String {
+    let file = r.dir.join(".git/answers.toml");
+    std::fs::write(&file, text).unwrap();
+    file.display().to_string()
+}
+
+/// A project with the source `docs/procedures/long.md`, and the 2 files that
+/// its links name.
+fn long_project(body: &str) -> Repo {
+    project(
+        "standard",
+        "",
+        &[
+            ("docs/procedures/long.md", &doc(body)),
+            ("docs/procedures/a.md", &doc("# A\n\n## Steps\n\nDo it.\n")),
+            ("docs/procedures/b.md", &doc("# B\n\n## Steps\n\nDo it.\n")),
+        ],
+    )
+}
+
+const FOOTNOTES: &str =
+    "# Long\n\n## One\n\nA claim[^1].\n\n## Two\n\n[^1]: Source [a](a.md).\n    More text.\n";
+
+fn has_footnote(text: &str) -> bool {
+    text.contains("\n[^1]: Source [a]")
+}
+
+#[test]
+fn a_split_copies_the_footnote_definition_that_a_part_needs() {
+    let r = long_project(FOOTNOTES);
+    let (code, out, err) = r.run(&["mv", "procedures/long", "--split"]);
+    assert_eq!(code, 0, "{out}{err}");
+    for part in ["long-one", "long-two"] {
+        let text = r.read(&format!("docs/procedures/{part}.md"));
+        assert!(has_footnote(&text), "{part}: {text}");
+        assert!(text.contains("    More text."), "{part}: {text}");
+    }
+    assert_clean(&r, "footnote split");
+}
+
+#[test]
+fn a_section_move_copies_the_footnote_definition_in_both_directions() {
+    // The use moves: the new document needs the definition, with its link.
+    let r = long_project(FOOTNOTES);
+    let (code, out, err) = r.run(&["mv", "procedures/long#one", "notes/one"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let moved = r.read("docs/notes/one.md");
+    assert!(
+        moved.contains("\n[^1]: Source [a](../procedures/a.md).\n    More text."),
+        "{moved}"
+    );
+    assert_clean(&r, "footnote move");
+    // The definition moves: the text that stays needs it back.
+    let r = long_project(FOOTNOTES);
+    let (code, out, err) = r.run(&["mv", "procedures/long#two", "notes/two"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let stays = r.read("docs/procedures/long.md");
+    assert!(has_footnote(&stays), "{stays}");
+    assert_clean(&r, "footnote move back");
+}
+
+#[test]
+fn adopt_split_copies_the_footnote_definition_that_a_part_needs() {
+    let budgets = "\n[budgets]\nrequirements = { soft = 100, hard = 200 }\n";
+    let fill = "The pump controller reads the level of the tank at each step. ".repeat(4);
+    let source = format!(
+        "# Tank\n\n## Filling\n\n- **fill-stop**: The controller SHALL stop the pump at 90 percent.\n\nA claim[^1].\n\n{fill}\n\n## Draining\n\n- **drain-stop**: The controller SHALL close the drain at 10 percent.\n\n{fill}\n\n[^1]: Source [prime](../procedures/prime.md).\n"
+    );
+    let r = project(
+        "standard",
+        budgets,
+        &[
+            ("docs/requirements/tank.md", &doc(&source)),
+            (
+                "docs/procedures/prime.md",
+                &doc("# Prime\n\n## Steps\n\nOpen the valve.\n"),
+            ),
+        ],
+    );
+    let file = answers_file(
+        &r,
+        "[split]\n\"requirements/tank\" = \"split\"\n[budgets]\nhold = true\n",
+    );
+    let (code, out, err) = r.run(&["adopt", "--answers", &file]);
+    assert_eq!(code, 0, "{out}{err}");
+    let part = r.read("docs/requirements/tank-filling.md");
+    assert!(
+        part.contains("\n[^1]: Source [prime](../procedures/prime.md)."),
+        "{part}"
+    );
+}
+
+/// The first definition of `label` in `text`.
+fn first_dest(text: &str, label: &str) -> Option<String> {
+    let at = text.find(&format!("\n[{label}]: "))?;
+    text[at + label.len() + 5..]
+        .split_whitespace()
+        .next()
+        .map(str::to_string)
+}
+
+#[test]
+fn a_label_that_is_defined_twice_keeps_the_definition_that_wins() {
+    let source = "# Long\n\nIntro. See [r].\n\n[r]: a.md\n\n## One\n\nUse [x][r].\n\n[r]: b.md\n\n## Two\n\nText.\n";
+    let r = long_project(source);
+    let (code, out, err) = r.run(&["mv", "procedures/long", "--split"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let part = r.read("docs/procedures/long-one.md");
+    assert_eq!(first_dest(&part, "r").as_deref(), Some("a.md"), "{part}");
+    // The same for a section move to another folder, and for the text that stays.
+    let r = long_project(source);
+    let (code, out, err) = r.run(&["mv", "procedures/long#one", "notes/one"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let moved = r.read("docs/notes/one.md");
+    assert_eq!(
+        first_dest(&moved, "r").as_deref(),
+        Some("../procedures/a.md"),
+        "{moved}"
+    );
+    // The winning definition moves, a later one stays: the text that stays must
+    // keep the destination that it had.
+    let source = "# Long\n\n## One\n\n[r]: a.md\n\n## Two\n\nUse [x][r].\n\n[r]: b.md\n";
+    let r = long_project(source);
+    let (code, out, err) = r.run(&["mv", "procedures/long#one", "notes/one"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let stays = r.read("docs/procedures/long.md");
+    assert_eq!(first_dest(&stays, "r").as_deref(), Some("a.md"), "{stays}");
+}
+
+#[test]
+fn a_label_that_the_reader_folds_is_the_same_label() {
+    // (use, definition): the reader folds case (also `ß` and `ς`), trims and
+    // collapses white space.
+    let pairs = [
+        ("Straße", "STRASSE"),
+        ("ΣΑΣ", "σας"),
+        ("a  b", "A\tB"),
+        ("  gate ", "GATE"),
+    ];
+    for (used, defined) in pairs {
+        let source = format!(
+            "# Long\n\n## One\n\nUse [{used}][].\n\n## Two\n\nText.\n\n[{defined}]: a.md\n"
+        );
+        for how in ["split", "move"] {
+            let r = long_project(&source);
+            let args: Vec<&str> = if how == "split" {
+                vec!["mv", "procedures/long", "--split"]
+            } else {
+                vec!["mv", "procedures/long#one", "notes/one"]
+            };
+            let (code, out, err) = r.run(&args);
+            assert_eq!(code, 0, "{used}/{defined} {how}: {out}{err}");
+            let part = r.read(if how == "split" {
+                "docs/procedures/long-one.md"
+            } else {
+                "docs/notes/one.md"
+            });
+            assert!(part.contains("a.md"), "{used}/{defined} {how}: {part}");
+            assert!(
+                part.contains(&format!(
+                    "]: {}a.md",
+                    if how == "split" { "" } else { "../procedures/" }
+                )),
+                "{used}/{defined} {how}: {part}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_copied_definition_has_the_line_end_of_a_crlf_document() {
+    let crlf = |s: &str| {
+        doc(s)
+            .replace(
+                "---\nstatus: active\n---\n",
+                "---\r\nstatus: active\r\n---\r\n",
+            )
+            .replace('\n', "\r\n")
+            .replace("---\r\r\n", "---\r\n")
+    };
+    let source = "# Long\n\n## One\n\nUse [a][k] and a claim[^1].\n\n## Two\n\nText.\n\n[k]: a.md\n\n[^1]: Source.\n";
+    let text = crlf(source);
+    for how in ["split", "move", "adopt"] {
+        let (files, args): (Vec<&str>, Vec<&str>) = match how {
+            "split" => (
+                vec![
+                    "docs/procedures/long-one.md",
+                    "docs/procedures/long-two.md",
+                    "docs/procedures/long.md",
+                ],
+                vec!["mv", "procedures/long", "--split"],
+            ),
+            "move" => (
+                vec!["docs/notes/one.md", "docs/procedures/long.md"],
+                vec!["mv", "procedures/long#one", "notes/one"],
+            ),
+            _ => (
+                vec![
+                    "docs/requirements/tank-filling.md",
+                    "docs/requirements/tank.md",
+                ],
+                vec![],
+            ),
+        };
+        let r = if how == "adopt" {
+            let budgets = "\n[budgets]\nrequirements = { soft = 100, hard = 200 }\n";
+            let fill = "The pump controller reads the level of the tank at each step. ".repeat(4);
+            let body = format!(
+                "# Tank\n\n## Filling\n\n- **fill-stop**: The controller SHALL stop the pump at 90 percent.\n\nUse [a][k] and a claim[^1]. {fill}\n\n## Draining\n\n- **drain-stop**: The controller SHALL close the drain at 10 percent.\n\n{fill}\n\n[k]: ../procedures/a.md\n\n[^1]: Source.\n"
+            );
+            project(
+                "standard",
+                budgets,
+                &[
+                    ("docs/requirements/tank.md", &crlf(&body)),
+                    ("docs/procedures/a.md", &doc("# A\n\n## Steps\n\nDo it.\n")),
+                ],
+            )
+        } else {
+            project(
+                "standard",
+                "",
+                &[
+                    ("docs/procedures/long.md", &text),
+                    ("docs/procedures/a.md", &doc("# A\n\n## Steps\n\nDo it.\n")),
+                ],
+            )
+        };
+        let (code, out, err) = if how == "adopt" {
+            let file = answers_file(
+                &r,
+                "[split]\n\"requirements/tank\" = \"split\"\n[budgets]\nhold = true\n",
+            );
+            r.run(&["adopt", "--answers", &file])
+        } else {
+            r.run(&args)
+        };
+        assert_eq!(code, 0, "{how}: {out}{err}");
+        for f in files {
+            let t = r.read(f);
+            no_bare_lf(&format!("{how} {f}"), &t);
+            if f.ends_with("one.md") || f.ends_with("filling.md") {
+                assert!(t.contains("\r\n[k]: "), "{how} {f}: {t:?}");
+                assert!(t.contains("\r\n[^1]: "), "{how} {f}: {t:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_target_that_has_the_label_with_another_destination_stops_the_move() {
+    let source = "# Long\n\n## One\n\nUse [x][1].\n\n## Two\n\nText.\n\n[1]: b.md\n";
+    let make = |target: &str| {
+        project(
+            "standard",
+            "",
+            &[
+                ("docs/procedures/long.md", &doc(source)),
+                ("docs/procedures/a.md", &doc("# A\n\n## Steps\n\nDo it.\n")),
+                ("docs/procedures/b.md", &doc("# B\n\n## Steps\n\nDo it.\n")),
+                (
+                    "docs/notes/c.md",
+                    &format!("---\ntype: research\n---\n{target}"),
+                ),
+            ],
+        )
+    };
+    let r = make("# C\n\n## Text\n\nOld.\n\n[1]: ../procedures/a.md\n");
+    let (code, out, err) = r.run(&["mv", "procedures/long#one", "notes/c"]);
+    let text = format!("{out}{err}");
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("[1]"), "{text}");
+    assert!(
+        text.contains("docs/notes/c.md") && text.contains("docs/procedures/long.md"),
+        "{text}"
+    );
+    assert!(text.contains("nothing changed"), "{text}");
+    assert_eq!(r.git_out(&["status", "--porcelain"]), "");
+    // The same destination: nothing is copied, and the move passes.
+    let r = make("# C\n\n## Text\n\nOld.\n\n[1]: ../procedures/b.md\n");
+    let (code, out, err) = r.run(&["mv", "procedures/long#one", "notes/c"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let target = r.read("docs/notes/c.md");
+    assert_eq!(target.matches("[1]: ").count(), 1, "{target}");
+}
+
+// --- The line of a refusal is the line of the source document. ---
+
+#[test]
+fn a_refusal_names_the_line_of_the_source_document() {
+    // The link has an HTML entity in its destination, so no command can write it.
+    // It is on line 7 of the source, after the front matter and 3 more lines.
+    let note = "---\nstatus: active\n---\n# Guide\n\n## Steps\n\nSee [x](b&amp;c.md).\n";
+    let at = "docs/procedures/guide.md:8";
+    let files = [
+        ("docs/procedures/guide.md", note),
+        (
+            "docs/procedures/b&c.md",
+            "---\nstatus: active\n---\n# BC\n\n## Steps\n\nDo it.\n",
+        ),
+    ];
+    for args in [
+        vec!["mv", "procedures/guide", "notes/guide"],
+        vec!["mv", "procedures/guide", "--type", "rule"],
+    ] {
+        let r = project("standard", "", &files);
+        let (code, out, err) = r.run(&args);
+        let text = format!("{out}{err}");
+        assert_eq!(code, 1, "{args:?}: {text}");
+        assert!(text.contains(at), "{args:?}: {text}");
+        assert_eq!(r.git_out(&["status", "--porcelain"]), "");
+    }
+    // A section that moves: the link is in the second section of `long.md`.
+    let long = "# Long\n\n## One\n\nText.\n\n## Two\n\nTwo is here.\n\nSee [x](b&amp;c.md).\n";
+    let r = project(
+        "standard",
+        "",
+        &[
+            ("docs/procedures/long.md", &doc(long)),
+            (
+                "docs/procedures/b&c.md",
+                &doc("# BC\n\n## Steps\n\nDo it.\n"),
+            ),
+        ],
+    );
+    let (code, out, err) = r.run(&["mv", "procedures/long#two", "notes/two"]);
+    let text = format!("{out}{err}");
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("docs/procedures/long.md:14"), "{text}");
+    // `--split`: the link names a moved anchor with an entity.
+    let long = "# Long\n\n## One\n\nText. See [t](long.md#t&#119;o).\n\n## Two\n\nTwo is here.\n";
+    let r = project("standard", "", &[("docs/procedures/long.md", &doc(long))]);
+    let (code, out, err) = r.run(&["mv", "procedures/long", "--split"]);
+    let text = format!("{out}{err}");
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("docs/procedures/long.md:8"), "{text}");
+}

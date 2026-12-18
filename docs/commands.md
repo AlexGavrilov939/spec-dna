@@ -2386,13 +2386,13 @@ The document keeps what the old root gave it:
 
 `mv` reads as a link what `check` reads as a link. It finds each destination with the reader of Markdown that `check` uses, and with no reader of its own. So it follows the forms that Markdown allows, such as:
 
-- a destination on the line after `[x](` or after `[r]:`, and a tab after `[r]:`;
+- a destination on the line after `[x](` or after `[r]:`, also in a block quote (`>`, also `> >`) or in a list item, and a tab after `[r]:`;
 - a reference definition in a block quote or in a list item, and after a lone CR;
 - a backslash escape in the destination: `[x](a\(1\).md)`. The new path keeps the escape style.
 
 A text that looks like a link in a code span, in a code block (a fence of 3 or more backticks or tildes, or an indent of 4 spaces) or in an HTML block is no link, so `mv` does not change it and does not list it.
 
-If `check` reads a link and `mv` cannot find the bytes of its destination, and the move would change that link, `mv` does not skip it. It stops with exit code 1, names the file, the line and the destination, and changes no file. An example is a destination with an HTML entity (`a&amp;b.md`). Write the link in a plain form, and run the command again. In the locked text of an accepted decision, this stop applies too.
+If `check` reads a link and `mv` cannot find the bytes of its destination, and the move would change that link, `mv` does not skip it. It stops with exit code 1, names the file, the line of the source document and the destination, and changes no file. An example is a destination with an HTML entity (`a&amp;b.md`). Write the link in a plain form, and run the command again. In the locked text of an accepted decision, this stop applies too.
 
 `mv` decodes the destination to a path before it compares the path with the moved file. It writes the new path in the style of the old destination: it keeps the angle brackets, the anchor and the title. If the old destination has percent-encoding, the new path has it too, with the case of the old hex digits and `%2F` for each slash if the old destination has `%2F`. A character of the new path that needs no escape stays as it is. A new path with a space gets `%20` in a destination with no angle brackets.
 
@@ -2414,9 +2414,11 @@ The fourth form splits one document by its level 2 sections ([ADR 0047](adr/0047
 - A section of `companion-sections` is no part, because its rows move with their requirements. A section that is empty, or that holds only the pointer of an earlier move, is no part.
 - The command prints one line for each part, with its characters, then the size of the source before and after. It marks each size over the hard budget. It asks no question: run it with `--dry-run` first to read the parts. `--dry-run` runs the same checks and writes nothing.
 - It checks all parts before it writes a file. If a check fails for one part, it changes nothing and exits with code 1. So does a document with no section to move.
-- A part is a text on its own. A reference that a part uses (`[x][k]`) needs its definition (`[k]: a.md`) in the same file. If the definition is in another section, the command copies it, with its destination for the new place, to the end of each file that uses the label. A reference that would lose its definition in a way that the command cannot copy stops the move with exit code 1, and the message names the label.
+- A part is a text on its own. A reference that a part uses (`[x][k]`) needs its definition (`[k]: a.md`) in the same file. If the definition is in another section, the command copies it, with its destination for the new place, to the end of each file that uses the label. A footnote (`[^1]`) is the same: the command copies its definition with its continuation lines.
+- The reader of Markdown compares labels with case folding (`Straße` and `STRASSE` are one label) and one space for each run of white space, and `mv` uses the same rules. If a label has 2 definitions, the first one wins in the source, and the copy in each part is that one. The part gets the same destination that it had in the source.
+- If a text moves into a document that has the same label with another destination, the command stops with exit code 1, names the label and the 2 files, and changes no file. With the same destination, it copies nothing. A reference that the command cannot put right stops the move in the same way.
 - A section that has a twin with the same heading (`## Same` two times) has an anchor of its own in the source (`same-1`). In its new part it has the anchor that its heading has there (`same`). The pointer and each link that the command writes use that anchor.
-- A new part that comes from a document has a line that says where the part was split from: `This text was split from [Big](big.md). The rest of the text is there.`
+- A new part of the type `research` has a line that says where the part was split from: `This text was split from [Big](big.md). The rest of the text is there.` A part of another type has no such line.
 - To choose other parts or other names, use the second form.
 - `--split` with a second argument, `#`, `--type`, `--stub` or `--json` is exit code 2. So is `--dry-run` with another form of `mv`.
 

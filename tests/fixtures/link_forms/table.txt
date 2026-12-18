@@ -125,6 +125,18 @@ See *[x](../procedures/prime(1).md)* and **bold**.
 | a | b |
 | --- | --- |
 | [x](../procedures/prime(1).md) | c |
+=== blockquote-next-line
+> See [x](
+> ../procedures/prime(1).md).
+=== blockquote-nested-next-line
+> > See [x](
+> > ../procedures/prime(1).md).
+=== list-item-next-line
+- See [x](
+  ../procedures/prime(1).md).
+=== list-item-quote-next-line
+- > See [x](
+  > ../procedures/prime(1).md "t").
 === blockquote
 > See [x](../procedures/prime(1).md).
 === list-item
