@@ -1,0 +1,104 @@
+format = 2
+change = "existing-projects"
+scope = [".claude/agents/ownership.md", ".github/workflows/build.yml", "CHANGELOG.md", "Cargo.lock", "Cargo.toml", "README.md", "bench/results/retrieval-search-title-weight.json", "bench/results/retrieval-synthetic-medium.json", "bench/results/retrieval-synthetic-rules-0053.json", "bench/retrieval/**", "budgets.amendment-growth", "docs/README.md", "docs/adr/0005-layout-and-layers.md", "docs/adr/0018-approval-by-a-person.md", "docs/adr/0045-the-adopt-flow-and-the-binding-rules.md", "docs/adr/0046-search-with-no-target.md", "docs/adr/0047-budget-debt-and-the-split-of-a-document.md", "docs/adr/0049-the-release-condition-of-0-10-0.md", "docs/adr/0052-the-layers-that-init-adds.md", "docs/adr/0053-rules-that-match-a-query.md", "docs/agents.md", "docs/commands.md", "docs/concepts.md", "docs/config.md", "docs/dev/0.10.0.md", "docs/diagnostics.md", "docs/evals.md", "docs/evidence.md", "docs/glossary.md", "docs/guides/existing-repo.md", "docs/harness.md", "docs/init.md", "docs/install.md", "docs/profiles.md", "docs/quickstart.md", "docs/releases/0.10.0.md", "docs/releases/README.md", "docs/troubleshooting.md", "docs/types.md", "schema/spec-dna.schema.json", "scripts/demo-replay.sh", "spec-dna.toml", "src/accept.rs", "src/adapters.rs", "src/adopt.rs", "src/approve.rs", "src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/eval_ab.rs", "src/eval_pack.rs", "src/eval_run.rs", "src/finish.rs", "src/floor.rs", "src/harness.rs", "src/import.rs", "src/import_docs.rs", "src/import_proof.rs", "src/index.rs", "src/init.rs", "src/lifecycle.rs", "src/main.rs", "src/model.rs", "src/mv.rs", "src/order.rs", "src/parse.rs", "src/rank.rs", "src/registry.rs", "src/renames.rs", "src/report.rs", "src/split.rs", "src/upgrade.rs", "src/upgrade_docs.rs", "src/upgrade_proof.rs", "tests/accept_cmd.rs", "tests/adopt_cli.rs", "tests/approve_cmd.rs", "tests/branch_approval.rs", "tests/budget_debt.rs", "tests/change_model.rs", "tests/cli.rs", "tests/common/mod.rs", "tests/common/outside.rs", "tests/common_helpers.rs", "tests/context_change.rs", "tests/context_layers.rs", "tests/context_search.rs", "tests/context_short.rs", "tests/eval_ab.rs", "tests/eval_pack.rs", "tests/eval_run.rs", "tests/evidence_reports.rs", "tests/fixtures/context-short/**", "tests/fixtures/link_forms/table.txt", "tests/fixtures/upgrade/**", "tests/golden/**", "tests/golden/context-short/fits.txt", "tests/harness_skills.rs", "tests/in_force.rs", "tests/init_entry_links.rs", "tests/init_graph.rs", "tests/init_utf8.rs", "tests/layer_cmd.rs", "tests/link_forms.rs", "tests/link_table.rs", "tests/locked_links.rs", "tests/mv_links.rs", "tests/mv_parts.rs", "tests/outside_helper.rs", "tests/readme.rs", "tests/rollup_refresh.rs", "tests/stats_order.rs", "tests/type_change.rs", "tests/upgrade_0100.rs", "tests/utf8_refusal.rs"]
+paths = [".github/workflows/build.yml", "Cargo.lock", "Cargo.toml", "bench/results/retrieval-search-title-weight.json", "bench/results/retrieval-synthetic-rules-0053.json", "bench/retrieval/run.py", "scripts/demo-replay.sh", "src/accept.rs", "src/adapters.rs", "src/adopt.rs", "src/approve.rs", "src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/eval_ab.rs", "src/eval_pack.rs", "src/eval_run.rs", "src/finish.rs", "src/floor.rs", "src/harness.rs", "src/import.rs", "src/import_docs.rs", "src/import_proof.rs", "src/index.rs", "src/init.rs", "src/main.rs", "src/model.rs", "src/mv.rs", "src/order.rs", "src/parse.rs", "src/rank.rs", "src/renames.rs", "src/report.rs", "src/split.rs", "src/upgrade.rs", "src/upgrade_docs.rs", "src/upgrade_proof.rs", "tests/accept_cmd.rs", "tests/adopt_cli.rs", "tests/approve_cmd.rs", "tests/branch_approval.rs", "tests/budget_debt.rs", "tests/change_model.rs", "tests/cli.rs", "tests/common/mod.rs", "tests/common/outside.rs", "tests/common_helpers.rs", "tests/context_change.rs", "tests/context_layers.rs", "tests/context_search.rs", "tests/context_short.rs", "tests/eval_ab.rs", "tests/eval_pack.rs", "tests/eval_run.rs", "tests/evidence_reports.rs", "tests/fixtures/context-short/fits/src/pumps/pump.py", "tests/fixtures/context-short/over/src/pumps/pump.py", "tests/fixtures/link_forms/table.txt", "tests/fixtures/upgrade/make.sh", "tests/fixtures/upgrade/recorded/v093-lite.txt", "tests/fixtures/upgrade/recorded/v093-strict.txt", "tests/fixtures/upgrade/recorded/v093.txt", "tests/fixtures/upgrade/v093-lite/.claude/settings.json", "tests/fixtures/upgrade/v093-lite/.pre-commit-config.yaml", "tests/fixtures/upgrade/v093-lite/evals/check.sh", "tests/fixtures/upgrade/v093-lite/evals/example.json", "tests/fixtures/upgrade/v093-lite/evals/fixtures/example/notes.txt", "tests/fixtures/upgrade/v093-lite/src/schedule.sh", "tests/fixtures/upgrade/v093-lite/tests/schedule_test.sh", "tests/fixtures/upgrade/v093-strict/.claude/settings.json", "tests/fixtures/upgrade/v093-strict/.pre-commit-config.yaml", "tests/fixtures/upgrade/v093-strict/evals/check.sh", "tests/fixtures/upgrade/v093-strict/evals/example.json", "tests/fixtures/upgrade/v093-strict/evals/fixtures/example/notes.txt", "tests/fixtures/upgrade/v093-strict/src/schedule.sh", "tests/fixtures/upgrade/v093-strict/tests/schedule_test.sh", "tests/fixtures/upgrade/v093/.claude/settings.json", "tests/fixtures/upgrade/v093/.pre-commit-config.yaml", "tests/fixtures/upgrade/v093/evals/check.sh", "tests/fixtures/upgrade/v093/evals/example.json", "tests/fixtures/upgrade/v093/evals/fixtures/example/notes.txt", "tests/fixtures/upgrade/v093/src/schedule.sh", "tests/fixtures/upgrade/v093/tests/schedule_test.sh", "tests/golden/agents-skills/lite/init.txt", "tests/golden/check-all.json", "tests/golden/check-all.txt", "tests/golden/context-search-30.json", "tests/golden/context-search-30.txt", "tests/golden/context-short/fits.txt", "tests/golden/context-short/over.txt", "tests/golden/context-target-30.json", "tests/golden/context-target-30.txt", "tests/harness_skills.rs", "tests/in_force.rs", "tests/init_entry_links.rs", "tests/init_graph.rs", "tests/init_utf8.rs", "tests/layer_cmd.rs", "tests/link_forms.rs", "tests/link_table.rs", "tests/locked_links.rs", "tests/mv_links.rs", "tests/mv_parts.rs", "tests/outside_helper.rs", "tests/readme.rs", "tests/rollup_refresh.rs", "tests/stats_order.rs", "tests/type_change.rs", "tests/upgrade_0100.rs", "tests/utf8_refusal.rs"]
+tree = "e28382399cafbd7f"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "935bdbd0ffd6496a"
+session = "68671866-726f-4b92-b67b-2cce7fe17d41"
+agent = "claude-code"
+model = "claude-opus-5-5"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof at a34091b3: cargo fmt --check, cargo clippy --all-targets -- -D warnings and pre-commit run --all-files pass. cargo test on macOS: 5255 passed, 0 failed, 5 ignored in 120 binaries. The 9 binaries of the second Proof line: 374 passed. src/ has no change since 7677e6b5; the fix changes build.yml, 2 tests and docs. spec-dna next lists no stale summary, and context for the files of the fix serves no rule."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "t62 on Linux: a clone of the branch in an ubuntu:24.04 container with Git 2.43.0 and Rust 1.99.1. cargo test --locked --no-fail-fast exits 0: 5255 passed, 0 failed, 5 ignored in 120 binaries. from_fixture_commits_the_tree_with_the_fixed_date and one_word_of_100000_characters_gives_a_small_output pass. The CI log of c77d3479 shows that only the old 200,000-character test failed before the stop."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Pins of 0.9.3: the 0.9.3 binary wrote a summary that pins an accepted decision with `[x](y)` in a code span and 7 research notes. upgrade with 0.10.0 exits 0 and reports SD306 x1, SD641 x1. With no text change, check --all then gives SD641 for the decision and SD647 for the notes with a footnote definition, a code span, a code block, a reference definition in a block quote and \\[a\\](b): 6 pin hashes change. A plain link, a titled definition and a requirement pin keep their pins. refresh --holds clears them."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "mv refusals: a destination with &#105; exits 1 and writes nothing (0.9.3: exit 0, link left broken). A note with a BOM that links to the moved file exits 4. A footnote that the target defines with another text exits 1 (0.9.3: exit 0 and 2 definitions of [^1]). Link text in a code span, a fenced block and an indented block stays, the real link moves, and check passes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 23 with 2 Latin-1 notes that link to the moved file: mv and index exit 4 and name only the first file. history exits 4. adopt --dry-run exits 1 and names both, and init names both AGENTS.md and CLAUDE.md. No command writes, and no file gets U+FFFD."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 6, 20, 21 and 24: a changed link title in a locked text gives SD405. mv rewrites, in a locked text and in a note, an inline link with a title, an angle destination, a reference definition, an image with %6D, ?x=1#steps and a definition with a title in parentheses, and keeps the style; check --base passes. A hand move that git sees as D and A, with the alias kept, and a file moved with the same bytes pass SD405. A link changed to another file gives SD405."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 4 and 7: mv --type rule of a procedure moves it to rules/, adds the heading Rules and rewrites the links; check passes. mv --type procedure of that rule exits 1 with SD205 and writes nothing."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 11, 14 and 26: 4 rules of about 7,000 characters with the ids rules/a b, rules/it's and rules/back`tick. context --path gives short entries with 12 headings and `and 3 more`, and each quoted read line, run in sh, shows its document. A search at budget 200 keeps the 5 lines of the first list with their read lines (618 of 200) and cuts the rest. 2 runs give the same bytes. A query of stop words prints the note, and --json has `note` after `query`. With a target, there is no note."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 1 to 3: stats --order exits 0. stats with neither form, with --order --sdlc, and with --list alone exits 2. Outside git it exits 3. per_request gives 1566 characters, the `used` of context --path."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 8, 9, 10 and 15 on 31 documents: SD907 warns. init lists the candidate that AGENTS.md names and edits no document. adopt --dry-run writes nothing. adopt --answers moves the file with git mv and notes the line of AGENTS.md. The next run writes only growth = 0 and amendment-growth = 4000. A run after the commits changes nothing, and SD907 is gone."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 13, 16 to 19, 22 and 25: a second upgrade has nothing to change, and the line has 396 bytes with its marker and no discipline. A decision of 12,916 characters with an amendment: SD702 with no key, SD704 that is not new with amendment-growth = 4000. A same-size edit of a procedure in debt in strict: no new error; with SD704 = \"error\": a new SD704. A chain to an accepted decision passes, to a proposed one SD402, a cycle SD403. mv --split keeps the links and ids. init with CLAUDE.md as a link out of the repository exits 1 and writes nothing."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/parse.rs"
+line = 1319
+text = "strip_link_destinations reads links with link_dests since ee7c855e, so the `frozen` hash of a section changes for text with a footnote definition, `](` in a code span or block, a reference definition in a block quote or \\[a\\](b) (e9445996 says so). Spec rule 20 says that `frozen` hashes do not change. ADR 0048 (line 76) and docs/dev/0.10.0.md (line 297) say that no pin becomes stale. In attempt 3, pins of 0.9.3 go stale after upgrade with no text change. The notes of t62 tell this, but no amendment of rule 20 or ADR 0048 and no deviation allows it. The Concerns of the spec name only SD405, SD702 and SD704 as new errors."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/mv.rs"
+line = 1809
+text = "Rule 23: adopt and each command that writes a document back name each file that is not UTF-8. not_utf8 takes 1 path, and mv and index stop at the first file. With 2 Latin-1 notes that link to the moved file, both name only docs/notes/latin.md (attempt 5). adopt and init name each file. docs/commands.md line 2401 also says `names the path`."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/releases/0.10.0.md"
+line = 61
+text = "The text says that check --all gives SD641 for a stale pin, and tells you to refresh each SD641. docs/types.md line 244 and CHANGELOG.md line 15 say the same. For a research note, the finding is SD647, a warning, and the report of upgrade lists only SD641 (attempt 3). A reader who does these steps leaves the pins of notes stale."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/releases/0.10.0.md"
+line = 69
+text = "The changed behaviour of mv names the HTML entity and the label that the file defines 2 times, but not the footnote that the target defines with another text. docs/commands.md line 3328 names it. 0.9.3 moved such a section with exit code 0 and 2 definitions of [^1] (attempt 4)."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/existing-projects/plan.md"
+text = "`.github/workflows/build.yml` and `tests/common_helpers.rs` are only in the Files of t62, not in the section Files, and t62 came after the approval commit ceb0a37b. check --base origin/master gives SD910 reason 8 for tests/common_helpers.rs (also for tests/change_model.rs, tests/link_table.rs, tests/mv_parts.rs, tests/fixtures/link_forms/table.txt and tests/harness_skills.rs), and SD924 for t62."
