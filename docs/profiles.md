@@ -17,7 +17,7 @@ An error fails `check` when the error is new against the base. A warning never f
 | `references` | SD101, SD102, SD104, SD106 | warning | error | error |
 | `ids` | SD201, SD202, SD203, SD204, SD205 | warning | error | error |
 | `budgets` | SD702 (a new document over the hard budget, a document that was under it in the base, or a document over it that grew) | warning | error | error |
-| `budgets` | SD701 (over the soft budget), SD703 (over the soft budget and grew), SD704 (over the hard budget, no growth) | warning | warning | error |
+| `budgets` | SD701 (over the soft budget), SD703 (over the soft budget and grew), SD704 (over the hard budget, with no growth that counts) | warning | warning | error |
 | `area-budget` | SD705 (an area over its soft budget), SD707 (an area over its hard budget in the base) | off | warning | error |
 | `area-budget` | SD706 (a new area over the hard budget, or one that was under it in the base, or one that grew by more than `growth`) | off | error | error |
 | `drift` | SD606, SD607 | off | warning | error |
@@ -43,7 +43,7 @@ An error fails `check` when the error is new against the base. A warning never f
 | `rollup` | SD648 (an `applies-to` of a summary that matches no file) | off | warning | warning |
 | `rollup` | SD649 (a summary with no pin and an empty frontier, that no roll-up document pins) | off | warning | warning |
 | `lint` | SD801 to SD805 (BCP 14 keyword, EARS pattern, sentence length, vague terms, passive voice) | off | off | warning |
-| `layers` | SD901 (link direction), SD902 (layer limit), SD903 (history in requirements), SD904 (forbidden term) | off | warning | warning |
+| `layers` | SD901 (link direction), SD902 (layer limit), SD903 (history in requirements), SD904 (forbidden term), SD907 (no document that is always served) | off | warning | warning |
 | `changes` | SD905 (fan-out), SD906 (a line that names a finished folder), SD911 (stale change), SD913 (outside the plan), SD918 (incident with no eval) | off | warning | warning |
 | `changes` | SD912 (started limit), SD917 (class too low), SD921 (truth changed without a change), SD923 (task incomplete), SD924 (task too large), SD925 (checkbox missing) | off | warning | error |
 | `changes` | SD926 (an agent or bot address in `approvers`) | warning | warning | warning |

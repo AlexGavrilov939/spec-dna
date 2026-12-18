@@ -792,3 +792,24 @@ fn a_second_eval_pack_writes_the_accept_evals_that_an_older_pack_lacks_and_keeps
     assert!(kept.contains("evals/pack/tdd-1.json"), "{kept}");
     assert!(!kept.contains("accept-"), "{kept}");
 }
+
+/// `eval pack` writes below `<[evals] dir>/pack/`. A link in that path, to a
+/// folder outside the repository, is a refusal that names the link. The check
+/// comes before the first write, so the pack has no file, and nothing leaves
+/// the repository.
+#[cfg(unix)]
+#[test]
+fn eval_pack_does_not_write_through_a_link() {
+    use common::outside::Outside;
+    let r = project("[evals]\n");
+    let out = Outside::new(None);
+    out.link_dir(&r.dir.join("evals/pack"));
+    let (code, o, err) = pack(&r);
+    assert_eq!(code, 1, "{o}{err}");
+    assert!(
+        err.contains("the symbolic link `evals/pack`")
+            && err.contains("eval pack does not write or move through a link, so nothing changed"),
+        "{err}"
+    );
+    out.assert_untouched("eval pack");
+}

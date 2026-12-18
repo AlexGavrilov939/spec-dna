@@ -928,3 +928,34 @@ fn guard_layer_add_summaries_gives_no_sd202_and_no_sd205() {
         assert!(!out.contains(" SD205 "), "{profile}: {out}");
     }
 }
+
+/// `layer add` writes `spec-dna.toml`. A link at that path is a refusal that
+/// names the link: the file outside, which the link reads, stays as it was.
+#[cfg(unix)]
+#[test]
+fn layer_add_does_not_write_the_configuration_through_a_link() {
+    #[path = "common/outside.rs"]
+    mod outside;
+    for existing in [true, false] {
+        let r = Repo::with("");
+        let text = fs::read_to_string(r.dir.join("spec-dna.toml")).unwrap();
+        let o = outside::Outside::new(existing.then_some(text.as_str()));
+        fs::remove_file(r.dir.join("spec-dna.toml")).unwrap();
+        o.link_file(&r.dir.join("spec-dna.toml"));
+        let (code, out, err) = r.run(&["layer", "add", "notes"]);
+        assert!(code != 0, "{out}{err}");
+        if existing {
+            assert_eq!(code, 1, "{out}{err}");
+            assert!(
+                err.contains("the symbolic link `spec-dna.toml`")
+                    && err.contains(
+                        "layer add does not write or move through a link, so nothing changed"
+                    ),
+                "{err}"
+            );
+        }
+        let meta = fs::symlink_metadata(r.dir.join("spec-dna.toml")).unwrap();
+        assert!(meta.file_type().is_symlink(), "the link stays");
+        o.assert_untouched("layer add");
+    }
+}

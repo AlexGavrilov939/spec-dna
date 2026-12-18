@@ -28,7 +28,7 @@ use crate::json::{self, Obj};
 use crate::layer::{self, Graph};
 use crate::model::DocType;
 use crate::repo::{Fatal, Repo, Snapshot};
-use crate::{evals, harness_text, skeleton};
+use crate::{adopt, evals, harness_text, skeleton};
 use std::io::{BufRead, IsTerminal, Write};
 
 /// The options of `init`.
@@ -120,8 +120,9 @@ impl GraphChoice {
     }
 }
 
-/// A project of fewer documents than this gets the small graph.
-const SMALL_LIMIT: usize = 30;
+/// A project of fewer documents than this gets the small graph. From this
+/// number on, `init` lists the candidates of `adopt`, and SD907 applies.
+pub(crate) const SMALL_LIMIT: usize = 30;
 
 /// The questions of `init` with their numbers in the design
 /// (docs/dev/0.6.0.md, "Init questions"), and the name that the preview
@@ -254,6 +255,12 @@ pub struct Plan {
     /// For `custom`: the graph of the current file, and true if the file has
     /// the tables `[layers]`. `None` if there is no current file.
     pub custom: Option<(Graph, bool)>,
+    /// The layers that `settle` adds to the graph of `small` or `default`,
+    /// one for each type that a root needs and the graph has no layer for.
+    /// Each is the layer of the default graph for its type, with the edges
+    /// to the layers that the graph has (`default_layer`). `settle` computes
+    /// the list again at each call.
+    pub extra_layers: Vec<layer::Layer>,
     /// The areas of `requirements/`. Empty: one folder.
     pub areas: Vec<String>,
     /// The answer to question 4: `[change] policy`.
@@ -394,19 +401,63 @@ pub struct Plan {
 impl Plan {
     /// The layer graph that the answer to question 2 gives.
     fn layers(&self) -> Graph {
-        match self.graph {
-            // The caller checked that there is a current file.
-            GraphChoice::Custom => self
-                .custom
-                .as_ref()
-                .map_or_else(|| Graph::implied(&[]), |c| c.0.clone()),
+        let base = match self.graph {
+            // The caller checked that there is a current file. `custom` adds
+            // no layer.
+            GraphChoice::Custom => {
+                return self
+                    .custom
+                    .as_ref()
+                    .map_or_else(|| Graph::implied(&[]), |c| c.0.clone());
+            }
             // The roll-up is off in `lite` (design 0.8.0, D50): the default
             // graph that `init` writes has no layer `summaries` there.
             GraphChoice::Default if self.profile == Profile::Lite => {
                 Graph::default_graph_without_summaries()
             }
             size => Graph::of_size(size.name()).expect("a size has a graph"),
+        };
+        if self.extra_layers.is_empty() {
+            return base;
         }
+        let mut layers = base.layers().to_vec();
+        // A written layer that moves to the added layer in the default graph
+        // moves to it (`layer add --moved-from`). A written layer that names
+        // it in `linked-from` in the default graph names it too.
+        for extra in &self.extra_layers {
+            for from in moved_from(&extra.name, &base) {
+                if let Some(l) = layers.iter_mut().find(|l| l.name == from) {
+                    l.moves_to.push(extra.name.clone());
+                }
+            }
+            for from in linked_from_names(&extra.name, &base) {
+                if let Some(l) = layers.iter_mut().find(|l| l.name == from) {
+                    l.linked_from.push(extra.name.clone());
+                }
+            }
+        }
+        layers.extend(self.extra_layers.iter().cloned());
+        // `settle` makes a list that fits the graph. A list that does not fit
+        // (a graph that changed after `settle`) gives the graph with no layer
+        // added.
+        Graph::new(layers).unwrap_or(base)
+    }
+
+    /// The key `types` of the new file, for `--reconfigure` with a file that
+    /// has the key: the current list, and the types of the layers that
+    /// `settle` added, as `layer add` does. Empty if the file has no list: a
+    /// file with no list allows each type.
+    fn types_list(&self) -> Vec<DocType> {
+        let mut all = self.kept_types.clone();
+        if all.is_empty() {
+            return all;
+        }
+        for t in self.extra_layers.iter().flat_map(|l| l.types.iter()) {
+            if !all.contains(t) {
+                all.push(*t);
+            }
+        }
+        all
     }
 
     /// True if the new file has the tables `[layers.*]`. `custom` keeps what
@@ -1058,6 +1109,40 @@ fn detect_repo(repo: &Repo) -> Result<(Facts, Vec<String>), Fatal> {
     Ok((facts, files))
 }
 
+/// The candidates of `adopt` for the planned configuration, in a tree of 30
+/// documents or more. It reads the work tree only.
+fn adopt_candidates(
+    repo: &Repo,
+    files: &[String],
+    cfg: &Config,
+) -> Result<Vec<adopt::Listed>, Fatal> {
+    let read = |paths: &[String]| {
+        Ok(paths
+            .iter()
+            .filter_map(|p| Some((p.clone(), std::fs::read(repo.root.join(p)).ok()?)))
+            .collect())
+    };
+    let tree = crate::upgrade_docs::Tree { files, read: &read };
+    adopt::listed(&tree, cfg, SMALL_LIMIT)
+}
+
+fn print_candidates(list: &[adopt::Listed]) {
+    if list.is_empty() {
+        return;
+    }
+    println!("Candidates for binding rules and top files (`init` edits no document):");
+    for x in list {
+        println!(
+            "  {}: {}, {} characters; {}",
+            x.path,
+            x.ty.name(),
+            x.chars,
+            x.signals
+        );
+    }
+    println!("Commit the files of `init`, then run `spec-dna adopt --dry-run`.");
+}
+
 /// The plan of the detected defaults.
 fn defaults(facts: &Facts, root: Option<&str>) -> Plan {
     let rows: Vec<Row> = facts.rows.clone();
@@ -1085,6 +1170,7 @@ fn defaults(facts: &Facts, root: Option<&str>) -> Plan {
         preset: Profile::Standard,
         graph: GraphChoice::of_size(documents),
         custom: None,
+        extra_layers: Vec::new(),
         areas: facts.areas.clone(),
         change_policy: ChangePolicy::ThreeClass,
         change_gate: Gate::Block,
@@ -1581,6 +1667,14 @@ pub fn render(plan: &Plan) -> String {
         }
     }
     for k in kept_top {
+        // The list `types` grows with the types of the layers that `settle`
+        // added.
+        let grown = plan.types_list();
+        if k.starts_with("types = ") && grown.len() != plan.kept_types.len() {
+            let names: Vec<String> = grown.iter().map(|t| t.name().to_string()).collect();
+            out.push_str(&format!("types = {}\n", toml_list(&names)));
+            continue;
+        }
         out.push_str(&format!("{k}\n"));
     }
     // Rules: the answers that differ from the profile. The answers replace the
@@ -1907,7 +2001,7 @@ pub(crate) fn adapter_changes(
             old.clone()
         };
         let new = if target {
-            adapters::upsert_line(&current)
+            adapters::upsert_line(&current, profile)
         } else {
             adapters::remove_line(&current)
         };
@@ -2303,6 +2397,12 @@ fn pre_commit_append(text: &str) -> Option<String> {
     Some(format!("{t}{block}"))
 }
 
+/// The workflow of the check, the file of the `pre-commit` hook and the file of
+/// the `husky` hook. `ci_changes` writes them, and `writable_paths` lists them.
+const CI_WORKFLOW: &str = ".github/workflows/spec-dna.yml";
+const PRE_COMMIT_FILE: &str = ".pre-commit-config.yaml";
+const HUSKY_FILE: &str = ".husky/pre-commit";
+
 /// The CI and hook files, and the text to add manually.
 fn ci_changes(repo: &Repo, plan: &Plan) -> (Vec<Change>, Vec<String>) {
     let mut out = Vec::new();
@@ -2310,7 +2410,7 @@ fn ci_changes(repo: &Repo, plan: &Plan) -> (Vec<Change>, Vec<String>) {
     let read = |p: &str| std::fs::read_to_string(repo.root.join(p)).ok();
     match plan.ci.as_str() {
         "github" => {
-            let path = ".github/workflows/spec-dna.yml";
+            let path = CI_WORKFLOW;
             let text = github_workflow(&plan.base);
             match read(path) {
                 None => out.push(Change {
@@ -2337,7 +2437,7 @@ fn ci_changes(repo: &Repo, plan: &Plan) -> (Vec<Change>, Vec<String>) {
     }
     match plan.hook.as_str() {
         "pre-commit" => {
-            let path = ".pre-commit-config.yaml";
+            let path = PRE_COMMIT_FILE;
             let old = read(path).unwrap_or_default();
             if old.contains("entry: spec-dna check") {
                 out.extend(hook_upgrade(&disk(repo), path));
@@ -2365,7 +2465,7 @@ fn ci_changes(repo: &Repo, plan: &Plan) -> (Vec<Change>, Vec<String>) {
             }
         }
         "husky" => {
-            let path = ".husky/pre-commit";
+            let path = HUSKY_FILE;
             let old = read(path).unwrap_or_default();
             if old.lines().any(|l| l.trim() == "spec-dna check") {
                 out.extend(hook_upgrade(&disk(repo), path));
@@ -3433,49 +3533,83 @@ const RESTART: &str = "Restart Claude Code. Then check: the header shows the mai
 const RESTART_NO_ADVISOR: &str =
     "Restart Claude Code. Then check: the header shows the main model, and @ lists the agents.";
 
-/// Makes the roots fit the layer graph. A root that holds one type is not
-/// written if no layer has that type. A mixed root keeps its place, but loses
-/// its `default-type` and its status if no layer has the default type. In
-/// both cases a note says why. `custom` changes no root: the roots of the
-/// current file are the choice of the file. The call is idempotent.
+/// The words that mark the note that names the layers that `settle` adds.
+const ADDED_LAYERS_MARK: &str = "has no layer for the type of a root, so `init` adds ";
+
+/// Makes the roots and the layer graph fit each other. A root of one type, or
+/// a mixed root with a `default-type`, needs a layer that has that type. If
+/// the graph of `small` or `default` has none, `settle` adds the layer to
+/// `plan.extra_layers`: the layer that the default graph has for the type,
+/// with its keys and its edges to the layers that the graph has.
+/// No root changes. One note names each layer that `init` added and its
+/// roots. The names of the layers that `small` and `default` have never
+/// collide with such a name, so no case drops a root. `custom` changes no
+/// root and adds no layer: the file of the project is the choice. The call
+/// is idempotent.
 fn settle(plan: &mut Plan) {
+    plan.extra_layers.clear();
+    plan.notes.retain(|n| !n.contains(ADDED_LAYERS_MARK));
     if plan.layout || plan.graph == GraphChoice::Custom {
         return;
     }
     let graph = plan.layers();
-    let has = |t: DocType| graph.layer_of_type(t).is_some();
     let choice = plan.graph.name();
-    let mut notes = Vec::new();
     // The note comes from the roots that detection found, also if the graph
     // has no layer for them.
     if has_proposals(&plan.rows) && !plan.notes.iter().any(|n| n == PROPOSALS_NOTE) {
-        notes.push(PROPOSALS_NOTE.to_string());
+        plan.notes.push(PROPOSALS_NOTE.to_string());
     }
-    plan.rows.retain_mut(|r| {
-        match r.ty {
-            Some(t) if !has(t) => {
-                notes.push(format!(
-                    "root `{}` of type `{}` is not written: the {choice} graph has no layer with that type. Choose `default` at question 2, or add a layer with `spec-dna layer add` and a root by hand",
-                    r.path,
-                    t.name()
-                ));
-                return false;
-            }
-            None if !r.no_default_type && !has(r.default_type) => {
-                notes.push(format!(
-                    "root `{}` has no `default-type`: the {choice} graph has no layer with its detected default type `{}`. A document with no type and no layer folder gives SD303",
-                    r.path,
-                    r.default_type.name()
-                ));
-                r.no_default_type = true;
-                r.status = None;
-            }
-            _ => {}
+    // The layers to add, each with the roots that need it.
+    let mut added: Vec<(layer::Layer, Vec<String>)> = Vec::new();
+    for r in &plan.rows {
+        let needs = match r.ty {
+            Some(t) => t,
+            None if !r.no_default_type => r.default_type,
+            None => continue,
+        };
+        if graph.layer_of_type(needs).is_some() {
+            continue;
         }
-        true
-    });
-    plan.notes.extend(notes);
-    // A configuration needs a root. If the graph left none, the project gets
+        if let Some((_, roots)) = added.iter_mut().find(|(l, _)| l.types.contains(&needs)) {
+            roots.push(r.path.clone());
+            continue;
+        }
+        added.push((default_layer(needs, &graph), vec![r.path.clone()]));
+    }
+    if !added.is_empty() {
+        let items: Vec<String> = added
+            .iter()
+            .map(|(l, roots)| {
+                format!(
+                    "`[layers.{}]` with `types = [\"{}\"]` (for the {} {})",
+                    l.name,
+                    l.types[0].name(),
+                    if roots.len() == 1 { "root" } else { "roots" },
+                    list_quoted(roots)
+                )
+            })
+            .collect();
+        let mut note = format!(
+            "the {choice} graph {ADDED_LAYERS_MARK}{}. Each layer is the layer of the default graph for its type; edit or remove it in spec-dna.toml",
+            items.join(", ")
+        );
+        // A file with a `types` list gets the new types, as `layer add` does.
+        let grown: Vec<String> = added
+            .iter()
+            .map(|(l, _)| l.types[0])
+            .filter(|t| !plan.kept_types.is_empty() && !plan.kept_types.contains(t))
+            .map(|t| t.name().to_string())
+            .collect();
+        if !grown.is_empty() {
+            note.push_str(&format!(
+                ". `init` also adds {} to the list `types`",
+                list_quoted(&grown)
+            ));
+        }
+        plan.notes.push(note);
+    }
+    plan.extra_layers = added.into_iter().map(|(l, _)| l).collect();
+    // A configuration needs a root. If the answers left none, the project gets
     // the root of a new project.
     if plan.rows.is_empty() {
         plan.rows = layout_rows(&plan.root);
@@ -3485,6 +3619,212 @@ fn settle(plan: &mut Plan) {
             plan.root
         ));
     }
+}
+
+/// For a tree that is past `init`: the note that gives the commands to fix SD303
+/// where the file has a mixed root with no `default-type`, and a detected
+/// folder of one type inside it gets no type from its place. A type has one
+/// layer at most, and a layer has one `dir`. So the fix of a type is 2 lines:
+/// `layer add` for the layer (if the graph has none), and one `printf` that
+/// appends a root of that type, with its status, for each folder of the type.
+/// The note gives the commands of the first type. The call reads only.
+fn layer_hints(detected: &[Row], roots: &[config::Root], graph: &Graph) -> Option<String> {
+    // The folders of each type, in the order of detection.
+    let mut groups: Vec<(DocType, Vec<&Row>)> = Vec::new();
+    for row in detected {
+        let Some(t) = row.ty else { continue };
+        // A layer with the type has the folder of its documents, or the
+        // project chose it: the note is for a type that no layer has.
+        if graph.layer_of_type(t).is_some() || roots.iter().any(|r| r.path == row.path) {
+            continue;
+        }
+        // The deepest root that holds the folder.
+        let Some(root) = roots
+            .iter()
+            .filter(|r| row.path.starts_with(&format!("{}/", r.path)))
+            .max_by_key(|r| r.path.len())
+        else {
+            continue;
+        };
+        if root.single_type.is_some() || root.default_type.is_some() {
+            continue;
+        }
+        // A layer with this `dir` gives the type to the documents already.
+        if graph
+            .place_type(&format!("{}/x.md", &row.path[root.path.len() + 1..]))
+            .is_some()
+        {
+            continue;
+        }
+        match groups.iter_mut().find(|(g, _)| *g == t) {
+            Some((_, rows)) => rows.push(row),
+            None => groups.push((t, vec![row])),
+        }
+    }
+    let (t, rows) = groups.first()?;
+    let t = *t;
+    let mut by_hand: Vec<String> = Vec::new();
+    let mut name = new_layer_name(t);
+    if graph.index(&name).is_some() {
+        name = rows[0].path.rsplit('/').next().unwrap_or(&name).to_string();
+    }
+    for f in linked_from_names(&new_layer_name(t), graph) {
+        by_hand.push(format!("`{name}` to `linked-from` of `{f}`"));
+    }
+    let mut cmds: Vec<String> = vec![format!(
+        "spec-dna layer add {name} --types {}{}",
+        t.name(),
+        layer_add_options(t, graph)
+    )];
+    // A path with another character needs a quote that `printf` and TOML read
+    // in different ways, so it gets no command.
+    let safe = |p: &str| {
+        p.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
+    };
+    let (easy, odd): (Vec<&&Row>, Vec<&&Row>) = rows.iter().partition(|r| safe(&r.path));
+    if !easy.is_empty() {
+        let tables: Vec<String> = easy
+            .iter()
+            .map(|r| {
+                let status = r
+                    .status
+                    .as_ref()
+                    .map(|s| format!("\\nstatus = \"{s}\""))
+                    .unwrap_or_default();
+                format!(
+                    "\\n[[roots]]\\npath = \"{}\"\\ntype = \"{}\"{status}\\n",
+                    r.path,
+                    t.name()
+                )
+            })
+            .collect();
+        cmds.push(format!("printf '{}' >> spec-dna.toml", tables.join("")));
+    }
+    let more: usize = groups[1..].iter().map(|(_, r)| r.len()).sum();
+    let mut note = format!(
+        "a mixed root of spec-dna.toml has no `default-type`. A folder inside it has a type that its place does not give, so its documents give SD303. Run these commands in this order, in the directory of `spec-dna.toml`: {}. Then run `spec-dna init` (a new root changes the hook of the harness), and commit `spec-dna.toml`, the skill and the files that `init` changes",
+        cmds.iter()
+            .map(|c| format!("`{c}`"))
+            .collect::<Vec<_>>()
+            .join(" and ")
+    );
+    if !by_hand.is_empty() {
+        note.push_str(&format!(
+            ". The default graph also has these edges. `layer add` has no option for them, so add them by hand: {}",
+            by_hand.join(" and ")
+        ));
+    }
+    if !odd.is_empty() {
+        note.push_str(&format!(
+            ". The name of {} has a special character, so add a `[[roots]]` table with `type = \"{}\"` for each of them by hand (docs/config.md)",
+            list_quoted(&odd.iter().map(|r| r.path.clone()).collect::<Vec<_>>()),
+            t.name()
+        ));
+    }
+    if more > 0 {
+        note.push_str(&format!(
+            ". {more} more folder(s) of other types need the same. Run `spec-dna init` again after these commands, and it gives the commands of the next type"
+        ));
+    }
+    Some(note)
+}
+
+/// The layer of the default graph for a type: its name, `keep`, `context` and
+/// limits. Its `moves-to` and `linked-from` lists name only the layers that
+/// `present` has. A type that the default graph has no layer for gives a layer
+/// with the defaults of each key. Only `interface`, `procedure` and `research`
+/// can need a layer.
+fn default_layer(t: DocType, present: &Graph) -> layer::Layer {
+    let default = Graph::default_graph();
+    let mut l = match default.layer_of_type(t) {
+        Some(i) => default.layers()[i].clone(),
+        None => {
+            let mut l = layer::Layer::new(t.name());
+            l.types.push(t);
+            l
+        }
+    };
+    l.moves_to.retain(|n| present.index(n).is_some());
+    l.linked_from.retain(|n| present.index(n).is_some());
+    l
+}
+
+/// The layers of `present` that move to the layer `name` in the default
+/// graph. `layer add` writes them with `--moved-from`.
+fn moved_from(name: &str, present: &Graph) -> Vec<String> {
+    Graph::default_graph()
+        .layers()
+        .iter()
+        .filter(|l| l.moves_to.iter().any(|m| m == name))
+        .filter(|l| present.index(&l.name).is_some())
+        .map(|l| l.name.clone())
+        .collect()
+}
+
+/// The layers of `present` that have the layer `name` in their `linked-from`
+/// list in the default graph.
+fn linked_from_names(name: &str, present: &Graph) -> Vec<String> {
+    Graph::default_graph()
+        .layers()
+        .iter()
+        .filter(|l| l.linked_from.iter().any(|m| m == name))
+        .filter(|l| present.index(&l.name).is_some())
+        .map(|l| l.name.clone())
+        .collect()
+}
+
+/// The options of `layer add` after `--types` and `--dir` that write the layer
+/// of the default graph for a type, with its edges to the layers of `present`.
+fn layer_add_options(t: DocType, present: &Graph) -> String {
+    let l = default_layer(t, present);
+    let mut out = String::new();
+    let mut add = |key: &str, value: String| out.push_str(&format!(" --{key} {value}"));
+    let from = moved_from(&new_layer_name(t), present);
+    if !from.is_empty() {
+        add("moved-from", from.join(","));
+    }
+    if l.keep != layer::Keep::Forever {
+        add("keep", l.keep.name().to_string());
+    }
+    if l.context != layer::ContextMode::Always {
+        add("context", l.context.name().to_string());
+    }
+    if !l.moves_to.is_empty() {
+        add("moves-to", l.moves_to.join(","));
+    }
+    if !l.linked_from.is_empty() {
+        add("linked-from", l.linked_from.join(","));
+    }
+    for (key, n) in [
+        ("max-docs", l.max_docs),
+        ("max-chars", l.max_chars),
+        ("max-started", l.max_started),
+        ("stale-days", l.stale_days),
+    ] {
+        if let Some(n) = n {
+            add(key, n.to_string());
+        }
+    }
+    out
+}
+
+/// The name of the layer that `settle` adds for a type: the name that the
+/// `default` graph gives to the layer of the type, or the name of the type.
+fn new_layer_name(t: DocType) -> String {
+    Graph::default_graph()
+        .layer_of_type(t)
+        .map(|i| Graph::default_graph().layers()[i].name.clone())
+        .unwrap_or_else(|| t.name().to_string())
+}
+
+/// A list of items in backticks, with commas.
+fn list_quoted(items: &[String]) -> String {
+    items
+        .iter()
+        .map(|i| format!("`{i}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The note for a folder of proposals or changes. A flat folder of them
@@ -3825,7 +4165,7 @@ fn ask(plan: &mut Plan, facts: &Facts, io: &mut Ask) -> Result<(), String> {
         .collect();
     if !outside.is_empty() && plan.graph != GraphChoice::Custom {
         io.say(&format!(
-            "    Found types that the small graph has no layer for: {}. A root of such a type is not written with the small graph.",
+            "    Found types that the small graph has no layer for: {}. `init` adds a layer for each one that a root needs, as `spec-dna layer add <name> --types <type>` does.",
             list(&outside)
         ));
     }
@@ -4386,6 +4726,9 @@ fn answer_error(e: String) -> Fatal {
 pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     // A bad `--approver` stops `init` before it reads or writes anything.
     let flag_approvers = parse_approvers("`--approver`", &o.approvers).map_err(Fatal::Usage)?;
+    // A link in an entry file stops `init` before it reads the configuration,
+    // asks a question or reads an answer file.
+    refuse_entry_links(repo)?;
     let cfg_path = repo.config_path();
     let exists = cfg_path.exists();
     if exists {
@@ -4501,6 +4844,12 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     settle_approvals_hook(&mut plan);
     settle_advisor(&mut plan);
     settle_report_hooks(&mut plan, !exists, own_agents);
+    if exists
+        && plan.graph == GraphChoice::Custom
+        && let Some(n) = layer_hints(&facts.rows, &repo.load_config()?.roots, &plan.layers())
+    {
+        plan.notes.push(n);
+    }
     let mut offered = before.clone();
     // The offered defaults are the defaults of the profile that was chosen.
     offered.apply_preset(plan.profile);
@@ -4543,7 +4892,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         });
     }
     refuse_links(repo, &new_harness)?;
-    let types = adapters::project_types(&plan.layers(), &plan.kept_types);
+    let types = adapters::project_types(&plan.layers(), &plan.types_list());
     changes.extend(adapter_changes(
         &disk(repo),
         &plan.adapters,
@@ -4564,12 +4913,18 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     )?;
     let (skeleton, skeleton_notes) = skeleton_changes(repo, &plan, &parsed.evidence_tests);
     changes.extend(skeleton);
+    // The check of the links comes before the preview, also with `--dry-run`:
+    // a preview must not show a write that the run refuses.
+    refuse_change_links(repo, &changes)?;
     plan.notes.extend(skeleton_notes);
     let pack_exists = repo.root.join(&plan.evals_table.dir).join("pack").exists();
     profile_notes(&mut plan, pack_exists);
     plan.notes.extend(typos_note(&disk(repo)));
     plan.notes.extend(test_hook_notes(&disk(repo)));
 
+    // The documents that `adopt` can put into the layers that are always
+    // served (ADR 0045). `init` names them and edits no document.
+    let candidates = adopt_candidates(repo, &files, &parsed)?;
     let preview = o.dry_run || interactive || !write;
     let resolved = resolved_answers(&plan, &offered, &text, &changes, &manual, hrun.as_ref());
     let codeowners = plan.codeowners();
@@ -4620,12 +4975,23 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         } else {
             apply(repo, &changes)?
         };
+        let mut out = Obj::new()
+            .str("version", VERSION)
+            .bool("dry_run", o.dry_run || !write);
+        if !candidates.is_empty() {
+            let list = candidates.iter().map(|x| {
+                Obj::new()
+                    .str("path", &x.path)
+                    .str("type", x.ty.name())
+                    .num("characters", x.chars)
+                    .str("signals", &x.signals)
+                    .end()
+            });
+            out = out.raw("candidates", &crate::json::array(list));
+        }
         println!(
             "{}",
-            Obj::new()
-                .str("version", VERSION)
-                .bool("dry_run", o.dry_run || !write)
-                .raw("detected", &detected)
+            out.raw("detected", &detected)
                 .raw("answers", &crate::json::array(answers))
                 .str("config", &text)
                 .raw("files", &files_json(repo, &changes))
@@ -4651,6 +5017,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         for w in &warnings {
             println!("warning: {w}");
         }
+        print_candidates(&candidates);
         println!("\n--- spec-dna.toml ---\n{}---", text);
         println!("Files to create or change:");
         if changes.is_empty() {
@@ -4698,7 +5065,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         );
     }
     let written = apply(repo, &changes)?;
-    report(&written, &plan.adapters, &changes);
+    report(&written, &plan.adapters, plan.profile, &changes);
     if !preview {
         for n in &notes {
             println!("note: {n}");
@@ -4706,6 +5073,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         for w in &warnings {
             println!("warning: {w}");
         }
+        print_candidates(&candidates);
     }
     for m in &manual {
         println!("{m}");
@@ -4732,8 +5100,211 @@ fn evals_commands(written: &[String]) -> Vec<String> {
     }
 }
 
+/// The first link in the path of a change: its place in the repository and
+/// the text that it names.
+fn link_in(repo: &Repo, paths: &[&str]) -> Option<(String, String)> {
+    for path in paths {
+        let mut cur = repo.root.clone();
+        let mut shown = String::new();
+        for part in path.split('/') {
+            cur.push(part);
+            if !shown.is_empty() {
+                shown.push('/');
+            }
+            shown.push_str(part);
+            match std::fs::symlink_metadata(&cur) {
+                Ok(m) if m.file_type().is_symlink() => {
+                    let to = std::fs::read_link(&cur)
+                        .map(|t| t.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    return Some((shown, to));
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+    }
+    None
+}
+
+/// True if the link at `at` (a path in the repository) with the text `to`
+/// names the file `AGENTS.md` of the repository root. The text is relative to
+/// the folder of the link, or absolute. The check compares the resolved
+/// paths, so `./AGENTS.md`, `sub/../AGENTS.md` and an absolute path of the
+/// file are the same file.
+fn names_agents_file(repo: &Repo, at: &str, to: &str) -> bool {
+    use std::path::{Component, Path, PathBuf};
+    // The existing part resolves with the file system. A part that does not
+    // exist is normalized in the text, so `.` and `..` do not matter.
+    fn resolve(p: &Path) -> PathBuf {
+        if let Ok(c) = std::fs::canonicalize(p) {
+            return c;
+        }
+        let mut out = PathBuf::new();
+        for part in p.components() {
+            match part {
+                Component::ParentDir => {
+                    out.pop();
+                }
+                Component::CurDir => {}
+                other => out.push(other.as_os_str()),
+            }
+        }
+        match (out.parent(), out.file_name()) {
+            (Some(dir), Some(name)) => std::fs::canonicalize(dir)
+                .map(|d| d.join(name))
+                .unwrap_or(out),
+            _ => out,
+        }
+    }
+    let at_dir = Path::new(at).parent().unwrap_or(Path::new(""));
+    let target = repo.root.join(at_dir).join(to);
+    resolve(&target) == resolve(&repo.root.join(adapters::AGENTS))
+}
+
+/// Stops `init` if a path of the changes is, or goes through, a link. The
+/// refusal says what to do. A `CLAUDE.md` that is a link to `AGENTS.md` gets
+/// the file with the import: with that file, `init` writes its line in
+/// `AGENTS.md` only. `init` runs this check before the preview, also with
+/// `--dry-run`, and `apply` runs it again before the first write.
+fn refuse_change_links(repo: &Repo, changes: &[Change]) -> Result<(), Fatal> {
+    let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+    refuse_path_links(repo, &paths)
+}
+
+/// Each file that `init` can write or change, whatever the profile, the flags
+/// and the answers are. The list has the configuration, the files of the
+/// adapters, each file of the harness (from `harness::every_generated_path`,
+/// which reads the same table as the plan of the harness), the CI file, the
+/// files of the hooks and the files of the evals. The copies in `.agents/` are
+/// not in it: they have their own rule, and a project with no key
+/// `agents-skills` keeps its folder `.agents/`.
+fn writable_paths() -> Vec<String> {
+    let mut all: Vec<String> = vec![config::FILE_NAME.to_string()];
+    all.extend(adapters::PATHS.map(String::from));
+    all.extend(harness::every_generated_path());
+    all.extend([CI_WORKFLOW, PRE_COMMIT_FILE, HUSKY_FILE].map(String::from));
+    for dir in [config::DEFAULT_EVALS_DIR, ".spec-dna/evals"] {
+        all.extend(evals::skeleton_paths(dir));
+    }
+    all.retain(|p| !p.starts_with(harness::NEUTRAL_DIR) && !p.starts_with(".agents/"));
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|p| seen.insert(p.clone()));
+    all
+}
+
+/// Stops `init` at once if a file that it writes is, or goes through, a link,
+/// or is a file that `init` cannot read as UTF-8 text. The check runs before
+/// `init` reads the configuration, asks a question or reads an answer file, so
+/// a refusal asks nothing and changes nothing. It does not wait for the
+/// answers: it cannot know which files the answers choose, so it checks each
+/// file of `writable_paths`, and the folders above it.
+fn refuse_entry_links(repo: &Repo) -> Result<(), Fatal> {
+    let paths = writable_paths();
+    let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+    refuse_path_links(repo, &refs)?;
+    refuse_unreadable_text(repo, &paths)
+}
+
+/// The files of the project that `init` reads as text, and does not write: the
+/// agent files in `.claude/agents/` and the skill files in `.claude/skills/`.
+/// `init` reads them to find a name that two files use, so it must not treat
+/// one that it cannot read as absent.
+fn read_only_text_files(repo: &Repo) -> Vec<String> {
+    let names = |dir: &str| -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(repo.root.join(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        names.sort();
+        names
+    };
+    let mut out: Vec<String> = names(harness::AGENTS_DIR)
+        .into_iter()
+        .map(|n| format!("{}{n}", harness::AGENTS_DIR))
+        .collect();
+    out.extend(
+        names(harness::SKILLS_DIR)
+            .into_iter()
+            .map(|n| format!("{}{n}/SKILL.md", harness::SKILLS_DIR)),
+    );
+    out.retain(|p| harness::wanted(p));
+    out
+}
+
+/// Stops `init` if a file of `paths`, or a file of the project that `init`
+/// reads, exists and is not valid UTF-8 or cannot be read. A lossy read would
+/// replace the file with the generated text, or change each byte that is no
+/// UTF-8 into U+FFFD, and an error of the read would make the file look absent.
+/// A path that is not a file is no case of this stop.
+fn refuse_unreadable_text(repo: &Repo, paths: &[String]) -> Result<(), Fatal> {
+    let mut bad = Vec::new();
+    let mut unreadable = Vec::new();
+    let mut all: Vec<String> = paths.to_vec();
+    all.extend(read_only_text_files(repo));
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|p| seen.insert(p.clone()));
+    for p in &all {
+        let full = repo.root.join(p);
+        if !std::fs::symlink_metadata(&full).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        match std::fs::read(&full) {
+            Ok(b) if std::str::from_utf8(&b).is_err() => bad.push(format!("`{p}`")),
+            Ok(_) => {}
+            Err(e) => unreadable.push(format!("`{p}` ({e})")),
+        }
+    }
+    if !unreadable.is_empty() {
+        return Err(Fatal::Refused(format!(
+            "{} cannot be read, and init does not treat a file that exists as absent; make the {} readable, then run `spec-dna init` again. init changes nothing",
+            unreadable.join(", "),
+            if unreadable.len() == 1 {
+                "file"
+            } else {
+                "files"
+            },
+        )));
+    }
+    if bad.is_empty() {
+        return Ok(());
+    }
+    Err(Fatal::Refused(format!(
+        "{} not valid UTF-8, and init would change each byte of it that is no UTF-8: {}; convert the {} to UTF-8, commit, then run `spec-dna init` again. init changes nothing",
+        if bad.len() == 1 {
+            "1 file is"
+        } else {
+            "some files are"
+        },
+        bad.join(", "),
+        if bad.len() == 1 { "file" } else { "files" },
+    )))
+}
+
+/// The refusal of `refuse_change_links` and `refuse_entry_links` for a list of
+/// paths.
+fn refuse_path_links(repo: &Repo, paths: &[&str]) -> Result<(), Fatal> {
+    match crate::mv::refuse_links(repo, "init", paths.iter().copied()) {
+        Err(Fatal::Refused(m)) if m.contains("symbolic link") => {
+            let end = match link_in(repo, paths) {
+                Some((at, to)) if at == adapters::CLAUDE && names_agents_file(repo, &at, &to) => {
+                    ". Replace the link with a file that holds the line `@AGENTS.md`, then run `spec-dna init` again. Claude Code reads `AGENTS.md` through this import"
+                }
+                _ => ". Replace the link with a file or a folder, then run `spec-dna init` again",
+            };
+            Err(Fatal::Refused(format!("{m}{end}")))
+        }
+        other => other,
+    }
+}
+
 /// Writes the changes. Returns the paths.
 fn apply(repo: &Repo, changes: &[Change]) -> Result<Vec<String>, Fatal> {
+    // A link in the path of a change is a refusal. The check comes before the
+    // first change, so a refusal changes nothing.
+    refuse_change_links(repo, changes)?;
     let mut written = Vec::new();
     for c in changes {
         let p = repo.root.join(&c.path);
@@ -5203,10 +5774,10 @@ fn change_diff(repo: &Repo, c: &Change) -> String {
 /// Claude Code reads one copy of the line (in CLAUDE.md, or in AGENTS.md
 /// through an import) and the skill descriptions. Other agents read
 /// AGENTS.md.
-fn prefix(adapters: &[Adapter]) -> (usize, usize, usize) {
-    let line = adapters::line().len() + 1;
+fn prefix(adapters: &[Adapter], profile: Profile) -> (usize, usize, usize) {
+    let line = adapters::line(profile).len() + 1;
     let skill = if adapters.contains(&Adapter::Skill) {
-        adapters::skill_prefix_bytes()
+        adapters::skill_prefix_bytes(profile)
     } else {
         0
     };
@@ -5218,7 +5789,7 @@ fn prefix(adapters: &[Adapter]) -> (usize, usize, usize) {
     (line, skill, agents)
 }
 
-fn report(written: &[String], adapters: &[Adapter], changes: &[Change]) {
+fn report(written: &[String], adapters: &[Adapter], profile: Profile, changes: &[Change]) {
     if written.is_empty() {
         println!("spec-dna init: everything is up to date");
     }
@@ -5226,7 +5797,7 @@ fn report(written: &[String], adapters: &[Adapter], changes: &[Change]) {
         let removed = changes.iter().any(|c| c.remove && c.path == *w);
         println!("{} {w}", if removed { "removed" } else { "wrote" });
     }
-    let (line, skill, agents) = prefix(adapters);
+    let (line, skill, agents) = prefix(adapters, profile);
     println!(
         "per-request prefix: {} bytes for Claude Code (line {line}, skill description {skill}), {agents} bytes for AGENTS.md",
         line + skill
@@ -5286,6 +5857,18 @@ fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
         refuse_links(repo, h)?;
     }
     let (chosen, mut changes) = adapters_of(&disk(repo), cfg)?;
+    // A file that an old `init` wrote can have a mixed root with no
+    // `default-type` and a folder with no layer: the note gives the commands.
+    let hint = if cfg
+        .roots
+        .iter()
+        .any(|r| r.single_type.is_none() && r.default_type.is_none())
+    {
+        let (facts, _) = detect_repo(repo)?;
+        layer_hints(&facts.rows, &cfg.roots, &cfg.layers)
+    } else {
+        None
+    };
     let hrun = match &cfg.harness {
         Some(h) => {
             let mut h = h.clone();
@@ -5301,6 +5884,8 @@ fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
         }
         None => None,
     };
+    // Before the preview, also with `--dry-run`.
+    refuse_change_links(repo, &changes)?;
     if o.dry_run {
         if o.json {
             println!(
@@ -5321,8 +5906,10 @@ fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
         if let Some(h) = &hrun {
             print_harness(h, false);
         }
-        for n in typos_note(&disk(repo))
-            .into_iter()
+        for n in hint
+            .iter()
+            .cloned()
+            .chain(typos_note(&disk(repo)))
             .chain(test_hook_notes(&disk(repo)))
         {
             println!("note: {n}");
@@ -5332,7 +5919,7 @@ fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
     }
     let written = apply(repo, &changes)?;
     if o.json {
-        let (line, skill, agents) = prefix(&chosen);
+        let (line, skill, agents) = prefix(&chosen, cfg.profile);
         println!(
             "{}",
             Obj::new()
@@ -5349,11 +5936,13 @@ fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
                 .end()
         );
     } else {
-        report(&written, &chosen, &changes);
+        report(&written, &chosen, cfg.profile, &changes);
         report_harness(hrun.as_ref(), &written);
         report_commit(&written);
-        for n in typos_note(&disk(repo))
-            .into_iter()
+        for n in hint
+            .iter()
+            .cloned()
+            .chain(typos_note(&disk(repo)))
             .chain(test_hook_notes(&disk(repo)))
         {
             println!("note: {n}");

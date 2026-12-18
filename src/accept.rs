@@ -562,7 +562,7 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
             (paths.len(), decl.invariants.len(), decl.deviations.len()),
         )));
     }
-    write_atomic(&full, &text).map_err(|e| Fatal::Io(format!("{record_path}: {e}")))?;
+    crate::mv::write_checked(repo, "accept", &record_path, &text)?;
     if o.json {
         println!(
             "{}",
@@ -1102,8 +1102,7 @@ fn run_follow_up(c: &FollowCtx, o: &Opts) -> Result<u8, Fatal> {
             record::MAX_BYTES
         )));
     }
-    write_atomic(&c.repo.root.join(&record_path), &new)
-        .map_err(|e| Fatal::Io(format!("{record_path}: {e}")))?;
+    crate::mv::write_checked(c.repo, "accept", &record_path, &new)?;
     if o.json {
         let mut json = Obj::new()
             .str("slug", c.slug)
@@ -1299,16 +1298,6 @@ fn refuse_uncovered_in(
         )));
     }
     Ok(())
-}
-
-/// Writes a file through a temporary file and a rename, so a reader never sees
-/// a half file.
-fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
-    let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
 }
 
 /// Refuses while the folder of the change (except the record) or

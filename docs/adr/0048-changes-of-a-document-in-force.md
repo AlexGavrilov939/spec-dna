@@ -131,3 +131,11 @@ ADR 0001 is accepted and locked, so this ADR does not edit it. D150 is a decisio
 - D150, row "Any type", "the type does not change outside `upgrade`", and row `decision`: the same rules as for ADR 0001.
 
 ## Amendments
+
+### 2026-12-18: the hash of a pin
+
+Status: accepted by the owner's word of 2026-12-18. These rules apply in place of the named text, also in the locked [ADR 0028](0028-roll-up-and-summaries.md).
+
+- ADR 0028, "No new hash definition": a pin stores the hash of 0.9.3 (`pin_hash`). `frozen_hash` finds more links.
+- Here, "`frozen` does not change": it does. A link-like text in a code span is text: SD405 names line 1, a requirement gives SD921.
+- After `mv`, a pin can go stale for some link forms. `spec-dna refresh <id> --holds` fixes it.

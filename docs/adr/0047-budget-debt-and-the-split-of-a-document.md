@@ -108,3 +108,13 @@ ADR 0001 is accepted and locked, so this ADR does not edit it. When the owner ac
 - ADR 0001, amendment of 2026-11-11 (0.3.0), item "Growth allowance", "can grow by at most `[budgets] growth` characters". With the key, the growth of the amendment sections of an accepted decision up to that value gives no SD702 and no SD703. The other growth keeps this rule.
 
 ## Amendments
+
+### 2026-12-15: the type of a base document (0.10.0)
+
+Status: accepted under the owner's word of 2026-12-16.
+
+A change of `spec-dna.toml` alone can change the type of a file. The budgets read the base with the configuration of the head, so a `research` document became a `rule` with no SD702 ([issue #283](https://github.com/AlexGavrilov939/spec-dna/issues/283)).
+
+- When `check` reads the base with the configuration of the base ([ADR 0001](0001-information-model.md), amendment of 2026-11-30), the budget comparison takes the type of a base document from that configuration. A file that it reads as no document compares like a new document. The budget values stay those of the head.
+- This replaces "The budgets ... keep the configuration of the head" of that amendment, for the type only. ADR 0001 stays locked.
+- Limit: a change that also moves the pin still passes, because the configuration of the head then reads the base.

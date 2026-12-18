@@ -20,7 +20,7 @@ use crate::finish;
 use crate::import_config::{self, Needs};
 use crate::import_docs::{
     self, CONFIG_PATH, ConfigChange, Ctx, DocsInput, Places, Plan, Read, State, corpus_of,
-    link_map, plan_docs, similarity,
+    link_map, plan_docs_with, similarity,
 };
 use crate::import_openspec;
 use crate::import_proof::{self, Proof};
@@ -121,7 +121,22 @@ fn types_of(places: &Places, read: &Read) -> Vec<DocType> {
 
 /// The plan of one run on a tree (D21 to D26). The tree has the file
 /// `spec-dna.toml`.
+///
+/// A file that is not valid UTF-8 and that the plan reads or writes stops the
+/// plan before any write. The stop names each such file in path order, and it
+/// has priority over another error, which the replacement character can cause.
 pub fn plan(tree: &Tree, o: &PlanOpts) -> Result<Planned, Fatal> {
+    let mut bad: Vec<String> = Vec::new();
+    let planned = plan_with(tree, o, &mut bad);
+    if bad.is_empty() {
+        return planned;
+    }
+    bad.sort();
+    bad.dedup();
+    Err(import_docs::not_utf8_all(&bad))
+}
+
+fn plan_with(tree: &Tree, o: &PlanOpts, bad: &mut Vec<String>) -> Result<Planned, Fatal> {
     let text = tree_text(tree, CONFIG_PATH)?.ok_or_else(|| {
         Fatal::Config("no spec-dna.toml in the tree: run `spec-dna init` first".into())
     })?;
@@ -152,20 +167,21 @@ pub fn plan(tree: &Tree, o: &PlanOpts) -> Result<Planned, Fatal> {
         places.research_dir()?;
     }
     let (before, _) = corpus_of(tree, &cfg)?;
-    let ctx = |link: &dyn Fn(&str, &str, &str) -> String| -> Result<Read, Fatal> {
-        read_source(
-            &Ctx {
-                tree,
-                cfg: &cfg,
-                places: &places,
-                areas: &o.areas,
-                skip_open: o.skip_open,
-                keep_research: o.keep_research,
-                link,
-                before: &before,
-            },
-            o.source,
-        )
+    let mut ctx = |link: &dyn Fn(&str, &str, &str) -> String| -> Result<Read, Fatal> {
+        let ctx = Ctx {
+            tree,
+            cfg: &cfg,
+            places: &places,
+            areas: &o.areas,
+            skip_open: o.skip_open,
+            keep_research: o.keep_research,
+            link,
+            before: &before,
+            bad: Default::default(),
+        };
+        let read = read_source(&ctx, o.source);
+        bad.extend(ctx.bad.take());
+        read
     };
     // The first pass has the moves. The second pass edits the links with them.
     let first = ctx(&|t, _, _| t.to_string())?;
@@ -205,13 +221,14 @@ pub fn plan(tree: &Tree, o: &PlanOpts) -> Result<Planned, Fatal> {
         new: cplan.text,
         notes: cplan.notes,
     };
-    let mut plan = plan_docs(
+    let mut plan = plan_docs_with(
         &DocsInput {
             tree,
             fin: &fin,
             read: &read,
         },
         change,
+        bad,
     )?;
     plan.notes.extend(report_notes(&plan, &fin, o));
     plan.notes.extend(in_force_notes(
@@ -221,6 +238,8 @@ pub fn plan(tree: &Tree, o: &PlanOpts) -> Result<Planned, Fatal> {
         places.intent.as_deref(),
     ));
     plan.notes.extend(rename_notes(tree, &plan)?);
+    let kept: Vec<String> = plan.kept_links.iter().map(|k| k.note()).collect();
+    plan.notes.extend(kept);
     Ok(Planned { plan, fin })
 }
 
@@ -332,12 +351,21 @@ fn check_paths(repo: &Repo, tree: &Tree, plan: &Plan) -> Result<(), Fatal> {
         paths.insert(from);
         paths.insert(to);
     }
+    // A run that changes the configuration writes this file only, and it is not
+    // one of the writes of the plan.
+    if plan.config.changed() {
+        paths.insert(CONFIG_PATH);
+    }
     for p in &paths {
         if let Some(m) = finish::path_problem(&repo.root, p) {
             let cut = m.split("; `finish`").next().unwrap_or(&m).to_string();
-            return Err(Fatal::Refused(format!(
-                "{cut}; import does not write or move through a link. Replace the link, commit the change, then run `spec-dna import` again"
-            )));
+            let note = crate::mv::refusal_note("import", p, &m);
+            let then = if m.contains("symbolic link") {
+                ". Replace the link, commit the change, then run `spec-dna import` again"
+            } else {
+                ""
+            };
+            return Err(Fatal::Refused(format!("{cut}; {note}{then}")));
         }
     }
     for p in &paths {
@@ -693,4 +721,45 @@ pub fn run(repo: &Repo, o: &RunOpts) -> Result<u8, Fatal> {
         }
         Ok(0)
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    /// A run that changes `spec-dna.toml` writes that file only, and the file is
+    /// not one of the writes of the plan. `check_paths` holds the path of the
+    /// configuration too, so a link at that path is a refusal, and a run that
+    /// leaves the configuration as it is writes no such path.
+    #[test]
+    fn check_paths_stops_a_link_at_the_configuration_of_a_config_only_run() {
+        let base = std::env::temp_dir().join(format!("spec-dna-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("repo");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let outside = base.join("outside.toml");
+        std::fs::write(&outside, "kept\n").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(CONFIG_PATH)).unwrap();
+        let repo = Repo::discover(&root).unwrap();
+        let read = |_: &[String]| Ok(HashMap::new());
+        let tree = Tree {
+            files: &[],
+            read: &read,
+        };
+        let mut plan = Plan::default();
+        // No change of the configuration: it is not written, so no refusal.
+        plan.config.old = "a = 1\n".into();
+        plan.config.new = plan.config.old.clone();
+        assert!(check_paths(&repo, &tree, &plan).is_ok());
+        plan.config.new = "a = 2\n".into();
+        let err = check_paths(&repo, &tree, &plan).expect_err("a link is a refusal");
+        assert!(
+            matches!(&err, Fatal::Refused(m) if m.contains("the symbolic link `spec-dna.toml`")),
+            "{}",
+            err.message()
+        );
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "kept\n");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

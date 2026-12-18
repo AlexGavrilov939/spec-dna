@@ -50,7 +50,7 @@ With the default answers, the profile sets what `init` writes in a new project:
 `init` writes these files:
 
 - `spec-dna.toml`, with the pinned version, the profile, the layer graph, the change policy and the document roots. A new project gets one mixed root (`docs`, or the directory of `--root <dir>`) and no `default-type`. The folder of a layer gives the type of a document, so `docs/requirements/loans.md` is a `requirements` document. [docs/config.md](config.md) gives all keys.
-- One line in `CLAUDE.md`, and one line in `AGENTS.md`. In a new configuration of the profiles `standard` and `strict`, `init` writes `AGENTS.md` also when only `CLAUDE.md` exists. In the profile `lite`, it writes `AGENTS.md` only when `AGENTS.md` exists or `CLAUDE.md` does not exist. Codex, Cursor and many other agents read `AGENTS.md`. Claude Code reads `CLAUDE.md`. The line tells an agent to run `spec-dna context` once for a task that edits code or documents. It also tells the agent to run `spec-dna check` before the work is complete. It names the 5 rules of the disciplines (test first, cause first, proof before done, review is data and isolated work), the command `spec-dna skill show <name>` that prints the text of a skill, and the approval rule: an agent writes an approval commit only when the owner says so explicitly in the chat. The line has 400 bytes or fewer. On an existing project, `init` adds only this line, and the line never imports another file.
+- One line in `CLAUDE.md`, and one line in `AGENTS.md`. In a new configuration of the profiles `standard` and `strict`, `init` writes `AGENTS.md` also when only `CLAUDE.md` exists. In the profile `lite`, it writes `AGENTS.md` only when `AGENTS.md` exists or `CLAUDE.md` does not exist. Codex, Cursor and many other agents read `AGENTS.md`. Claude Code reads `CLAUDE.md`. In the profiles `standard` and `strict`, the line tells an agent to start each task or question with `spec-dna context --query "<2-4 words>"`. It tells the agent to run `spec-dna show <id>` before it answers on the subject of a rule marked `not the text`, `spec-dna context` before an edit and `spec-dna check` before a commit. It names the command `spec-dna skill show <name>` that prints the text of a skill, and a short form of the approval rule: approval commits only on the owner's word in the chat. In the profile `lite`, the line has no search, and it states the 5 rules. The line has 400 bytes or fewer. On an existing project, `init` adds only this line, and the line never imports another file.
 - The skill `.claude/skills/spec-dna/SKILL.md` for Claude Code, with the full procedure for agents.
 - If you choose them: the CI job `.github/workflows/spec-dna.yml`, and a hook in `.pre-commit-config.yaml` or `.husky/pre-commit`.
 - The Claude Code harness (level `lean` by default). It has agent files in `.claude/agents/`, the skills of the workflow pack that are on by default in `.claude/skills/spec-dna-*` (`spec-dna skill list` shows them; the level `full` writes all 11), `REVIEW.md`, entries in `.claude/settings.json` and a model-team line in `CLAUDE.md`. The agent file `acceptor.md` comes with the skill `review`, and the profile `lite` has none. The file `.claude/agents/Explore.md` replaces the built-in `Explore` subagent. [docs/harness.md](harness.md) describes the roles, the models, the hooks and how to remove that file. Each teammate needs spec-dna on `PATH` for the hooks.
@@ -167,7 +167,7 @@ spec-dna new terms                       # docs/terms.md: a top file has no id
 spec-dna new intent add-drip-lines       # docs/intent/add-drip-lines/intent.md: one change
 ```
 
-A new project has the small graph, with no layer for `procedure`, `interface` and `research`. `spec-dna layer add` adds a layer ([commands.md](commands.md#layer-add)).
+A new project has the small graph, with no layer for `procedure`, `interface` and `research`. If a detected root has one of these types, `init` adds the layer for it, and a note says so. `spec-dna layer add` adds a layer later ([commands.md](commands.md#layer-add)).
 
 There are 16 types: `product`, `system`, `terms`, `roadmap`, `questions`, `rule`, `requirements`, `interface`, `decision`, `procedure`, `incident`, `research`, `intent`, `spec`, `plan` and `summary`. [docs/types.md](types.md) gives their statuses, required sections, budgets and templates. `context` serves the layers in the order of the graph, from the most stable layer. It never serves a `research` document unless a target names it.
 
@@ -185,15 +185,18 @@ def test_due_date_is_14_days_later():
 
 The instruction line that `init` wrote tells an agent what to do. The agent can be any coding agent. The steps are the same:
 
-1. Before the agent edits a file, it runs `spec-dna context <path>`. The command gives the sections that cite the file, with their dependencies and decisions.
-2. The agent edits the code and the documents of the change.
-3. Before the work is complete, the agent runs `spec-dna check`. It fixes each new error that `check` reports.
+1. At the start of each task, also for a question, the agent runs 2 or 3 searches of 2 to 4 words each with `spec-dna context --query "<words>"`. Each command lists the documents that match. It gives text only for a rule or top file that matches, and the line `not the text` marks a rule that it lists in short. The text of the profile `lite` has no such step.
+2. Before the agent edits a file, it runs `spec-dna context <path>`. The command gives the sections that cite the file, with their dependencies and decisions.
+3. The agent edits the code and the documents of the change.
+4. Before the work is complete, the agent runs `spec-dna check`. It fixes each new error that `check` reports.
 
 A person can run the same commands. [Daily use](#daily-use) lists them. The skill, the hooks and the evals are for Claude Code. [Agents](agents.md) gives the details.
 
 ## Daily use
 
 ```sh
+# for a task or a question: the documents that match
+spec-dna context --query "loan period"
 # before you change a file: the sections that cite it
 spec-dna context src/library/loans.py
 spec-dna context requirements/loans     # a document, its dependencies and its decisions
@@ -205,6 +208,12 @@ spec-dna mv requirements/loans requirements/circulation/loans
 spec-dna mv requirements/loans#loan-period requirements/policy
 # split: move 2 sections into a new document
 spec-dna mv requirements/loans#holds requirements/loans#fines requirements/circulation
+# split: each level 2 section into a new document; read the parts first
+spec-dna mv requirements/loans --split --dry-run
+# an existing project: the candidates for binding rules; writes nothing
+spec-dna adopt --dry-run
+# how ordered the documents are
+spec-dna stats --order
 # the project rules for a type: `[conventions]` in spec-dna.toml
 spec-dna show --conventions decision
 ```
@@ -222,7 +231,7 @@ For another warning code with more than 10 diagnostics, such as SD608 on a matur
 
 If `check` reports SD702 (a document over its hard budget), split the document with one `mv` command. Name the keys or the sections. Name a new or an existing requirements document. The old ids of `HEAD` stay as aliases. A key that is new in the change needs no alias. A preservation check runs before `mv` changes a file.
 
-Split a document only for a size error: SD702, and in the `strict` profile also SD701, SD703 and SD704. A size warning needs no split.
+Split a document only for a size error: SD702, and in the `strict` profile also SD701, SD703 and SD704. A size warning needs no split. With the entry `SD704 = "error"` of `[rules]`, an edit of a document over its hard budget is a new error, so split that document too.
 
 ## Run a change
 
@@ -309,7 +318,7 @@ You install one global binary, but each branch of a project can pin another vers
 spec-dna runs the binary of the pin when all of these conditions are true:
 
 - The pin in `spec-dna.toml` is 3 numbers, for example `0.8.2`.
-- The pin is 0.8.0 or later, and older than your binary. For the binary 0.9.3, the pins 0.8.0, 0.8.1, 0.8.2, 0.9.0, 0.9.1 and 0.9.2 qualify. The pins 0.7.9, 0.9.3 and 1.0.0 do not.
+- The pin is 0.8.0 or later, and older than your binary. For the binary 0.10.0, the pins 0.8.0, 0.8.1, 0.8.2, 0.9.0, 0.9.1, 0.9.2 and 0.9.3 qualify. The pins 0.7.9, 0.10.0 and 1.0.0 do not.
 - The file `<versions>/<pin>/bin/spec-dna` exists. On Windows, the file is `spec-dna.exe`.
 - Your binary is not the build of the checkout of spec-dna itself (a tree binary).
 
@@ -320,7 +329,7 @@ The folder `<versions>` is the value of the variable `SPEC_DNA_VERSIONS`, when i
 The command prints one line on stderr, then runs the older binary with the same arguments, the same folder and the same streams. The output, the `--json` text and the exit code are those of the older binary:
 
 ```text
-spec-dna: spec-dna.toml pins 0.8.2, and this binary is 0.9.3; it runs /home/you/.local/share/spec-dna/versions/0.8.2/bin/spec-dna
+spec-dna: spec-dna.toml pins 0.8.2, and this binary is 0.10.0; it runs /home/you/.local/share/spec-dna/versions/0.8.2/bin/spec-dna
 ```
 
 The older binary has no rule of the newer one. For example, a binary of 0.8.2 does not know `classify`, so it exits with code 2 for that command.

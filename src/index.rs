@@ -43,8 +43,7 @@ impl Index {
     pub fn save(&self) -> std::io::Result<()> {
         let dir = self.path.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(dir)?;
-        let tmp = dir.join(format!(".index.{}.tmp", std::process::id()));
-        std::fs::write(&tmp, encode(&self.entries))?;
+        let tmp = crate::mv::write_temp(dir, &encode(&self.entries))?;
         std::fs::rename(&tmp, &self.path).inspect_err(|_| {
             let _ = std::fs::remove_file(&tmp);
         })
@@ -200,6 +199,7 @@ fn doc(w: &mut W, d: &ParsedDoc) {
         }
         w.0.extend_from_slice(&c.hash);
         w.0.extend_from_slice(&c.frozen);
+        w.0.extend_from_slice(&c.pin);
         w.u8(c.flags);
     }
     w.u32(d.refs.len() as u32);
@@ -306,6 +306,7 @@ fn read_doc(r: &mut R) -> Option<ParsedDoc> {
             chars: r.u32()?,
             hash: r.hash()?,
             frozen: r.hash()?,
+            pin: r.hash()?,
             flags: r.u8()?,
         });
     }

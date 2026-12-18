@@ -1852,6 +1852,25 @@ pub fn generated_files(h: &Harness) -> Vec<Generated> {
     out
 }
 
+/// Each path that `init` can write or change in the harness, for each profile,
+/// level and key: the paths of `generated_files` for the harness that writes the
+/// most (level `full`, each skill, `REVIEW.md` and the copies), the file of the
+/// settings, and `CLAUDE.md` for the model-team line. `init` checks these paths
+/// before its first question.
+pub fn every_generated_path() -> Vec<String> {
+    let mut h = Harness::new(Level::Full);
+    h.profile = Profile::Strict;
+    h.skills = Skill::ALL.to_vec();
+    h.review_md = true;
+    h.agents_skills = Some(true);
+    let mut out: Vec<String> = generated_files(&h).into_iter().map(|g| g.path).collect();
+    out.push(SETTINGS.to_string());
+    out.push(CLAUDE.to_string());
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// The workflow copies in `.agents/skills/`: one for each skill of `skills`,
 /// with the bytes of its file in `.claude/skills/` (rule 2 of the change
 /// `agents-skills`). Only the key `true` gives them. The skill of each copy is
@@ -4895,7 +4914,7 @@ opus = "xhigh"
         assert_eq!(remove_claude_line(&t), "# Rules\n");
         assert_eq!(upsert_claude(&t, &Harness::new(Level::None)), "# Rules\n");
         // The two generated lines stay apart, in any order.
-        let both = crate::adapters::upsert_line(&t);
+        let both = crate::adapters::upsert_line(&t, Profile::Standard);
         assert_eq!(upsert_claude(&both, &h), both);
         assert!(
             crate::adapters::check_for(&[(CLAUDE, both.clone())], &[], Profile::Standard)
@@ -4904,7 +4923,7 @@ opus = "xhigh"
         assert_eq!(crate::adapters::remove_line(&both), t);
         assert_eq!(
             remove_claude_line(&both),
-            format!("# Rules\n\n{}\n", crate::adapters::line())
+            format!("# Rules\n\n{}\n", crate::adapters::line(Profile::Standard))
         );
         let only_ours = upsert_claude("", &h);
         assert!(
@@ -5566,7 +5585,12 @@ opus = "xhigh"
         // The CLAUDE.md line.
         let d = check(&h, &drop(CLAUDE));
         assert_eq!((codes(&d), d[0].target.as_str()), (vec!["SD504"], "line"));
-        let d = check(&h, &edit(CLAUDE, &|_| crate::adapters::upsert_line("")));
+        let d = check(
+            &h,
+            &edit(CLAUDE, &|_| {
+                crate::adapters::upsert_line("", Profile::Standard)
+            }),
+        );
         assert_eq!(
             codes(&d),
             ["SD504"],
@@ -5861,7 +5885,7 @@ opus = "xhigh"
 
     #[test]
     fn marker_finder_does_not_mix_with_the_adapter_marker() {
-        let adapter = crate::adapters::line();
+        let adapter = crate::adapters::line(Profile::Standard);
         assert!(find_line(&adapter).is_none());
         let ours = claude_line(&lean()).unwrap();
         let one = [(CLAUDE, format!("{ours}\n"))];
@@ -5903,7 +5927,7 @@ opus = "xhigh"
         assert!(is_installed(&installed(&lean())));
         assert!(!is_installed(&[(
             CLAUDE.into(),
-            crate::adapters::upsert_line("")
+            crate::adapters::upsert_line("", Profile::Standard)
         )]));
     }
 
@@ -6050,6 +6074,32 @@ opus = "xhigh"
         assert!(is_output_path("REVIEW.md"));
         assert!(!is_output_path(".claude/skills/spec-dna/SKILL.md"));
         assert!(!is_output_path(".claude/skills/mine/SKILL.md"));
+    }
+
+    #[test]
+    fn every_generated_path_holds_each_path_that_a_harness_can_write() {
+        let all = every_generated_path();
+        for role in Role::ALL {
+            if let Some(def) = role.agent() {
+                assert!(all.contains(&def.path()), "{}", def.path());
+            }
+        }
+        for skill in Skill::ALL {
+            assert!(all.contains(&skill.path()), "{}", skill.path());
+            assert!(all.contains(&skill.copy_path()), "{}", skill.copy_path());
+        }
+        for p in [REVIEW, TEAM_PAGE, SETTINGS, CLAUDE] {
+            assert!(all.iter().any(|a| a == p), "{p}");
+        }
+        // The list holds each path that a smaller harness writes.
+        for level in [Level::Lean, Level::Full] {
+            let h = with_skills("skills = [\"review\", \"brainstorm\"]\nreview-md = true");
+            let mut h = h;
+            h.level = level;
+            for g in generated_files(&h) {
+                assert!(all.contains(&g.path), "{}", g.path);
+            }
+        }
     }
 
     #[test]

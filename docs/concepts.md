@@ -16,7 +16,7 @@ When AI agents write a large part of the code, the specifications are the main i
 
 1. An agent changes a decision that the team accepted. For example, it edits the text of an accepted decision so that the text agrees with its new code. A review can miss this edit.
 2. References go stale. A change renames a file or a function, but a document still names the old one.
-3. Documents grow. Each task adds text, and nobody removes it. An agent reads whole long files to find one rule, and each task costs more tokens.
+3. Documents grow. Each task adds text, and nobody removes it. An agent reads whole long files to find one rule.
 4. Proposals and plans stay in the tree after the work. An agent cannot tell them from the current truth.
 
 spec-dna gives each change a process and treats the specifications as code. Each document has a type and a stable id. Each requirement has a key and a hash. A check compares each change with its base and reports the change that breaks a rule. The profile says if it also stops it. A change has its own folder, and `finish` deletes the folder when the change is complete.
@@ -144,6 +144,13 @@ The gate checks fixed rules on files and git. It does not read the meaning of a 
 - Work with no intent and no plan passes the checks of the change process.
 - A file outside a plan is at most a warning (SD913).
 - An edit of a requirement with no intent gives SD921: nothing in `lite`, a warning in `standard`, an error in `strict`.
+- SD405 reports a changed link of an accepted decision ([the links of a locked text](diagnostics.md#the-links-of-a-locked-text)). It has these limits:
+  - A rename in the same change puts the words of the new path or anchor into a destination.
+  - A reference definition in an amendment, history or live section gives a destination to a label of the locked text.
+  - A decision moves, and a link of its locked text stays as it was. The link can then name another file.
+  - A link destination of a requirement of another document in force can change, because SD205 compares the text without destinations.
+- A document that is not in force can become a `procedure`, and a later change can make it a `rule` ([a type change](diagnostics.md#a-type-change-that-sd205-accepts)). Thus a document of up to 28,000 characters, the budget of a procedure, can become a rule with SD704 and no new error.
+- A type change that SD205 accepts can put a document over the budget of its new type with no SD702. The size that it had in the base still counts.
 - A requirement can name its proof with a `verified-by` marker, which runs no test.
 - The CI job that `init` writes runs `check` and no tests. For SD624, a job must run your tests and then `spec-dna check --reports --all` ([turn reports on](guides/test-reports.md)).
 - The profile `lite` turns most codes of the change process into warnings or turns them off. No change in `lite` needs an acceptance record.
@@ -178,13 +185,17 @@ Reference: [guides/change.md](guides/change.md), [config.md](config.md#the-table
 
 The unit is a section, with its id and its hash. Thus an agent can cite what it read. A spec names the hash of each requirement that it changes, and `finish` stops if that text changed after the author read it (SD914). A budget limits the size of the output. `context` lists a section that does not fit with its id, hash and size. It counts the documents of `on-request` layers in one line and does not give them.
 
+The rules and top files are in full only inside a share of the budget that the tier `change` leaves. Above it, each one is a short entry (its id, its title, a line `not the text` that gives the command `spec-dna show <id>`, its headings and its title section) or, while the share has room, in full. With `--query`, a rule or top file whose sections match the query comes first. No rule or top file drops out of the output ([commands.md](commands.md#the-share-of-the-rules-and-top-files)).
+
+`spec-dna context --query "<words>"` with no target is a search over the whole corpus. It lists the rules that apply to each target and the documents that match. It gives the text of the best section of each rule or top file that matches, and no other section text ([commands.md](commands.md#search-with-no-target)). It does not translate: a query in one language does not find a text in another one, except by identifiers.
+
 `spec-dna show <id>` gives one whole document. It also works for a document of an `on-request` layer.
 
 Reference: [commands.md](commands.md#context).
 
 ## Agents and adapters
 
-spec-dna is a command-line tool, so each agent that can run a shell command can use it. The agent follows 2 steps: it runs `spec-dna context <file>` before an edit, and `spec-dna check` before the work is complete. `spec-dna init` writes these steps into the instruction file of the agent. Codex, Cursor and many other agents read `AGENTS.md`, and Claude Code reads `CLAUDE.md`.
+spec-dna is a command-line tool, so each agent that can run a shell command can use it. In `standard` and `strict`, the agent follows 3 steps. It runs `spec-dna context --query "<words>"` at the start of each task. It runs `spec-dna context <file>` before an edit, and `spec-dna check` before the work is complete. In `lite`, it follows the last 2 steps. `spec-dna init` writes these steps into the instruction file of the agent. Codex, Cursor and many other agents read `AGENTS.md`, and Claude Code reads `CLAUDE.md`.
 
 For Claude Code, more adapters add the spec-dna skill, a harness and evals. The harness has roles with their models, the 11 skills of the workflow pack, hooks and `REVIEW.md`. [agents.md](agents.md) lists the parts for each agent.
 

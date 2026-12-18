@@ -267,6 +267,10 @@ pub struct Doc {
     /// none.
     pub implements: Option<(String, u32)>,
     pub issues: Vec<Issue>,
+    /// The requirement lines that spec-dna does not read, each with its line
+    /// number and its first `legacy-keys` token: the data of SD806. One entry
+    /// for each line. `stats --order` counts them.
+    pub unread: Vec<(u32, String)>,
     /// Indices into `parsed.reqs` of the valid requirements.
     pub reqs: Vec<usize>,
     /// For a decision, the chunks whose heading is one of the required
@@ -288,8 +292,20 @@ pub struct Doc {
     /// Hash of the text in force (design 0.8.1, D84): the chunks outside the
     /// history and live sections, without link destinations. It is the input
     /// of `frozen_hash` plus the amendment sections, so an amendment changes it.
-    /// A pin to a whole decision or research document matches it.
+    /// A pin to a whole decision or research document does not match it, but
+    /// `pin_force_hash`, which finds the link destinations as 0.9.3 did. Only
+    /// the tests read this field now.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub force_hash: Hash,
+    /// The same chunks as `frozen_hash`, with the hash of each chunk as 0.9.3
+    /// found the link destinations (`Chunk.pin`). A pin of a summary, a `system`
+    /// document and a `product` document stores it. Only the roll-up pins read
+    /// it.
+    pub pin_hash: Hash,
+    /// The same chunks as `force_hash`, with the hash of each chunk as 0.9.3
+    /// found the link destinations. A pin of a decision and of a research
+    /// document stores it.
+    pub pin_force_hash: Hash,
     /// For a stub that `mv --stub` left at an old path: the id in its
     /// `moved-to` field. A stub has no id of its own and no budget.
     pub moved_to: Option<(String, u32)>,
@@ -851,6 +867,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
             from: None,
             implements: None,
             issues,
+            unread: Vec::new(),
             reqs: Vec::new(),
             outcome: Vec::new(),
             amendments: Vec::new(),
@@ -858,6 +875,8 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
             companions: Vec::new(),
             frozen_hash: Hash::default(),
             force_hash: Hash::default(),
+            pin_hash: Hash::default(),
+            pin_force_hash: Hash::default(),
             moved_to,
             generated: None,
             type_failed: false,
@@ -1092,6 +1111,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
         .collect();
 
     let mut reqs = Vec::new();
+    let mut unread: Vec<(u32, String)> = Vec::new();
     if ty.has_requirements() {
         let mut seen: Vec<&str> = Vec::new();
         for (i, r) in parsed.reqs.iter().enumerate() {
@@ -1160,6 +1180,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
         {
             // Some requirements are in a syntax that spec-dna reads, and
             // others are not.
+            unread.extend(missed.iter().map(|t| (t.line, t.text.clone())));
             issues.push(Issue {
                 code: Code::RequirementsUnrecognized,
                 line: first.line,
@@ -1177,6 +1198,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
                 .iter()
                 .filter(|t| root.legacy_keys.iter().any(|p| p.is_match(&t.text)))
                 .collect();
+            unread.extend(legacy.iter().map(|t| (t.line, t.text.clone())));
             if let Some(first) = legacy.first() {
                 issues.push(Issue {
                     code: Code::RequirementsUnrecognized,
@@ -1191,6 +1213,8 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
             }
         }
     }
+    unread.sort_by_key(|u| u.0);
+    unread.dedup_by_key(|u| u.0);
     // Each group of required headings needs one matching section (SD305).
     // The chunks that match the first group are the outcome of a decision.
     let mut matched: Vec<usize> = Vec::new();
@@ -1241,21 +1265,27 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
     // state, so their text can change in place.
     let live = amendment_chunks(&parsed.chunks, &root.live_sections[ty as usize]);
     let mut frozen = Vec::new();
+    let mut pinned = Vec::new();
     for (i, ch) in parsed.chunks.iter().enumerate() {
         if !amendments.contains(&i) && !history.contains(&i) && !live.contains(&i) {
             frozen.extend_from_slice(&ch.frozen);
+            pinned.extend_from_slice(&ch.pin);
         }
     }
     let frozen_hash = crate::hash::hash_bytes(&frozen);
+    let pin_hash = crate::hash::hash_bytes(&pinned);
     // The text in force is the same chunks plus the amendment sections: the
     // chunks that are no history and no live section (design 0.8.1, D84).
     let mut in_force = Vec::new();
+    let mut pinned_in_force = Vec::new();
     for (i, ch) in parsed.chunks.iter().enumerate() {
         if !history.contains(&i) && !live.contains(&i) {
             in_force.extend_from_slice(&ch.frozen);
+            pinned_in_force.extend_from_slice(&ch.pin);
         }
     }
     let force_hash = crate::hash::hash_bytes(&in_force);
+    let pin_force_hash = crate::hash::hash_bytes(&pinned_in_force);
     Doc {
         path,
         id,
@@ -1278,6 +1308,7 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
         from,
         implements,
         issues,
+        unread,
         reqs,
         outcome,
         amendments,
@@ -1285,6 +1316,8 @@ fn make_doc(config: &Config, path: String, parsed: Arc<ParsedDoc>) -> Doc {
         companions,
         frozen_hash,
         force_hash,
+        pin_hash,
+        pin_force_hash,
         moved_to: None,
         generated,
         type_failed,

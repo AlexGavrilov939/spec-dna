@@ -1935,3 +1935,28 @@ fn guard_a_change_with_code_and_documents_lists_the_code_only() {
     let text = format!("spec-dna-tree 1\n100644 {oid}\t{CODE}\n");
     assert_eq!(field(&t, "tree"), sha16(text.as_bytes()));
 }
+
+/// `accept` writes the record `acceptance.toml` of the change. A link at that
+/// path, to a file outside the repository or to nothing, is a refusal: the
+/// reader of the record refuses a link first, and the check of the path before
+/// the write (`mv::write_checked`) stops a link in a folder of the path. The link
+/// stays, and nothing outside changes.
+#[cfg(unix)]
+#[test]
+fn accept_does_not_write_the_record_through_a_link() {
+    use common::outside::Outside;
+    for victim in [Some("victim\n"), None] {
+        let r = built();
+        let out = Outside::new(victim);
+        out.link_file(&r.dir.join(RECORD));
+        let (code, o, err) = accept(&r, &[SLUG, "--session", "s1"]);
+        assert_eq!(code, 1, "{o}{err}");
+        assert!(
+            err.contains("is not a regular file") || err.contains("the symbolic link"),
+            "{err}"
+        );
+        let meta = std::fs::symlink_metadata(r.dir.join(RECORD)).unwrap();
+        assert!(meta.file_type().is_symlink(), "the link stays");
+        out.assert_untouched("accept");
+    }
+}

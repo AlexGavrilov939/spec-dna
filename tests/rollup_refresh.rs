@@ -817,3 +817,30 @@ fn refresh_of_a_summary_with_no_area_names_the_source_folders() {
         "{err}"
     );
 }
+
+/// `refresh` writes the summary. A link at its path, to a file outside the
+/// repository, must give a refusal that names the link, and the file outside
+/// must stay as it was.
+#[cfg(unix)]
+#[test]
+fn refresh_does_not_write_through_a_link() {
+    use common::outside::Outside;
+    let r = project();
+    change_requirement(&r);
+    r.commit("change");
+    let text = r.read("docs/summaries/valves.md");
+    let out = Outside::new(Some(&text));
+    // The link is not committed: it takes the place of the summary in the tree.
+    std::fs::remove_file(r.dir.join("docs/summaries/valves.md")).unwrap();
+    out.link_file(&r.dir.join("docs/summaries/valves.md"));
+    let (code, o, err) = r.run(&["refresh", "summaries/valves", "--holds"]);
+    assert_eq!(code, 1, "{o}{err}");
+    assert!(
+        err.contains("the symbolic link `docs/summaries/valves.md`")
+            && err.contains("refresh does not write or move through a link, so nothing changed"),
+        "{err}"
+    );
+    let meta = std::fs::symlink_metadata(r.dir.join("docs/summaries/valves.md")).unwrap();
+    assert!(meta.file_type().is_symlink(), "the link stays");
+    out.assert_untouched("refresh");
+}

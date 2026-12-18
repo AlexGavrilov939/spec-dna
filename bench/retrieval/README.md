@@ -29,10 +29,70 @@ Tasks:
 
 ```sh
 cargo build --release
-python3 bench/retrieval/run.py --repo <repository with spec-dna.toml> --tasks <tasks.json> [--query] --out <result.json>
+python3 bench/retrieval/run.py --repo <repository with spec-dna.toml> --tasks <tasks.json> [--query | --search] [--bin <binary>] --out <result.json>
 ```
 
+With `--search`, `run.py` gives the task text to `context --query` with no target ([ADR 0046](../../docs/adr/0046-search-with-no-target.md)). It then counts the required documents that the 4 lists have, and their mean reciprocal rank (MRR). `--bin` names another binary, such as the build of the base of a change.
+
 ## Results
+
+### The title weight of the search (measured 2026-12-13)
+
+The values set the weight of the title in the rank ([ADR 0046](../../docs/adr/0046-search-with-no-target.md)). The corpora are B and D, with their oracles and 14 required documents in the 8 tasks. The rows of the 2 corpora are sums. These conditions apply:
+
+- Each corpus gives its root the type `research`, so a search lists 3 documents at most. A second copy of each configuration has the type `procedure`, so a search lists 10 documents at most.
+- Each search ran with the task text, and with the first sentence of that text. A program cut the first sentence. No person wrote a query.
+- "Bonus" adds the inverse document frequency of each query word of the title, times the weight, to each section that matches. "Words" counts the title words as words of each section, as the weight of a heading does.
+
+| Form | Weight | Task text, 3 | Task text, 10 | First sentence, 3 | First sentence, 10 | Documents of 56 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| None | 0 | 12 (0.715) | 14 (0.750) | 11 (0.643) | 12 (0.660) | 49 |
+| Bonus | 0.5 | 12 (0.715) | 14 (0.750) | 11 (0.631) | 12 (0.649) | 49 |
+| Bonus | 1 | 13 (0.750) | 14 (0.768) | 13 (0.691) | 13 (0.691) | 53 |
+| Bonus | 2 | 13 (0.750) | 14 (0.762) | 12 (0.715) | 13 (0.732) | 52 |
+| Bonus | 3 | 13 (0.750) | 14 (0.760) | 12 (0.715) | 13 (0.732) | 52 |
+| Words | 1 | 12 (0.715) | 14 (0.750) | 12 (0.667) | 13 (0.684) | 51 |
+| Words | 3 | 13 (0.738) | 14 (0.756) | 13 (0.738) | 13 (0.738) | 53 |
+
+Each cell gives the required documents that the search lists, and the MRR in brackets.
+
+The rank uses the bonus with the weight 1. It lists the most documents. It also changes no row of `context <target> --query` on the 2 corpora. On these corpora, the plan of such a request has one document, and the bonus keeps the order of the sections of one document. With several documents, the bonus changes their order. "Words" with the weight 3 lists as many documents with a higher MRR. But it changes these rows: at 12,000 characters on corpus B, recall (listed) falls from 0.650 to 0.616. The difference between the weights 1, 2 and 3 is 1 document, so these corpora barely separate them.
+
+Raw values: `bench/results/retrieval-search-title-weight.json`.
+
+### The cap of the rules (measured 2026-12-13)
+
+The cap of the rules and top files ([ADR 0045](../../docs/adr/0045-the-adopt-flow-and-the-binding-rules.md)) does not act on the synthetic corpora, which have no rule. All 320 outputs of the medium and the large corpus (40 tasks, 4 budgets each) are the same as before. Thus their result files stay.
+
+For this table, each guide of the synthetic corpora got the type `rule` in a copy of the corpus. The base is commit `4ef4d995`.
+
+| Corpus | Budget | Recall full | Recall listed | Precision | Characters |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Medium | 4,000 | 0.742, then 0.668 | 1.000, then 1.000 | 0.810, then 0.726 | 3,843, then 3,698 |
+| Medium | 8,000 | 0.998, then 0.985 | 1.000, then 1.000 | 0.759, then 0.755 | 5,223, then 5,081.5 |
+| Medium | 12,000 | 1.000, then 1.000 | 1.000, then 1.000 | 0.755, then 0.755 | 5,223, then 5,223 |
+| Large | 4,000 | 0.766, then 0.748 | 1.000, then 0.996 | 0.808, then 0.754 | 3,844.5, then 3,739 |
+| Large | 8,000 | 0.990, then 0.965 | 1.000, then 1.000 | 0.785, then 0.776 | 4,552.5, then 4,552.5 |
+| Large | 12,000 | 1.000, then 0.995 | 1.000, then 1.000 | 0.781, then 0.781 | 4,552.5, then 4,552.5 |
+
+Recall falls because the oracle has each section of each guide, and the cap keeps some of them as stubs. At 4,000 characters on the large corpus, a few sections also get no line.
+
+### The read line of the short entries (measured 2026-12-17)
+
+[ADR 0053](../../docs/adr/0053-rules-that-match-a-query.md) adds a read line to each short entry of a first tier over its share. It also adds the sections of a rule or top file that match a query. The base is the release build of commit `72e5c702`. The second build is the release build of the change on commit `8e6a9b61`. Each pair is the base, then the change. Each value is the mean or the median over 40 tasks.
+
+The medium and the large corpus have no rule. All 240 outputs of the 2 corpora at 3 budgets are the same for both builds, so their result files stay. For this table, each guide got the type `rule` in a copy of the corpus, as for the table of the cap of the rules. The 40 synthetic tasks have no task text, so this run has no query, and the sections that match are not part of the measurement. The read lines are. Corpus B and corpus D hold no rule and no top file, so a run of their oracles with `--query` shows only that nothing changes: the summaries of the base and of the change are the same at 4,000 and at 12,000 characters, but for the latency.
+
+| Corpus | Budget | Recall full | Recall listed | Precision | Characters |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Medium | 4,000 | 0.594, then 0.563 | 0.681, then 0.651 | 0.697, then 0.667 | 3,761.5, then 3,704 |
+| Medium | 8,000 | 0.970, then 0.970 | 0.970, then 0.970 | 0.752, then 0.752 | 5,081.5, then 5,081.5 |
+| Medium | 12,000 | 1.000, then 1.000 | 1.000, then 1.000 | 0.755, then 0.755 | 5,223, then 5,223 |
+| Large | 4,000 | 0.639, then 0.628 | 0.701, then 0.692 | 0.708, then 0.701 | 3,635.5, then 3,634.5 |
+| Large | 8,000 | 0.940, then 0.937 | 0.940, then 0.937 | 0.770, then 0.767 | 4,552.5, then 4,552.5 |
+| Large | 12,000 | 0.989, then 0.989 | 0.989, then 0.989 | 0.780, then 0.780 | 4,552.5, then 4,552.5 |
+
+Recall and precision fall a little at 4,000 characters. A read line is never cut, so it takes room that a title section or a line of headings had. On the large corpus, the recall at 8,000 falls by 0.003. The base values of this table are lower than the base values of the table of the cap of the rules, because the short entries of a first tier over its share (commit `f54a4498`) came after that table. Raw values: `bench/results/retrieval-synthetic-rules-0053.json`.
 
 ### Headline: public corpora, oracles written before the measurement (measured 2026-11-08)
 

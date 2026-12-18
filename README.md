@@ -85,6 +85,7 @@ The gate works where something runs it. `init` writes a CI job that runs `check`
 - Each document has a size budget. Over the hard budget is an error (SD702; a warning in `lite`).
 - A summary pins the text that it summarizes. When that text changes, `check` fails (SD641, `standard` and `strict`). You add the summaries with `spec-dna layer add summaries`.
 - `context <file>` gives an agent the sections for a file, from the top: stable layers first, and summaries before most of the detail.
+- `context --query "<words>"` searches the documents for a task or a question ([search](docs/commands.md#search-with-no-target)). In an existing project, `adopt` puts the binding rules where each agent gets them, and `stats --order` shows what is left ([adopt](docs/commands.md#adopt)).
 
 ## Compared with other tools
 
@@ -111,7 +112,7 @@ Run the install line again. Then run `spec-dna upgrade` on a clean tree, and com
 - spec-dna is at 0.x. A minor version can rename configuration keys. A diagnostic code keeps its meaning.
 - 2 private projects used it through several releases. That use found problems around approval, acceptance and merged work, which later releases fixed. It did not measure whether agents work better there.
 - In experiments on a synthetic project, 15 of 15 runs were correct with spec-dna, and 6 of 15 without it. The agents read more tokens with it. [Evidence](docs/evidence.md) gives the method and the limits.
-- In small evals of the skills, more runs passed the checks with `specify`, `tdd` and `post-mortem`, and `brainstorm`, `clarify` and `write-plan` cost less for each passed run. `execute`, `review`, `verify`, `finish` and `debug` are [`inconclusive`](docs/evidence.md#the-skill-evals).
+- In small evals of the skills, the verdict is `on` for `specify`, `tdd`, `post-mortem`, `brainstorm`, `clarify` and `write-plan`. `execute`, `review`, `verify`, `finish` and `debug` are [`inconclusive`](docs/evidence.md#the-skill-evals).
 - The measurement of the model team is [`inconclusive`](docs/evidence.md#the-model-team). On all its runs, the team with the advisor cost 1.5 to 1.9 times as much as the other setups, with no gain on the main measure.
 
 <!-- site: skip -->

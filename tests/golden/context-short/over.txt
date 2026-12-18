@@ -1,0 +1,148 @@
+$ spec-dna context requirements/valves
+<!-- spec-dna context VERSION: requirements/valves; 2 sections in full, 1 listed; 1125 of 8000 characters; about 316 tokens (estimated) -->
+
+<!-- rules and top files in short; read the rest with `spec-dna show <id>` -->
+- `terms` terms, 4875 chars: Terms
+  sections: Words; Zones
+<!-- terms#terms h:24af0c0ce42e66a1 terms applies -->
+# Terms
+
+A term has one meaning in each project.
+
+- `rules/logging` rule, 5453 chars: Logging
+  sections: Format; Levels; Rotation
+
+- `rules/naming` rule, 5676 chars: Naming
+  sections: Names; Files; Units
+<!-- rules/naming#naming h:4be43dd82b191b04 rule/active rule -->
+# Naming
+
+A name is short and plain.
+
+- `rules/review` rule, 5852 chars: Review
+  sections: Step 00; Step 01; Step 02; Step 03; Step 04; Step 05; Step 06; Step 07; Step 08; Step 09; Step 10; Step 11; and 2 more
+<!-- rules/review#review h:046c275a0f42b3af rule/active rule -->
+# Review
+
+Each change has a second reader.
+
+<!-- requirements/valves#requirements h:09be78735c4e1188 requirements/active entry -->
+## Requirements
+
+- **close**: The controller SHALL close each valve after 10 minutes.
+- **stop**: The controller SHALL stop the pump when a valve fails.
+
+<!-- requirements/valves#valve-control h:c2641289a274d9f4 requirements/active entry -->
+# Valve control
+
+<!-- not loaded; read one with `spec-dna show <id>` -->
+- `requirements/valves#purpose` h:4047055c7c8b5e2c 29 chars (more): Purpose
+
+$ spec-dna context requirements/valves --json
+{"estimated_tokens":523,"version":"VERSION","entries":["requirements/valves"],"paths":[],"budget":8000,"used":1125,"full":2,"stubs":1,"omitted":0,"short":[{"id":"terms","type":"terms","title":"Terms","chars":4875,"headings":["Words","Zones"],"more":0,"title_section":{"id":"terms#terms","hash":"24af0c0ce42e66a1","chars":50,"text":"# Terms\n\nA term has one meaning in each project."}},{"id":"rules/logging","type":"rule","title":"Logging","chars":5453,"headings":["Format","Levels","Rotation"],"more":0,"title_section":null},{"id":"rules/naming","type":"rule","title":"Naming","chars":5676,"headings":["Names","Files","Units"],"more":0,"title_section":{"id":"rules/naming#naming","hash":"4be43dd82b191b04","chars":38,"text":"# Naming\n\nA name is short and plain."}},{"id":"rules/review","type":"rule","title":"Review","chars":5852,"headings":["Step 00","Step 01","Step 02","Step 03","Step 04","Step 05","Step 06","Step 07","Step 08","Step 09","Step 10","Step 11"],"more":2,"title_section":{"id":"rules/review#review","hash":"046c275a0f42b3af","chars":44,"text":"# Review\n\nEach change has a second reader."}}],"units":[{"id":"requirements/valves#requirements","doc":"requirements/valves","path":"docs/requirements/valves.md","type":"requirements","status":"active","anchor":"requirements","heading":"Requirements","line":10,"tier":"entry","hash":"09be78735c4e1188","chars":153,"mode":"full","text":"## Requirements\n\n- **close**: The controller SHALL close each valve after 10 minutes.\n- **stop**: The controller SHALL stop the pump when a valve fails."},{"id":"requirements/valves#valve-control","doc":"requirements/valves","path":"docs/requirements/valves.md","type":"requirements","status":"active","anchor":"valve-control","heading":"Valve control","line":4,"tier":"entry","hash":"c2641289a274d9f4","chars":17,"mode":"full","text":"# Valve control"},{"id":"requirements/valves#purpose","doc":"requirements/valves","path":"docs/requirements/valves.md","type":"requirements","status":"active","anchor":"purpose","heading":"Purpose","line":6,"tier":"more","hash":"4047055c7c8b5e2c","chars":29,"mode":"stub"}]}
+
+$ spec-dna context requirements/valves --query close valve
+<!-- spec-dna context VERSION: requirements/valves (query: close valve); 2 sections in full, 1 listed; 1125 of 8000 characters; about 316 tokens (estimated) -->
+
+<!-- rules and top files in short; read the rest with `spec-dna show <id>` -->
+- `terms` terms, 4875 chars: Terms
+  sections: Words; Zones
+<!-- terms#terms h:24af0c0ce42e66a1 terms applies -->
+# Terms
+
+A term has one meaning in each project.
+
+- `rules/logging` rule, 5453 chars: Logging
+  sections: Format; Levels; Rotation
+
+- `rules/naming` rule, 5676 chars: Naming
+  sections: Names; Files; Units
+<!-- rules/naming#naming h:4be43dd82b191b04 rule/active rule -->
+# Naming
+
+A name is short and plain.
+
+- `rules/review` rule, 5852 chars: Review
+  sections: Step 00; Step 01; Step 02; Step 03; Step 04; Step 05; Step 06; Step 07; Step 08; Step 09; Step 10; Step 11; and 2 more
+<!-- rules/review#review h:046c275a0f42b3af rule/active rule -->
+# Review
+
+Each change has a second reader.
+
+<!-- requirements/valves#requirements h:09be78735c4e1188 requirements/active entry -->
+## Requirements
+
+- **close**: The controller SHALL close each valve after 10 minutes.
+- **stop**: The controller SHALL stop the pump when a valve fails.
+
+<!-- requirements/valves#valve-control h:c2641289a274d9f4 requirements/active entry -->
+# Valve control
+
+<!-- not loaded; read one with `spec-dna show <id>` -->
+- `requirements/valves#purpose` h:4047055c7c8b5e2c 29 chars (more): Purpose
+
+$ spec-dna context requirements/valves --query close valve --json
+{"estimated_tokens":530,"version":"VERSION","entries":["requirements/valves"],"paths":[],"query":["close","valve"],"budget":8000,"used":1125,"full":2,"stubs":1,"omitted":0,"short":[{"id":"terms","type":"terms","title":"Terms","chars":4875,"headings":["Words","Zones"],"more":0,"title_section":{"id":"terms#terms","hash":"24af0c0ce42e66a1","chars":50,"text":"# Terms\n\nA term has one meaning in each project."}},{"id":"rules/logging","type":"rule","title":"Logging","chars":5453,"headings":["Format","Levels","Rotation"],"more":0,"title_section":null},{"id":"rules/naming","type":"rule","title":"Naming","chars":5676,"headings":["Names","Files","Units"],"more":0,"title_section":{"id":"rules/naming#naming","hash":"4be43dd82b191b04","chars":38,"text":"# Naming\n\nA name is short and plain."}},{"id":"rules/review","type":"rule","title":"Review","chars":5852,"headings":["Step 00","Step 01","Step 02","Step 03","Step 04","Step 05","Step 06","Step 07","Step 08","Step 09","Step 10","Step 11"],"more":2,"title_section":{"id":"rules/review#review","hash":"046c275a0f42b3af","chars":44,"text":"# Review\n\nEach change has a second reader."}}],"units":[{"id":"requirements/valves#requirements","doc":"requirements/valves","path":"docs/requirements/valves.md","type":"requirements","status":"active","anchor":"requirements","heading":"Requirements","line":10,"tier":"entry","hash":"09be78735c4e1188","chars":153,"mode":"full","text":"## Requirements\n\n- **close**: The controller SHALL close each valve after 10 minutes.\n- **stop**: The controller SHALL stop the pump when a valve fails."},{"id":"requirements/valves#valve-control","doc":"requirements/valves","path":"docs/requirements/valves.md","type":"requirements","status":"active","anchor":"valve-control","heading":"Valve control","line":4,"tier":"entry","hash":"c2641289a274d9f4","chars":17,"mode":"full","text":"# Valve control"},{"id":"requirements/valves#purpose","doc":"requirements/valves","path":"docs/requirements/valves.md","type":"requirements","status":"active","anchor":"purpose","heading":"Purpose","line":6,"tier":"more","hash":"4047055c7c8b5e2c","chars":29,"mode":"stub"}]}
+
+$ spec-dna context --path src/pumps/pump.py --query close valve
+<!-- spec-dna context VERSION: src/pumps/pump.py (query: close valve); 3 sections in full, 0 listed; 1105 of 8000 characters; about 297 tokens (estimated) -->
+
+<!-- rules and top files in short; read the rest with `spec-dna show <id>` -->
+- `terms` terms, 4875 chars: Terms
+  sections: Words; Zones
+<!-- terms#terms h:24af0c0ce42e66a1 terms applies -->
+# Terms
+
+A term has one meaning in each project.
+
+- `rules/logging` rule, 5453 chars: Logging
+  sections: Format; Levels; Rotation
+
+- `rules/naming` rule, 5676 chars: Naming
+  sections: Names; Files; Units
+<!-- rules/naming#naming h:4be43dd82b191b04 rule/active rule -->
+# Naming
+
+A name is short and plain.
+
+- `rules/review` rule, 5852 chars: Review
+  sections: Step 00; Step 01; Step 02; Step 03; Step 04; Step 05; Step 06; Step 07; Step 08; Step 09; Step 10; Step 11; and 2 more
+<!-- rules/review#review h:046c275a0f42b3af rule/active rule -->
+# Review
+
+Each change has a second reader.
+
+<!-- requirements/pumps#requirements h:b0fc4a9d53fb05bd requirements/active cites -->
+## Requirements
+
+- **start**: The code in `src/pumps/pump.py` SHALL start the pump on a call.
+
+<!-- requirements/pumps#pump-control h:443c71823259498c requirements/active cites -->
+# Pump control
+
+<!-- requirements/pumps#purpose h:77deb2e2fc35c78e requirements/active more -->
+## Purpose
+
+Move water to each valve.
+
+$ spec-dna context --path src/pumps/pump.py --query close valve --json
+{"estimated_tokens":523,"version":"VERSION","entries":[],"paths":["src/pumps/pump.py"],"query":["close","valve"],"budget":8000,"used":1105,"full":3,"stubs":0,"omitted":0,"short":[{"id":"terms","type":"terms","title":"Terms","chars":4875,"headings":["Words","Zones"],"more":0,"title_section":{"id":"terms#terms","hash":"24af0c0ce42e66a1","chars":50,"text":"# Terms\n\nA term has one meaning in each project."}},{"id":"rules/logging","type":"rule","title":"Logging","chars":5453,"headings":["Format","Levels","Rotation"],"more":0,"title_section":null},{"id":"rules/naming","type":"rule","title":"Naming","chars":5676,"headings":["Names","Files","Units"],"more":0,"title_section":{"id":"rules/naming#naming","hash":"4be43dd82b191b04","chars":38,"text":"# Naming\n\nA name is short and plain."}},{"id":"rules/review","type":"rule","title":"Review","chars":5852,"headings":["Step 00","Step 01","Step 02","Step 03","Step 04","Step 05","Step 06","Step 07","Step 08","Step 09","Step 10","Step 11"],"more":2,"title_section":{"id":"rules/review#review","hash":"046c275a0f42b3af","chars":44,"text":"# Review\n\nEach change has a second reader."}}],"units":[{"id":"requirements/pumps#requirements","doc":"requirements/pumps","path":"docs/requirements/pumps.md","type":"requirements","status":"active","anchor":"requirements","heading":"Requirements","line":10,"tier":"cites","hash":"b0fc4a9d53fb05bd","chars":94,"mode":"full","text":"## Requirements\n\n- **start**: The code in `src/pumps/pump.py` SHALL start the pump on a call."},{"id":"requirements/pumps#pump-control","doc":"requirements/pumps","path":"docs/requirements/pumps.md","type":"requirements","status":"active","anchor":"pump-control","heading":"Pump control","line":4,"tier":"cites","hash":"443c71823259498c","chars":16,"mode":"full","text":"# Pump control"},{"id":"requirements/pumps#purpose","doc":"requirements/pumps","path":"docs/requirements/pumps.md","type":"requirements","status":"active","anchor":"purpose","heading":"Purpose","line":6,"tier":"more","hash":"77deb2e2fc35c78e","chars":39,"mode":"full","text":"## Purpose\n\nMove water to each valve."}]}
+
+$ spec-dna context --query close valve
+<!-- spec-dna context VERSION: search (query: close valve); 641 of 8000 characters; about 161 tokens (estimated); read with `spec-dna show <id>#<anchor>` -->
+<!-- rules for each target -->
+- `terms` terms, 4875 chars: Terms
+  sections: Words; Zones
+- `rules/logging` rule, 5453 chars: Logging
+  sections: Format; Levels; Rotation
+- `rules/naming` rule, 5676 chars: Naming
+  sections: Names; Files; Units
+- `rules/review` rule, 5852 chars: Review
+  sections: Step 00; Step 01; Step 02; Step 03; Step 04; Step 05; Step 06; Step 07; Step 08; Step 09; Step 10; Step 11; Step 12; Step 13
+<!-- documents -->
+- `requirements/valves#requirements` requirements, 199 chars: Valve control
+- `requirements/pumps#purpose` requirements, 149 chars: Pump control
+- `procedures/flush#run` procedure, 68 chars: Flush
+
+$ spec-dna context --query close valve --json
+{"estimated_tokens":244,"version":"VERSION","entries":[],"paths":[],"query":["close","valve"],"budget":8000,"used":641,"always":[{"id":"terms","type":"terms","title":"Terms","chars":4875,"headings":["Words","Zones"]},{"id":"rules/logging","type":"rule","title":"Logging","chars":5453,"headings":["Format","Levels","Rotation"]},{"id":"rules/naming","type":"rule","title":"Naming","chars":5676,"headings":["Names","Files","Units"]},{"id":"rules/review","type":"rule","title":"Review","chars":5852,"headings":["Step 00","Step 01","Step 02","Step 03","Step 04","Step 05","Step 06","Step 07","Step 08","Step 09","Step 10","Step 11","Step 12","Step 13"]}],"summaries":[],"documents":[{"id":"requirements/valves","type":"requirements","title":"Valve control","anchor":"requirements","chars":199},{"id":"requirements/pumps","type":"requirements","title":"Pump control","anchor":"purpose","chars":149},{"id":"procedures/flush","type":"procedure","title":"Flush","anchor":"run","chars":68}],"on_request":[]}

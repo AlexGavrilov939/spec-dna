@@ -67,6 +67,11 @@ pub struct Config {
     /// base can grow in one change. Growth up to this number gives a warning
     /// (SD703), not an error (SD702).
     pub growth: u32,
+    /// `[budgets] amendment-growth`: the number of characters that the
+    /// amendment sections of an accepted decision can grow by with no part in a
+    /// budget comparison (ADR 0047). `None`: no key, so they count as other
+    /// text.
+    pub amendment_growth: Option<u32>,
     /// For each type, the sections of project documents that state the
     /// project conventions for documents of that type (`[conventions]`), as
     /// `<doc-id or path>[#<anchor>]`.
@@ -1375,7 +1380,7 @@ impl Profile {
             "SD701" | "SD703" | "SD704" => (Some(W), Some(W), Some(E)),
             "SD606" | "SD607" | "SD608" => (None, Some(W), Some(E)),
             "SD801" | "SD802" | "SD803" | "SD804" | "SD805" => (None, None, Some(W)),
-            "SD901" | "SD902" | "SD903" | "SD904" => (None, Some(W), Some(W)),
+            "SD901" | "SD902" | "SD903" | "SD904" | "SD907" => (None, Some(W), Some(W)),
             "SD905" => (None, Some(W), Some(W)),
             // A line that names a finished folder (design 0.9.2, D144). A new
             // rule is a warning (ADR 0003). Off in `lite`.
@@ -1486,7 +1491,7 @@ pub const GROUPS: [(&str, &[&str]); 13] = [
         ],
     ),
     ("lint", &["SD801", "SD802", "SD803", "SD804", "SD805"]),
-    ("layers", &["SD901", "SD902", "SD903", "SD904"]),
+    ("layers", &["SD901", "SD902", "SD903", "SD904", "SD907"]),
     (
         "changes",
         &[
@@ -1887,11 +1892,13 @@ impl Config {
         set_namespaces(&mut roots);
         let mut budgets = DEFAULT_BUDGETS;
         let mut growth = DEFAULT_GROWTH;
+        let mut amendment_growth = None;
         let mut area_budget = None;
         if let Some(v) = t.take("budgets") {
             let tbl = v.as_table().ok_or("`budgets` must be a table")?;
             let mut b = Fields::new(tbl, "budgets.");
             growth = b.opt_u32("growth")?.unwrap_or(growth);
+            amendment_growth = b.opt_u32("amendment-growth")?;
             for name in tbl.keys() {
                 if DocType::from_name(name).is_none() && DocType::from_old_name(name).is_some() {
                     return Err(unknown_type(&format!("`budgets.{name}`"), name));
@@ -2182,6 +2189,7 @@ impl Config {
             evidence_reliable_for,
             types,
             growth,
+            amendment_growth,
             conventions,
             harness,
             layers,
@@ -2286,6 +2294,23 @@ impl Config {
                 || Setting::Default(root.and_then(|r| r.profile).unwrap_or(self.profile)),
                 Setting::Rule,
             )
+    }
+
+    /// True if the severity of a code for a file of a root is an error by the
+    /// entry of the code itself: the table that gives the code its rule (the
+    /// rules of the root, then `[rules]`) holds `<code> = "error"`. A profile
+    /// and an entry for the group of the code do not count (ADR 0047, "The
+    /// comparison").
+    pub fn explicit_error(&self, code: Code, root: Option<usize>) -> bool {
+        root.map(|r| &self.roots[r].rules)
+            .into_iter()
+            .chain([&self.rules])
+            .find(|rules| rule_for(rules, code).is_some())
+            .is_some_and(|rules| {
+                rules
+                    .iter()
+                    .any(|r| r.0 == code.code() && r.1 == Some(Severity::Error))
+            })
     }
 
     /// Returns true if a code is off in every root and outside the roots.
@@ -4986,6 +5011,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             Code::LayerLimit,
             Code::HistoryInRequirements,
             Code::TermForbidden,
+            Code::AlwaysLayerEmpty,
         ] {
             assert_eq!(by("lite", code), None, "{}", code.code());
             assert_eq!(by("standard", code), Some(W), "{}", code.code());
@@ -5003,6 +5029,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             (Code::LayerLimit, "layer-limit"),
             (Code::HistoryInRequirements, "history-in-requirements"),
             (Code::TermForbidden, "term-forbidden"),
+            (Code::AlwaysLayerEmpty, "always-layer-empty"),
             (
                 Code::TruthChangedWithoutChange,
                 "truth-changed-without-change",
@@ -5016,7 +5043,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             assert_eq!(code.name(), name);
             assert_eq!(Code::from_code(code.code()), Some(code));
         }
-        // The group `layers` holds SD901 to SD904. The group `changes` holds
+        // The group `layers` holds SD901 to SD904 and SD907. The group `changes` holds
         // SD905, SD906 and SD910 to SD926.
         let c = with(
             "profile = \"lite\"\n[rules]\nlayers = \"error\"\nchanges = \"warning\"\nSD902 = \"off\"",
@@ -5642,6 +5669,43 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         )
         .unwrap();
         assert_eq!(c.severity(Code::BudgetHard, Some(0)), Some(E));
+    }
+
+    #[test]
+    fn budgets_amendment_growth_is_optional() {
+        assert_eq!(with("", "").unwrap().amendment_growth, None);
+        let c = with("[budgets]\namendment-growth = 4000\n", "").unwrap();
+        assert_eq!(c.amendment_growth, Some(4000));
+        assert_eq!(c.growth, DEFAULT_GROWTH);
+        let e = with("[budgets]\namendment-growth = -1\n", "").unwrap_err();
+        assert!(e.contains("budgets.amendment-growth"), "{e}");
+    }
+
+    #[test]
+    fn only_the_entry_of_the_code_is_an_explicit_error() {
+        let code = Code::BudgetHardKept;
+        let explicit = |root: &str, top: &str| {
+            with(
+                "profile = \"strict\"",
+                &format!("rules = {{ {root} }}\n[rules]\n{top}\n"),
+            )
+            .unwrap()
+            .explicit_error(code, Some(0))
+        };
+        for (root, top, want) in [
+            ("", "", false),
+            ("", "SD704 = \"error\"", true),
+            ("", "SD704 = \"warning\"", false),
+            ("", "budgets = \"error\"", false),
+            ("", "budgets = \"error\"\nSD704 = \"error\"", true),
+            ("SD704 = \"error\"", "SD704 = \"off\"", true),
+            ("SD704 = \"off\"", "SD704 = \"error\"", false),
+            // A rule of the root for the group comes before a top rule.
+            ("budgets = \"error\"", "SD704 = \"error\"", false),
+            ("SD702 = \"error\"", "SD704 = \"error\"", true),
+        ] {
+            assert_eq!(explicit(root, top), want, "{root} | {top}");
+        }
     }
 
     #[test]

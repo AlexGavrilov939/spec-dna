@@ -1,0 +1,165 @@
+# The forms of a link to the document `procedures/prime(1)`. A line that starts
+# with `===` gives the label of a form. The lines after it are the body of a
+# document, up to the next such line. In a body, `\r` is a carriage return and
+# `\t` is a tab. Each form is the only link to the target in its document.
+=== inline
+See [x](../procedures/prime(1).md).
+=== inline-anchor
+See [x](../procedures/prime(1).md#steps).
+=== inline-angle
+See [x](<../procedures/prime(1).md>).
+=== inline-angle-anchor-title
+See [x](<../procedures/prime(1).md#steps> "t").
+=== inline-escape-parens
+See [x](../procedures/%70rime%281%29.md).
+=== inline-percent-lower
+See [x](../procedures/pri%6de(1).md).
+=== inline-percent-upper
+See [x](../procedures/pri%6De(1).md).
+=== inline-slash-upper
+See [x](..%2Fprocedures%2Fprime(1).md).
+=== inline-slash-lower
+See [x](..%2fprocedures%2fprime(1).md).
+=== inline-angle-percent
+See [x](<../procedures/pri%6De%281%29.md>).
+=== inline-title-double
+See [x](../procedures/prime(1).md "t").
+=== inline-title-single
+See [x](../procedures/prime(1).md 'title').
+=== inline-title-paren
+See [x](../procedures/prime(1).md (title)).
+=== inline-anchor-title
+See [x](../procedures/prime(1).md#steps "t").
+=== inline-newline-before-destination
+See [x](
+../procedures/prime(1).md).
+=== inline-newline-before-title
+See [x](../procedures/prime(1).md
+"t").
+=== inline-spaces
+See [x](  ../procedures/prime(1).md  ).
+=== inline-backslash-parens
+See [x](../procedures/prime\(1\).md).
+=== inline-angle-backslash-parens
+See [x](<../procedures/prime\(1\).md>).
+=== definition
+See [r].
+
+[r]: ../procedures/prime(1).md
+=== definition-angle
+See [r].
+
+[r]: <../procedures/prime(1).md>
+=== definition-title
+See [r].
+
+[r]: ../procedures/prime(1).md "t"
+=== definition-title-single
+See [r].
+
+[r]: ../procedures/prime(1).md 't'
+=== definition-anchor
+See [r].
+
+[r]: ../procedures/prime(1).md#steps
+=== definition-next-line
+See [r].
+
+[r]:
+../procedures/prime(1).md "t"
+=== definition-next-line-angle
+See [r].
+
+[r]:
+  <../procedures/prime(1).md>
+=== definition-tab
+See [r].
+
+[r]:\t../procedures/prime(1).md
+=== definition-blockquote
+See [r].
+
+> [r]: ../procedures/prime(1).md "t"
+=== definition-blockquote-next-line
+See [r].
+
+> [r]:
+> ../procedures/prime(1).md
+=== definition-list-item
+See [r].
+
+- [r]: ../procedures/prime(1).md
+=== definition-after-lone-cr
+See [r].\r\r[r]: ../procedures/prime(1).md
+=== definition-escape
+See [r].
+
+[r]: ../procedures/prime\(1\).md
+=== reference-full
+See [x][r].
+
+[r]: ../procedures/prime(1).md
+=== reference-collapsed
+See [r][].
+
+[r]: ../procedures/prime(1).md
+=== image-inline
+See ![i](../procedures/prime(1).md).
+=== image-title
+See ![i](../procedures/prime(1).md "t").
+=== image-reference
+See ![i][r].
+
+[r]: ../procedures/prime(1).md
+=== image-in-link-text
+See [![i](../img/a.png)](../procedures/prime(1).md).
+=== code-in-link-text
+See [the `code` text](../procedures/prime(1).md).
+=== nested-brackets
+See [a [b] c](../procedures/prime(1).md).
+=== escaped-bracket
+See [a\]b](../procedures/prime(1).md).
+=== emphasis
+See *[x](../procedures/prime(1).md)* and **bold**.
+=== table-cell
+| a | b |
+| --- | --- |
+| [x](../procedures/prime(1).md) | c |
+=== inline-escaped-hash
+See [x](../procedures/prime(1).md\#steps).
+=== inline-escaped-query
+See [x](../procedures/prime(1).md\?q=1).
+=== definition-escaped-hash
+See [r].
+
+[r]: ../procedures/prime(1).md\#y
+=== inline-escaped-parens-and-hash
+See [x](../procedures/prime\(1\).md\#steps).
+=== inline-angle-escaped-hash
+See [x](<../procedures/prime(1).md\#steps>).
+=== inline-angle-escaped-query-and-hash
+See [x](<../procedures/prime(1).md\?q=1\#steps> "t").
+=== inline-dot-slash
+See [x](./../procedures/prime(1).md#steps).
+=== inline-escaped-slash
+See [x](..\/procedures\/prime(1).md#steps).
+=== blockquote-next-line
+> See [x](
+> ../procedures/prime(1).md).
+=== blockquote-nested-next-line
+> > See [x](
+> > ../procedures/prime(1).md).
+=== list-item-next-line
+- See [x](
+  ../procedures/prime(1).md).
+=== list-item-quote-next-line
+- > See [x](
+  > ../procedures/prime(1).md "t").
+=== blockquote
+> See [x](../procedures/prime(1).md).
+=== list-item
+- See [x](../procedures/prime(1).md).
+=== heading
+### [x](../procedures/prime(1).md)
+=== two-links
+See [x](../procedures/prime(1).md) and [y](<../procedures/prime(1).md#steps>).

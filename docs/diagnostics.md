@@ -33,7 +33,7 @@ When the configuration of the base does not parse, the head configuration reads 
 
 These checks keep the configuration of the head ([ADR 0001](adr/0001-information-model.md), the amendment of 2026-11-30):
 
-- the budgets
+- the budgets, except the type of a base document ([Budgets](#budgets-sd701-to-sd704))
 - the transitions, except the documents in force of SD205 (below)
 - the checks of the change and of its state (SD911, SD912)
 - the checks of drift and of truth (SD606, SD607, SD921), which are always new
@@ -53,7 +53,7 @@ An edit of the document that leaves the text of the requirement as it is does no
 
 SD616, SD618 and SD621 are state codes and never new. The exception is SD621 for a requirement that a change adds or changes: it is new where SD617 is.
 
-The codes SD401 to SD405, SD202, SD205, SD605, SD606, SD607, SD702, SD703 and SD921 compare the base tree with the head tree. Thus these diagnostics are always new. SD704 is new only if the root does not enforce budgets and the document is new or grew.
+The codes SD401 to SD405, SD202, SD205, SD605, SD606, SD607, SD702, SD703 and SD921 compare the base tree with the head tree. Thus these diagnostics are always new. SD704 is not one of them: [Budgets](#budgets-sd701-to-sd704) says when it is new.
 
 SD705 to SD707 compare the size of an area with the base by the folders of the area. SD706 is always new. SD707 is new only if the area grew. SD705 is new if the area was not over the soft budget in the base.
 
@@ -75,7 +75,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 | SD701 to SD704 | Budgets | [Budgets](#budgets-sd701-to-sd704) |
 | SD705 to SD707 | Area budgets | [Area budgets](#area-budgets-sd705-to-sd707) |
 | SD801 to SD807 | Requirement text | [Requirement text](#requirement-text-sd801-to-sd807) |
-| SD901 to SD904 | Layers | [Layers](#layers-sd901-to-sd904) |
+| SD901 to SD904, SD907 | Layers | [Layers](#layers-sd901-to-sd904-and-sd907) |
 | SD905, SD906, SD910 to SD926 | Changes | [Changes](#changes-sd905-and-sd910-to-sd926) |
 | SD927 to SD935, SD941 | The acceptance record | [The acceptance record](#the-acceptance-record-sd927-to-sd935) |
 | SD936 to SD940, SD942 | Invariants and deviations | [Invariants and deviations](#invariants-and-deviations-sd936-to-sd940) |
@@ -103,10 +103,10 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 
 `check` finds the document of the head by the id of the base document, else by one alias. SD205 reports these cases, when the change uses no way of the type:
 
-- The document of the head has another type, or no valid type, or its file became a symbolic link.
+- The document of the head has another type, and the change is no [type change that SD205 accepts](#a-type-change-that-sd205-accepts). Or it has no valid type, or its file became a symbolic link.
 - The document of the head is in a layer that does not keep documents forever.
 - A requirement of the base document resolves, after the aliases, to no requirement of a document in force of the same type in the head. With `[change] policy = "none"`, SD205 does not report this case.
-- The document of the head has a status that is not in force and is not the way of its type. This includes an invalid status and no status. A decision with the status `superseded` needs an `accepted` decision, in a layer that keeps documents forever, that names it in `supersedes`: an intent as the successor does not count. Another type with the status `superseded` needs a document in force that names it.
+- The document of the head has a status that is not in force and is not the way of its type. This includes an invalid status and no status. A decision with the status `superseded` needs an `accepted` decision, in a layer that keeps documents forever, that names it in `supersedes`, or that ends a [chain of replacements](#a-chain-of-replacements) from it. An intent as the successor does not count. Another type with the status `superseded` needs a document in force that names it.
 - After a change of `spec-dna.toml`, the head does not hold the document in force ([the gate](#the-gate)).
 
 These rules apply:
@@ -127,6 +127,26 @@ These rules apply:
 - The diagnostic is on line 1 of the document of the head. If the head does not hold the document, it has the path of the base.
 - Each SD205 is new.
 
+### A type change that SD205 accepts
+
+A document in force can change its type in these directions only. Each direction goes to a type with more checks, and no direction goes back.
+
+| From | To |
+| --- | --- |
+| `procedure` | `rule`, `requirements`, `interface` |
+| `requirements` | `rule`, `interface` |
+
+SD205 does not read which command made the change. It accepts the change when the 2 trees show all of these:
+
+- the head holds the document by its id, or by the old id as an alias after a move;
+- the document is in force in both trees, in a layer that keeps documents forever, with the same status;
+- each requirement of the base is in the head document, with the same key and the same hash (without link destinations);
+- the body text matches the base. Each link destination is the base destination or the one that `spec-dna mv` writes for a rename of the diff, and the rest of the text is the same, apart from white space. The new type can add an ATX heading that it requires (SD305) and that the base did not have. The heading line holds the heading only.
+
+The renames of the diff come from the 2 trees: a document at another path under its id or an alias; a section or a requirement that a new alias puts into another document; a file that is no document and has the same bytes at exactly 1 new path; a folder whose files all move to 1 new folder; and the relative links of a moved document itself. A file that the diff edits, or that git does not have yet, is no rename.
+
+`spec-dna mv <doc> --type <type>` makes such a change ([mv](commands.md#mv)). A change by hand that meets the conditions passes too.
+
 ## Front matter, types and sections (SD301 to SD306)
 
 | Code | Name | Severity | Meaning |
@@ -143,10 +163,35 @@ These rules apply:
 | Code | Name | Severity | Meaning |
 | --- | --- | --- | --- |
 | SD401 | status-transition | error | A status moved back, or it left a final state. A spec or a plan that moves from `approved` to `draft` is the step back of a rework. Its message and its fix give the steps. Set `draft` in the commit of the edit. For that commit, skip only the hook that runs `spec-dna check`. Name the skip in the body of the commit. Make the approval commit next. Another document keeps the text "write a new document". |
-| SD402 | superseded-without-successor | error | A superseded document has no active (or accepted) successor that names it in `supersedes`. |
+| SD402 | superseded-without-successor | error | A superseded document has no active (or accepted) successor that names it in `supersedes`. A decision can also have a [chain of replacements](#a-chain-of-replacements). |
 | SD403 | supersede-cycle | error | The `supersedes` chain returns to its start. |
 | SD404 | depends-on-inactive | error | `depends-on` names a superseded or retired document. |
-| SD405 | decision-locked | error | The locked text of a decision changed after the decision got the status `accepted`. The locked text is outside the amendment sections (`amendment-sections`, default `## Amendments`), the history sections and the live sections (`live-sections`, default `Status`). |
+| SD405 | decision-locked | error | The locked text of a decision changed after the decision got the status `accepted`. The locked text is outside the amendment sections (`amendment-sections`, default `## Amendments`), the history sections and the live sections (`live-sections`, default `Status`). Its [links](#the-links-of-a-locked-text) are a part of it. |
+
+### A chain of replacements
+
+SD402 accepts a `superseded` decision when its successors lead to an `accepted` decision. Each link of the chain is a decision that names the link before it in `supersedes`. Each link but the last one has the status `superseded`, and the last one is `accepted`. SD205 reads the same chain as the way of a decision, and there the last link is in a layer with `keep = "forever"`. A cycle still gives SD403. The other types have no chain.
+
+### The links of a locked text
+
+SD405 makes 2 comparisons of the locked text of a decision that is `accepted` in the base ([ADR 0048](adr/0048-changes-of-a-document-in-force.md)):
+
+1. The text without link destinations. A change of this text gives SD405 on line 1.
+2. The text with its links: each destination, angle-bracket destination, title, anchor and query, and the rest of the line of a reference definition. This comparison also reads a link in a code span or in a code block. The message names the line of the first link that differs.
+
+In both comparisons, a change of white space alone passes. In the second one, a destination passes when it is the destination of the base, or the one that `spec-dna mv` writes for a rename of the diff. A rename is a move of a document, a section, a requirement, a folder or a file. A section or a requirement is a rename only if its old document no longer holds it: an alias alone is no move. A section that leaves the pointer line of `mv` under its heading left it. A file that is not a document is a rename only if it has the same bytes at exactly 1 new path, and no file stays at its old path. Another form of the same path, such as `./a.md` for `a.md`, does not pass.
+
+SD405 compares the decision that holds the id, also a decision with a `generated` marker. If 2 documents or none hold the id, it compares the decision at its old path, or else each new path that keeps the id as a name. Thus a duplicate id of the base (an SD201 that is not new) does not hide an edit.
+
+A command writes only the destination of a rename in a locked text. `mv`, `history`, `index`, `upgrade`, `import` and `adopt` prove their result with these comparisons. A link that they leave as it was is in a note. If a locked link names a file that the diff edits and moves, keep the link. SD606 can report the old path, and an amendment section that cites the new path clears it.
+
+These cases still pass:
+
+- A rename in the same change puts the words of the new path or anchor into a destination.
+- A reference definition in an amendment, history or live section gives a destination to a label of the locked text.
+- A decision moves, and a link of its locked text stays as it was. The link can then name another file.
+- The old document loses a section or a requirement, or turns into a stub, and another document claims its name with another text. SD405 reads this as a move and does not compare the 2 texts.
+- A link destination of a requirement of another document in force can change, because SD205 compares the text without destinations.
 
 ## Adapters, harness, configuration and evals (SD501 to SD507)
 
@@ -341,9 +386,21 @@ The codes read each `summary` document, and each `system` or `product` document 
 | Code | Name | Severity | Meaning |
 | --- | --- | --- | --- |
 | SD701 | budget-soft | warning | A document is over its soft budget. |
-| SD702 | budget-hard | error | A document is over its hard budget. Against the base, it is new, it was under the hard budget, or it grew by more than `[budgets] growth` characters (default 4,000). |
+| SD702 | budget-hard | error | A document is over its hard budget. Against the base, it is new, it was under the hard budget, or it grew by more than `[budgets] growth` characters (default 4,000). A document whose type changed compares like a new one, unless SD205 accepts the change. The growth that [the comparison](config.md#the-comparison-with-the-base) leaves out does not count. |
 | SD703 | budget-grew | warning | A document over its soft budget grew against the base. It is under its hard budget, or over it by at most `[budgets] growth` characters. |
-| SD704 | budget-hard-kept | warning | A document is over its hard budget, but it was over it in the base and did not grow. Or a split moved it out of a document over its hard budget (its section aliases name that document). In a root with `enforce-budgets = false`, every document over its hard budget gives SD704. |
+| SD704 | budget-hard-kept | warning | A document is over its hard budget, but it was over it in the base and did not grow. Or only growth that the comparison leaves out put it over. Or a split moved it out of a document over its hard budget (its section aliases name that document). Or the change edits it and the entry `SD704 = "error"` applies. In a root with `enforce-budgets = false`, every document over its hard budget gives SD704. |
+
+The budget of a document is the budget of its type in the head. SD701 reads the size of the head only. SD702 to SD704 compare it with the base by [the comparison](config.md#the-comparison-with-the-base): the links that `mv` rewrites are no growth, and neither is the amendment growth that `budgets.amendment-growth` allows.
+
+SD704 is new in these cases only:
+
+- a split moved the document out of a document over its hard budget;
+- the root has `enforce-budgets = false`, and the document is new, crossed the budget or grew;
+- the entry `SD704 = "error"` of `[rules]` gives the severity, and the change edits the body text of a document that was over the hard budget in the base. This finding takes the place of SD703, and of an SD702 that is not an error.
+
+After a [type change that SD205 accepts](#a-type-change-that-sd205-accepts), the size of the base still counts. Thus a document that is over the budget of its new type, and that was as large before, gives SD704 and no SD702.
+
+Each other change of type compares like a new document. This is so for a document that is not in force too, such as a `research` document that becomes a `rule`. It is also so when only `spec-dna.toml` changes the type: the type in the base is the type that the configuration of the base gives (see [the gate](#the-gate) for when `check` reads it). A file that this configuration reads as no document, such as a file of a new root, compares like a new document too.
 
 ## Area budgets (SD705 to SD707)
 
@@ -380,7 +437,7 @@ The requirement lint (SD801 to SD805) and SD904 read English word lists. A `lang
 
 The [research matrix](dev/matrix.md), section "Controlled-language lint", describes the lint warnings SD803 to SD805 and their sources.
 
-## Layers (SD901 to SD904)
+## Layers (SD901 to SD904 and SD907)
 
 These codes are new in 0.6.0. The rule group `layers` sets their severity ([profiles.md](profiles.md)). [Checks of the layers and of the requirement text](#checks-of-the-layers-and-of-the-requirement-text) gives their details.
 
@@ -390,6 +447,7 @@ These codes are new in 0.6.0. The rule group `layers` sets their severity ([prof
 | SD902 | layer-limit | warning | A layer has more documents than `max-docs`, or more body characters than `max-chars`. The documents of all roots count. A stub and a generated index do not count. The diagnostic is on `spec-dna.toml`, so the rules and the profile of a root do not apply. |
 | SD903 | history-in-requirements | warning | A recognized requirement of a `rule`, `requirements` or `interface` document has a calendar date, `round <n>`, `iteration <n>`, or a phrase of `[lint] history-terms`. |
 | SD904 | term-forbidden | warning | A recognized requirement of a `rule`, `requirements` or `interface` document uses a forbidden synonym of a `terms` document. The check is off when `language` is not English. |
+| SD907 | always-layer-empty | warning | The project has 30 documents or more, and `context` serves none of them to each target. SD907 counts them as the first tier of `context` does: each rule that is not inactive, with no `applies-to` or with the entry `**`, and each top file with the entry `**`. A document of a layer with `context = "on-request"` does not count. A stub and a generated index are no documents. The diagnostic is on `spec-dna.toml`, so the rules and the profile of a root do not apply. Off in `lite`. New in 0.10.0. |
 
 ## Changes (SD905 and SD910 to SD926)
 
@@ -671,6 +729,7 @@ A project that only runs `upgrade` gets no new error. Without the key, SD936 and
 - SD903 dates. A date is `YYYY-MM-DD`, `YYYY/MM/DD`, `D.M.YYYY`, `D/M/YYYY`, `D Month YYYY`, `Month D, YYYY` or `Month YYYY`. The month has its English name, and the year is from 1900 to 2099. A duration such as "30 days" is not a date.
 - SD903 phrases. The default phrases are "previously", "formerly", "no longer", "used to", "was changed", "before this change" and "after this change". `[lint] history-terms` replaces them. The key does not change the dates. `used to` after a form of "be" ("SHALL be used to") is not history.
 - SD903 false matches. The match does not use the meaning of the sentence. "no longer than 2 seconds" matches "no longer", and "round 2 decimals" matches `round <n>`. To avoid such a match, rewrite the sentence, or list your own phrases in `history-terms`.
+- SD907. Run `spec-dna adopt --dry-run` to see the candidates ([commands.md](commands.md#adopt)). A new rule with no `applies-to` also clears the finding.
 - SD904. The table of terms has the header cells `Term` and `Forbidden synonyms` (in any order). spec-dna splits a cell of synonyms at `,` and `;`. A synonym that matches a whole phrase of the requirement text gives SD904. The target of the diagnostic is `<key>:<synonym>`.
 
 ## Checks of the change lifecycle

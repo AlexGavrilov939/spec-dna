@@ -1909,3 +1909,38 @@ fn the_agent_and_the_checks_commit_with_a_neutral_identity_and_no_signature() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("example: 1 of 1 runs passed"), "{out}");
 }
+
+/// The result goes into the folder of `--out`. A link in that path, to a folder
+/// outside the repository, is a refusal that names the link: it comes before
+/// the first run, so no agent starts and no file leaves the repository.
+#[cfg(unix)]
+#[test]
+fn eval_run_does_not_write_the_result_through_a_link() {
+    use common::outside::Outside;
+    for as_folder in [true, false] {
+        let fx = Fx::with(&[ev("example")]);
+        let out = Outside::new(None);
+        let at = fx.repo.dir.join("evals/results");
+        if as_folder {
+            out.link_dir(&at);
+        } else {
+            // The folder is real; its parent path has the link.
+            out.link_dir(&fx.repo.dir.join("evals/linked"));
+        }
+        let arg = if as_folder {
+            "evals/results"
+        } else {
+            "evals/linked/results"
+        };
+        let (code, o, err) = fx.run(&["--out", arg]);
+        assert_eq!(code, 1, "{arg}: {o}{err}");
+        assert!(
+            err.contains("the symbolic link")
+                && err
+                    .contains("eval run does not write or move through a link, so nothing changed"),
+            "{err}"
+        );
+        assert!(!fx.path("log").exists(), "an agent started: {err}");
+        out.assert_untouched("eval run --out");
+    }
+}

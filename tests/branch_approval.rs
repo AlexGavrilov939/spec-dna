@@ -3825,3 +3825,44 @@ fn the_line_of_the_carry_is_gone_after_a_new_acknowledgement() {
     assert_eq!(code, 0, "{all}");
     assert!(!all.contains("carried the acknowledgement"), "{all}");
 }
+
+/// `approve <slug> acceptance` writes the list `acknowledged-by` into the
+/// record. A tracked link at the path of the record, to a file outside the
+/// repository or to nothing, must give a refusal that names the link, with no
+/// commit and nothing outside.
+#[cfg(unix)]
+mod record_links {
+    use super::*;
+    use common::outside::Outside;
+
+    fn refused_for_a_link(existing: bool) {
+        let r = ack_repo(&[APPROVER]);
+        let text = write_record(&r, "s1");
+        let out = Outside::new(existing.then_some(text.as_str()));
+        std::fs::remove_file(r.dir.join(RECORD)).unwrap();
+        out.link_file(&r.dir.join(RECORD));
+        r.commit_as("link", AGENT);
+        let before = r.git_out(&["rev-parse", "HEAD"]);
+        let (code, o, err) = approve_acceptance(&r, APPROVER);
+        assert_eq!(code, 1, "{o}{err}");
+        assert!(
+            err.contains(&format!(
+                "`{RECORD}` is, or goes through, the symbolic link"
+            )) && err.contains("approve does not write or move through a link, so nothing changed"),
+            "{err}"
+        );
+        assert!(err.contains("no approval commit was made"), "{err}");
+        assert_eq!(r.git_out(&["rev-parse", "HEAD"]), before, "no commit");
+        out.assert_untouched("approve acceptance");
+    }
+
+    #[test]
+    fn approve_acceptance_does_not_write_through_a_link_to_a_file() {
+        refused_for_a_link(true);
+    }
+
+    #[test]
+    fn approve_acceptance_does_not_write_through_a_link_that_points_to_nothing() {
+        refused_for_a_link(false);
+    }
+}

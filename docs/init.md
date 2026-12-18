@@ -4,14 +4,19 @@ This page describes `spec-dna init`: what it detects, the questions that it asks
 
 `init` never edits a document. In an instruction file (`AGENTS.md`, `CLAUDE.md`), it changes only its own generated lines: the spec-dna line, and the model-team line of the [Claude Code harness](harness.md). Each generated line carries the version of the generator and a hash of its text, so `check` finds a manual edit.
 
-The spec-dna line has 400 bytes or fewer, with its marker. It names these items:
+The spec-dna line has 400 bytes or fewer, with its marker. The profile gives its text ([ADR 0046](adr/0046-search-with-no-target.md)). In `standard` and `strict`, it names these items:
 
-- the 2 commands of each task (`spec-dna context` and `spec-dna check`)
-- the 5 rules of the disciplines
-- the command `spec-dna skill show <name>`
-- the approval rule: an agent writes an approval commit only when the owner says so explicitly in the chat ([agents.md](agents.md))
+- 2-3 searches at the start of each task or question (`spec-dna context --query "<2-4 words>"`)
+- `spec-dna show <id>` before an answer on the subject of a rule marked `not the text` ([ADR 0053](adr/0053-rules-that-match-a-query.md))
+- `spec-dna context <files>` before an edit, and `spec-dna check` before a commit
+- the command `spec-dna skill show <name>`, which prints the text of a skill. The line does not name the 5 disciplines: `spec-dna skill list` names them, and the adapter skill keeps their rules.
+- the approval rule in a short form: approval commits only on the owner's word in the chat. Each skill has the whole sentence ([agents.md](agents.md))
 
-`init` prints the bytes that the adapters add to each request, so you see the cost of the line.
+In `lite`, the line has no search. It names `spec-dna context` and `spec-dna check`, the 5 rules of the disciplines, the command and the approval rule.
+
+The skill description and step 1 of the skill `spec-dna` also differ: in `standard` and `strict`, they name the search, also for a question. Step 1 of the skill also tells the agent to read a rule or top file with the line `not the text` by `spec-dna show <id>`. `init` and `upgrade` write the texts of the profile, and `check` compares with them (SD502). After a change of the profile, run `init` to write them again.
+
+`init` prints the bytes that the adapters add to each request, so you see the cost of the line and of the skill description.
 
 ```sh
 spec-dna init                   # interactive on a terminal
@@ -87,7 +92,32 @@ The name of a directory gives the type of the root:
 
 `init` never proposes the types `intent`, `spec` and `plan`, because they are valid only as `intent/<slug>/intent.md`. A flat folder of proposals or changes (`rfcs`, `proposals`, `changes`, `tasks`, `plans`, `enhancements`) and the prefixes `RFC`, `RFD`, `KEP` and `PEP` give `research`. The preview then says: to start an open proposal, run `spec-dna new intent <slug>`.
 
-`init` writes no root for a type that no layer of the chosen graph has. The `small` graph has no layer for `interface`, `procedure` and `research`. The preview gives a note for each such root. A mixed root whose detected default type has no layer loses its `default-type`. If `init` writes no root, the project gets the root of a new project. Choose `default` at question 2 to keep these roots.
+A root needs a layer that has its type: the type of a root of one type, or the `default-type` of a mixed root. The `small` graph has no layer for `interface`, `procedure` and `research`. For each such type, `init` adds the layer to the graph that it writes. The reasons are in [ADR 0052](adr/0052-the-layers-that-init-adds.md). If the answers drop each root, the project gets the root of a new project.
+
+The added layer has these rules:
+
+- It is the layer of the default graph for its type (`interfaces`, `procedures`, `research`), with its `keep`, `context` and limits.
+- Its `moves-to` and `linked-from` lists name only the layers that the written graph has.
+- If the default graph names the added layer in the `moves-to` or `linked-from` list of a written layer, that written layer names it too. Thus `intent` moves to `interfaces` and `procedures` when `init` adds them, `incidents` has them in its `linked-from` list, and `research` has `context = "on-request"`.
+- The root stays as detected, so `spec-dna check --all` gives no SD303 for it.
+- The preview and the output of `init` give one note that names each added layer and its root.
+- A file that has the key `types` gets the new types in that list, as `layer add` does, and the note says so.
+- The `interfaces` layer is also a default of `high-risk-layers`, as in the `default` graph.
+- Edit or remove the table in `spec-dna.toml` if you do not want the layer.
+
+`custom` adds no layer and changes no root. A tree that is past `init` can have a mixed root with no `default-type`, and a folder inside it that has a type but gets no type from its place. For this case, `init` prints a note with the exact commands. `init` does so with a `spec-dna.toml`, also with `--reconfigure`. A type is in one layer at most, and a layer has one `dir`. So the note gives, for the first type that needs a fix, 2 lines. Run them in the directory of `spec-dna.toml`. A type needs a fix if no layer has it:
+
+1. `spec-dna layer add <name> --types <type> ...`. For example: `spec-dna layer add research --types research --context on-request --moves-to decisions,requirements --linked-from decisions,requirements`.
+2. One `printf '...' >> spec-dna.toml` that appends a `[[roots]]` table for each folder of the type, with the `type` and the `status` that `init` gives to the root of a new project. For example: `printf '\n[[roots]]\npath = "docs/runbooks"\ntype = "procedure"\nstatus = "active"\n' >> spec-dna.toml`.
+
+- The layer is the same table as the layer that `init` adds for a new tree, with no key `dir`. The root gives the type to its documents, and its `status` gives the status. Thus `spec-dna check --all` gives no SD303 and no SD304 for the plain documents of the folder.
+- The layer names only the layers that the file has. For `interfaces` and `procedures`, it adds `--moved-from intent`.
+- `layer add` has no option for the `linked-from` list of another layer, so the note also names the edges that you add by hand, such as `interfaces` in the `linked-from` list of `incidents`.
+- A folder whose path has a character other than a letter, a digit, `.`, `_`, `-` or `/` gets no `printf`. The note names it, and you add its `[[roots]]` table by hand.
+- A new root changes the hook of the harness (`--intent <root>/intent`). Run `spec-dna init` after the commands, and commit the files that it changes. Without this step, `spec-dna check --all` gives SD502.
+- If folders of other types need the same, the note gives their number. Run `spec-dna init` again, and it gives the commands of the next type.
+- If a layer has the type already, the note stays away: that case is not in this rule.
+- `init` changes no file for it.
 
 This rule also applies to a top-level directory, such as `rfcs/`. The names `incident` and `postmortem` are also common names of code directories. They give a type only inside a documentation tree, or to a directory that is mostly Markdown. Agent directories (`.claude/skills`, `.claude/agents`, `.cursor/rules`) give `procedure`. A root becomes mixed if the front matter of its documents names another type.
 
@@ -125,7 +155,7 @@ Question 5 has 2 prompts: the gate and the approvers. Question 12 has 2 prompts:
 | # | Question | Default |
 | --- | --- | --- |
 | 1 | The profile: `lite`, `standard` or `strict` ([profiles.md](profiles.md)). In a new project, the answer also sets the defaults of the questions 4, 5, 12, 13 and 14 ([The preset of a profile](#the-preset-of-a-profile)) | `standard` |
-| 2 | The layer graph: `small`, `default` or `custom`. The question shows the number of documents and the types that the small graph has no layer for. `custom` keeps the `[layers]` tables of the current `spec-dna.toml`, so it is only for `--reconfigure` | By the number of documents: fewer than 30 gives `small`, 30 or more gives `default`. In `--reconfigure`, `custom` |
+| 2 | The layer graph: `small`, `default` or `custom`. The question shows the number of documents and the types that the small graph has no layer for (`init` adds a layer for each such type that a root needs). `custom` keeps the `[layers]` tables of the current `spec-dna.toml`, so it is only for `--reconfigure` | By the number of documents: fewer than 30 gives `small`, 30 or more gives `default`. In `--reconfigure`, `custom` |
 | 3 | The areas of `requirements/`: folder names, or `none` for one folder. The question shows the detected areas | The detected areas, at most 8. `none` if fewer than 2 are detected |
 | 4 | The change policy: `three-class`, `two-class` or `none` ([config.md](config.md#the-table-change)) | `three-class` in a new project, and `two-class` for `lite`. In `--reconfigure`, the current policy; `none` for a file with no `[change]` table |
 | 5 | The gate: `block`, `warn` or `off`. It sets the severity of SD910. Then the approvers: the e-mails whose approval commits count, or `none` ([The approvers](#the-approvers)). `init` does not ask the question if the policy is `none`, and it does not ask the approvers for the profile `strict` | `block` in a new project, and `warn` for `lite`. In `--reconfigure`, the current gate. For the approvers, see [The approvers](#the-approvers) |
@@ -353,7 +383,7 @@ The preview starts with the 14 answers and how `init` applied each one. A line g
 
 Answer 2 writes the `[layers.<name>]` tables. Answers 4 and 5 write the `[change]` table. Answer 12 (the harness level) writes the `[harness]` table and the harness files. Answer 13 (the models) writes the `[harness.roles]` table. Answer 14 (the evals) writes the table `[evals]` and the starter files.
 
-If the level is `none`, answer 13 shows `-` and says `writes nothing`. A `note:` line follows the answers for each root that `init` did not write, and for a folder of proposals.
+If the level is `none`, answer 13 shows `-` and says `writes nothing`. A `note:` line follows the answers for the layers that `init` added to the graph and for a folder of proposals.
 
 Then the preview shows the full `spec-dna.toml` and each file to create or change:
 
@@ -364,6 +394,10 @@ Then the preview shows the full `spec-dna.toml` and each file to create or chang
 - for the answer `skeleton`: the starter files of the [evals](#evals), and for `github` also `.github/workflows/agent-evals.yml`
 - a local hook at the end of `.pre-commit-config.yaml` (only if `repos:` is its last top-level key), or one line in `.husky/pre-commit`. The hook runs `spec-dna check --staged`, which checks the git index: a commit records the index, not the working tree. A hook that 0.4.1 wrote (`spec-dna check`) reads the working tree. `init` changes that exact line in place when it runs again (also when `spec-dna.toml` exists), and the preview shows the diff. It does not change any other text of a hook.
 - the harness files of the Claude Code adapter, if the level is not `none`. They are `.claude/agents/*.md`, `.claude/agents/model-team.md`, the skills `.claude/skills/spec-dna-<name>/SKILL.md`, `REVIEW.md`, the model-team line in `CLAUDE.md` and `.claude/settings.json`
+
+`init` writes and removes no file through a symbolic link ([Writes and symbolic links](commands.md#writes-and-symbolic-links)). Before it reads the configuration, asks a question or reads an answer file, `init` checks each file that it can write, for each profile and each answer: `spec-dna.toml`, `AGENTS.md`, `CLAUDE.md`, the agent files `.claude/agents/*.md` (also `model-team.md`), the skill files `.claude/skills/*/SKILL.md`, `.claude/settings.json`, `REVIEW.md`, `.github/workflows/spec-dna.yml`, `.github/workflows/agent-evals.yml`, `.pre-commit-config.yaml`, `.husky/pre-commit` and the starter files of the evals (`evals/` or `.spec-dna/evals/`). It checks each folder in the path of these files too, such as `.claude`, `.claude/agents`, `.github`, `.github/workflows` and `evals`. A link at one of them stops `init` with exit code 1, also a link that points outside the repository or to nothing, whatever the answers are, and `init` asks and writes nothing. The copies in `.agents/skills/` have their own rule (see below). It checks the other paths of the plan before the preview, also with `--dry-run`. A `CLAUDE.md` that is a link to `AGENTS.md` stops `init` with exit code 1. Replace the link with a file that holds the line `@AGENTS.md`, then run `init` again. Claude Code reads `AGENTS.md` through this import, so `init` writes its line in `AGENTS.md` only.
+
+If one of these files exists and is not valid UTF-8, `init` stops with exit code 1 before its first question and before its first write, also with `--dry-run` and `--answers`. This includes the files of the project in `.claude/agents/` and `.claude/skills/`, which `init` reads to find a name that 2 files use. A file that exists and cannot be read (for example, a file with no read permission) stops `init` in the same way, and `init` never treats it as absent. The message names each such file by its path, and `init` changes nothing. Convert the file to UTF-8 or make it readable, commit it, then run `init` again. So `init` never replaces such a file with its generated text. A `spec-dna.toml` that is not UTF-8 gets the same message.
 
 The harness block of the preview shows each harness file with `create`, `change` or `remove` and a note. It also shows the warnings and the reasons for disabled roles. When `init` creates or changes `.claude/agents/Explore.md`, a note says that the file replaces the built-in `Explore` subagent of Claude Code. The note also says how to remove it: `researcher = { claude-code = "none" }` and `init --reconfigure`.
 
@@ -407,6 +441,16 @@ If `.claude/settings.json` of the project has `enabledPlugins` with a plugin who
 - git ignores `.claude/agents` or `.claude/settings.json`. A team cannot commit the files.
 - An answer sets a role to a model, and a file that `init` did not generate has the agent name of that role. Set the role to `none`, or rename the agent.
 - `.claude/settings.json` is not valid JSON.
+
+## The candidates of `adopt`
+
+`init` edits no document. In a tree of 30 documents or more, it names the documents that can go into the layers that `context` serves to each target. These are the candidates of [`adopt`](commands.md#adopt), with the configuration that `init` plans.
+
+Each line gives the path, the type, the size and the signals. The preview shows the list, and a run with no preview prints it after the write. With `--json`, the object has the field `candidates`, each with `path`, `type`, `characters` and `signals`. In a tree below 30 documents, `init` prints no list, and the object has no such field.
+
+A run that only updates the adapters of an existing `spec-dna.toml` prints no list.
+
+After the write, commit the files of `init`. Then run `spec-dna adopt --dry-run`.
 
 ## Spell checkers
 
@@ -528,11 +572,11 @@ A suffix with a digit, such as `:0` in a cloud model id, stays part of the model
 
 `init --reconfigure` asks the questions again. The defaults are the current values. They are the profile, the graph (`custom`), the areas, the evidence rule, the test globs, the roots and the evals state (question 14).
 
-With `custom`, `init` writes the current `[layers.<name>]` tables again, in the same order. A file that has no such tables stays without them. Another answer replaces the tables, and a root of a type that the new graph has no layer for is not written.
+With `custom`, `init` writes the current `[layers.<name>]` tables again, in the same order. A file that has no such tables stays without them. Another answer replaces the tables. If the new graph has no layer for the type of a root, `init` adds the layer, as the mapping rules above say. A second run of `init --reconfigure` reads the added layer as a current table, so it adds none twice.
 
-`init` does not change the keys that no question asks for:
+`init` does not change the keys that no question asks for, with one exception: it adds the type of each layer that it adds to the list `types`, as `layer add` does. The keys are:
 
-- `install-source`, `self-urls`, `types`, `[repos]`, `[lint]`, `[context]`, `[groups]`, `[templates]` and `[owners]`
+- `install-source`, `self-urls`, `types` (except the added types), `[repos]`, `[lint]`, `[context]`, `[groups]`, `[templates]` and `[owners]`
 - the table `[evals]`, as question 14 says: `skeleton` keeps it as it is
 - the keys of `[change]` that no question asks for: `high-risk-layers`, `high-risk-paths`, `large-change`, `watch-paths`, `shared-paths`, `max-fanout`, `max-task-files`, `acceptance-for`, `higher-risk-acceptors`, `invariants`, `approval` and `base`
   - `max-task-files`, `acceptance-for`, `large-change` and `watch-paths` stay only if the file sets them. An answers key can set `large-change` and `watch-paths`.

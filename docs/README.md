@@ -19,7 +19,7 @@ This page lists each page of the documentation. The [README](../README.md) gives
 ## Guides
 
 - [One change from start to finish](guides/change.md): the intent, the spec, the plan, the code and `finish`.
-- [Adopt spec-dna in an existing repository](guides/existing-repo.md): `init` on the current folders, the baseline and the gate.
+- [Adopt spec-dna in an existing repository](guides/existing-repo.md): `init` on the current folders, the baseline, `adopt` for the binding rules and the gate.
 - [Turn test reports on](guides/test-reports.md): the order of the steps, from the tags to the key.
 - [The first summary of a project](guides/first-summary.md): the layer in one pull request, then the area folder and the summary in the next.
 - [Upgrade from 0.5 to 0.6](guides/upgrade-0.5.md): the renames, `spec-dna upgrade` and the first pull request.

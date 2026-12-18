@@ -1090,6 +1090,20 @@ fn load_reports(repo: &Repo, files: &[String], tracked: &[String]) -> Result<Vec
     Ok(loaded)
 }
 
+/// Stops a stamp that would be written through a symbolic link, or to a path
+/// that leaves the repository. It reads only the metadata of the path of each
+/// stamp, and it runs before the first stamp is written. `then` ends the
+/// refusal: it says what the command did and kept.
+fn refuse_stamp_links(
+    repo: &Repo,
+    command: &str,
+    loaded: &[Loaded],
+    then: &str,
+) -> Result<(), Fatal> {
+    let paths: Vec<String> = loaded.iter().map(|l| stamp_path(&l.path)).collect();
+    crate::mv::refuse_links_then(repo, command, paths.iter().map(String::as_str), then)
+}
+
 /// The message of exit code 3 for `evidence stamp` with no `[evidence] reports`
 /// (rule 9 of the change `trial-leftovers`). A project that runs its tests in a
 /// wrapper, such as a CI step or a `make` target, can use the guard until the key
@@ -1124,6 +1138,7 @@ pub fn stamp(repo: &Repo, config: &Config) -> Result<Stamped, Fatal> {
     let entries = tree::entries(repo, config).map_err(Fatal::Io)?;
     let now = tree::hash_entries(&entries);
     let newest = tree::newest(&repo.root, &entries);
+    refuse_stamp_links(repo, "evidence stamp", &loaded, "so nothing got a stamp")?;
     let mut reports = Vec::new();
     for l in &loaded {
         let reused = reuse_of(&repo.root, l, &now, newest.as_ref());
@@ -1134,7 +1149,7 @@ pub fn stamp(repo: &Repo, config: &Config) -> Result<Stamped, Fatal> {
                 reused: reused.clone(),
             },
         };
-        std::fs::write(repo.root.join(stamp_path(&l.path)), stamp.render())
+        crate::mv::write_file(&repo.root.join(stamp_path(&l.path)), &stamp.render())
             .map_err(|e| Fatal::Io(format!("cannot write the stamp of `{}`: {e}", l.path)))?;
         reports.push(StampedReport {
             path: l.path.clone(),
@@ -1280,6 +1295,12 @@ pub fn run(repo: &Repo, config: &Config, program: &[String]) -> Result<Ran, Fata
     }
     let loaded = load_reports(repo, &wrote, &tracked)?;
     let command = command_text(program);
+    refuse_stamp_links(
+        repo,
+        "evidence run",
+        &loaded,
+        "so no report got a stamp; the program ran, and each old stamp stays",
+    )?;
     let mut reports = Vec::new();
     for l in &loaded {
         let stamp = Stamp {
@@ -1290,7 +1311,7 @@ pub fn run(repo: &Repo, config: &Config, program: &[String]) -> Result<Ran, Fata
                 command: command.clone(),
             },
         };
-        std::fs::write(repo.root.join(stamp_path(&l.path)), stamp.render())
+        crate::mv::write_file(&repo.root.join(stamp_path(&l.path)), &stamp.render())
             .map_err(|e| Fatal::Io(format!("cannot write the stamp of `{}`: {e}", l.path)))?;
         reports.push(StampedReport {
             path: l.path.clone(),

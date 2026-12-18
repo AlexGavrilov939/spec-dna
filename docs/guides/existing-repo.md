@@ -6,6 +6,7 @@ This guide adds spec-dna to a repository that already has documents. spec-dna do
 
 - Install the spec-dna binary and git ([quickstart.md](../quickstart.md#install)).
 - Start from a clean working tree on a new branch.
+- If `CLAUDE.md` is a symbolic link to `AGENTS.md`, replace it with a file that holds the line `@AGENTS.md`, and commit it. `init` writes through no link.
 - Find the folders that hold your documents: specs, decisions, guides, runbooks, post-mortems and research.
 
 ## Run init on your folders
@@ -35,6 +36,29 @@ spec-dna check --all
 `check --all` shows each problem in the documents once. You do not have to fix them. Without `--all`, `check` reports only the problems that are new against the base. Fix the old problems when you edit a document for another reason.
 
 Commit `spec-dna.toml` and the files that `init` wrote. `init` prints the `git add` command.
+
+## Put the binding rules where each agent gets them
+
+`context` serves a rule or a top file to each target. It does not serve a procedure in that way. So a document of binding rules that has the type `procedure` can be missed. In a project of 30 documents or more, `init` names the candidates, and `check` gives SD907 while no document is always served.
+
+Do these steps on a branch after the commit of `init`:
+
+1. Run `spec-dna adopt --dry-run`. It lists each candidate with its signals and the types that it can get.
+2. Write an answers file outside the repository, with one line for each document that must change:
+
+    ```toml
+    [types]
+    "procedures/coding-rules" = "rule"
+    "docs/notes/glossary.md" = "terms"
+    ```
+
+3. Run `spec-dna adopt --dry-run --answers ../adopt.toml`, and read the plan. If a change cannot be made, `adopt` names the document with the reason, writes nothing and exits with code 1. Set that document to `keep`, or correct it in a commit of its own.
+4. Run `spec-dna adopt --answers ../adopt.toml`. It moves the files with git, edits the links and stages the result.
+5. Read the `note:` lines. Correct each old path that `AGENTS.md` or `CLAUDE.md` still names.
+6. Commit the result. Then run `spec-dna check --all` and `spec-dna stats --order`.
+7. To hold the budget debt, merge the documents first. Then add `[budgets]` with `hold = true` to the answers file, and run `adopt` again. This run changes only `spec-dna.toml`, so commit it in a pull request of its own ([budget debt](../commands.md#budget-debt)).
+
+A candidate list comes from names, so it can miss a binding document. Name such a document in the answers file too. [commands.md](../commands.md#adopt) gives the word list, the offered types and the limits.
 
 ## Add the gate to CI
 

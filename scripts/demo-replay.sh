@@ -101,7 +101,8 @@ agents_lines=$(grep -c . AGENTS.md || true)
 [ "$agents_lines" = 1 ] || fail "init wrote $agents_lines non-empty lines to AGENTS.md, not 1"
 grep -q '<!-- spec-dna v[^ ]* h:' AGENTS.md || fail "the line of AGENTS.md has no spec-dna marker"
 bytes=$(spec-dna init | sed -n 's/^per-request prefix: \([0-9]*\) bytes.*/\1/p')
-[ "$bytes" -le 512 ] || fail "the adapters add $bytes bytes to the prompt prefix"
+# The line has 400 bytes or fewer (ADR 0010) and the skill description has 136 bytes.
+[ "$bytes" -le 540 ] || fail "the adapters add $bytes bytes to the prompt prefix"
 echo "prompt prefix: $bytes bytes"
 
 # The small graph of `init` has no `interfaces` layer, and the demo has an

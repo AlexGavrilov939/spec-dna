@@ -6,14 +6,17 @@ spec-dna works with any coding agent that can run a shell command. This page giv
 
 The agent follows these steps in each task:
 
-1. Before it edits code or documents, it runs `spec-dna context <file>...` for the files that it will change. It reads the sections of the output first.
-2. Before a commit, it runs `spec-dna check`. Exit code 1 means a new error, and the agent fixes it.
+1. At the start of the task, also for a question, it runs 2 or 3 searches with `spec-dna context --query "<words>"` before a text search. It writes 2 to 4 words in each search, not the whole question: identifiers from the code and terms in the language of the documents. It reads a section with `spec-dna show <id>#<anchor>`. Before it answers on the subject of a rule marked `not the text`, it reads the rule with `spec-dna show <id>` ([commands.md](commands.md#the-short-entry)).
+2. Before it edits code or documents, it runs `spec-dna context <file>...` for the files that it will change. It reads the sections of the output first.
+3. Before a commit, it runs `spec-dna check`. Exit code 1 means a new error, and the agent fixes it.
+
+These are the steps of `standard` and `strict`. The text of `lite` has no search, so a `lite` agent starts at step 2.
 
 For a change of the requirements, the agent also follows the change lifecycle: `spec-dna new intent`, `spec-dna next` and `spec-dna finish`. [The change guide](guides/change.md) gives the steps.
 
 ## Instruction files
 
-`init` writes these steps as one line into the instruction file of the agent. The line also names the 5 rules of the disciplines, the command `spec-dna skill show <name>` and the approval rule. Question 10 of `init` chooses the files: `agents-md`, `claude-md` and `skill`. In `standard` and `strict`, it also has the value `agents-skills` ([The copies in `.agents/skills/`](#the-copies-in-agentsskills)).
+`init` writes these steps as one line into the instruction file of the agent. In `standard` and `strict`, the line also tells the agent to run `spec-dna show <id>` before it answers on the subject of a rule marked `not the text`. It names the command `spec-dna skill show <name>`, not the 5 disciplines, and a short form of the approval rule. In `lite`, the line names the 5 rules of the disciplines, the command and the whole approval rule. Question 10 of `init` chooses the files: `agents-md`, `claude-md` and `skill`. In `standard` and `strict`, it also has the value `agents-skills` ([The copies in `.agents/skills/`](#the-copies-in-agentsskills)).
 
 The default of question 10 depends on the profile:
 
@@ -35,10 +38,10 @@ Claude Code reads `AGENTS.md` only when no `CLAUDE.md` exists. So the line in an
 
 The line is short, because each agent request sends it again. It has 400 bytes or fewer, with its marker. `init` prints the bytes that it adds to each request.
 
-The line names these items:
+The profile gives the text of the line. It names these items:
 
-- The 2 commands of each task: `spec-dna context <files>` before an edit, and `spec-dna check` before a commit.
-- The 5 rules: test first (`tdd`), cause first (`debug`), proof before done (`verify`), review is data (`review`) and isolated work (`execute`). Each name in brackets is the skill with the detail ([harness.md](harness.md#disciplines)).
+- The commands of each task: `spec-dna context <files>` before an edit, and `spec-dna check` before a commit. In `standard` and `strict`, also `spec-dna context --query "<words>"` at the start of each task or question.
+- The 5 disciplines. In `standard` and `strict`, the line names none of them: `spec-dna skill list` names the skills `tdd`, `debug`, `verify`, `review` and `execute`, and the adapter skill keeps their rules. In `lite`, it names each rule with its skill: test first (`tdd`), cause first (`debug`), proof before done (`verify`), review is data (`review`) and isolated work (`execute`). [harness.md](harness.md#disciplines) gives the rules.
 - The command `spec-dna skill show <name>`. It prints the text of a skill. An agent with no skill folder runs it for the step that `spec-dna next` names.
 - The approval rule: an agent writes an approval commit only when the owner says so explicitly in the chat.
 
@@ -78,7 +81,7 @@ The key decides, not the profile. A `lite` project that sets the key gets copies
 - The test ran on 2026-12-06 with Codex 0.162.1 and Gemini CLI 0.68.0. It put one skill name in `.claude/skills/` and in `.agents/skills/`. It listed the skills with `codex debug prompt-input` and `gemini skills list`, and it called no model.
 - Codex and Gemini CLI each read `.agents/skills/` and not `.claude/skills/`. Each listed the shared name once.
 - Copilot, Amp, opencode and Cursor read both folders. No test ran for them, because the machine of the build had none of them. Nobody tested whether they list one skill once.
-- In the worst case, such an agent lists each skill 2 times. A request then has 1,059 to 1,431 bytes more.
+- In the worst case, such an agent lists each skill 2 times. A request then has 1,084 to 1,456 bytes more.
 
 For this reason, a team of these 4 agents sets `agents-skills = true` by hand, or sets no key. A team of Claude Code and one of these 4 agents gains nothing from the copies, because the agent already reads `.claude/skills/`. Such a team sets `agents-skills = false` or sets no key.
 
@@ -98,7 +101,7 @@ The common standards for agents define no hook and no subagent. So the hooks, th
 | Copilot | `.github/skills/`, `.claude/skills/` and `.agents/skills/` | Not tested. The documents of Copilot say nothing |
 | Cursor | `.agents/skills/`, `.cursor/skills/` and `.claude/skills/` | Not tested. The documents say nothing. Not verified for Cursor, because the page that serves its address names another product |
 
-With the copies, a request of Codex or Gemini CLI has more bytes for the listing of the skills. The count is 1,059 bytes for the 8 skills that are on by default, and 1,431 bytes for the 11 skills. Each count includes 111 bytes for the adapter copy. Each agent counts these bytes in its own format. A request of Claude Code does not change.
+With the copies, a request of Codex or Gemini CLI has more bytes for the listing of the skills. In `standard` and `strict`, the count is 1,084 bytes for the 8 skills that are on by default, and 1,456 bytes for the 11 skills. Each count includes 136 bytes for the adapter copy. In `lite`, the adapter copy has 111 bytes. Each agent counts these bytes in its own format. A request of Claude Code does not change.
 
 ### The words of Claude Code in the skill texts
 
@@ -132,7 +135,7 @@ For another agent, each control below has the effect that the last column gives.
 | Hook `context-meter` | Tells the size of the context | No message, and no text rule |
 | Hook `subagent-card` | Gives each subagent the card | text only: the main session pastes the card into the brief ([harness.md](harness.md#task-brief)) |
 | Hook `return-state` | Asks again for a state line | text only: step 3 of `execute`. No second request |
-| Hook `fix-limit` | Gives a message after 3 failed fixes | text only: the rule "Cause first" of the line and the skill `debug`. No count |
+| Hook `fix-limit` | Gives a message after 3 failed fixes | text only: the skill `debug`, and the rule "Cause first" of the spec-dna skill and of the line of `lite`. No count |
 | Agent files and settings | The model of each role, the tool lists of `verifier`, `acceptor` and `Explore`, `omitClaudeMd`, `permissions.deny` and the replacement of `Explore` | The settings of the other agent. spec-dna writes none |
 
 These gates need no hook, so they stay for each agent: `check`, `finish`, SD910, SD927 to SD942, SD503 and SD913. CI runs them.

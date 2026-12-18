@@ -427,6 +427,7 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
     let mut ctx = Ctx {
         limits,
         merge_instructions: true,
+        line: cfg.profile,
         harness,
         check_sh,
         isolate: o.isolate,
@@ -798,9 +799,10 @@ fn run_arm(
     // marker: the edit keeps it, so only the files of the host get the text
     // of `skill show`.
     let keep = harness != HarnessArm::Project;
+    let line = ctx.line;
     let edit = |dir: &Path| {
-        write_harness_arm(dir, harness, &skills, false)?;
-        prepare(dir, g.kind, arm, keep)
+        write_harness_arm(dir, harness, &skills, false, line)?;
+        prepare(dir, g.kind, arm, keep, line)
     };
     run_side(
         ctx,
@@ -1047,6 +1049,9 @@ fn read_result_file(repo: &Repo, file: &str) -> Result<json::Value, Fatal> {
             "give a result file below the repository root, with no `..` and the end `.json`".into(),
         ));
     }
+    // The run writes its result into this file again. A link in its path is a
+    // refusal now, before a run costs money.
+    crate::mv::refuse_links(repo, "eval run", [file])?;
     let text = fs::read(repo.root.join(file)).map_err(|e| bad(format!("cannot read it ({e})")))?;
     let text = String::from_utf8(text).map_err(|_| bad("it is not UTF-8".into()))?;
     json::parse(&text).map_err(|e| bad(format!("it is not valid JSON ({e})")))
@@ -1153,7 +1158,13 @@ fn select(
 /// the copy: the arm `without` edits the adapter files by design, and the
 /// adapter skill of the project lists the layer types of the project, not of
 /// the fixture. Both arms get the same edit.
-fn prepare(dir: &Path, kind: Kind, arm: Arm, keep_generated: bool) -> Result<(), Fatal> {
+fn prepare(
+    dir: &Path,
+    kind: Kind,
+    arm: Arm,
+    keep_generated: bool,
+    line: Profile,
+) -> Result<(), Fatal> {
     pin_version(dir)?;
     adapter_rules_off(dir)?;
     let io = |what: &str, e: std::io::Error| {
@@ -1209,7 +1220,8 @@ fn prepare(dir: &Path, kind: Kind, arm: Arm, keep_generated: bool) -> Result<(),
                     Arm::With => {
                         let path = dir.join(rel);
                         let text = fs::read_to_string(&path).unwrap_or_default();
-                        fs::write(&path, adapters::upsert_line(&text)).map_err(|e| io(rel, e))?;
+                        fs::write(&path, adapters::upsert_line(&text, line))
+                            .map_err(|e| io(rel, e))?;
                     }
                     Arm::Without => {
                         edit_text(dir, rel, adapters::remove_line)?;
@@ -1234,7 +1246,8 @@ fn prepare(dir: &Path, kind: Kind, arm: Arm, keep_generated: bool) -> Result<(),
 ///
 /// 1. the pin of the binary and the rules `SD501` and `SD502` off, in
 ///    `spec-dna.toml` (the runner makes the file if the fixture has none),
-/// 2. the adapter line of the binary in `AGENTS.md` and `CLAUDE.md`,
+/// 2. the adapter line of the binary, for the profile `line` of the project, in
+///    `AGENTS.md` and `CLAUDE.md`,
 /// 3. the table `[harness]` of the arm, and
 /// 4. the files that the generator of `init` writes for that table.
 ///
@@ -1246,6 +1259,7 @@ pub(crate) fn write_harness_arm(
     arm: HarnessArm,
     skills: &[Skill],
     named: bool,
+    line: Profile,
 ) -> Result<(), Fatal> {
     let harness = arm.harness();
     if harness.is_none() && !named {
@@ -1264,7 +1278,7 @@ pub(crate) fn write_harness_arm(
     for rel in [adapters::AGENTS, adapters::CLAUDE] {
         let path = dir.join(rel);
         let text = fs::read_to_string(&path).unwrap_or_default();
-        fs::write(&path, adapters::upsert_line(&text)).map_err(|e| io(rel, e))?;
+        fs::write(&path, adapters::upsert_line(&text, line)).map_err(|e| io(rel, e))?;
     }
     let Some(mut h) = harness else {
         return Ok(());
@@ -1442,7 +1456,7 @@ fn skill_file(skill: Skill, profile: Profile) -> String {
 /// with no valid key have the default profile, as `skill show` outside a project
 /// has. It reads the key only, so a fixture that holds a part of a configuration
 /// works.
-fn profile_of(dir: &Path) -> Profile {
+pub(crate) fn profile_of(dir: &Path) -> Profile {
     fs::read_to_string(dir.join("spec-dna.toml"))
         .ok()
         .and_then(|t| t.parse::<toml::Table>().ok())
@@ -2209,6 +2223,7 @@ pub fn run_arms(repo: &Repo, cfg: &Config, o: &ArmsOpts) -> Result<u8, Fatal> {
     let mut ctx = Ctx {
         limits,
         merge_instructions: false,
+        line: cfg.profile,
         harness,
         check_sh,
         isolate: true,
@@ -2254,7 +2269,8 @@ pub fn run_arms(repo: &Repo, cfg: &Config, o: &ArmsOpts) -> Result<u8, Fatal> {
                 }
                 let arm = o.arms[ai];
                 ctx.arm = arm;
-                let edit = |dir: &Path| write_harness_arm(dir, arm, &[], true);
+                let line = ctx.line;
+                let edit = |dir: &Path| write_harness_arm(dir, arm, &[], true, line);
                 let done = run_side(
                     &mut ctx,
                     &mut state,
@@ -2619,7 +2635,8 @@ mod tests {
                 format!("spec-dna = \"0.7.1\"\nprofile = \"{profile}\"\n"),
             )
             .unwrap();
-            write_harness_arm(&dir, HarnessArm::Lean, &[Skill::Review], false).unwrap();
+            let line = profile_of(&dir);
+            write_harness_arm(&dir, HarnessArm::Lean, &[Skill::Review], false, line).unwrap();
             let skill = fs::read_to_string(dir.join(Skill::Review.path())).unwrap();
             assert_eq!(skill.contains("acceptance.toml"), !lite, "{profile}");
             assert_eq!(

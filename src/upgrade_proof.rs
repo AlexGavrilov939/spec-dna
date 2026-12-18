@@ -31,11 +31,12 @@ use crate::config::{Config, GROUPS};
 use crate::diag::Code;
 use crate::model::{Corpus, Doc, DocType, LinkRes, Res, is_doc_path, join};
 use crate::parse::{RefKind, parse};
+use crate::renames::{self, KeptLink};
 use crate::repo::Fatal;
 use crate::split;
 use crate::upgrade_docs::{Class, Classified, DocsPlan, Fate, MoveKind, Tree, link_moves};
 use crate::upgrade_old::type_of;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// What the proof reads: the classes and the texts of the documents (S6), the
@@ -254,6 +255,14 @@ pub fn prove(tree: &Tree, planned: &Planned) -> Result<Proof, Fatal> {
     let folders = link_moves(tree, &plan.moves);
     check_links(&mut proof, &before, &after, &pairs, &map, plan, &folders);
     check_errors(&mut proof, &fin, &before, &after);
+    check_locked(
+        &mut proof,
+        tree,
+        &fin,
+        (&before, &after),
+        (&before_texts, &after_texts),
+        (&rev, &plan.writes),
+    )?;
     proof.notes.outside_links = outside_links(tree, classified, &folders, &before)?;
     proof.failures.dedup();
     Ok(proof)
@@ -565,6 +574,13 @@ fn check_links(
             if x.kind == RefKind::Wiki {
                 continue;
             }
+            // A link of a locked text that names no rename stays (ADR 0048).
+            let kept = |k: &KeptLink| {
+                k.path == a.path && k.refs.iter().any(|(l, t)| *l == y.line && *t == y.target)
+            };
+            if x.target == y.target && plan.kept_links.iter().any(kept) {
+                continue;
+            }
             let fail = |why: String| {
                 format!(
                     "`{}`: the link `{}` {why} (it is `{}` after the plan)",
@@ -629,6 +645,48 @@ fn check_errors(proof: &mut Proof, fin: &Config, before: &Corpus, after: &Corpus
             proof.failures.push(format!("a new error: {}", d.text()));
         }
     }
+}
+
+/// The documents of one tree of the plan: (path, text).
+type Texts = [(String, String)];
+
+/// Item 5 for SD405: the second comparison of a locked text, with its links
+/// (ADR 0048). `rev` gives the path of a moved file before the plan.
+fn check_locked(
+    proof: &mut Proof,
+    tree: &Tree,
+    fin: &Config,
+    (before, after): (&Corpus, &Corpus),
+    (before_texts, after_texts): (&Texts, &Texts),
+    (rev, writes): (&HashMap<&str, &str>, &BTreeMap<String, String>),
+) -> Result<(), Fatal> {
+    let old = |p: &str| rev.get(p).copied().unwrap_or(p).to_string();
+    let of_new = |paths: &[String]| -> Result<HashMap<String, Vec<u8>>, Fatal> {
+        let from: Vec<String> = paths.iter().map(|p| old(p)).collect();
+        let mut bytes = (tree.read)(&from)?;
+        Ok(paths
+            .iter()
+            .zip(&from)
+            .filter_map(|(new, from)| {
+                let written = writes.get(new).map(|t| t.as_bytes().to_vec());
+                Some((new.clone(), written.or_else(|| bytes.remove(from))?))
+            })
+            .collect())
+    };
+    let files = renames::plan_snapshots(before, after, tree.read, &of_new)?;
+    let of =
+        |texts: &[(String, String)], p: &str| texts.iter().find(|t| t.0 == p).map(|t| t.1.clone());
+    let found = check::locked_proof(
+        fin,
+        (before, after),
+        (&files.0, &files.1),
+        &|p| of(before_texts, p),
+        &|p| of(after_texts, p),
+    );
+    for d in found {
+        proof.failures.push(format!("a new error: {}", d.text()));
+    }
+    Ok(())
 }
 
 /// The notes of the report (D207): the links of the Markdown files that are no
@@ -900,19 +958,20 @@ mod tests {
 
     #[test]
     fn a_new_broken_link_fails_item_5_and_the_links() {
-        // R6: the batch rewrite does not change a destination in angle brackets.
+        // R6: the batch rewrite does not follow a destination with an HTML
+        // entity. (It follows angle brackets, parentheses and escapes.)
         let tree = mem(&[
             ("spec-dna.toml", MIXED),
-            ("docs/a.md", "---\ntype: spec\n---\n# A\n"),
+            ("docs/a&b.md", "---\ntype: spec\n---\n# A\n"),
             (
                 "docs/c.md",
-                "---\ntype: change\nstatus: proposed\n---\n# C\n\nSee [the spec](<a.md>).\n",
+                "---\ntype: change\nstatus: proposed\n---\n# C\n\nSee [the spec](a&amp;b.md).\n",
             ),
         ]);
         let (r, p) = go(&tree, MIXED, false);
         let pr = prove_of(&tree, &r, &p);
         has(&pr, &["a new error", "SD102"]);
-        has(&pr, &["docs/c.md", "link", "a.md"]);
+        has(&pr, &["docs/c.md", "link", "a&b.md"]);
     }
 
     #[test]
