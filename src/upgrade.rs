@@ -141,16 +141,22 @@ fn conflicts(existing: &[(String, String)], level: Level) -> Vec<(Role, String)>
 /// Step 4: the keys of the roles of the level whose agent file has no marker.
 /// Pass 2 of the configuration turns them off (D147), so `upgrade` never
 /// replaces such a file.
+#[cfg(test)]
 pub fn unmarked_roles(tree: &Tree, old: &OldConfig) -> Result<BTreeSet<String>, Fatal> {
+    Ok(unmarked_roles_of(&read_texts(tree)?, old))
+}
+
+/// `unmarked_roles` over texts that are already read.
+fn unmarked_roles_of(texts: &HashMap<String, String>, old: &OldConfig) -> BTreeSet<String> {
     let Some(h) = &old.harness else {
-        return Ok(BTreeSet::new());
+        return BTreeSet::new();
     };
     let level = Level::from_name(&h.level).unwrap_or(Level::None);
-    let existing = harness_files(&read_texts(tree)?);
-    Ok(conflicts(&existing, level)
+    let existing = harness_files(texts);
+    conflicts(&existing, level)
         .into_iter()
         .map(|(role, _)| role.key().to_string())
-        .collect())
+        .collect()
 }
 
 /// True if the configuration generates the agent file of the role.
@@ -490,9 +496,19 @@ pub fn plan(tree: &Tree, opts: &PlanOpts) -> Result<Plan, Fatal> {
                 },
             )?;
             let mut facts = classified.facts(&cfg1);
-            facts.unmarked_roles = unmarked_roles(tree, &old)?;
+            // A file of the adapters or the harness that is not UTF-8 does not
+            // stop the plan here. The stop comes after the plan of the documents,
+            // so that it names each file of both kinds (rule 23).
+            let (read, bad_read) = read_texts_and_bad(tree)?;
+            facts.unmarked_roles = unmarked_roles_of(&read, &old);
             facts.areas = areas_of(&opts.areas);
-            let cp = upgrade_config::pass2(&p1, &old, &facts, &copts)?;
+            let cp = upgrade_config::pass2(&p1, &old, &facts, &copts).map_err(|e| {
+                if bad_read.is_empty() {
+                    e
+                } else {
+                    adapters_stop(&bad_read)
+                }
+            })?;
             (old.pin.clone(), cp.text, cp.sums_added, classified, true)
         }
         Source::Current(cfg) => {

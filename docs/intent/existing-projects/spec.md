@@ -59,7 +59,7 @@ Rule 19: SD402 accepts a `superseded` decision whose successors lead to an `acce
 
 ### The links of a locked text (ADR 0048, issue #282)
 
-Rule 20: SD405 also compares the link destinations of an accepted decision: a destination, an angle-bracket destination, a title, an anchor and the rest of a reference line. A link passes when it is the base link or the link that `mv` writes for a rename of the diff. `frozen` hashes do not change.
+Rule 20: SD405 also compares the link destinations of an accepted decision: a destination, an angle-bracket destination, a title, an anchor and the rest of a reference line. A link passes when it is the base link or the link that `mv` writes for a rename of the diff. The hash that a pin stores does not change: it keeps the form of 0.9.3, so a pin that 0.9.3 wrote stays true after `upgrade`. The `frozen` hash of one run reads more text as a link than 0.9.3 did, and it reads the link-like text of a code span or a code block as text.
 
 Rule 21: no command writes a change that rule 20 refuses. `mv`, `index`, `upgrade`, `import` and `adopt` prove their result with rule 20, and list each link of a locked text that they do not rewrite.
 

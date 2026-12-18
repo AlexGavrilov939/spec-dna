@@ -602,6 +602,44 @@ fn mv_with_a_split_keeps_the_stop_for_a_document_with_no_section() {
     assert!(said.contains("no level 2"), "{said}");
 }
 
+/// The fixture of 0.5 with its `[harness]` table, and `\xff` at the end of each
+/// file of `files`.
+fn upgrade_harness_project(files: &[&str]) -> Repo {
+    let r = Repo::from_fixture("v05", &["harness-full"]);
+    for path in files {
+        let full = r.dir.join(path);
+        let mut bytes = std::fs::read(&full).unwrap();
+        bytes.extend_from_slice(b"\nA bad byte: \xff\n");
+        std::fs::write(full, bytes).unwrap();
+    }
+    r.commit("bad bytes");
+    r
+}
+
+#[test]
+fn upgrade_of_a_project_with_a_harness_names_an_adapter_file_and_a_document_together() {
+    // The 0.5 file has a `[harness]` table. The step of the unmarked roles reads
+    // the adapter files, and it must not stop before the plan of the documents.
+    let r = upgrade_harness_project(&["docs/changes/add-drip-lines.md", "CLAUDE.md"]);
+    for args in [
+        &["upgrade", "--layout"][..],
+        &["upgrade", "--layout", "--dry-run"],
+    ] {
+        let said = stops_on_all(
+            &r,
+            args,
+            3,
+            &["CLAUDE.md", "docs/changes/add-drip-lines.md"],
+            &["docs/changes/new-sensors/index.md"],
+        );
+        assert!(said.contains("2 files are not UTF-8"), "{said}");
+    }
+    // An adapter file alone keeps its stop.
+    let r = upgrade_harness_project(&["CLAUDE.md"]);
+    let said = stops_on_all(&r, &["upgrade", "--layout"], 3, &["CLAUDE.md"], &[]);
+    assert!(said.contains("CLAUDE.md: the file is not UTF-8"), "{said}");
+}
+
 #[test]
 fn upgrade_names_each_adapter_file_that_is_no_utf8() {
     let r = project(&[
