@@ -1201,6 +1201,12 @@ fn restore_references(
                         && let Some(own_text) = own.as_deref()
                     {
                         if squeeze(&own_text[r.clone()]) == squeeze(&want) {
+                            // The same text can use a label that the target
+                            // defines in another way: follow the uses.
+                            queue.extend(link_uses(&want).into_iter().map(|(l, _)| Need::Link(l)));
+                            queue.extend(
+                                footnote_uses(&want).into_iter().map(|(l, _)| Need::Note(l)),
+                            );
                             continue;
                         }
                         return Err(Fatal::Refused(format!(
@@ -1210,6 +1216,8 @@ fn restore_references(
                     if let Some(r) = footnote_def_of(&tnotes, &label)
                         && squeeze(&text[r.clone()]) == squeeze(&want)
                     {
+                        queue.extend(link_uses(&want).into_iter().map(|(l, _)| Need::Link(l)));
+                        queue.extend(footnote_uses(&want).into_iter().map(|(l, _)| Need::Note(l)));
                         continue;
                     }
                     let same: Vec<String> = pool_notes[pi]

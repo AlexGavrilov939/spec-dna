@@ -694,6 +694,41 @@ fn a_moved_footnote_that_the_target_defines_with_the_same_text_passes() {
 }
 
 #[test]
+fn a_footnote_with_the_same_text_that_uses_a_label_with_another_nested_definition_stops_the_move() {
+    // The text of `[^1]` is the same in both files, but it uses `[^2]`, and the
+    // target defines `[^2]` in another way. The moved claim would give the
+    // wrong source, so the move stops (it never gives the text of the target).
+    let long =
+        "# Long\n\n## One\n\nA claim[^1].\n\n## Two\n\nText.\n\n[^1]: See[^2].\n\n[^2]: Deep.\n";
+    let dest = "# Dest\n\n## Steps\n\nDo it[^1].\n\n[^1]: See[^2].\n\n[^2]: Other.\n";
+    let r = notes_project(long, dest);
+    let (code, out, err) = r.run(&["mv", "notes/long#one", "notes/dest"]);
+    let text = format!("{out}{err}");
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("[^2]"), "{text}");
+    assert!(r.read("docs/notes/dest.md").contains("[^2]: Other."));
+    assert_eq!(r.git_out(&["status", "--porcelain"]), "");
+    // The same nested text passes.
+    let dest_same = "# Dest\n\n## Steps\n\nDo it[^1].\n\n[^1]: See[^2].\n\n[^2]: Deep.\n";
+    let r = notes_project(long, dest_same);
+    let (code, out, err) = r.run(&["mv", "notes/long#one", "notes/dest"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn a_footnote_with_the_same_text_that_uses_a_link_label_with_another_destination_stops_the_move() {
+    let long =
+        "# Long\n\n## One\n\nA claim[^1].\n\n## Two\n\nText.\n\n[^1]: See [x][k].\n\n[k]: a.md\n";
+    let dest = "# Dest\n\n## Steps\n\nDo it[^1].\n\n[^1]: See [x][k].\n\n[k]: b.md\n";
+    let r = notes_project(long, dest);
+    let (code, out, err) = r.run(&["mv", "notes/long#one", "notes/dest"]);
+    let text = format!("{out}{err}");
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("[k]"), "{text}");
+    assert_eq!(r.git_out(&["status", "--porcelain"]), "");
+}
+
+#[test]
 fn a_definition_in_a_quote_is_copied_as_one_unit_without_the_quote_marks() {
     for (label, def, want) in [
         ("next line", "> [k]:\n> t.md\n", "\n[k]:\nt.md\n"),
