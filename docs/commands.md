@@ -2388,7 +2388,7 @@ The document keeps what the old root gave it:
 
 - a destination on the line after `[x](` or after `[r]:`, also in a block quote (`>`, also `> >`) or in a list item, and a tab after `[r]:`;
 - a reference definition in a block quote or in a list item, and after a lone CR;
-- a backslash escape in the destination: `[x](a\(1\).md)`, `[x](a.md\#steps)` and `[x](a.md\?q=1)`. `check` reads `\#` and `\?` as the start of the anchor or of the query, and so does `mv`. The new path keeps the escape style: each character that the old path escapes stays escaped, and an escaped `\#` or `\?` stays as it is. A leading `./` of the old path does not stay: the new path is written with no `./`.
+- a backslash escape in the destination: `[x](a\(1\).md)`, `[x](a.md\#steps)` and `[x](a.md\?q=1)`. `check` reads `\#` and `\?` as the start of the anchor or of the query, and so does `mv`. An escaped `\#` or `\?` of an anchor or a query that `mv` does not change stays as it is. In the new path, `\/` stays, and each other character that needs an escape gets a `%` code. `mv` writes the anchor of a moved section with no backslash. A leading `./` of the old path does not stay: the new path is written with no `./`.
 
 A text that looks like a link in a code span, in a code block (a fence of 3 or more backticks or tildes, or an indent of 4 spaces) or in an HTML block is no link, so `mv` does not change it and does not list it.
 
