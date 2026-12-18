@@ -935,6 +935,12 @@ fn squeeze(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The text of a footnote definition without its label, white space squeezed:
+/// 2 definitions that differ only in the case of the label have the same text.
+fn note_body(block: &str) -> String {
+    squeeze(block.split_once("]:").map_or(block, |(_, rest)| rest))
+}
+
 /// True if two destinations of one definition name the same place: the same
 /// text, or the same path (from the folder of `at`) and the same anchor.
 fn same_place(a: &str, b: &str, at: &str) -> bool {
@@ -1200,7 +1206,7 @@ fn restore_references(
                         && let Some(r) = footnote_def_of(&own_notes, &label)
                         && let Some(own_text) = own.as_deref()
                     {
-                        if squeeze(&own_text[r.clone()]) == squeeze(&want) {
+                        if note_body(&own_text[r.clone()]) == note_body(&want) {
                             // The same text can use a label that the target
                             // defines in another way: follow the uses.
                             queue.extend(link_uses(&want).into_iter().map(|(l, _)| Need::Link(l)));
@@ -1214,7 +1220,7 @@ fn restore_references(
                         )));
                     }
                     if let Some(r) = footnote_def_of(&tnotes, &label)
-                        && squeeze(&text[r.clone()]) == squeeze(&want)
+                        && note_body(&text[r.clone()]) == note_body(&want)
                     {
                         queue.extend(link_uses(&want).into_iter().map(|(l, _)| Need::Link(l)));
                         queue.extend(footnote_uses(&want).into_iter().map(|(l, _)| Need::Note(l)));
@@ -1223,7 +1229,7 @@ fn restore_references(
                     let same: Vec<String> = pool_notes[pi]
                         .iter()
                         .filter(|(l, _)| same_footnote(l, &label))
-                        .map(|(_, r)| squeeze(&pool[pi].1[r.clone()]))
+                        .map(|(_, r)| note_body(&pool[pi].1[r.clone()]))
                         .collect();
                     if same.len() > 1 && same.iter().any(|t| *t != same[0]) {
                         return Err(twice(&format!("^{label}"), same.len(), src));

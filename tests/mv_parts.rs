@@ -716,6 +716,24 @@ fn a_footnote_with_the_same_text_that_uses_a_label_with_another_nested_definitio
 }
 
 #[test]
+fn a_footnote_label_that_differs_only_in_case_is_the_same_footnote() {
+    // The target writes the label of the nested footnote with a capital. The
+    // reader folds the case, so this is one footnote and the move passes.
+    let long =
+        "# Long\n\n## One\n\nA claim[^1].\n\n## Two\n\nText.\n\n[^1]: See[^a].\n\n[^a]: Deep.\n";
+    let dest = "# Dest\n\n## Steps\n\nDo it[^1].\n\n[^1]: See[^a].\n\n[^A]: Deep.\n";
+    let r = notes_project(long, dest);
+    let (code, out, err) = r.run(&["mv", "notes/long#one", "notes/dest"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // A direct use of the label with another case passes the same way.
+    let long = "# Long\n\n## One\n\nA claim[^a].\n\n## Two\n\nText.\n\n[^a]: Deep.\n";
+    let dest = "# Dest\n\n## Steps\n\nDo it[^A].\n\n[^A]: Deep.\n";
+    let r = notes_project(long, dest);
+    let (code, out, err) = r.run(&["mv", "notes/long#one", "notes/dest"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
 fn a_footnote_with_the_same_text_that_uses_a_link_label_with_another_destination_stops_the_move() {
     let long =
         "# Long\n\n## One\n\nA claim[^1].\n\n## Two\n\nText.\n\n[^1]: See [x][k].\n\n[k]: a.md\n";
