@@ -4403,8 +4403,21 @@ fn refresh(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let mut plans = Vec::new();
     for &d in &docs {
         let path = &c.docs[d as usize].path;
-        let text = std::fs::read_to_string(repo.root.join(path))
-            .map_err(|e| Fatal::Io(format!("{path}: {e}")))?;
+        let text = std::fs::read_to_string(repo.root.join(path)).map_err(|e| {
+            // A file that is not valid UTF-8: the stop names it and each other
+            // document that the command reads and that is not valid UTF-8.
+            // This runs on the error path only, before the first write.
+            if e.kind() == std::io::ErrorKind::InvalidData {
+                let bad = mv::non_utf8_paths(
+                    repo,
+                    docs.iter().map(|&o| c.docs[o as usize].path.as_str()),
+                );
+                if !bad.is_empty() {
+                    return mv::not_utf8_all(&bad);
+                }
+            }
+            Fatal::Io(format!("{path}: {e}"))
+        })?;
         // The tool does not read the front matter of a file with a byte order
         // mark, so it cannot write the field there.
         if text.starts_with('\u{feff}') {
@@ -5608,7 +5621,21 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         .map(|r| lifecycle::Diff::read(&repo.git, r, true))
         .transpose()
         .map_err(Fatal::Io)?;
-    let read = |p: &str| mv::read(repo, p).map_err(|e| e.message().to_string());
+    // A file that is not valid UTF-8 gives its lossy text to the plan, and its
+    // path goes to `bad_utf8`. The plan only builds the list of writes, so it
+    // changes no file. The stop below names each such file that the plan read,
+    // and not only the first one. A run with valid files adds no read.
+    let bad_utf8: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
+    let read = |p: &str| match mv::read(repo, p) {
+        Ok(text) => Ok(text),
+        Err(e) => match std::fs::read(repo.root.join(p)) {
+            Ok(bytes) if std::str::from_utf8(&bytes).is_err() => {
+                bad_utf8.borrow_mut().push(p.to_string());
+                Ok(String::from_utf8_lossy(&bytes).into_owned())
+            }
+            _ => Err(e.message().to_string()),
+        },
+    };
     let exists = |p: &str| repo.root.join(p).exists();
     let path_problem = |p: &str| finish::path_problem(&repo.root, p);
     // Steps 5.2 and 5.5: the facts of the acceptance record, read with git.
@@ -5694,7 +5721,14 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         holds: &a.hold_ids,
         pre_plan: pre_plan.as_ref(),
     };
-    let plan = match finish::plan(&cx) {
+    let planned = finish::plan(&cx);
+    let mut bad = bad_utf8.take();
+    if !bad.is_empty() {
+        bad.sort();
+        bad.dedup();
+        return Err(mv::not_utf8_all(&bad));
+    }
+    let plan = match planned {
         Ok(p) => p,
         Err(finish::Failure::Stop(s)) => return Ok(report_stop(slug, a, &s)),
         Err(finish::Failure::NoBase) => {

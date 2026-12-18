@@ -238,9 +238,11 @@ fn bad_doc(title: &str, link: &str) -> Vec<u8> {
 fn stops_on_all(r: &Repo, args: &[&str], code: i32, paths: &[&str], not: &[&str]) -> String {
     let before = tree_bytes(&r.dir);
     let status = r.git_out(&["status", "--porcelain"]);
+    let commits = r.git_out(&["rev-list", "--count", "HEAD"]);
     let (got, out, err) = r.run(args);
     let said = format!("{out}{err}");
     assert_eq!(got, code, "{args:?}: {said}");
+    assert_eq!(r.git_out(&["rev-list", "--count", "HEAD"]), commits);
     let mut from = 0;
     for path in paths {
         let at = said[from..]
@@ -680,4 +682,156 @@ fn mv_moves_a_document_beside_a_document_with_a_bom_that_it_does_not_edit() {
     let (code, out, err) = r.run(&["mv", "procedures/free", "procedures/deep/free2"]);
     assert_eq!(code, 0, "{out}{err}");
     assert_eq!(r.read("docs/procedures/bom.md"), BOM_DOC);
+}
+
+// --- `finish` and `refresh` name each file that is no UTF-8. ---
+
+const FINISH_CONFIG: &str = "profile = \"standard\"\n\n[change]\npolicy = \"three-class\"\ngate = \"block\"\n\n[rules]\nSD608 = \"off\"\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n\n[layers.requirements]\ntypes = [\"requirements\"]\n\n[layers.intent]\ntypes = [\"intent\", \"spec\", \"plan\"]\nmoves-to = [\"requirements\"]\nkeep = \"until-finished\"\n";
+
+/// A requirement document that has a byte that is no UTF-8 (`\xe9`).
+fn bad_requirements(title: &str, id: &str) -> Vec<u8> {
+    let mut b = format!(
+        "---\nstatus: active\n---\n# {title}\n\n## Requirements\n\n- **{id}**: The controller SHALL keep the line open. Calf"
+    )
+    .into_bytes();
+    b.extend_from_slice(b"\xe9.\n");
+    b
+}
+
+/// A project with a started change `dose` that has 3 delta lines: one for
+/// each of `valves` (bad, in the base), `pumps` (bad, new on the branch) and
+/// `gauges` (valid, in the base). The branch `feature` holds the change.
+fn finish_project() -> Repo {
+    let r = Repo::with_config(FINISH_CONFIG);
+    std::fs::create_dir_all(r.dir.join("docs/requirements")).unwrap();
+    std::fs::write(
+        r.dir.join("docs/requirements/valves.md"),
+        bad_requirements("Valves", "close"),
+    )
+    .unwrap();
+    r.write(
+        "docs/requirements/gauges.md",
+        "---\nstatus: active\n---\n# Gauges\n\n## Requirements\n\n- **read**: The controller SHALL read the gauge.\n",
+    );
+    std::fs::create_dir_all(r.dir.join("docs/notes")).unwrap();
+    std::fs::write(r.dir.join(FREE), b"# Free \xff\n\n## Text\n\nA line.\n").unwrap();
+    r.write("src/dose.py", "x = 1\n");
+    r.write(
+        "docs/intent/dose/intent.md",
+        "---\nstatus: accepted\nclass: higher-risk\n---\n# Dose\n\n## Intent\n\nThe dose is too high.\n",
+    );
+    r.write(
+        "docs/intent/dose/plan.md",
+        "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n- `src/dose.py`\n- `tests/test_dose.py`\n\n## Order\n\n- Edit the code.\n\n## Risks\n\n- None.\n\n## Proof\n\n- A test.\n",
+    );
+    r.write(
+        "docs/intent/dose/spec.md",
+        "---\nstatus: approved\n---\n# Spec\n\n## Delta\n\n- ADD requirements/valves#flush: The controller SHALL flush the line before it closes.\n- ADD requirements/pumps#stop: The pump SHALL stop the flow.\n- ADD requirements/gauges#zero: The controller SHALL zero the gauge.\n",
+    );
+    r.commit_base_of_0_7_1("base");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    std::fs::write(
+        r.dir.join("docs/requirements/pumps.md"),
+        bad_requirements("Pumps", "start"),
+    )
+    .unwrap();
+    r.write(
+        "tests/test_dose.py",
+        "# covers: requirements/valves#flush\n# covers: requirements/pumps#stop\n# covers: requirements/gauges#zero\n",
+    );
+    r.commit("the change");
+    r
+}
+
+#[test]
+fn finish_names_each_file_that_is_no_utf8_and_that_it_reads() {
+    let r = finish_project();
+    // The delta adds a requirement to each of 3 documents, 2 of them with a
+    // byte that is no UTF-8. `finish` reads a document at a time, and it stops
+    // on the first bad one today.
+    let said = stops_on_all(
+        &r,
+        &["finish", "dose", "--base", "main"],
+        4,
+        &["docs/requirements/pumps.md", "docs/requirements/valves.md"],
+        &["docs/requirements/gauges.md", FREE],
+    );
+    assert!(said.contains("2 files are not valid UTF-8"), "{said}");
+}
+
+const SUMMARY_LAYERS: &str = "[layers.foundation]\ntypes = [\"product\", \"system\", \"terms\"]\nfiles = [\"product.md\", \"system.md\", \"terms.md\"]\n\n[layers.requirements]\ntypes = [\"requirements\"]\n\n[layers.summaries]\ntypes = [\"summary\"]\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n";
+
+/// A project with 3 roll-up documents: the summaries `tank` and `valves`, and
+/// `system`. The files of `tank` and `system` have a byte that is no UTF-8,
+/// and each roll-up document has a finding. A document that is no roll-up
+/// document has such a byte too.
+fn refresh_project() -> Repo {
+    let r = Repo::with_config(&format!("profile = \"standard\"\n\n{SUMMARY_LAYERS}"));
+    for area in ["tank", "valves"] {
+        r.write(
+            &format!("docs/requirements/{area}/level.md"),
+            &format!(
+                "---\nstatus: active\n---\n# Level\n\n## Requirements\n\n- **hold**: The {area} SHALL hold the level.\n"
+            ),
+        );
+        let (code, out, err) = r.run(&["new", "summary", area]);
+        assert_eq!(code, 0, "{out}{err}");
+    }
+    r.write(
+        "docs/system.md",
+        "---\nrests-on: []\n---\n# System\n\n## Overview\n\nA plant.\n\n## Constraints\n\n- None.\n",
+    );
+    let (code, out, err) = r.run(&["refresh", "system"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // A new text of each requirement makes each summary stale, so that
+    // `refresh --all` takes each roll-up document.
+    for area in ["tank", "valves"] {
+        let path = format!("docs/requirements/{area}/level.md");
+        let text = r.read(&path);
+        r.write(
+            &path,
+            &text.replace("hold the level", "hold the level to 2 cm"),
+        );
+    }
+    for path in ["docs/summaries/tank.md", "docs/system.md"] {
+        let mut bytes = std::fs::read(r.dir.join(path)).unwrap();
+        bytes.extend_from_slice(b"\nCaf\xe9.\n");
+        std::fs::write(r.dir.join(path), bytes).unwrap();
+    }
+    std::fs::create_dir_all(r.dir.join("docs/notes")).unwrap();
+    std::fs::write(r.dir.join(FREE), b"# Free \xff\n\n## Text\n\nA line.\n").unwrap();
+    r.commit("base");
+    r
+}
+
+#[test]
+fn refresh_with_ids_names_each_file_that_is_no_utf8_and_that_it_reads() {
+    let r = refresh_project();
+    let said = stops_on_all(
+        &r,
+        &[
+            "refresh",
+            "summaries/valves",
+            "summaries/tank",
+            "system",
+            "--holds",
+        ],
+        4,
+        &["docs/summaries/tank.md", "docs/system.md"],
+        &["docs/summaries/valves.md", FREE],
+    );
+    assert!(said.contains("2 files are not valid UTF-8"), "{said}");
+}
+
+#[test]
+fn refresh_all_names_each_file_that_is_no_utf8_and_that_it_reads() {
+    let r = refresh_project();
+    let said = stops_on_all(
+        &r,
+        &["refresh", "--all"],
+        4,
+        &["docs/summaries/tank.md", "docs/system.md"],
+        &["docs/summaries/valves.md", FREE],
+    );
+    assert!(said.contains("2 files are not valid UTF-8"), "{said}");
 }
