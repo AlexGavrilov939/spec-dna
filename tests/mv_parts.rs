@@ -864,13 +864,23 @@ fn a_label_that_the_source_defines_twice_stops_the_move() {
 }
 
 #[test]
-fn a_duplicate_footnote_with_a_definition_inside_stops_the_move_and_does_not_panic() {
+fn a_duplicate_footnote_with_a_definition_inside_never_panics() {
+    // Both definitions are in the moved section, so nothing is copied and
+    // nothing is lost. The command ends with exit code 0 or 1, never with a panic.
     let body = "# Long\n\n## One\n\nClaim.[^n] See [x][k].\n\n[^n]: First.\n\n[^n]: Second.\n\n    [k]: a.md\n\n## Two\n\nText.\n";
     let r = long_project(body);
     let (code, out, err) = r.run(&["mv", "procedures/long", "--split"]);
-    assert_eq!(code, 1, "{out}{err}");
+    assert!(code == 0 || code == 1, "{out}{err}");
     assert!(!format!("{out}{err}").contains("panicked"), "{out}{err}");
-    assert_eq!(r.git_out(&["status", "--porcelain"]), "");
+    if code == 0 {
+        let part = r.read("docs/procedures/long-one.md");
+        assert!(
+            part.contains("First.") && part.contains("Second."),
+            "{part}"
+        );
+    } else {
+        assert_eq!(r.git_out(&["status", "--porcelain"]), "");
+    }
 }
 
 #[test]
@@ -913,4 +923,160 @@ fn adopt_split_keeps_the_definitions_of_a_document_that_links_to_the_part() {
         !text.contains("Tank note") && !text.contains("prime.md"),
         "{text}"
     );
+}
+
+// --- Round 6: a use inside a copied definition, a duplicate that nothing uses,
+// a second split. ---
+
+fn has(text: &str, line: &str) -> bool {
+    text.contains(&format!("\n{line}\n"))
+}
+
+const FN_LINK: &str =
+    "# Long\n\n## One\n\nA claim[^1].\n\n## Two\n\nText.\n\n[^1]: Source [x][k].\n\n[k]: a.md\n";
+const FN_LINK_STAY: &str =
+    "# Long\n\n## One\n\nA claim[^1].\n\n[^1]: Source [x][k].\n\n## Two\n\nText.\n\n[k]: a.md\n";
+const FN_NESTED: &str =
+    "# Long\n\n## One\n\nA claim[^1].\n\n## Two\n\nText.\n\n[^1]: See[^2].\n\n[^2]: Deep.\n";
+
+#[test]
+fn a_reference_inside_a_copied_footnote_gets_its_definition() {
+    // The part gets the footnote, and the label that the footnote uses.
+    let r = long_project(FN_LINK);
+    let (code, out, err) = r.run(&["mv", "procedures/long", "--split"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let part = r.read("docs/procedures/long-one.md");
+    assert!(has(&part, "[^1]: Source [x][k]."), "{part}");
+    assert!(has(&part, "[k]: a.md"), "{part}");
+    // The text that stays gets both back from the moved range.
+    let r = long_project(FN_LINK);
+    let (code, out, err) = r.run(&["mv", "procedures/long#two", "research/two"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let stays = r.read("docs/procedures/long.md");
+    assert!(has(&stays, "[^1]: Source [x][k]."), "{stays}");
+    assert!(has(&stays, "[k]: a.md"), "{stays}");
+    // The footnote stays, and the label that it uses leaves.
+    let r = long_project(FN_LINK_STAY);
+    let (code, out, err) = r.run(&["mv", "procedures/long#two", "research/two"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let stays = r.read("docs/procedures/long.md");
+    assert!(has(&stays, "[k]: a.md"), "{stays}");
+    assert_clean(&r, "footnote stays");
+}
+
+#[test]
+fn a_footnote_inside_a_copied_footnote_gets_its_definition() {
+    let r = long_project(FN_NESTED);
+    let (code, out, err) = r.run(&["mv", "procedures/long", "--split"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let part = r.read("docs/procedures/long-one.md");
+    assert!(part.contains("[^1]: See[^2]."), "{part}");
+    assert!(part.contains("[^2]: Deep."), "{part}");
+    let r = long_project(FN_NESTED);
+    let (code, out, err) = r.run(&["mv", "procedures/long#two", "research/two"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let stays = r.read("docs/procedures/long.md");
+    assert!(stays.contains("[^1]: See[^2]."), "{stays}");
+    assert!(stays.contains("[^2]: Deep."), "{stays}");
+}
+
+#[test]
+fn adopt_split_copies_the_definitions_that_a_copied_footnote_uses() {
+    let budgets = "\n[budgets]\nrequirements = { soft = 100, hard = 200 }\n";
+    let fill = "The pump controller reads the level of the tank at each step. ".repeat(4);
+    let source = format!(
+        "# Tank\n\n## Filling\n\n- **fill-stop**: The controller SHALL stop the pump at 90 percent.\n\nA claim[^1]. {fill}\n\n## Draining\n\n- **drain-stop**: The controller SHALL close the drain at 10 percent.\n\n{fill}\n\n[^1]: See[^2] and [p][k].\n\n[^2]: Deep.\n\n[k]: ../procedures/prime.md\n"
+    );
+    let r = project(
+        "standard",
+        budgets,
+        &[
+            ("docs/requirements/tank.md", &doc(&source)),
+            (
+                "docs/procedures/prime.md",
+                &doc("# Prime\n\n## Steps\n\nGo.\n"),
+            ),
+        ],
+    );
+    let file = answers_file(
+        &r,
+        "[split]\n\"requirements/tank\" = \"split\"\n[budgets]\nhold = true\n",
+    );
+    let (code, out, err) = r.run(&["adopt", "--answers", &file]);
+    assert_eq!(code, 0, "{out}{err}");
+    let part = r.read("docs/requirements/tank-filling.md");
+    assert!(part.contains("[^2]: Deep."), "{part}");
+    assert!(part.contains("[k]: ../procedures/prime.md"), "{part}");
+}
+
+const UNUSED_DUP: &str =
+    "# Long\n\n## One\n\nUse [x][k].\n\n## Two\n\nText.\n\n[k]: a.md\n[old]: a.md\n[old]: b.md\n";
+
+#[test]
+fn a_duplicate_label_that_nothing_uses_does_not_stop_the_move() {
+    for args in [
+        vec!["mv", "procedures/long#two", "research/two"],
+        vec!["mv", "procedures/long", "--split"],
+    ] {
+        let r = long_project(UNUSED_DUP);
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 0, "{args:?}: {out}{err}");
+        // The text that stays keeps its definition of the label that it uses.
+        let one = if args.contains(&"--split") {
+            r.read("docs/procedures/long-one.md")
+        } else {
+            r.read("docs/procedures/long.md")
+        };
+        assert!(has(&one, "[k]: a.md"), "{args:?}: {one}");
+        assert!(!one.contains("[old]"), "{args:?}: {one}");
+    }
+    let budgets = "\n[budgets]\nrequirements = { soft = 100, hard = 200 }\n";
+    let fill = "The pump controller reads the level of the tank at each step. ".repeat(4);
+    let source = format!(
+        "# Tank\n\n## Filling\n\n- **fill-stop**: The controller SHALL stop the pump at 90 percent.\n\nUse [x][k]. {fill}\n\n## Draining\n\n- **drain-stop**: The controller SHALL close the drain at 10 percent.\n\n{fill}\n\n[k]: ../procedures/prime.md\n[old]: ../procedures/prime.md\n[old]: ../procedures/other.md\n"
+    );
+    let r = project(
+        "standard",
+        budgets,
+        &[
+            ("docs/requirements/tank.md", &doc(&source)),
+            (
+                "docs/procedures/prime.md",
+                &doc("# Prime\n\n## Steps\n\nGo.\n"),
+            ),
+        ],
+    );
+    let file = answers_file(
+        &r,
+        "[split]\n\"requirements/tank\" = \"split\"\n[budgets]\nhold = true\n",
+    );
+    let (code, out, err) = r.run(&["adopt", "--answers", &file]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn definitions_with_the_same_text_do_not_stop_the_move() {
+    let body = "# Long\n\n## One\n\nUse [x][k] and a claim[^1].\n\n## Two\n\nText.\n\n[k]: a.md\n[k]: a.md\n\n[^1]: Same.\n\n[^1]: Same.\n";
+    let r = long_project(body);
+    let (code, out, err) = r.run(&["mv", "procedures/long#two", "research/two"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let stays = r.read("docs/procedures/long.md");
+    assert!(has(&stays, "[k]: a.md"), "{stays}");
+    assert!(stays.contains("[^1]: Same."), "{stays}");
+}
+
+#[test]
+fn a_second_split_is_no_move_and_writes_no_file() {
+    let body = "# Long\n\nIntro [x][k].\n\n## One\n\nA.\n\n## Two\n\nB.\n\n[k]: a.md\n";
+    let r = long_project(body);
+    let (code, out, err) = r.run(&["mv", "procedures/long", "--split"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("split");
+    let before = r.git_out(&["ls-files"]);
+    let (code, out, err) = r.run(&["mv", "procedures/long", "--split"]);
+    let text = format!("{out}{err}");
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("no level 2"), "{text}");
+    assert_eq!(r.git_out(&["status", "--porcelain"]), "");
+    assert_eq!(r.git_out(&["ls-files"]), before);
 }

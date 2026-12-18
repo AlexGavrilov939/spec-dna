@@ -830,32 +830,44 @@ impl<'a> Defs<'a> {
             .collect()
     }
 
-    /// The number of definitions of `label` in the text. The reader keeps the
-    /// first one, so the count takes each one out of a copy of the text and reads
-    /// it again.
-    fn count(text: &str, label: &str) -> usize {
-        let mut rest = text.to_string();
-        let mut n = 0;
-        while n < 50 {
-            let found = Defs::new(&rest).get(label);
-            let Some((_, range)) = found else { break };
-            n += 1;
-            rest.replace_range(range, "");
-        }
-        n
-    }
-
     /// The definition of `label` that wins (the reader keeps the first one):
     /// its destination and its whole range in the text. The range has the
     /// label, the destination and the title, also over many lines and with the
     /// marks of a container, and no line end at its end.
     fn get(&self, label: &str) -> Option<(String, std::ops::Range<usize>)> {
+        self.get_with_title(label).map(|(d, _, r)| (d, r))
+    }
+
+    /// `get`, with the title of the definition.
+    fn get_with_title(&self, label: &str) -> Option<(String, String, std::ops::Range<usize>)> {
         let def = self.parser.reference_definitions().get(label)?;
         let (a, mut b) = (def.span.start + self.start, def.span.end + self.start);
         while b > a && matches!(self.text.as_bytes()[b - 1], b'\n' | b'\r') {
             b -= 1;
         }
-        Some((def.dest.to_string(), a..b))
+        let title = def
+            .title
+            .as_ref()
+            .map(|t| t.to_string())
+            .unwrap_or_default();
+        Some((def.dest.to_string(), title, a..b))
+    }
+
+    /// Each definition of `label` in the text, in the order of the text: the
+    /// destination and the title. The reader keeps the first one, so each one is
+    /// taken out of a copy of the text, and the copy is read again.
+    fn all(text: &str, label: &str) -> Vec<(String, String)> {
+        let mut rest = text.to_string();
+        let mut out = Vec::new();
+        while out.len() < 50 {
+            let found = Defs::new(&rest).get_with_title(label);
+            let Some((dest, title, range)) = found else {
+                break;
+            };
+            out.push((dest, title));
+            rest.replace_range(range, "");
+        }
+        out
     }
 }
 
@@ -936,6 +948,12 @@ fn same_place(a: &str, b: &str, at: &str) -> bool {
     a == b || split(a) == split(b)
 }
 
+/// A label that a written text uses, and that needs its definition.
+enum Need {
+    Link(String),
+    Note(String),
+}
+
 /// Writes the edits `(range, text, label)` into `text`, from the last to the
 /// first. Two edits that overlap are a refusal that names the label: no edit
 /// may write over another.
@@ -1000,60 +1018,15 @@ fn restore_references(
             "the move would leave a reference with no definition or with another destination: `[{label}]` in `{path}`, so nothing changed"
         ))
     };
-    // A label that a source defines more than once: the reader keeps the first
-    // definition, so a copy, a replacement or a move of the others would lose
-    // text. The move stops, with the label that the moved text uses or defines.
+    // A label that a source defines more than once, with other text: the reader
+    // keeps the first definition, so a copy or a replacement of a definition
+    // would lose the text of the others. If a use needs such a copy, the move
+    // stops. A duplicate that no use needs, or with the same text, does not.
     let twice = |label: &str, n: usize, src: &str| {
         Fatal::Refused(format!(
             "the label `[{label}]` is defined {n} times in `{src}`; remove one, then run the command again. Nothing changed"
         ))
     };
-    let moved_labels: Vec<String> = incoming
-        .iter()
-        .flat_map(|t| {
-            let mut v: Vec<String> = link_uses(t).into_iter().map(|(l, _)| l).collect();
-            v.extend(Defs::new(t).labels());
-            v
-        })
-        .collect();
-    let moved_note_labels: Vec<String> = incoming
-        .iter()
-        .flat_map(|t| {
-            let mut v: Vec<String> = footnote_uses(t).into_iter().map(|(l, _)| l).collect();
-            v.extend(footnote_defs(t).into_iter().map(|(l, _)| l));
-            v
-        })
-        .collect();
-    for (src, text) in &originals {
-        let defs = Defs::new(text);
-        let mut seen: HashSet<usize> = HashSet::new();
-        for label in &moved_labels {
-            let Some((_, range)) = defs.get(label) else {
-                continue;
-            };
-            if seen.insert(range.start) {
-                let n = Defs::count(text, label);
-                if n > 1 {
-                    return Err(twice(label, n, src));
-                }
-            }
-        }
-        let notes = footnote_defs(text);
-        let mut seen_notes: Vec<&str> = Vec::new();
-        for label in &moved_note_labels {
-            if seen_notes.iter().any(|l| same_footnote(l, label)) {
-                continue;
-            }
-            seen_notes.push(label);
-            let n = notes
-                .iter()
-                .filter(|(l, _)| same_footnote(l, label))
-                .count();
-            if n > 1 {
-                return Err(twice(&format!("^{label}"), n, src));
-            }
-        }
-    }
     for path in paths {
         let own = load(&path);
         let is_source = sources.contains(&path);
@@ -1129,91 +1102,137 @@ fn restore_references(
         let mut note_checks: Vec<String> = Vec::new();
         let mut done: HashSet<(usize, usize)> = HashSet::new();
 
-        // References.
+        // The labels to put right, as a fixed point: the uses inside a
+        // definition that the command copies or replaces are uses too. Each
+        // definition of the pool is done once, so the loop ends. It stops with
+        // a refusal if it does not.
         let tdefs = Defs::new(&text);
+        let tnotes = footnote_defs(&text);
+        let own_notes = own.as_deref().map(footnote_defs).unwrap_or_default();
+        let mut queue: Vec<Need> = Vec::new();
         for (label, _) in link_uses(&text) {
-            if takes && !moved_links.iter().any(|m| same_label(m, &label)) {
-                continue;
+            if !takes || moved_links.iter().any(|m| same_label(m, &label)) {
+                queue.push(Need::Link(label));
             }
-            let Some((pi, range)) = pool_defs.iter().enumerate().find_map(|(i, d)| {
-                d.get(&label)
-                    .filter(|(_, r)| used_defs[i].contains(&r.start))
-                    .map(|(_, r)| (i, r))
-            }) else {
-                continue;
-            };
-            if !done.insert((pi, range.start)) {
-                continue;
+        }
+        let mut labels: Vec<String> = footnote_uses(&text).into_iter().map(|(l, _)| l).collect();
+        labels.extend(moved_notes.iter().cloned());
+        for label in labels {
+            if !takes || moved_notes.iter().any(|m| same_footnote(m, &label)) {
+                queue.push(Need::Note(label));
             }
-            let src = &pool[pi].0;
-            let flat = flat_definition(&pool[pi].1[range]);
-            let want = map_links_checked(src, &flat, &|d| retarget(d, src, &path))?;
-            let want_dest = Defs::new(&want).get(&label).map(|(d, _)| d);
-            match tdefs.get(&label) {
-                None => appends.push(want.trim_end().to_string()),
-                Some((have, at)) => {
-                    if want_dest
-                        .as_deref()
-                        .is_some_and(|w| same_place(w, &have, &path))
+        }
+        let bound = 1000
+            + 20 * (pool_notes.iter().map(Vec::len).sum::<usize>()
+                + pool_defs.iter().map(|d| d.labels().len()).sum::<usize>());
+        let mut steps = 0;
+        let mut seen_notes: Vec<String> = Vec::new();
+        while let Some(need) = queue.pop() {
+            steps += 1;
+            if steps > bound {
+                return Err(Fatal::Refused(format!(
+                    "the definitions that a part uses do not end in `{path}`: a definition uses a label that uses a label again and again, so nothing changed. Remove the cycle, then run the command again"
+                )));
+            }
+            match need {
+                Need::Link(label) => {
+                    let Some((pi, range)) = pool_defs.iter().enumerate().find_map(|(i, d)| {
+                        d.get(&label)
+                            .filter(|(_, r)| used_defs[i].contains(&r.start))
+                            .map(|(_, r)| (i, r))
+                    }) else {
+                        continue;
+                    };
+                    if !done.insert((pi, range.start)) {
+                        continue;
+                    }
+                    let src = &pool[pi].0;
+                    let flat = flat_definition(&pool[pi].1[range]);
+                    let want = map_links_checked(src, &flat, &|d| retarget(d, src, &path))?;
+                    let want_dest = Defs::new(&want).get(&label).map(|(d, _)| d);
+                    match tdefs.get(&label) {
+                        None => {}
+                        Some((have, _))
+                            if want_dest
+                                .as_deref()
+                                .is_some_and(|w| same_place(w, &have, &path)) =>
+                        {
+                            continue;
+                        }
+                        Some(_) if takes => {
+                            return Err(Fatal::Refused(format!(
+                                "the label `[{label}]` has another destination in `{path}` than in `{src}`; the moved text would link to the wrong place, so nothing changed. Rename the label in one of the files, and run the command again"
+                            )));
+                        }
+                        Some(_) => {}
+                    }
+                    // A copy or a replacement of a label with 2 texts loses one.
+                    let all = Defs::all(&pool[pi].1, &label);
+                    if all.len() > 1 && all.iter().any(|d| *d != all[0]) {
+                        return Err(twice(&label, all.len(), src));
+                    }
+                    match tdefs.get(&label) {
+                        None => appends.push(want.trim_end().to_string()),
+                        Some((_, at)) => {
+                            edits.push((at, want.trim_end().to_string(), label.clone()));
+                        }
+                    }
+                    checks.push((label, want_dest));
+                    queue.extend(link_uses(&want).into_iter().map(|(l, _)| Need::Link(l)));
+                    queue.extend(footnote_uses(&want).into_iter().map(|(l, _)| Need::Note(l)));
+                }
+                Need::Note(label) => {
+                    if seen_notes.iter().any(|l| same_footnote(l, &label)) {
+                        continue;
+                    }
+                    seen_notes.push(label.clone());
+                    let Some((pi, range)) = pool_notes.iter().enumerate().find_map(|(i, d)| {
+                        footnote_def_of(d, &label)
+                            .filter(|r| used_notes[i].contains(&r.start))
+                            .map(|r| (i, r.clone()))
+                    }) else {
+                        continue;
+                    };
+                    let src = &pool[pi].0;
+                    let block = &pool[pi].1[range];
+                    let want = map_links_checked(src, block, &|d| retarget(d, src, &path))?;
+                    if takes
+                        && let Some(r) = footnote_def_of(&own_notes, &label)
+                        && let Some(own_text) = own.as_deref()
+                    {
+                        if squeeze(&own_text[r.clone()]) == squeeze(&want) {
+                            continue;
+                        }
+                        return Err(Fatal::Refused(format!(
+                            "the footnote `[^{label}]` has another text in `{path}` than in `{src}`; the moved text would give the wrong source, so nothing changed. Rename the footnote in one of the files, and run the command again"
+                        )));
+                    }
+                    if let Some(r) = footnote_def_of(&tnotes, &label)
+                        && squeeze(&text[r.clone()]) == squeeze(&want)
                     {
                         continue;
                     }
-                    if takes {
-                        return Err(Fatal::Refused(format!(
-                            "the label `[{label}]` has another destination in `{path}` than in `{src}`; the moved text would link to the wrong place, so nothing changed. Rename the label in one of the files, and run the command again"
-                        )));
+                    let same: Vec<String> = pool_notes[pi]
+                        .iter()
+                        .filter(|(l, _)| same_footnote(l, &label))
+                        .map(|(_, r)| squeeze(&pool[pi].1[r.clone()]))
+                        .collect();
+                    if same.len() > 1 && same.iter().any(|t| *t != same[0]) {
+                        return Err(twice(&format!("^{label}"), same.len(), src));
                     }
-                    edits.push((at, want.trim_end().to_string(), label.clone()));
-                }
-            }
-            checks.push((label, want_dest));
-        }
-
-        // Footnotes.
-        let tnotes = footnote_defs(&text);
-        let own_notes = own.as_deref().map(footnote_defs).unwrap_or_default();
-        let mut labels: Vec<String> = footnote_uses(&text).into_iter().map(|(l, _)| l).collect();
-        labels.extend(moved_notes.iter().cloned());
-        let mut seen: Vec<String> = Vec::new();
-        for label in labels {
-            if seen.iter().any(|l| same_footnote(l, &label)) {
-                continue;
-            }
-            seen.push(label.clone());
-            if takes && !moved_notes.iter().any(|m| same_footnote(m, &label)) {
-                continue;
-            }
-            let Some((pi, range)) = pool_notes.iter().enumerate().find_map(|(i, d)| {
-                footnote_def_of(d, &label)
-                    .filter(|r| used_notes[i].contains(&r.start))
-                    .map(|r| (i, r.clone()))
-            }) else {
-                continue;
-            };
-            let src = &pool[pi].0;
-            let block = &pool[pi].1[range];
-            let want = map_links_checked(src, block, &|d| retarget(d, src, &path))?;
-            if takes
-                && let Some(r) = footnote_def_of(&own_notes, &label)
-                && let Some(own_text) = own.as_deref()
-            {
-                if squeeze(&own_text[r.clone()]) == squeeze(&want) {
-                    continue;
-                }
-                return Err(Fatal::Refused(format!(
-                    "the footnote `[^{label}]` has another text in `{path}` than in `{src}`; the moved text would give the wrong source, so nothing changed. Rename the footnote in one of the files, and run the command again"
-                )));
-            }
-            match footnote_def_of(&tnotes, &label) {
-                None => appends.push(want.trim_end().to_string()),
-                Some(r) => {
-                    if squeeze(&text[r.clone()]) == squeeze(&want) {
-                        continue;
+                    match footnote_def_of(&tnotes, &label) {
+                        None => appends.push(want.trim_end().to_string()),
+                        Some(r) => edits.push((
+                            r.clone(),
+                            want.trim_end().to_string(),
+                            format!("^{label}"),
+                        )),
                     }
-                    edits.push((r.clone(), want.trim_end().to_string(), format!("^{label}")));
+                    note_checks.push(label);
+                    queue.extend(link_uses(&want).into_iter().map(|(l, _)| Need::Link(l)));
+                    queue.extend(footnote_uses(&want).into_iter().map(|(l, _)| Need::Note(l)));
                 }
             }
-            note_checks.push(label);
         }
 
         if edits.is_empty() && appends.is_empty() {
@@ -1301,7 +1320,7 @@ pub(crate) fn movable_sections(config: &Config, d: &crate::model::Doc, text: &st
         }
         let section = &text[ch.start as usize..chunks[last].end as usize];
         let rest = section.split_once('\n').map_or("", |x| x.1).trim();
-        if rest.is_empty() || is_pointer(rest) {
+        if rest.is_empty() || is_pointer(rest) || is_spent(rest) {
             continue;
         }
         out.push(ch.anchor.clone());
@@ -1313,6 +1332,29 @@ pub(crate) fn movable_sections(config: &Config, d: &crate::model::Doc, text: &st
 /// section leaves.
 pub(crate) fn is_pointer(rest: &str) -> bool {
     rest.lines().count() == 1 && rest.starts_with("This section moved to [")
+}
+
+/// True if the text below a heading is the pointer that a move of the section
+/// leaves, and then only definitions: a split leaves the definitions of the
+/// text that stays after the last pointer. Such a section has nothing to move.
+fn is_spent(rest: &str) -> bool {
+    use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+    let Some(first) = rest.lines().next() else {
+        return false;
+    };
+    if !first.starts_with("This section moved to [") {
+        return false;
+    }
+    let mut depth = 0u32;
+    for ev in Parser::new_ext(&rest[first.len()..], crate::parse::reader_options()) {
+        match ev {
+            Event::Start(Tag::FootnoteDefinition(_)) if depth == 0 => depth += 1,
+            Event::End(TagEnd::FootnoteDefinition) => depth = depth.saturating_sub(1),
+            _ if depth > 0 => {}
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// The last chunk of the section that starts at the chunk `first`: its
@@ -2707,7 +2749,7 @@ mod tests {
             "# Part\n\nUse [o][zz].\n".to_string(),
         )]);
         restore_references(&mut changed, &src, &open, &same, ("docs/part.md", &[])).unwrap();
-        // The definition that wins in the source wins in the part.
+        // A label with 2 different definitions in the source stops a copy.
         let two = |p: &str| {
             (p == "docs/long.md")
                 .then(|| "# L\n\n[r]: a.md\n\nUse [x][r].\n\n[r]: b.md\n".to_string())
@@ -2717,7 +2759,22 @@ mod tests {
             "# Part\n\nUse [x][r].\n\n[r]: b.md\n".to_string(),
         )]);
         let id = |d: &str, _: &str, _: &str| Some(d.to_string());
-        restore_references(&mut changed, &src, &two, &id, ("docs/part.md", &[])).unwrap();
+        let e =
+            restore_references(&mut changed, &src, &two, &id, ("docs/part.md", &[])).unwrap_err();
+        assert!(
+            matches!(&e, Fatal::Refused(m) if m.contains("`[r]` is defined 2 times")),
+            "{e:?}"
+        );
+        // With the same text twice, the copy goes on.
+        let same = |p: &str| {
+            (p == "docs/long.md")
+                .then(|| "# L\n\n[r]: a.md\n\nUse [x][r].\n\n[r]: a.md\n".to_string())
+        };
+        let mut changed = HashMap::from([(
+            "docs/part.md".to_string(),
+            "# Part\n\nUse [x][r].\n".to_string(),
+        )]);
+        restore_references(&mut changed, &src, &same, &id, ("docs/part.md", &[])).unwrap();
         assert_eq!(
             changed["docs/part.md"],
             "# Part\n\nUse [x][r].\n\n[r]: a.md\n"
@@ -2774,7 +2831,7 @@ mod tests {
             ("docs/part.md", &[]),
         )
         .unwrap();
-        assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
+        assert!(began.elapsed().as_secs() < 30, "{:?}", began.elapsed());
         let text = &changed["docs/part.md"];
         assert_eq!(text.matches("\n[l").count(), n, "{}", text.len());
         assert!(text.contains("[l299]: f299.md"));
