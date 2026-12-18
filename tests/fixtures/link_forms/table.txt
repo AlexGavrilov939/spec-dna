@@ -125,6 +125,24 @@ See *[x](../procedures/prime(1).md)* and **bold**.
 | a | b |
 | --- | --- |
 | [x](../procedures/prime(1).md) | c |
+=== inline-escaped-hash
+See [x](../procedures/prime(1).md\#steps).
+=== inline-escaped-query
+See [x](../procedures/prime(1).md\?q=1).
+=== definition-escaped-hash
+See [r].
+
+[r]: ../procedures/prime(1).md\#y
+=== inline-escaped-parens-and-hash
+See [x](../procedures/prime\(1\).md\#steps).
+=== inline-angle-escaped-hash
+See [x](<../procedures/prime(1).md\#steps>).
+=== inline-angle-escaped-query-and-hash
+See [x](<../procedures/prime(1).md\?q=1\#steps> "t").
+=== inline-dot-slash
+See [x](./../procedures/prime(1).md#steps).
+=== inline-escaped-slash
+See [x](..\/procedures\/prime(1).md#steps).
 === blockquote-next-line
 > See [x](
 > ../procedures/prime(1).md).

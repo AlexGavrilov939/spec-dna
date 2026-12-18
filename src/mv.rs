@@ -1366,15 +1366,17 @@ impl<'a> Dest<'a> {
             Some(rest) => (true, rest.strip_suffix('>')?),
             None => (false, dest),
         };
-        if inner.is_empty()
-            || inner.starts_with("//")
-            || inner.contains("://")
-            || inner.starts_with("mailto:")
+        // The reader gives the text without the escapes, and `check` reads
+        // this text. So each test and the split below work on the same text.
+        let value = unescape(inner);
+        if value.is_empty()
+            || value.starts_with("//")
+            || value.contains("://")
+            || value.starts_with("mailto:")
         {
             return None;
         }
-        let split = inner.find(['#', '?']).unwrap_or(inner.len());
-        let (raw, suffix) = inner.split_at(split);
+        let (raw, suffix) = inner.split_at(split_at_mark(inner));
         Some(Dest {
             angle,
             path: percent_decode(&unescape(raw))?,
@@ -1385,7 +1387,8 @@ impl<'a> Dest<'a> {
 
     /// The anchor, with no `#` and with no escape.
     pub fn anchor(&self) -> Option<String> {
-        let a = self.suffix.strip_prefix('#')?;
+        let value = unescape(self.suffix);
+        let a = value.strip_prefix('#')?;
         Some(percent_decode(a).unwrap_or_else(|| a.to_string()))
     }
 
@@ -1414,7 +1417,7 @@ impl<'a> Dest<'a> {
                 lower,
                 slash,
             )
-        } else if path.contains(['%', '<', '>', '\n', '\r'])
+        } else if path.contains(['%', '<', '>', '#', '?', '\n', '\r'])
             || (!self.angle && (path.contains([' ', '\t']) || !balanced(path)))
         {
             // Balanced parentheses are valid in a plain destination
@@ -1429,11 +1432,13 @@ impl<'a> Dest<'a> {
             path.to_string()
         };
         // A text with a backslash escape gets one for each character that
-        // needs it in the new path.
+        // needs it in the new path, and for each character that the text
+        // escapes (`\/` stays `\/`).
         let body = if self.raw.contains('\\') {
+            let kept = escaped_marks(self.raw);
             let mut escaped = String::with_capacity(body.len());
             for ch in body.chars() {
-                if matches!(ch, '\\' | '(' | ')' | '<' | '>') {
+                if matches!(ch, '\\' | '(' | ')' | '<' | '>') || kept.contains(&ch) {
                     escaped.push('\\');
                 }
                 escaped.push(ch);
@@ -1448,6 +1453,42 @@ impl<'a> Dest<'a> {
             format!("{body}{suffix}")
         }
     }
+}
+
+/// The characters that a raw destination escapes with a backslash.
+fn escaped_marks(raw: &str) -> Vec<char> {
+    let mut out = Vec::new();
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\'
+            && let Some(n) = chars.peek().copied().filter(char::is_ascii_punctuation)
+        {
+            out.push(n);
+            chars.next();
+        }
+    }
+    out
+}
+
+/// The byte index of the first `#` or `?` of a raw destination, as the reader
+/// sees it: a mark with a backslash before it counts too, and the index is
+/// the one of the backslash. It is the length of the text if there is no mark.
+fn split_at_mark(raw: &str) -> usize {
+    let mut chars = raw.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if c == '\\'
+            && let Some(&(_, n)) = chars.peek()
+            && n.is_ascii_punctuation()
+        {
+            if n == '#' || n == '?' {
+                return i;
+            }
+            chars.next();
+        } else if c == '#' || c == '?' {
+            return i;
+        }
+    }
+    raw.len()
 }
 
 /// The text without the backslash escapes of CommonMark: a backslash before an
@@ -2077,6 +2118,46 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_destination_is_split_on_the_text_that_the_reader_gives() {
+        // `\#` and `\?` are a mark for the reader, so they end the path.
+        let d = Dest::parse("../a.md\\#steps").unwrap();
+        assert_eq!(d.path, "../a.md");
+        assert_eq!(d.suffix, "\\#steps");
+        assert_eq!(d.anchor().as_deref(), Some("steps"));
+        let d = Dest::parse("<../a\\(1\\).md\\?q=1\\#s>").unwrap();
+        assert_eq!(d.path, "../a(1).md");
+        assert_eq!(d.suffix, "\\?q=1\\#s");
+        assert!(d.anchor().is_none());
+        // An escaped backslash is no escape of the mark after it.
+        let d = Dest::parse("a\\\\#s").unwrap();
+        assert_eq!(d.path, "a\\");
+        assert_eq!(d.suffix, "#s");
+        // A URL with an escape is no path.
+        assert!(Dest::parse("https:\\/\\/e.org/a").is_none());
+    }
+
+    #[test]
+    fn a_rewrite_keeps_an_escaped_mark_and_an_escaped_slash() {
+        let c = corpus(&[("docs/a/x.md", "# X\n"), ("docs/a/z.md", "# Z\n")]);
+        let moves: std::collections::HashMap<String, String> =
+            [("docs/a/x.md".to_string(), "docs/b/y.md".to_string())].into();
+        let text = [
+            "[a](x.md\\#s) [b](x.md\\?q=1) [c](<x.md\\#s> \"t\")",
+            "[d](x.md#s) [e](..\\/a\\/x.md\\#s) [f](z.md)",
+            "",
+            "[r]: x.md\\#s",
+            "",
+        ]
+        .join("\n");
+        let want = text
+            .replace("(x.md", "(../b/y.md")
+            .replace("(<x.md", "(<../b/y.md")
+            .replace("[r]: x.md", "[r]: ../b/y.md")
+            .replace("(..\\/a\\/x.md", "(..\\/b\\/y.md");
+        assert_eq!(rewrite_links(&text, "docs/a", "docs/a", &moves, &c), want);
     }
 
     #[test]
