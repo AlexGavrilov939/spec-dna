@@ -87,6 +87,22 @@
 #                             `agents-skills`, so it has the copy of the adapter
 #                             skill in `.agents/skills/`. `upgrade_0100.rs`
 #                             reads them.
+#   v093-pins/                An overlay of `v093/` for the pins that 0.9.3
+#                             wrote. It has `spec-dna.toml` with the key
+#                             `rolls-up` on the layer of the summaries, 5
+#                             decisions and 4 research notes of the area
+#                             `tank`, the summary `tank` and `system.md`. The
+#                             documents are written by hand, with the link
+#                             forms that the link reader of 0.10.0 finds and
+#                             the function of 0.9.3 does not: a footnote
+#                             definition, `](` in a code span and in a code
+#                             block, a reference definition in a block quote,
+#                             and an escaped `\[a\](b)`. Each form has a plain
+#                             link as its control. The script writes the
+#                             pins (`rests-on`) of the summary and of
+#                             `system.md` with `refresh --holds` of 0.9.3.
+#                             `upgrade_0100.rs` reads it. It is no case of
+#                             `CASES` there, because it adds files.
 #   recorded/<case>.txt       The result of the real binary on the composed
 #                             tree of each case: the exit code of
 #                             `check --all`, each document that it loaded, each
@@ -96,12 +112,13 @@
 #
 # Use:
 #
-#   tests/fixtures/upgrade/make.sh [old|v061|v070|v071|v093]
+#   tests/fixtures/upgrade/make.sh [old|v061|v070|v071|v093|v093-pins]
 #
 # With no argument, the script makes each fixture. `old` makes the fixtures of
 # 0.4.2 and 0.5.0, `v061` makes the fixture of 0.6.1, and `v070` makes the
 # fixture of 0.7.0. `v071` makes the 3 fixtures of 0.7.1, and `v093` makes the
-# 3 fixtures of 0.9.3.
+# 3 fixtures of 0.9.3. `v093-pins` makes the overlay of the pins from the files
+# of `v093/` and its own documents, so it needs no run of `v093`.
 #
 # The script needs `git`, `cargo` and `python3`. It builds the tags `v0.4.2`,
 # `v0.5.0`, `v0.6.1`, `v0.7.0`, `v0.7.1` and `v0.9.3` of this repository in a temporary `git worktree`, with
@@ -173,7 +190,7 @@ fi
 if selected v071 "$@"; then
   bin071="$(binary 0.7.1 SPEC_DNA_071)"
 fi
-if selected v093 "$@"; then
+if selected v093 "$@" || selected v093-pins "$@"; then
   bin093="$(binary 0.9.3 SPEC_DNA_093)"
 fi
 
@@ -437,6 +454,46 @@ ANSWERS
     done
 }
 
+# The overlay `v093-pins`. The documents of the area `tank` and `system.md` stay
+# as they are, with the pins of the last run set to `[]`. The binary 0.9.3 writes
+# the pins of the summary, then the pins of `system.md`: the second pins the
+# summary. The configuration is the one of `v093/` with the key `rolls-up`.
+make_v093_pins() {
+  local bin="$1" tmp="$work/gen-v093-pins" out="$here/v093-pins"
+  rm -rf "$tmp"
+  mkdir -p "$out"
+  python3 -I - "$here/v093/spec-dna.toml" "$out/spec-dna.toml" <<'PY'
+import sys
+
+old = '[layers.summaries]\ntypes = ["summary"]\n'
+with open(sys.argv[1]) as f:
+    text = f.read()
+assert text.count(old) == 1
+text = text.replace(old, old + 'rolls-up = ["requirements", "decisions", "research"]\n')
+with open(sys.argv[2], "w") as f:
+    f.write(text)
+PY
+  compose "$tmp" v093 v093-pins
+  python3 -I - "$tmp/docs/summaries/tank.md" "$tmp/docs/system.md" <<'PY'
+import re
+import sys
+
+for path in sys.argv[1:]:
+    with open(path) as f:
+        text = f.read()
+    text = re.sub(r"\Arests-on:.*?\n---\n", "rests-on: []\n---\n", text.removeprefix("---\n"), count=1, flags=re.S)
+    with open(path, "w") as f:
+        f.write("---\n" + text)
+PY
+  commit_tree "$tmp"
+  (cd "$tmp" && "$bin" refresh summaries/tank --holds >/dev/null)
+  git -C "$tmp" add -A
+  fixed_git -C "$tmp" commit -q -m "pin the summary"
+  (cd "$tmp" && "$bin" refresh system --holds >/dev/null)
+  cp "$tmp/docs/summaries/tank.md" "$out/docs/summaries/tank.md"
+  cp "$tmp/docs/system.md" "$out/docs/system.md"
+}
+
 if selected old "$@"; then
   make_adapters v04 "$bin042"
   make_adapters v05 "$bin050"
@@ -484,4 +541,9 @@ if selected v093 "$@"; then
   record v093 "$bin093" v093
   record v093-lite "$bin093" v093-lite
   record v093-strict "$bin093" v093-strict
+fi
+
+if selected v093-pins "$@"; then
+  make_v093_pins "$bin093"
+  record v093-pins "$bin093" v093 v093-pins
 fi

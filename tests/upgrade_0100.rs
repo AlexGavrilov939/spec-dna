@@ -468,3 +468,149 @@ fn the_line_of_72e5c702_is_rewritten_by_upgrade_and_by_init() {
         }
     }
 }
+
+/// The overlay `v093-pins/` (`make.sh v093-pins`): the fixture `v093` with a
+/// summary, `system.md`, 5 decisions and 4 research notes, all written and
+/// pinned by the real binary 0.9.3. The text of the documents has the link
+/// forms that the link reader of `check` finds and the function of 0.9.3 does
+/// not: a footnote definition, `](` in a code span and in a code block, a
+/// reference definition in a block quote, and an escaped `\[a\](b)`.
+fn pins_project() -> Repo {
+    Repo::from_fixture("v093", &["v093-pins"])
+}
+
+/// The block `rests-on` of each roll-up document: the lines from the key to the
+/// end of the front matter.
+fn pin_blocks(repo: &Repo) -> Vec<String> {
+    ["docs/summaries/tank.md", "docs/system.md"]
+        .iter()
+        .map(|path| {
+            let text = repo.read(path);
+            let from = text.find("rests-on:").unwrap();
+            let to = from + text[from..].find("\n---\n").unwrap();
+            text[from..to].to_string()
+        })
+        .collect()
+}
+
+/// A fixture that a person edits needs a new run of `make.sh`. The record shows
+/// that `check` of 0.9.3 passed with no finding on the tree with its pins.
+#[test]
+fn the_pins_fixture_is_the_bytes_that_0_9_3_wrote() {
+    let path = fixture_dir("recorded").join("v093-pins.txt");
+    let record = std::fs::read_to_string(path).unwrap();
+    let head = format!("# case v093-pins, recorded with spec-dna {OLD}");
+    assert!(record.starts_with(&head), "{record}");
+    assert!(record.contains("\nexit 0\n"), "{record}");
+    assert!(!record.contains("\nfinding "), "{record}");
+    let want: BTreeSet<String> = record
+        .lines()
+        .filter_map(|l| l.strip_prefix("file "))
+        .map(str::to_string)
+        .collect();
+    let got: BTreeSet<String> = pins_project()
+        .git_out(&["ls-files", "-s"])
+        .lines()
+        .map(|l| {
+            let (meta, path) = l.split_once('\t').unwrap();
+            format!("{} {path}", meta.split(' ').nth(1).unwrap())
+        })
+        .collect();
+    assert_eq!(
+        got, want,
+        "run tests/fixtures/upgrade/make.sh v093-pins again"
+    );
+    // The pins are in the files: 9 for the summary, 4 for `system.md`.
+    let blocks = pin_blocks(&pins_project());
+    assert_eq!(blocks[0].lines().filter(|l| l.contains('@')).count(), 9);
+    assert_eq!(blocks[1].lines().filter(|l| l.contains('@')).count(), 4);
+}
+
+/// Rule 20 of the change `existing-projects`: a pin that 0.9.3 wrote is true in
+/// 0.10.0 when the text does not change. `check` gives no SD641 (a stale pin),
+/// no SD645 (a repin) and no SD647 (a changed note), and `refresh` writes the
+/// same pins. "0 errors" alone is no proof: SD647 is a warning.
+#[test]
+fn a_pin_that_0_9_3_wrote_stays_true_after_the_upgrade() {
+    let repo = pins_project();
+    repo.git(&["switch", "-q", "-c", "up"]);
+    let blocks = pin_blocks(&repo);
+    let (code, out, err) = repo.run(&["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    repo.commit("upgrade");
+    assert_eq!(pin_blocks(&repo), blocks, "upgrade changed a pin");
+
+    let (code, out, err) = repo.run(&["check", "--all"]);
+    assert_eq!(code, 0, "{out}{err}");
+    for code in ["SD641", "SD642", "SD643", "SD645", "SD647"] {
+        assert!(!out.contains(code), "{code}: {out}");
+    }
+    assert!(out.contains("0 errors and 0 warnings"), "{out}");
+
+    // A command that writes the pins again gives the same bytes.
+    let before = tree_bytes(&repo.dir);
+    for args in [
+        &["refresh", "summaries/tank", "--holds"][..],
+        &["refresh", "system", "--holds"],
+        &["refresh", "summaries/tank"],
+        &["refresh", "system"],
+        &["refresh", "--all"],
+    ] {
+        let (code, out, err) = repo.run(args);
+        assert_eq!(code, 0, "{args:?}: {out}{err}");
+        assert_eq!(pin_blocks(&repo), blocks, "{args:?}: {out}");
+        assert_eq!(tree_bytes(&repo.dir), before, "{args:?}: {out}");
+    }
+    assert_eq!(status(&repo), "", "refresh changed a file");
+}
+
+/// A known limit, not a promise. A pin stores the text as 0.9.3 found its link
+/// destinations, and 0.9.3 did not remove the destination of a reference
+/// definition inside a block quote. `mv` of 0.10.0 rewrites such a definition.
+/// So when a file moves that a pinned document links to in this form, the pin
+/// of that document is stale, `mv` names the roll-up documents, and `check`
+/// gives SD641. 0.9.3 `mv` did not rewrite those links, so this state is new,
+/// and no old promise breaks. Do not change this test to make it pass: if the
+/// limit is removed, write a new rule first.
+#[test]
+fn a_move_that_rewrites_a_definition_in_a_block_quote_makes_the_pin_stale() {
+    let repo = pins_project();
+    repo.git(&["switch", "-q", "-c", "up"]);
+    let (code, out, err) = repo.run(&["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    repo.commit("upgrade");
+    let (code, out, err) = repo.run(&["check", "--all"]);
+    assert_eq!(code, 0, "{out}{err}");
+
+    let quoted = "docs/decisions/tank/0005-quote-ref.md";
+    assert!(
+        repo.read(quoted)
+            .contains("> [drip]: ../0001-drip-first.md")
+    );
+    let (code, out, err) = repo.run(&[
+        "mv",
+        "docs/decisions/0001-drip-first.md",
+        "docs/decisions/0001-drip-order.md",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("summaries/tank"), "{out}");
+    assert!(
+        repo.read(quoted)
+            .contains("> [drip]: ../0001-drip-order.md"),
+        "mv did not rewrite the definition"
+    );
+
+    let (code, out, err) = repo.run(&["check", "--all"]);
+    assert_eq!(code, 1, "{out}{err}");
+    let line = out
+        .lines()
+        .find(|l| l.contains("SD641") && l.contains("decisions/tank/0005-quote-ref"))
+        .unwrap_or_else(|| panic!("{out}"));
+    assert!(line.contains("docs/summaries/tank.md"), "{line}");
+    // The decision that moved keeps its pin: its own text did not change.
+    assert!(
+        !out.lines()
+            .any(|l| l.contains("SD641") && l.contains("pin `decisions/0001")),
+        "{out}"
+    );
+}

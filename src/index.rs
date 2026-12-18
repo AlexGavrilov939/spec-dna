@@ -199,6 +199,7 @@ fn doc(w: &mut W, d: &ParsedDoc) {
         }
         w.0.extend_from_slice(&c.hash);
         w.0.extend_from_slice(&c.frozen);
+        w.0.extend_from_slice(&c.pin);
         w.u8(c.flags);
     }
     w.u32(d.refs.len() as u32);
@@ -305,6 +306,7 @@ fn read_doc(r: &mut R) -> Option<ParsedDoc> {
             chars: r.u32()?,
             hash: r.hash()?,
             frozen: r.hash()?,
+            pin: r.hash()?,
             flags: r.u8()?,
         });
     }

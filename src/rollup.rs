@@ -98,8 +98,9 @@ impl Item {
 
     /// The current hash of the item as a pin writes it: the hash that `show`
     /// prints for a requirement, the hash of the text in force of a decision or
-    /// a research document (design 0.8.1, D84), and the `frozen_hash` of any
-    /// other document.
+    /// a research document (design 0.8.1, D84), and the `pin_hash` of any other
+    /// document. A hash of a document finds the link destinations as 0.9.3 did,
+    /// so a pin of 0.9.3 stays true (see `doc_hash`).
     pub fn hash(self, c: &Corpus) -> String {
         match self {
             Item::Doc(d) => hex(&doc_hash(&c.docs[d as usize])),
@@ -133,13 +134,18 @@ impl Item {
 }
 
 /// The hash of a pin to a whole document: the hash of the text in force for a
-/// decision and a research document, so that an amendment makes the pin
-/// stale, and the `frozen_hash` for a summary, a `system` and a `product`
-/// document.
+/// decision and a research document (`pin_force_hash`), so that an amendment
+/// makes the pin stale, and the `pin_hash` for a summary, a `system` and a
+/// `product` document.
+///
+/// These 2 hashes find the link destinations as 0.9.3 did (`Chunk.pin`), not
+/// with the link reader of `check`. A pin that 0.9.3 wrote must stay true when
+/// the text does not change. A comparison inside one run (SD405, `mv`) uses
+/// `frozen_hash` and `force_hash`, and it does not use this function.
 fn doc_hash(d: &Doc) -> crate::hash::Hash {
     match d.ty {
-        DocType::Decision | DocType::Research => d.force_hash,
-        _ => d.frozen_hash,
+        DocType::Decision | DocType::Research => d.pin_force_hash,
+        _ => d.pin_hash,
     }
 }
 
@@ -2035,6 +2041,22 @@ mod tests {
         let h = |i: usize| k.docs[i].frozen_hash;
         assert_eq!(h(0), h(1));
         assert_ne!(h(0), h(2));
+    }
+
+    #[test]
+    fn the_hash_of_a_pin_to_a_document_finds_the_links_as_0_9_3_did() {
+        let cfg = config();
+        // A footnote definition: the link reader of `check` finds a
+        // destination in it, and the function of 0.9.3 does not.
+        let note = "# S\n\nA.[^1]\n\n[^1]: See [r](../r.md).\n";
+        let k = corpus(&cfg, &[("docs/summaries/a.md", note)]);
+        let d = &k.docs[0];
+        assert_eq!(doc_hash(d), d.pin_hash);
+        assert_ne!(d.pin_hash, d.frozen_hash);
+        // A plain link gives the same hash in both.
+        let plain = "# S\n\nSee [a](../a.md) and [r].\n\n[r]: ../r.md\n";
+        let k = corpus(&cfg, &[("docs/summaries/a.md", plain)]);
+        assert_eq!(k.docs[0].pin_hash, k.docs[0].frozen_hash);
     }
 
     #[test]

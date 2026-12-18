@@ -239,9 +239,7 @@ The key `rolls-up` of the layer of the summaries names the source layers ([confi
 
 An interface document gives its requirement keys, not one hash of the whole document. Thus a pin to it has the same form and the same comparison as a pin to a requirement. The message names the changed key, and an edit of a part with no key does not make the summary stale. An interface document with no key gives no item.
 
-The text in force of a decision or a research document is its text without link destinations, outside the history and live sections. It is the text of the first comparison of SD405, plus the amendment sections. Thus a new amendment of an accepted decision makes its pin stale, and an edit of its live section `Status` does not.
-
-Since 0.10.0, the link reader of `check` finds the link destinations that the hash leaves out. A pin that 0.9.3 wrote to a document is stale in 0.10.0, with no change of the text, when that text has a footnote definition, `](` in a code span or a code block, a reference definition in a block quote, or `\[a\](b)`. `spec-dna upgrade` does not change such a pin. Run `spec-dna check --all`, read each SD641 that names such a pin, and run `spec-dna refresh <id> --holds`.
+The text in force of a decision or a research document is its text without link destinations, outside the history and live sections. The hash of a pin leaves out the destinations that 0.9.3 found, so that a pin of 0.9.3 stays true. SD405 compares the text with the destinations that the reader of `check` finds. The text of the pin is that text plus the amendment sections. Thus a new amendment of an accepted decision makes its pin stale, and an edit of its live section `Status` does not.
 
 A decision and a research document are items only when the layer of the summaries has the key `rolls-up` and names their layer. With no key, the frontier is the frontier of 0.8.0, also in a layer that has the type `decision` or `research`.
 

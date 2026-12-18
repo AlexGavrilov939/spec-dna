@@ -10,7 +10,7 @@ use std::ops::Range;
 
 /// Increase this number when the parsed data changes, so that the index
 /// removes old entries.
-pub const PARSER_VERSION: u32 = 19;
+pub const PARSER_VERSION: u32 = 20;
 
 pub const FLAG_REQUIREMENT: u8 = 1;
 pub const FLAG_BCP14: u8 = 2;
@@ -242,6 +242,11 @@ pub struct Chunk {
     /// Hash of the text without link destinations. SD405 compares it, so a
     /// move that rewrites a link does not change the frozen text.
     pub frozen: Hash,
+    /// Hash of the text without link destinations, as 0.9.3 found them
+    /// (`strip_link_destinations_093`). A pin stores it, so a pin that 0.9.3
+    /// wrote stays true. Only the roll-up pins read it. `frozen` is for the
+    /// comparisons inside one run.
+    pub pin: Hash,
     pub flags: u8,
 }
 
@@ -730,6 +735,7 @@ pub fn parse(text: &str) -> ParsedDoc {
             chars: slice.chars().count() as u32,
             hash: hash_normalized(slice),
             frozen: hash_normalized(&strip_link_destinations(slice)),
+            pin: pin_hash(slice),
             flags: chunk_flags[i],
         });
     }
@@ -1337,6 +1343,62 @@ pub fn strip_link_destinations(text: &str) -> String {
     }
     out.push_str(&text[at..]);
     out
+}
+
+/// The text of a chunk, without link destinations, as 0.9.3 found them. It gives
+/// the hash of a pin that 0.9.3 wrote, and it must never change. It is a
+/// verbatim copy of `strip_link_destinations` of 0.9.3. It does not use the
+/// link reader: the reader finds more links, so the hash of a pin would change
+/// with no change of the text.
+pub fn strip_link_destinations_093(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let t = line.trim_start();
+        if t.starts_with('[')
+            && let Some(i) = t.find("]: ")
+        {
+            out.push_str(&line[..line.len() - t.len() + i + 1]);
+            if line.ends_with('\n') {
+                out.push('\n');
+            }
+            continue;
+        }
+        let mut rest = line;
+        while let Some(i) = rest.find("](") {
+            out.push_str(&rest[..=i]);
+            let after = &rest[i + 2..];
+            let mut depth = 1;
+            let close = after.char_indices().find_map(|(j, ch)| {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                (depth == 0).then_some(j)
+            });
+            match close {
+                Some(j) => rest = &after[j + 1..],
+                None => {
+                    out.push('(');
+                    rest = after;
+                    break;
+                }
+            }
+        }
+        out.push_str(rest);
+    }
+    out
+}
+
+/// The hash that a pin stores for a chunk (`Chunk.pin`). A text with no `](`
+/// and no `]:` has no link destination for the function of 0.9.3, so its hash
+/// is the hash of the chunk.
+fn pin_hash(slice: &str) -> Hash {
+    if slice.contains("](") || slice.contains("]:") {
+        hash_normalized(&strip_link_destinations_093(slice))
+    } else {
+        hash_normalized(slice)
+    }
 }
 
 /// Returns true if an inline code span can be a path or an identifier. It has
@@ -2173,8 +2235,90 @@ mod tests {
     }
 
     #[test]
-    fn parser_version_is_19() {
-        assert_eq!(PARSER_VERSION, 19);
+    fn parser_version_is_20() {
+        assert_eq!(PARSER_VERSION, 20);
+    }
+
+    /// The outputs of the function of 0.9.3, as the real binary 0.9.3 gives
+    /// them. The function must never change, because a pin stores its hash.
+    #[test]
+    fn the_function_of_0_9_3_gives_the_text_that_a_pin_hashes() {
+        let cases = [
+            ("A.[^1]\n\n[^1]: See the note.\n", "A.[^1]\n\n[^1]\n"),
+            ("Write `[a](b)` as text.\n", "Write `[a]` as text.\n"),
+            ("```md\n[a](../b.md)\n```\n", "```md\n[a]\n```\n"),
+            (
+                "> See [r].\n>\n> [r]: https://example.org/r\n",
+                "> See [r].\n>\n> [r]: https://example.org/r\n",
+            ),
+            (
+                "The text \\[a\\](b) is no link.\n",
+                "The text \\[a\\] is no link.\n",
+            ),
+            (
+                "See [a](../a.md#x) and ![i](i%20(1).png).\n\n[r]: ../r.md \"T\"\n",
+                "See [a] and ![i].\n\n[r]\n",
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(strip_link_destinations_093(text), want, "{text:?}");
+        }
+    }
+
+    /// `Chunk.pin` is the hash of the function of 0.9.3. `Chunk.frozen` is the
+    /// hash of the link reader of `check`. They differ for a form that only the
+    /// reader sees, and they are the same for a plain link.
+    #[test]
+    fn the_pin_hash_of_a_chunk_keeps_the_text_that_0_9_3_hashed() {
+        let chunk = |text: &str| {
+            let d = parse(&format!("# T\n\n{text}"));
+            d.chunks[0].clone()
+        };
+        for text in [
+            "A.[^1]\n\n[^1]: See the note.\n",
+            "Write `[a](b)` as text.\n",
+            "```md\n[a](../b.md)\n```\n",
+            "> See [r].\n>\n> [r]: https://example.org/r\n",
+            "The text \\[a\\](b) is no link.\n",
+        ] {
+            let c = chunk(text);
+            let body = &format!("# T\n\n{text}");
+            assert_eq!(
+                c.pin,
+                hash_normalized(&strip_link_destinations_093(body)),
+                "{text:?}"
+            );
+        }
+        let reader_only = [
+            "Write `[a](b)` as text.\n",
+            "> See [r].\n>\n> [r]: https://example.org/r\n",
+            "The text \\[a\\](b) is no link.\n",
+        ];
+        for text in reader_only {
+            let c = chunk(text);
+            assert_ne!(c.pin, c.frozen, "{text:?}");
+        }
+        let c = chunk("See [a](../a.md#x) and [r].\n\n[r]: ../r.md\n");
+        assert_eq!(c.pin, c.frozen);
+        assert_ne!(c.pin, c.hash);
+    }
+
+    /// A text with no `](` and no `]:` is not changed by the function of 0.9.3,
+    /// so the pin of such a chunk is its hash.
+    #[test]
+    fn a_text_with_no_link_mark_has_the_pin_of_its_hash() {
+        for text in [
+            "# T\n\nPlain text.\n",
+            "# T\n\n[a] and [b] and [^1].\n",
+            "# T\n\n[a]:\nno space after the colon.\n",
+            "# T\n\n  - item [x]\n\tindent\r\n",
+        ] {
+            assert_eq!(strip_link_destinations_093(text), text, "{text:?}");
+            let d = parse(text);
+            for c in &d.chunks {
+                assert_eq!(c.pin, c.hash, "{text:?}");
+            }
+        }
     }
 
     /// The hash of a requirement does not cover the marker `proof-owed`, so a
