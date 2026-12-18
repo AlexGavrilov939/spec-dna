@@ -821,6 +821,30 @@ impl<'a> Defs<'a> {
         }
     }
 
+    /// The labels of the definitions that win in the text.
+    fn labels(&self) -> Vec<String> {
+        self.parser
+            .reference_definitions()
+            .iter()
+            .map(|(l, _)| l.to_string())
+            .collect()
+    }
+
+    /// The number of definitions of `label` in the text. The reader keeps the
+    /// first one, so the count takes each one out of a copy of the text and reads
+    /// it again.
+    fn count(text: &str, label: &str) -> usize {
+        let mut rest = text.to_string();
+        let mut n = 0;
+        while n < 50 {
+            let found = Defs::new(&rest).get(label);
+            let Some((_, range)) = found else { break };
+            n += 1;
+            rest.replace_range(range, "");
+        }
+        n
+    }
+
     /// The definition of `label` that wins (the reader keeps the first one):
     /// its destination and its whole range in the text. The range has the
     /// label, the destination and the title, also over many lines and with the
@@ -912,6 +936,28 @@ fn same_place(a: &str, b: &str, at: &str) -> bool {
     a == b || split(a) == split(b)
 }
 
+/// Writes the edits `(range, text, label)` into `text`, from the last to the
+/// first. Two edits that overlap are a refusal that names the label: no edit
+/// may write over another.
+fn apply_edits(
+    path: &str,
+    mut text: String,
+    mut edits: Vec<(std::ops::Range<usize>, String, String)>,
+) -> Result<String, Fatal> {
+    edits.sort_by_key(|e| std::cmp::Reverse(e.0.start));
+    let mut limit = text.len();
+    for (range, new, label) in edits {
+        if range.end > limit || range.start > range.end {
+            return Err(Fatal::Refused(format!(
+                "the move would write 2 definitions over each other in `{path}`: `[{label}]`, so nothing changed. Remove the label that it defines 2 times, then run the command again"
+            )));
+        }
+        text.replace_range(range.clone(), &new);
+        limit = range.start;
+    }
+    Ok(text)
+}
+
 /// The text that a part reads with the references and the footnotes that the
 /// source gave it. A reference whose definition stays in another part is a text
 /// with no link in the part that uses it, and a label that the new document
@@ -954,9 +1000,69 @@ fn restore_references(
             "the move would leave a reference with no definition or with another destination: `[{label}]` in `{path}`, so nothing changed"
         ))
     };
+    // A label that a source defines more than once: the reader keeps the first
+    // definition, so a copy, a replacement or a move of the others would lose
+    // text. The move stops, with the label that the moved text uses or defines.
+    let twice = |label: &str, n: usize, src: &str| {
+        Fatal::Refused(format!(
+            "the label `[{label}]` is defined {n} times in `{src}`; remove one, then run the command again. Nothing changed"
+        ))
+    };
+    let moved_labels: Vec<String> = incoming
+        .iter()
+        .flat_map(|t| {
+            let mut v: Vec<String> = link_uses(t).into_iter().map(|(l, _)| l).collect();
+            v.extend(Defs::new(t).labels());
+            v
+        })
+        .collect();
+    let moved_note_labels: Vec<String> = incoming
+        .iter()
+        .flat_map(|t| {
+            let mut v: Vec<String> = footnote_uses(t).into_iter().map(|(l, _)| l).collect();
+            v.extend(footnote_defs(t).into_iter().map(|(l, _)| l));
+            v
+        })
+        .collect();
+    for (src, text) in &originals {
+        let defs = Defs::new(text);
+        let mut seen: HashSet<usize> = HashSet::new();
+        for label in &moved_labels {
+            let Some((_, range)) = defs.get(label) else {
+                continue;
+            };
+            if seen.insert(range.start) {
+                let n = Defs::count(text, label);
+                if n > 1 {
+                    return Err(twice(label, n, src));
+                }
+            }
+        }
+        let notes = footnote_defs(text);
+        let mut seen_notes: Vec<&str> = Vec::new();
+        for label in &moved_note_labels {
+            if seen_notes.iter().any(|l| same_footnote(l, label)) {
+                continue;
+            }
+            seen_notes.push(label);
+            let n = notes
+                .iter()
+                .filter(|(l, _)| same_footnote(l, label))
+                .count();
+            if n > 1 {
+                return Err(twice(&format!("^{label}"), n, src));
+            }
+        }
+    }
     for path in paths {
         let own = load(&path);
         let is_source = sources.contains(&path);
+        // A document that only links to the moved text has its link
+        // destinations changed (by `rewrite_links`) and nothing else: it keeps
+        // each definition that it has, and it gets none.
+        if !is_source && path != to {
+            continue;
+        }
         // The texts that give the definitions that this text must keep.
         let pool: Vec<(String, String)> = if is_source {
             own.iter().map(|t| (path.clone(), t.clone())).collect()
@@ -966,6 +1072,30 @@ fn restore_references(
         let pool_defs: Vec<Defs> = pool.iter().map(|(_, t)| Defs::new(t)).collect();
         let pool_notes: Vec<Vec<(String, std::ops::Range<usize>)>> =
             pool.iter().map(|(_, t)| footnote_defs(t)).collect();
+        // The definitions that the reader gives to a use in the source: only
+        // a label that the reader resolves is a use that needs its definition.
+        let used_defs: Vec<HashSet<usize>> = pool
+            .iter()
+            .zip(&pool_defs)
+            .map(|((_, t), defs)| {
+                link_uses(t)
+                    .into_iter()
+                    .filter(|(_, dest)| dest.is_some())
+                    .filter_map(|(l, _)| defs.get(&l).map(|(_, r)| r.start))
+                    .collect()
+            })
+            .collect();
+        let used_notes: Vec<HashSet<usize>> = pool
+            .iter()
+            .zip(&pool_notes)
+            .map(|((_, t), notes)| {
+                footnote_uses(t)
+                    .into_iter()
+                    .filter(|(_, resolved)| *resolved)
+                    .filter_map(|(l, _)| footnote_def_of(notes, &l).map(|r| r.start))
+                    .collect()
+            })
+            .collect();
         // A document that exists and is no source takes the text that moves.
         let takes = !is_source && own.is_some() && path == to;
         let text = changed[&path].clone();
@@ -993,7 +1123,7 @@ fn restore_references(
         } else {
             Vec::new()
         };
-        let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+        let mut edits: Vec<(std::ops::Range<usize>, String, String)> = Vec::new();
         let mut appends: Vec<String> = Vec::new();
         let mut checks: Vec<(String, Option<String>)> = Vec::new();
         let mut note_checks: Vec<String> = Vec::new();
@@ -1005,11 +1135,11 @@ fn restore_references(
             if takes && !moved_links.iter().any(|m| same_label(m, &label)) {
                 continue;
             }
-            let Some((pi, range)) = pool_defs
-                .iter()
-                .enumerate()
-                .find_map(|(i, d)| d.get(&label).map(|(_, r)| (i, r)))
-            else {
+            let Some((pi, range)) = pool_defs.iter().enumerate().find_map(|(i, d)| {
+                d.get(&label)
+                    .filter(|(_, r)| used_defs[i].contains(&r.start))
+                    .map(|(_, r)| (i, r))
+            }) else {
                 continue;
             };
             if !done.insert((pi, range.start)) {
@@ -1033,7 +1163,7 @@ fn restore_references(
                             "the label `[{label}]` has another destination in `{path}` than in `{src}`; the moved text would link to the wrong place, so nothing changed. Rename the label in one of the files, and run the command again"
                         )));
                     }
-                    edits.push((at, want.trim_end().to_string()));
+                    edits.push((at, want.trim_end().to_string(), label.clone()));
                 }
             }
             checks.push((label, want_dest));
@@ -1053,11 +1183,11 @@ fn restore_references(
             if takes && !moved_notes.iter().any(|m| same_footnote(m, &label)) {
                 continue;
             }
-            let Some((pi, range)) = pool_notes
-                .iter()
-                .enumerate()
-                .find_map(|(i, d)| footnote_def_of(d, &label).map(|r| (i, r.clone())))
-            else {
+            let Some((pi, range)) = pool_notes.iter().enumerate().find_map(|(i, d)| {
+                footnote_def_of(d, &label)
+                    .filter(|r| used_notes[i].contains(&r.start))
+                    .map(|r| (i, r.clone()))
+            }) else {
                 continue;
             };
             let src = &pool[pi].0;
@@ -1080,7 +1210,7 @@ fn restore_references(
                     if squeeze(&text[r.clone()]) == squeeze(&want) {
                         continue;
                     }
-                    edits.push((r.clone(), want.trim_end().to_string()));
+                    edits.push((r.clone(), want.trim_end().to_string(), format!("^{label}")));
                 }
             }
             note_checks.push(label);
@@ -1090,11 +1220,7 @@ fn restore_references(
             // Nothing to write; the use that stays open was open in the source.
             continue;
         }
-        let mut text = text;
-        edits.sort_by_key(|e| std::cmp::Reverse(e.0.start));
-        for (r, t) in edits {
-            text.replace_range(r, &t);
-        }
+        let mut text = apply_edits(&path, text, edits)?;
         for a in appends {
             text = format!("{}\n\n{a}\n", text.trim_end());
         }
@@ -2528,6 +2654,36 @@ fn excerpt(a: &str, b: &str) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edits_that_overlap_are_a_refusal_and_no_panic() {
+        let text = "0123456789".to_string();
+        let ok = apply_edits(
+            "a.md",
+            text.clone(),
+            vec![
+                (0..2, "A".into(), "a".into()),
+                (5..7, "B".into(), "b".into()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(ok, "A234B789");
+        let e = apply_edits(
+            "a.md",
+            text.clone(),
+            vec![
+                (2..6, "A".into(), "a".into()),
+                (4..8, "B".into(), "b".into()),
+            ],
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&e, Fatal::Refused(m) if m.contains("a.md") && m.contains("[a]")),
+            "{e:?}"
+        );
+        let e = apply_edits("a.md", text, vec![(8..20, "X".into(), "x".into())]).unwrap_err();
+        assert!(matches!(e, Fatal::Refused(_)));
+    }
 
     #[test]
     fn a_reference_that_loses_its_definition_gets_it_back_or_stops_the_move() {

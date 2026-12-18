@@ -2173,8 +2173,8 @@ mod tests {
     }
 
     #[test]
-    fn parser_version_is_18() {
-        assert_eq!(PARSER_VERSION, 18);
+    fn parser_version_is_19() {
+        assert_eq!(PARSER_VERSION, 19);
     }
 
     /// The hash of a requirement does not cover the marker `proof-owed`, so a

@@ -411,43 +411,6 @@ fn adopt_split_copies_the_footnote_definition_that_a_part_needs() {
     );
 }
 
-/// The first definition of `label` in `text`.
-fn first_dest(text: &str, label: &str) -> Option<String> {
-    let at = text.find(&format!("\n[{label}]: "))?;
-    text[at + label.len() + 5..]
-        .split_whitespace()
-        .next()
-        .map(str::to_string)
-}
-
-#[test]
-fn a_label_that_is_defined_twice_keeps_the_definition_that_wins() {
-    let source = "# Long\n\nIntro. See [r].\n\n[r]: a.md\n\n## One\n\nUse [x][r].\n\n[r]: b.md\n\n## Two\n\nText.\n";
-    let r = long_project(source);
-    let (code, out, err) = r.run(&["mv", "procedures/long", "--split"]);
-    assert_eq!(code, 0, "{out}{err}");
-    let part = r.read("docs/procedures/long-one.md");
-    assert_eq!(first_dest(&part, "r").as_deref(), Some("a.md"), "{part}");
-    // The same for a section move to another folder, and for the text that stays.
-    let r = long_project(source);
-    let (code, out, err) = r.run(&["mv", "procedures/long#one", "notes/one"]);
-    assert_eq!(code, 0, "{out}{err}");
-    let moved = r.read("docs/notes/one.md");
-    assert_eq!(
-        first_dest(&moved, "r").as_deref(),
-        Some("../procedures/a.md"),
-        "{moved}"
-    );
-    // The winning definition moves, a later one stays: the text that stays must
-    // keep the destination that it had.
-    let source = "# Long\n\n## One\n\n[r]: a.md\n\n## Two\n\nUse [x][r].\n\n[r]: b.md\n";
-    let r = long_project(source);
-    let (code, out, err) = r.run(&["mv", "procedures/long#one", "notes/one"]);
-    assert_eq!(code, 0, "{out}{err}");
-    let stays = r.read("docs/procedures/long.md");
-    assert_eq!(first_dest(&stays, "r").as_deref(), Some("a.md"), "{stays}");
-}
-
 #[test]
 fn a_label_that_the_reader_folds_is_the_same_label() {
     // (use, definition): the reader folds case (also `ß` and `ς`), trims and
@@ -760,4 +723,194 @@ fn a_definition_in_a_quote_is_copied_as_one_unit_without_the_quote_marks() {
             assert_clean(&r, &format!("{label} {args:?}"));
         }
     }
+}
+
+// --- Round 5: a document that only links to the moved text, a label that the
+// source defines twice, and the edits that overlap. ---
+
+fn plain(path: &str, body: &str) -> (String, String) {
+    (
+        path.to_string(),
+        format!("---\ntype: research\n---\n{body}"),
+    )
+}
+
+fn files_project(files: &[(String, String)]) -> Repo {
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(p, t)| (p.as_str(), t.as_str()))
+        .collect();
+    project("standard", "", &refs)
+}
+
+/// The bystander keeps its own definitions, and gets no other one.
+fn assert_bystander(r: &Repo, path: &str, label: &str) {
+    let text = r.read(path);
+    assert!(text.contains("\n[k]: valves.md\n"), "{label}: {text}");
+    assert!(text.contains("\n[^1]: Valves note.\n"), "{label}: {text}");
+    assert!(!text.contains("Long note"), "{label}: {text}");
+    assert!(!text.contains("[k]: long.md"), "{label}: {text}");
+}
+
+const LONG_K: &str =
+    "# Long\n\n## One\n\nUse [a][k].[^1]\n\n## Two\n\nMore.\n\n[k]: long.md\n\n[^1]: Long note.\n";
+const VALVES: &str = "# Valves\n\n## Steps\n\nSee [one](long.md#one), [v][k].[^1]\n\n[k]: valves.md\n\n[^1]: Valves note.\n";
+
+#[test]
+fn a_document_that_only_links_to_the_moved_text_keeps_its_own_definitions() {
+    let files = [
+        plain("docs/procedures/long.md", LONG_K),
+        plain("docs/procedures/valves.md", VALVES),
+    ];
+    // A section move.
+    let r = files_project(&files);
+    let (code, out, err) = r.run(&["mv", "procedures/long#one", "procedures/fresh"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_bystander(&r, "docs/procedures/valves.md", "section move");
+    assert!(r.read("docs/procedures/valves.md").contains("fresh.md#one"));
+    // `--split`.
+    let r = files_project(&files);
+    let (code, out, err) = r.run(&["mv", "procedures/long", "--split"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_bystander(&r, "docs/procedures/valves.md", "split");
+    // `--type`.
+    let r = files_project(&files);
+    let (code, out, err) = r.run(&["mv", "procedures/long", "--type", "rule"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_bystander(&r, "docs/procedures/valves.md", "type");
+}
+
+#[test]
+fn a_text_that_is_no_reference_in_the_source_is_no_use_in_a_document_that_links() {
+    let tanks = "# Tanks\n\n## One\n\nUse [s][shared]. A[^1].\n\n## Two\n\nText.\n\n[shared]: ../notes/secret.md\n\n[^1]: Tank note.\n";
+    let pumps = "# Pumps\n\nSee [t](tanks.md#one). Text with [s][shared]. And a literal a[^1].\n";
+    let files = [
+        plain("docs/notes/tanks.md", tanks),
+        plain("docs/notes/pumps.md", pumps),
+        plain("docs/notes/secret.md", "# Secret\n\n## Text\n\nText.\n"),
+    ];
+    for args in [
+        vec!["mv", "notes/tanks#one", "notes/fresh"],
+        vec!["mv", "notes/tanks", "--split"],
+    ] {
+        let r = files_project(&files);
+        let (code, out, err) = r.run(&args);
+        assert_eq!(code, 0, "{args:?}: {out}{err}");
+        let text = r.read("docs/notes/pumps.md");
+        assert!(!text.contains("]: "), "{args:?}: {text}");
+        assert!(!text.contains("Tank note"), "{args:?}: {text}");
+    }
+}
+
+#[test]
+fn adopt_with_a_type_change_and_a_split_keeps_the_definitions_of_the_linking_document() {
+    let budgets = "\n[budgets]\nresearch = { soft = 100, hard = 200 }\n";
+    let fill = "The pump controller reads the level of the tank at each step. ".repeat(4);
+    let tanks = format!(
+        "# Tanks\n\n## One\n\nUse [s][shared]. {fill}\n\n## Two\n\n{fill}\n\n[shared]: ../procedures/pumps.md\n"
+    );
+    let pumps = "# Pumps\n\n## Steps\n\nSee [t](../notes/tanks.md#one). Shared [s][shared].\n";
+    let r = project(
+        "standard",
+        budgets,
+        &[
+            (
+                "docs/notes/tanks.md",
+                &format!("---\ntype: research\n---\n{tanks}"),
+            ),
+            ("docs/procedures/pumps.md", &doc(pumps)),
+        ],
+    );
+    let file = answers_file(
+        &r,
+        "[types]\n\"procedures/pumps\" = \"rule\"\n[split]\n\"notes/tanks\" = \"split\"\n[budgets]\nhold = true\n",
+    );
+    let (code, out, err) = r.run(&["adopt", "--answers", &file]);
+    assert_eq!(code, 0, "{out}{err}");
+    let text = r.read("docs/rules/pumps.md");
+    assert!(!text.contains("[shared]:"), "{text}");
+    let (code, out, err) = r.run(&["check", "--staged"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn a_label_that_the_source_defines_twice_stops_the_move() {
+    let foot = "# Long\n\n## Alpha\n\nFirst claim.[^1]\n\n[^1]: Source A says so.\n\n## Beta\n\nSecond claim.[^1]\n\n[^1]: Source B says otherwise.\n";
+    let link =
+        "# Long\n\n## Alpha\n\nUse [x][k].\n\n[k]: a.md\n\n## Beta\n\nUse [y][k].\n\n[k]: b.md\n";
+    for (label, body, want) in [("footnote", foot, "[^1]"), ("link", link, "[k]")] {
+        for args in [
+            vec!["mv", "procedures/long#beta", "procedures/fresh"],
+            vec!["mv", "procedures/long", "--split"],
+        ] {
+            let r = long_project(body);
+            let (code, out, err) = r.run(&args);
+            let text = format!("{out}{err}");
+            assert_eq!(code, 1, "{label} {args:?}: {text}");
+            assert!(
+                text.contains(&format!(
+                    "the label `{want}` is defined 2 times in `docs/procedures/long.md`"
+                )),
+                "{label} {args:?}: {text}"
+            );
+            assert!(text.contains("remove one"), "{text}");
+            assert_eq!(
+                r.git_out(&["status", "--porcelain"]),
+                "",
+                "{label} {args:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_duplicate_footnote_with_a_definition_inside_stops_the_move_and_does_not_panic() {
+    let body = "# Long\n\n## One\n\nClaim.[^n] See [x][k].\n\n[^n]: First.\n\n[^n]: Second.\n\n    [k]: a.md\n\n## Two\n\nText.\n";
+    let r = long_project(body);
+    let (code, out, err) = r.run(&["mv", "procedures/long", "--split"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(!format!("{out}{err}").contains("panicked"), "{out}{err}");
+    assert_eq!(r.git_out(&["status", "--porcelain"]), "");
+}
+
+#[test]
+fn adopt_split_keeps_the_definitions_of_a_document_that_links_to_the_part() {
+    let budgets = "\n[budgets]\nrequirements = { soft = 100, hard = 200 }\n";
+    let fill = "The pump controller reads the level of the tank at each step. ".repeat(4);
+    let tank = format!(
+        "# Tank\n\n## Filling\n\n- **fill-stop**: The controller SHALL stop the pump at 90 percent.\n\nUse [a][k].[^1] {fill}\n\n## Draining\n\n- **drain-stop**: The controller SHALL close the drain at 10 percent.\n\n{fill}\n\n[k]: ../procedures/prime.md\n\n[^1]: Tank note.\n"
+    );
+    let by = "# By\n\nSee [f](../requirements/tank.md#filling), [v][k].[^1]\n\n[k]: valves.md\n\n[^1]: By note.\n";
+    let r = project(
+        "standard",
+        budgets,
+        &[
+            ("docs/requirements/tank.md", &doc(&tank)),
+            (
+                "docs/notes/by.md",
+                &format!("---\ntype: research\n---\n{by}"),
+            ),
+            (
+                "docs/notes/valves.md",
+                "---\ntype: research\n---\n# V\n\n## T\n\nText.\n",
+            ),
+            (
+                "docs/procedures/prime.md",
+                &doc("# Prime\n\n## Steps\n\nGo.\n"),
+            ),
+        ],
+    );
+    let file = answers_file(
+        &r,
+        "[split]\n\"requirements/tank\" = \"split\"\n[budgets]\nhold = true\n",
+    );
+    let (code, out, err) = r.run(&["adopt", "--answers", &file]);
+    assert_eq!(code, 0, "{out}{err}");
+    let text = r.read("docs/notes/by.md");
+    assert!(text.contains("\n[k]: valves.md\n"), "{text}");
+    assert!(text.contains("\n[^1]: By note.\n"), "{text}");
+    assert!(
+        !text.contains("Tank note") && !text.contains("prime.md"),
+        "{text}"
+    );
 }
