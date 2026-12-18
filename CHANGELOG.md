@@ -12,7 +12,7 @@ Closed hole of 0.9.3: `mv`, `history`, `new`, `init` and `eval pack` wrote files
 
 0.10.0 helps an existing project to put its documents in order, and closes 2 holes of the gate (#282, #283). [Full notes](docs/releases/0.10.0.md).
 
-Upgrade from 0.9.3: install 0.10.0, run `spec-dna upgrade --pin-file <spec-dna-pin.toml>` on a clean tree, and commit the paths that it prints.
+Upgrade from 0.9.3: install 0.10.0, run `spec-dna upgrade --pin-file <spec-dna-pin.toml>` on a clean tree, and commit the paths that it prints. The first run of each command builds the cache again once.
 
 - Added: `adopt`, `stats --order`, `mv <doc> --type`, `mv <doc> --split`, `budgets.amendment-growth`, the warning SD907, and the candidates of `adopt` in the output of `init`. `init` now adds the layer for the type of a root that the graph has no layer for, so `check` gives no SD303 for it.
 - Check your scripts: `context --query` with no target is now a search, not exit code 2. `mv --dry-run` with a form other than `--split` exits with code 2. `mv --split` asks no question. Without a terminal, `adopt` needs `--answers` or `--dry-run`. `context <target>` gives the rules and top files at most a half of the budget, as short entries over it, and `--query` uses at most 40 terms.
