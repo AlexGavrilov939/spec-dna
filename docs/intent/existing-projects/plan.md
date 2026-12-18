@@ -107,7 +107,7 @@ status: approved
 - `tests/mv_links.rs` The link and temporary-file checks of `mv` (a new file).
 - `tests/outside_helper.rs` The test of the helper that proves a write stays inside the repository (a new file).
 - `tests/common/outside.rs` The helper that proves a write stays inside the repository (a new file).
-- `tests/fixtures/upgrade/**` The synthetic projects of 0.9.3 for the `upgrade` tests (110 files, all synthetic).
+- `tests/fixtures/upgrade/**` The synthetic projects of 0.9.3 for the `upgrade` tests (99 new files and 1 changed file, all synthetic).
 
 ## Order
 
@@ -163,7 +163,7 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 - [x] t53: In the lab, run the recorded searches of the 12 lookup tasks with the binaries of 72e5c702 and of t48, with free tools only. R: the main session. Files: none: the data stays in the lab. Verify: the report gives, for each binary, the number of searches whose first 40 lines hold a section of a binding document, the number of items of `documents` in the first 40 lines, and the number of best sections that do not fit. The numbers are for the report only. The open rule of `docs/dev/0.10.0.md` reads them.
 - [x] t54: Amend ADR 0049 and ADR 0053 as the owner's decision of 2026-12-17: the rule "cheaper" was not met, and 0.10.0 has no claim about cost. R: `architect`. Files: `docs/adr/0049-the-release-condition-of-0-10-0.md`, `docs/adr/0053-rules-that-match-a-query.md`. Verify: `spec-dna check --base origin/master` gives no SD702 and no new error.
 - [x] t55: Stop `adopt` and each command that writes a document back on a file that is not UTF-8 (rule 23). R: `hygiene-engineer`. Files: `src/adopt.rs`, `src/mv.rs`, `tests/utf8_refusal.rs`. Verify: `cargo test --test utf8_refusal` passes.
-- [x] t56: Follow each written form of a link destination in `mv`, `mv --type`, `adopt`, `import` and `upgrade` (rule 24). R: `hygiene-engineer`. Files: `src/mv.rs`, `src/split.rs`, `src/parse.rs`, `tests/link_forms.rs`, `tests/link_table.rs`, `tests/mv_parts.rs`, `tests/fixtures/link_forms/table.txt`. Verify: `cargo test --test link_forms --test link_table --test mv_parts --test locked_links` passes.
+- [x] t56: Follow each written form of a link destination in `mv`, `mv --type`, `adopt`, `import` and `upgrade` (rule 24). R: `hygiene-engineer`. Files: `src/mv.rs`, `src/split.rs`, `src/parse.rs`, `tests/link_forms.rs`, `tests/link_table.rs`, `tests/mv_parts.rs`, `tests/change_model.rs`, `tests/fixtures/link_forms/table.txt`. Verify: `cargo test --test link_forms --test link_table --test mv_parts --test locked_links` passes.
 - [x] t57: Add the note of a new rule with lines that `check` does not read to `adopt` (rule 26). R: `init-engineer`. Files: `src/adopt.rs`, `tests/adopt_cli.rs`. Verify: `cargo test --test adopt_cli` passes.
 - [x] t58: Make `init` refuse a linked file and a file that is not UTF-8 before its questions (rules 23 and 25). R: `init-engineer`. Files: `src/init.rs`, `tests/init_entry_links.rs`, `docs/init.md`. Verify: `cargo test --test init_entry_links` passes.
 - [x] t59: Quote the id of the read line, add the note of a query with no term, and pin the empty line of a short entry (rule 26). R: `context-engineer`. Files: `src/context.rs`, `tests/context_short.rs`, `tests/context_search.rs`. Verify: `cargo test --test context_short --test context_search --test context_layers` passes with no change of a digest.
