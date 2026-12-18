@@ -140,7 +140,7 @@ fn move_document(
         )));
     }
     let (own_alias, add) = target_aliases(repo, config, c, d, &to_path, new_root, &new_id)?;
-    let text = read(repo, &doc.path)?;
+    let text = read_to_edit(repo, &doc.path)?;
     // Everything that can stop the move runs before the first change.
     let (text, changes) = fit_front_matter(config, doc, new_root, &to_path, text)?;
     let old_dir = parent(&doc.path);
@@ -317,6 +317,7 @@ fn moved_texts(
             let dir = parent(&o.path);
             let nt = rewrite_links(&t, dir, dir, &one, c);
             if nt != t {
+                refuse_bom(&o.path, &t)?;
                 others.push((o.path.clone(), nt));
             }
         }
@@ -458,7 +459,7 @@ pub fn set_type(
         ));
     }
     drop_ambiguous(c, &mut add, &mut changes);
-    let text = read(repo, &doc.path)?;
+    let text = read_to_edit(repo, &doc.path)?;
     let text = type_lines(config, doc, ty, &to_path, text, &mut changes)?;
     let text = add_headings(config, new_root, ty, text, &mut changes);
     let text = if add.is_empty() {
@@ -1363,9 +1364,16 @@ impl<'a> Dest<'a> {
                 slash,
             )
         } else if path.contains(['%', '<', '>', '\n', '\r'])
-            || (!self.angle && path.contains([' ', '\t', '(', ')']))
+            || (!self.angle && (path.contains([' ', '\t']) || !balanced(path)))
         {
-            encode(path, &|c| plain(c) && !c.is_whitespace(), false, None)
+            // Balanced parentheses are valid in a plain destination
+            // (CommonMark), so they stay.
+            encode(
+                path,
+                &|c| (plain(c) || (balanced(path) && (c == '(' || c == ')'))) && !c.is_whitespace(),
+                false,
+                None,
+            )
         } else {
             path.to_string()
         };
@@ -1375,6 +1383,22 @@ impl<'a> Dest<'a> {
             format!("{body}{suffix}")
         }
     }
+}
+
+/// True if each `(` of `path` has its `)` and no `)` comes first.
+fn balanced(path: &str) -> bool {
+    let mut depth = 0u32;
+    for ch in path.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' => match depth.checked_sub(1) {
+                Some(d) => depth = d,
+                None => return false,
+            },
+            _ => {}
+        }
+    }
+    depth == 0
 }
 
 /// The valid escapes of a text: the byte that each gives, and the first hex
@@ -1624,6 +1648,26 @@ pub(crate) fn read(repo: &Repo, path: &str) -> Result<String, Fatal> {
     let bytes =
         std::fs::read(repo.root.join(path)).map_err(|e| Fatal::Io(format!("{path}: {e}")))?;
     String::from_utf8(bytes).map_err(|_| not_utf8(path))
+}
+
+/// Reads a document that the command edits. A file that starts with a byte
+/// order mark (BOM) stops the command: the reader of the front matter does not
+/// read a front matter after a BOM, so an edit would put a new front matter
+/// before the BOM or leave the old one as body text.
+pub(crate) fn read_to_edit(repo: &Repo, path: &str) -> Result<String, Fatal> {
+    let text = read(repo, path)?;
+    refuse_bom(path, &text)?;
+    Ok(text)
+}
+
+/// The stop for a text that starts with a BOM (exit code 4, nothing written).
+pub(crate) fn refuse_bom(path: &str, text: &str) -> Result<(), Fatal> {
+    if text.starts_with('\u{feff}') {
+        return Err(Fatal::Io(format!(
+            "{path}: the file starts with a byte order mark (BOM), so spec-dna reads no front matter in it and the command cannot edit it; remove the BOM, commit, then run the command again"
+        )));
+    }
+    Ok(())
 }
 
 /// The stop for a file that is not valid UTF-8: a text of it would have U+FFFD
@@ -1886,6 +1930,42 @@ mod tests {
             "",
         ]
         .join("\n");
+        assert_eq!(rewrite_links(&text, "docs/a", "docs/a", &moves, &c), want);
+    }
+
+    #[test]
+    fn a_rewrite_reads_parentheses_fences_and_code_as_check_does() {
+        // `import` and `upgrade` call `rewrite_links` too.
+        let c = corpus(&[("docs/a/x(1).md", "# X\n"), ("docs/a/z.md", "# Z\n")]);
+        let moves: std::collections::HashMap<String, String> =
+            [("docs/a/x(1).md".to_string(), "docs/b/y.md".to_string())].into();
+        let text = [
+            "[a](x(1).md) [b](<x(1).md> \"t\") [c](x%281%29.md#k) [d](z.md) ![e](x(1).md)",
+            "[r]: x(1).md \"t\"",
+            "`[f](x(1).md)` and ``[g](x(1).md)``",
+            "````",
+            "[h](x(1).md)",
+            "```",
+            "[i](x(1).md)",
+            "````",
+            "~~~",
+            "[j](x(1).md)",
+            "~~~",
+            "    [k](x(1).md)",
+            "",
+            "<div>[l](x(1).md)</div>",
+            "",
+            "[m](x(1).md)",
+            "",
+        ]
+        .join("\n");
+        let want = text
+            .replace("[a](x(1).md)", "[a](../b/y.md)")
+            .replace("[b](<x(1).md>", "[b](<../b/y.md>")
+            .replace("[c](x%281%29.md#k)", "[c](../b/y.md#k)")
+            .replace("![e](x(1).md)", "![e](../b/y.md)")
+            .replace("[r]: x(1).md", "[r]: ../b/y.md")
+            .replace("[m](x(1).md)", "[m](../b/y.md)");
         assert_eq!(rewrite_links(&text, "docs/a", "docs/a", &moves, &c), want);
     }
 

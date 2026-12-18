@@ -2397,6 +2397,12 @@ fn pre_commit_append(text: &str) -> Option<String> {
     Some(format!("{t}{block}"))
 }
 
+/// The workflow of the check, the file of the `pre-commit` hook and the file of
+/// the `husky` hook. `ci_changes` writes them, and `writable_paths` lists them.
+const CI_WORKFLOW: &str = ".github/workflows/spec-dna.yml";
+const PRE_COMMIT_FILE: &str = ".pre-commit-config.yaml";
+const HUSKY_FILE: &str = ".husky/pre-commit";
+
 /// The CI and hook files, and the text to add manually.
 fn ci_changes(repo: &Repo, plan: &Plan) -> (Vec<Change>, Vec<String>) {
     let mut out = Vec::new();
@@ -2404,7 +2410,7 @@ fn ci_changes(repo: &Repo, plan: &Plan) -> (Vec<Change>, Vec<String>) {
     let read = |p: &str| std::fs::read_to_string(repo.root.join(p)).ok();
     match plan.ci.as_str() {
         "github" => {
-            let path = ".github/workflows/spec-dna.yml";
+            let path = CI_WORKFLOW;
             let text = github_workflow(&plan.base);
             match read(path) {
                 None => out.push(Change {
@@ -2431,7 +2437,7 @@ fn ci_changes(repo: &Repo, plan: &Plan) -> (Vec<Change>, Vec<String>) {
     }
     match plan.hook.as_str() {
         "pre-commit" => {
-            let path = ".pre-commit-config.yaml";
+            let path = PRE_COMMIT_FILE;
             let old = read(path).unwrap_or_default();
             if old.contains("entry: spec-dna check") {
                 out.extend(hook_upgrade(&disk(repo), path));
@@ -2459,7 +2465,7 @@ fn ci_changes(repo: &Repo, plan: &Plan) -> (Vec<Change>, Vec<String>) {
             }
         }
         "husky" => {
-            let path = ".husky/pre-commit";
+            let path = HUSKY_FILE;
             let old = read(path).unwrap_or_default();
             if old.lines().any(|l| l.trim() == "spec-dna check") {
                 out.extend(hook_upgrade(&disk(repo), path));
@@ -5166,52 +5172,102 @@ fn refuse_change_links(repo: &Repo, changes: &[Change]) -> Result<(), Fatal> {
     refuse_path_links(repo, &paths)
 }
 
-/// The files that `init` can write whatever the answers are: the
-/// configuration, the 2 files of the adapter lines and the adapter skill. A
-/// link in the path of one of them (`.claude`, `.claude/skills` and
-/// `.claude/skills/spec-dna` too) stops `init`.
-fn entry_paths() -> Vec<&'static str> {
-    let mut paths = vec![config::FILE_NAME];
-    paths.extend(adapters::PATHS);
-    paths
+/// Each file that `init` can write or change, whatever the profile, the flags
+/// and the answers are. The list has the configuration, the files of the
+/// adapters, each file of the harness (from `harness::every_generated_path`,
+/// which reads the same table as the plan of the harness), the CI file, the
+/// files of the hooks and the files of the evals. The copies in `.agents/` are
+/// not in it: they have their own rule, and a project with no key
+/// `agents-skills` keeps its folder `.agents/`.
+fn writable_paths() -> Vec<String> {
+    let mut all: Vec<String> = vec![config::FILE_NAME.to_string()];
+    all.extend(adapters::PATHS.map(String::from));
+    all.extend(harness::every_generated_path());
+    all.extend([CI_WORKFLOW, PRE_COMMIT_FILE, HUSKY_FILE].map(String::from));
+    for dir in [config::DEFAULT_EVALS_DIR, ".spec-dna/evals"] {
+        all.extend(evals::skeleton_paths(dir));
+    }
+    all.retain(|p| !p.starts_with(harness::NEUTRAL_DIR) && !p.starts_with(".agents/"));
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|p| seen.insert(p.clone()));
+    all
 }
 
-/// Stops `init` at once if one of its entry files is, or goes through, a link.
-/// The check runs before `init` reads the configuration, asks a question or
-/// reads an answer file, so a refusal asks nothing and changes nothing. The
-/// check does not wait for the answers: it cannot know which adapters the
-/// answers choose, so it refuses a link in any entry file. The paths that
-/// depend on the answers (the roots, the CI file, the harness files) stay in
-/// the later check of the changes.
+/// Stops `init` at once if a file that it writes is, or goes through, a link,
+/// or is a file that `init` cannot read as UTF-8 text. The check runs before
+/// `init` reads the configuration, asks a question or reads an answer file, so
+/// a refusal asks nothing and changes nothing. It does not wait for the
+/// answers: it cannot know which files the answers choose, so it checks each
+/// file of `writable_paths`, and the folders above it.
 fn refuse_entry_links(repo: &Repo) -> Result<(), Fatal> {
-    refuse_path_links(repo, &entry_paths())?;
-    refuse_not_utf8(repo)
+    let paths = writable_paths();
+    let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+    refuse_path_links(repo, &refs)?;
+    refuse_unreadable_text(repo, &paths)
 }
 
-/// The files that `init` reads as text and can change. A lossy read of one of
-/// them would replace it with the generated text.
-const TEXT_FILES: [&str; 6] = [
-    adapters::AGENTS,
-    adapters::CLAUDE,
-    "REVIEW.md",
-    ".claude/settings.json",
-    ".pre-commit-config.yaml",
-    ".husky/pre-commit",
-];
-
-/// Stops `init` if a file of `TEXT_FILES` is not valid UTF-8. A lossy read
-/// would replace the file with the generated text, or change each byte that is
-/// no UTF-8 into U+FFFD. The stop comes before the first question and before
-/// the first write. A file that is absent or cannot be read is no case of this
-/// stop.
-fn refuse_not_utf8(repo: &Repo) -> Result<(), Fatal> {
-    let bad: Vec<String> = TEXT_FILES
+/// The files of the project that `init` reads as text, and does not write: the
+/// agent files in `.claude/agents/` and the skill files in `.claude/skills/`.
+/// `init` reads them to find a name that two files use, so it must not treat
+/// one that it cannot read as absent.
+fn read_only_text_files(repo: &Repo) -> Vec<String> {
+    let names = |dir: &str| -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(repo.root.join(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        names.sort();
+        names
+    };
+    let mut out: Vec<String> = names(harness::AGENTS_DIR)
         .into_iter()
-        .filter(|p| {
-            std::fs::read(repo.root.join(p)).is_ok_and(|b| std::str::from_utf8(&b).is_err())
-        })
-        .map(|p| format!("`{p}`"))
+        .map(|n| format!("{}{n}", harness::AGENTS_DIR))
         .collect();
+    out.extend(
+        names(harness::SKILLS_DIR)
+            .into_iter()
+            .map(|n| format!("{}{n}/SKILL.md", harness::SKILLS_DIR)),
+    );
+    out.retain(|p| harness::wanted(p));
+    out
+}
+
+/// Stops `init` if a file of `paths`, or a file of the project that `init`
+/// reads, exists and is not valid UTF-8 or cannot be read. A lossy read would
+/// replace the file with the generated text, or change each byte that is no
+/// UTF-8 into U+FFFD, and an error of the read would make the file look absent.
+/// A path that is not a file is no case of this stop.
+fn refuse_unreadable_text(repo: &Repo, paths: &[String]) -> Result<(), Fatal> {
+    let mut bad = Vec::new();
+    let mut unreadable = Vec::new();
+    let mut all: Vec<String> = paths.to_vec();
+    all.extend(read_only_text_files(repo));
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|p| seen.insert(p.clone()));
+    for p in &all {
+        let full = repo.root.join(p);
+        if !std::fs::symlink_metadata(&full).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        match std::fs::read(&full) {
+            Ok(b) if std::str::from_utf8(&b).is_err() => bad.push(format!("`{p}`")),
+            Ok(_) => {}
+            Err(e) => unreadable.push(format!("`{p}` ({e})")),
+        }
+    }
+    if !unreadable.is_empty() {
+        return Err(Fatal::Refused(format!(
+            "{} cannot be read, and init does not treat a file that exists as absent; make the {} readable, then run `spec-dna init` again. init changes nothing",
+            unreadable.join(", "),
+            if unreadable.len() == 1 {
+                "file"
+            } else {
+                "files"
+            },
+        )));
+    }
     if bad.is_empty() {
         return Ok(());
     }

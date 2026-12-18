@@ -196,6 +196,12 @@ fn plan(
             .get(p)
             .map_or_else(|| read(repo, p), |t| Ok(t.clone()))
     };
+    // A document that the move edits: a BOM stops the move.
+    let load_edit = |p: &str| {
+        let text = load(p)?;
+        crate::mv::refuse_bom(p, &text)?;
+        Ok::<String, Fatal>(text)
+    };
     let first_doc = parts[0].doc();
     let (dest_doc, to_path, to_id, to_type) = destination(repo, config, c, first_doc, dest, opts)?;
     let created = dest_doc.is_none();
@@ -333,7 +339,7 @@ fn plan(
         let doc = p.doc();
         let d = &c.docs[doc as usize];
         if !texts.contains_key(&d.path) {
-            texts.insert(d.path.clone(), load(&d.path)?);
+            texts.insert(d.path.clone(), load_edit(&d.path)?);
         }
         let text = &texts[&d.path];
         match *p {
@@ -406,7 +412,7 @@ fn plan(
     for (&doc, moving) in &moved_keys {
         let d = &c.docs[doc as usize];
         if !texts.contains_key(&d.path) {
-            texts.insert(d.path.clone(), load(&d.path)?);
+            texts.insert(d.path.clone(), load_edit(&d.path)?);
         }
         let text = &texts[&d.path];
         let names = &config.roots[d.root].companion_sections[d.ty as usize];
@@ -508,7 +514,7 @@ fn plan(
         }
         Some(t) => {
             let d = &c.docs[t as usize];
-            let text = load(&d.path)?;
+            let text = load_edit(&d.path)?;
             let text = map_links(&text, &|l| {
                 retarget(l, &d.path, &d.path, &moved_anchors, &to_path, c)
             });
@@ -544,6 +550,7 @@ fn plan(
             retarget(l, &o.path, &o.path, &moved_anchors, &to_path, c)
         });
         if nt != t {
+            crate::mv::refuse_bom(&o.path, &t)?;
             changed.insert(o.path.clone(), nt);
         }
     }
@@ -1434,67 +1441,90 @@ fn shift_headings(text: &str, delta: i32) -> String {
 }
 
 /// The length of the link destination that starts `s`. A destination in angle
-/// brackets ends after its `>`, and it can hold spaces. Another ends before a
-/// `)` or a white space. A `<` with no `>` on the line is the start of a plain
-/// destination.
-fn dest_len(s: &str) -> usize {
+/// brackets ends after its `>`, and it can hold spaces and parentheses. A
+/// `<` with no `>` on the line is the start of a plain destination. A plain
+/// destination of an inline link ends at a white space or at the `)` that has
+/// no `(` before it, so it can hold balanced parentheses (CommonMark). The
+/// destination of a reference definition ends at a white space.
+fn dest_len(s: &str, inline: bool) -> usize {
     if s.starts_with('<')
         && let Some(i) = s.find(['>', '\n'])
         && s.as_bytes()[i] == b'>'
     {
         return i + 1;
     }
-    s.find(|ch: char| ch == ')' || ch.is_whitespace())
-        .unwrap_or(s.len())
+    let mut depth = 0u32;
+    let mut escaped = false;
+    for (i, ch) in s.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => escaped = true,
+            '(' => depth += 1,
+            ')' if inline && depth == 0 => return i,
+            ')' => depth = depth.saturating_sub(1),
+            c if c.is_whitespace() => return i,
+            _ => {}
+        }
+    }
+    s.len()
 }
 
-/// Applies `f` to each Markdown link destination outside code blocks: inline
-/// links and images (`](dest)`) and reference definitions (`[label]: dest`).
-/// A destination in angle brackets is one text with its brackets. A title
-/// after the destination is no part of it. `f` returns the new destination, or
-/// `None` to keep it.
+/// Applies `f` to each Markdown link destination outside code: inline links and
+/// images (`](dest)`) and reference definitions (`[label]: dest`). The text
+/// that `check` reads as code (a code span, a code block with a fence of any
+/// length or with an indent, HTML) is no link: see `parse::code_ranges`. A
+/// destination in angle brackets is one text with its brackets. A title after
+/// the destination is no part of it. `f` returns the new destination, or `None`
+/// to keep it.
 pub fn map_links(text: &str, f: &dyn Fn(&str) -> Option<String>) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut fence: Option<&str> = None;
+    let code = crate::parse::code_ranges(text);
+    let in_code = |at: usize| {
+        let i = code.partition_point(|r| r.end <= at);
+        code.get(i).is_some_and(|r| r.start <= at)
+    };
     // Writes the white space that stands before a destination, then the
-    // destination, and returns the rest of the line.
-    let one = |out: &mut String, from: &'_ str| {
+    // destination, and returns the length of both.
+    let one = |out: &mut String, from: &str, inline: bool| {
         let pad = from.len() - from.trim_start_matches([' ', '\t']).len();
         let (pad, from) = from.split_at(pad);
-        let end = dest_len(from);
+        let end = dest_len(from, inline);
         let d = &from[..end];
         out.push_str(pad);
         out.push_str(&f(d).unwrap_or_else(|| d.to_string()));
         end + pad.len()
     };
+    let mut line_start = 0;
     for line in text.split_inclusive('\n') {
+        let at = line_start;
+        line_start += line.len();
+        if in_code(at) && in_code(at + line.trim_end().len().saturating_sub(1)) {
+            out.push_str(line);
+            continue;
+        }
         let t = line.trim_start();
-        if let Some(fe) = fence {
-            if t.starts_with(fe) {
-                fence = None;
-            }
-            out.push_str(line);
-            continue;
-        }
-        if t.starts_with("```") || t.starts_with("~~~") {
-            fence = Some(&t[..3]);
-            out.push_str(line);
-            continue;
-        }
         let mut rest = line;
         if t.starts_with('[')
+            && !in_code(at + line.len() - t.len())
             && let Some(i) = t.find("]: ")
         {
             let lead = line.len() - t.len() + i + 3;
             out.push_str(&line[..lead]);
             rest = &line[lead..];
-            let used = one(&mut out, rest);
+            let used = one(&mut out, rest, false);
             rest = &rest[used..];
         }
         while let Some(i) = rest.find("](") {
+            let here = at + line.len() - rest.len() + i;
             out.push_str(&rest[..i + 2]);
             rest = &rest[i + 2..];
-            let used = one(&mut out, rest);
+            if in_code(here) {
+                continue;
+            }
+            let used = one(&mut out, rest, true);
             rest = &rest[used..];
         }
         out.push_str(rest);

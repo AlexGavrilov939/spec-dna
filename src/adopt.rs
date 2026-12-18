@@ -1132,11 +1132,20 @@ fn notes(s: &State, plan: &Plan, after: &Corpus) -> Vec<String> {
         if n > 5 {
             lines.push("...".to_string());
         }
+        // With SD806 off in the configuration, `check` gives nothing.
+        let gives = s
+            .cfg
+            .severity(
+                crate::diag::Code::RequirementsUnrecognized,
+                s.cfg.root_of(&x.to),
+            )
+            .is_some();
         out.push(format!(
-            "{} has {n} {} with a `legacy-keys` token that `check` does not read as a requirement ({}), so `check` gives SD806 and `stats --order` counts {} as unread; write each requirement as a list item that starts with its bold key",
+            "{} has {n} {} with a `legacy-keys` token that `check` does not read as a requirement ({}), so {}`stats --order` counts {} as unread; write each requirement as a list item that starts with its bold key",
             x.to,
             if n == 1 { "line" } else { "lines" },
             lines.join(", "),
+            if gives { "`check` gives SD806 and " } else { "" },
             if n == 1 { "it" } else { "them" },
         ));
     }

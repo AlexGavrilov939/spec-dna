@@ -221,3 +221,75 @@ fn upgrade_and_refresh_keep_the_bytes_of_a_file_that_is_no_utf8() {
     let (code, out) = keeps_bytes(&r, &["refresh", "--all"]);
     assert_eq!(code, 0, "{out}");
 }
+
+// --- A file with a byte order mark (BOM). ---
+
+const BOM_DOC: &str = "\u{feff}---\nstatus: active\n---\n# Bom\n\n## Notes\n\nOpen the outlet.\n";
+
+fn bom_project() -> Repo {
+    let r = Repo::with_config(CONFIG);
+    r.write("docs/procedures/deploy-rules.md", DEPLOY);
+    r.write("docs/procedures/bom.md", BOM_DOC);
+    r.write(
+        "docs/notes/bomlink.md",
+        "\u{feff}---\ntype: research\n---\n# Link\n\n## Text\n\nSee [d](../procedures/deploy-rules.md).\n",
+    );
+    r
+}
+
+/// A run that stops with exit code 4 and names the BOM, and that changes no
+/// file.
+fn stops_on_bom(r: &Repo, args: &[&str], path: &str) {
+    r.commit("base");
+    let before = tree_bytes(&r.dir);
+    let (code, out, err) = r.run(args);
+    let said = format!("{out}{err}");
+    assert_eq!(code, 4, "{args:?}: {said}");
+    assert!(
+        said.contains(&format!("{path}: the file starts with a byte order mark")),
+        "{args:?}: {said}"
+    );
+    assert_eq!(tree_bytes(&r.dir), before, "{args:?}");
+    assert_eq!(staged(r), "");
+}
+
+#[test]
+fn mv_stops_on_a_document_with_a_bom_that_it_must_edit() {
+    for (args, path) in [
+        (
+            vec!["mv", "procedures/bom", "procedures/deep/bom2"],
+            "docs/procedures/bom.md",
+        ),
+        (
+            vec!["mv", "procedures/bom", "--type", "rule"],
+            "docs/procedures/bom.md",
+        ),
+        // The destination of a section move.
+        (
+            vec!["mv", "procedures/deploy-rules#steps", "procedures/bom"],
+            "docs/procedures/bom.md",
+        ),
+        // A document that links to the moved document and must change.
+        (
+            vec!["mv", "procedures/deploy-rules", "procedures/deep/d2"],
+            "docs/notes/bomlink.md",
+        ),
+    ] {
+        let r = bom_project();
+        stops_on_bom(&r, &args, path);
+    }
+}
+
+#[test]
+fn mv_moves_a_document_beside_a_document_with_a_bom_that_it_does_not_edit() {
+    let r = bom_project();
+    // The BOM file has no link to this document, so the move does not edit it.
+    r.write(
+        "docs/procedures/free.md",
+        "---\nstatus: active\n---\n# Free\n\n## Steps\n\nOpen.\n",
+    );
+    r.commit("base");
+    let (code, out, err) = r.run(&["mv", "procedures/free", "procedures/deep/free2"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(r.read("docs/procedures/bom.md"), BOM_DOC);
+}

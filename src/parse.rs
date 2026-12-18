@@ -300,6 +300,38 @@ pub struct Req {
     pub sentence: Range<u32>,
 }
 
+/// The byte ranges of `text` in which `check` reads no link: code spans, code
+/// blocks (fenced and indented) and HTML. It uses the reader of `parse`, so a
+/// command that edits link destinations (`mv`, `adopt`) treats as a link the
+/// same text as `check` does. The front matter is not in a range. The ranges
+/// are in the order of the text.
+pub fn code_ranges(text: &str) -> Vec<Range<usize>> {
+    let body_start = frontmatter::split(text).map_or(0, |(_, start)| start);
+    let opts = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_WIKILINKS;
+    let mut out: Vec<Range<usize>> = Vec::new();
+    let mut depth = 0u32;
+    for (ev, range) in Parser::new_ext(&text[body_start..], opts).into_offset_iter() {
+        let range = range.start + body_start..range.end + body_start;
+        match ev {
+            // A block holds its inner events: only the outer range counts.
+            Event::Start(Tag::CodeBlock(_) | Tag::HtmlBlock) => {
+                if depth == 0 {
+                    out.push(range);
+                }
+                depth += 1;
+            }
+            Event::End(TagEnd::CodeBlock | TagEnd::HtmlBlock) => depth = depth.saturating_sub(1),
+            Event::Code(_) | Event::InlineHtml(_) | Event::Html(_) if depth == 0 => out.push(range),
+            _ => {}
+        }
+    }
+    out
+}
+
 pub fn parse(text: &str) -> ParsedDoc {
     let mut doc = ParsedDoc::default();
     let lines = LineIndex::new(text);

@@ -160,9 +160,9 @@ Then `init` asks at most 14 questions, with the found values as defaults. Questi
 
 `--dry-run` shows this preview only. Without a terminal, `init` uses the defaults. `init` never edits a document. [init.md](init.md) gives the details.
 
-Before it reads the configuration, asks a question or reads an answer file, `init` checks 4 files: `spec-dna.toml`, `AGENTS.md`, `CLAUDE.md` and `.claude/skills/spec-dna/SKILL.md`. If one of them is, or goes through, a symbolic link (also `.claude`, `.claude/skills` or `.claude/skills/spec-dna`), `init` names the link, asks no question, writes nothing and exits with code 1 ([Writes and symbolic links](#writes-and-symbolic-links)). This is true also for a link that points outside the repository, for a link that points to nothing, and with `--dry-run`, `--json`, `--non-interactive`, `--answers` and `--reconfigure`. The check does not wait for the answers, so a link at `CLAUDE.md` stops `init` also when the answers do not choose that adapter.
+Before it reads the configuration, asks a question or reads an answer file, `init` checks each file that it can write, for each profile and each answer, and each folder in the path of these files: `spec-dna.toml`, `AGENTS.md`, `CLAUDE.md`, the agent files `.claude/agents/*.md` (also `model-team.md`), the skill files `.claude/skills/*/SKILL.md`, `.claude/settings.json`, `REVIEW.md`, `.github/workflows/spec-dna.yml`, `.github/workflows/agent-evals.yml`, `.pre-commit-config.yaml`, `.husky/pre-commit` and the starter files of the evals (`evals/` or `.spec-dna/evals/`). If one of them is, or goes through, a symbolic link, `init` names the link, asks no question, writes nothing and exits with code 1 ([Writes and symbolic links](#writes-and-symbolic-links)). This is true also for a link that points outside the repository, for a link that points to nothing, and with `--dry-run`, `--json`, `--non-interactive`, `--answers` and `--reconfigure`. The check does not wait for the answers, so a link at `REVIEW.md` stops `init` also when the answers do not write that file.
 
-The same check stops `init` with exit code 1 if `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `.claude/settings.json`, `.pre-commit-config.yaml` or `.husky/pre-commit` is not valid UTF-8. The message names each such file, and `init` asks and writes nothing.
+The same check stops `init` with exit code 1 if one of these files, or an agent file or skill file of the project, exists and is not valid UTF-8 or cannot be read. The message names each such file, and `init` asks and writes nothing.
 
 `--approver <e-mail>` gives an approver for `[change] approvers`. The flag can repeat, and `--approver=<e-mail>` is the same. A new configuration and `--reconfigure` read it. The e-mail of an agent or a bot, such as `noreply@anthropic.com`, gives exit code 2 and writes nothing. The answers key `approvers` has the same effect. Without a flag, an answer or a person to list, `init` writes `approval = "base"` and a note ([init.md](init.md#the-approvers)).
 
@@ -2381,13 +2381,18 @@ The document keeps what the old root gave it:
 - with an anchor: `[x](a.md#steps)`;
 - with a title: `[x](a.md "t")` and `[x](<a.md> 'title')`;
 - as a reference definition: `[x]: <a.md>` and `[x]: a.md "t"`;
-- as an image: `![i](a.md)`.
+- as an image: `![i](a.md)`;
+- with parentheses in the name: `[x](a(1).md)` (balanced parentheses), `[x](<a(1).md>)` and `[x](a%281%29.md)`.
+
+`mv` reads as a link what `check` reads as a link. A text that looks like a link in a code span, in a code block (a fence of 3 or more backticks or tildes, or an indent of 4 spaces) or in an HTML block is no link, so `mv` does not change it and does not list it.
 
 `mv` decodes the destination to a path before it compares the path with the moved file. It writes the new path in the style of the old destination: it keeps the angle brackets, the anchor and the title. If the old destination has percent-encoding, the new path has it too, with the case of the old hex digits and `%2F` for each slash if the old destination has `%2F`. A character of the new path that needs no escape stays as it is. A new path with a space gets `%20` in a destination with no angle brackets.
 
 In the locked text of an accepted decision, a destination in each of these forms is a rename in the same cases as a plain destination. `mv` changes a destination that does not name the moved file or section in no byte.
 
 If a document that `mv`, `index` or `history` must read as text is not valid UTF-8, the command stops with exit code 4 and names the path. It changes no file. A write would change each byte that is no UTF-8 into the replacement character (U+FFFD). Convert the file to UTF-8, commit, and run the command again.
+
+If a document that `mv` must edit starts with a byte order mark (BOM), the command stops with exit code 4, names the path and changes no file. This covers the moved document, the document of a type change, the destination and the source of a section move, and each document whose link the move changes. The reader of the front matter does not read a front matter after a BOM, so an edit would damage the file. Remove the BOM, commit, and run the command again. A BOM file that the move does not edit is no reason to stop.
 
 ### Split a document by its sections
 
@@ -3136,7 +3141,7 @@ In a locked text, `adopt` changes a link destination only for a rename of the ch
 
 `adopt` follows a link in each form that [`mv`](#mv) follows ([The forms of a link destination](#the-forms-of-a-link-destination)).
 
-If a document becomes a rule, and 1 line or more of it have a token of a `legacy-keys` pattern that `check` does not read as a requirement, `check` gives SD806 for it, and `stats --order` counts these lines as unread. This is the case for a document with no list item that starts with a bold key. A `note:` line names each such document, with the number of its lines, the first 5 line numbers of the new file and the token of each. Write each requirement as a list item that starts with its bold key. `--json` has the line in `notes`.
+If a document becomes a rule, and 1 line or more of it have a token of a `legacy-keys` pattern that `check` does not read as a requirement, `check` gives SD806 for it, and `stats --order` counts these lines as unread. This is the case for a document with no list item that starts with a bold key. A `note:` line names each such document, with the number of its lines, the first 5 line numbers of the new file and the token of each. If SD806 is off in the configuration, the line does not say that `check` gives SD806. Write each requirement as a list item that starts with its bold key. `--json` has the line in `notes`.
 
 The line ends and the first character of a file stay as they are. If a file has CRLF at each line end, the lines that `adopt` adds have CRLF. If a file that `adopt` must edit starts with a byte order mark (BOM), the command stops with exit code 1 and names the file. The reader of the front matter does not read a front matter after a BOM. Remove the BOM, commit, and run `adopt` again.
 

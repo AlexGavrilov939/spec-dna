@@ -1624,3 +1624,26 @@ fn a_locked_link_in_angle_brackets_or_with_escapes_that_is_no_rename_stays_and_i
     let (_, out, err) = r.run(&["check", "--staged"]);
     assert!(!out.contains("SD405"), "{out}{err}");
 }
+
+#[test]
+fn the_note_of_unread_lines_has_no_sd806_when_the_rule_is_off() {
+    let r = keyed(true);
+    let cfg = r
+        .read("spec-dna.toml")
+        .replace("SD608 = \"off\"\n", "SD608 = \"off\"\nSD806 = \"off\"\n");
+    r.write("spec-dna.toml", &cfg);
+    r.commit("off");
+    let file = answers(&r, KEYED_ANSWERS);
+    let (code, out, err) = adopt(&r, &["--dry-run", "--answers", &file]);
+    assert_eq!(code, 0, "{out}{err}");
+    let note = out
+        .lines()
+        .find(|l| l.starts_with("note: docs/rules/keyed.md"))
+        .unwrap_or_else(|| panic!("no note: {out}"));
+    assert!(!note.contains("SD806"), "{note}");
+    assert!(
+        note.contains("`stats --order` counts them as unread"),
+        "{note}"
+    );
+    assert!(note.contains("line 12: `R-12`"), "{note}");
+}

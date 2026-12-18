@@ -346,3 +346,179 @@ fn a_section_move_follows_the_anchor_forms_too() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert_clean(&r);
 }
+
+// --- A name with parentheses, fences and code spans, and a BOM. ---
+
+/// The forms of a link to the document `procedures/a(1)`, each in a research
+/// document and in an accepted decision. `{P}` is the new path of the target
+/// without `.md`, and `{E}` the same with `%28` and `%29`. Each form is the only link of its document.
+const PARENS: &[(&str, &str, &str)] = &[
+    (
+        "inline",
+        "See [a](../procedures/a(1).md).\n",
+        "See [a]({P}.md).\n",
+    ),
+    (
+        "inline-anchor",
+        "See [a](../procedures/a(1).md#steps \"t\").\n",
+        "See [a]({P}.md#steps \"t\").\n",
+    ),
+    (
+        "angle",
+        "See [a](<../procedures/a(1).md>).\n",
+        "See [a](<{P}.md>).\n",
+    ),
+    (
+        "escape",
+        "See [a](../procedures/a%281%29.md).\n",
+        "See [a]({E}.md).\n",
+    ),
+    (
+        "definition",
+        "See [r].\n\n[r]: ../procedures/a(1).md\n",
+        "See [r].\n\n[r]: {P}.md\n",
+    ),
+    (
+        "definition-angle",
+        "See [r].\n\n[r]: <../procedures/a(1).md> \"t\"\n",
+        "See [r].\n\n[r]: <{P}.md> \"t\"\n",
+    ),
+];
+
+fn parens_project(branch: &str) -> Repo {
+    let r = Repo::with_config(CONFIG);
+    r.write(
+        "docs/procedures/a(1).md",
+        "---\nstatus: active\n---\n# A\n\n## Steps\n\nOpen the inlet.\n",
+    );
+    for (n, text, _) in PARENS {
+        r.write(
+            &format!("docs/notes/{n}.md"),
+            &format!("---\ntype: research\n---\n# Note {n}\n\n## Text\n\n{text}"),
+        );
+        r.write(
+            &format!("docs/decisions/{n}.md"),
+            &format!(
+                "---\nstatus: accepted\n---\n# Kind {n}\n\n## Decision Outcome\n\nUse it.\n\n{text}"
+            ),
+        );
+    }
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["switch", "-q", "-c", branch]);
+    r
+}
+
+/// `new` is the new path without `.md`, as the other documents write it, and
+/// `esc` its form with `%28` and `%29`.
+fn assert_parens(r: &Repo, new: &str, esc: &str) {
+    let mut wrong = Vec::new();
+    for (n, _, want) in PARENS {
+        let want = want.replace("{P}", new).replace("{E}", esc);
+        for dir in ["notes", "decisions"] {
+            let got = r.read(&format!("docs/{dir}/{n}.md"));
+            if !got.ends_with(&want) {
+                wrong.push(format!("docs/{dir}/{n}.md: want `{want}` in `{got}`"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_clean(r);
+}
+
+#[test]
+fn mv_follows_a_name_with_parentheses_in_each_form() {
+    let r = parens_project("work");
+    let (code, out, err) = r.run(&["mv", "procedures/a(1)", "procedures/deep/moved"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_parens(&r, "../procedures/deep/moved", "../procedures/deep/moved");
+}
+
+#[test]
+fn mv_type_and_adopt_follow_a_name_with_parentheses_in_each_form() {
+    let r = parens_project("work");
+    let (code, out, err) = r.run(&["mv", "procedures/a(1)", "--type", "rule"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_parens(&r, "../rules/a(1)", "../rules/a%281%29");
+    let r = parens_project("adopt");
+    let file = answers(&r, "[types]\n\"procedures/a(1)\" = \"rule\"\n");
+    let (code, out, err) = r.run(&["adopt", "--answers", &file]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_parens(&r, "../rules/a(1)", "../rules/a%281%29");
+}
+
+fn prime_project(body: &str) -> Repo {
+    let r = Repo::with_config(CONFIG);
+    r.write(
+        "docs/procedures/prime.md",
+        "---\nstatus: active\n---\n# Prime\n\n## Steps\n\nOpen the inlet.\n",
+    );
+    r.write(
+        "docs/notes/n.md",
+        &format!("---\ntype: research\n---\n# Note\n\n## Text\n\n{body}"),
+    );
+    r.write(
+        "docs/decisions/d.md",
+        &format!("---\nstatus: accepted\n---\n# Kind\n\n## Decision Outcome\n\nUse it.\n\n{body}"),
+    );
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["switch", "-q", "-c", "work"]);
+    r
+}
+
+/// Moves `procedures/prime` with `mv`, `mv --type` and `adopt`. The body of
+/// each document has `{P}` for the destination of the target (without `.md`)
+/// that must follow the move, and `{O}` for one that must stay as it is (a
+/// text that `check` reads as code). After the move, the body has the new
+/// destination, and `check` passes.
+fn follows_in(body: &str) {
+    let old = "../procedures/prime";
+    let runs: [(&[&str], &str); 3] = [
+        (
+            &["mv", "procedures/prime", "procedures/prime2"],
+            "../procedures/prime2",
+        ),
+        (
+            &["mv", "procedures/prime", "--type", "rule"],
+            "../rules/prime",
+        ),
+        (&["adopt"], "../rules/prime"),
+    ];
+    for (args, new) in runs {
+        let r = prime_project(&body.replace("{P}", old).replace("{O}", old));
+        let file = answers(&r, "[types]\n\"procedures/prime\" = \"rule\"\n");
+        let mut all: Vec<&str> = args.to_vec();
+        if args[0] == "adopt" {
+            all.extend(["--answers", &file]);
+        }
+        let (code, out, err) = r.run(&all);
+        assert_eq!(code, 0, "{all:?}: {out}{err}");
+        let want = body.replace("{P}", new).replace("{O}", old);
+        for p in ["docs/notes/n.md", "docs/decisions/d.md"] {
+            let got = r.read(p);
+            assert!(
+                got.ends_with(&want),
+                "{all:?} {p}: want `{want}` in `{got}`"
+            );
+        }
+        assert_clean(&r);
+    }
+}
+
+#[test]
+fn a_longer_fence_is_not_closed_by_a_shorter_one() {
+    // The links in the block stay. The link after the block follows the move.
+    follows_in(
+        "````text\n[a]({O}.md)\n```\n[b]({O}.md)\n````\n\n~~~~\n[c]({O}.md)\n~~~\n[d]({O}.md)\n~~~~\n\nSee [e]({P}.md).\n",
+    );
+}
+
+#[test]
+fn a_link_that_check_reads_as_code_stays() {
+    // Inline code, an indented block and an HTML block are no links for
+    // `check`, so no move follows them or lists them.
+    follows_in(
+        "A `[a]({O}.md)` and ``[b]({O}.md)`` and `` ` [c]({O}.md)`` text.\n\n    [d]({O}.md)\n\n<div>[e]({O}.md)</div>\n\nSee [f]({P}.md) and `x`.\n",
+    );
+}

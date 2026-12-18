@@ -958,14 +958,14 @@ mod tests {
 
     #[test]
     fn a_new_broken_link_fails_item_5_and_the_links() {
-        // R6: the batch rewrite does not follow a destination with a `(` in
-        // the file name. (It follows a destination in angle brackets.)
+        // R6: the batch rewrite does not follow a destination with a backslash
+        // escape. (It follows angle brackets and balanced parentheses.)
         let tree = mem(&[
             ("spec-dna.toml", MIXED),
             ("docs/a(1).md", "---\ntype: spec\n---\n# A\n"),
             (
                 "docs/c.md",
-                "---\ntype: change\nstatus: proposed\n---\n# C\n\nSee [the spec](a(1).md).\n",
+                "---\ntype: change\nstatus: proposed\n---\n# C\n\nSee [the spec](a\\(1\\).md).\n",
             ),
         ]);
         let (r, p) = go(&tree, MIXED, false);

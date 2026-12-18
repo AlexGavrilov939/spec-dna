@@ -1481,6 +1481,30 @@ mod tests {
     }
 
     #[test]
+    fn a_link_to_a_name_with_parentheses_follows_and_a_link_in_code_stays() {
+        let body = "See [a](../../src/a(1).md) and [b](<../../src/a(1).md>).\n\nSee [r].\n\n[r]: ../../src/a(1).md\n\n`[c](../../src/a(1).md)`\n\n````text\n[d](../../src/a(1).md)\n```\n[e](../../src/a(1).md)\n````\n\nSee [f](../../src/a(1).md).\n";
+        let doc = format!("---\nstatus: active\n---\n# Core\n\n{body}");
+        let read = Read {
+            targets: vec![target(
+                "docs/rules/c.md",
+                Some("src/a(1).md"),
+                "src/a(1).md",
+                "A\n",
+            )],
+            ..Read::default()
+        };
+        let files = [("src/a(1).md", "A\n"), ("docs/requirements/core.md", &doc)];
+        let p = plan_of(&files, &read).unwrap();
+        let got = &p.writes["docs/requirements/core.md"];
+        let want = body
+            .replace("[a](../../src/a(1).md)", "[a](../rules/c.md)")
+            .replace("[b](<../../src/a(1).md>)", "[b](<../rules/c.md>)")
+            .replace("[r]: ../../src/a(1).md", "[r]: ../rules/c.md")
+            .replace("[f](../../src/a(1).md)", "[f](../rules/c.md)");
+        assert_eq!(got, &format!("---\nstatus: active\n---\n# Core\n\n{want}"));
+    }
+
+    #[test]
     fn the_link_of_a_written_source_goes_to_its_primary_target() {
         let doc = "---\nstatus: active\n---\n# Core\n\nSee [the proposal](../../src/p.md).\n";
         let mut t = target("docs/intent/c/intent.md", None, "src/p.md", "I\n");
