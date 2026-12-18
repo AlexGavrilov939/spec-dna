@@ -2006,9 +2006,10 @@ fn the_header_of_a_search_echoes_at_most_40_characters_of_each_term() {
 }
 
 #[test]
-fn one_word_of_200000_characters_gives_a_small_output() {
+fn one_word_of_100000_characters_gives_a_small_output() {
     let r = project();
-    let word = "a".repeat(200_000);
+    // Linux refuses 1 argument of more than 131,072 bytes, so the word stays under it.
+    let word = "a".repeat(100_000);
     let query = format!("{word} valve");
     for args in [
         vec!["context", "--query", &query, "--budget", "500"],

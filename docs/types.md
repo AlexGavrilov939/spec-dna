@@ -241,6 +241,8 @@ An interface document gives its requirement keys, not one hash of the whole docu
 
 The text in force of a decision or a research document is its text without link destinations, outside the history and live sections. It is the text of the first comparison of SD405, plus the amendment sections. Thus a new amendment of an accepted decision makes its pin stale, and an edit of its live section `Status` does not.
 
+Since 0.10.0, the link reader of `check` finds the link destinations that the hash leaves out. A pin that 0.9.3 wrote to a document is stale in 0.10.0, with no change of the text, when that text has a footnote definition, `](` in a code span or a code block, a reference definition in a block quote, or `\[a\](b)`. `spec-dna upgrade` does not change such a pin. Run `spec-dna check --all`, read each SD641 that names such a pin, and run `spec-dna refresh <id> --holds`.
+
 A decision and a research document are items only when the layer of the summaries has the key `rolls-up` and names their layer. With no key, the frontier is the frontier of 0.8.0, also in a layer that has the type `decision` or `research`.
 
 A research document can be in the frontier and have no pin. Then SD647 reports it, and SD642 does not: a note is no requirement. SD647 is a warning in `standard` and `strict`. `refresh` refuses a document that has SD647 and the text of the base, as it does for SD641. A summary can have no pin and an empty frontier. If another roll-up document pins such a summary, it gets SD646: the chain rests on nothing.

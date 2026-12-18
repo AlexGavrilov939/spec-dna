@@ -272,11 +272,12 @@ fn normalize_marker_leaves_other_text_alone() {
 fn from_fixture_commits_the_tree_with_the_fixed_date() {
     let repo = Repo::from_fixture("v05", &["harness-lean"]);
     assert_eq!(repo.git_out(&["rev-list", "--count", "HEAD"]), "1");
-    // Git writes a zero offset as `Z`.
+    // A newer Git writes a zero offset as `Z`, and Git 2.43 writes `+00:00`.
     assert_eq!(FIXTURE_DATE, "2026-01-15T12:00:00+00:00");
-    assert_eq!(
-        repo.git_out(&["log", "-1", "--format=%cI"]),
-        "2026-01-15T12:00:00Z"
+    let date = repo.git_out(&["log", "-1", "--format=%cI"]);
+    assert!(
+        date == "2026-01-15T12:00:00Z" || date == "2026-01-15T12:00:00+00:00",
+        "{date}"
     );
     assert_eq!(repo.git_out(&["status", "--porcelain"]), "");
     // A dotfile of the fixture is in the commit.
