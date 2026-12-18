@@ -5589,7 +5589,8 @@ fn a_decision_keeps_its_frozen_text_and_moves_only_history() {
         "{history}"
     );
     assert!(
-        history.contains("The history of [Rainwater only](../../adr/ADR-3-rainwater.md)."),
+        history
+            .contains("This text was split from [Rainwater only](../../adr/ADR-3-rainwater.md)."),
         "{history}"
     );
     assert!(
@@ -5664,7 +5665,7 @@ fn history_moves_the_configured_sections_into_a_research_document() {
     let h = r.read("docs/guides/greenhouse-history.md");
     assert!(h.starts_with("---\ntype: research\naliases:\n"), "{h}");
     assert!(
-        h.contains("The history of [Greenhouse guide](greenhouse.md)."),
+        h.contains("This text was split from [Greenhouse guide](greenhouse.md)."),
         "{h}"
     );
     assert!(

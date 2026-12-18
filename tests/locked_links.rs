@@ -159,11 +159,15 @@ fn each_route_of_issue_282_gives_sd405() {
             8,
         ),
         ("reference title", "\"Ref title\"", "\"Never stop\"", 18),
+        // A text that is no link is part of the frozen text (the reader of
+        // `check` finds the links), so the frozen hash changes and SD405 names
+        // line 1 for the routes "rest of the reference line", "code span",
+        // "code block" and "text after".
         (
             "rest of the reference line",
             "\"Ref title\"",
             "\"Ref title\" never stop",
-            18,
+            1,
         ),
         (
             "reference destination",
@@ -175,16 +179,16 @@ fn each_route_of_issue_282_gives_sd405() {
             "code span",
             "`[x](../requirements/pump.md)`",
             "`[x](never-stop-the-pump)`",
-            10,
+            1,
         ),
         (
             "code block",
             "[y](../requirements/pump.md)",
             "[y](never-stop-the-pump)",
-            13,
+            1,
         ),
         ("image", "../img/plan.png", "../img/never-stop.png", 9),
-        ("text after", "plan.png)", "plan.png never stop)", 9),
+        ("text after", "plan.png)", "plan.png never stop)", 1),
         (
             "other form",
             "[ref]: ../requirements/pump.md",

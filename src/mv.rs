@@ -141,6 +141,7 @@ fn move_document(
     }
     let (own_alias, add) = target_aliases(repo, config, c, d, &to_path, new_root, &new_id)?;
     let text = read_to_edit(repo, &doc.path)?;
+    let orig = text.clone();
     // Everything that can stop the move runs before the first change.
     let (text, changes) = fit_front_matter(config, doc, new_root, &to_path, text)?;
     let old_dir = parent(&doc.path);
@@ -151,6 +152,7 @@ fn move_document(
         &to_path,
         &edit_aliases(&text, &add, own_alias.as_deref()),
     )?;
+    let updated = keep_eol(&orig, updated);
 
     // The summaries whose pins the move makes stale: read before the first write.
     let texts: HashMap<String, String> = others
@@ -164,9 +166,12 @@ fn move_document(
     // A stub at the old path, for tools that read a file by its path.
     let stub_path = if stub {
         let title = doc.parsed.title.replace(['[', ']'], "");
-        let text = format!(
-            "---\nmoved-to: {new_id}\n---\n# {title}\n\nThis document moved to [{title}]({}).\n",
-            relative(old_dir, &to_path)
+        let text = keep_eol(
+            &orig,
+            format!(
+                "---\nmoved-to: {new_id}\n---\n# {title}\n\nThis document moved to [{title}]({}).\n",
+                relative(old_dir, &to_path)
+            ),
         );
         let at = repo.root.join(&doc.path);
         if let Some(dir) = at.parent() {
@@ -304,7 +309,7 @@ fn moved_texts(
 ) -> Result<(String, Vec<(String, String)>), Fatal> {
     let old_dir = parent(&doc.path);
     let one: HashMap<String, String> = HashMap::from([(doc.path.clone(), to_path.to_string())]);
-    let updated = rewrite_links(text, old_dir, parent(to_path), &one, c);
+    let updated = rewrite_links_checked(&doc.path, text, old_dir, parent(to_path), &one, c)?;
     // Relative links from other documents to the moved file.
     let mut others = Vec::new();
     for o in c.docs.iter().filter(|o| o.path != doc.path) {
@@ -315,7 +320,7 @@ fn moved_texts(
         if points_here {
             let t = read(repo, &o.path)?;
             let dir = parent(&o.path);
-            let nt = rewrite_links(&t, dir, dir, &one, c);
+            let nt = rewrite_links_checked(&o.path, &t, dir, dir, &one, c)?;
             if nt != t {
                 refuse_bom(&o.path, &t)?;
                 others.push((o.path.clone(), nt));
@@ -460,6 +465,7 @@ pub fn set_type(
     }
     drop_ambiguous(c, &mut add, &mut changes);
     let text = read_to_edit(repo, &doc.path)?;
+    let orig = text.clone();
     let text = type_lines(config, doc, ty, &to_path, text, &mut changes)?;
     let text = add_headings(config, new_root, ty, text, &mut changes);
     let text = if add.is_empty() {
@@ -468,6 +474,7 @@ pub fn set_type(
         edit_aliases(&text, &add, own_alias.as_deref())
     };
     let (updated, others) = moved_texts(repo, c, doc, &to_path, &text)?;
+    let updated = keep_eol(&orig, updated);
     let texts: HashMap<String, String> = others
         .iter()
         .cloned()
@@ -1263,6 +1270,45 @@ pub(crate) fn rewrite_links(
     crate::split::map_links(text, &|d| Some(new_dest(d, old_dir, new_dir, moves, c)))
 }
 
+/// True if `text` has a line that ends with a bare LF.
+fn has_bare_lf(text: &str) -> bool {
+    text.match_indices('\n')
+        .any(|(i, _)| !text[..i].ends_with('\r'))
+}
+
+/// The text `new` that a command wrote from the document `old`, with the line
+/// end of `old`. A document whose lines all end with CRLF gets CRLF for each
+/// line that the command wrote. A document with a bare LF (LF only, or both) and
+/// a lone CR stay as they are, because they have no one line end.
+pub(crate) fn keep_eol(old: &str, new: String) -> String {
+    if !old.contains("\r\n") || has_bare_lf(old) || !has_bare_lf(&new) {
+        return new;
+    }
+    let mut out = String::with_capacity(new.len() + new.len() / 20);
+    for (i, ch) in new.char_indices() {
+        if ch == '\n' && !new[..i].ends_with('\r') {
+            out.push('\r');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// `rewrite_links` for a command that writes the text of `path`: it stops, and
+/// nothing changes, if a link that it would change cannot be written.
+pub(crate) fn rewrite_links_checked(
+    path: &str,
+    text: &str,
+    old_dir: &str,
+    new_dir: &str,
+    moves: &HashMap<String, String>,
+    c: &Corpus,
+) -> Result<String, Fatal> {
+    crate::split::map_links_checked(path, text, &|d| {
+        Some(new_dest(d, old_dir, new_dir, moves, c))
+    })
+}
+
 /// The bytes of a percent-encoded text. `None` if the bytes are no UTF-8.
 /// A `%` with no 2 hex digits after it stays as it is.
 pub(crate) fn percent_decode(s: &str) -> Option<String> {
@@ -1326,7 +1372,7 @@ impl<'a> Dest<'a> {
         let (raw, suffix) = inner.split_at(split);
         Some(Dest {
             angle,
-            path: percent_decode(raw)?,
+            path: percent_decode(&unescape(raw))?,
             raw,
             suffix,
         })
@@ -1377,12 +1423,44 @@ impl<'a> Dest<'a> {
         } else {
             path.to_string()
         };
+        // A text with a backslash escape gets one for each character that
+        // needs it in the new path.
+        let body = if self.raw.contains('\\') {
+            let mut escaped = String::with_capacity(body.len());
+            for ch in body.chars() {
+                if matches!(ch, '\\' | '(' | ')' | '<' | '>') {
+                    escaped.push('\\');
+                }
+                escaped.push(ch);
+            }
+            escaped
+        } else {
+            body
+        };
         if self.angle {
             format!("<{body}{suffix}>")
         } else {
             format!("{body}{suffix}")
         }
     }
+}
+
+/// The text without the backslash escapes of CommonMark: a backslash before an
+/// ASCII punctuation mark goes.
+fn unescape(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\'
+            && let Some(n) = chars.peek().copied().filter(char::is_ascii_punctuation)
+        {
+            out.push(n);
+            chars.next();
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// True if each `(` of `path` has its `)` and no `)` comes first.
@@ -1645,8 +1723,18 @@ fn alias_block(aliases: &[String]) -> String {
 }
 
 pub(crate) fn read(repo: &Repo, path: &str) -> Result<String, Fatal> {
-    let bytes =
-        std::fs::read(repo.root.join(path)).map_err(|e| Fatal::Io(format!("{path}: {e}")))?;
+    let bytes = std::fs::read(repo.root.join(path)).map_err(|e| {
+        // A link whose target is gone: the file system says only "not found".
+        let dangling = e.kind() == std::io::ErrorKind::NotFound
+            && std::fs::symlink_metadata(repo.root.join(path)).is_ok_and(|m| m.is_symlink());
+        if dangling {
+            Fatal::Refused(format!(
+                "{path} is a link that points to nothing; the command does not write or move through a link, so nothing changed"
+            ))
+        } else {
+            Fatal::Io(format!("{path}: {e}"))
+        }
+    })?;
     String::from_utf8(bytes).map_err(|_| not_utf8(path))
 }
 
@@ -1907,8 +1995,10 @@ mod tests {
         let text = [
             "[a](<x y.md#k> \"t\") [b](x%20y.md) [c](x%20y.md 'title') ![d](<x y.md>)",
             "[e](x%2520y.md) [f](<z.md>) [g](z.md#k \"t\") [h](<https://e.org/x y.md>)",
+            "",
             "[i]: <x y.md> \"t\"",
             "[j]:   x%20y.md#k",
+            "",
             "[k]( <x y.md> )",
             "[m](<x y.md",
             "```",
@@ -1920,8 +2010,10 @@ mod tests {
         let want = [
             "[a](<../b/x y.md#k> \"t\") [b](../b/x%20y.md) [c](../b/x%20y.md 'title') ![d](<../b/x y.md>)",
             "[e](x%2520y.md) [f](<z.md>) [g](z.md#k \"t\") [h](<https://e.org/x y.md>)",
+            "",
             "[i]: <../b/x y.md> \"t\"",
             "[j]:   ../b/x%20y.md#k",
+            "",
             "[k]( <../b/x y.md> )",
             "[m](<x y.md",
             "```",
@@ -1933,6 +2025,55 @@ mod tests {
         assert_eq!(rewrite_links(&text, "docs/a", "docs/a", &moves, &c), want);
     }
 
+    /// The forms of a link to `docs/procedures/prime(1).md` (the table of
+    /// `tests/link_table.rs`), each as the body of a document at `docs/notes`.
+    fn table() -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        for line in include_str!("../tests/fixtures/link_forms/table.txt").lines() {
+            if let Some(label) = line.strip_prefix("=== ") {
+                out.push((label.to_string(), String::new()));
+            } else if let Some(last) = out.last_mut() {
+                last.1.push_str(line);
+                last.1.push('\n');
+            }
+        }
+        out.into_iter()
+            .map(|(l, b)| (l, b.replace("\\r", "\r").replace("\\t", "\t")))
+            .collect()
+    }
+
+    #[test]
+    fn a_rewrite_follows_each_form_of_the_table_that_check_reads() {
+        // `import` and `upgrade` call `rewrite_links` too: one result for all.
+        let c = corpus(&[
+            ("docs/procedures/prime(1).md", "# P\n"),
+            ("docs/img/a.png", ""),
+        ]);
+        let moves: std::collections::HashMap<String, String> = [(
+            "docs/procedures/prime(1).md".to_string(),
+            "docs/procedures/deep/moved.md".to_string(),
+        )]
+        .into();
+        let old = "docs/procedures/prime(1).md";
+        let mut wrong = Vec::new();
+        for (label, body) in table() {
+            let got = rewrite_links(&body, "docs/notes", "docs/notes", &moves, &c);
+            let (ok, bad): (Vec<_>, Vec<_>) = crate::parse::link_dests(&got)
+                .into_iter()
+                .partition(|d| d.located);
+            // A link that `check` reads is one that the rewrite wrote or left.
+            let to_old = ok.iter().any(|d| {
+                Dest::parse(&got[d.range.clone()])
+                    .and_then(|x| crate::model::join("docs/notes", &x.path))
+                    .is_some_and(|p| p == old)
+            });
+            if to_old || !bad.is_empty() || got == body {
+                wrong.push(format!("{label}: {got:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     #[test]
     fn a_rewrite_reads_parentheses_fences_and_code_as_check_does() {
         // `import` and `upgrade` call `rewrite_links` too.
@@ -1941,7 +2082,9 @@ mod tests {
             [("docs/a/x(1).md".to_string(), "docs/b/y.md".to_string())].into();
         let text = [
             "[a](x(1).md) [b](<x(1).md> \"t\") [c](x%281%29.md#k) [d](z.md) ![e](x(1).md)",
+            "",
             "[r]: x(1).md \"t\"",
+            "",
             "`[f](x(1).md)` and ``[g](x(1).md)``",
             "````",
             "[h](x(1).md)",

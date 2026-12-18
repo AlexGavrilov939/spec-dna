@@ -2384,13 +2384,23 @@ The document keeps what the old root gave it:
 - as an image: `![i](a.md)`;
 - with parentheses in the name: `[x](a(1).md)` (balanced parentheses), `[x](<a(1).md>)` and `[x](a%281%29.md)`.
 
-`mv` reads as a link what `check` reads as a link. A text that looks like a link in a code span, in a code block (a fence of 3 or more backticks or tildes, or an indent of 4 spaces) or in an HTML block is no link, so `mv` does not change it and does not list it.
+`mv` reads as a link what `check` reads as a link. It finds each destination with the reader of Markdown that `check` uses, and with no reader of its own. So it follows the forms that Markdown allows, such as:
+
+- a destination on the line after `[x](` or after `[r]:`, and a tab after `[r]:`;
+- a reference definition in a block quote or in a list item, and after a lone CR;
+- a backslash escape in the destination: `[x](a\(1\).md)`. The new path keeps the escape style.
+
+A text that looks like a link in a code span, in a code block (a fence of 3 or more backticks or tildes, or an indent of 4 spaces) or in an HTML block is no link, so `mv` does not change it and does not list it.
+
+If `check` reads a link and `mv` cannot find the bytes of its destination, and the move would change that link, `mv` does not skip it. It stops with exit code 1, names the file, the line and the destination, and changes no file. An example is a destination with an HTML entity (`a&amp;b.md`). Write the link in a plain form, and run the command again. In the locked text of an accepted decision, this stop applies too.
 
 `mv` decodes the destination to a path before it compares the path with the moved file. It writes the new path in the style of the old destination: it keeps the angle brackets, the anchor and the title. If the old destination has percent-encoding, the new path has it too, with the case of the old hex digits and `%2F` for each slash if the old destination has `%2F`. A character of the new path that needs no escape stays as it is. A new path with a space gets `%20` in a destination with no angle brackets.
 
 In the locked text of an accepted decision, a destination in each of these forms is a rename in the same cases as a plain destination. `mv` changes a destination that does not name the moved file or section in no byte.
 
 If a document that `mv`, `index` or `history` must read as text is not valid UTF-8, the command stops with exit code 4 and names the path. It changes no file. A write would change each byte that is no UTF-8 into the replacement character (U+FFFD). Convert the file to UTF-8, commit, and run the command again.
+
+A new line that `mv` writes in a document has the line end of that document. If each line of the document ends with CRLF, each new line has CRLF. A document with LF only, with a mix of line ends, or with a lone CR keeps its line ends. This holds for `mv <doc>`, `--type`, `--stub`, a section move and `--split`.
 
 If a document that `mv` must edit starts with a byte order mark (BOM), the command stops with exit code 4, names the path and changes no file. This covers the moved document, the document of a type change, the destination and the source of a section move, and each document whose link the move changes. The reader of the front matter does not read a front matter after a BOM, so an edit would damage the file. Remove the BOM, commit, and run the command again. A BOM file that the move does not edit is no reason to stop.
 
@@ -2404,6 +2414,9 @@ The fourth form splits one document by its level 2 sections ([ADR 0047](adr/0047
 - A section of `companion-sections` is no part, because its rows move with their requirements. A section that is empty, or that holds only the pointer of an earlier move, is no part.
 - The command prints one line for each part, with its characters, then the size of the source before and after. It marks each size over the hard budget. It asks no question: run it with `--dry-run` first to read the parts. `--dry-run` runs the same checks and writes nothing.
 - It checks all parts before it writes a file. If a check fails for one part, it changes nothing and exits with code 1. So does a document with no section to move.
+- A part is a text on its own. A reference that a part uses (`[x][k]`) needs its definition (`[k]: a.md`) in the same file. If the definition is in another section, the command copies it, with its destination for the new place, to the end of each file that uses the label. A reference that would lose its definition in a way that the command cannot copy stops the move with exit code 1, and the message names the label.
+- A section that has a twin with the same heading (`## Same` two times) has an anchor of its own in the source (`same-1`). In its new part it has the anchor that its heading has there (`same`). The pointer and each link that the command writes use that anchor.
+- A new part that comes from a document has a line that says where the part was split from: `This text was split from [Big](big.md). The rest of the text is there.`
 - To choose other parts or other names, use the second form.
 - `--split` with a second argument, `#`, `--type`, `--stub` or `--json` is exit code 2. So is `--dry-run` with another form of `mv`.
 
@@ -3143,7 +3156,7 @@ In a locked text, `adopt` changes a link destination only for a rename of the ch
 
 If a document becomes a rule, and 1 line or more of it have a token of a `legacy-keys` pattern that `check` does not read as a requirement, `check` gives SD806 for it, and `stats --order` counts these lines as unread. This is the case for a document with no list item that starts with a bold key. A `note:` line names each such document, with the number of its lines, the first 5 line numbers of the new file and the token of each. If SD806 is off in the configuration, the line does not say that `check` gives SD806. Write each requirement as a list item that starts with its bold key. `--json` has the line in `notes`.
 
-The line ends and the first character of a file stay as they are. If a file has CRLF at each line end, the lines that `adopt` adds have CRLF. If a file that `adopt` must edit starts with a byte order mark (BOM), the command stops with exit code 1 and names the file. The reader of the front matter does not read a front matter after a BOM. Remove the BOM, commit, and run `adopt` again.
+The line ends and the first character of a file stay as they are. If a file has CRLF at each line end, the lines that `adopt` adds have CRLF, also in a part of a split. If a file that `adopt` must edit starts with a byte order mark (BOM), the command stops with exit code 1 and names the file. This holds for a note that links to a moved file too: `adopt` changes its link, so it must edit it. A link that `check` reads and that `adopt` cannot write stops `adopt` with exit code 1 ([The forms of a link destination](#the-forms-of-a-link-destination)). A split follows the rules of [Split a document by its sections](#split-a-document-by-its-sections) for the definitions of references and for the anchors of sections with a twin. The reader of the front matter does not read a front matter after a BOM. Remove the BOM, commit, and run `adopt` again.
 
 A document in force that becomes a rule over the budget of a rule is budget debt, and `check` gives no error for it ([SD704](diagnostics.md#budgets-sd701-to-sd704)). Requirements that move into `rules` or `interfaces` change a high-risk layer. Then SD917 and SD921 apply, and in `strict` they are errors. Write a `higher-risk` intent first.
 

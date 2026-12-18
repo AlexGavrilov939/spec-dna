@@ -724,7 +724,14 @@ fn assemble(s: &State, changes: &[&Change]) -> Result<Assembled, Fatal> {
     for (i, d) in c.docs.iter().enumerate() {
         let old_dir = mv::parent(&d.path);
         if let Some(x) = by_doc.get(&(i as u32)) {
-            let new = mv::rewrite_links(&x.text, old_dir, mv::parent(&x.to), &moves, c);
+            let new = mv::rewrite_links_checked(
+                &c.docs[i].path,
+                &x.text,
+                old_dir,
+                mv::parent(&x.to),
+                &moves,
+                c,
+            )?;
             texts.insert(x.to.clone(), new);
             continue;
         }
@@ -733,8 +740,16 @@ fn assemble(s: &State, changes: &[&Change]) -> Result<Assembled, Fatal> {
                 && matches!(c.resolve_link(&d.path, &r.target), LinkRes::File(ref p, _, _) if moves.contains_key(p))
         });
         if points_here && let Some(text) = s.texts.get(&d.path) {
-            let new = mv::rewrite_links(text, old_dir, old_dir, &moves, c);
+            let new = mv::rewrite_links_checked(&d.path, text, old_dir, old_dir, &moves, c)?;
             if new != *text {
+                // The command writes the file with no BOM, and its reader
+                // finds no front matter after a BOM: it does not edit it.
+                if text.starts_with('\u{feff}') {
+                    return Err(Fatal::Refused(format!(
+                        "{}: the file starts with a byte order mark (BOM), so spec-dna reads no front matter in it and adopt cannot edit it; remove the BOM, commit, then run `spec-dna adopt` again",
+                        d.path
+                    )));
+                }
                 texts.insert(d.path.clone(), new);
             }
         }

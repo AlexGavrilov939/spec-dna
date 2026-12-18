@@ -300,36 +300,248 @@ pub struct Req {
     pub sentence: Range<u32>,
 }
 
-/// The byte ranges of `text` in which `check` reads no link: code spans, code
-/// blocks (fenced and indented) and HTML. It uses the reader of `parse`, so a
-/// command that edits link destinations (`mv`, `adopt`) treats as a link the
-/// same text as `check` does. The front matter is not in a range. The ranges
-/// are in the order of the text.
-pub fn code_ranges(text: &str) -> Vec<Range<usize>> {
-    let body_start = frontmatter::split(text).map_or(0, |(_, start)| start);
-    let opts = Options::ENABLE_TABLES
+/// The options of the Markdown reader. `parse` and `link_dests` use the same
+/// ones, so a command that edits a link reads the same links as `check`.
+pub(crate) fn reader_options() -> Options {
+    Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_FOOTNOTES
-        | Options::ENABLE_WIKILINKS;
-    let mut out: Vec<Range<usize>> = Vec::new();
-    let mut depth = 0u32;
-    for (ev, range) in Parser::new_ext(&text[body_start..], opts).into_offset_iter() {
-        let range = range.start + body_start..range.end + body_start;
+        | Options::ENABLE_WIKILINKS
+}
+
+/// The destination of one link, one image or one reference definition, as the
+/// text of the document writes it.
+#[derive(Debug, Clone)]
+pub struct LinkDest {
+    /// The byte range of the destination in the text, with its angle brackets
+    /// and its backslash escapes. It is empty if `located` is false.
+    pub range: Range<usize>,
+    /// The destination that the reader gives (`Ref::target`): no angle
+    /// brackets and no backslash escape.
+    pub url: String,
+    /// The line (1 is the first) of the link.
+    pub line: u32,
+    /// False if the bytes of the destination are not found, or they do not
+    /// give `url` (an HTML entity in the destination, for example). `check`
+    /// reads such a link, and a command cannot write it.
+    pub located: bool,
+    /// The byte range that `strip_link_destinations` removes for this link: the
+    /// parentheses of an inline link with all they hold, or `:` and all that
+    /// follows the label of a definition (its destination and its title).
+    pub strip: Option<Range<usize>>,
+}
+
+/// An inline link or image that the reader has opened.
+struct Open {
+    at: usize,
+    /// The end of the last event inside it: the link text ends there.
+    end: usize,
+    inline: bool,
+    url: String,
+}
+
+/// Each link, image and reference definition of `text` that `check` reads as
+/// one, in the order of the text, with the bytes of its destination. It is the
+/// only function that finds the destination of a link in a text: a link in
+/// code, in an HTML block or in the front matter is none. The reader of
+/// `parse` gives the links, the images and the definitions with their byte
+/// ranges. For an inline link, the destination follows `](` after the end of
+/// its text, and for a definition it follows its label and `]:`. A link that
+/// uses a definition (`[x][r]`) has no destination of its own.
+pub fn link_dests(text: &str) -> Vec<LinkDest> {
+    let lines = LineIndex::new(text);
+    let body_start = frontmatter::split(text).map_or(0, |(_, start)| start);
+    let body = &text[body_start..];
+    let b = body.as_bytes();
+    let mut out: Vec<LinkDest> = Vec::new();
+    let mut stack: Vec<Open> = Vec::new();
+    let mut it = Parser::new_ext(body, reader_options()).into_offset_iter();
+    for (ev, range) in it.by_ref() {
         match ev {
-            // A block holds its inner events: only the outer range counts.
-            Event::Start(Tag::CodeBlock(_) | Tag::HtmlBlock) => {
-                if depth == 0 {
-                    out.push(range);
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                ..
+            }) => stack.push(Open {
+                at: range.start,
+                end: range.start + 1,
+                inline: link_type == LinkType::Inline,
+                url: dest_url.to_string(),
+            }),
+            Event::Start(Tag::Image {
+                link_type,
+                dest_url,
+                ..
+            }) => stack.push(Open {
+                at: range.start,
+                end: range.start + 2,
+                inline: link_type == LinkType::Inline,
+                url: dest_url.to_string(),
+            }),
+            Event::End(TagEnd::Link | TagEnd::Image) => {
+                if let Some(o) = stack.pop() {
+                    if o.inline {
+                        let (paren, dest) = inline_dest(b, o.end);
+                        let found = dest.filter(|r| same_dest(&body[r.clone()], &o.url));
+                        out.push(LinkDest {
+                            range: found
+                                .as_ref()
+                                .map_or(0..0, |r| r.start + body_start..r.end + body_start),
+                            located: found.is_some(),
+                            url: o.url,
+                            line: lines.line(body_start + o.at),
+                            strip: paren.map(|p| p + body_start..range.end + body_start),
+                        });
+                    }
+                    // The whole link is inside the text of the link around it.
+                    if let Some(parent) = stack.last_mut() {
+                        parent.end = parent.end.max(range.end);
+                    }
                 }
-                depth += 1;
             }
-            Event::End(TagEnd::CodeBlock | TagEnd::HtmlBlock) => depth = depth.saturating_sub(1),
-            Event::Code(_) | Event::InlineHtml(_) | Event::Html(_) if depth == 0 => out.push(range),
-            _ => {}
+            _ => {
+                if let Some(top) = stack.last_mut() {
+                    top.end = top.end.max(range.end);
+                }
+            }
         }
     }
+    for (_, def) in it.reference_definitions().iter() {
+        let (colon, dest) = def_dest(b, def.span.clone());
+        let found = dest.filter(|r| same_dest(&body[r.clone()], &def.dest));
+        // The line end after the definition is not part of it.
+        let mut end = def.span.end;
+        while end > def.span.start && matches!(b[end - 1], b'\n' | b'\r') {
+            end -= 1;
+        }
+        out.push(LinkDest {
+            range: found
+                .as_ref()
+                .map_or(0..0, |r| r.start + body_start..r.end + body_start),
+            located: found.is_some(),
+            url: def.dest.to_string(),
+            line: lines.line(body_start + def.span.start),
+            strip: colon.map(|c| c + body_start..end + body_start),
+        });
+    }
+    out.sort_by_key(|d| (d.range.start, d.line));
     out
+}
+
+fn is_blank(c: u8) -> bool {
+    matches!(c, b' ' | b'\t' | b'\n' | b'\r')
+}
+
+/// The position of the `(` of an inline link whose text ends at `end`, and the
+/// range of its destination.
+fn inline_dest(b: &[u8], end: usize) -> (Option<usize>, Option<Range<usize>>) {
+    let mut i = end;
+    while b.get(i).is_some_and(|c| is_blank(*c)) {
+        i += 1;
+    }
+    if b.get(i) != Some(&b']') || b.get(i + 1) != Some(&b'(') {
+        return (None, None);
+    }
+    let paren = i + 1;
+    i += 2;
+    while b.get(i).is_some_and(|c| is_blank(*c)) {
+        i += 1;
+    }
+    (Some(paren), dest_token(b, i))
+}
+
+/// The position of the `:` of the reference definition in `span`, and the
+/// range of its destination. The span can start with the marks of a block
+/// quote or of a list item, and the destination can be on the next line.
+fn def_dest(b: &[u8], span: Range<usize>) -> (Option<usize>, Option<Range<usize>>) {
+    let mut i = span.start;
+    while i < span.end && b[i] != b'[' {
+        i += 1;
+    }
+    i += 1;
+    // The label ends at the first `]` with no backslash before it.
+    while i < span.end && b[i] != b']' {
+        i += if b[i] == b'\\' { 2 } else { 1 };
+    }
+    if b.get(i + 1) != Some(&b':') {
+        return (None, None);
+    }
+    let colon = i + 1;
+    i += 2;
+    let mut new_line = false;
+    while i < span.end {
+        match b[i] {
+            b'\n' | b'\r' => new_line = true,
+            b' ' | b'\t' => {}
+            // The mark of a block quote at the start of a line.
+            b'>' if new_line => {}
+            _ => break,
+        }
+        i += 1;
+    }
+    (Some(colon), dest_token(b, i).filter(|r| r.end <= span.end))
+}
+
+/// The range of the link destination that starts at `p`: a text in angle
+/// brackets with no line end, or a text with no white space and with balanced
+/// parentheses (the first unbalanced `)` ends an inline link: the caller
+/// passes the byte `)` of it, so the token stops there).
+fn dest_token(b: &[u8], p: usize) -> Option<Range<usize>> {
+    let escapes =
+        |c: u8, next: Option<&u8>| c == b'\\' && next.is_some_and(u8::is_ascii_punctuation);
+    if b.get(p) == Some(&b'<') {
+        let mut i = p + 1;
+        while i < b.len() {
+            match b[i] {
+                b'>' => return Some(p..i + 1),
+                b'\n' | b'\r' | b'<' => return None,
+                c if escapes(c, b.get(i + 1)) => i += 2,
+                _ => i += 1,
+            }
+        }
+        return None;
+    }
+    let mut depth = 0u32;
+    let mut i = p;
+    while i < b.len() {
+        let c = b[i];
+        if escapes(c, b.get(i + 1)) {
+            i += 2;
+            continue;
+        }
+        match c {
+            b'(' => depth += 1,
+            b')' if depth == 0 => break,
+            b')' => depth -= 1,
+            c if c <= b' ' => break,
+            _ => {}
+        }
+        i += 1;
+    }
+    (i > p).then_some(p..i)
+}
+
+/// True if the destination text `raw` (with its angle brackets and escapes)
+/// gives `url`, the destination that the reader gave.
+fn same_dest(raw: &str, url: &str) -> bool {
+    let inner = match raw.strip_prefix('<') {
+        Some(rest) => rest.strip_suffix('>').unwrap_or(rest),
+        None => raw,
+    };
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\'
+            && let Some(n) = chars.peek().copied().filter(char::is_ascii_punctuation)
+        {
+            out.push(n);
+            chars.next();
+        } else {
+            out.push(c);
+        }
+    }
+    out == url
 }
 
 pub fn parse(text: &str) -> ParsedDoc {
@@ -346,11 +558,7 @@ pub fn parse(text: &str) -> ParsedDoc {
     doc.body_start = body_start as u32;
     let body = &text[body_start..];
 
-    let opts = Options::ENABLE_TABLES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_FOOTNOTES
-        | Options::ENABLE_WIKILINKS;
+    let opts = reader_options();
 
     let mut code_chars = 0usize;
     let mut in_code = false;
@@ -1106,44 +1314,30 @@ fn scan_tokens(text: &str, line: u32, out: &mut Vec<Token>) {
 }
 
 /// Removes the destinations of inline links and images (`](dest)`) and of
-/// reference definitions (`[label]: dest`). The link text stays.
+/// reference definitions (`[label]: dest`) with their titles. The link text
+/// stays. A link is what `link_dests` finds, the one reader of the links, so a
+/// definition in a block quote, with its destination on the next line or after
+/// a tab, loses its destination too, and the text of a code span is no link.
 pub fn strip_link_destinations(text: &str) -> String {
+    // Most texts have no link: no reader is then needed.
+    if !text.contains("](") && !text.contains("]:") {
+        return text.to_string();
+    }
+    let mut cuts: Vec<Range<usize>> = link_dests(text)
+        .into_iter()
+        .filter_map(|d| d.strip)
+        .collect();
+    cuts.sort_by_key(|r| r.start);
     let mut out = String::with_capacity(text.len());
-    for line in text.split_inclusive('\n') {
-        let t = line.trim_start();
-        if t.starts_with('[')
-            && let Some(i) = t.find("]: ")
-        {
-            out.push_str(&line[..line.len() - t.len() + i + 1]);
-            if line.ends_with('\n') {
-                out.push('\n');
-            }
+    let mut at = 0;
+    for r in cuts {
+        if r.start < at {
             continue;
         }
-        let mut rest = line;
-        while let Some(i) = rest.find("](") {
-            out.push_str(&rest[..=i]);
-            let after = &rest[i + 2..];
-            let mut depth = 1;
-            let close = after.char_indices().find_map(|(j, ch)| {
-                match ch {
-                    '(' => depth += 1,
-                    ')' => depth -= 1,
-                    _ => {}
-                }
-                (depth == 0).then_some(j)
-            });
-            match close {
-                Some(j) => rest = &after[j + 1..],
-                None => {
-                    out.push('(');
-                    rest = after;
-                    break;
-                }
-            }
-        }
-        out.push_str(rest);
+        out.push_str(&text[at..r.start]);
+        at = r.end;
     }
+    out.push_str(&text[at..]);
     out
 }
 
@@ -1214,7 +1408,7 @@ pub fn slugify(heading: &str) -> String {
     out
 }
 
-fn unique_anchor(base: &str, seen: &mut Vec<String>) -> String {
+pub(crate) fn unique_anchor(base: &str, seen: &mut Vec<String>) -> String {
     let mut anchor = base.to_string();
     let mut n = 0;
     while seen.contains(&anchor) {
@@ -1259,8 +1453,8 @@ mod tests {
     #[test]
     fn link_destinations_are_not_frozen_text() {
         assert_eq!(
-            strip_link_destinations("See [a](../a.md#x) and ![i](i (1).png).\n[r]: ../r.md\n"),
-            "See [a] and ![i].\n[r]\n"
+            strip_link_destinations("See [a](../a.md#x) and ![i](i%20(1).png).\n\n[r]: ../r.md\n"),
+            "See [a] and ![i].\n\n[r]\n"
         );
         let a = parse("# D\n\nUse [loans](../loans.md#k).\n");
         let b = parse("# D\n\nUse [loans](../circulation/loans.md#k).\n");

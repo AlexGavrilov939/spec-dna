@@ -958,20 +958,20 @@ mod tests {
 
     #[test]
     fn a_new_broken_link_fails_item_5_and_the_links() {
-        // R6: the batch rewrite does not follow a destination with a backslash
-        // escape. (It follows angle brackets and balanced parentheses.)
+        // R6: the batch rewrite does not follow a destination with an HTML
+        // entity. (It follows angle brackets, parentheses and escapes.)
         let tree = mem(&[
             ("spec-dna.toml", MIXED),
-            ("docs/a(1).md", "---\ntype: spec\n---\n# A\n"),
+            ("docs/a&b.md", "---\ntype: spec\n---\n# A\n"),
             (
                 "docs/c.md",
-                "---\ntype: change\nstatus: proposed\n---\n# C\n\nSee [the spec](a\\(1\\).md).\n",
+                "---\ntype: change\nstatus: proposed\n---\n# C\n\nSee [the spec](a&amp;b.md).\n",
             ),
         ]);
         let (r, p) = go(&tree, MIXED, false);
         let pr = prove_of(&tree, &r, &p);
         has(&pr, &["a new error", "SD102"]);
-        has(&pr, &["docs/c.md", "link", "a(1).md"]);
+        has(&pr, &["docs/c.md", "link", "a&b.md"]);
     }
 
     #[test]
