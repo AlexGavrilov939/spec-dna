@@ -656,3 +656,108 @@ fn a_refusal_names_the_line_of_the_source_document() {
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("docs/procedures/long.md:8"), "{text}");
 }
+
+// --- Round 4: a footnote of an existing target, a definition in a quote, many labels. ---
+
+const NOTES_LONG: &str =
+    "# Long\n\n## Alpha\n\nAlpha claim[^1].\n\n## Beta\n\nBeta.\n\n[^1]: Source: the 2019 audit.\n";
+
+fn notes_project(long: &str, dest: &str) -> Repo {
+    project(
+        "standard",
+        "",
+        &[
+            (
+                "docs/notes/long.md",
+                &format!("---\ntype: research\n---\n{long}"),
+            ),
+            (
+                "docs/notes/dest.md",
+                &format!("---\ntype: research\n---\n{dest}"),
+            ),
+            (
+                "docs/notes/t.md",
+                "---\ntype: research\n---\n# T\n\n## Text\n\nText.\n",
+            ),
+        ],
+    )
+}
+
+fn stops_with(r: &Repo, args: &[&str], label: &str) {
+    let (code, out, err) = r.run(args);
+    let text = format!("{out}{err}");
+    assert_eq!(code, 1, "{args:?}: {text}");
+    assert!(text.contains(label), "{args:?}: {text}");
+    assert!(
+        text.contains("docs/notes/dest.md") && text.contains("docs/notes/long.md"),
+        "{args:?}: {text}"
+    );
+    assert!(text.contains("nothing changed"), "{args:?}: {text}");
+    assert!(!text.contains("[?]"), "{text}");
+    assert_eq!(r.git_out(&["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_footnote_that_the_target_defines_with_another_text_stops_the_move() {
+    // The moved text uses `[^1]`, and the target says another thing for it.
+    let dest = "# Dest\n\n## Own\n\nOwn claim[^1].\n\n[^1]: Source: the vendor sheet.\n";
+    let r = notes_project(NOTES_LONG, dest);
+    stops_with(&r, &["mv", "notes/long#alpha", "notes/dest"], "[^1]");
+    // The moved range defines `[^1]` and the target defines it too.
+    let long = "# Long\n\n## Alpha\n\nAlpha claim[^1].\n\n[^1]: Source: the 2019 audit.\n\n## Beta\n\nBeta.\n";
+    let r = notes_project(long, dest);
+    stops_with(&r, &["mv", "notes/long#alpha", "notes/dest"], "[^1]");
+}
+
+#[test]
+fn a_footnote_that_the_target_defines_with_the_same_text_is_not_copied() {
+    let dest = "# Dest\n\n## Own\n\nOwn claim[^1].\n\n[^1]:   Source: the 2019   audit.\n";
+    let r = notes_project(NOTES_LONG, dest);
+    let (code, out, err) = r.run(&["mv", "notes/long#alpha", "notes/dest"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let moved = r.read("docs/notes/dest.md");
+    assert_eq!(moved.matches("[^1]:").count(), 1, "{moved}");
+    assert!(moved.contains("Alpha claim[^1]."), "{moved}");
+}
+
+#[test]
+fn a_moved_footnote_that_the_target_defines_with_the_same_text_passes() {
+    let long = "# Long\n\n## Alpha\n\nAlpha claim[^1].\n\n[^1]: Source: the 2019 audit.\n\n## Beta\n\nBeta.\n";
+    let dest = "# Dest\n\n## Own\n\nOwn claim[^1].\n\n[^1]: Source: the 2019 audit.\n";
+    let r = notes_project(long, dest);
+    let (code, out, err) = r.run(&["mv", "notes/long#alpha", "notes/dest"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(r.read("docs/notes/dest.md").contains("Alpha claim[^1]."));
+}
+
+#[test]
+fn a_definition_in_a_quote_is_copied_as_one_unit_without_the_quote_marks() {
+    for (label, def, want) in [
+        ("next line", "> [k]:\n> t.md\n", "\n[k]:\nt.md\n"),
+        (
+            "title line",
+            "> [k]: t.md\n> \"The title\"\n",
+            "\n[k]: t.md\n\"The title\"\n",
+        ),
+        (
+            "next line and title",
+            "> [k]:\n> t.md\n> \"The title\"\n",
+            "\n[k]:\nt.md\n\"The title\"\n",
+        ),
+    ] {
+        let long =
+            format!("# Long\n\nIntro [x][k].\n\n## Alpha\n\nAlpha.\n\n{def}\n## Beta\n\nBeta.\n");
+        for args in [
+            vec!["mv", "notes/long#alpha", "other/alpha"],
+            vec!["mv", "notes/long", "--split"],
+        ] {
+            let r = notes_project(&long, "# Dest\n\n## Own\n\nOwn.\n");
+            let (code, out, err) = r.run(&args);
+            assert_eq!(code, 0, "{label} {args:?}: {out}{err}");
+            let stays = r.read("docs/notes/long.md");
+            assert!(stays.contains(want), "{label} {args:?}: {stays:?}");
+            assert!(!stays.contains("> "), "{label} {args:?}: {stays}");
+            assert_clean(&r, &format!("{label} {args:?}"));
+        }
+    }
+}
