@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- The documentation is new. The README is shorter, the site has 4 parts (Start, Guides, Concepts, Reference), and the quickstart takes one change from the intent to `finish`. [Docs](https://alexgavrilov939.github.io/spec-dna/).
+
 ## [0.9.3] - 2026-12-13
 
 0.9.3 closes 2 holes of the gate (#257, #263), and the front page fits a phone. [Full notes](docs/releases/0.9.3.md).

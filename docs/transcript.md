@@ -1,6 +1,6 @@
 # Transcripts: `spec-dna transcript`
 
-`spec-dna transcript` reads the session files of a coding agent. It reports, for each session and each episode, the token usage, the tool calls and the documents that the agent read. Use it to measure what an agent setup costs, or to compare 2 arms of an experiment with real usage instead of document sizes. With `--cost`, it reports the list price in USD instead ([Cost](#cost)).
+This page lets you count what a coding agent used, with `spec-dna transcript`, which reads its session files. It reports, for each session and each episode, the token usage, the tool calls and the documents that the agent read. Use it to measure what an agent setup costs, or to compare 2 arms of an experiment with real usage instead of document sizes. With `--cost`, it reports the list price in USD instead ([Cost](#cost)).
 
 An adapter reads the format of one agent ([Adapters](#adapters)). The examples read Claude Code sessions:
 
@@ -241,3 +241,5 @@ In a stream file, `message.usage` has no `iterations`, and its counts are not fi
 - A read of a long file that a tool truncates without a line range counts as a full read.
 - The cost report does not see a spec-dna command that runs through another program, such as `cargo run`, so it names no change.
 - The format of agent transcripts can change without notice. A test with synthetic transcripts covers the fields that the adapter reads.
+
+Next: [Demo: a new project](demo.md).

@@ -1,6 +1,6 @@
 # Agents
 
-spec-dna works with any coding agent that can run a shell command. This page gives the steps of each agent and the instruction file of each agent. It also gives the parts that an adapter adds for one agent, and what each agent gets. Read it when you choose the agent files in `spec-dna init`.
+This page lets you set up spec-dna for your coding agent. It works with any agent that can run a shell command, and each agent has its steps and its instruction file. It also gives the parts that an adapter adds for one agent, and what each agent gets. Read it when you choose the agent files in `spec-dna init`.
 
 ## The steps of an agent
 
@@ -161,3 +161,5 @@ To use spec-dna with an agent that is not in the table, do these steps:
 3. Give the agent a task that edits a file. Make sure that it runs `spec-dna context` before the edit and `spec-dna check` before the commit.
 
 `spec-dna transcript` can measure the sessions of another agent only through an adapter of its format. [transcript.md](transcript.md#adapters) describes how to add one.
+
+Next: [Claude Code harness](harness.md).

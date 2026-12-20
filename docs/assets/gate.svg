@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 446" width="760" height="446" role="img" aria-label="What spec-dna check looks at on a pull request: the merge base, the head of the branch, the approval commits in git and, with --reports, the test reports. It is a program with no model. It reports locked decisions, broken links, requirements that lose force, work before approval, unfinished changes, size budgets, failed tests and stale summaries. Only a new error fails the job.">
+<title>What spec-dna check looks at on a pull request: the merge base, the head of the branch, the approval commits in git and, with --reports, the test reports. It is a program with no model. It reports locked decisions, broken links, requirements that lose force, work before approval, unfinished changes, size budgets, failed tests and stale summaries. Only a new error fails the job.</title>
+<text x="100" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#59636e" text-anchor="middle" font-weight="600">reads</text>
+<rect x="10" y="38" width="196" height="68" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.3"/>
+<text x="108.0" y="62" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="600">the base</text>
+<text x="108.0" y="82" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#59636e" text-anchor="middle">the merge base with main</text>
+<line x1="208" y1="72" x2="242" y2="72" stroke="#59636e" stroke-width="1.6"/>
+<path d="M242,72 l-7,-4.5 v9 z" fill="#59636e"/>
+<rect x="10" y="122" width="196" height="68" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.3"/>
+<text x="108.0" y="146" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="600">the head</text>
+<text x="108.0" y="166" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#59636e" text-anchor="middle">your branch</text>
+<line x1="208" y1="156" x2="242" y2="156" stroke="#59636e" stroke-width="1.6"/>
+<path d="M242,156 l-7,-4.5 v9 z" fill="#59636e"/>
+<rect x="10" y="206" width="196" height="68" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.3"/>
+<text x="108.0" y="230" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="600">git history</text>
+<text x="108.0" y="250" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#59636e" text-anchor="middle">approvals and their authors</text>
+<line x1="208" y1="240" x2="242" y2="240" stroke="#59636e" stroke-width="1.6"/>
+<path d="M242,240 l-7,-4.5 v9 z" fill="#59636e"/>
+<rect x="10" y="290" width="196" height="68" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.3"/>
+<text x="108.0" y="314" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="600">test reports</text>
+<text x="108.0" y="334" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#59636e" text-anchor="middle">only with --reports</text>
+<line x1="208" y1="324" x2="242" y2="324" stroke="#59636e" stroke-width="1.6"/>
+<path d="M242,324 l-7,-4.5 v9 z" fill="#59636e"/>
+<rect x="244" y="38" width="196" height="320" rx="8" fill="#ddf4ff" stroke="#54aeff" stroke-width="1.8"/>
+<text x="342" y="172" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" fill="#0969da" text-anchor="middle" font-weight="600">spec-dna check</text>
+<text x="342" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328" text-anchor="middle">a program,</text>
+<text x="342" y="224" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328" text-anchor="middle">with no model</text>
+<text x="342" y="256" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#59636e" text-anchor="middle">fixed rules on</text>
+<text x="342" y="274" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#59636e" text-anchor="middle">files and git</text>
+<line x1="442" y1="198" x2="472" y2="198" stroke="#59636e" stroke-width="1.6"/>
+<path d="M472,198 l-7,-4.5 v9 z" fill="#59636e"/>
+<text x="612" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#59636e" text-anchor="middle" font-weight="600">reports, for example</text>
+<rect x="474" y="38" width="276" height="34" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.3"/>
+<text x="486" y="60" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#0969da" text-anchor="start" font-weight="600">SD405</text>
+<text x="536" y="60" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" text-anchor="start">an accepted decision changed</text>
+<rect x="474" y="78" width="276" height="34" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.3"/>
+<text x="486" y="100" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#0969da" text-anchor="start" font-weight="600">SD102</text>
+<text x="536" y="100" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" text-anchor="start">a link is broken</text>
+<rect x="474" y="118" width="276" height="34" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.3"/>
+<text x="486" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#0969da" text-anchor="start" font-weight="600">SD205</text>
+<text x="536" y="140" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" text-anchor="start">a requirement lost force</text>
+<rect x="474" y="158" width="276" height="34" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.3"/>
+<text x="486" y="180" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#0969da" text-anchor="start" font-weight="600">SD910</text>
+<text x="536" y="180" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" text-anchor="start">work before its approval</text>
+<rect x="474" y="198" width="276" height="34" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.3"/>
+<text x="486" y="220" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#0969da" text-anchor="start" font-weight="600">SD915</text>
+<text x="536" y="220" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" text-anchor="start">a change left unfinished</text>
+<rect x="474" y="238" width="276" height="34" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.3"/>
+<text x="486" y="260" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#0969da" text-anchor="start" font-weight="600">SD702</text>
+<text x="536" y="260" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" text-anchor="start">a document over budget</text>
+<rect x="474" y="278" width="276" height="34" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.3"/>
+<text x="486" y="300" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#0969da" text-anchor="start" font-weight="600">SD624</text>
+<text x="536" y="300" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" text-anchor="start">a tagged test failed</text>
+<rect x="474" y="318" width="276" height="34" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.3"/>
+<text x="486" y="340" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#0969da" text-anchor="start" font-weight="600">SD641</text>
+<text x="536" y="340" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" text-anchor="start">a summary is stale</text>
+<rect x="10" y="378" width="740" height="58" rx="8" fill="#dafbe1" stroke="#4ac26b" stroke-width="1.3"/>
+<text x="380" y="402" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#1a7f37" text-anchor="middle" font-weight="600">A new error fails the job. A warning does not.</text>
+<text x="380" y="423" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#59636e" text-anchor="middle">Old problems do not block you: check --all lists each one.</text>
+</svg>

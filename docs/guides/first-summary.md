@@ -1,6 +1,6 @@
 # The first summary of a project
 
-This guide adds the first summary to a project that has none. It takes 2 pull requests: the layer, then the area folder and the summary. [Types](../types.md#summary) describes the summary. [ADR 0028](../adr/0028-roll-up-and-summaries.md) holds the rules of the roll-up.
+This page lets you add the first summary to a project that has none. It takes 2 pull requests: the layer, then the area folder and the summary. [Types](../types.md#summary) describes the summary. [ADR 0028](../adr/0028-roll-up-and-summaries.md) holds the rules of the roll-up.
 
 ## Before you start
 
@@ -81,3 +81,5 @@ Each later edit of a requirement of the area makes the summary stale (SD641). Ed
 | SD649 on a new summary | The area has no active requirement, or its source is at the root of its layer, in no area | Make a requirement of the area active, then `spec-dna refresh <id>`. Or move the source into a folder of the area with `spec-dna mv`. Or write `SD649 = "off"` under `[rules]` for the project ([types.md](../types.md#a-summary-with-no-pin)) |
 
 A summary can also cover the decisions or the research documents of an area. For this, set `rolls-up` on the layer `summaries` ([config.md](../config.md)).
+
+Next: [Troubleshooting](../troubleshooting.md).

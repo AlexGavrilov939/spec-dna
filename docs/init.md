@@ -1,6 +1,6 @@
 # `spec-dna init`
 
-This page describes `spec-dna init`: what it detects, the questions that it asks (at most 14), and the files that it writes. Read it before you adopt spec-dna in a repository, or when you change the setup of one. `init` shows a preview and writes only after a confirmation.
+This page lets you look up what `spec-dna init` detects, the questions that it asks (at most 14) and the files that it writes. Read it before you adopt spec-dna in a repository, or when you change the setup of one. `init` shows a preview and writes only after a confirmation.
 
 `init` never edits a document. In an instruction file (`AGENTS.md`, `CLAUDE.md`), it changes only its own generated lines: the spec-dna line, and the model-team line of the [Claude Code harness](harness.md). Each generated line carries the version of the generator and a hash of its text, so `check` finds a manual edit.
 
@@ -360,7 +360,7 @@ Then the preview shows the full `spec-dna.toml` and each file to create or chang
 - `spec-dna.toml`
 - the generated line in `AGENTS.md` and `CLAUDE.md`, and the skill `.claude/skills/spec-dna/SKILL.md`. The line is the same for each agent. It never imports another file
 - with the value `agents-skills`: `.agents/skills/spec-dna/SKILL.md`, and a copy `.agents/skills/spec-dna-<skill>/SKILL.md` for each skill of `skills`
-- for `github`: `.github/workflows/spec-dna.yml` (the job of [quickstart.md](quickstart.md#ci)). If the file exists, `init` does not change it.
+- for `github`: `.github/workflows/spec-dna.yml` (the job of [the CI guide](guides/ci.md#the-job)). If the file exists, `init` does not change it.
 - for the answer `skeleton`: the starter files of the [evals](#evals), and for `github` also `.github/workflows/agent-evals.yml`
 - a local hook at the end of `.pre-commit-config.yaml` (only if `repos:` is its last top-level key), or one line in `.husky/pre-commit`. The hook runs `spec-dna check --staged`, which checks the git index: a commit records the index, not the working tree. A hook that 0.4.1 wrote (`spec-dna check`) reads the working tree. `init` changes that exact line in place when it runs again (also when `spec-dna.toml` exists), and the preview shows the diff. It does not change any other text of a hook.
 - the harness files of the Claude Code adapter, if the level is not `none`. They are `.claude/agents/*.md`, `.claude/agents/model-team.md`, the skills `.claude/skills/spec-dna-<name>/SKILL.md`, `REVIEW.md`, the model-team line in `CLAUDE.md` and `.claude/settings.json`
@@ -584,3 +584,5 @@ A smaller level removes the generated files that it no longer produces, if you d
     In another project, the note says that `upgrade` disabled the return states, as in 0.8.2.
 - `upgrade` adds no key `agents-skills`. With the key `true`, it writes each copy at the text of the new version, and it keeps an edited copy and names it.
 - A project of `standard` or `strict` can have a `[harness]` table and no such key. For such a project, `upgrade` prints this line when its plan is not empty: `note: set [harness] agents-skills = true to write the skills also into .agents/skills/, which Codex and Gemini CLI read`. A project of `lite`, a project that has the key and a file with no `[harness]` table get no note. To add the copies, set the key and run `init`. Commit `spec-dna.toml` and the copies in a change of their own, because SD503 counts other files.
+
+Next: [Test reports](test-report.md).

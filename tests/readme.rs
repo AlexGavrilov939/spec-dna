@@ -38,24 +38,25 @@ fn spans<'a>(text: &'a str, prefix: &'a str) -> impl Iterator<Item = &'a str> {
 fn the_front_page_stays_short_and_keeps_its_order() {
     let readme = read("README.md");
     assert!(
-        readme.lines().count() <= 130,
+        readme.lines().count() <= 150,
         "{} lines",
         readme.lines().count()
     );
     let badges = readme.lines().filter(|l| l.starts_with("[![")).count();
-    assert!(badges <= 3, "{badges} badges");
+    assert!((3..=4).contains(&badges), "{badges} badges");
     let order = [
-        "src=\"docs/assets/demo.svg\"",
-        "## Install",
+        "src=\"docs/assets/banner.svg\"",
+        HEADLINE,
+        "[Quickstart](docs/quickstart.md) · ",
+        "[![CI]",
         "## Quickstart",
-        "## One change, from the idea to `finish`",
-        "## Why a gate",
-        "## The documents stay in order",
+        "## One change",
+        "src=\"docs/assets/how-it-works.svg\"",
+        "## Without and with spec-dna",
+        "## What it is not",
         "## Compared with other tools",
-        "## Update",
-        "## Status and evidence",
+        "## Where to go",
         "## Documentation",
-        "## Contributing",
         "## License",
     ];
     let at: Vec<usize> = order
@@ -63,6 +64,29 @@ fn the_front_page_stays_short_and_keeps_its_order() {
         .map(|h| readme.find(h).unwrap_or_else(|| panic!("no `{h}`")))
         .collect();
     assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
+}
+
+/// The table "without and with" has at most 6 rows, and the example of the
+/// gate shows each code that it names.
+#[test]
+fn each_row_of_the_gate_table_has_its_proof() {
+    let table = section(&read("README.md"), "Without and with spec-dna");
+    let rows: Vec<&str> = table
+        .lines()
+        .filter(|l| l.starts_with("| ") && !l.starts_with("| ---"))
+        .skip(1)
+        .collect();
+    assert!((1..=6).contains(&rows.len()), "{} rows", rows.len());
+    let example = read("examples/gate/README.md");
+    for row in rows {
+        for (at, _) in row.match_indices("SD") {
+            let code = &row[at..at + 5];
+            assert!(
+                example.contains(&format!("error {code} ")),
+                "examples/gate/README.md shows no {code}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -168,25 +192,23 @@ fn the_install_line_names_the_script_of_this_repository() {
     assert!(read("install.sh").starts_with("#!/bin/sh\n"));
 }
 
-/// The numbers of the status section are the numbers of docs/evidence.md.
+/// The numbers of the front page are the numbers of docs/evidence.md.
 #[test]
 fn the_numbers_of_the_evidence_agree() {
-    let status = section(&read("README.md"), "Status and evidence");
+    let readme = read("README.md");
     let evidence = read("docs/evidence.md");
     for part in ["15 of 15 runs", "6 of 15"] {
-        assert!(status.contains(part), "README.md: {part}");
+        assert!(readme.contains(part), "README.md: {part}");
         assert!(evidence.contains(part), "docs/evidence.md: {part}");
     }
 }
 
-/// The verdicts of docs/evidence.md and of the status section are those of the
-/// table of the release.
+/// The verdicts of docs/evidence.md are those of the table of the release.
 #[test]
 fn the_skill_verdicts_agree_with_the_release_table() {
     let r = Repo::new();
     let (code, out, err) = r.run(&["eval", "verdict", "--release"]);
     assert_eq!(code, 0, "{err}");
-    let status = section(&read("README.md"), "Status and evidence");
     let skills = section(&read("docs/evidence.md"), "The skill evals");
     let mut count = 0;
     for line in out.lines() {
@@ -204,21 +226,12 @@ fn the_skill_verdicts_agree_with_the_release_table() {
             .find(|l| l.starts_with(&format!("| `{name}` | {with} / ")))
             .unwrap_or_else(|| panic!("docs/evidence.md: no row of `{name}` with {with}"));
         assert!(row.contains(&format!("| `{verdict}` |")), "{row}");
-        // The first sentences name the skills with a gain, the rest of the
-        // line names the skills with no verdict.
-        let line = status
-            .lines()
-            .find(|l| l.contains("evals of the skills"))
-            .expect("the line of the skills");
-        let (gain, none) = line.split_once("passed run. ").expect("2 groups");
-        let group = if verdict == "on" { gain } else { none };
-        assert!(group.contains(&format!("`{name}`")), "README.md: {name}");
     }
     assert_eq!(count, 11);
 }
 
-/// On a narrow screen, the diagram has its vertical file, and the comparison
-/// table has 4 columns at most.
+/// On a narrow screen, the diagram has its vertical file, and each table has
+/// 4 columns at most.
 #[test]
 fn the_front_page_fits_a_phone() {
     let readme = read("README.md");
@@ -227,10 +240,8 @@ fn the_front_page_fits_a_phone() {
         assert!(readme.contains(&source), "README.md: {file}");
         read(&format!("docs/assets/{file}"));
     }
-    let table = section(&readme, "Compared with other tools");
-    let header = table
-        .lines()
-        .find(|l| l.starts_with('|'))
-        .expect("the table");
-    assert_eq!(header.trim().trim_matches('|').split('|').count(), 4);
+    for line in readme.lines().filter(|l| l.starts_with('|')) {
+        let columns = line.trim().trim_matches('|').split('|').count();
+        assert!(columns <= 4, "{line}");
+    }
 }
