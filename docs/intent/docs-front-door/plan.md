@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A front door that a new developer can use alone
 
