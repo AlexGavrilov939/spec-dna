@@ -106,7 +106,7 @@ Each page follows this form:
 3. The sections go from the frequent task to the rare detail.
 4. A reference page gives keys, options, codes and statuses in tables.
 5. Each code block has a language tag, for example `sh`, `console`, `toml`, `md`, `json` or `text`. A `console` block shows real output of the current version. `tests/examples.rs` runs the blocks of the quickstart and compares the blocks of the example pages.
-6. A page of the site ends with one line `Next: [<page>](<link>).`, which names the next page of the navigation. It has no summary and no "see also" list, because the map links all pages. The changelog, this guide and the index of the decisions have no such line.
+6. A page of the site ends with one line `Next: [<page>](<link>).`, which names the next page of the navigation. It has no summary and no "see also" list, because the map links all pages. The README, the map, the changelog, this guide and the index of the decisions have no such line.
 
 spec-dna works with any coding agent. Write "the agent" or "an agent" for the core behavior. Name a specific agent, such as Claude Code or Codex, only in the text of its adapter: [docs/agents.md](docs/agents.md), [docs/harness.md](docs/harness.md), the evals and the transcript adapters. In other pages, link to that text. The exceptions are the short summary of the agents in `README.md` and `docs/concepts.md`, and the hooks of each stage in `docs/lifecycle.md`.
 

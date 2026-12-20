@@ -38,13 +38,13 @@ git add spec-dna.toml AGENTS.md CLAUDE.md REVIEW.md .claude evals
 git commit -m "build: adopt spec-dna"
 ```
 
-`init` writes `spec-dna.toml`, one line in `AGENTS.md` and in `CLAUDE.md`, `REVIEW.md`, a folder `evals/` and, in `.claude/`, settings with hooks, skills and agents. Its agent `Explore` replaces the built-in agent of that name in Claude Code. [Uninstall](install.md#uninstall) removes these files. `init` also prints notes, for example about `CODEOWNERS`, and this page needs none of them.
+`init` writes `spec-dna.toml`, one line in `AGENTS.md`, 2 lines in `CLAUDE.md`, `REVIEW.md`, a folder `evals/` and, in `.claude/`, settings with hooks, skills and agents. Its agent `Explore` replaces the built-in agent of that name in Claude Code. [Uninstall](install.md#uninstall) gives the steps to remove them. `init` also prints notes, for example about `CODEOWNERS`, and this page needs none of them.
 
 `check` finds no document and no error. A new repository has no remote, so `check` also says that it found no base for the change checks. The steps below give the base with `--base main`.
 
 ## 1. Say what you want
 
-A change starts with an intent. Its `class` is `small-fix`, `routine` or `higher-risk`, and [The change process](lifecycle.md) says which to choose. Make a branch, and let `new` write the intent from its template:
+A change starts with an intent. Its `class` is `routine` or `higher-risk`, and a small fix needs no intent. [Choose the class](guides/change.md#choose-the-class) says which one fits. Make a branch, and let `new` write the intent from its template:
 
 ```sh
 git switch -c plan-timeout
