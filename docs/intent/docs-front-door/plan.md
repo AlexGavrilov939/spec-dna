@@ -24,11 +24,11 @@ status: approved
 
 ## Order
 
-- [ ] t1: Write the README and draw the diagrams. Files: `README.md`, `docs/assets/banner.svg`, `docs/assets/how-it-works.svg`. Verify: `cargo test --test readme`.
-- [ ] t2: Put the site into 4 parts. Files: `site/SUMMARY.md`, `scripts/site.py`, `docs/README.md`. Verify: `python3 scripts/site.py links`.
-- [ ] t3: Give each page one job. Files: `docs/quickstart.md`, `docs/gate.md`, `docs/guides/change.md`. Verify: `python3 scripts/site.py links`.
-- [ ] t4: Run the commands of the pages in the tests. Files: `tests/examples.rs`, `tests/reference.rs`, `examples/gate/run.sh`. Verify: `cargo test`.
-- [ ] t5: Record the rules and the change. Files: `CHANGELOG.md`, `CONTRIBUTING.md`, `AGENTS.md`. Verify: `cargo test --test changelog`.
+- [x] t1: Write the README and draw the diagrams. Files: `README.md`, `docs/assets/banner.svg`, `docs/assets/how-it-works.svg`. Verify: `cargo test --test readme`.
+- [x] t2: Put the site into 4 parts. Files: `site/SUMMARY.md`, `scripts/site.py`, `docs/README.md`. Verify: `python3 scripts/site.py links`.
+- [x] t3: Give each page one job. Files: `docs/quickstart.md`, `docs/gate.md`, `docs/guides/change.md`. Verify: `python3 scripts/site.py links`.
+- [x] t4: Run the commands of the pages in the tests. Files: `tests/examples.rs`, `tests/reference.rs`, `examples/gate/run.sh`. Verify: `cargo test`.
+- [x] t5: Record the rules and the change. Files: `CHANGELOG.md`, `CONTRIBUTING.md`, `AGENTS.md`. Verify: `cargo test --test changelog`.
 
 ## Risks
 
