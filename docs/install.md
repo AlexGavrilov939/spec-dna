@@ -1,6 +1,6 @@
 # Install spec-dna
 
-This page gives each way to install the binary and to verify it. spec-dna is 1 binary, and it needs git on your `PATH`.
+This page lets you install the binary on any platform, verify it, and remove it again. spec-dna is 1 binary, and it needs git on your `PATH`.
 
 ## One line
 
@@ -64,7 +64,7 @@ d="${SPEC_DNA_VERSIONS:-${XDG_DATA_HOME:-$HOME/.local/share}/spec-dna/versions}/
 sh install.sh --version 0.9.1 --dir "$d"
 ```
 
-[Keep 2 versions](quickstart.md#keep-2-versions) gives the folder on each platform and the rules.
+[Keep 2 versions](guides/upgrade.md#keep-2-versions) gives the folder on each platform and the rules.
 
 ## cargo binstall
 
@@ -145,4 +145,35 @@ cargo install --locked --git file:///srv/git/spec-dna --tag v0.9.3
 cargo install --locked --git ssh://git@git.example.org/tools/spec-dna.git --tag v0.9.3
 ```
 
-Put the same URL into `spec-dna.toml` as `install-source = "<url>"`. Then the message of a version mismatch shows your source. The [CI job](quickstart.md#ci) of the quickstart also builds from it.
+Put the same URL into `spec-dna.toml` as `install-source = "<url>"`. Then the message of a version mismatch shows your source. The [CI job](guides/ci.md#the-job) also builds from it.
+
+## Uninstall
+
+If the project has the agent harness, first run `spec-dna init --reconfigure` and choose `none`. `init` removes the generated agent files, the skills, `REVIEW.md`, the model-team line of `CLAUDE.md` and the hook handlers. It keeps the table `[evals]` and the files of the evals.
+
+If `[harness]` has `agents-skills = true`, first set it to `false` in `spec-dna.toml`. With `true`, `init --reconfigure` keeps the key and writes the copies in `.agents/skills/` again, also at the level `none`. With `false`, `init` removes each copy that has no hand edit. It keeps a copy that you edited, and it names that copy.
+
+```sh
+rm spec-dna.toml
+rm -rf .claude/skills/spec-dna "$(git rev-parse --git-dir)/spec-dna"
+rmdir .claude/skills/spec-dna-* 2>/dev/null || true
+rmdir -p .claude/skills 2>/dev/null || true
+if [ ! -L .agents/skills ]; then
+  rm -rf .agents/skills/spec-dna
+  rmdir .agents/skills/spec-dna-* 2>/dev/null || true
+  rmdir -p .agents/skills 2>/dev/null || true
+fi
+for f in AGENTS.md CLAUDE.md; do
+  [ -f "$f" ] || continue
+  awk '/<!-- spec-dna v/ { held = 0; next } $0 == "" { held++; next }
+    { for (; held > 0; held--) print ""; print }
+    END { for (; held > 0; held--) print "" }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  [ -s "$f" ] || rm "$f"
+done
+```
+
+Then remove the program. For the install script or a download, run `rm ~/.local/bin/spec-dna`, or remove the file from the folder that you chose. For a build with cargo, run `cargo uninstall spec-dna`.
+
+The loop removes the generated line and the blank line before it. It deletes a file that has no other text. The `rmdir` lines remove only the folders that are empty, so a skill file that you edited stays in `.claude/skills/` or in `.agents/skills/`. The block leaves `.agents/skills` alone when it is a symbolic link. If `init` wrote the CI job or a hook, also remove `.github/workflows/spec-dna.yml` and the `spec-dna` hook in `.pre-commit-config.yaml` or `.husky/pre-commit`. If `init` wrote the evals, also remove the folder `evals` (the value of `[evals] dir`) and `.github/workflows/agent-evals.yml`. `init --reconfigure` keeps these files, because it never deletes a file that you can edit. Your documents are Markdown files, and they do not change.
+
+Next: [Quickstart: your first change](quickstart.md).

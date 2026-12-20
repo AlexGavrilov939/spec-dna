@@ -28,3 +28,16 @@
   .content table th, .content table td { padding: 4px 6px; }
   .content table code { overflow-wrap: anywhere; }
 }
+
+/* The search and the edit link say what they are, not only with an icon. */
+#mdbook-search-toggle, .right-buttons a[rel="edit"] { width: auto; white-space: nowrap; }
+#mdbook-search-toggle::after { content: " Search"; font-size: 1.4rem; }
+.right-buttons a[rel="edit"]::after { content: " Edit this page"; font-size: 1.4rem; }
+
+/* The front page: the badges of GitHub are not part of the site. */
+.content h1, .content h2 { line-height: 1.25; }
+
+@media (max-width: 700px) {
+  /* A narrow screen keeps the icons with no words, so that the title fits. */
+  #mdbook-search-toggle::after, .right-buttons a[rel="edit"]::after { content: none; }
+}

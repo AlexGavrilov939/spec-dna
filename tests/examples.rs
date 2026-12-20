@@ -26,7 +26,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::OnceLock;
 
-const EXAMPLES: [&str; 3] = ["first-project", "existing-repo", "one-change"];
+const EXAMPLES: [&str; 4] = ["first-project", "existing-repo", "one-change", "gate"];
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -336,19 +336,103 @@ fn each_console_block_of_the_readme_comes_from_an_example() {
     }
 }
 
-/// The section "The first hour" of the quickstart shows the output of the
-/// example of one change.
+/// The guide of the work with an agent shows the output of the example of one
+/// change.
 #[test]
-fn each_console_block_of_the_first_hour_comes_from_the_one_change_example() {
-    let page = read(&root().join("docs/quickstart.md"));
-    let from = page.find("## The first hour").expect("the section");
-    let section = &page[from..];
-    let section = &section[..section.find("\n## Layers").expect("the next section")];
-    let consoles = blocks(section, &["console"]);
+fn each_console_block_of_the_agent_guide_comes_from_the_one_change_example() {
+    let page = read(&root().join("docs/guides/agent.md"));
+    let consoles = blocks(&page, &["console"]);
     assert!(consoles.len() >= 4, "{}", consoles.len());
     let at = EXAMPLES.iter().position(|n| *n == "one-change").unwrap();
     if let Err(why) = check_blocks(&consoles, &outputs()[at]) {
-        panic!("docs/quickstart.md: {why}");
+        panic!("docs/guides/agent.md: {why}");
+    }
+}
+
+/// The quickstart is a script. From the section "A scratch repository", each
+/// `sh` block must run, and each command of a `console` block must give the
+/// output of the block.
+#[test]
+fn the_quickstart_runs_as_it_is_written() {
+    let page = read(&root().join("docs/quickstart.md"));
+    let from = page
+        .find("\n## A scratch repository\n")
+        .expect("the section");
+    let tutorial = &page[from..];
+    let work = std::env::temp_dir().join(format!("spec-dna-quickstart-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(work.join("repo")).expect("the folder");
+    let config = work.join("gitconfig");
+    std::fs::write(
+        &config,
+        "[user]\n\tname = Dana Owner\n\temail = dana@example.org\n",
+    )
+    .expect("the git configuration");
+
+    let mut script = String::from("set -eu\n");
+    let mut lang = "";
+    let mut consoles = Vec::new();
+    let mut block = Vec::new();
+    for line in tutorial.lines() {
+        match line.strip_prefix("```") {
+            Some("") if lang == "console" => {
+                consoles.push(block.join("\n"));
+                for command in block.iter().filter_map(|l: &&str| l.strip_prefix("$ ")) {
+                    let quoted = command.replace('\'', "'\\''");
+                    script += &format!("printf '\\n$ %s\\n' '{quoted}'\n");
+                    script += &format!("set +e\n{command} 2>&1\nset -e\n");
+                    script += "printf '\\n== end\\n'\n";
+                }
+                (lang, block) = ("", Vec::new());
+            }
+            Some("") => lang = "",
+            Some(tag) => lang = tag,
+            None if lang == "sh" => script += &format!("{line}\n"),
+            None if lang == "console" => block.push(line),
+            None => {}
+        }
+    }
+    assert!(consoles.len() >= 5, "{}", consoles.len());
+
+    let bin = PathBuf::from(env!("CARGO_BIN_EXE_spec-dna"));
+    let path = format!(
+        "{}:{}",
+        bin.parent().expect("the binary has a folder").display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut command = Command::new("bash");
+    command
+        .arg("-c")
+        .arg(&script)
+        .current_dir(work.join("repo"))
+        .stdin(std::process::Stdio::null())
+        .env("PATH", path)
+        .env("HOME", &work)
+        .env("GIT_CONFIG_GLOBAL", &config)
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_AUTHOR_NAME",
+        "GIT_AUTHOR_EMAIL",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+    ] {
+        command.env_remove(name);
+    }
+    let out = command.output().expect("bash runs");
+    let _ = std::fs::remove_dir_all(&work);
+    let text = String::from_utf8_lossy(&out.stdout);
+    let errors = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "a block of docs/quickstart.md failed:\n{text}\n{errors}"
+    );
+    if let Err(why) = check_blocks(&consoles, &text) {
+        panic!("docs/quickstart.md: {why}\n\nThe output:\n{text}");
     }
 }
 

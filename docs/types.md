@@ -1,6 +1,6 @@
 # Document types
 
-This page gives the 16 document types of spec-dna. It lists the purpose, the statuses, the required sections, the budgets and the use in `context` of each type. Read it when you write a document or choose a type.
+This page lets you choose 1 of the 16 document types of spec-dna. It lists the purpose, the statuses, the required sections, the budgets and the use in `context` of each type. Read it when you write a document or choose a type.
 
 [ADR 0001](adr/0001-information-model.md) defines the first 6 types of version 0.1.0. Version 0.2.0 adds more, and version 0.6.0 renames and merges some of them (see [Types of 0.5](#types-of-05)). Each type has a default template: `spec-dna new <type> [<id>]` writes a document from it. [Templates](#templates) lists them all.
 
@@ -290,7 +290,7 @@ An intent has these front matter fields, in addition to `status`. spec-dna reads
 - The intent of the head has the status `accepted`.
 - The newest approval of the intent holds the same value. With `[change] approval = "branch"`, it is the newest approval commit of the branch that set the intent to `accepted`. If the branch did not set the status, it is the intent of the base tree. With `approval = "base"`, it is the intent of the base tree with the status `accepted`.
 
-With no base, the field does not count. A field that counts lifts SD917 only when each row that applies is `watch` or `size`. It never lifts a row of 0.8.2 (`layer-delta`, `layer-diff` or `path`), it never changes the class for the acceptance, and it never lowers a class. When the field does not count, SD917 and `classify` name the cause ([SD917](diagnostics.md#checks-of-the-change-lifecycle)). To make a field count, write it in the intent, and approve the intent again ([The approval commit](guides/change.md#the-approval-commit)). No other check reads the field as a reference, because a decision is never in the folder of a change.
+With no base, the field does not count. A field that counts lifts SD917 only when each row that applies is `watch` or `size`. It never lifts a row of 0.8.2 (`layer-delta`, `layer-diff` or `path`), it never changes the class for the acceptance, and it never lowers a class. When the field does not count, SD917 and `classify` name the cause ([SD917](diagnostics.md#checks-of-the-change-lifecycle)). To make a field count, write it in the intent, and approve the intent again ([The approval commit](guides/approve.md#the-approval-commit)). No other check reads the field as a reference, because a decision is never in the folder of a change.
 
 The templates `intent`, `prd` and `rfc` have `class: routine`, so `spec-dna new intent <slug>` writes it. A project template of an intent keeps its own front matter.
 
@@ -565,3 +565,5 @@ A team can already know a document form, such as an ADR, a PRD or a runbook. The
 ## Project types
 
 `types` in `spec-dna.toml` lists the types of a project. A document of another type is an error (SD303), and `spec-dna new` does not accept it. If `types` is absent, the layers of the project give the types. `spec-dna init` writes no `types` list: question 2 writes the layers.
+
+Next: [Profiles](profiles.md).

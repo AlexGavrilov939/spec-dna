@@ -1,6 +1,6 @@
 # Evals
 
-This page gives the eval file, the runner, the cost cap, the CI job of the evals and the pack that measures each skill. It also gives the measured cost of one acceptance pass, the freeze of the skill texts for the reruns and the reruns of 0.8.0. Read it when you test the agent setup of a Claude Code project.
+This page lets you test the agent setup of a project with the eval file, the runner, the cost cap, the CI job and the pack that measures each skill. It also gives the measured cost of one acceptance pass, the freeze of the skill texts for the reruns and the reruns of 0.8.0.
 
 An eval is a task with checks that tests the agent setup of a project: its instruction files, skills, hooks and roles. `spec-dna eval run` runs the evals and reports the pass rate. Thus a team can see when a change of the setup makes the agent worse. The runner uses the Claude Code adapter and starts headless Claude Code. [agents.md](agents.md) lists the adapters. [commands.md](commands.md#eval) gives the command.
 
@@ -1017,3 +1017,5 @@ Each incident adds an eval, so that the same failure cannot occur again without 
 SD918 needs `[evals]` in the configuration and a `[change] policy` other than `none`. It is off in the profile `lite`.
 
 `spec-dna stats --sdlc` also reports the days from the commit that added an incident to the commit that added its eval. It reads the first path `<[evals] dir>/<id>.json` in the section `Eval` of the incident.
+
+Next: [Transcripts](transcript.md).

@@ -1,6 +1,6 @@
 # Configuration: `spec-dna.toml`
 
-`spec-dna.toml` is in the repository root. This page gives each key, its default and its meaning, for the authors of the file. `spec-dna init` writes the first version of the file, and [schema/spec-dna.schema.json](../schema/spec-dna.schema.json) is its JSON Schema.
+This page lets you look up each key of `spec-dna.toml`, its default and its meaning. The file is in the repository root. `spec-dna init` writes the first version of the file, and [schema/spec-dna.schema.json](../schema/spec-dna.schema.json) is its JSON Schema.
 
 An unknown key is an error (exit code 3), so a typo cannot disable a rule without an error message. A key or a type name of 0.5 is also an error, and its message names the new name.
 
@@ -285,7 +285,7 @@ This section gives the details of the keys that need more than a table cell.
 
 **`spec-dna`.** If the binary has a different version, some commands do not run. These commands are `check`, `classify`, `finish`, `accept`, `approve`, `refresh`, `evidence stamp`, `evidence run`, `eval run`, `import`, `init`, `status` and `next`. They print the install command and exit with code 3. The other commands print a warning.
 
-Each command but `upgrade` runs the binary of the pin instead, when each of these is true ([Keep 2 versions](quickstart.md#keep-2-versions)):
+Each command but `upgrade` runs the binary of the pin instead, when each of these is true ([Keep 2 versions](guides/upgrade.md#keep-2-versions)):
 
 - The pin is 0.8.0 or later.
 - The pin is older than the binary.
@@ -1110,3 +1110,5 @@ A `README.md` or `index.md` file takes the id of its directory. If that file is 
 In a root of type `research`, an id starts with a namespace. The namespace is the shortest suffix of the root path (whole segments) that no other research root has, such as `history/rollout` for `docs/history/rollout.md`. Thus the ids of 2 research roots never collide. The id without the namespace (the id of 0.2) stays a fallback name. It resolves if no other id has it and if it names one document.
 
 A section that `mv` moved keeps its old id as an alias: the destination lists `<old-id>#<anchor>` in its `aliases`. A stub (front matter `moved-to: <id>`) has no id of its own. A generated index has the front matter field `generated: spec-dna index h:<hash>`. [ADR 0001](adr/0001-information-model.md), section "Metadata", describes the front matter.
+
+Next: [Diagnostics](diagnostics.md).

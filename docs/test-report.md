@@ -1,14 +1,14 @@
 # Test reports
 
-This page is the reference of the test reports, for the author of a test and of `spec-dna.toml`. It gives the rule that binds a `covers:` tag to a test case, and the code tree and the stamp. It also gives the setup of a hook, the report formats and the proof levels.
+This page lets you look up how a `covers:` tag binds to a test case, for the author of a test and of `spec-dna.toml`. It gives the rule that binds a `covers:` tag to a test case, and the code tree and the stamp. It also gives the setup of a hook, the report formats and the proof levels.
 
 A tag is a claim of the author. With `[evidence] reports`, a tag proves a requirement only when a test case that binds to it passed in a fresh report. Without the key, nothing changes: a tag alone is evidence, as in 0.7.1. An empty list is the same as no key. The `lite` profile turns the codes of the reports off. `[evidence] reports` and the group `reports` of `[rules]` are the only switches.
 
 ## Turn the reports on
 
-Set the key in a pull request of its own, because SD503 counts `spec-dna.toml` with each other file. [The change guide](guides/change.md#turn-the-reports-on-in-2-pull-requests) gives the 2 pull requests.
+Set the key in a pull request of its own, because SD503 counts `spec-dna.toml` with each other file. [The change guide](guides/test-reports.md#turn-the-reports-on-in-2-pull-requests) gives the 2 pull requests.
 
-Make 3 steps in the job that runs the tests ([the change guide](guides/change.md#test-reports-in-ci) gives them with an example):
+Make 3 steps in the job that runs the tests ([the change guide](guides/test-reports.md#test-reports-in-ci) gives them with an example):
 
 1. Run the tests so that they write a report. spec-dna reads 2 formats ([The report formats](#the-report-formats)).
 2. Stamp the report with one of these commands:
@@ -817,3 +817,5 @@ These limits of 0.8.1 stay in 0.8.2, with 3 changes:
     Sometimes no such file is known (a full table, or a weak pass beside a failed case with no `file`). Then any change touches the finding. spec-dna places a failed case of a weak bind (`not-unique`) in the file of the tag. Thus a change to the other file of the same name does not touch the finding. `finish` applies the same rule at step 5, but it compares no configuration. A change of `spec-dna.toml` stands in a pull request of its own (SD503). `check --all` reports each finding.
 
 [Diagnostics](diagnostics.md#test-reports-sd613-to-sd617-and-sd621-to-sd624) lists the codes, and [commands](commands.md) gives `check --reports`, `show --reports` and the field `binds`.
+
+Next: [Agents](agents.md).
