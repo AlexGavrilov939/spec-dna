@@ -10,8 +10,7 @@ use std::path::Path;
 
 use common::Repo;
 
-const HEADLINE: &str =
-    "Spec-driven development for coding agents, with a gate they cannot talk their way past.";
+const HEADLINE: &str = "Spec-driven development for coding agents. You approve the plan, and a check fails a change that ignores it.";
 
 fn read(path: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);

@@ -2,7 +2,7 @@
 # site/SUMMARY.md into target/site/src and builds that folder.
 [book]
 title = "spec-dna"
-description = "Spec-driven development for coding agents, with a gate they cannot talk their way past."
+description = "Spec-driven development for coding agents. You approve the plan, and a check fails a change that ignores it."
 language = "en"
 src = "src"
 
