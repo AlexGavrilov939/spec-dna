@@ -2399,7 +2399,7 @@ If `check` reads a link and `mv` cannot find the bytes of its destination, and t
 
 In the locked text of an accepted decision, a destination in each of these forms is a rename in the same cases as a plain destination. `mv` changes a destination that does not name the moved file or section in no byte.
 
-If a document that `mv`, `index`, `history`, `finish` or `refresh` must read as text is not valid UTF-8, the command stops with exit code 4 and names each path. It changes no file. A write would change each byte that is no UTF-8 into the replacement character (U+FFFD). Convert the file to UTF-8, commit, and run the command again.
+If a document that `mv`, `index`, `history`, `finish` or `refresh` must read as text is not valid UTF-8, the command stops with exit code 4 and names each path. For `refresh`, this holds for the documents that you name or that `--all` takes. `refresh <id> --holds` does not stop for a summary of that document that is not valid UTF-8, unless you name the summary. It changes no file. A write would change each byte that is no UTF-8 into the replacement character (U+FFFD). Convert the file to UTF-8, commit, and run the command again.
 
 A new line that `mv` writes in a document has the line end of that document. If each line of the document ends with CRLF, each new line has CRLF. A document with LF only, with a mix of line ends, or with a lone CR keeps its line ends. This holds for `mv <doc>`, `--type`, `--stub`, a section move and `--split`.
 
@@ -3151,7 +3151,7 @@ The proof of the plan is this, for the changes of both steps together:
 - Each accepted decision keeps its locked text and, by SD405, its links.
 - `check` has no new error.
 
-`adopt` writes only a plan that passes.
+`adopt` writes only a plan that passes. The proof does not read a link in a file that is a symbolic link, so `check` can give SD102 for such a link after `adopt`.
 
 In a locked text, `adopt` changes a link destination only for a rename of the change. It keeps each other link, even if the link then finds no file, and a `note:` line names it. An example is a link to 1 of 2 documents that have the same id.
 
@@ -3340,7 +3340,7 @@ With `--dry-run`, `init`, `upgrade`, `adopt`, `import`, `finish` and `mv <doc> -
 
 A dangling symbolic link at the path of a document, inside a document root, is an exception. A command that reads the corpus (for example `check`, `mv` and `history`) fails at that read with exit code 4 and the name of the path, and writes nothing. The check above does not run then.
 
-The exit code of a path that leaves the repository, with `..` or as an absolute path, depends on where the path comes from. A path that the command takes as an argument, and that must be a document id, a folder below a root or a folder below the repository, gives exit code 2 (usage error). These are `new`, `eval run --out`, `eval run --resume`, and `index` or `history` with a path that is under no document root. `mv` gives exit code 2 for a destination that is under no document root, such as an absolute path or `../../../x.md`, and exit code 1 for a destination that starts under a root and leaves the repository with `..`, such as `docs/../../x.md`. `history` builds the destination below a root from the argument, so a destination with `..` or an absolute path reaches the check of the write, and gives exit code 1. A path that the command builds itself, and that leaves the repository, gives exit code 1.
+The exit code of a path that leaves the repository, with `..` or as an absolute path, depends on where the path comes from. A path that the command takes as an argument, and that must be a document id, a folder below a root or a folder below the repository, gives exit code 2 (usage error). These are `new`, `eval run --out`, `eval run --resume`, and `index` or `history` with a path that is under no document root. `mv` gives exit code 2 for a destination that is under no document root, such as an absolute path or `../../../x.md`, and exit code 1 for a destination that starts under a root and leaves the repository with `..`, such as `docs/../../x.md`. `history` gives exit code 2 for the same 2 destinations (an absolute path and `../../../x.md`). For a destination such as `docs/../../x.md` or `../x`, the preservation check of `history` stops the move with exit code 1, and no file is written. A path that the command builds itself, and that leaves the repository, gives exit code 1.
 
 A command replaces a file in 2 steps: it writes a new temporary file, then it renames that file to the path. The new file has the mode of the old file.
 
