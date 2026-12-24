@@ -64,7 +64,7 @@ The measurement asked if the Claude Code team of spec-dna 0.8.0, with a second m
 
 ## What is not proven
 
-- spec-dna does not make an agent cheaper or faster: no measurement of this page shows that. On the synthetic project, the median input of a run was 42% to 101% higher with the tool.
+- spec-dna does not reduce tokens by itself. On the synthetic project, the median input of a run was 42% to 101% higher with the tool. The release makes no claim that spec-dna makes an agent cheaper or faster.
 - A split of large documents into smaller ones gave no gain on the real repository. The agents seldom opened the new documents.
 - Many differences depend on 1 or 2 tasks. Most confidence intervals of cost include no change.
 - 2 private projects used spec-dna through several releases. Nobody measured its effect there. All measurements of this page used snapshots.

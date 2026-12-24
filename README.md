@@ -72,7 +72,7 @@ In an experiment on a synthetic project, 15 of 15 runs with spec-dna were correc
 - **Not a proof of who approved.** An agent with a shell can run `approve`, so your code host is the control. The profile `strict` adds [a Claude Code hook that denies it](docs/guides/approve.md#change-the-approval-rule).
 - **Not a cleanup.** It reports the problems that a change adds. It does not fix old problems.
 - **Not for a tiny solo project.** A small script that only you own does not need intents and approvals.
-- **Not proven to save time or money.** No measurement shows that it makes an agent cheaper or faster.
+- **Not proven to save time or money.** The release makes no claim that it makes an agent cheaper or faster. [Evidence](docs/evidence.md) gives the measurements.
 
 [What the gate does not catch](docs/concepts.md#what-the-gate-does-not-catch) lists the ways around it.
 
