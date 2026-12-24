@@ -1,12 +1,12 @@
 # spec-dna, Spec Kit, OpenSpec and Superpowers
 
-This page gives the sources of the comparison table of the [README](../README.md#compared-with-other-tools). It is for a person who chooses a tool. We read the public pages of the other 3 tools on 2026-12-11, on their `main` branches: Spec Kit 1.5.0, OpenSpec 2.3.0 and Superpowers 7.0.2. We did not run Spec Kit, OpenSpec or Superpowers for this page.
+This page lets you choose between spec-dna, Spec Kit, OpenSpec and Superpowers, with the source of each claim. We read the public pages of the other 3 tools on 2026-12-11, on their `main` branches: Spec Kit 1.5.0, OpenSpec 2.3.0 and Superpowers 7.0.2. We did not run Spec Kit, OpenSpec or Superpowers for this page.
 
 "Not stated" means that we found no statement on the pages that we read. It does not mean that the tool cannot do it. If a cell is wrong, open an [issue](https://github.com/AlexGavrilov939/spec-dna/issues/new/choose).
 
 ## The table
 
-The README shows 3 of these tools with short cells, so that the table fits a phone.
+On 2026-12-20, we read again the statements about CI and the 3 lines that the README gives, on Spec Kit 1.5.1, OpenSpec 2.4.1 and Superpowers 7.1.0. The other cells are from 2026-12-11.
 
 | | spec-dna | Spec Kit | OpenSpec | Superpowers |
 | --- | --- | --- | --- | --- |
@@ -82,3 +82,5 @@ The README shows 3 of these tools with short cells, so that the table fits a pho
 - OpenSpec: `validate` is code, and `verify` runs in the agent ([CLI](https://github.com/Fission-AI/OpenSpec/blob/main/docs/cli.md)).
 - Superpowers: its reviews are model subagents ([the reviewer prompt](https://github.com/obra/superpowers/blob/main/skills/subagent-driven-development/task-reviewer-prompt.md)).
 - spec-dna: `check` and `finish` use no model. `eval run` starts an agent, and it is no check of your documents ([concepts](concepts.md#what-spec-dna-does-not-do)).
+
+Next: [Evidence](evidence.md).

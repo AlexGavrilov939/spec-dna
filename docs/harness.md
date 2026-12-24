@@ -1,6 +1,6 @@
 # Agent harness
 
-This page is the reference of the Claude Code adapter of the harness. The harness has models, the 11 skills of the workflow pack, a review policy and up to 7 hooks. This page is for people who configure or check the files that `spec-dna init` writes for Claude Code.
+This page lets you configure and check the files that `spec-dna init` writes for Claude Code. The harness has models, the 11 skills of the workflow pack, a review policy and up to 7 hooks.
 
 One model builds. A stronger model advises. A verifier checks finished work. A small model searches. The skills of the workflow pack hold the steps of a change ([change guide](guides/change.md)). `spec-dna check` reports a generated file that differs from the configuration.
 
@@ -801,3 +801,5 @@ An empty list stays empty, and the report names each skill that `upgrade` adds. 
 Only `upgrade` renames: `init` gives exit code 3 for an old name in `skills`, and exit code 2 for an old name in an answer. Its message names the new name. A list of many lines that the rename would change in length stays. Then `upgrade` stops with exit code 3 and prints the list that you write by hand.
 
 `init` and `upgrade` remove the unedited file of each old skill: `.claude/skills/spec-dna-intent/SKILL.md`, `.claude/skills/spec-dna-spec/SKILL.md` and `.claude/skills/spec-dna-plan/SKILL.md`. They keep an edited file and name it, and `check` reports SD501. `spec-dna upgrade` writes the files of the new names that the list has. A skill that is off by default stays off until `skills` lists it.
+
+Next: [Evals](evals.md).

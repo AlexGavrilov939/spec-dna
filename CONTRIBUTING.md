@@ -86,23 +86,27 @@ Write a code comment only when it gives information that the code and its names 
 
 The user documentation is in `docs/`. [docs/README.md](docs/README.md) is its map.
 
+- The site has 4 parts, and `site/SUMMARY.md` gives them: Start, Guides, Concepts and Reference. Its navigation has 2 levels: a part and its pages.
 - Give each page one kind: a tutorial, an explanation, a how-to guide or a reference.
 - Put a how-to guide in `docs/guides/` and an image in `docs/assets/`.
 - Write each detail in one reference page. Other pages link to it and do not copy it.
 - Use the terms of [docs/glossary.md](docs/glossary.md). Add a new term to the glossary in the same pull request.
 - Add each new page to the map in the same pull request.
 - Keep the path of a reference page. The code, the schema and the tests name these paths.
+- The binary and the ADRs name headings of pages. When you move a section, keep its heading in the old page, with a link to the new place.
+- `README.md` has 150 lines or fewer and 4 badges or fewer. A paragraph of it has 3 sentences or fewer. A test (`tests/readme.rs`) holds its sections and their order.
+- Do not write that spec-dna makes an agent cheaper or faster. No measurement shows it.
 - Give an image a light file and a dark file with the same geometry. Show it with `picture`.
 - Keep an animation slow and quiet: no motion that blinks or loops faster than 10 seconds. Stop it for `prefers-reduced-motion`.
 
 Each page follows this form:
 
 1. The H1 names the subject, for example "Commands" or "Adopt spec-dna in an existing repository".
-2. The first paragraph says what the page gives and who needs it, in 3 sentences or fewer.
+2. The first sentence says what the reader can do with the page, for example "This page lets you ...". The first paragraph has 3 sentences or fewer.
 3. The sections go from the frequent task to the rare detail.
 4. A reference page gives keys, options, codes and statuses in tables.
-5. Each code block has a language tag, for example `sh`, `console`, `toml`, `md`, `json` or `text`. A `console` block shows real output of the current version.
-6. The page ends with its last section. It has no summary and no "see also" list, because the map links all pages.
+5. Each code block has a language tag, for example `sh`, `console`, `toml`, `md`, `json` or `text`. A `console` block shows real output of the current version. `tests/examples.rs` runs the blocks of the quickstart and compares the blocks of the example pages.
+6. A page of the site ends with one line `Next: [<page>](<link>).`, which names the next page of the navigation. It has no summary and no "see also" list, because the map links all pages. The README, the map, the changelog, this guide and the index of the decisions have no such line.
 
 spec-dna works with any coding agent. Write "the agent" or "an agent" for the core behavior. Name a specific agent, such as Claude Code or Codex, only in the text of its adapter: [docs/agents.md](docs/agents.md), [docs/harness.md](docs/harness.md), the evals and the transcript adapters. In other pages, link to that text. The exceptions are the short summary of the agents in `README.md` and `docs/concepts.md`, and the hooks of each stage in `docs/lifecycle.md`.
 

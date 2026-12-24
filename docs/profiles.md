@@ -1,6 +1,6 @@
 # Profiles
 
-This page gives the profiles, the severity of each diagnostic code in each profile, and the rules that override a severity. It is for the author of `spec-dna.toml`.
+This page lets you look up the severity of each diagnostic code in each profile, and override it in `spec-dna.toml`.
 
 A profile sets the default severity of each diagnostic code. Set it in `spec-dna.toml`:
 
@@ -183,3 +183,5 @@ The root keys `lint-severity` and `drift-severity` of 0.1 are the rules `lint` a
 
 - The requirement lint gave warnings in every root. In `standard`, the lint is off. Set `[rules] lint = "warning"` to keep it.
 - 0.1 had no evidence check. In `standard`, an active requirement without evidence gives SD608. Set `[rules] evidence = "off"` to disable it.
+
+Next: [init](init.md).

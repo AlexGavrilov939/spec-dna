@@ -1,6 +1,6 @@
 # Adopt spec-dna in an existing repository
 
-This guide adds spec-dna to a repository that already has documents. spec-dna does not move or edit them. The gate reports only the problems that a change adds, so the old problems do not block your work. [Quickstart](../quickstart.md) gives the install.
+This page lets you add spec-dna to a repository that already has documents. spec-dna does not move or edit them. The gate reports only the problems that a change adds, so the old problems do not block your work. [Quickstart](../quickstart.md) gives the install.
 
 ## Before you start
 
@@ -33,7 +33,7 @@ Your folders keep their names. A root maps a folder to a type, for example `adr/
 spec-dna check --all
 ```
 
-`check --all` shows each problem in the documents once. You do not have to fix them. Without `--all`, `check` reports only the problems that are new against the base. Fix the old problems when you edit a document for another reason.
+`check --all` shows each problem in the documents once, and it exits with code 1 when one of them is an error. That is expected here: you do not have to fix them. Without `--all`, `check` reports only the problems that are new against the base. Fix the old problems when you edit a document for another reason.
 
 Commit `spec-dna.toml` and the files that `init` wrote. `init` prints the `git add` command.
 
@@ -62,7 +62,7 @@ A candidate list comes from names, so it can miss a binding document. Name such 
 
 ## Add the gate to CI
 
-Add `spec-dna check --base origin/<main branch>` to CI, or let `init` write the job. [quickstart.md](../quickstart.md#ci) gives the job and the hook.
+Add `spec-dna check --base origin/<main branch>` to CI, or let `init` write the job. [The gate in CI](ci.md#the-job) gives the job.
 
 ## Write new requirements
 
@@ -131,3 +131,5 @@ type = "mixed"
 ```
 
 Then `spec-dna new intent <slug>` writes `docs/work/intent/<slug>/intent.md`.
+
+Next: [Examples](../../examples/README.md).

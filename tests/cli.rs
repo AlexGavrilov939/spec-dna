@@ -5096,7 +5096,7 @@ fn the_pin_of_the_previous_release_does_not_match_the_binary() {
 }
 
 #[test]
-fn the_github_job_of_init_is_the_job_of_the_quickstart() {
+fn the_github_job_of_init_is_the_job_of_the_ci_guide() {
     let r = Repo::empty();
     let answers = r.dir.join("../answers-ci-job.toml");
     fs::write(&answers, "ci = \"github\"\nbase = \"main\"\n").unwrap();
@@ -5104,10 +5104,9 @@ fn the_github_job_of_init_is_the_job_of_the_quickstart() {
     let _ = fs::remove_file(&answers);
     assert_eq!(code, 0, "{out}{err}");
     let job = r.read(".github/workflows/spec-dna.yml");
-    let quickstart =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/quickstart.md"))
-            .unwrap();
-    let block = quickstart
+    let guide = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guides/ci.md"))
+        .unwrap();
+    let block = guide
         .split("```yaml\n")
         .nth(1)
         .and_then(|b| b.split("```\n").next())

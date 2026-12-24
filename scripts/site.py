@@ -165,35 +165,15 @@ def title(page):
     return page
 
 
-def numbered(folder, key):
-    names = [
-        f for f in os.listdir(os.path.join(ROOT, folder))
-        if f.endswith(".md") and f != "README.md"
-    ]
-    return [f"{folder}/{n}" for n in sorted(names, key=key)]
-
-
-def version(name):
-    return [int(p) for p in name.removesuffix(".md").split(".")]
+def decisions():
+    """The pages of the decisions, in the order of their numbers."""
+    names = os.listdir(os.path.join(ROOT, "docs/adr"))
+    return [f"docs/adr/{n}" for n in sorted(names) if n.endswith(".md") and n != "README.md"]
 
 
 def summary():
-    """site/SUMMARY.md with the 2 lists, and the pages that it names."""
-    adrs = numbered("docs/adr", lambda n: n)
-    releases = numbered("docs/releases", version)[::-1]
-    lists = {"{{adr}}": adrs, "{{releases}}": releases}
-    lines = []
-    for line in read("site/SUMMARY.md").split("\n"):
-        pages = lists.get(line.strip())
-        if pages is None:
-            lines.append(line)
-            continue
-        indent = line[: len(line) - len(line.lstrip())]
-        for page in pages:
-            name = posixpath.basename(page).removesuffix(".md")
-            label = title(page) if line.strip() == "{{adr}}" else name
-            lines.append(f"{indent}- [{label}]({page})")
-    text = "\n".join(lines)
+    """site/SUMMARY.md and the pages that it names."""
+    text = read("site/SUMMARY.md")
     return text, [m.group(1) for m in re.finditer(r"\]\(([^)]+)\)", text)]
 
 
@@ -368,6 +348,31 @@ def check_html(book):
     return len(parsed), errors
 
 
+def edit_links(book):
+    """mdBook names the staged file in the link "edit this page". The link must
+    name the file of the repository, and the page that the site makes has none."""
+    for folder, _, names in os.walk(book):
+        for name in names:
+            if not name.endswith(".html"):
+                continue
+            path = os.path.join(folder, name)
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+
+            def source(m):
+                page = m.group(1)
+                if page == posixpath.join(posixpath.dirname(ADR_INDEX), "index.md"):
+                    return f"{REPO}/tree/{BRANCH}/{posixpath.dirname(ADR_INDEX)}"
+                if posixpath.basename(page) == "index.md":
+                    page = posixpath.join(posixpath.dirname(page), "README.md")
+                return f"{REPO}/edit/{BRANCH}/{page}"
+
+            new = re.sub(re.escape(f"{REPO}/edit/{BRANCH}/src/") + r"([^\"]+)", source, text)
+            if new != text:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(new)
+
+
 def build(out):
     text, listed = summary()
     pages = set(listed)
@@ -389,7 +394,7 @@ def build(out):
             body = "# Decisions\n\nThe architecture decision records (ADRs) of spec-dna.\n\n"
             body += "".join(
                 f"- [{title(adr)}]({posixpath.basename(adr)})\n"
-                for adr in numbered("docs/adr", lambda n: n)
+                for adr in decisions()
             )
         else:
             body = records(themed(SKIP.sub("", body_of(read(page)))))
@@ -409,6 +414,7 @@ def build(out):
     mdbook = os.environ.get("MDBOOK", "mdbook")
     book = os.path.join(out, "book")
     subprocess.run([mdbook, "build", out, "--dest-dir", book], check=True)
+    edit_links(book)
     count, errors = check_html(book)
     if count < len(pages):
         errors.append(f"{book}: {count} HTML pages for {len(pages)} pages of SUMMARY.md")

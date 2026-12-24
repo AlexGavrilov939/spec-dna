@@ -1,6 +1,6 @@
 # Commands
 
-This page gives each command of spec-dna, its options, its behavior and the exit codes. It is for the person who runs the commands or writes a script for them. [quickstart.md](quickstart.md) gives the steps in the sequence of a new project.
+This page lets you look up each command of spec-dna, its options, its behavior and its exit codes. It is for the person who runs the commands or writes a script for them. [quickstart.md](quickstart.md) gives the steps in the sequence of a new project.
 
 ## Summary
 
@@ -33,6 +33,7 @@ This page gives each command of spec-dna, its options, its behavior and the exit
 | `transcript` | Count the tokens and the reads of an agent transcript | [transcript](#transcript) |
 | `hook` | The hooks that a coding agent runs | [hook](#hook) |
 | `eval run` | Run the evals with a headless agent | [eval](#eval) |
+| `eval pack`, `eval verdict`, `eval records` | Print the sum of the built-in eval pack, judge the results of runs, print the records of a result | [eval](#eval) |
 
 ```sh
 # detection, up to 14 questions, a preview, then spec-dna.toml, the adapters and the harness
@@ -418,7 +419,7 @@ With an absent or empty `[evidence] reports`, `evidence run` stamps nothing. Thu
 - After the program ends, the command prints this warning on stderr:
 
   ```text
-  spec-dna: warning: `evidence run` stamped nothing: `[evidence] reports` in spec-dna.toml is absent or empty; set it to the globs of the report files (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)
+  spec-dna: warning: `evidence run` stamped nothing: `[evidence] reports` in spec-dna.toml is absent or empty; set it to the globs of the report files (docs/guides/test-reports.md#turn-the-reports-on-in-2-pull-requests)
   ```
 
 - The exit code is the exit code of the program. A code outside 0 to 255 gives 1, and a signal that ends the program gives 1. A program that cannot start gives 4, with no warning.
@@ -2941,7 +2942,7 @@ If the plan writes a file that holds an older advisor rule, one `note:` line nam
   - the configuration that `upgrade` leaves has an absent or empty `[evidence] reports`;
   - a tracked file calls `evidence run` or `evidence stamp`.
 
-  It names each such file: ``note: `[evidence] reports` is empty, and these files call `evidence run` or `evidence stamp`: <files>; `evidence run` runs its program and stamps nothing, and `evidence stamp` exits with code 3 (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)``. A call is a line with the words `evidence` and `run`, or `evidence` and `stamp`, with only spaces or tabs between them. A letter, a digit, `-` and `_` are parts of a word. A line whose first text is `#` or `//` is a comment and does not count.
+  It names each such file: ``note: `[evidence] reports` is empty, and these files call `evidence run` or `evidence stamp`: <files>; `evidence run` runs its program and stamps nothing, and `evidence stamp` exits with code 3 (docs/guides/test-reports.md#turn-the-reports-on-in-2-pull-requests)``. A call is a line with the words `evidence` and `run`, or `evidence` and `stamp`, with only spaces or tabs between them. A letter, a digit, `-` and `_` are parts of a word. A line whose first text is `#` or `//` is a comment and does not count.
 
   Markdown files, `spec-dna.toml` and the files below `.spec-dna/` do not count. The search reads words, not a parsed command, so read each file that the note names. With an empty plan, the note does not show.
 
@@ -3351,7 +3352,7 @@ Each command that reads the pin of `spec-dna.toml` runs the installed binary of 
 - the pin is 0.8.0 or later;
 - the pin is older than this binary.
 
-For example, the binary 0.10.0 runs the binary of the pin 0.8.0, 0.8.1, 0.8.2, 0.9.0, 0.9.1, 0.9.2 or 0.9.3. The binary of the pin is the file `<versions>/<pin>/bin/spec-dna`. [Keep 2 versions](quickstart.md#keep-2-versions) gives the folder `<versions>` and the install steps.
+For example, the binary 0.10.0 runs the binary of the pin 0.8.0, 0.8.1, 0.8.2, 0.9.0, 0.9.1, 0.9.2 or 0.9.3. The binary of the pin is the file `<versions>/<pin>/bin/spec-dna`. [Keep 2 versions](guides/upgrade.md#keep-2-versions) gives the folder `<versions>` and the install steps.
 
 | Command | Binary of the pin installed | Not installed |
 | --- | --- | --- |
@@ -3406,3 +3407,68 @@ A command that writes to a closed pipe, such as `spec-dna check --json | head -1
 ## Cache
 
 spec-dna keeps the parsed documents in a cache at `<git-dir>/spec-dna/index-v1.bin`, with the git blob id as the key. Thus, a commit never holds the cache, and the cache stays after a branch switch. On each run, spec-dna parses the files that differ from the git index, and the untracked files. It writes the cache to a temporary file and then renames that file. You can delete the cache at any time, or use `--no-cache`.
+
+## All usage lines
+
+This block holds the usage lines of `spec-dna --help`. A test compares it with the binary, so it cannot drift. The sections above give the options.
+
+<!-- usage: start -->
+
+```text
+init [--non-interactive | --answers <file>] [--reconfigure] [--dry-run] [--root <dir>] [--approver <e-mail>]
+upgrade [--dry-run] [--layout [--areas <file>]] [--pin-file <file>]
+adopt [--dry-run] [--answers <file>] [--json]
+import speckit|openspec [--dry-run] [--skip-open] [--areas <file>] [--keep none|research] [--json]
+check [--base <rev>] [--all] [--lint] [--staged] [--reports]
+evidence run [--json] -- <program> [<arg>...]
+evidence stamp [--json]
+context <target>... [--path <file>]... [--budget <chars>] [--query <text>] [--group <name>] [--include-inactive]
+context --query <text> [--budget <chars>] [--group <name>] [--include-inactive]
+show <id>[#<anchor>] [--reports]
+show --conventions <type>
+outline <path>... [--json]
+new <type> [<id>] [--root <dir>] [--template <name>]
+layer add <name> [--types <t,..>] [--paths <glob,..>] [--files <f,..>] [--dir <d>] [--moves-to <l,..>] [--moved-from <l,..>] [--linked-from <l,..>] [--keep <k>] [--context <c>] [--max-docs <n>] [--max-chars <n>] [--max-started <n>] [--stale-days <n>]
+layer list
+mv <from> <to> [--stub]
+mv <doc-id>#<key or section>... <doc-id or path> [--type <type>]
+mv <doc> --type <type>
+mv <doc> --split [--dry-run]
+refresh <id>... [--holds] [--base <rev>] [--dry-run] [--json]
+refresh --all [--base <rev>] [--dry-run] [--json]
+history <doc-id> [<research doc id or path>]
+index <dir or file> [--replace]
+finish <slug> [--holds <id>]... [--dry-run] [--base <rev>] [--json]
+approve <slug> intent|spec|plan|acceptance [--base <rev>] [--json]
+accept <slug> [--role <name>]... [--session <id>] [--base <rev>] [--json]
+accept <slug> --brief [--role <name>]... [--base <rev>] [--json]
+accept <slug> --follow-up [--session <id>] [--base <rev>] [--json]
+accept <slug> --follow-up --brief [--base <rev>] [--json]
+next <slug> [--base <rev>]
+status [--group <name>] [--base <rev>]
+classify [<slug>] [--base <rev>] [--head <rev>] [--json]
+log [--since <rev>]
+stats --sdlc [--group <name>]
+stats --order [--list] [--json]
+eval run [<id>...] [--runs <n>] [--min-pass-rate <r>] [--max-total-usd <n>] [--out <dir>] [--dry-run] [--isolate] [--harness <arm>]
+eval run --ab <skill|all|agents-line|accept> [--harness <arm>] [--runs <n>] [--max-total-usd <n>] [--out <dir>] [--dry-run] [--isolate | --no-isolate] [--resume <result file>] [--json]
+eval run --arms <arm>[,<arm>[,<arm>]] [<id>...] [--runs <n>] [--max-total-usd <n>] [--out <dir>] [--dry-run] [--resume <result file>] [--json]
+eval pack
+eval verdict [--release] [--json]
+eval verdict --compare <treatment>,<control> <result file>... [--json]
+eval records <result file>
+skill list [--json]
+skill show <name> [--json]
+transcript <file or dir>... [--expect <id>]... [--format claude-code]
+transcript <file or dir>... --cost [--change <slug>] [--prices <file>] [--format claude-code]
+hook context-meter [--levels <a,b>] [--subagent <n>]
+hook fanout-cap [--cap <n>]
+hook protect-tests [--mode <fix-branches|always>] [--test <glob>]...
+hook subagent-card [--state <line>]... [--agent <name>]...
+hook return-state [--state <line>]... [--agent <name>]...
+hook fix-limit [--limit <n>] [--intent <dir>]... [--blocked <line>]
+```
+
+<!-- usage: end -->
+
+Next: [Configuration](config.md).

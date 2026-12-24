@@ -109,7 +109,7 @@ The command changes `spec-dna.toml` and generated files only. Commit its result 
 
 The key `[change] max-task-files` sets the limit of SD924, and its default is 3. No question asks for it. To change the limit, set the key by hand in a pull request of its own ([config.md](../config.md#the-table-change)).
 
-A person approves an artifact with `spec-dna approve <slug> <artifact>` in a terminal of their own. An agent writes an approval commit only when the owner says so explicitly in the chat ([the change guide](change.md#the-approval-commit)).
+A person approves an artifact with `spec-dna approve <slug> <artifact>` in a terminal of their own. An agent writes an approval commit only when the owner says so explicitly in the chat ([the change guide](approve.md#the-approval-commit)).
 
 To measure a skill in your project, run `spec-dna eval pack` and `spec-dna eval run --ab <skill>`. For SD507, the verdict of the project comes before the verdict of the release ([evals.md](../evals.md#the-verdict)).
 

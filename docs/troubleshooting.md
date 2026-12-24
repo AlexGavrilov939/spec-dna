@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This page gives the cause and the fix of the frequent stops of a new user. Each section starts with the message. [Diagnostics](diagnostics.md) gives each diagnostic code, and [Commands](commands.md#exit-codes) gives the exit codes.
+This page lets you find the cause and the fix of the frequent stops of a new user. Each section starts with the message. [Diagnostics](diagnostics.md) gives each diagnostic code, and [Commands](commands.md#exit-codes) gives the exit codes.
 
 ## Install
 
@@ -57,7 +57,7 @@ The message shows the real folder of the versions where spec-dna knows it, else 
 
 Each project pins one version in `spec-dna.toml`, so each person and CI get the same result. The message gives 2 fixes:
 
-- Install the pinned version in the folder of the message ([Keep 2 versions](quickstart.md#keep-2-versions)). Then each command in that work tree runs the binary of the pin, and no upgrade is needed. The `cargo install` line has `--root`, so it does not write the binary on `PATH`.
+- Install the pinned version in the folder of the message ([Keep 2 versions](guides/upgrade.md#keep-2-versions)). Then each command in that work tree runs the binary of the pin, and no upgrade is needed. The `cargo install` line has `--root`, so it does not write the binary on `PATH`.
 - Move the project to the version of the binary with `spec-dna upgrade`. Commit the result as a change of its own ([Upgrade](quickstart.md#upgrade)).
 
 The exit code is 3. `check`, `classify`, `status`, `next`, `finish`, `init` and the other commands of [the first row](commands.md#the-binary-of-the-pin) stop in this way, also in the profile `lite`. `status` and `next` print nothing on stdout, also with `--json`. A newer pin, a pin before 0.8.0 and a pin that is not 3 numbers have the message of 0.8.2, with `cargo install --locked --force` and no `--root`.
@@ -149,7 +149,7 @@ Without a change policy (`[change] policy = "none"`), these checks do not run.
 spec-dna: base `origin/main` is not a commit here; fetch it first (a depth-1 fetch of the base commit is enough)
 ```
 
-The clone does not have the base branch. This is frequent in CI, because a checkout fetches one commit by default. Fetch the base branch, or check out with `fetch-depth: 0` ([CI](quickstart.md#ci)). The exit code is 3.
+The clone does not have the base branch. This is frequent in CI, because a checkout fetches one commit by default. Fetch the base branch, or check out with `fetch-depth: 0` ([CI](guides/ci.md#the-job)). The exit code is 3.
 
 ### SD503: the configuration is not alone
 
@@ -221,3 +221,5 @@ spec-dna: finish `sensor-timeout` stopped at step 5: a requirement that the chan
 - The compare of area names changes only the letters A to Z. `Été` and `été` are 2 areas for `areas`, `new` and `mv`.
 - On a file system that ignores case, a folder whose name on the disk differs in case from the name in `areas` is the same folder for the system. `new` and `mv` compare the path that you give, not the name on the disk, so they can stop for a path that the disk would accept.
 - A rename that changes only the case of an area (`valves` to `Valves`) needs 2 steps. First, write the new name in `areas`, because `mv` stops for a path whose area differs from a name of `areas` only in case. Then run `spec-dna mv` through a temporary name: each document goes to a temporary area, then to the new area. On a file system that ignores case, a one-step move stops with `already exists`.
+
+Next: [Concepts: layout and pyramid](concepts.md).

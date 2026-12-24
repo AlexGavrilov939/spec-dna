@@ -2,7 +2,7 @@
 # site/SUMMARY.md into target/site/src and builds that folder.
 [book]
 title = "spec-dna"
-description = "Spec-driven development for coding agents, with a gate they cannot talk their way past."
+description = "Spec-driven development for coding agents. You approve the plan, and a check fails a change that ignores it."
 language = "en"
 src = "src"
 
@@ -19,7 +19,6 @@ additional-css = ["custom.css"]
 no-section-label = true
 git-repository-url = "https://github.com/AlexGavrilov939/spec-dna"
 site-url = "/spec-dna/"
-
-[output.html.fold]
-enable = true
-level = 0
+edit-url-template = "https://github.com/AlexGavrilov939/spec-dna/edit/master/{path}"
+# The navigation has 2 levels: the parts and their pages.
+sidebar-header-nav = false

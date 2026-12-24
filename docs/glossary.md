@@ -1,6 +1,6 @@
 # Glossary
 
-Each term has one meaning in spec-dna. The pages of this documentation use these terms and plain words only. The column "Name in 0.5" gives the old name of a term that version 0.6.0 renamed.
+This page lets you look up a term of spec-dna. Each term has one meaning. The pages of this documentation use these terms and plain words only. The column "Name in 0.5" gives the old name of a term that version 0.6.0 renamed.
 
 | Term | Meaning | Name in 0.5 | Page |
 | --- | --- | --- | --- |
@@ -12,7 +12,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | alias | An earlier id of a document or a requirement. A reference to an alias resolves to the current id | | [concepts](concepts.md#ids-and-requirements) |
 | always served | A document that `context` gives to each target: a rule with no `applies-to` or with the entry `**`, or a top file with the entry `**`. A document of an `on-request` layer is not one | | [commands](commands.md#stats---order) |
 | amendment section | A section of an accepted decision that can grow after the acceptance. The default name is `Amendments` | | [config](config.md) |
-| approval commit | A commit of an approver in the branch that changes the `status` line of one artifact file to `accepted` or `approved`. With `[change] approval = "branch"`, it counts as an approval for the work after it | | [change guide](guides/change.md#the-approval-commit) |
+| approval commit | A commit of an approver in the branch that changes the `status` line of one artifact file to `accepted` or `approved`. With `[change] approval = "branch"`, it counts as an approval for the work after it | | [change guide](guides/approve.md#the-approval-commit) |
 | approve | Set the status `accepted` or `approved` in a commit, and merge the commit with a pull request. The command `spec-dna approve <slug> <artifact>` does it for one artifact, and it is for a person | | [commands](commands.md#approve) |
 | approver | A person whose author e-mail is in `[change] approvers`. Only the approval commits of an approver count. The address of an agent or a bot is no approver (SD926) | | [config](config.md) |
 | arm | One of the 2 setups that `eval run --ab` compares on the same evals: `with` the skill and `without` it | | [evals](evals.md#run-the-arms) |
@@ -21,7 +21,7 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | base follow-up | A follow-up (`kind = "base"`) of an acceptance record that a base edit made stale. An agent that did not write the work reads only the diff of the base, and it runs the commands of the plan that tie to the changed paths. It keeps the acknowledgement of an approver. A chain has at most 3 | | [commands](commands.md#accept) |
 | base tree, head tree | The files at the base commit and at the head of a change. A gate reads an approval from the base tree. With `[change] approval = "branch"`, it also reads the approval commits of the branch | | [concepts](concepts.md#the-change-lifecycle) |
 | batch | The records of one result file of `eval run --ab`, in one file `bench/results/evals/<stamp>-<target>.jsonl`. For each name, the newest batch that has records of the name gives the row of the table of the release | | [evals](evals.md#the-records-of-a-release) |
-| binary of the pin | The installed binary of the version that `spec-dna.toml` pins. It is the file `<versions>/<pin>/bin/spec-dna`. When the pin is 0.8.0 or later and older than the running binary, each command but `upgrade` runs it, with the same arguments | | [quickstart](quickstart.md#keep-2-versions) |
+| binary of the pin | The installed binary of the version that `spec-dna.toml` pins. It is the file `<versions>/<pin>/bin/spec-dna`. When the pin is 0.8.0 or later and older than the running binary, each command but `upgrade` runs it, with the same arguments | | [quickstart](guides/upgrade.md#keep-2-versions) |
 | blocker | A finding of an acceptance record that breaks a requirement, a delta line, an invariant, a rule of the project or a command of `Proof`, loses data, or opens a security hole. It gives the result `rejected`. The other findings are notes | | [commands](commands.md#accept) |
 | brief | The text that `spec-dna accept <slug> --brief` prints. It has the task of the acceptor, the change files, the scope, the paths and the tree. The last line has the hash of this text. The acceptor runs the command and reads the text as its output | | [commands](commands.md#accept) |
 | budget | The soft and the hard limit of the body characters of one document | | [config](config.md#budgets) |
@@ -138,3 +138,5 @@ Each term has one meaning in spec-dna. The pages of this documentation use these
 | `verified-by` | A front matter field with the paths of the tests or verification records of a document | | [config](config.md#evidence) |
 | `verifier` | The subagent that checks finished work. It runs the tests, reads the diff and reports each defect. It fixes nothing | role `reviewer` | [harness](harness.md#roles) |
 | workflow pack | The set of 11 skills of spec-dna: `brainstorm`, `specify`, `clarify`, `write-plan`, `execute`, `tdd`, `review`, `verify`, `finish`, `debug` and `post-mortem`. `spec-dna skill list` shows which are on by default | | [harness](harness.md#the-workflow-pack-and-reviewmd) |
+
+Next: [Document types](types.md).

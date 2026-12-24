@@ -301,6 +301,8 @@ bench/git-access/, bench/run.py      ARC
 bench/README.md, bench/.gitignore    ARC
 scripts/demo-replay.sh               INI
 scripts/demo-record.sh, tests/demo_recording.rs   INI: the demo recording of the README
+tests/examples.rs, examples/         DOC: the example pages, the tutorial and their tests. TST: the structure
+tests/readme.rs, tests/reference.rs  DOC: the claims of the README. COR: the drift of the reference pages
 site/, scripts/site.py, tests/docs_links.rs   DOC: the pages and the navigation. REL: the workflow
 scripts/cross-build.sh               REL
 scripts/smoke.sh                     REL

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Replays the demo of docs/demo.md without an agent: the setup of a new
-# project from docs/quickstart.md, an upgrade with a rollback, and the
-# uninstall. It runs the "Start" and "Uninstall" blocks of the quickstart as
-# they are written, so the test fails if the quickstart is wrong.
+# Replays the demo of docs/demo.md without an agent: the setup of a new project
+# from docs/quickstart.md, daily use, an upgrade with a rollback, and the
+# uninstall of docs/install.md. It runs the "Start" block of the quickstart and
+# the "Uninstall" block of the install page as they are written, so the test
+# fails if a page is wrong.
 #
 # Usage: scripts/demo-replay.sh [work directory]
 # Needs: git, cargo, python3, awk. It does not use the network after the build.
@@ -14,15 +15,16 @@ mkdir -p "$work"
 work=$(cd "$work" && pwd)
 seed="$repo/tests/fixtures/demo"
 quickstart="$repo/docs/quickstart.md"
+install="$repo/docs/install.md"
 
 step() { printf '\n== %s\n' "$*"; }
 fail() {
     printf 'FAIL: %s\n' "$*" >&2
     exit 1
 }
-# Prints the first `sh` block after the heading "## $1" of the quickstart.
+# Prints the first `sh` block after the heading "## $1" of the page "$2".
 block() {
-    awk -v h="## $1" '$0 == h { s = 1; next } s && /^```sh$/ { c = 1; next } c && /^```$/ { exit } c' "$quickstart"
+    awk -v h="## $1" '$0 == h { s = 1; next } s && /^```sh$/ { c = 1; next } c && /^```$/ { exit } c' "$2"
 }
 export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Demo GIT_AUTHOR_EMAIL=demo@example.org
 export GIT_COMMITTER_NAME=Demo GIT_COMMITTER_EMAIL=demo@example.org
@@ -61,7 +63,7 @@ gitc add -A
 gitc commit -q -m "feat: add the library loans service"
 before_claude=$(cat CLAUDE.md)
 # The "Start" block of the quickstart, as it is written.
-start=$(block Start)
+start=$(block Start "$quickstart")
 [ -n "$start" ] || fail "no sh block under \"## Start\" in the quickstart"
 (
     git() { gitc "$@"; }
@@ -175,7 +177,7 @@ grep -q "<!-- spec-dna v$version h:" CLAUDE.md || fail "the rollback did not res
 
 step "step 6: uninstall"
 docs_before=$(gitc ls-files -s docs)
-# The quickstart first turns the harness off with `init --reconfigure`.
+# The install page first turns the harness off with `init --reconfigure`.
 printf 'harness = "none"\n' >"$work/none.toml"
 spec-dna init --reconfigure --answers "$work/none.toml"
 [ -e .claude/agents/verifier.md ] && fail "init --reconfigure did not remove the agent files"
@@ -183,8 +185,8 @@ spec-dna init --reconfigure --answers "$work/none.toml"
 [ -e .claude/skills/spec-dna-brainstorm/SKILL.md ] && fail "init --reconfigure did not remove the skills"
 grep -q '^\[evals\]' spec-dna.toml || fail "init --reconfigure removed the [evals] table of the level none"
 [ -f evals/check.sh ] || fail "init --reconfigure removed the files of the evals"
-uninstall=$(block Uninstall | grep -v '^cargo uninstall')
-[ -n "$uninstall" ] || fail "no sh block under \"## Uninstall\" in the quickstart"
+uninstall=$(block Uninstall "$install" | grep -v '^cargo uninstall')
+[ -n "$uninstall" ] || fail "no sh block under \"## Uninstall\" in the install page"
 eval "$uninstall"
 # The text after the block: remove the folder of the evals too.
 rm -r evals

@@ -1,6 +1,6 @@
 # Evidence
 
-This page gives the results of the agent experiments that shaped spec-dna, and their limits. The raw data of the experiments is not in this repository: one of the corpora is a private product repository. The benchmarks of the tool itself are in [bench/](../bench/README.md).
+This page lets you see what was measured about spec-dna, and what was not. The raw data of the experiments is not in this repository: one of the corpora is a private product repository. The benchmarks of the tool itself are in [bench/](../bench/README.md).
 
 ## Method
 
@@ -38,6 +38,8 @@ Each skill ran with and without its text, in small fixture projects. Most skills
 
 The checks of `tdd` include a test commit before the code, so they measure the procedure too. 3 runs of `specify` without the skill stopped at the turn limit and passed each check. Counted as passes, that arm has 12 of 15.
 
+"A lower cost for each passed run" compares a run with the text of a skill to a run without it, in small fixtures. It does not say that spec-dna makes your agent cheaper.
+
 A verdict describes the text of the skill that its batch measured, and later releases changed some texts. The line that `init` adds to `AGENTS.md` has the verdict `on`, with 15 of 15 against 6 of 15.
 
 ## Lookup tasks on a mature corpus
@@ -62,7 +64,7 @@ The measurement asked if the Claude Code team of spec-dna 0.8.0, with a second m
 
 ## What is not proven
 
-- spec-dna does not reduce tokens by itself. On the synthetic project, the median input of a run was 42% to 101% higher with the tool. The release makes no claim that spec-dna lowers the cost of an agent task.
+- spec-dna does not make an agent cheaper or faster: no measurement of this page shows that. On the synthetic project, the median input of a run was 42% to 101% higher with the tool.
 - A split of large documents into smaller ones gave no gain on the real repository. The agents seldom opened the new documents.
 - Many differences depend on 1 or 2 tasks. Most confidence intervals of cost include no change.
 - 2 private projects used spec-dna through several releases. Nobody measured its effect there. All measurements of this page used snapshots.
@@ -74,3 +76,5 @@ The measurement asked if the Claude Code team of spec-dna 0.8.0, with a second m
 - 3 to 6 runs for each cell.
 - Agents wrote the tasks and the oracles.
 - Dollar figures are estimates from token counts and list prices.
+
+Next: [Commands](commands.md).

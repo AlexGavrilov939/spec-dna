@@ -1,6 +1,6 @@
 # Diagnostics
 
-This page gives each diagnostic code of `check`, with its name, its severity and its meaning. A line of `check` output reads `<path>:<line>: <severity> <code> <name>: <message>`. Use the page when `check` reports a code that you do not know.
+This page lets you look up a code that `check` reports, with its name, its severity and its meaning. A line of `check` output reads `<path>:<line>: <severity> <code> <name>: <message>`.
 
 ## Read the output
 
@@ -1031,3 +1031,5 @@ The rule `drift` sets the severity of SD606 and SD607 (`warning` in `standard`),
 - a roadmap
 - a list of questions
 - a spec and a plan
+
+Next: [Glossary](glossary.md).
