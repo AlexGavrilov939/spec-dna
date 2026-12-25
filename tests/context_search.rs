@@ -2326,3 +2326,157 @@ fn a_target_ranks_the_section_of_an_exact_key_before_other_matches() {
     assert!(out.contains("EMBARGOMARK"), "{out}");
     assert!(!out.contains("NOTESMARK"), "{out}");
 }
+
+#[test]
+fn an_exact_id_does_not_change_the_rank_of_the_words_in_a_request_with_a_target() {
+    let r = repo();
+    let filler = "word ".repeat(100);
+    r.write(
+        "docs/requirements/gate.md",
+        &doc(
+            "status: active\n",
+            "Gate",
+            &[
+                ("Alpha", &format!("The gate opens. ALPHAMARK {filler}")),
+                ("Beta", &format!("The gate closes. BETAMARK {filler}")),
+                (
+                    "Gamma retries",
+                    &format!("The gate retries each failure. GAMMAMARK {filler}"),
+                ),
+            ],
+        ),
+    );
+    for q in ["retries", "requirements/gate retries"] {
+        let out = ok(
+            &r,
+            &[
+                "context",
+                "requirements/gate",
+                "--query",
+                q,
+                "--budget",
+                "1200",
+            ],
+        );
+        assert!(out.contains("GAMMAMARK"), "{q}: {out}");
+        assert!(!out.contains("ALPHAMARK"), "{q}: {out}");
+    }
+}
+
+#[test]
+fn a_key_in_the_title_section_boosts_that_section_only() {
+    let r = repo();
+    let filler = "word ".repeat(100);
+    r.write(
+        "docs/requirements/gate.md",
+        &format!(
+            "---\nstatus: active\n---\n# Gate\n\n- **title-key**: The gate SHALL hold.\n\n## Alpha\n\nALPHAMARK {filler}\n\n## Gamma retries\n\nGAMMAMARK {filler}\n"
+        ),
+    );
+    let out = ok(
+        &r,
+        &[
+            "context",
+            "requirements/gate",
+            "--query",
+            "title-key retries",
+            "--budget",
+            "1200",
+        ],
+    );
+    assert!(out.contains("GAMMAMARK"), "{out}");
+    assert!(!out.contains("ALPHAMARK"), "{out}");
+}
+
+#[test]
+fn two_keys_of_one_document_both_count_and_the_item_names_the_key_section() {
+    let r = repo();
+    r.write(
+        "docs/requirements/gate.md",
+        &doc(
+            "status: active\n",
+            "Gate",
+            &[
+                ("Alpha", "- **aa-one**: The gate SHALL open."),
+                ("Beta", "- **bb-two**: The gate SHALL close."),
+            ],
+        ),
+    );
+    let out = search(&r, "requirements/gate bb-two");
+    assert_eq!(ids(&out, DOCUMENTS), ["requirements/gate#beta"], "{out}");
+}
+
+#[test]
+fn an_exact_document_takes_a_place_of_the_floor_and_lets_no_weak_rule_in() {
+    let r = repo();
+    for i in 1..=18 {
+        r.write(
+            &format!("docs/requirements/n-{i:02}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Pump {i}"),
+                &[(
+                    "Requirements",
+                    "- **start**: The pump SHALL start the pump.",
+                )],
+            ),
+        );
+    }
+    let filler = "word ".repeat(1000);
+    r.write(
+        "docs/rules/weak.md",
+        &doc(
+            "status: active\n",
+            "Weak",
+            &[("Long", &format!("The pump is here once. {filler}"))],
+        ),
+    );
+    let plain = search(&r, "start the pump");
+    let exact = search(&r, "requirements/n-12 start the pump");
+    assert_eq!(
+        plain.contains("The pump is here once."),
+        exact.contains("The pump is here once."),
+        "{plain}\n{exact}"
+    );
+    assert_eq!(
+        ids(&exact, DOCUMENTS)[0],
+        "requirements/n-12#requirements",
+        "{exact}"
+    );
+}
+
+#[test]
+fn an_exact_document_of_the_first_list_is_found_and_has_no_note_of_no_match() {
+    let r = repo();
+    r.write(
+        "docs/rules/zz-9.md",
+        &doc(
+            "status: active\n",
+            "Closing",
+            &[("Steps", "Shut the door.")],
+        ),
+    );
+    let out = search(&r, "rules/zz-9");
+    assert!(
+        ids(&out, ALWAYS).contains(&"rules/zz-9".to_string()),
+        "{out}"
+    );
+    assert!(!out.contains("no document matches the query"), "{out}");
+}
+
+#[test]
+fn the_limit_of_a_list_holds_for_exact_documents() {
+    let r = repo();
+    for i in 1..=5 {
+        r.write(
+            &format!("docs/requirements/old-{i}.md"),
+            &doc(
+                "status: retired\n",
+                &format!("Old {i}"),
+                &[("Requirements", "- **old-key**: The gate SHALL hold.")],
+            ),
+        );
+    }
+    let out = search(&r, "old-key");
+    assert_eq!(ids(&out, INACTIVE).len(), 3, "{out}");
+}
