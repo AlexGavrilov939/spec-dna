@@ -2365,3 +2365,50 @@ fn a_depends_on_entry_with_a_section_selects_it_and_one_with_no_section_does_not
         assert!(!out.contains("The housing stays closed."), "{id}: {out}");
     }
 }
+
+#[test]
+fn a_selected_section_packs_after_the_target_and_does_not_take_its_room() {
+    for (path, front, id) in PUMPISH {
+        let big = format!("{CITING} {}", filler(1500));
+        let r = pumpish_repo(path, front, &big);
+        r.write(
+            "docs/requirements/valve.md",
+            &format!(
+                "---\nstatus: active\n---\n# Valve\n\n## Requirements\n\n- **close**: The controller SHALL close each valve. {}\n",
+                filler(3000)
+            ),
+        );
+        r.commit("y");
+        let out = ctx(
+            &r,
+            &[
+                "requirements/valve",
+                "--path",
+                "src/pump.py",
+                "--budget",
+                "3800",
+            ],
+        );
+        // The section of the target is in full, as in 0.10.0. The selected
+        // section is in full only if the budget leaves room for it.
+        assert!(out.contains(&filler(3000)), "{id}: {out}");
+        assert_eq!(ids(&out), [id], "{id}: {out}");
+    }
+}
+
+#[test]
+fn a_section_that_cites_only_a_directory_of_the_path_is_selected() {
+    let r = repo("");
+    r.write("src/pump/a.py", "def a():\n    pass\n");
+    r.write(
+        "docs/terms.md",
+        &pumpish(
+            TOP_FRONT,
+            "The code in `src/pump/` keeps the housing closed.",
+        ),
+    );
+    r.commit("x");
+    let out = ctx(&r, &["--path", "src/pump/a.py"]);
+    assert_eq!(ids(&out), ["terms"], "{out}");
+    assert!(out.contains("keeps the housing closed."), "{out}");
+}
