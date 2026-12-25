@@ -1085,7 +1085,7 @@ A path that `scope` does not match never causes a refusal. A file that is not co
     - the meaning of the severities `blocker` and `note`;
     - the rule of the shell (start each shell call with the `cd '<root>' &&` of the prompt, and stop when the `cd` fails);
     - the rule of the commit of the record (commit `acceptance.toml` alone: it is no approval commit);
-    - the most bytes of the record: the value of `[change] max-record-bytes`, with a comma between each group of 3 digits (`at most 16,384 bytes` by default). The check makes the brief of an entry again with the configuration of the commit that added the entry, so a later change of the key does not change that brief. The brief format 1 always names 16,384 bytes.
+    - the most bytes of the record: the value of `[change] max-record-bytes`, with a comma between each group of 3 digits (`at most 16,384 bytes` by default). The check makes the brief of an entry again with the configuration of the commit that added the entry, so a later change of the key in a commit that comes after it does not change that brief. A rebase of the branch over a commit that raises the key changes the configuration at the commit of the entry, so SD928 then reports the brief of the entry: accept again. The brief format 1 always names 16,384 bytes.
 3. The files `intent.md`, `spec.md` (if it exists) and `plan.md` of the folder, whole, as `HEAD` has them. Each starts with a line `=== <file> ===`.
 4. `scope`, `paths` and `tree`, as the record writes them (see below). For a change of documents only, `=== paths ===` lists the documents in place of `none`. The sections `invariants` (only with `[change] invariants`), `deviations` and `roles` follow when they have an item.
 

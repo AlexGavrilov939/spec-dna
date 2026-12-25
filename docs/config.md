@@ -697,6 +697,7 @@ A base tree with no `spec-dna.toml` (a pull request that adopts spec-dna) has no
 
 - The head configuration gives the value. It is not the stricter value of the head and the base, as the keys of the rule above are. SD503 reports a change that edits `spec-dna.toml` and other files, so set the key in a change of its own.
 - Each record has at most 65,536 bytes, also an archive file. A later change of the key does not make an archive file invalid.
+- A rebase of a branch over a commit that raises the key changes the configuration at the commit of its record. SD928 then reports the brief of the entry. Merge the base into the branch instead, or accept again.
 - `init` does not write the key, and `init --reconfigure` keeps the value that the file sets.
 
 **`invariants`.** The key is a boolean, and the default is `false`. With `true`, a spec declares the rules that its change must keep true in a section `Invariants`, and the record answers each one (SD938).
