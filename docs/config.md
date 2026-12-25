@@ -287,9 +287,9 @@ sonnet = "high"
 
 This section gives the details of the keys that need more than a table cell.
 
-**`spec-dna`.** If the binary has a different version, some commands do not run. These commands are `check`, `classify`, `finish`, `accept`, `approve`, `refresh`, `evidence stamp`, `evidence run`, `eval run`, `import`, `init`, `status` and `next`. They print the install command and exit with code 3. The other commands print a warning.
+**`spec-dna`.** If the binary has a different version, some commands do not run. These commands are `check`, `classify`, `finish`, `accept`, `approve`, `refresh`, `evidence stamp`, `evidence run`, `eval run`, `import`, `adopt`, `init`, `status` and `next`. They print the install command and exit with code 3. The other commands print a warning.
 
-Each command but `upgrade`, `hook`, `outline`, `skill show` and `eval records` runs the binary of the pin instead, when each of these is true ([Keep 2 versions](guides/upgrade.md#keep-2-versions)):
+Each command but `upgrade`, `hook`, `outline`, `skill show`, `eval records` and `eval verdict --release` runs the binary of the pin instead, when each of these is true ([Keep 2 versions](guides/upgrade.md#keep-2-versions)):
 
 - The pin is 0.8.0 or later.
 - The pin is older than the binary.

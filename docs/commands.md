@@ -3359,9 +3359,9 @@ For example, the binary 0.10.0 runs the binary of the pin 0.8.0, 0.8.1, 0.8.2, 0
 | Command | Binary of the pin installed | Not installed |
 | --- | --- | --- |
 | `check`, `classify`, `finish`, `approve`, `accept`, `evidence`, `refresh`, `init`, `import`, `adopt`, `eval run`, `status`, `next` | Runs the binary of the pin | Exit code 3 and the message below. `status` and `next` print nothing on stdout, also with `--json` |
-| `new`, `mv`, `layer`, `index`, `history`, `context`, `show`, `log`, `stats`, `skill list`, `transcript`, `eval pack`, `eval verdict` | Runs the binary of the pin | A warning on stderr, then the rules of this binary |
+| `new`, `mv`, `layer`, `index`, `history`, `context`, `show`, `log`, `stats`, `skill list`, `transcript`, `eval pack`, `eval verdict` (with no `--release`) | Runs the binary of the pin | A warning on stderr, then the rules of this binary |
 | `upgrade` | Moves the pin, and runs no other binary | Moves the pin |
-| `hook`, `outline`, `skill show`, `eval records` | No change: they read no pin | No change |
+| `hook`, `outline`, `skill show`, `eval records`, `eval verdict --release` | No change: they read no pin | No change |
 
 The command prints one line on stderr: `spec-dna: spec-dna.toml pins <pin>, and this binary is <version>; it runs <path>`. Then it runs the file with the same arguments, folder, streams and environment. It adds the variable `SPEC_DNA_DISPATCHED`, with the canonical path of the file. A binary that finds its own canonical path in this variable runs no other binary. Thus a copy or a link of this binary in the folder cannot start a loop. A wrapper that starts the binary on `PATH` can, so install only the release of the pin.
 

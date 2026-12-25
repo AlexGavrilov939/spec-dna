@@ -1,6 +1,6 @@
 # Adopt spec-dna in an existing repository
 
-This page lets you add spec-dna to a repository that already has documents. spec-dna does not move or edit them. The gate reports only the problems that a change adds, so the old problems do not block your work. [Quickstart](../quickstart.md) gives the install.
+This page lets you add spec-dna to a repository that already has documents. `init` does not move or edit them. `adopt` moves and edits documents, only as your answers file says. The gate reports only the problems that a change adds, so the old problems do not block your work. [Quickstart](../quickstart.md) gives the install.
 
 ## Before you start
 
