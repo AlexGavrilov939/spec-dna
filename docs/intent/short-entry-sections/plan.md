@@ -19,7 +19,7 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 - [x] t2: Write the list of the selected sections and their packing in the room that is left. R: `context-engineer`. Files: `src/context.rs`. Verify: `cargo test --test context_short --test context_layers` passes.
 - [x] t3: Write the rules in the reference page and the ADR. R: `docs-editor`. Files: `docs/commands.md`, `docs/adr/0055-sections-that-a-request-selects-in-a-short-entry.md`. Verify: `pre-commit run --all-files` and `cargo test --test docs_links` pass.
 - [x] t4: Write the line of the change. R: `release-engineer`. Files: `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
-- [ ] t5: Run the independent check of the finished work with `checker`. R: `checker`. Files: none. Verify: the report has no open high item.
+- [x] t5: Run the independent check of the finished work with `checker`. R: `checker`. Files: none. Verify: the report has no open high item.
 - [ ] t6: Run the acceptance pass: `spec-dna next short-entry-sections` prints the prompt. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 - [ ] t7: Run `spec-dna finish short-entry-sections --dry-run`, read the diff, then run `spec-dna finish short-entry-sections`. R: the main session. Files: none. Verify: the dry run passes.
 
