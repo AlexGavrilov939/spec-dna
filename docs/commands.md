@@ -567,6 +567,16 @@ The rank gives a section that matches more weight for each word of the query tha
 
 A `--query` can have no term: it has no word of 2 characters or more that is not a function word (for example, it is empty or it has only spaces). Nothing is ranked then, and the exit code is 0. In a search, the text output has the line `<!-- the query has no terms, so nothing was ranked -->`, and `--json` has the key `note` with the same text, after `query`. A search also keeps its line `no document matches the query`. A request with a target or a `--path` has no such line and no such key. A query with 1 term or more has neither the line nor the key.
 
+### The exact pieces of a query
+
+The text of `--query` also has pieces: the text between white space, with `"`, `'`, a backtick, `,`, `;`, `:`, `.`, `(`, `)`, `[`, `]`, `<`, `>`, `?` and `!` cut at both ends. A piece is exact when it is the id of a document, or the key of a requirement of a document. The case of a letter counts. At most 5 documents are named, in the order of the pieces and then of the documents. The words of the query rank the other documents as before.
+
+- In a [search](#search-with-no-target), a document that an exact piece names is the first of the list of its type, also when none of its words match. No limit of the list drops it, and it takes a place of the limit. A key gives the section of the requirement as the item of the list. A document that the first list has stays in the first list. A document of another area (`--group`) is not added.
+- In a request with a target or a `--path`, the section of the requirement that an exact key names, and each section of the document that an exact id names, rank before the other sections that match. The plan does not change: a section that the plan has not is not added.
+- A query with an exact piece has no note "the query has no terms" and no note "no document matches the query". The first line shows the words only.
+
+A query with no exact piece gives the output of 0.10.0.
+
 ### The share of the rules and top files
 
 This rule applies to each request with a target or a `--path` ([ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md), amendment of 2026-12-16). A [search](#search-with-no-target) reads the share for its first list only.
