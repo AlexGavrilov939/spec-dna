@@ -523,6 +523,59 @@ pub struct Query<'a> {
     /// The number of terms of the query that the limit `rank::MAX_TERMS`
     /// removed. The output has a note if the number is above 0.
     pub ignored: usize,
+    /// The documents that a piece of the query names exactly (`exact_matches`):
+    /// the document, and the chunk of the requirement when the piece is a key.
+    pub exact: Vec<(u32, Option<usize>)>,
+}
+
+/// The most documents that the exact pieces of a query name.
+pub const MAX_EXACT: usize = 5;
+
+/// The score that a section of an exact document gets in a request with a
+/// target. It is above each score that the words give.
+const EXACT_SCORE: f64 = 1.0e9;
+
+/// The documents that the pieces of `raw`, the text of a query, name exactly.
+/// A piece is the text between white space, with `"`, `'`, a backtick, `,`, `;`,
+/// `:`, `.`, `(`, `)`, `[`, `]`, `<`, `>`, `?` and `!` cut at both ends. A piece is
+/// exact when it is the id of a document, or the key of a requirement of a
+/// document. The case of a letter counts. A moved document and a generated index
+/// have no exact piece. The result has at most `MAX_EXACT` documents, in the
+/// order of the pieces and then of the documents. The chunk is the section of
+/// the requirement, and it is `None` for an id and for a key in the title
+/// section.
+pub fn exact_matches(c: &Corpus, raw: &str) -> Vec<(u32, Option<usize>)> {
+    const EDGE: &[char] = &[
+        '"', '\'', '`', ',', ';', ':', '.', '(', ')', '[', ']', '<', '>', '?', '!',
+    ];
+    let mut out: Vec<(u32, Option<usize>)> = Vec::new();
+    for piece in raw.split_whitespace() {
+        let piece = piece.trim_matches(EDGE);
+        if piece.is_empty() {
+            continue;
+        }
+        for (i, d) in c.docs.iter().enumerate() {
+            if d.moved_to.is_some() || d.generated.is_some() || out.iter().any(|o| o.0 == i as u32)
+            {
+                continue;
+            }
+            let chunk = if d.id == piece {
+                Some(None)
+            } else {
+                d.req(piece).map(|r| {
+                    let ch = d.parsed.reqs[r].chunk as usize;
+                    (d.parsed.chunks.get(ch).is_some_and(|c| c.level > 1)).then_some(ch)
+                })
+            };
+            if let Some(chunk) = chunk {
+                out.push((i as u32, chunk));
+                if out.len() == MAX_EXACT {
+                    return out;
+                }
+            }
+        }
+    }
+    out
 }
 
 pub fn resolve_target(c: &Corpus, t: &str) -> Option<(u32, Option<String>)> {
@@ -1789,8 +1842,15 @@ pub fn assemble(
 
     // The packing order: the order of the plan, or the ranking under a query.
     let terms = query.map(|q| q.terms.clone()).filter(|t| !t.is_empty());
-    let (order, mut eligible, scores) = match (query, &terms) {
-        (Some(q), Some(terms)) => rank_plan(c, q.root, terms, &plan, &pinned),
+    let (order, mut eligible, scores) = match query {
+        Some(q) if terms.is_some() || !q.exact.is_empty() => rank_plan(
+            c,
+            q.root,
+            terms.as_deref().unwrap_or(&[]),
+            &plan,
+            &pinned,
+            &q.exact,
+        ),
         _ => (
             (0..plan.len()).collect(),
             plan.iter()
@@ -2962,6 +3022,7 @@ fn rank_plan(
     terms: &[String],
     plan: &[(u32, usize, Tier)],
     pinned: &HashSet<(u32, usize)>,
+    exact: &[(u32, Option<usize>)],
 ) -> (Vec<usize>, Vec<bool>, Vec<f64>) {
     let mut texts: std::collections::HashMap<u32, String> = std::collections::HashMap::new();
     for &(d, _, _) in plan {
@@ -2971,7 +3032,17 @@ fn rank_plan(
         .iter()
         .map(|&(d, ch, _)| section_of(&c.docs[d as usize], &texts[&d], ch))
         .collect();
-    let scores = crate::rank::bm25(terms, &sections);
+    let mut scores = crate::rank::bm25(terms, &sections);
+    // A section of a requirement that an exact key names, and each section of
+    // a document that an exact id names, ranks before the other matches.
+    for (i, &(d, ch, _)) in plan.iter().enumerate() {
+        if exact
+            .iter()
+            .any(|&(e, k)| e == d && k.is_none_or(|k| k == ch))
+        {
+            scores[i] = scores[i].max(EXACT_SCORE);
+        }
+    }
     let class = |i: usize| -> u8 {
         let (d, ch, tier) = plan[i];
         if pinned.contains(&(d, ch)) {
@@ -3616,15 +3687,9 @@ fn find(
         at += n;
     }
     matched.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
-    let mut ranked: Vec<Found> = Vec::new();
-    let mut taken = [0usize; 5];
-    // The score of the last document of the floor of the list `documents`.
-    let mut floor_score = 0.0;
-    // The scores and ids of the list `documents`, in its order.
-    let mut listed: Vec<(f64, &str)> = Vec::new();
-    for (score, id, d, j) in matched {
+    let part_of = |d: u32| -> usize {
         let doc = &c.docs[d as usize];
-        let part = if !include_inactive && doc.is_inactive() {
+        if !include_inactive && doc.is_inactive() {
             PART_INACTIVE
         } else if places.on_request[d as usize] || doc.ty == DocType::Research {
             PART_COLD
@@ -3632,7 +3697,34 @@ fn find(
             PART_SUMMARIES
         } else {
             PART_DOCUMENTS
-        };
+        }
+    };
+    let mut ranked: Vec<Found> = Vec::new();
+    let mut taken = [0usize; 5];
+    // A document that a piece of the query names exactly comes first in its
+    // list. It is there with no matching word, no limit drops it, and it takes
+    // a place of the limit of its list. A document of the first list is already
+    // in it, and a document of another area is not added.
+    for &(d, requirement) in &query.exact {
+        if always.contains(&d) || places.other_area[d as usize] {
+            continue;
+        }
+        let chunk = requirement.or_else(|| matched.iter().find(|m| m.2 == d).and_then(|m| m.3));
+        let part = part_of(d);
+        taken[part] += 1;
+        ranked.push(Found {
+            part,
+            doc: d,
+            chunk,
+        });
+    }
+    matched.retain(|m| !ranked.iter().any(|f| f.doc == m.2));
+    // The score of the last document of the floor of the list `documents`.
+    let mut floor_score = 0.0;
+    // The scores and ids of the list `documents`, in its order.
+    let mut listed: Vec<(f64, &str)> = Vec::new();
+    for (score, id, d, j) in matched {
+        let part = part_of(d);
         let floor = SEARCH_LIMITS[part];
         let room = taken[part] < floor
             || (part == PART_DOCUMENTS
@@ -3928,7 +4020,7 @@ pub fn search(
     if query.ignored > 0 {
         notes.push_str(&ignored_terms_line(query.ignored));
     }
-    if query.terms.is_empty() {
+    if query.terms.is_empty() && query.exact.is_empty() {
         notes.push_str(&comment_line(NO_TERMS));
     }
     if found.iter().all(|f| f.part == PART_ALWAYS) && other_area == 0 && part_sections.is_empty() {
@@ -4005,7 +4097,7 @@ pub fn search(
         .strs("entries", &[])
         .strs("paths", &[])
         .strs("query", &query.terms);
-    if query.terms.is_empty() {
+    if query.terms.is_empty() && query.exact.is_empty() {
         out = out.str("note", NO_TERMS);
     }
     if query.ignored > 0 {
