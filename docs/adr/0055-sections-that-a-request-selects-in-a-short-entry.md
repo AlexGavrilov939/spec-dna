@@ -24,11 +24,11 @@ The cause is the form that [ADR 0045](0045-the-adopt-flow-and-the-binding-rules.
 
 Option 2.
 
-- A request selects a section of a rule or top file when the section cites a path of the request (by its path or an identifier of the file, with the requirement and summary sections of a citing document, and the sections that cite only a directory), or when a `depends-on` entry of an entry document or of a citing document names the section. A narrative section of a rule that has requirements is selected too.
+- A request selects a section of a rule or top file when the section cites a path of the request (by its path or an identifier of the file, with the requirement and summary sections of a citing document, and the sections that cite only a directory), or when a `depends-on` entry of an entry document, or of a normative and active citing document among the first 5 that the plan reads for dependencies, names the section. A narrative section of a rule that has requirements is selected too.
 - If the document is a short entry, the selected section is in the output after all other sections. Each one gets a stub line first, in the order of the steps of the plan. Then each one that can be in full gets its text, in the same order, while the room lasts. A section that has no room is in `omitted`. No text is cut.
 - The plan, the rank and the packing of the other sections do not change. Each section that 0.10.0 serves in full is still in full, and a request that selects no section gives the output of 0.10.0.
-- A `depends-on` entry with no section selects no section. The share of the first tier would have no bound otherwise.
-- The title section that the entry has, and a section that matches `--query`, stay in the entry. No section is served twice. The id line of the entry stays.
+- A `depends-on` entry with no section selects no section: it names a whole document, and the plan packs that document by its own tier.
+- The title section that the entry has, and a section that matches `--query`, stay in the entry. No section is served twice. The id line of the entry stays, unless a convention names a section of its document: then 0.10.0 drops it too.
 
 This amends ADR 0045, amendment of 2026-12-16, "Else each document is a short entry", and the sentence of `docs/commands.md` "A short entry serves no section but the parts above". The share, the read line and the 5 steps of packing do not change.
 

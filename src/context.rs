@@ -101,7 +101,9 @@
 //!   sections of the conventions, in 5 steps (`pack_first_tier`). The id lines
 //!   and the read lines are never cut, so `used` can pass the budget. A
 //!   document in full in step 2 or in step 5 has no short entry. A document with
-//!   a short entry has no other section in the output.
+//!   a short entry has no other section in the output, except a section that
+//!   the request selects: it packs after all other sections, in the room that
+//!   is left (`picked`).
 //!
 //! A section matches when its score in the rank of the request is above 0. A
 //! request with no `--query`, or with a query that has no term, has no match. A

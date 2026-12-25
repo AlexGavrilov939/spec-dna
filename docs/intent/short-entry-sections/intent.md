@@ -8,9 +8,9 @@ class: higher-risk
 
 After `adopt` gives `applies-to: ["**"]` to a large top file, `context --path <file>` serves only the short entry of that file. The section that cites the file, which `context` served before `adopt`, is gone. Two private projects found this with 0.10.0. A project moves the binding documents into the layers that are always served, and an agent that edits a file then reads less about that file than it read before.
 
-After this change, a section of a rule or top file in a short entry stays in the output when the request selects it. The request selects a section when the section cites a path of the request, or when a `depends-on` entry of an entry document names the section. Such a section packs as it packed before `adopt`, in the budget that the first tier leaves. The short entry stands only for the other sections. A section that matches `--query` keeps the rule of [ADR 0053](../../adr/0053-rules-that-match-a-query.md).
+After this change, a section of a rule or top file in a short entry stays in the output when the request selects it. The request selects a section when the section cites a path of the request, or when a `depends-on` entry of an entry document names the section. Such a section packs after all other sections, in the room that they leave, so no other section loses room. The short entry stands only for the other sections. A section that matches `--query` keeps the rule of [ADR 0053](../../adr/0053-rules-that-match-a-query.md).
 
-The class is `higher-risk`: the change edits the section plan of `context`, which is a contract (the change set "Context plan or rank" of `.claude/agents/ownership.md`).
+The class is `higher-risk`: the change edits the packing of the sections of `context`, which is a contract (the change set "Context plan or rank" of `.claude/agents/ownership.md`).
 
 ## Why now
 
