@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A record for a large change: plan
 
