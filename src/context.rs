@@ -1847,7 +1847,7 @@ pub fn assemble(
     // The packing order: the order of the plan, or the ranking under a query.
     let terms = query.map(|q| q.terms.clone()).filter(|t| !t.is_empty());
     let (order, mut eligible, scores) = match query {
-        Some(q) if terms.is_some() || !q.exact.is_empty() => rank_plan(
+        Some(q) if terms.is_some() || q.exact.iter().any(|e| e.1.is_some()) => rank_plan(
             c,
             q.root,
             terms.as_deref().unwrap_or(&[]),
