@@ -2125,3 +2125,204 @@ fn a_target_with_a_query_of_no_term_gives_the_output_of_no_query() {
         assert!(!path.contains("no terms"), "[{query}] {path}");
     }
 }
+
+// --- an exact key or id finds its document first (change exact-query-key) ----
+
+/// 14 documents that talk about a public release, and one requirement with
+/// the key `no-public-release`. A document with the id `procedures/zz-9` has
+/// no word of its id.
+fn embargo_repo() -> Repo {
+    let r = repo();
+    for i in 1..=14 {
+        r.write(
+            &format!("docs/requirements/notes-{i:02}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Release notes {i}"),
+                &[(
+                    "Requirements",
+                    &format!(
+                        "- **notes-{i}**: The team SHALL write the notes of each public release, and a public release SHALL list its changes."
+                    ),
+                )],
+            ),
+        );
+    }
+    r.write(
+        "docs/requirements/embargo.md",
+        &doc(
+            "status: active\n",
+            "Embargo",
+            &[(
+                "Requirements",
+                "- **no-public-release**: The build SHALL NOT leave the lab before the owner signs.",
+            )],
+        ),
+    );
+    r.write(
+        "docs/procedures/zz-9.md",
+        &doc(
+            "status: active\n",
+            "Closing",
+            &[("Steps", "Shut the door.")],
+        ),
+    );
+    r
+}
+
+#[test]
+fn the_key_of_a_requirement_finds_its_document_first() {
+    let r = embargo_repo();
+    let out = search(&r, "no-public-release");
+    let docs = ids(&out, DOCUMENTS);
+    assert_eq!(docs[0], "requirements/embargo#requirements", "{out}");
+    // The words rank the other documents as before.
+    assert!(docs[1].starts_with("requirements/notes-"), "{out}");
+    assert!(!out.contains("the query has no terms"), "{out}");
+    // The line of the first line shows the words only.
+    assert!(out.contains("(query: public release)"), "{out}");
+}
+
+#[test]
+fn a_piece_with_punctuation_or_in_a_sentence_is_exact() {
+    let r = embargo_repo();
+    for q in [
+        "\"no-public-release\",",
+        "(no-public-release).",
+        "what says `no-public-release`?",
+    ] {
+        let out = search(&r, q);
+        assert_eq!(
+            ids(&out, DOCUMENTS)[0],
+            "requirements/embargo#requirements",
+            "{q}: {out}"
+        );
+    }
+}
+
+#[test]
+fn a_part_of_a_key_or_another_case_is_not_exact() {
+    let r = embargo_repo();
+    for q in ["No-Public-Release", "no-public", "public-release"] {
+        let out = search(&r, q);
+        assert_ne!(
+            ids(&out, DOCUMENTS)[0],
+            "requirements/embargo#requirements",
+            "{q}: {out}"
+        );
+    }
+}
+
+#[test]
+fn the_id_of_a_document_finds_it_first_also_with_no_matching_word() {
+    let r = embargo_repo();
+    let out = search(&r, "procedures/zz-9");
+    assert_eq!(ids(&out, DOCUMENTS)[0], "procedures/zz-9", "{out}");
+    assert!(!out.contains("no document matches the query"), "{out}");
+    // A query with no exact piece and no matching word keeps its note.
+    let none = search(&r, "procedures/zz");
+    assert!(none.contains("no document matches the query"), "{none}");
+}
+
+#[test]
+fn a_key_of_stop_words_has_no_note_of_no_terms() {
+    let r = repo();
+    r.write(
+        "docs/requirements/use.md",
+        &doc(
+            "status: active\n",
+            "Use",
+            &[(
+                "Requirements",
+                "- **no-use**: The system SHALL NOT be used.",
+            )],
+        ),
+    );
+    let out = search(&r, "no-use");
+    assert_eq!(
+        ids(&out, DOCUMENTS),
+        ["requirements/use#requirements"],
+        "{out}"
+    );
+    assert!(!out.contains("the query has no terms"), "{out}");
+}
+
+#[test]
+fn at_most_5_documents_are_named_by_exact_pieces() {
+    let r = repo();
+    for i in 1..=7 {
+        r.write(
+            &format!("docs/procedures/qq-{i}.md"),
+            &doc(
+                "status: active\n",
+                "Closing",
+                &[("Steps", "Shut the door.")],
+            ),
+        );
+    }
+    let q = (1..=7)
+        .map(|i| format!("procedures/qq-{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let out = search(&r, &q);
+    let docs = ids(&out, DOCUMENTS);
+    assert_eq!(
+        docs,
+        [
+            "procedures/qq-1",
+            "procedures/qq-2",
+            "procedures/qq-3",
+            "procedures/qq-4",
+            "procedures/qq-5"
+        ],
+        "{out}"
+    );
+}
+
+#[test]
+fn the_json_search_lists_the_exact_document_first() {
+    let r = embargo_repo();
+    let out = ok(&r, &["context", "--query", "no-public-release", "--json"]);
+    let at = out.find("\"documents\":[").expect("documents");
+    assert!(
+        out[at..].starts_with("\"documents\":[{\"id\":\"requirements/embargo\""),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_target_ranks_the_section_of_an_exact_key_before_other_matches() {
+    let r = repo();
+    let filler = "word ".repeat(100);
+    r.write(
+        "docs/requirements/gate.md",
+        &doc(
+            "status: active\n",
+            "Gate",
+            &[
+                (
+                    "Notes",
+                    &format!("- **notes-key**: The gate SHALL log each public release, each public release, each public release. NOTESMARK {filler}"),
+                ),
+                (
+                    "Embargo",
+                    &format!("- **no-public-release**: The gate SHALL hold a public release. EMBARGOMARK {filler}"),
+                ),
+            ],
+        ),
+    );
+    // A budget for one section in full: the best section of the rank is in full.
+    let out = ok(
+        &r,
+        &[
+            "context",
+            "requirements/gate",
+            "--query",
+            "no-public-release",
+            "--budget",
+            "1000",
+        ],
+    );
+    assert!(out.contains("EMBARGOMARK"), "{out}");
+    assert!(!out.contains("NOTESMARK"), "{out}");
+}
