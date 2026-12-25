@@ -4,7 +4,7 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
-- Fixed: `context --path <file>` serves a section that cites the file, and a section that a `depends-on` entry names, from a rule or top file that is a short entry. After `adopt` made a large top file always served, 0.10.0 served only its short entry, and the section that the file needs was missing. The short entry stands only for the other sections ([commands](docs/commands.md#the-sections-that-the-request-selects)).
+- Fixed: `context --path <file>` serves a section that cites the file, and a section that a `depends-on` entry names, from a rule or top file that is a short entry. After `adopt` made a large top file always served, 0.10.0 served only its short entry, and the section that the file needs was missing. Such a section packs after all other sections, in the room that is left, so no other section loses room ([commands](docs/commands.md#the-sections-that-the-request-selects)).
 
 ## [0.10.0] - 2026-12-25
 
