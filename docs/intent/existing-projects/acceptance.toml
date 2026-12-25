@@ -1,0 +1,75 @@
+format = 2
+change = "existing-projects"
+scope = [".claude/agents/ownership.md", ".github/workflows/build.yml", "CHANGELOG.md", "Cargo.lock", "Cargo.toml", "README.md", "bench/results/retrieval-search-title-weight.json", "bench/results/retrieval-synthetic-medium.json", "bench/results/retrieval-synthetic-rules-0053.json", "bench/retrieval/**", "budgets.amendment-growth", "docs/README.md", "docs/adr/0005-layout-and-layers.md", "docs/adr/0018-approval-by-a-person.md", "docs/adr/0045-the-adopt-flow-and-the-binding-rules.md", "docs/adr/0046-search-with-no-target.md", "docs/adr/0047-budget-debt-and-the-split-of-a-document.md", "docs/adr/0048-changes-of-a-document-in-force.md", "docs/adr/0049-the-release-condition-of-0-10-0.md", "docs/adr/0052-the-layers-that-init-adds.md", "docs/adr/0053-rules-that-match-a-query.md", "docs/agents.md", "docs/commands.md", "docs/concepts.md", "docs/config.md", "docs/dev/0.10.0.md", "docs/diagnostics.md", "docs/evals.md", "docs/evidence.md", "docs/glossary.md", "docs/guides/existing-repo.md", "docs/harness.md", "docs/init.md", "docs/install.md", "docs/intent/existing-projects/spec.md", "docs/profiles.md", "docs/quickstart.md", "docs/releases/0.10.0.md", "docs/releases/README.md", "docs/troubleshooting.md", "docs/types.md", "schema/spec-dna.schema.json", "scripts/demo-replay.sh", "spec-dna.toml", "src/accept.rs", "src/adapters.rs", "src/adopt.rs", "src/approve.rs", "src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/eval_ab.rs", "src/eval_pack.rs", "src/eval_run.rs", "src/finish.rs", "src/floor.rs", "src/harness.rs", "src/import.rs", "src/import_docs.rs", "src/import_openspec.rs", "src/import_proof.rs", "src/import_speckit.rs", "src/index.rs", "src/init.rs", "src/lifecycle.rs", "src/main.rs", "src/model.rs", "src/mv.rs", "src/order.rs", "src/parse.rs", "src/rank.rs", "src/registry.rs", "src/renames.rs", "src/report.rs", "src/rollup.rs", "src/split.rs", "src/upgrade.rs", "src/upgrade_docs.rs", "src/upgrade_proof.rs", "tests/accept_cmd.rs", "tests/adopt_cli.rs", "tests/approve_cmd.rs", "tests/branch_approval.rs", "tests/budget_debt.rs", "tests/change_model.rs", "tests/cli.rs", "tests/common/mod.rs", "tests/common/outside.rs", "tests/common_helpers.rs", "tests/context_change.rs", "tests/context_layers.rs", "tests/context_search.rs", "tests/context_short.rs", "tests/eval_ab.rs", "tests/eval_pack.rs", "tests/eval_run.rs", "tests/evidence_reports.rs", "tests/fixtures/context-short/**", "tests/fixtures/link_forms/table.txt", "tests/fixtures/upgrade/**", "tests/golden/**", "tests/golden/context-short/fits.txt", "tests/harness_skills.rs", "tests/in_force.rs", "tests/init_entry_links.rs", "tests/init_graph.rs", "tests/init_utf8.rs", "tests/layer_cmd.rs", "tests/link_forms.rs", "tests/link_table.rs", "tests/locked_links.rs", "tests/mv_links.rs", "tests/mv_parts.rs", "tests/outside_helper.rs", "tests/readme.rs", "tests/rollup_refresh.rs", "tests/stats_order.rs", "tests/type_change.rs", "tests/upgrade_0100.rs", "tests/utf8_refusal.rs"]
+paths = [".github/workflows/build.yml", "Cargo.lock", "Cargo.toml", "bench/results/retrieval-search-title-weight.json", "bench/results/retrieval-synthetic-rules-0053.json", "bench/retrieval/run.py", "scripts/demo-replay.sh", "src/accept.rs", "src/adapters.rs", "src/adopt.rs", "src/approve.rs", "src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/eval_ab.rs", "src/eval_pack.rs", "src/eval_run.rs", "src/finish.rs", "src/floor.rs", "src/harness.rs", "src/import.rs", "src/import_docs.rs", "src/import_openspec.rs", "src/import_proof.rs", "src/import_speckit.rs", "src/index.rs", "src/init.rs", "src/main.rs", "src/model.rs", "src/mv.rs", "src/order.rs", "src/parse.rs", "src/rank.rs", "src/renames.rs", "src/report.rs", "src/rollup.rs", "src/split.rs", "src/upgrade.rs", "src/upgrade_docs.rs", "src/upgrade_proof.rs", "tests/accept_cmd.rs", "tests/adopt_cli.rs", "tests/approve_cmd.rs", "tests/branch_approval.rs", "tests/budget_debt.rs", "tests/change_model.rs", "tests/cli.rs", "tests/common/mod.rs", "tests/common/outside.rs", "tests/common_helpers.rs", "tests/context_change.rs", "tests/context_layers.rs", "tests/context_search.rs", "tests/context_short.rs", "tests/eval_ab.rs", "tests/eval_pack.rs", "tests/eval_run.rs", "tests/evidence_reports.rs", "tests/fixtures/context-short/fits/src/pumps/pump.py", "tests/fixtures/context-short/over/src/pumps/pump.py", "tests/fixtures/link_forms/table.txt", "tests/fixtures/upgrade/make.sh", "tests/fixtures/upgrade/recorded/v093-lite.txt", "tests/fixtures/upgrade/recorded/v093-pins.txt", "tests/fixtures/upgrade/recorded/v093-strict.txt", "tests/fixtures/upgrade/recorded/v093.txt", "tests/fixtures/upgrade/v093-lite/.claude/settings.json", "tests/fixtures/upgrade/v093-lite/.pre-commit-config.yaml", "tests/fixtures/upgrade/v093-lite/evals/check.sh", "tests/fixtures/upgrade/v093-lite/evals/example.json", "tests/fixtures/upgrade/v093-lite/evals/fixtures/example/notes.txt", "tests/fixtures/upgrade/v093-lite/src/schedule.sh", "tests/fixtures/upgrade/v093-lite/tests/schedule_test.sh", "tests/fixtures/upgrade/v093-strict/.claude/settings.json", "tests/fixtures/upgrade/v093-strict/.pre-commit-config.yaml", "tests/fixtures/upgrade/v093-strict/evals/check.sh", "tests/fixtures/upgrade/v093-strict/evals/example.json", "tests/fixtures/upgrade/v093-strict/evals/fixtures/example/notes.txt", "tests/fixtures/upgrade/v093-strict/src/schedule.sh", "tests/fixtures/upgrade/v093-strict/tests/schedule_test.sh", "tests/fixtures/upgrade/v093/.claude/settings.json", "tests/fixtures/upgrade/v093/.pre-commit-config.yaml", "tests/fixtures/upgrade/v093/evals/check.sh", "tests/fixtures/upgrade/v093/evals/example.json", "tests/fixtures/upgrade/v093/evals/fixtures/example/notes.txt", "tests/fixtures/upgrade/v093/src/schedule.sh", "tests/fixtures/upgrade/v093/tests/schedule_test.sh", "tests/golden/agents-skills/lite/init.txt", "tests/golden/check-all.json", "tests/golden/check-all.txt", "tests/golden/context-search-30.json", "tests/golden/context-search-30.txt", "tests/golden/context-short/fits.txt", "tests/golden/context-short/over.txt", "tests/golden/context-target-30.json", "tests/golden/context-target-30.txt", "tests/harness_skills.rs", "tests/in_force.rs", "tests/init_entry_links.rs", "tests/init_graph.rs", "tests/init_utf8.rs", "tests/layer_cmd.rs", "tests/link_forms.rs", "tests/link_table.rs", "tests/locked_links.rs", "tests/mv_links.rs", "tests/mv_parts.rs", "tests/outside_helper.rs", "tests/rollup_refresh.rs", "tests/stats_order.rs", "tests/type_change.rs", "tests/upgrade_0100.rs", "tests/utf8_refusal.rs"]
+tree = "ec1d22ff40d67823"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "411254430c6bc02f"
+session = "fb64aaa8-a808-4b4f-b934-88a0127ecf02"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof at fe4141d0: cargo fmt --check, cargo clippy --all-targets -- -D warnings and pre-commit run --all-files pass. cargo test --no-fail-fast: 5292 passed, 0 failed, 5 ignored. The 9 binaries of the second Proof line: 379 passed. A release build of HEAD and the binary on PATH differ only in the paths of the build, and 25 terminal runs and the gate comparison give the same results on both. check --base origin/master: 0 new errors. next lists no stale summary."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The fix 65eebaaa, on a terminal (pty). While `Write these changes?` or an earlier question was open: an edit of a linked note, of AGENTS.md, of the moved document, of a document that adopt splits and of spec-dna.toml; a staged edit; a deletion; a new file at the destination (also with status.showUntrackedFiles = no); a file or a folder that becomes a link to a place outside; a commit on the branch, on a detached HEAD, in a linked worktree and with packed refs; a merge in progress. Also from a subfolder, and in lite and strict. Each run exits 1, writes nothing and keeps the edit. The binary before the fix loses the edit in the same test."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Other ends of the wait of adopt: Enter and Ctrl-D write nothing and exit 0, Ctrl-C writes nothing. A switch to another branch at the same commit writes the same result there, and nothing is lost."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "An edit that a program saves in a linked note while adopt is already writing, after the new test of the tree (--answers, with 1, 5 and 60 moves)."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "At `Write these changes?`, add an ignore line for the exact path of a new part of a split, and create a file with other text at that path."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Gate, compared with 0.9.3: 21 edits in standard and strict, and 156 edits of link-like text in a requirement and in an accepted decision (inline, angle, title, reference, code span, code block, footnote, quote, list, 2 lines), each in both profiles. 0.10.0 passes nothing that 0.9.3 stops, except the type change that ADR 0048 allows. It stops link edits of a locked text that 0.9.3 passes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "adopt with 60 moves in 1,500 documents, a split by adopt and by mv --split (6 sections with links and code blocks), mv --type and mv --split over unstaged edits, a destination folder that links outside, and an index.lock: no word of the text is lost, nothing is written outside, and check gives 0 new errors. A requirement that is dropped after a split gives SD205 and SD921."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "upgrade from 0.9.3 in lite, standard and strict: 4 paths change, a second run changes nothing, check gives 0 new errors. The exit codes of the release page that I ran (mv --dry-run, context, stats, adopt, a BOM, a file that is not UTF-8, a linked folder, a flagged submodule) are true. The new lines on the wait of adopt and on the owner's bar are true."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/adopt.rs"
+line = 1809
+text = "The new test of the tree closes the wait for a person, but not the time of the write itself. write_all puts the text that it read from HEAD over each file, so an edit that is saved after the test and before the write of that file is lost with exit code 0. Measured on a machine under heavy load: about 0.4 s with 1 or 5 moves and 300 linking notes, and 7.8 s with 60 moves and 1,500 notes. adopt asks nothing in this time. 0.9.3: same for the kind of defect. It has no adopt, but its mv loses an edit in the same way (reproduced, a window of 1.3 s with 1,500 linking documents). So I judge it a known limit. It is not on the release page. A later fix: compare each file with the committed text just before its write."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/adopt.rs"
+line = 1614
+text = "The new test uses git status, which does not list ignored files, and check_paths ran before the question. So a file at the path of a new part of a split is overwritten when both the file and an ignore rule for it appear while adopt waits. adopt then exits 4 at git add, and the text of that file is gone. 0.9.3: not the same, because it has no adopt. It needs a new ignore rule and a file at the exact generated name during the question, so it is outside ordinary use. An ignored destination that exists before the start stops adopt with no change."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/releases/0.10.0.md"
+text = "The owner set the bar on 2026-12-25: a release is held only by a regression (class 1 to 3 worse than in 0.9.3, or a loss of data, a write outside the repository or a way past the gate in ordinary use of a new command, or an untrue statement in the release page or the changelog); the acceptor judged at that bar."
