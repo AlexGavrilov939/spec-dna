@@ -569,11 +569,11 @@ A `--query` can have no term: it has no word of 2 characters or more that is not
 
 ### The exact pieces of a query
 
-The text of `--query` also has pieces: the text between white space, with `"`, `'`, a backtick, `,`, `;`, `:`, `.`, `(`, `)`, `[`, `]`, `<`, `>`, `?` and `!` cut at both ends. A piece is exact when it is the id of a document, or the key of a requirement of a document. The case of a letter counts. At most 5 documents are named, in the order of the pieces and then of the documents. The words of the query rank the other documents as before.
+The text of `--query` also has pieces: the text between white space, with `"`, `'`, a backtick, `,`, `;`, `:`, `.`, `(`, `)`, `[`, `]`, `<`, `>`, `?` and `!` cut at both ends. A piece is exact when it is the id of a document, or the key of a requirement of a document. The case of a letter counts. An id gives its document. A key gives the section of its requirement. At most 5 documents are named, in the order of the pieces and then of the documents. The words of the query rank the other documents as before.
 
-- In a [search](#search-with-no-target), a document that an exact piece names is the first of the list of its type, also when none of its words match. No limit of the list drops it, and it takes a place of the limit. A key gives the section of the requirement as the item of the list. A document that the first list has stays in the first list. A document of another area (`--group`) is not added.
-- In a request with a target or a `--path`, the section of the requirement that an exact key names, and each section of the document that an exact id names, rank before the other sections that match. The plan does not change: a section that the plan has not is not added.
-- A query with an exact piece has no note "the query has no terms" and no note "no document matches the query". The first line shows the words only.
+- In a [search](#search-with-no-target), a document that an exact piece names is the first of the list of its type, also when none of its words match. It takes a place of the limit of its list, and the limit holds: a list that exact documents fill keeps the first ones. In the count that decides which documents of the first list match, it ranks before each document that the words rank. Its item is the section of its first key, or for an id only the best section that matches the words. A document that the first list has stays in the first list. A document of another area (`--group`) is not added.
+- In a request with a target or a `--path`, the section of a requirement that an exact key names ranks before the other sections that match. An exact id does not change the rank. The plan does not change: a section that the plan has not is not added.
+- A search that has an exact piece that names a document of the search has no note "the query has no terms" and no note "no document matches the query". A document of another area does not count. The first line shows the words only.
 
 A query with no exact piece gives the output of 0.10.0.
 

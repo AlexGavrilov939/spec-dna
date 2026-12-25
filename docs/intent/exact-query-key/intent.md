@@ -8,7 +8,7 @@ class: higher-risk
 
 `spec-dna context --query no-public-release` splits the key of a requirement into the words `no`, `public` and `release`. `no` is a function word, so the query is the words `public release`. A tree where many documents talk about a public release fills the list with them, and the requirement with the key `no-public-release` is not in it. Two private projects found this with 0.10.0. An agent that knows the key, or the id of a document, cannot find it by that name.
 
-After this change, a piece of the query that is exactly the key of a requirement, or the id of a document, finds that requirement or document first. A search with no target lists it first in its list, with the section of the requirement, also when its words have no match. A request with a target ranks the section of the requirement, or the sections of the document, before the other sections that match. The words of the query rank the other documents as before.
+After this change, a piece of the query that is exactly the key of a requirement, or the id of a document, finds that requirement or document first. A search with no target lists it first in its list, with the section of the requirement, also when its words have no match. A request with a target ranks the section of an exact key before the other sections that match. The words of the query rank the other documents and sections as before.
 
 The class is `higher-risk`: the change edits the rank and the lists of `context` (the change set "Context plan or rank" of `.claude/agents/ownership.md`).
 

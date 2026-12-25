@@ -4,7 +4,7 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
-- Fixed: `context --query` finds a requirement by its key and a document by its id. A piece of the query that is exactly a key or an id comes first in its list in a search, and its section ranks first in a request with a target. 0.10.0 split a key such as `no-public-release` into words, and a tree with many documents about a public release did not list the requirement ([commands](docs/commands.md#the-exact-pieces-of-a-query)).
+- Fixed: `context --query` finds a requirement by its key and a document by its id. A piece of the query that is exactly a key or an id comes first in its list in a search, and the section of an exact key ranks first in a request with a target. 0.10.0 split a key such as `no-public-release` into words, and a tree with many documents about a public release did not list the requirement ([commands](docs/commands.md#the-exact-pieces-of-a-query)).
 
 ## [0.10.0] - 2026-12-25
 
