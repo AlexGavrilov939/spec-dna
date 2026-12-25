@@ -7424,6 +7424,32 @@ fn index_replace_writes_a_status_over_a_file_that_has_none() {
 }
 
 #[test]
+fn index_does_not_overwrite_a_file_that_git_ignores_without_replace() {
+    let r = index_project("");
+    r.write(".gitignore", "docs/rules/README.md\n");
+    r.commit("ignore the index file");
+    r.write("docs/rules/README.md", "# Rules\n\nA hand-written list.\n");
+    let (code, out, err) = r.run(&["index", "docs/rules"]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(
+        err.contains("git ignores") && err.contains("--replace"),
+        "{err}"
+    );
+    assert!(
+        r.read("docs/rules/README.md")
+            .contains("A hand-written list."),
+        "{}",
+        r.read("docs/rules/README.md")
+    );
+    let (code, out, err) = r.run(&["index", "docs/rules", "--replace"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        !r.read("docs/rules/README.md")
+            .contains("A hand-written list.")
+    );
+}
+
+#[test]
 fn index_replace_keeps_the_status_of_the_file() {
     let r = index_project("");
     r.write(

@@ -1210,7 +1210,7 @@ fn notes(s: &State, plan: &Plan, after: &Corpus) -> Vec<String> {
         .any(|d| matches!(d.ty, DocType::Rule | DocType::Interface) && !d.reqs.is_empty());
     if high_risk && s.cfg.change_policy != ChangePolicy::None {
         out.push(
-            "requirements move into a high-risk layer, so SD917 and SD921 apply to this change; where they are errors, write a `higher-risk` intent before you commit"
+            "requirements move into a high-risk layer, so SD917 and SD921 can apply to this change (not to a move of a requirements document, which keeps each key); where they are errors, write a `higher-risk` intent before you commit"
                 .to_string(),
         );
     }

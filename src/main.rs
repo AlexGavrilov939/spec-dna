@@ -4636,6 +4636,14 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 o.reqs.len()
             )));
         }
+    } else if !a.replace
+        && std::fs::symlink_metadata(repo.root.join(&path)).is_ok_and(|m| m.is_file())
+    {
+        // The corpus holds no such file, so git ignores it. It is no generated
+        // index, and its text is in no commit.
+        return Err(Fatal::Usage(format!(
+            "`{path}` is a file that git ignores; pass --replace to replace it with a generated index (its text is lost)"
+        )));
     }
     let id = model::root_doc_id(&cfg.roots[root], &path);
     let entries = registry::entries_for(&c, &path, &id);

@@ -1027,7 +1027,7 @@ fn a_document_that_changes_its_type_is_split_in_the_next_run() {
     // The old id of the document still names it.
     let out = adopt_with(&r, "[split]\n\"requirements/long\" = \"split\"\n");
     assert!(out.contains("docs/rules/long.md: split, "), "{out}");
-    assert!(out.contains("SD917 and SD921 apply"), "{out}");
+    assert!(out.contains("SD917 and SD921 can apply"), "{out}");
     merge(&r, "split");
     // On 1 branch with the type change, the gate gives SD205.
     let (code, out, err) = r.run(&["check", "--base", "HEAD~2"]);
