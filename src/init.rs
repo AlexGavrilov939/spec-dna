@@ -306,6 +306,10 @@ pub struct Plan {
     /// keeps the value if the current file sets the key. `None`: no key, and the
     /// profile `strict` writes 2.
     pub higher_risk_acceptors: Option<u32>,
+    /// `[change] max-record-bytes` (ADR 0054). No question asks for it.
+    /// `--reconfigure` keeps the value if the current file sets the key. `None`:
+    /// no key.
+    pub max_record_bytes: Option<usize>,
     /// `[change] invariants` (design 0.8.0, D6). `--reconfigure` keeps the value
     /// if the current file sets the key. `None`: no key, and the profile `strict`
     /// writes `true`.
@@ -687,6 +691,11 @@ impl Plan {
         if let Some(n) = acceptors {
             out.push_str(&format!(
                 "higher-risk-acceptors = {n}  # acceptors that a higher-risk change needs, from 1 to 3\n"
+            ));
+        }
+        if let Some(n) = self.max_record_bytes {
+            out.push_str(&format!(
+                "max-record-bytes = {n}  # the most bytes of an acceptance record, from 16384 to 65536\n"
             ));
         }
         // The invariants of a spec (design 0.8.0, D6): `strict` turns them on.
@@ -1184,6 +1193,7 @@ fn defaults(facts: &Facts, root: Option<&str>) -> Plan {
         detected_watch: Vec::new(),
         max_fanout: config::DEFAULT_MAX_FANOUT,
         max_task_files: None,
+        max_record_bytes: None,
         acceptance_for: None,
         higher_risk_acceptors: None,
         invariants: None,
@@ -1331,6 +1341,16 @@ fn current(cfg: &Config, text: &str, facts: &Facts) -> Plan {
         })
         .unwrap_or(false)
         .then_some(cfg.higher_risk_acceptors);
+    p.max_record_bytes = text
+        .parse::<toml::Table>()
+        .ok()
+        .and_then(|t| {
+            t.get("change")
+                .and_then(toml::Value::as_table)
+                .map(|c| c.contains_key("max-record-bytes"))
+        })
+        .unwrap_or(false)
+        .then_some(cfg.max_record_bytes);
     p.invariants = text
         .parse::<toml::Table>()
         .ok()

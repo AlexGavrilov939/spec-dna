@@ -899,6 +899,144 @@ fn a_status_set_back_to_draft_takes_the_approval_away() {
     assert_eq!(code, 1, "{out}");
 }
 
+// A plan that the base tree approves covers the paths of its `Files`, also in a
+// branch with approval commits of its own (ADR 0054, change `record-limit`).
+
+/// The path that the branch edits before its plan lists it.
+const LATE: &str = "src/valve_log.py";
+const WIDE: [&str; 3] = [CODE, TEST, LATE];
+
+/// A branch with approval commits of its own plan: the first approval lists
+/// `FILES`, a commit then edits `LATE`, and a second approval lists `WIDE`. The
+/// edit of `LATE` comes before an approved plan of the branch lists it.
+fn late_path(r: &Repo) {
+    first_four(r);
+    step_plan_draft(r);
+    step_plan_approved(r, APPROVER);
+    step_code(r);
+    step(r, AGENT, "log the timeout", &[(LATE, "x = 1\n")]);
+    step(
+        r,
+        AGENT,
+        "plan back to draft",
+        &[(PLAN, &plan("draft", &WIDE))],
+    );
+    step(
+        r,
+        APPROVER,
+        "approve the plan again",
+        &[(PLAN, &plan("approved", &WIDE))],
+    );
+}
+
+/// A pull request of its own brings the intent, the spec and `plan_text` into
+/// `main`, and the branch merges `main` with the options `merge`. With
+/// `-s ours`, the branch keeps its own artifacts.
+fn base_gets_the_artifacts(r: &Repo, plan_text: &str, merge: &[&str]) {
+    r.git(&["checkout", "-q", "main"]);
+    r.write(INTENT, &intent("accepted", "higher-risk"));
+    r.write(SPEC, &spec("approved"));
+    r.write(PLAN, plan_text);
+    r.commit("the artifacts of the change");
+    r.git(&["update-ref", "refs/remotes/origin/main", "main"]);
+    r.git(&["checkout", "-q", "feature"]);
+    let mut args = vec!["merge", "-q", "--no-ff", "-m", "merge main"];
+    args.extend_from_slice(merge);
+    args.push("main");
+    r.git(&args);
+}
+
+#[test]
+fn a_plan_that_the_base_approves_covers_a_path_that_an_older_approval_of_the_branch_lacks() {
+    let r = start_branch();
+    late_path(&r);
+    base_gets_the_artifacts(&r, &plan("approved", &WIDE), &[]);
+
+    let (code, out, found) = check(&r);
+
+    assert_eq!(found, want(&[]), "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn a_late_path_gives_reason_8_when_the_base_has_no_plan() {
+    let r = start_branch();
+    late_path(&r);
+    main_moves(&r);
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge main", "main"]);
+
+    let (code, out, found) = check(&r);
+
+    assert_eq!(found, want(&[(LATE, 8)]), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn a_late_path_gives_reason_8_when_the_approved_plan_of_the_base_lacks_it() {
+    let r = start_branch();
+    late_path(&r);
+    base_gets_the_artifacts(&r, &plan("approved", &FILES), &["-s", "ours"]);
+
+    let (code, out, found) = check(&r);
+
+    assert_eq!(found, want(&[(LATE, 8)]), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn a_late_path_gives_reason_8_when_the_plan_of_the_base_lists_it_as_a_draft() {
+    let r = start_branch();
+    late_path(&r);
+    base_gets_the_artifacts(&r, &plan("draft", &WIDE), &["-s", "ours"]);
+
+    let (code, out, found) = check(&r);
+
+    assert_eq!(found, want(&[(LATE, 8)]), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn work_on_a_draft_plan_of_the_branch_keeps_reason_2_when_the_plan_of_the_base_lists_the_path() {
+    let r = start_branch();
+    base_gets_the_artifacts(&r, &plan("approved", &WIDE), &[]);
+    step(
+        &r,
+        AGENT,
+        "plan back to draft",
+        &[(PLAN, &plan("draft", &WIDE))],
+    );
+    step(&r, AGENT, "log the timeout", &[(LATE, "x = 1\n")]);
+    step(
+        &r,
+        APPROVER,
+        "approve the plan again",
+        &[(PLAN, &plan("approved", &WIDE))],
+    );
+
+    let (code, out, found) = check(&r);
+
+    assert_eq!(found, want(&[(LATE, 2)]), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn a_step_back_at_the_head_keeps_reason_9_when_the_plan_of_the_base_lists_the_path() {
+    let r = start_branch();
+    late_path(&r);
+    base_gets_the_artifacts(&r, &plan("approved", &WIDE), &[]);
+    step(
+        &r,
+        AGENT,
+        "plan back to draft",
+        &[(PLAN, &plan("draft", &WIDE))],
+    );
+
+    let (code, out, found) = check(&r);
+
+    assert_eq!(found, want(&[(CODE, 9), (TEST, 9), (LATE, 9)]), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
 #[test]
 fn a_rebase_that_reorders_the_commits_changes_the_result_not_the_dates() {
     // The commits of `late`, in the order of the commits: the code is before

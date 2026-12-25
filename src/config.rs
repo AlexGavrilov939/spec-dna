@@ -137,6 +137,10 @@ pub struct Config {
     /// higher-risk change needs. An integer from 1 to 3. The default is
     /// `DEFAULT_HIGHER_RISK_ACCEPTORS` (design 0.8.0, D3 item 7).
     pub higher_risk_acceptors: u32,
+    /// `[change] max-record-bytes`: the most bytes of an acceptance record in the
+    /// folder of a change. An integer from `DEFAULT_MAX_RECORD_BYTES` to
+    /// `record::MAX_BYTES`. The default is `DEFAULT_MAX_RECORD_BYTES` (ADR 0054).
+    pub max_record_bytes: usize,
     /// `[change] acceptance-for`. `None`: the key is absent, so the profile gives
     /// the value ([`Config::acceptance_for`]). `init` writes nothing.
     pub change_acceptance_for: Option<AcceptanceFor>,
@@ -393,6 +397,10 @@ pub const DEFAULT_MAX_TASK_FILES: u32 = 3;
 /// The default of `[change] higher-risk-acceptors`.
 pub const DEFAULT_HIGHER_RISK_ACCEPTORS: u32 = 1;
 
+/// The default and the minimum of `[change] max-record-bytes`: the limit of a
+/// record of 0.9.3 (ADR 0054).
+pub const DEFAULT_MAX_RECORD_BYTES: usize = 16_384;
+
 /// The default of `[change] high-risk-layers`. A layer that the graph does
 /// not have is dropped.
 pub const DEFAULT_HIGH_RISK_LAYERS: [&str; 2] = ["interfaces", "rules"];
@@ -445,6 +453,7 @@ struct ChangeTable {
     max_fanout: u32,
     max_task_files: u32,
     higher_risk_acceptors: u32,
+    max_record_bytes: usize,
     acceptance_for: Option<AcceptanceFor>,
     invariants: bool,
     base: Option<String>,
@@ -466,6 +475,7 @@ impl ChangeTable {
             max_fanout: DEFAULT_MAX_FANOUT,
             max_task_files: DEFAULT_MAX_TASK_FILES,
             higher_risk_acceptors: DEFAULT_HIGHER_RISK_ACCEPTORS,
+            max_record_bytes: DEFAULT_MAX_RECORD_BYTES,
             acceptance_for: None,
             invariants: false,
             base: None,
@@ -541,6 +551,21 @@ impl ChangeTable {
                 return Err("`change.higher-risk-acceptors` must be an integer from 1 to 3".into());
             }
         };
+        let max_record_bytes = match f.take("max-record-bytes") {
+            None => DEFAULT_MAX_RECORD_BYTES,
+            Some(Value::Integer(n))
+                if (DEFAULT_MAX_RECORD_BYTES as i64..=crate::record::MAX_BYTES as i64)
+                    .contains(n) =>
+            {
+                *n as usize
+            }
+            Some(_) => {
+                return Err(format!(
+                    "`change.max-record-bytes` must be an integer from {DEFAULT_MAX_RECORD_BYTES} to {}",
+                    crate::record::MAX_BYTES
+                ));
+            }
+        };
         let acceptance_for = match f.opt_str("acceptance-for")? {
             None => None,
             Some(a) => Some(AcceptanceFor::from_name(&a).ok_or_else(|| {
@@ -604,6 +629,7 @@ impl ChangeTable {
             max_fanout,
             max_task_files,
             higher_risk_acceptors,
+            max_record_bytes,
             acceptance_for,
             invariants,
             base,
@@ -2210,6 +2236,7 @@ impl Config {
             max_fanout: change.max_fanout,
             max_task_files: change.max_task_files,
             higher_risk_acceptors: change.higher_risk_acceptors,
+            max_record_bytes: change.max_record_bytes,
             change_acceptance_for: change.acceptance_for,
             change_invariants: change.invariants,
             change_base: change.base,
@@ -5514,6 +5541,23 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         assert_eq!(with("", "").unwrap().higher_risk_acceptors, 1);
     }
 
+    #[test]
+    fn the_key_max_record_bytes_has_a_default_and_bounds() {
+        let text = |keys: &str| format!("[change]\npolicy = \"three-class\"\n{keys}\n");
+        assert_eq!(with("", &text("")).unwrap().max_record_bytes, 16_384);
+        for n in [16_384, 32_768, 65_536] {
+            let c = with("", &text(&format!("max-record-bytes = {n}"))).unwrap();
+            assert_eq!(c.max_record_bytes, n);
+        }
+        for bad in ["16383", "65537", "0", "\"32768\"", "1.5"] {
+            let e = with("", &text(&format!("max-record-bytes = {bad}"))).unwrap_err();
+            assert_eq!(
+                e, "`change.max-record-bytes` must be an integer from 16384 to 65536",
+                "{bad}"
+            );
+        }
+    }
+
     /// `[change] acceptance-for` (design 0.8.0, D70 and ADR 0032): 3 values, and
     /// the default follows the profile at run time. The file keeps `None` for an
     /// absent key, so `init` writes nothing and a profile change moves the default.
@@ -6054,6 +6098,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
                 "invariants",
                 "large-change",
                 "max-fanout",
+                "max-record-bytes",
                 "max-task-files",
                 "policy",
                 "shared-paths",
@@ -6074,6 +6119,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             ("max-fanout", "\"x\""),
             ("max-task-files", "\"x\""),
             ("higher-risk-acceptors", "\"x\""),
+            ("max-record-bytes", "\"x\""),
             ("invariants", "\"x\""),
         ] {
             let e = with("", &format!("[change]\npolicy = \"none\"\n{k} = {bad}\n")).unwrap_err();
