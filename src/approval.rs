@@ -243,6 +243,9 @@ pub struct Branch {
     touches: HashMap<String, Vec<usize>>,
     /// The status of each artifact in the base tree.
     base: HashMap<String, String>,
+    /// The `Files` of each plan that the base tree approves, by the path of the
+    /// plan (ADR 0053).
+    base_files: HashMap<String, Vec<String>>,
     /// The status of each artifact at the head: the working tree, or the index
     /// with `--staged`. An artifact that the head does not have is not here.
     head: HashMap<String, String>,
@@ -267,6 +270,7 @@ impl Branch {
             entries: HashMap::new(),
             touches: HashMap::new(),
             base: statuses(base),
+            base_files: approved_files(base),
             head: statuses(head),
         };
         let walk = match git.branch_walk(base_rev, git.head_rev()) {
@@ -592,18 +596,30 @@ impl Branch {
     /// SD910 for code: at each commit that changes `path`, the plan
     /// `plan_path` must be `approved`, and `path` must be in its `Files` at the
     /// approval commit. A plan of the base tree has the scope of the head, as
-    /// in 0.6.
+    /// in 0.6. When an approval commit of the branch holds and its `Files` do
+    /// not have `path`, a plan that the base tree approves and that has `path`
+    /// in its `Files` in the base tree clears the commit (ADR 0053). Reason 8
+    /// applies only when neither has it.
     pub fn code(&self, plan_path: &str, path: &str) -> Result<Vec<Approval>, Fail> {
         let mut used = Vec::new();
         for i in self.touches_of(path) {
             if let Source::Branch(a) = self.need(plan_path, "approved", i)? {
-                if !change::in_scope(&a.scope, path) {
+                if change::in_scope(&a.scope, path) {
+                    used.push(a);
+                } else if !self.base_has(plan_path, path) {
                     return Err(Fail::at(Reason::Scope, &a.commit));
                 }
-                used.push(a);
             }
         }
         Ok(used)
+    }
+
+    /// True if the base tree approves the plan `plan_path`, and its `Files` in
+    /// the base tree have `path`.
+    fn base_has(&self, plan_path: &str, path: &str) -> bool {
+        self.base_files
+            .get(plan_path)
+            .is_some_and(|files| change::in_scope(files, path))
     }
 
     /// Where the approval of the intent at `path` is, for the field `implements`
@@ -1201,6 +1217,17 @@ fn statuses(base: &Corpus) -> HashMap<String, String> {
         }
     }
     out
+}
+
+/// The `Files` of each plan that the tree approves, by the path of the plan.
+fn approved_files(tree: &Corpus) -> HashMap<String, Vec<String>> {
+    change::collect(tree)
+        .into_iter()
+        .filter_map(|ch| {
+            let a = ch.plan.as_ref().filter(|a| a.status == "approved")?;
+            Some((tree.docs[a.doc as usize].path.clone(), ch.files(tree)))
+        })
+        .collect()
 }
 
 /// The kind of an artifact path: `<intent dir>/<slug>/intent.md`, `spec.md` or

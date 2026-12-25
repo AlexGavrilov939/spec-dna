@@ -48,8 +48,11 @@ pub const BRIEF_FORMAT_1: u32 = 1;
 pub const BLOCKER: &str = "blocker";
 pub const NOTE: &str = "note";
 
-/// The most bytes that a record can have.
-pub const MAX_BYTES: usize = 16_384;
+/// The most bytes that any record can have: the ceiling of the reader, and the
+/// maximum of `[change] max-record-bytes` (ADR 0053). The key bounds a record in
+/// the folder of a change. An archive file needs only this ceiling, so a later
+/// change of the key does not make an old archive file invalid.
+pub const MAX_BYTES: usize = 65_536;
 
 /// The name of the record in the folder of a change.
 pub const FILE_NAME: &str = "acceptance.toml";
@@ -571,7 +574,9 @@ pub fn validate(r: &Record, x: &Expect) -> Vec<String> {
     if !is_hash(&r.tree) {
         out.push("`tree` must be 16 hexadecimal digits".to_string());
     }
-    if r.scope.is_empty() && x.plan_has_files {
+    // A record of 0.9.5 has no entry of `paths` in `scope` (ADR 0053), so an
+    // empty `scope` is valid when `paths` holds the paths of the plan.
+    if r.scope.is_empty() && r.paths.is_empty() && x.plan_has_files {
         out.push("`scope` is empty, and the plan has a path in `Files`".to_string());
     }
     for w in r.paths.windows(2) {
@@ -593,10 +598,6 @@ pub fn validate(r: &Record, x: &Expect) -> Vec<String> {
             first_doc.get_or_insert(p);
         } else {
             out.push(format!("`paths` lists `{p}`, which is not a code path"));
-            continue;
-        }
-        if !change::in_scope(&r.scope, p) {
-            out.push(format!("`paths` lists `{p}`, which `scope` does not match"));
         }
     }
     if let (Some(c), Some(d)) = (first_code, first_doc) {
@@ -948,6 +949,19 @@ pub fn problems(text: &str, x: &Expect) -> Vec<String> {
 
 // The code that the record lists.
 
+/// The `scope` that a record stores: each pattern of `scope`, except each
+/// pattern that is equal to an entry of `paths` (ADR 0053, issue 194). The order
+/// of `scope` stays. The brief shows the same list, because SD928 makes the
+/// brief again from `scope` of the record. A record of 0.9.3 holds the full
+/// `scope`, and the compare of SD929 reads both forms.
+pub fn stored_scope(scope: &[String], paths: &[String]) -> Vec<String> {
+    scope
+        .iter()
+        .filter(|s| !paths.contains(s))
+        .cloned()
+        .collect()
+}
+
 /// The paths of `candidates` that `scope` matches and that are code paths,
 /// sorted with no duplicate (design 0.8.0, D3 item 4).
 pub fn select_paths(
@@ -1086,6 +1100,25 @@ Rules of the record:
 The text of the change follows. A line that starts with `=== ` names a part.
 ";
 
+/// The sentence of [`BRIEF_TEXT_2`] that names the most bytes of a record. The
+/// brief puts the value of `[change] max-record-bytes` in place of the number
+/// (ADR 0053). With the default, the text is the text of 0.9.3, so the hash of
+/// each brief of 0.9.3 stays and `BRIEF_FORMAT` stays.
+const LIMIT_2: &str = "no unknown key and at most 16,384 bytes.";
+
+/// A number with a comma between each group of 3 digits: `16,384`.
+fn grouped(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// The input of `brief`: everything that the brief is a function of. The
 /// command reads these values from the commit; the check of part 2 reads them
 /// from the tree of the commit that added the entry.
@@ -1110,6 +1143,9 @@ pub struct Brief<'a> {
     pub deviations: &'a [String],
     /// The roles of `[owners]` that match a path of `paths` (D5), sorted.
     pub roles: &'a [String],
+    /// The value of `[change] max-record-bytes`. The brief of format 2 names it
+    /// as the most bytes of the record. The brief of format 1 keeps its text.
+    pub max_bytes: usize,
 }
 
 /// Appends a text and one final line feed if the text lacks it.
@@ -1141,11 +1177,12 @@ fn brief_body(b: &Brief) -> String {
         b.slug,
         b.entry_roles.join(",")
     );
-    out.push_str(if b.format == BRIEF_FORMAT_1 {
-        BRIEF_TEXT
+    if b.format == BRIEF_FORMAT_1 {
+        out.push_str(BRIEF_TEXT);
     } else {
-        BRIEF_TEXT_2
-    });
+        let limit = format!("no unknown key and at most {} bytes.", grouped(b.max_bytes));
+        out.push_str(&BRIEF_TEXT_2.replacen(LIMIT_2, &limit, 1));
+    }
     out.push_str("=== intent.md ===\n");
     push_whole(&mut out, b.intent);
     if let Some(spec) = b.spec {
@@ -1951,18 +1988,49 @@ mod tests {
     }
 
     #[test]
-    fn a_record_over_16384_bytes_gives_a_problem() {
+    fn a_record_over_65536_bytes_gives_a_problem() {
         let mut text = valid_text();
         text.push_str(&format!("# {}\n", "x".repeat(MAX_BYTES - text.len())));
         assert!(text.len() > MAX_BYTES);
         let p = problems_of(&text);
-        assert!(has(&p, "16384"), "{p:?}");
-        // The limit is on the bytes: a text of exactly 16,384 bytes is valid.
+        assert!(has(&p, "a record has at most 65536"), "{p:?}");
+        // The ceiling is on the bytes: a text of exactly 65,536 bytes reads. The
+        // key `[change] max-record-bytes` bounds a record in a folder (ADR 0053).
         let mut text = valid_text();
         let pad = MAX_BYTES - text.len() - 3;
         text.push_str(&format!("# {}\n", "x".repeat(pad)));
         assert_eq!(text.len(), MAX_BYTES);
         assert_eq!(problems_of(&text), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_stored_scope_has_no_entry_of_paths_and_keeps_its_order() {
+        let scope = vec![
+            "src/**".to_string(),
+            "src/a.rs".to_string(),
+            "tests/t.rs".to_string(),
+        ];
+        let paths = vec!["src/a.rs".to_string(), "src/b.rs".to_string()];
+
+        assert_eq!(stored_scope(&scope, &paths), ["src/**", "tests/t.rs"]);
+    }
+
+    #[test]
+    fn a_record_with_the_paths_of_the_plan_only_in_paths_is_valid() {
+        // ADR 0053: `scope` of 0.9.5 holds no entry of `paths`. A path that no
+        // pattern of `scope` matches is an exact path of the plan.
+        let compact = edit(
+            "scope = [\"src/**\"]\npaths = [\"src/a.rs\", \"src/b.rs\"]",
+            "scope = []\npaths = [\"src/a.rs\", \"src/b.rs\"]",
+        );
+        // A record of 0.9.3 holds the same paths in `scope` too.
+        let full = edit(
+            "scope = [\"src/**\"]\npaths = [\"src/a.rs\", \"src/b.rs\"]",
+            "scope = [\"src/a.rs\", \"src/b.rs\"]\npaths = [\"src/a.rs\", \"src/b.rs\"]",
+        );
+
+        assert_eq!(problems_of(&compact), Vec::<String>::new());
+        assert_eq!(problems_of(&full), Vec::<String>::new());
     }
 
     #[test]
@@ -2001,10 +2069,6 @@ mod tests {
                     "[\"src/a.rs\", \"src/a.rs\"]",
                 ),
                 "no duplicate",
-            ),
-            (
-                edit("[\"src/a.rs\", \"src/b.rs\"]", "[\"src/a.rs\", \"x/y.rs\"]"),
-                "`scope` does not match",
             ),
             (
                 edit("[\"src/a.rs\", \"src/b.rs\"]", "[\"src/a.md\"]"),
@@ -2336,7 +2400,55 @@ mod tests {
             invariants: &[],
             deviations: &[],
             roles,
+            max_bytes: 16_384,
         }
+    }
+
+    #[test]
+    fn grouped_puts_a_comma_between_the_groups_of_3_digits() {
+        assert_eq!(grouped(999), "999");
+        assert_eq!(grouped(1_000), "1,000");
+        assert_eq!(grouped(16_384), "16,384");
+        assert_eq!(grouped(65_536), "65,536");
+        assert_eq!(grouped(1_234_567), "1,234,567");
+    }
+
+    #[test]
+    fn the_brief_names_the_limit_of_the_key_and_keeps_the_text_of_the_default() {
+        let scope = vec!["src/**".to_string()];
+        let paths = vec!["src/a.rs".to_string()];
+        let default = brief(&sample(&[], &scope, &paths));
+        let mut raised = sample(&[], &scope, &paths);
+        raised.max_bytes = 65_536;
+
+        let b = brief(&raised);
+
+        // The default gives the fixed text of 0.9.3, so each hash of 0.9.3 stays.
+        assert!(default.contains(BRIEF_TEXT_2), "{default}");
+        let body = |t: &str| t[..t.rfind("brief ").unwrap()].to_string();
+        assert_eq!(
+            body(&b),
+            body(&default).replace(
+                "no unknown key and at most 16,384 bytes.",
+                "no unknown key and at most 65,536 bytes."
+            )
+        );
+        assert_ne!(brief_hash(&b), brief_hash(&default));
+    }
+
+    #[test]
+    fn the_brief_of_format_1_keeps_its_text_with_the_key() {
+        let scope = vec!["src/**".to_string()];
+        let paths = vec!["src/a.rs".to_string()];
+        let mut one = sample(&[], &scope, &paths);
+        one.format = BRIEF_FORMAT_1;
+        let default = brief(&one);
+        one.max_bytes = 65_536;
+
+        let b = brief(&one);
+
+        assert_eq!(b, default);
+        assert!(b.contains(BRIEF_TEXT), "{b}");
     }
 
     #[test]

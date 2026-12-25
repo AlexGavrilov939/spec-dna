@@ -150,6 +150,7 @@ pub fn brief_text(
         invariants: &invariants,
         deviations: &deviations,
         roles: &roles,
+        max_bytes: cfg.max_record_bytes,
     })
 }
 
@@ -338,6 +339,8 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
     }
     let entries = tree::entries_for(&repo.git, &paths).map_err(Fatal::Io)?;
     let tree_hash = record::tree_hash(&entries, &paths);
+    // The record and the brief hold no entry of `paths` in `scope` (ADR 0053).
+    let stored = record::stored_scope(&scope, &paths);
     let decl = crate::acceptance::declared_for(&cfg, &repo.git, base_rev.as_deref(), ch, &head)
         .map_err(Fatal::Io)?;
     // The roles of `[owners]` read the role paths of the change, in the union of the
@@ -399,7 +402,7 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
                 plan: &plan_text,
             },
             &Composed {
-                scope: &scope,
+                scope: &stored,
                 paths: &paths,
                 tree: &tree_hash,
             },
@@ -495,7 +498,9 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
                 )));
             }
         }
-        if !why.is_empty() || r.paths != paths {
+        // A record of 0.9.3 holds the entries of `paths` in `scope`: the brief of a
+        // new acceptor would not be the brief that SD928 makes from it.
+        if !why.is_empty() || r.paths != paths || r.scope != stored {
             let why = if why.is_empty() {
                 "its `scope`, `paths` or `tree` differ from the repository now".to_string()
             } else {
@@ -514,10 +519,10 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
         let text = record::add_acceptor(&old, &roles, &session);
         // The reader of a record refuses a text over the limit, so the size check
         // comes before the check of the new entry.
-        if text.len() > record::MAX_BYTES {
+        if text.len() > cfg.max_record_bytes {
             return Err(Fatal::Refused(oversize_message(
                 &record_path,
-                text.len(),
+                (text.len(), cfg.max_record_bytes),
                 record::text_parts(&text),
                 (paths.len(), decl.invariants.len(), decl.deviations.len()),
             )));
@@ -541,7 +546,7 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
     } else {
         let text = record::skeleton(&record::Skeleton {
             slug,
-            scope: &scope,
+            scope: &stored,
             paths: &paths,
             tree: &tree_hash,
             roles: &roles,
@@ -554,10 +559,10 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
     };
     // A record over the size limit is never valid, and the acceptor must not
     // shorten `paths`, the invariants or the deviations. Refuse before any write.
-    if text.len() > record::MAX_BYTES {
+    if text.len() > cfg.max_record_bytes {
         return Err(Fatal::Refused(oversize_message(
             &record_path,
-            text.len(),
+            (text.len(), cfg.max_record_bytes),
             record::text_parts(&text),
             (paths.len(), decl.invariants.len(), decl.deviations.len()),
         )));
@@ -1095,11 +1100,12 @@ fn run_follow_up(c: &FollowCtx, o: &Opts) -> Result<u8, Fatal> {
             carried.as_deref().unwrap_or_default(),
         ),
     };
-    if new.len() > record::MAX_BYTES {
+    if new.len() > c.cfg.max_record_bytes {
         return Err(Fatal::Refused(format!(
-            "the record `{record_path}` would have {} bytes, and a record has at most {} bytes",
+            "the record `{record_path}` would have {} bytes, and a record has at most {} bytes{}",
             new.len(),
-            record::MAX_BYTES
+            c.cfg.max_record_bytes,
+            raise_note(c.cfg.max_record_bytes)
         )));
     }
     crate::mv::write_checked(c.repo, "accept", &record_path, &new)?;
@@ -1130,19 +1136,33 @@ fn run_follow_up(c: &FollowCtx, o: &Opts) -> Result<u8, Fatal> {
     Ok(0)
 }
 
-/// The refusal for a record over [`record::MAX_BYTES`]. It names the largest part
-/// of the text that `accept` would write: the line `paths`, the invariants, the
-/// deviations, or all other tables, with its size, and the fix for that part.
-/// `counts` is the number of paths, of invariants and of deviations.
+/// The end of a refusal over `limit`: the key that can raise it, while `limit`
+/// is under the ceiling (ADR 0053). Else an empty text.
+fn raise_note(limit: usize) -> String {
+    if limit < record::MAX_BYTES {
+        format!(
+            "; `[change] max-record-bytes` can raise the limit to {} bytes, in a change of its own",
+            record::MAX_BYTES
+        )
+    } else {
+        String::new()
+    }
+}
+
+/// The refusal for a record over `[change] max-record-bytes`. It names the
+/// largest part of the text that `accept` would write: the line `paths`, the
+/// invariants, the deviations, or all other lines, with its size, and the fix
+/// for that part. `size` is the bytes of the text and the limit. `counts` is
+/// the number of paths, of invariants and of deviations.
 fn oversize_message(
     record_path: &str,
-    bytes: usize,
+    size: (usize, usize),
     parts: record::TextParts,
     counts: (usize, usize, usize),
 ) -> String {
+    let (bytes, limit) = size;
     let head = format!(
-        "the record `{record_path}` would have {bytes} bytes, and a record has at most {} bytes",
-        record::MAX_BYTES
+        "the record `{record_path}` would have {bytes} bytes, and a record has at most {limit} bytes"
     );
     let all = [
         ("paths", parts.paths),
@@ -1150,7 +1170,7 @@ fn oversize_message(
         ("deviations", parts.deviations),
         ("other", parts.other),
     ];
-    let (name, size) = all.into_iter().max_by_key(|p| p.1).unwrap_or(("paths", 0));
+    let (name, part) = all.into_iter().max_by_key(|p| p.1).unwrap_or(("paths", 0));
     let fix = match name {
         "invariants" => format!(
             "the cause is the invariants: `Invariants` of the spec lists {} items, and the answers are in the entries. List fewer rules, shorten the answers, or split the change into smaller changes, each with its own folder",
@@ -1160,17 +1180,20 @@ fn oversize_message(
             "the cause is the deviations: `Deviations` of the plan lists {} items. Shorten the text of each item, list fewer items, or split the change into smaller changes, each with its own folder",
             counts.2
         ),
-        "other" => "the cause is the other tables: the entries of the acceptors, the attempts, the findings and the proof entries. Shorten the text of the attempts and the findings, or split the change into smaller changes, each with its own folder".to_string(),
+        "other" => "the cause is the other lines: `scope`, the proof entries, the entries of the acceptors, the attempts and the findings. Shorten the text of the attempts and the findings, or split the change into smaller changes, each with its own folder".to_string(),
         _ => format!(
             "the cause is too many paths: `paths` lists {} code paths. Split the change into smaller changes, each with its own folder, and accept each one",
             counts.0
         ),
     };
     let named = match name {
-        "other" => "the other tables".to_string(),
+        "other" => "the other lines".to_string(),
         n => n.to_string(),
     };
-    format!("{head}; the largest part is {named} ({size} bytes); {fix}")
+    format!(
+        "{head}; the largest part is {named} ({part} bytes); {fix}{}",
+        raise_note(limit)
+    )
 }
 
 /// The paths of the documents that `finish` writes, which steps 3 and 4 of
