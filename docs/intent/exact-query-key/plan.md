@@ -15,10 +15,10 @@ status: approved
 
 The rules are the rules of [the spec](spec.md). `R:` names the responsible agent of each task.
 
-- [ ] t1: Write the cases first, and commit them before the code: a key in a search, an id in a search, a key and an id with a target, a piece with punctuation, a case of a letter, a key that 2 documents give, more than 5 exact pieces, a document of the first list, a query with no exact piece (controls), `--json`. R: `test-engineer`. Files: `tests/context_search.rs`. Verify: `cargo test --test context_search` fails on each new case before t2.
-- [ ] t2: Write the exact pieces, the place in a search and the rank of a target. R: `context-engineer`. Files: `src/context.rs`, `src/main.rs`. Verify: `cargo test --test context_search --test context_short --test context_layers` passes.
-- [ ] t3: Write the rule in the reference page. R: `docs-editor`. Files: `docs/commands.md`. Verify: `pre-commit run --all-files` and `cargo test --test docs_links` pass.
-- [ ] t4: Write the line of the change. R: `release-engineer`. Files: `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
+- [x] t1: Write the cases first, and commit them before the code: a key in a search, an id in a search, a key and an id with a target, a piece with punctuation, a case of a letter, a key that 2 documents give, more than 5 exact pieces, a document of the first list, a query with no exact piece (controls), `--json`. R: `test-engineer`. Files: `tests/context_search.rs`. Verify: `cargo test --test context_search` fails on each new case before t2.
+- [x] t2: Write the exact pieces, the place in a search and the rank of a target. R: `context-engineer`. Files: `src/context.rs`, `src/main.rs`. Verify: `cargo test --test context_search --test context_short --test context_layers` passes.
+- [x] t3: Write the rule in the reference page. R: `docs-editor`. Files: `docs/commands.md`. Verify: `pre-commit run --all-files` and `cargo test --test docs_links` pass.
+- [x] t4: Write the line of the change. R: `release-engineer`. Files: `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
 - [ ] t5: Run the independent check of the finished work with `checker`. R: `checker`. Files: none. Verify: the report has no open high item.
 - [ ] t6: Run the acceptance pass: `spec-dna next exact-query-key` prints the prompt. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 - [ ] t7: Run `spec-dna finish exact-query-key --dry-run`, read the diff, then run `spec-dna finish exact-query-key`. R: the main session. Files: none. Verify: the dry run passes.
