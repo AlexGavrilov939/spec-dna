@@ -2477,3 +2477,59 @@ fn the_limit_of_a_list_holds_for_exact_documents() {
     let out = search(&r, "old-key");
     assert_eq!(ids(&out, INACTIVE).len(), 3, "{out}");
 }
+
+#[test]
+fn an_exact_key_in_a_rule_of_the_first_list_serves_its_section_first() {
+    let r = repo();
+    for i in 1..=14 {
+        r.write(
+            &format!("docs/requirements/notes-{i:02}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Notes {i}"),
+                &[("Notes", "Public release notes of the product.")],
+            ),
+        );
+    }
+    r.write(
+        "docs/rules/zz.md",
+        &doc(
+            "status: active\n",
+            "Embargo",
+            &[(
+                "Requirements",
+                "- **no-public-release**: The team SHALL NOT make a public release before the date.",
+            )],
+        ),
+    );
+    let out = search(&r, "no-public-release");
+    assert_eq!(ids(&out, ALWAYS)[0], "rules/zz#requirements", "{out}");
+    assert!(!out.contains("the query has no terms"), "{out}");
+    // A first list over its share has the section of the key as a match.
+    let filler = "word ".repeat(1500);
+    r.write(
+        "docs/rules/yy.md",
+        &doc("status: active\n", "Long", &[("Long", &filler)]),
+    );
+    let out = search(&r, "no-public-release");
+    assert_eq!(ids(&out, ALWAYS)[0], "rules/zz#requirements", "{out}");
+    assert!(out.contains("SHALL NOT make a public release"), "{out}");
+}
+
+#[test]
+fn a_piece_that_is_an_id_and_a_key_of_one_document_gives_both() {
+    let r = repo();
+    r.write(
+        "docs/pump-seal.md",
+        &doc(
+            "status: active\n",
+            "Pump seal",
+            &[
+                ("Notes", "The notes of the seal."),
+                ("Ring", "- **pump-seal**: The ring SHALL hold."),
+            ],
+        ),
+    );
+    let out = search(&r, "pump-seal");
+    assert_eq!(ids(&out, COLD), ["pump-seal#ring"], "{out}");
+}
