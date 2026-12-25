@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # Sections that a request selects in a short entry: spec
 
