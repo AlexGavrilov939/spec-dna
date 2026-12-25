@@ -928,7 +928,7 @@ pub fn read_record(
         Ok(r) => {
             let mut problems = record::validate(&r, &expect);
             // The key bounds a record in a folder. An archive file needs only the
-            // ceiling of the reader (ADR 0053).
+            // ceiling of the reader (ADR 0054).
             if place == Place::Folder && text.len() > cfg.max_record_bytes {
                 problems.push(format!(
                     "the record has {} bytes, and `[change] max-record-bytes` allows at most {}",
@@ -2129,8 +2129,8 @@ pub fn stale_reasons(
             .join(", ")
     };
     let shared = &cfg.shared_paths;
-    // `scope` of 0.9.5 holds no entry of `paths`, and `scope` of 0.9.3 holds
-    // each one (ADR 0053). The compare removes the entries of `paths` from both
+    // `scope` of 0.10.1 holds no entry of `paths`, and `scope` of 0.9.3 holds
+    // each one (ADR 0054). The compare removes the entries of `paths` from both
     // sides, so both forms give the same result.
     let compared = |p: &&String| !shared.contains(p) && !rec.paths.contains(p);
     let plan_side: Vec<&String> = plan.patterns.iter().filter(compared).collect();
@@ -2192,7 +2192,7 @@ pub fn stale_reasons(
             }
         }
         // `scope`, `paths` and the globs of `shared-paths` are what the record
-        // covers (ADR 0053).
+        // covers (ADR 0054).
         let mut covered = rec.scope.clone();
         covered.extend(rec.paths.iter().cloned());
         covered.extend(shared.iter().cloned());

@@ -49,7 +49,7 @@ pub const BLOCKER: &str = "blocker";
 pub const NOTE: &str = "note";
 
 /// The most bytes that any record can have: the ceiling of the reader, and the
-/// maximum of `[change] max-record-bytes` (ADR 0053). The key bounds a record in
+/// maximum of `[change] max-record-bytes` (ADR 0054). The key bounds a record in
 /// the folder of a change. An archive file needs only this ceiling, so a later
 /// change of the key does not make an old archive file invalid.
 pub const MAX_BYTES: usize = 65_536;
@@ -574,7 +574,7 @@ pub fn validate(r: &Record, x: &Expect) -> Vec<String> {
     if !is_hash(&r.tree) {
         out.push("`tree` must be 16 hexadecimal digits".to_string());
     }
-    // A record of 0.9.5 has no entry of `paths` in `scope` (ADR 0053), so an
+    // A record of 0.10.1 has no entry of `paths` in `scope` (ADR 0054), so an
     // empty `scope` is valid when `paths` holds the paths of the plan.
     if r.scope.is_empty() && r.paths.is_empty() && x.plan_has_files {
         out.push("`scope` is empty, and the plan has a path in `Files`".to_string());
@@ -950,7 +950,7 @@ pub fn problems(text: &str, x: &Expect) -> Vec<String> {
 // The code that the record lists.
 
 /// The `scope` that a record stores: each pattern of `scope`, except each
-/// pattern that is equal to an entry of `paths` (ADR 0053, issue 194). The order
+/// pattern that is equal to an entry of `paths` (ADR 0054, issue 194). The order
 /// of `scope` stays. The brief shows the same list, because SD928 makes the
 /// brief again from `scope` of the record. A record of 0.9.3 holds the full
 /// `scope`, and the compare of SD929 reads both forms.
@@ -1102,7 +1102,7 @@ The text of the change follows. A line that starts with `=== ` names a part.
 
 /// The sentence of [`BRIEF_TEXT_2`] that names the most bytes of a record. The
 /// brief puts the value of `[change] max-record-bytes` in place of the number
-/// (ADR 0053). With the default, the text is the text of 0.9.3, so the hash of
+/// (ADR 0054). With the default, the text is the text of 0.9.3, so the hash of
 /// each brief of 0.9.3 stays and `BRIEF_FORMAT` stays.
 const LIMIT_2: &str = "no unknown key and at most 16,384 bytes.";
 
@@ -1995,7 +1995,7 @@ mod tests {
         let p = problems_of(&text);
         assert!(has(&p, "a record has at most 65536"), "{p:?}");
         // The ceiling is on the bytes: a text of exactly 65,536 bytes reads. The
-        // key `[change] max-record-bytes` bounds a record in a folder (ADR 0053).
+        // key `[change] max-record-bytes` bounds a record in a folder (ADR 0054).
         let mut text = valid_text();
         let pad = MAX_BYTES - text.len() - 3;
         text.push_str(&format!("# {}\n", "x".repeat(pad)));
@@ -2017,7 +2017,7 @@ mod tests {
 
     #[test]
     fn a_record_with_the_paths_of_the_plan_only_in_paths_is_valid() {
-        // ADR 0053: `scope` of 0.9.5 holds no entry of `paths`. A path that no
+        // ADR 0054: `scope` of 0.10.1 holds no entry of `paths`. A path that no
         // pattern of `scope` matches is an exact path of the plan.
         let compact = edit(
             "scope = [\"src/**\"]\npaths = [\"src/a.rs\", \"src/b.rs\"]",

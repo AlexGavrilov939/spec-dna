@@ -306,7 +306,7 @@ pub struct Plan {
     /// keeps the value if the current file sets the key. `None`: no key, and the
     /// profile `strict` writes 2.
     pub higher_risk_acceptors: Option<u32>,
-    /// `[change] max-record-bytes` (ADR 0053). No question asks for it.
+    /// `[change] max-record-bytes` (ADR 0054). No question asks for it.
     /// `--reconfigure` keeps the value if the current file sets the key. `None`:
     /// no key.
     pub max_record_bytes: Option<usize>,

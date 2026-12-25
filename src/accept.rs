@@ -339,7 +339,7 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
     }
     let entries = tree::entries_for(&repo.git, &paths).map_err(Fatal::Io)?;
     let tree_hash = record::tree_hash(&entries, &paths);
-    // The record and the brief hold no entry of `paths` in `scope` (ADR 0053).
+    // The record and the brief hold no entry of `paths` in `scope` (ADR 0054).
     let stored = record::stored_scope(&scope, &paths);
     let decl = crate::acceptance::declared_for(&cfg, &repo.git, base_rev.as_deref(), ch, &head)
         .map_err(Fatal::Io)?;
@@ -1137,7 +1137,7 @@ fn run_follow_up(c: &FollowCtx, o: &Opts) -> Result<u8, Fatal> {
 }
 
 /// The end of a refusal over `limit`: the key that can raise it, while `limit`
-/// is under the ceiling (ADR 0053). Else an empty text.
+/// is under the ceiling (ADR 0054). Else an empty text.
 fn raise_note(limit: usize) -> String {
     if limit < record::MAX_BYTES {
         format!(

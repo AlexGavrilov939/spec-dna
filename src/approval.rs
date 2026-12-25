@@ -244,7 +244,7 @@ pub struct Branch {
     /// The status of each artifact in the base tree.
     base: HashMap<String, String>,
     /// The `Files` of each plan that the base tree approves, by the path of the
-    /// plan (ADR 0053).
+    /// plan (ADR 0054).
     base_files: HashMap<String, Vec<String>>,
     /// The status of each artifact at the head: the working tree, or the index
     /// with `--staged`. An artifact that the head does not have is not here.
@@ -598,7 +598,7 @@ impl Branch {
     /// approval commit. A plan of the base tree has the scope of the head, as
     /// in 0.6. When an approval commit of the branch holds and its `Files` do
     /// not have `path`, a plan that the base tree approves and that has `path`
-    /// in its `Files` in the base tree clears the commit (ADR 0053). Reason 8
+    /// in its `Files` in the base tree clears the commit (ADR 0054). Reason 8
     /// applies only when neither has it.
     pub fn code(&self, plan_path: &str, path: &str) -> Result<Vec<Approval>, Fail> {
         let mut used = Vec::new();

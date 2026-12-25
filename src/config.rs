@@ -139,7 +139,7 @@ pub struct Config {
     pub higher_risk_acceptors: u32,
     /// `[change] max-record-bytes`: the most bytes of an acceptance record in the
     /// folder of a change. An integer from `DEFAULT_MAX_RECORD_BYTES` to
-    /// `record::MAX_BYTES`. The default is `DEFAULT_MAX_RECORD_BYTES` (ADR 0053).
+    /// `record::MAX_BYTES`. The default is `DEFAULT_MAX_RECORD_BYTES` (ADR 0054).
     pub max_record_bytes: usize,
     /// `[change] acceptance-for`. `None`: the key is absent, so the profile gives
     /// the value ([`Config::acceptance_for`]). `init` writes nothing.
@@ -398,7 +398,7 @@ pub const DEFAULT_MAX_TASK_FILES: u32 = 3;
 pub const DEFAULT_HIGHER_RISK_ACCEPTORS: u32 = 1;
 
 /// The default and the minimum of `[change] max-record-bytes`: the limit of a
-/// record of 0.9.3 (ADR 0053).
+/// record of 0.9.3 (ADR 0054).
 pub const DEFAULT_MAX_RECORD_BYTES: usize = 16_384;
 
 /// The default of `[change] high-risk-layers`. A layer that the graph does
