@@ -1,0 +1,84 @@
+format = 2
+change = "short-entry-sections"
+scope = ["CHANGELOG.md", "docs/adr/0055-sections-that-a-request-selects-in-a-short-entry.md", "docs/commands.md", "src/context.rs", "tests/context_short.rs"]
+paths = ["src/context.rs", "tests/context_short.rs"]
+tree = "7cf0d606ba91d007"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "6a2a85ed50ee044d"
+session = "59c4b1bd-be6a-421e-adc1-b674882812ef"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Random trees against the binary of 0.10.0: 197 trees (plain, conventions, areas with --group, roll-up with its fallback) and 27,050 valid requests with a target, --path, --query and --include-inactive, at budgets from 0 to 30,000. Each unit of 0.10.0 is there with the same mode, text and order. The key short is the same."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "In the same runs: used is never over the budget where 0.10.0 is not, used grows by the exact cost of the new sections, no new section is served twice, omitted never falls, and the counts of the text and of --json agree. A request with no new section is byte for byte the output of 0.10.0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, completeness: with nothing omitted and no query, each section that cites the path in a document with a short entry is in the output."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Tree of the report, with the applies-to of adopt written by hand: 0.10.0 serves only the short entry after it. The new build serves terms#housing in full and the short entry."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A started change that names the path: 165 budgets from 0 to 30,000. The tier change keeps its sections and stays last in the output."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Limits: a citation by identifier, an untracked path, a CRLF file, a file that is not UTF-8, a title section over the share, a section whose stub is longer than its text, and budgets of -1, x, 4294967295 and 99999999999. No crash. Each budget error is the one of 0.10.0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Conventions: when a convention names a section and 0.10.0 drops the id line, a selected section of that document is still served, the key short is the same and no other section is lost."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A search, stats --order in text and --json, check and show give the output of 0.10.0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: context_short (53), context_layers (63) and adopt_cli (51) pass. cargo fmt --check, clippy with -D warnings and pre-commit pass."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, cargo test: 5 tests fail in this session only because TMPDIR is a folder inside a git repository, and they need a folder outside one: the unit test a_plan_error_of_the_base, cli exit_codes, hook_approvals rule_d, outline no_path_gives_2, upgrade_cli a_missing_repository. With GIT_CEILING_DIRECTORIES the first and third pass. For the other 3, the binary of 0.10.0 gives the same exit codes in that folder. The change edits none of these files. All other tests pass, over 2 runs, as a time limit stopped the first."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The texts of docs/commands.md, ADR 0055 and CHANGELOG.md under Unreleased, read against the code and the runs: no untrue statement found."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+line = 2201
+text = "The stub lines of the selected sections have no cap, but the other sections keep theirs in a half of the budget. With many citing sections the stubs take all the room. A top file with 120 sections that cite the path, at the budget 8,000: 56 stub lines and 0 sections in full. The same file before adopt gives 13 in full and 18 stubs. 0.10.0 gives the short entry only, so this is no regression. docs/commands.md describes the order as it is."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "tests/upgrade_cli.rs"
+line = 134
+text = "5 tests, this one included, fail when TMPDIR is inside a git repository. They take the temporary folder as a folder outside git. 0.10.0 has the same tests, so this is a limit of the tests and not of the change."
