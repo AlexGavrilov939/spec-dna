@@ -1,4 +1,4 @@
-//! Integration tests of a record for a large change (ADR 0053, change
+//! Integration tests of a record for a large change (ADR 0054, change
 //! `record-limit`): the scope that a record stores, the key
 //! `[change] max-record-bytes` in `accept` and in SD928, a record of 0.9.3, and
 //! the compare of the scope in SD929. The rules of a valid record are unit tests
@@ -158,7 +158,7 @@ fn record_of_0_9_3(r: &Repo) -> String {
     );
     assert_ne!(
         old_brief, b,
-        "the brief of 0.9.5 lists the 2 globs only:\n{b}"
+        "the brief of 0.10.1 lists the 2 globs only:\n{b}"
     );
     let body = &old_brief[..old_brief.rfind("brief ").unwrap()];
     let hash = sha16(body.as_bytes());

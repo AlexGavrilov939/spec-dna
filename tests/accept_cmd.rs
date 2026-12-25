@@ -148,7 +148,7 @@ fn the_brief_has_the_first_line_the_files_whole_the_fields_and_its_own_hash() {
         assert!(b.contains(&format!("=== {name} ===\n{text}")), "{name}");
     }
     // scope, paths and tree as the record writes them: `scope` holds no entry
-    // of `paths` (ADR 0053).
+    // of `paths` (ADR 0054).
     assert!(
         b.contains("=== scope ===\nnone\n=== paths ===\n- src/valves.py\n- tests/test_valves.py\n=== tree ===\n"),
         "{b}"
@@ -455,7 +455,7 @@ fn the_scope_has_the_plan_and_the_shared_paths_and_the_paths_are_code_in_scope()
     r.commit("more");
     let t = write_record(&r);
     // The 2 paths of the plan are in `paths`, so `scope` does not hold them
-    // again (ADR 0053).
+    // again (ADR 0054).
     assert!(
         t.contains("scope = [\"deps/*.lock\", \"docs/*.md\"]\n"),
         "{t}"
@@ -1921,8 +1921,8 @@ fn guard_a_change_of_code_keeps_its_paths_its_tree_and_its_brief_hash_of_0_9_0()
     );
     // The values of the base d0b435db (0.9.0): a literal, so a change of the form is seen.
     assert_eq!(field(&t, "tree"), "f813d57cd8281aa3");
-    // The brief of 0.9.0 to 0.9.3 had `d5b51c79cd127b72`. From 0.9.5, its part
-    // `scope` holds no entry of `paths` (ADR 0053).
+    // The brief of 0.9.0 to 0.9.3 had `d5b51c79cd127b72`. From 0.10.1, its part
+    // `scope` holds no entry of `paths` (ADR 0054).
     assert_eq!(last_line(&b), "brief 4fb1eeaf821400cd");
 }
 

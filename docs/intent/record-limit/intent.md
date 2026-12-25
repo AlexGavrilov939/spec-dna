@@ -10,7 +10,7 @@ class: higher-risk
 
 The change also fixes 2 defects that a project found with a build of this change on 2026-12-18. First, SD910 gives reason 8 for a path that the approved plan of the base tree has in `Files`, when the branch has approval commits of its own plan. The reference page says that a plan of the base tree covers its `Files`. Second, the brief tells the acceptor "at most 16,384 bytes", whatever `[change] max-record-bytes` says.
 
-The class is `higher-risk`: the change edits the format of the record (the contract of `src/record.rs`), adds a configuration key and edits the approval gate (SD910). [ADR 0053](../../adr/0054-a-record-for-a-large-change.md) gives the design.
+The class is `higher-risk`: the change edits the format of the record (the contract of `src/record.rs`), adds a configuration key and edits the approval gate (SD910). [ADR 0054](../../adr/0054-a-record-for-a-large-change.md) gives the design.
 
 ## Why now
 
@@ -18,7 +18,7 @@ A project holds the merge of a change of 166 code paths until a version can acce
 
 ## Out of scope
 
-- The budget of 16,384 bytes for the diff of a chain of follow-ups. The size of the change does not set it (ADR 0053).
+- The budget of 16,384 bytes for the diff of a chain of follow-ups. The size of the change does not set it (ADR 0054).
 - A new value of `format`. The record keeps `format = 2`.
 - A new format of the brief. Its number stays, and its fixed text changes only in the number of bytes of a record.
 - A split of a large change into smaller changes.

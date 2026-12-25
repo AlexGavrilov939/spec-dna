@@ -900,7 +900,7 @@ fn a_status_set_back_to_draft_takes_the_approval_away() {
 }
 
 // A plan that the base tree approves covers the paths of its `Files`, also in a
-// branch with approval commits of its own (ADR 0053, change `record-limit`).
+// branch with approval commits of its own (ADR 0054, change `record-limit`).
 
 /// The path that the branch edits before its plan lists it.
 const LATE: &str = "src/valve_log.py";

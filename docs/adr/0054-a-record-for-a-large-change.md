@@ -79,7 +79,7 @@ The head decides, as for most keys. `accept`, `next`, `status`, `finish` and `ch
 ### The brief
 
 - The brief of format 2 names the value of the key in its sentence of the size: "at most `<n>` bytes", with a comma between each group of 3 digits.
-- With the default, the text is the text of 0.10.0. Thus the hash of each brief of 0.10.0 stays, and `BRIEF_FORMAT` stays 2.
+- With the default, the fixed text is the text of 0.10.0, and `BRIEF_FORMAT` stays 2. The part `scope` of a new brief has no entry of `paths` (rule 1). So the hash of a new brief of a change with an exact path in `Files` differs from the hash that 0.10.0 gives for the same change. The hash of the brief of an entry that exists stays valid, because SD928 makes that brief again from the `scope` of the record.
 - SD928 makes the brief of an entry again with the configuration of the commit that added the entry, as it does for `[owners]`. A later change of the key does not change the brief of an earlier entry.
 - The brief of format 1 keeps its text: `accept` adds no entry to a record of format 1.
 - No rule limits the size of the brief.
@@ -96,7 +96,7 @@ The abuse case: a branch cannot approve its own code through the base. The base 
 
 ### The budget of a chain
 
-The budget of 16,384 bytes for the diff of a chain of follow-ups stays ([ADR 0044](0044-a-base-follow-up.md)). It is about 400 lines of a unified diff that one agent reads whole in a short check ([design 0.9.2](../dev/0.9.2.md), "The reasons"). The size of the change does not set it: the size of the fix of a note or of the base edit sets it. The measured change does not reach it.
+The budget of 16,384 bytes for the diff of a chain of follow-ups stays ([ADR 0044](0044-a-base-follow-up.md)). The size of the change does not set it: the size of the fix of a note or of the base edit sets it.
 
 ### Rejected
 
@@ -105,9 +105,9 @@ The budget of 16,384 bytes for the diff of a chain of follow-ups stays ([ADR 004
 - Option 4: the file keeps the duplicate entries, and the limit no longer bounds the file.
 - Option 5: a patch release does not change the format, and a reader of 2 formats costs more than the compare of option 1.
 - Option (b): it changes the rule of each project in a patch release, on the measure of 1 change. A project that keeps the default sees no change.
-- Option (c): a person reads and acknowledges the record. A record of more than 65,536 bytes is a sign to split the change.
-- Option (ii): when SD503 is on, a raise is a change of its own with (i) and with (ii). The 2 options differ only when the head has SD503 off, and a higher limit lets no record pass that breaks another rule.
-- Option (B): it changes the hash of each new brief, also with the default, and the acceptor does not learn the number.
+- Option (c): a person reads and acknowledges the record.
+- Option (ii): when SD503 is on, a raise is a change of its own with (i) and with (ii).
+- Option (B): it changes the hash of each new brief, also with no exact path in `Files`, and the acceptor does not learn the number.
 - Option (C): the brief is the only text that the acceptor reads, so a note in the docs does not reach it.
 - Option (Q): the branch could add a path to `Files` of the head with no approval commit, and SD910 would clear it.
 - Option (R): it removes reasons 2 and 9 for each path of the plan of the base tree, and the owner asked to keep them.
@@ -120,7 +120,7 @@ The budget of 16,384 bytes for the diff of a chain of follow-ups stays ([ADR 004
 - Good: a project that does not set the key keeps the limit of 0.10.0.
 - Bad: SD928 loses one rule: a path in `paths` that `scope` does not match. SD929 at `finish` catches such a path when the plan does not cover it, and `tree` changes with `paths`.
 - Bad: the compare of SD929 is less strict in 2 cases, for each record. The plan adds an exact path that `paths` already lists. The plan drops an exact path that `paths` lists, and another pattern of the plan still covers it. In both cases, the record covers the same code as before.
-- Bad: a record of 0.9.3 or 0.10.0 cannot get a second acceptor from 0.10.1. The owner deletes it and accepts again.
+- Bad: a record of 0.9.3 or 0.10.0 whose `scope` holds an entry of `paths` cannot get a second acceptor from 0.10.1. The owner deletes it and accepts again.
 - Bad: when the head has SD503 off, also by the same edit of `spec-dna.toml`, a branch with code raises its own limit, and `check` reports nothing. The raise stops at 65,536 bytes, and the diff of `spec-dna.toml` shows the edit. In 0.10.0, each key that the head alone decides has this property too.
 - Bad: 0.10.0 reads a record of 0.10.1 with a short `scope` as not valid, and a record over 16,384 bytes as too long. Only one binary runs on a tree (design 0.8.2, D104).
 - Good: the brief names the limit that `accept` and SD928 use.

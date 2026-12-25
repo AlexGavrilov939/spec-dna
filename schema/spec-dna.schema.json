@@ -137,7 +137,7 @@
           "default": 1
         },
         "max-record-bytes": {
-          "description": "The most bytes of an acceptance record in the folder of a change (SD928, ADR 0045). An integer from 16384 to 65536. Default 16384.",
+          "description": "The most bytes of an acceptance record in the folder of a change (SD928, ADR 0054). An integer from 16384 to 65536. Default 16384.",
           "type": "integer",
           "minimum": 16384,
           "maximum": 65536,
