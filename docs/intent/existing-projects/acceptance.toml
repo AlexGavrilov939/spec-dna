@@ -14,6 +14,14 @@ agent = "claude-code"
 model = "claude-opus-5-6"
 result = "rejected"
 
+[[acceptor]]
+roles = ["acceptor"]
+brief = "3bc21d53b322015a"
+session = "3ce2065b-679d-4a5b-92a7-cbf0dbae18d5"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "rejected"
+
 [[attempt]]
 acceptor = 1
 text = "Proof at e0e38813: cargo fmt --check, cargo clippy --all-targets -- -D warnings and pre-commit run --all-files pass. cargo test --no-fail-fast: 5287 passed, 0 failed, 5 ignored. The 9 binaries of the second Proof line: 377 passed. check --base origin/master: 0 new errors, 46 new warnings. next lists no stale summary."
@@ -109,3 +117,49 @@ acceptor = 1
 severity = "note"
 path = "docs/releases/0.10.0.md"
 text = "The owner narrowed the severity bar on 2026-12-25 (class 4: untrue statements only in the texts that 0.10.0 changes); the acceptor judged at that bar."
+
+[[attempt]]
+acceptor = 2
+text = "My own run of Proof at e0e38813 passes: 5287 and 377 tests, clippy, fmt, pre-commit."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "SD405: 491 single-character edits of a locked text with each link form, code, a comment and a table. Each gives SD405. 44 edits in fresh repositories (BOM, Latin-1, UTF-16, CRLF, links, moves, types, status, the toml): each one that a rule must stop gives an error."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "mv, adopt, history: 118 cases with the target tracked, untracked, ignored, a folder or a link. init, new, upgrade, import, accept, approve, finish, eval pack, evidence: links out and own ignored files. No write outside, no lost file."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "index <dir> with no --replace, where <dir>/README.md is hand-kept and git ignores it."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 2
+text = "adopt with a [split] answer and a BOM, against the exit code in docs/commands.md."
+outcome = "broke"
+
+[[finding]]
+acceptor = 2
+severity = "blocker"
+path = "src/main.rs"
+line = 4626
+text = "Class 1, loss of user data. `index docs/decisions` with no --replace replaces a hand-kept docs/decisions/README.md that git ignores (.gitignore or .git/info/exclude), and exits 0. Git has no copy, so the text is lost. The guard reads only c.by_path, which has no ignored file; it does not look at the disk. A tracked or untracked file gets the refusal `is a hand-kept file; pass --replace` (exit 2). 0.9.3 does the same, and the known limits do not name it."
+
+[[finding]]
+acceptor = 2
+severity = "blocker"
+path = "docs/commands.md"
+line = 3162
+text = "Class 4, untrue statement in a line of this branch: `If a file that adopt must edit starts with a byte order mark (BOM), the command stops with exit code 1`. With a [split] answer, adopt exits with 4, also with --dry-run, when the split document or a document that links to a moved section has a BOM (refuse_bom, src/split.rs:214 and 630). Only [types] exits with 1. Nothing is written."
+
+[[finding]]
+acceptor = 2
+severity = "note"
+path = "docs/gate.md"
+line = 66
+text = "A change of the title of a link in a requirement gives no SD921 and no SD205, as in 0.9.3. The limit names only the destination."
