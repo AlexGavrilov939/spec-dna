@@ -531,8 +531,8 @@ pub struct Query<'a> {
 /// The most documents that the exact pieces of a query name.
 pub const MAX_EXACT: usize = 5;
 
-/// The score that a section of an exact document gets in a request with a
-/// target. It is above each score that the words give.
+/// The score that the section of an exact key adds in a request with a target.
+/// It is above each score that the words give.
 const EXACT_SCORE: f64 = 1.0e9;
 
 /// The documents that the pieces of `raw`, the text of a query, name exactly.
@@ -540,10 +540,9 @@ const EXACT_SCORE: f64 = 1.0e9;
 /// `:`, `.`, `(`, `)`, `[`, `]`, `<`, `>`, `?` and `!` cut at both ends. A piece is
 /// exact when it is the id of a document, or the key of a requirement of a
 /// document. The case of a letter counts. A moved document and a generated index
-/// have no exact piece. The result has at most `MAX_EXACT` documents, in the
-/// order of the pieces and then of the documents. The chunk is the section of
-/// the requirement, and it is `None` for an id and for a key in the title
-/// section.
+/// have no exact piece. The result names at most `MAX_EXACT` documents, in the
+/// order of the pieces and then of the documents. It has one item for an id, with
+/// no section, and one item for each key, with the section of the requirement.
 pub fn exact_matches(c: &Corpus, raw: &str) -> Vec<(u32, Option<usize>)> {
     const EDGE: &[char] = &[
         '"', '\'', '`', ',', ';', ':', '.', '(', ')', '[', ']', '<', '>', '?', '!',
@@ -555,27 +554,32 @@ pub fn exact_matches(c: &Corpus, raw: &str) -> Vec<(u32, Option<usize>)> {
             continue;
         }
         for (i, d) in c.docs.iter().enumerate() {
-            if d.moved_to.is_some() || d.generated.is_some() || out.iter().any(|o| o.0 == i as u32)
-            {
+            if d.moved_to.is_some() || d.generated.is_some() {
                 continue;
             }
-            let chunk = if d.id == piece {
-                Some(None)
+            let item = if d.id == piece {
+                Some((i as u32, None))
             } else {
-                d.req(piece).map(|r| {
-                    let ch = d.parsed.reqs[r].chunk as usize;
-                    (d.parsed.chunks.get(ch).is_some_and(|c| c.level > 1)).then_some(ch)
-                })
+                d.req(piece)
+                    .map(|r| (i as u32, Some(d.parsed.reqs[r].chunk as usize)))
             };
-            if let Some(chunk) = chunk {
-                out.push((i as u32, chunk));
-                if out.len() == MAX_EXACT {
-                    return out;
-                }
+            let Some(item) = item else { continue };
+            let named = out.iter().any(|o| o.0 == item.0);
+            if out.contains(&item) || (!named && distinct(&out) == MAX_EXACT) {
+                continue;
             }
+            out.push(item);
         }
     }
     out
+}
+
+/// The number of documents in a list of exact items.
+fn distinct(items: &[(u32, Option<usize>)]) -> usize {
+    let mut docs: Vec<u32> = items.iter().map(|i| i.0).collect();
+    docs.sort_unstable();
+    docs.dedup();
+    docs.len()
 }
 
 pub fn resolve_target(c: &Corpus, t: &str) -> Option<(u32, Option<String>)> {
@@ -3033,14 +3037,12 @@ fn rank_plan(
         .map(|&(d, ch, _)| section_of(&c.docs[d as usize], &texts[&d], ch))
         .collect();
     let mut scores = crate::rank::bm25(terms, &sections);
-    // A section of a requirement that an exact key names, and each section of
-    // a document that an exact id names, ranks before the other matches.
+    // The section of a requirement that an exact key names ranks before the
+    // other matches. An exact id does not change the rank of a request with a
+    // target. The words rank the sections of such a document.
     for (i, &(d, ch, _)) in plan.iter().enumerate() {
-        if exact
-            .iter()
-            .any(|&(e, k)| e == d && k.is_none_or(|k| k == ch))
-        {
-            scores[i] = scores[i].max(EXACT_SCORE);
+        if exact.iter().any(|&(e, k)| e == d && k == Some(ch)) {
+            scores[i] += EXACT_SCORE;
         }
     }
     let class = |i: usize| -> u8 {
@@ -3701,17 +3703,33 @@ fn find(
     };
     let mut ranked: Vec<Found> = Vec::new();
     let mut taken = [0usize; 5];
+    // The scores and ids of the list `documents`, in its order.
+    let mut listed: Vec<(f64, &str)> = Vec::new();
     // A document that a piece of the query names exactly comes first in its
-    // list. It is there with no matching word, no limit drops it, and it takes
-    // a place of the limit of its list. A document of the first list is already
-    // in it, and a document of another area is not added.
-    for &(d, requirement) in &query.exact {
-        if always.contains(&d) || places.other_area[d as usize] {
+    // list. It is there with no matching word, and it takes a place of the
+    // limit of its list. In the count of the first list it ranks before each
+    // document that the words rank. A document of the first list is already in
+    // it, and a document of another area is not added.
+    let mut exact_docs: Vec<u32> = Vec::new();
+    for &(d, _) in &query.exact {
+        if !exact_docs.contains(&d) {
+            exact_docs.push(d);
+        }
+    }
+    for d in exact_docs {
+        let part = part_of(d);
+        if always.contains(&d)
+            || places.other_area[d as usize]
+            || taken[part] >= SEARCH_LIMITS[part]
+        {
             continue;
         }
-        let chunk = requirement.or_else(|| matched.iter().find(|m| m.2 == d).and_then(|m| m.3));
-        let part = part_of(d);
+        let key = query.exact.iter().find_map(|&(e, k)| k.filter(|_| e == d));
+        let chunk = key.or_else(|| matched.iter().find(|m| m.2 == d).and_then(|m| m.3));
         taken[part] += 1;
+        if part == PART_DOCUMENTS {
+            listed.push((f64::MAX, &c.docs[d as usize].id));
+        }
         ranked.push(Found {
             part,
             doc: d,
@@ -3721,8 +3739,6 @@ fn find(
     matched.retain(|m| !ranked.iter().any(|f| f.doc == m.2));
     // The score of the last document of the floor of the list `documents`.
     let mut floor_score = 0.0;
-    // The scores and ids of the list `documents`, in its order.
-    let mut listed: Vec<(f64, &str)> = Vec::new();
     for (score, id, d, j) in matched {
         let part = part_of(d);
         let floor = SEARCH_LIMITS[part];
@@ -3945,6 +3961,12 @@ pub fn search(
     as_json: bool,
 ) -> String {
     let (found, other_area, first_hits) = find(c, places, query, include_inactive);
+    // An exact piece that names a document of the search: the notes of an empty
+    // search do not apply.
+    let exact_found = query
+        .exact
+        .iter()
+        .any(|&(d, _)| !places.other_area[d as usize]);
     // The first list is in short when its full text is over the share. A first
     // list that fits keeps the output of before ADR 0053.
     let first: Vec<u32> = found
@@ -4020,10 +4042,14 @@ pub fn search(
     if query.ignored > 0 {
         notes.push_str(&ignored_terms_line(query.ignored));
     }
-    if query.terms.is_empty() && query.exact.is_empty() {
+    if query.terms.is_empty() && !exact_found {
         notes.push_str(&comment_line(NO_TERMS));
     }
-    if found.iter().all(|f| f.part == PART_ALWAYS) && other_area == 0 && part_sections.is_empty() {
+    if found.iter().all(|f| f.part == PART_ALWAYS)
+        && other_area == 0
+        && part_sections.is_empty()
+        && !exact_found
+    {
         notes.push_str(&comment_line("no document matches the query"));
     }
     if let Some(g) = places.group.as_ref().filter(|_| other_area > 0) {
@@ -4097,7 +4123,7 @@ pub fn search(
         .strs("entries", &[])
         .strs("paths", &[])
         .strs("query", &query.terms);
-    if query.terms.is_empty() && query.exact.is_empty() {
+    if query.terms.is_empty() && !exact_found {
         out = out.str("note", NO_TERMS);
     }
     if query.ignored > 0 {
