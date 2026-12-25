@@ -1560,6 +1560,11 @@ pub fn assemble(
     // requirement sections, or the outcome of a decision, and the title. A
     // intent or an incident is only listed (ADR 0001, "Document types").
     let mut scope_docs = entry_docs.clone();
+    // The sections that the request selects in the steps below: a section that
+    // cites a path, or that a `depends-on` entry names. A rule or top file in
+    // a short entry keeps such a section out of the entry, as it was served
+    // before the document was always served.
+    let mut selected: HashSet<(u32, usize)> = HashSet::new();
     let listed_only = |d: u32| c.docs[d as usize].ty.is_informative();
     let strong: Vec<&(u32, u8, Vec<usize>)> = cited
         .iter()
@@ -1572,6 +1577,7 @@ pub fn assemble(
         for &j in chunks {
             if plan_it {
                 add(&mut plan, *d, j, Tier::Cites);
+                selected.insert((*d, j));
             } else {
                 rest.push((*d, j));
             }
@@ -1590,6 +1596,7 @@ pub fn assemble(
                 || doc.amendments.contains(&j);
             if summary && summaries < CITING_SUMMARIES {
                 add(&mut plan, *d, j, Tier::Cites);
+                selected.insert((*d, j));
             } else {
                 rest.push((*d, j));
             }
@@ -1632,6 +1639,7 @@ pub fn assemble(
         for &j in chunks {
             if plan_it {
                 add(&mut plan, *d, j, Tier::Cites);
+                selected.insert((*d, j));
             } else {
                 rest.push((*d, j));
             }
@@ -1659,6 +1667,7 @@ pub fn assemble(
                 }) {
                     Some(ch) => {
                         add(&mut plan, d, ch, Tier::Dependency);
+                        selected.insert((d, ch));
                         rest.extend((0..c.docs[d as usize].parsed.chunks.len()).map(|j| (d, j)));
                     }
                     None => normative_units(c, d, Tier::Dependency, &mut plan, &mut rest, &mut add),
@@ -2082,11 +2091,18 @@ pub fn assemble(
                     .saturating_add(read_cost(k))
                     .saturating_add(if headings { s.headings.unwrap_or(0) } else { 0 })
                     .saturating_add(if title { s.title.unwrap_or(0) } else { 0 });
+                let mut matched_chunks: Vec<usize> = Vec::new();
                 for &h in &packed.matched[k] {
                     first_used = first_used.saturating_add(s.hits[h].cost);
+                    matched_chunks.push(s.hits[h].chunk);
                 }
+                // A section that the request selects stays out of the entry and
+                // packs with the other sections, unless the entry serves it as
+                // its title section or as a section that matches the query.
                 for &i in &members[k] {
-                    skip[i] = true;
+                    let (d, ch, _) = plan[i];
+                    let own = shorts[k].title == Some(ch) || matched_chunks.contains(&ch);
+                    skip[i] = own || !selected.contains(&(d, ch));
                 }
             }
         }

@@ -2225,7 +2225,7 @@ fn a_short_entry_with_sections_that_match_has_no_empty_line_before_them() {
 /// Its small section `Housing` has `housing`, a text that can cite a path.
 fn pumpish(front: &str, housing: &str) -> String {
     format!(
-        "{front}# Pump\n{}{}{}",
+        "{front}# Pump\n\nThe pump words.\n{}{}{}",
         section(2, "Alpha", &filler(2500)),
         section(2, "Beta", &filler(2500)),
         section(2, "Housing", housing),
@@ -2256,10 +2256,14 @@ fn a_section_that_cites_the_path_stays_out_of_the_short_entry() {
     for (path, front, id) in PUMPISH {
         let r = pumpish_repo(path, front, CITING);
         let out = ctx(&r, &["--path", "src/pump.py"]);
-        // The document is a short entry, and the section that cites the path is
-        // in the output with its text.
+        // The document is a short entry with its title section, and the section
+        // that cites the path is in the output with its text.
         assert_eq!(ids(&out), [id], "{id}: {out}");
-        assert_eq!(section_ids(&out), [format!("{id}#housing")], "{id}: {out}");
+        assert_eq!(
+            section_ids(&out),
+            [format!("{id}#pump"), format!("{id}#housing")],
+            "{id}: {out}"
+        );
         assert_eq!(out.matches(CITING).count(), 1, "{id}: {out}");
         // The first line counts the section.
         assert!(out.contains("1 sections in full"), "{id}: {out}");
@@ -2275,7 +2279,7 @@ fn a_section_that_does_not_cite_the_path_is_not_selected() {
         let r = pumpish_repo(path, front, CITING);
         let out = ctx(&r, &["--path", "src/other.py"]);
         assert_eq!(ids(&out), [id], "{id}: {out}");
-        assert!(section_ids(&out).is_empty(), "{id}: {out}");
+        assert_eq!(section_ids(&out), [format!("{id}#pump")], "{id}: {out}");
         assert!(!out.contains(CITING), "{id}: {out}");
     }
 }
