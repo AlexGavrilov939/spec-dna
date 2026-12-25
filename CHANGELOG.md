@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Fixed: `context --query` finds a requirement by its key and a document by its id. A piece of the query that is exactly a key or an id comes first in its list in a search, and its section ranks first in a request with a target. 0.10.0 split a key such as `no-public-release` into words, and a tree with many documents about a public release did not list the requirement ([commands](docs/commands.md#the-exact-pieces-of-a-query)).
+
 ## [0.10.0] - 2026-12-25
 
 Cost gain not shown. The measurement of 2026-12-17 (commit `1173d8bd`): 24 lookup tasks, 1 private corpus of about 2,300 Markdown documents, 1 model, 6 runs for each task and arm (288 runs), a blind grader. A is the own instructions of the project, B is the same documents after `adopt`. On the 12 deciding tasks, the cost ratio is R = 0.959 (95% interval 0.863 to 1.110). [ADR 0049](docs/adr/0049-the-release-condition-of-0-10-0.md#2026-12-17-the-result-of-the-batch-and-a-release-with-no-claim-of-cost) needed R of 0.90 or less with an upper bound below 1.00, so that rule was not met. The owner changed the release rule after the measurement, and 0.10.0 is released with no claim about cost. The 3 rules of quality held. Deciding set, A and B: runs that missed a governing document 10 and 7, wrong answers 5 and 4, an outdated rule given as current 3 and 1, right answers 57 and 55 of 72. Older set of 12 tasks: R = 0.804 (0.688 to 0.957), missed 22 and 20, wrong 1 and 0, outdated 2 and 2, right 56 and 57. Limits: 1 private corpus, lookup tasks only, 24 tasks, 1 model. The commit that ships also has later fixes that the measurement did not cover.
