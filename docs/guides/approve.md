@@ -51,7 +51,7 @@ The steps of a higher-risk change in one branch:
 3. Commit the spec as a `draft`. An approver runs `spec-dna approve sensor-timeout spec`. Do the same for the plan.
 4. Commit the code.
 
-A `draft` spec or plan needs no approval of the artifact before it. The approval commit of a plan fixes its `Files`: a path that a later commit adds to `Files` has no approved plan (SD910, reason 8). This applies to a plan that an approval commit of the branch approved. A plan that the base tree already approves keeps the rule of 0.6. Its scope is the `Files` of the head, and SD913 warns on a widened scope.
+A `draft` spec or plan needs no approval of the artifact before it. The approval commit of a plan fixes its `Files`: a path that a later commit adds to `Files` has no approved plan (SD910, reason 8). This applies to a plan that an approval commit of the branch approved. A plan that the base tree already approves keeps the rule of 0.6. Its scope is the `Files` of the head, and SD913 warns on a widened scope. When the branch also has approval commits of the plan, the plan of the base tree clears each path of its own `Files` in the base tree. Thus a branch that merges the approved plan of its base gets no reason 8 for the paths of that plan.
 
 - An approval applies while the artifact keeps its approval status at the head.
   - A later commit can set an approved artifact back (a plan back to `draft` after the code). Then SD910 gives reason 9 to the work that used the approval. It also gives reason 9 to the work between the step back and the next approval commit.
