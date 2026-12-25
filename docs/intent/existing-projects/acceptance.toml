@@ -1,0 +1,113 @@
+format = 2
+change = "existing-projects"
+scope = [".claude/agents/ownership.md", ".github/workflows/build.yml", "CHANGELOG.md", "Cargo.lock", "Cargo.toml", "README.md", "bench/results/retrieval-search-title-weight.json", "bench/results/retrieval-synthetic-medium.json", "bench/results/retrieval-synthetic-rules-0053.json", "bench/retrieval/**", "budgets.amendment-growth", "docs/README.md", "docs/adr/0005-layout-and-layers.md", "docs/adr/0018-approval-by-a-person.md", "docs/adr/0045-the-adopt-flow-and-the-binding-rules.md", "docs/adr/0046-search-with-no-target.md", "docs/adr/0047-budget-debt-and-the-split-of-a-document.md", "docs/adr/0048-changes-of-a-document-in-force.md", "docs/adr/0049-the-release-condition-of-0-10-0.md", "docs/adr/0052-the-layers-that-init-adds.md", "docs/adr/0053-rules-that-match-a-query.md", "docs/agents.md", "docs/commands.md", "docs/concepts.md", "docs/config.md", "docs/dev/0.10.0.md", "docs/diagnostics.md", "docs/evals.md", "docs/evidence.md", "docs/glossary.md", "docs/guides/existing-repo.md", "docs/harness.md", "docs/init.md", "docs/install.md", "docs/intent/existing-projects/spec.md", "docs/profiles.md", "docs/quickstart.md", "docs/releases/0.10.0.md", "docs/releases/README.md", "docs/troubleshooting.md", "docs/types.md", "schema/spec-dna.schema.json", "scripts/demo-replay.sh", "spec-dna.toml", "src/accept.rs", "src/adapters.rs", "src/adopt.rs", "src/approve.rs", "src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/eval_ab.rs", "src/eval_pack.rs", "src/eval_run.rs", "src/finish.rs", "src/floor.rs", "src/harness.rs", "src/import.rs", "src/import_docs.rs", "src/import_openspec.rs", "src/import_proof.rs", "src/import_speckit.rs", "src/index.rs", "src/init.rs", "src/lifecycle.rs", "src/main.rs", "src/model.rs", "src/mv.rs", "src/order.rs", "src/parse.rs", "src/rank.rs", "src/registry.rs", "src/renames.rs", "src/report.rs", "src/rollup.rs", "src/split.rs", "src/upgrade.rs", "src/upgrade_docs.rs", "src/upgrade_proof.rs", "tests/accept_cmd.rs", "tests/adopt_cli.rs", "tests/approve_cmd.rs", "tests/branch_approval.rs", "tests/budget_debt.rs", "tests/change_model.rs", "tests/cli.rs", "tests/common/mod.rs", "tests/common/outside.rs", "tests/common_helpers.rs", "tests/context_change.rs", "tests/context_layers.rs", "tests/context_search.rs", "tests/context_short.rs", "tests/eval_ab.rs", "tests/eval_pack.rs", "tests/eval_run.rs", "tests/evidence_reports.rs", "tests/fixtures/context-short/**", "tests/fixtures/link_forms/table.txt", "tests/fixtures/upgrade/**", "tests/golden/**", "tests/golden/context-short/fits.txt", "tests/harness_skills.rs", "tests/in_force.rs", "tests/init_entry_links.rs", "tests/init_graph.rs", "tests/init_utf8.rs", "tests/layer_cmd.rs", "tests/link_forms.rs", "tests/link_table.rs", "tests/locked_links.rs", "tests/mv_links.rs", "tests/mv_parts.rs", "tests/outside_helper.rs", "tests/readme.rs", "tests/rollup_refresh.rs", "tests/stats_order.rs", "tests/type_change.rs", "tests/upgrade_0100.rs", "tests/utf8_refusal.rs"]
+paths = [".github/workflows/build.yml", "Cargo.lock", "Cargo.toml", "bench/results/retrieval-search-title-weight.json", "bench/results/retrieval-synthetic-rules-0053.json", "bench/retrieval/run.py", "scripts/demo-replay.sh", "src/accept.rs", "src/adapters.rs", "src/adopt.rs", "src/approve.rs", "src/check.rs", "src/config.rs", "src/context.rs", "src/diag.rs", "src/eval_ab.rs", "src/eval_pack.rs", "src/eval_run.rs", "src/finish.rs", "src/floor.rs", "src/harness.rs", "src/import.rs", "src/import_docs.rs", "src/import_openspec.rs", "src/import_proof.rs", "src/import_speckit.rs", "src/index.rs", "src/init.rs", "src/main.rs", "src/model.rs", "src/mv.rs", "src/order.rs", "src/parse.rs", "src/rank.rs", "src/renames.rs", "src/report.rs", "src/rollup.rs", "src/split.rs", "src/upgrade.rs", "src/upgrade_docs.rs", "src/upgrade_proof.rs", "tests/accept_cmd.rs", "tests/adopt_cli.rs", "tests/approve_cmd.rs", "tests/branch_approval.rs", "tests/budget_debt.rs", "tests/change_model.rs", "tests/cli.rs", "tests/common/mod.rs", "tests/common/outside.rs", "tests/common_helpers.rs", "tests/context_change.rs", "tests/context_layers.rs", "tests/context_search.rs", "tests/context_short.rs", "tests/eval_ab.rs", "tests/eval_pack.rs", "tests/eval_run.rs", "tests/evidence_reports.rs", "tests/fixtures/context-short/fits/src/pumps/pump.py", "tests/fixtures/context-short/over/src/pumps/pump.py", "tests/fixtures/link_forms/table.txt", "tests/fixtures/upgrade/make.sh", "tests/fixtures/upgrade/recorded/v093-lite.txt", "tests/fixtures/upgrade/recorded/v093-pins.txt", "tests/fixtures/upgrade/recorded/v093-strict.txt", "tests/fixtures/upgrade/recorded/v093.txt", "tests/fixtures/upgrade/v093-lite/.claude/settings.json", "tests/fixtures/upgrade/v093-lite/.pre-commit-config.yaml", "tests/fixtures/upgrade/v093-lite/evals/check.sh", "tests/fixtures/upgrade/v093-lite/evals/example.json", "tests/fixtures/upgrade/v093-lite/evals/fixtures/example/notes.txt", "tests/fixtures/upgrade/v093-lite/src/schedule.sh", "tests/fixtures/upgrade/v093-lite/tests/schedule_test.sh", "tests/fixtures/upgrade/v093-strict/.claude/settings.json", "tests/fixtures/upgrade/v093-strict/.pre-commit-config.yaml", "tests/fixtures/upgrade/v093-strict/evals/check.sh", "tests/fixtures/upgrade/v093-strict/evals/example.json", "tests/fixtures/upgrade/v093-strict/evals/fixtures/example/notes.txt", "tests/fixtures/upgrade/v093-strict/src/schedule.sh", "tests/fixtures/upgrade/v093-strict/tests/schedule_test.sh", "tests/fixtures/upgrade/v093/.claude/settings.json", "tests/fixtures/upgrade/v093/.pre-commit-config.yaml", "tests/fixtures/upgrade/v093/evals/check.sh", "tests/fixtures/upgrade/v093/evals/example.json", "tests/fixtures/upgrade/v093/evals/fixtures/example/notes.txt", "tests/fixtures/upgrade/v093/src/schedule.sh", "tests/fixtures/upgrade/v093/tests/schedule_test.sh", "tests/golden/agents-skills/lite/init.txt", "tests/golden/check-all.json", "tests/golden/check-all.txt", "tests/golden/context-search-30.json", "tests/golden/context-search-30.txt", "tests/golden/context-short/fits.txt", "tests/golden/context-short/over.txt", "tests/golden/context-target-30.json", "tests/golden/context-target-30.txt", "tests/harness_skills.rs", "tests/in_force.rs", "tests/init_entry_links.rs", "tests/init_graph.rs", "tests/init_utf8.rs", "tests/layer_cmd.rs", "tests/link_forms.rs", "tests/link_table.rs", "tests/locked_links.rs", "tests/mv_links.rs", "tests/mv_parts.rs", "tests/outside_helper.rs", "tests/rollup_refresh.rs", "tests/stats_order.rs", "tests/type_change.rs", "tests/upgrade_0100.rs", "tests/utf8_refusal.rs"]
+tree = "6a13442fb1ef4ac7"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "182a003a7621cb38"
+session = "34ceb601-6bd3-43a4-9d28-b1fe1985ae93"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof at 405345a8: cargo fmt --check, cargo clippy --all-targets -- -D warnings and pre-commit run --all-files pass. cargo test --no-fail-fast: 5288 passed, 0 failed. The 9 binaries of the second Proof line: 377 passed. check --base origin/master: 0 new errors, 46 new warnings. next lists no stale summary."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The fix of index: README.md or index.md ignored by .gitignore, by info/exclude, by a folder rule or by *.md, with mode 000, in lower case, in a nested repository, or a link; index with a folder, a file, ./, // and --json. Each run without --replace that would write over the file exits 2 (1 for a link), and no byte changes. The 2 lines of docs/commands.md on adopt are true now: a requirements document that becomes a rule gives no SD917 and no SD921."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Existing, ignored and untracked files at the destination of new, mv, mv --type, mv --split, a section move, adopt, init and accept: each keeps its bytes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Links to a folder or file outside, at a layer folder, a document, AGENTS.md, CLAUDE.md, .github and .spec-dna, and paths with .. or an absolute path, for mv, mv --type, new, index, adopt, init, layer add and check: nothing outside changes. mv does not change the other name of a hard link."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Latin-1 documents: mv, mv --type and index exit 4, adopt exits 1, each names both files, and no byte changes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Gate: edits of the locked text, link, title, anchor and comment of an accepted decision, also with a BOM, a move, a case rename, a link, an untracked file and a changed configuration (SD405, SD202, SD205, SD503); documents that become a rule over its budget, 4 ways (SD702); requirement edits in strict with three-class (SD921). check gives an error for each one that a rule must stop."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "finish --base main: no record gives SD927, a record that is not committed stops it, a rejected record with no reason gives SD928, and a later edit of a rejected record to accepted gives SD928."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "adopt on a tree that git status calls clean, with a local edit in a document that has the flag assume-unchanged or skip-worktree."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "The numbers of docs/releases/0.10.0.md and CHANGELOG.md about the acceptance passes, against the records in the history of the branch."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "adopt with core.autocrlf = true and CRLF files on the disk."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/adopt.rs"
+line = 1614
+text = "Class 1, loss of user data. adopt reads HEAD and writes that text over the file on the disk. Its test for a clean tree is git status, which does not show an edit in a file with the flag assume-unchanged or skip-worktree. Repro: git update-index --assume-unchanged docs/notes/n.md (it links to the procedure), add a line to it, then adopt with \"procedures/prime\" = \"rule\": exit 0, and the line is gone from the disk and from git. The same loss occurs for the document that moves. With skip-worktree, adopt exits 4 at git add, after the loss. mv keeps the edit, and git checkout refuses to overwrite it. No page names this. upgrade does the same with assume-unchanged (AGENTS.md, spec-dna.toml), as in 0.9.3. import has the same test for a clean tree; I did not reproduce it there. Compare the disk with HEAD for each path of the plan before the first write."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "docs/releases/0.10.0.md"
+line = 22
+text = "Class 4: `The acceptance pass rejected 0.10.0 6 times` is not true at 405345a8. The history of the branch has 7 rejected passes: 19c0f08c, b03b6035, 70fa9f70, 95b1a3a9, 353a9c12, c3442c65 and 4b6021af (with 823c27c0). The text is from cbe2022b, before the pass of 2026-12-25. This record is one more. A text with no number does not go stale."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "CHANGELOG.md"
+line = 24
+text = "Class 4: the same untrue number, `the acceptance pass rejected 0.10.0 6 times`."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 3162
+text = "`The line ends and the first character of a file stay as they are` holds for the committed bytes only. With core.autocrlf = true, adopt writes the LF text of HEAD, so a CRLF file on the disk gets LF. The commit does not change. The owner can read this line as class 4; I did not count it as a blocker."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/adopt.rs"
+line = 1614
+text = "adopt writes the text of the blob, not the text that git gives the working tree. With a smudge filter, the file on the disk gets the clean form. With working-tree-encoding = UTF-16LE, adopt exits 4 half way, because git add cannot encode the file."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 4645
+text = "On a file system that ignores case, a tracked docs/rules/readme.md gives the message that docs/rules/README.md `is a file that git ignores`. The stop is right, the cause is not."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/releases/0.10.0.md"
+text = "The owner narrowed the severity bar on 2026-12-25 (class 4: untrue statements only in the texts that 0.10.0 changes); the acceptor judged at that bar."
