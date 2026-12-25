@@ -1675,6 +1675,7 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
                 .into(),
         ));
     }
+    let head_at_start = repo.head_commit();
     let data = TreeData::from_git(&repo.git, "HEAD")?;
     data.with(|tree| {
         let s = State::read(tree, cfg)?;
@@ -1792,6 +1793,18 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
         if asks && !confirmed(&mut input, &mut out)? {
             println!("spec-dna adopt: nothing written");
             return Ok(0);
+        }
+        // The questions can take a long time, and a person can save an edit
+        // meanwhile. The write puts the committed text over the file, so the
+        // tree is tested again, and the commit must be the same one.
+        if repo.head_commit() != head_at_start {
+            return Err(Fatal::Refused(
+                "the commit of HEAD changed while adopt waited; adopt changes nothing. Run `spec-dna adopt` again".into(),
+            ));
+        }
+        let unclean = repo.git.unclean_paths().map_err(Fatal::Io)?;
+        if !unclean.is_empty() {
+            return Err(Fatal::Refused(unclean_message(&unclean)));
         }
         write_all(repo, &s, &plan)?;
         let changed = plan.changes.len() + plan.splits.len();
