@@ -1560,13 +1560,11 @@ pub fn assemble(
     // requirement sections, or the outcome of a decision, and the title. A
     // intent or an incident is only listed (ADR 0001, "Document types").
     let mut scope_docs = entry_docs.clone();
-    // The sections of the first tier that the request selects in the steps
-    // below: a section that cites a path, or that a `depends-on` entry names.
-    // `add` takes no section twice, so each such section gets a second item in
-    // the plan, with the tier and the place that it had before its document was
-    // always served. The first tier uses the second item only when its document
-    // is a short entry. A first tier in full keeps the first item.
-    let mut dups: HashSet<(u32, usize)> = HashSet::new();
+    // The sections that the request selects in the steps below: a section that
+    // cites a path, or that a `depends-on` entry names, with the tier of its
+    // step. If its document is a short entry, the section packs after all other
+    // sections, in the room that is left (below).
+    let mut picked: Vec<(u32, usize, Tier)> = Vec::new();
     let listed_only = |d: u32| c.docs[d as usize].ty.is_informative();
     let strong: Vec<&(u32, u8, Vec<usize>)> = cited
         .iter()
@@ -1579,9 +1577,7 @@ pub fn assemble(
         for &j in chunks {
             if plan_it {
                 add(&mut plan, *d, j, Tier::Cites);
-                if first_tier.contains(&(*d, j)) && dups.insert((*d, j)) {
-                    plan.push((*d, j, Tier::Cites));
-                }
+                picked.push((*d, j, Tier::Cites));
             } else {
                 rest.push((*d, j));
             }
@@ -1600,9 +1596,7 @@ pub fn assemble(
                 || doc.amendments.contains(&j);
             if summary && summaries < CITING_SUMMARIES {
                 add(&mut plan, *d, j, Tier::Cites);
-                if first_tier.contains(&(*d, j)) && dups.insert((*d, j)) {
-                    plan.push((*d, j, Tier::Cites));
-                }
+                picked.push((*d, j, Tier::Cites));
             } else {
                 rest.push((*d, j));
             }
@@ -1645,9 +1639,7 @@ pub fn assemble(
         for &j in chunks {
             if plan_it {
                 add(&mut plan, *d, j, Tier::Cites);
-                if first_tier.contains(&(*d, j)) && dups.insert((*d, j)) {
-                    plan.push((*d, j, Tier::Cites));
-                }
+                picked.push((*d, j, Tier::Cites));
             } else {
                 rest.push((*d, j));
             }
@@ -1675,9 +1667,7 @@ pub fn assemble(
                 }) {
                     Some(ch) => {
                         add(&mut plan, d, ch, Tier::Dependency);
-                        if first_tier.contains(&(d, ch)) && dups.insert((d, ch)) {
-                            plan.push((d, ch, Tier::Dependency));
-                        }
+                        picked.push((d, ch, Tier::Dependency));
                         rest.extend((0..c.docs[d as usize].parsed.chunks.len()).map(|j| (d, j)));
                     }
                     None => normative_units(c, d, Tier::Dependency, &mut plan, &mut rest, &mut add),
@@ -1870,10 +1860,6 @@ pub fn assemble(
     // and a target names its own documents, so neither is in the tier (ADR
     // 0045, amendment of 2026-12-16).
     let chain_set: HashSet<u32> = chain.iter().copied().collect();
-    // A second item of a section of the first tier (see `dups`).
-    let is_dup = |i: usize| {
-        dups.contains(&(plan[i].0, plan[i].1)) && !matches!(plan[i].2, Tier::Rule | Tier::Concern)
-    };
     // The sections of the plan of each document, for the documents of the tier.
     let mut plan_of: HashMap<u32, Vec<usize>> = HashMap::new();
     for (i, p) in plan.iter().enumerate() {
@@ -1885,9 +1871,8 @@ pub fn assemble(
         .filter(|d| {
             !chain_set.contains(d)
                 || plan_of.get(d).is_some_and(|v| {
-                    v.iter().any(|&i| {
-                        !matches!(plan[i].2, Tier::Convention | Tier::Summary) && !is_dup(i)
-                    })
+                    v.iter()
+                        .any(|&i| !matches!(plan[i].2, Tier::Convention | Tier::Summary))
                 })
         })
         .collect();
@@ -1896,9 +1881,8 @@ pub fn assemble(
     // tier, and the sections of each document.
     let doc_of: Vec<Option<usize>> = plan
         .iter()
-        .enumerate()
-        .map(|(i, &(d, _, tier))| {
-            if matches!(tier, Tier::Convention | Tier::Summary) || is_dup(i) {
+        .map(|&(d, _, tier)| {
+            if matches!(tier, Tier::Convention | Tier::Summary) {
                 None
             } else {
                 slot.get(&d).copied()
@@ -2072,9 +2056,7 @@ pub fn assemble(
     // the tier packs again, first, in full. A tier over its share is short
     // entries, with the documents that the share holds in full: it packs first
     // too. The rest of the sections pack in the budget that it leaves.
-    // A second item of a section is out of the output, unless its document is
-    // a short entry (below).
-    let mut skip: Vec<bool> = (0..plan.len()).map(is_dup).collect();
+    let mut skip = vec![false; plan.len()];
     let mut forms = packed.forms.clone();
     let mut by_tier = !packed.fits;
     let mut packing = pack(&skip, budget);
@@ -2109,24 +2091,11 @@ pub fn assemble(
                     .saturating_add(read_cost(k))
                     .saturating_add(if headings { s.headings.unwrap_or(0) } else { 0 })
                     .saturating_add(if title { s.title.unwrap_or(0) } else { 0 });
-                let mut matched_chunks: Vec<usize> = Vec::new();
                 for &h in &packed.matched[k] {
                     first_used = first_used.saturating_add(s.hits[h].cost);
-                    matched_chunks.push(s.hits[h].chunk);
                 }
                 for &i in &members[k] {
                     skip[i] = true;
-                }
-                // A section that the request selects is out of the entry. Its
-                // second item packs with the other sections, in its own tier,
-                // unless the entry serves the section as its title section or as
-                // a section that matches the query.
-                for i in 0..plan.len() {
-                    if is_dup(i) && plan[i].0 == tier_docs[k] {
-                        let ch = plan[i].1;
-                        let title = title && shorts[k].title == Some(ch);
-                        skip[i] = title || matched_chunks.contains(&ch);
-                    }
                 }
             }
         }
@@ -2189,6 +2158,58 @@ pub fn assemble(
         file_full,
         used,
     } = packing;
+    // The sections that the request selects in a short entry. The packing above
+    // leaves them out, as a section of its document, and it did the same in
+    // 0.10.0. They pack last, so the other sections keep their room: first a
+    // stub line of each one, then the full text in the same order, in the room
+    // that is left. A section that the entry serves already, as its title
+    // section or as a section that matches the query, is not in the list.
+    let mut cand: Vec<(usize, u32, usize, Tier)> = Vec::new();
+    let mut picked_seen: HashSet<(u32, usize)> = HashSet::new();
+    for &(d, j, tier) in &picked {
+        if !picked_seen.insert((d, j)) {
+            continue;
+        }
+        let Some(i) = plan.iter().position(|p| p.0 == d && p.1 == j) else {
+            continue;
+        };
+        let first_item = matches!(plan[i].2, Tier::Rule | Tier::Concern);
+        let Some(&k) = slot.get(&d) else {
+            continue;
+        };
+        let Form::Short { title, .. } = forms[k] else {
+            continue;
+        };
+        let served = (title && shorts[k].title == Some(j))
+            || packed.matched[k]
+                .iter()
+                .any(|&h| sizes[k].hits[h].chunk == j);
+        if (first_item || plan[i].2 == tier) && skip[i] && !served {
+            cand.push((i, d, j, tier));
+        }
+    }
+    let mut left = budget.saturating_sub(used).saturating_sub(first_used);
+    let left_before = left;
+    let cand_costs: Vec<(u32, u32)> = cand
+        .iter()
+        .map(|&(_, d, j, tier)| unit_costs(c, d, j, tier, is_stale(d, tier)))
+        .collect();
+    let mut cand_listed = vec![false; cand.len()];
+    let mut cand_full = vec![false; cand.len()];
+    for (n, &(_, stub)) in cand_costs.iter().enumerate() {
+        if stub <= left {
+            left -= stub;
+            cand_listed[n] = true;
+        }
+    }
+    for (n, &(f, stub)) in cand_costs.iter().enumerate() {
+        let extra = f.saturating_sub(stub);
+        if cand_listed[n] && eligible[cand[n].0] && extra <= left {
+            left -= extra;
+            cand_full[n] = true;
+        }
+    }
+    let cand_used = left_before - left;
     // The short entries with sections of step 2 come first, in the order of step
     // 2. The other short entries follow in the order of the layers, with a
     // document that the loop above made a short entry.
@@ -2272,6 +2293,19 @@ pub fn assemble(
             omitted += 1;
         }
     }
+    for (n, &(_, d, j, tier)) in cand.iter().enumerate() {
+        if cand_listed[n] {
+            units.push(Unit {
+                doc: d,
+                chunk: j,
+                tier,
+                full: cand_full[n],
+                stale: is_stale(d, tier),
+            });
+        } else {
+            omitted += 1;
+        }
+    }
     // The tier `change` comes after all other sections in the output.
     units.extend(tier_units);
     Assembly {
@@ -2284,7 +2318,10 @@ pub fn assemble(
         units,
         omitted: omitted + tier_omitted,
         budget: total_budget,
-        used: used.saturating_add(tier_used).saturating_add(first_used),
+        used: used
+            .saturating_add(tier_used)
+            .saturating_add(first_used)
+            .saturating_add(cand_used),
         query: terms,
         ignored_terms: query.map_or(0, |q| q.ignored),
         held: count_held(c, places, &held.into_inner()),
@@ -2759,10 +2796,7 @@ fn summary_after_best_detail(
     let (mut tier, mut others): (Vec<usize>, Vec<usize>) =
         order.into_iter().partition(|&i| plan[i].2 == Tier::Summary);
     tier.sort_by_cached_key(|&i| summary_fill_key(c, places, plan[i].0, plan[i].1, i, fallback));
-    let is_first = |i: usize| {
-        first_tier.contains(&(plan[i].0, plan[i].1))
-            && matches!(plan[i].2, Tier::Rule | Tier::Concern)
-    };
+    let is_first = |i: usize| first_tier.contains(&(plan[i].0, plan[i].1));
     let best = best_detail(&others, is_first, sizes).map(|at| others.remove(at));
     let head = usize::from(best.is_some());
 
