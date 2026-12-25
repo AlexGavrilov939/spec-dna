@@ -15,10 +15,10 @@ status: approved
 
 The rules are the rules of [the spec](spec.md). `R:` names the responsible agent of each task.
 
-- [ ] t1: Write the cases first, and commit them before the code: a top file with a citing section, a rule with a citing section, a section named by `depends-on`, a title section, a tier that fits, a section that does not fit, and a request with no selection. R: `test-engineer`. Files: `tests/context_short.rs`. Verify: `cargo test --test context_short` fails on each new case before t2.
-- [ ] t2: Write the set of the selected sections and the skip. R: `context-engineer`. Files: `src/context.rs`. Verify: `cargo test --test context_short --test context_layers` passes.
-- [ ] t3: Write the rules in the reference page and the amendment of the ADR. R: `docs-editor`. Files: `docs/commands.md`, `docs/adr/0053-rules-that-match-a-query.md`. Verify: `pre-commit run --all-files` and `cargo test --test docs_links` pass.
-- [ ] t4: Write the line of the change. R: `release-engineer`. Files: `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
+- [x] t1: Write the cases first, and commit them before the code: a top file with a citing section, a rule with a citing section, a section named by `depends-on`, a title section, a tier that fits, a section that does not fit, and a request with no selection. R: `test-engineer`. Files: `tests/context_short.rs`. Verify: `cargo test --test context_short` fails on each new case before t2.
+- [x] t2: Write the set of the selected sections and the skip. R: `context-engineer`. Files: `src/context.rs`. Verify: `cargo test --test context_short --test context_layers` passes.
+- [x] t3: Write the rules in the reference page and the amendment of the ADR. R: `docs-editor`. Files: `docs/commands.md`, `docs/adr/0053-rules-that-match-a-query.md`. Verify: `pre-commit run --all-files` and `cargo test --test docs_links` pass.
+- [x] t4: Write the line of the change. R: `release-engineer`. Files: `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
 - [ ] t5: Run the independent check of the finished work with `checker`. R: `checker`. Files: none. Verify: the report has no open high item.
 - [ ] t6: Run the acceptance pass: `spec-dna next short-entry-sections` prints the prompt. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 - [ ] t7: Run `spec-dna finish short-entry-sections --dry-run`, read the diff, then run `spec-dna finish short-entry-sections`. R: the main session. Files: none. Verify: the dry run passes.
