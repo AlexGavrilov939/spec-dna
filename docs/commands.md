@@ -636,7 +636,7 @@ The first tier packs after the tier `change` and before all other sections, the 
 
 The short entries of the documents that match come first, in the order of step 2. The other short entries follow in the order of the layers.
 
-A document that step 2 or step 5 takes in full serves its sections as a first tier in full does, in their place in the output, and it has no short entry. A short entry serves no section but the parts above: no other section in full and no stub line. The line of omitted sections does not count its sections. The counts `sections in full` and `listed` of the first line do not count the short entries or their sections that match.
+A document that step 2 or step 5 takes in full serves its sections as a first tier in full does, in their place in the output, and it has no short entry. A short entry serves no section but the parts above: no other section in full and no stub line, except the sections that [the request selects](#the-sections-that-the-request-selects). The line of omitted sections does not count its sections. The counts `sections in full` and `listed` of the first line do not count the short entries or their sections that match.
 
 The other sections pack as before, in the budget that the tier `change` and the first tier leave. For a code path with no document target and no `--query`, the first tier thus gets its room before the best detail section and the tier `summary`.
 
@@ -651,6 +651,17 @@ With `--json`, the key `short` holds the short entries, after `omitted`, `summar
 - `matched`, after `title_section`: the sections that match, in their order, each with `id`, `hash`, `chars` and `text`. An item with no such section has no key `matched`.
 
 The items of `short` are in the order of the output. `--json` has no key for the read line. A document in full is in `units`, as before. A request with no short entry has no key `short`.
+
+#### The sections that the request selects
+
+This rule applies to a request with a target or a `--path` ([ADR 0053](adr/0053-rules-that-match-a-query.md), amendment of 2026-12-25). A rule or top file in a short entry keeps out of the entry each section that the request selects. These sections are such a section:
+
+- A section that cites a path of the request, by its path or by an identifier of the file, as item 5 of the list above says. The requirement sections, the outcome and the amendments of a citing document are such sections too, as that item gives them. The plan limits the citing documents and the summaries as it limits them for any other document.
+- A section that a `depends-on` entry of an entry document names with a section, such as `terms#housing`. A `depends-on` entry that names a whole document selects no section.
+
+Such a section packs with the other sections, in the budget that the tier `change` and the first tier leave. It is in full, or a stub line, or in the count `omitted`, as any other section is, and it is never cut. It keeps its place in the order of the first tier. The title section of the document and a section that matches the query stay in the entry, and `context` serves no section twice. A short entry that has only its id line goes when a section of the document is in the output, as the rule "a document has its line or a section in the output, not both" says. The first line counts the section in `sections in full` or `listed`, as for any other section, and `--json` has it in `units`. The key `short` does not change.
+
+A first tier in full, a request that selects no section, a search and `stats --order` do not change.
 
 #### The characters of each request
 
