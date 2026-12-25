@@ -2417,7 +2417,7 @@ fn an_exact_document_takes_a_place_of_the_floor_and_lets_no_weak_rule_in() {
                 &format!("Pump {i}"),
                 &[(
                     "Requirements",
-                    "- **start**: The pump SHALL start the pump.",
+                    "- **pump-launch**: The pump SHALL start the pump.",
                 )],
             ),
         );
@@ -2433,11 +2433,8 @@ fn an_exact_document_takes_a_place_of_the_floor_and_lets_no_weak_rule_in() {
     );
     let plain = search(&r, "start the pump");
     let exact = search(&r, "requirements/n-12 start the pump");
-    assert_eq!(
-        plain.contains("The pump is here once."),
-        exact.contains("The pump is here once."),
-        "{plain}\n{exact}"
-    );
+    assert!(!plain.contains("The pump is here once."), "{plain}");
+    assert!(!exact.contains("The pump is here once."), "{exact}");
     assert_eq!(
         ids(&exact, DOCUMENTS)[0],
         "requirements/n-12#requirements",
