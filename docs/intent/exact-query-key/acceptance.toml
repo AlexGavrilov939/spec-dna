@@ -8,10 +8,10 @@ acknowledged-by = []
 
 [[acceptor]]
 roles = ["acceptor"]
-brief = "pending"
+brief = "8c65e04ff1278669"
 session = "f78b7510-5c80-4559-aa28-b36917eb80b6"
-agent = "unknown"
-result = "pending"
+agent = "acceptor"
+result = "rejected"
 
 [[acceptor]]
 roles = ["acceptor"]
@@ -114,3 +114,104 @@ severity = "note"
 path = "src/context.rs"
 line = 556
 text = "The pieces have no limit, and each one is compared with each document. On 2,500 documents, a query of 20,000 words took 1.5 to 15 s, and 0.10.0 took 0.4 to 3 s (a machine under load). No normal query has this size."
+
+[[attempt]]
+acceptor = 1
+text = "Proof, commands: context_search, context_short and context_layers pass. pre-commit, cargo fmt --check and cargo clippy with -D warnings pass."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, cargo test --no-fail-fast: all targets pass except 1 test in each of 5 targets (upgrade unit test of the base, cli exit_codes, hook_approvals rule_d, outline no_path, upgrade_cli missing repository). Each needs a temporary folder outside git, and TMPDIR of this session is inside a git repository. With a TMPDIR that git refuses as a repository, 4 of the 5 pass. The outline test was not seen green here: the binary of 0.10.0 gives the same exit code 5 as the new one in the same folder. The change edits none of that code."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, the synthetic tree (16 documents about a public release): --query no-public-release lists requirements/embargo#requirements first, in text and --json."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6: about 530 random queries with no exact piece, and exact ids with a target, on 5 trees (2 synthetic with groups, a rule tree, a clone of this repository, the 2 example projects): text and --json, --budget 0 to 100000, --group, --include-inactive, --path. The exit code, stdout and stderr are equal to those of 0.10.0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2 and 3: a key and an id in each list: summary, document, inactive (also with --include-inactive), research, incident, a rule with a narrow applies-to, a title section, a document with no title. Each comes first in its list, with the section of the key."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Limits: 5 exact inactive documents give 3, 4 exact research documents give 3, 4 exact summaries give 3. A key of 8 documents names 5 of them, and the list keeps at most 15."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "--group: an exact key of another area only is not listed, and its notes are those of 0.10.0. A moved document has no exact piece."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5: an empty query, spaces, no, the, a quoted empty text and an unknown word keep the notes of 0.10.0. The key no-use of stop words has neither note."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Budget: --budget 0, 1, 700 and 1000 with exact keys keep the first list, count the lines that did not fit, and give valid JSON."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4: a target or --path with an exact key of stop words, a key that the plan has not, a section target and small budgets. In these cases the section of the key is in full before the others, and no section that 0.10.0 gave in full is lost. A stub line can go when the section takes its room."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "First list in short, a rule with 2 sections where the key names the one that the words do not rank first: the rule comes first with the anchor of the key, and the section of the key is the match when it fits. When it does not fit, the part has no section of that rule (see the finding)."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "A query of 120,000 pieces ends with exit code 0, and not slower than 0.10.0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "docs/commands.md and CHANGELOG.md under Unreleased read against the code and the output: true for a key that at most 5 documents give. The CHANGELOG line about a request with a target is not true for 6 or more (see the blocker)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4 with a key that 7 documents give. I read this case in the entry of acceptor 2 and ran it on a tree of my own: 7 requirements documents with the key call-timeout, each citing src/client.rs. `context requirements/warehouse --path src/client.rs --query call-timeout`, budgets 8000 and 4000: 0.10.0 gives warehouse#calls in full. The new binary only lists it, and gives calls of other documents in full. At 2500 both only list it."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/context.rs"
+line = 569
+text = "Worse than 0.10.0, and it breaks rule 4. MAX_EXACT takes the first 5 documents in the order of the corpus, also in a request with a target. When 6 or more documents give the key and the target is not one of the first 5, the same key of other documents ranks before the requirement of the target, which loses its full text at the default budget. Same defect as the blocker of acceptor 2, reproduced on a tree of my own. The CHANGELOG line (the section of an exact key ranks first in a request with a target) is not true in this case."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+text = "In a search with the first list in short, the section of an exact key replaces the section of the same rule that the words rank best. When the section of the key is too large for the room, the rule has no section in the part, and 0.10.0 served the smaller one. Seen with a section of about 7,000 characters at the default budget, and of about 1,000 at --budget 1500 to 2000. It is no blocker: spec rule 3 asks for the section of the key, the rule is now first with the anchor of the key and its read line, and 0.10.0 did not name that section at all."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+text = "Two exact keys in 2 rules of the first list: the list has the order of the pieces, but the sections that match are in the order of the ids. When only one fits, it can be that of the later piece (z-three no-public-release serves rules/r1 and drops rules/r3). 0.10.0 has no order of the pieces, so this is a limit."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+text = "The 5 named documents also count documents of another area, which a search with --group never lists. The query both-key alpha-key no-public-release --group ga spends the 5 places on both-key, and the requirement no-public-release is not named. The rank of the words is then that of 0.10.0. Intent, Out of scope, allows a limit of 5."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+text = "The section on the exact pieces does not say that the old id of a moved document, or an alias such as ADR-5, is no exact piece. show reads the alias. 0.10.0 does not find them by name either."
