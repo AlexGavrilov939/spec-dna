@@ -2612,7 +2612,10 @@ impl Git {
 
     /// The paths that make the working tree not clean (D151): a staged change,
     /// an unstaged change, and an untracked file that git does not ignore.
-    /// An untracked folder is one path. The list is in the order of git.
+    /// An untracked folder is one path. The list is in the order of git. A
+    /// file with the flag `assume-unchanged` or `skip-worktree` is hidden from
+    /// `git status`, so the paths of these files come last, each with a text
+    /// on disk that is not the committed text.
     pub fn unclean_paths(&self) -> Result<Vec<String>, String> {
         let out = self.run(&["status", "--porcelain", "-z", "--untracked-files=normal"])?;
         let mut paths = Vec::new();
@@ -2626,7 +2629,45 @@ impl Git {
                 recs.next();
             }
         }
+        for path in self.hidden_edits()? {
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
         Ok(paths)
+    }
+
+    /// The tracked files with the flag `assume-unchanged` or `skip-worktree`
+    /// whose text on disk is not the text of the index. `git status` does not
+    /// list them. A file that is not on disk (a sparse checkout) is no edit.
+    fn hidden_edits(&self) -> Result<Vec<String>, String> {
+        let flags = self.run(&["ls-files", "-v", "-z"])?;
+        let mut hidden = Vec::new();
+        for rec in flags.split(|b| *b == 0).filter(|r| r.len() > 2) {
+            // The tag is one letter: lower case for `assume-unchanged`, and
+            // `S` or `s` for `skip-worktree`.
+            let tag = rec[0];
+            if !(tag.is_ascii_lowercase() || tag == b'S') {
+                continue;
+            }
+            hidden.push(String::from_utf8_lossy(&rec[2..]).into_owned());
+        }
+        let mut edits = Vec::new();
+        for path in hidden {
+            let literal = format!(":(literal){path}");
+            let on_disk = self.root.join(&path);
+            if std::fs::symlink_metadata(&on_disk).is_err() {
+                continue;
+            }
+            let staged = self.run(&["ls-files", "-s", "-z", "--", &literal])?;
+            let staged = String::from_utf8_lossy(&staged).into_owned();
+            let oid = staged.split_whitespace().nth(1).unwrap_or("");
+            let now = self.run(&["hash-object", "--", &path])?;
+            if String::from_utf8_lossy(&now).trim() != oid {
+                edits.push(path);
+            }
+        }
+        Ok(edits)
     }
 
     pub fn mv(&self, from: &str, to: &str) -> Result<(), String> {

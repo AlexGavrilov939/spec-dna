@@ -4642,7 +4642,7 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         // The corpus holds no such file, so git ignores it. It is no generated
         // index, and its text is in no commit.
         return Err(Fatal::Usage(format!(
-            "`{path}` is a file that git ignores; pass --replace to replace it with a generated index (its text is lost)"
+            "`{path}` is a file that the corpus does not list (git ignores it, or a tracked file has a name that differs only in case); pass --replace to replace it with a generated index (its text is lost)"
         )));
     }
     let id = model::root_doc_id(&cfg.roots[root], &path);

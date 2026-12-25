@@ -211,6 +211,21 @@ fn a_dirty_tree_gives_exit_code_1_also_for_a_dry_run() {
 }
 
 #[test]
+fn an_edit_that_git_hides_stops_upgrade_and_keeps_the_file() {
+    for flag in ["--assume-unchanged", "--skip-worktree"] {
+        let repo = Repo::from_fixture("v05", &[]);
+        repo.git(&["update-index", flag, "docs/irrigation/pumps.md"]);
+        repo.write("docs/irrigation/pumps.md", "# a local edit\n");
+        assert_eq!(repo.git_out(&["status", "--porcelain"]), "", "{flag}");
+        let before = tree_bytes(&repo.dir);
+        let (code, out, err) = upgrade(&repo, &[]);
+        assert_eq!(code, 1, "{flag}: {out}{err}");
+        assert!(err.contains("docs/irrigation/pumps.md"), "{flag}: {err}");
+        assert_eq!(before, tree_bytes(&repo.dir), "{flag}");
+    }
+}
+
+#[test]
 fn the_message_of_a_dirty_tree_names_5_paths_and_the_count() {
     let repo = Repo::from_fixture("v05", &[]);
     for i in 0..8 {

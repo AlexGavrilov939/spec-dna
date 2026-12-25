@@ -278,6 +278,39 @@ fn a_tree_that_is_not_clean_stops_with_exit_code_1() {
 }
 
 #[test]
+fn an_edit_in_a_file_that_git_hides_stops_adopt_before_any_write() {
+    // `assume-unchanged` and `skip-worktree` hide an edit from `git status`.
+    // The edit is not in a commit, so a write over the file would lose it.
+    for flag in ["--assume-unchanged", "--skip-worktree"] {
+        let r = project("standard", "", &[]);
+        r.git(&["update-index", flag, "docs/procedures/prime.md"]);
+        let edited = "# Prime\n\nA local edit that no commit holds.\n";
+        r.write("docs/procedures/prime.md", edited);
+        assert_eq!(status(&r), "", "git must hide the edit for {flag}");
+        let file = answers(&r, ANSWERS);
+        for args in [vec!["--dry-run"], vec!["--answers", file.as_str()]] {
+            let (code, out, err) = adopt(&r, &args);
+            assert_eq!(code, 1, "{flag}: {out}{err}");
+            assert!(err.contains("the working tree is not clean"), "{err}");
+            assert!(err.contains("docs/procedures/prime.md"), "{err}");
+        }
+        assert_eq!(r.read("docs/procedures/prime.md"), edited, "{flag}");
+    }
+}
+
+#[test]
+fn a_hidden_file_with_the_committed_text_does_not_stop_adopt() {
+    let r = project("standard", "", &[]);
+    r.git(&[
+        "update-index",
+        "--assume-unchanged",
+        "docs/procedures/prime.md",
+    ]);
+    let (code, out, err) = adopt(&r, &["--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
 fn a_repository_with_no_commit_stops_with_exit_code_1() {
     let r = Repo::with_config(&config("standard", ""));
     let (code, out, err) = adopt(&r, &["--dry-run"]);
