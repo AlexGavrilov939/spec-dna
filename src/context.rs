@@ -557,18 +557,20 @@ pub fn exact_matches(c: &Corpus, raw: &str) -> Vec<(u32, Option<usize>)> {
             if d.moved_to.is_some() || d.generated.is_some() {
                 continue;
             }
-            let item = if d.id == piece {
-                Some((i as u32, None))
-            } else {
+            // The id of a document and a key of the same document can be one
+            // piece: each one is an item.
+            let items = [
+                (d.id == piece).then_some((i as u32, None)),
                 d.req(piece)
-                    .map(|r| (i as u32, Some(d.parsed.reqs[r].chunk as usize)))
-            };
-            let Some(item) = item else { continue };
-            let named = out.iter().any(|o| o.0 == item.0);
-            if out.contains(&item) || (!named && distinct(&out) == MAX_EXACT) {
-                continue;
+                    .map(|r| (i as u32, Some(d.parsed.reqs[r].chunk as usize))),
+            ];
+            for item in items.into_iter().flatten() {
+                let named = out.iter().any(|o| o.0 == item.0);
+                if out.contains(&item) || (!named && distinct(&out) == MAX_EXACT) {
+                    continue;
+                }
+                out.push(item);
             }
-            out.push(item);
         }
     }
     out
@@ -3764,6 +3766,43 @@ fn find(
     // A stable sort: each list keeps the order of the rank.
     ranked.sort_by_key(|f| f.part);
     out.extend(ranked);
+    // An exact document of the first list comes first in it, in the order of the
+    // pieces. The item of an exact key names the section of the key.
+    let mut exact_first: Vec<u32> = Vec::new();
+    for &(d, _) in &query.exact {
+        if always.contains(&d) && !places.other_area[d as usize] && !exact_first.contains(&d) {
+            exact_first.push(d);
+        }
+    }
+    if !exact_first.is_empty() {
+        let n = out.iter().take_while(|f| f.part == PART_ALWAYS).count();
+        let mut first_list: Vec<Found> = out.drain(..n).collect();
+        first_list.sort_by_key(|f| {
+            exact_first
+                .iter()
+                .position(|&d| d == f.doc)
+                .unwrap_or(usize::MAX)
+        });
+        for f in &mut first_list {
+            f.chunk = query
+                .exact
+                .iter()
+                .find_map(|&(d, k)| k.filter(|_| d == f.doc));
+        }
+        out.splice(0..0, first_list);
+    }
+    // The section of an exact key in a rule or top file of the first list is a
+    // match that comes first. The document is in the first list already.
+    for &(d, requirement) in &query.exact {
+        let Some(j) = requirement else { continue };
+        if always.contains(&d)
+            && !places.other_area[d as usize]
+            && !first_hits.iter().any(|h| h.0 == f64::MAX && h.2 == d)
+        {
+            first_hits.retain(|h| h.2 != d);
+            first_hits.push((f64::MAX, &c.docs[d as usize].id, d, j));
+        }
+    }
     // A document of the first list is ranked alone with the items of the list
     // `documents`. It takes no place there. It matches when it is one of the
     // first 10 of them, or one of the first 15 with a score of 90% or more of the
@@ -4155,7 +4194,7 @@ pub fn search(
                     .str("id", &d.id)
                     .str("type", d.ty.name())
                     .str("title", title_of(d));
-                if k > 0 {
+                if k > 0 || f.chunk.is_some() {
                     let anchor = f.chunk.map_or("", |j| d.parsed.chunks[j].anchor.as_str());
                     o = o.str("anchor", anchor);
                 }
