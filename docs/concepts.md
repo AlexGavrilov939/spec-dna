@@ -115,13 +115,17 @@ A change is a folder `docs/intent/<slug>/` with an intent, a spec and a plan. `f
 
 The unit is a section, with its id and its hash. Thus an agent can cite what it read. A spec names the hash of each requirement that it changes, and `finish` stops if that text changed after the author read it (SD914). A budget limits the size of the output. `context` lists a section that does not fit with its id, hash and size. It counts the documents of `on-request` layers in one line and does not give them.
 
+The rules and top files are in full only inside a share of the budget that the tier `change` leaves. Above it, each one is a short entry (its id, its title, a line `not the text` that gives the command `spec-dna show <id>`, its headings and its title section) or, while the share has room, in full. With `--query`, a rule or top file whose sections match the query comes first. No rule or top file drops out of the output ([commands.md](commands.md#the-share-of-the-rules-and-top-files)).
+
+`spec-dna context --query "<words>"` with no target is a search over the whole corpus. It lists the rules that apply to each target and the documents that match. It gives the text of the best section of each rule or top file that matches, and no other section text ([commands.md](commands.md#search-with-no-target)). It does not translate: a query in one language does not find a text in another one, except by identifiers.
+
 `spec-dna show <id>` gives one whole document. It also works for a document of an `on-request` layer.
 
 Reference: [commands.md](commands.md#context).
 
 ## Agents and adapters
 
-spec-dna is a command-line tool, so each agent that can run a shell command can use it. The agent follows 2 steps: it runs `spec-dna context <file>` before an edit, and `spec-dna check` before the work is complete. `spec-dna init` writes these steps into the instruction file of the agent. Codex, Cursor and many other agents read `AGENTS.md`, and Claude Code reads `CLAUDE.md`.
+spec-dna is a command-line tool, so each agent that can run a shell command can use it. In `standard` and `strict`, the agent follows 3 steps. It runs `spec-dna context --query "<words>"` at the start of each task. It runs `spec-dna context <file>` before an edit, and `spec-dna check` before the work is complete. In `lite`, it follows the last 2 steps. `spec-dna init` writes these steps into the instruction file of the agent. Codex, Cursor and many other agents read `AGENTS.md`, and Claude Code reads `CLAUDE.md`.
 
 For Claude Code, more adapters add the spec-dna skill, a harness and evals. The harness has roles with their models, the 11 skills of the workflow pack, hooks and `REVIEW.md`. [agents.md](agents.md) lists the parts for each agent.
 

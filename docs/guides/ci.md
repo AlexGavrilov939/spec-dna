@@ -60,7 +60,7 @@ harness = "none"
 evals = "none"
 ```
 
-Then run `spec-dna init --answers <file>`, and commit what it wrote. `check` then gates your documents: broken links, the locked text of accepted decisions, requirements that lose force and size budgets.
+Then run `spec-dna init --answers <file>`, and commit what it wrote. `check` then gates your documents: broken links, the locked text of accepted decisions and size budgets. With `change-policy = "none"`, it does not stop a requirement that loses force or is removed.
 
 ## Pin the sums
 

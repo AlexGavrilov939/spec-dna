@@ -489,7 +489,8 @@ fn the_output_stays_in_the_budget_when_other_sections_fill_it() {
             );
             let used = number(&json, "used");
             assert!(used <= budget, "{count} at {budget}: used {used}");
-            assert!(json.contains("\"tier\":\"rule\""), "{count} at {budget}");
+            // The 20 rules are over the share: they are short entries.
+            assert!(json.contains("\"short\":["), "{count} at {budget}");
             assert!(json.contains("\"tier\":\"change\""), "{count} at {budget}");
             // The tier is last in the output: no other unit comes after it.
             let tiers: Vec<bool> = units(&json)

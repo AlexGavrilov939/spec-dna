@@ -181,8 +181,9 @@ pub struct Written {
 /// as it is. The files are the eval and the files of its fixture.
 pub fn write(repo: &Repo, dir: &str, evals: &[&PackEval]) -> Result<Written, Fatal> {
     let mut out = Written::default();
+    let mut files = Vec::new();
     for e in evals {
-        let mut files = vec![(format!("{dir}/pack/{}.json", e.id), eval_json(e, dir))];
+        files.push((format!("{dir}/pack/{}.json", e.id), eval_json(e, dir)));
         for (path, text) in e.files {
             files.push((
                 format!("{dir}/pack/fixtures/{}/{path}", e.id),
@@ -195,12 +196,15 @@ pub fn write(repo: &Repo, dir: &str, evals: &[&PackEval]) -> Result<Written, Fat
                 text.replace("{{VERSION}}", crate::adapters::VERSION),
             ));
         }
-        for (path, text) in files {
-            if write_once(repo, &path, &text)? {
-                out.written.push(path);
-            } else {
-                out.kept.push(path);
-            }
+    }
+    // A link in the folder of the pack, or in the path of a file, is a refusal.
+    // The check comes before the first write, so a refusal changes nothing.
+    crate::mv::refuse_links(repo, "eval pack", files.iter().map(|(p, _)| p.as_str()))?;
+    for (path, text) in files {
+        if write_once(repo, &path, &text)? {
+            out.written.push(path);
+        } else {
+            out.kept.push(path);
         }
     }
     Ok(out)

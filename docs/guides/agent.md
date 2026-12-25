@@ -6,9 +6,10 @@ This page lets you take a change from your first sentence to `finish` with a cod
 
 The instruction line that `init` wrote tells an agent what to do. The agent can be any coding agent. The steps are the same:
 
-1. Before the agent edits a file, it runs `spec-dna context <path>`. The command gives the sections that cite the file, with their dependencies and decisions.
-2. The agent edits the code and the documents of the change.
-3. Before the work is complete, the agent runs `spec-dna check`. It fixes each new error that `check` reports.
+1. At the start of each task, also for a question, the agent runs 2 or 3 searches of 2 to 4 words each with `spec-dna context --query "<words>"`. Each command lists the documents that match. It gives text only for a rule or top file that matches, and the line `not the text` marks a rule that it lists in short. The text of the profile `lite` has no such step.
+2. Before the agent edits a file, it runs `spec-dna context <path>`. The command gives the sections that cite the file, with their dependencies and decisions.
+3. The agent edits the code and the documents of the change.
+4. Before the work is complete, the agent runs `spec-dna check`. It fixes each new error that `check` reports.
 
 A person can run the same commands. [Write and find documents](documents.md) lists them. The skill, the hooks and the evals are for Claude Code. [Agents](../agents.md) gives the details.
 

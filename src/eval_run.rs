@@ -353,6 +353,7 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
     let mut ctx = Ctx {
         limits: Limits::from_env()?,
         merge_instructions: false,
+        line: cfg.profile,
         harness,
         check_sh,
         isolate: o.isolate,
@@ -362,7 +363,8 @@ pub fn run(repo: &Repo, cfg: &Config, o: &Opts) -> Result<u8, Fatal> {
     };
     let arm = o.harness;
     let named = o.named;
-    let edit = |dir: &Path| crate::eval_ab::write_harness_arm(dir, arm, &[], named);
+    let line = cfg.profile;
+    let edit = |dir: &Path| crate::eval_ab::write_harness_arm(dir, arm, &[], named, line);
     // The folder of the result file, if the command writes one (D100).
     let result_folder = out_dir.as_ref().map(|d| (repo.root.join(d), d.to_string()));
     let mut floor = Floor::new(table.min_free_mib, result_folder);
@@ -710,6 +712,9 @@ pub(crate) struct Ctx {
     /// keep their text, and the copy adds only the generated lines of the
     /// project to them.
     pub(crate) merge_instructions: bool,
+    /// The profile of the project that runs the eval. A copy gets the adapter
+    /// line of this profile, whatever its fixture names (ADR 0046).
+    pub(crate) line: crate::config::Profile,
     pub(crate) harness: Vec<(PathBuf, String)>,
     /// The absolute path of `<dir>/check.sh` of the project.
     pub(crate) check_sh: PathBuf,
@@ -856,7 +861,7 @@ pub(crate) fn one_attempt(
     copy_files(dir, &p.fixture)?;
     if ctx.arm == HarnessArm::Project {
         if ctx.merge_instructions {
-            copy_harness_merged(dir, &ctx.harness)?;
+            copy_harness_merged(dir, &ctx.harness, ctx.line)?;
         } else {
             copy_files(dir, &ctx.harness)?;
         }
@@ -1096,9 +1101,16 @@ pub(crate) fn one_attempt(
 /// (the line of the adapter and the line of the harness) after it. The line
 /// of the adapter is the line of this binary, because the pin of the copy is
 /// the version of this binary: a line of another version or build gives SD502
-/// in the copy. A fixture with no such file gets only these lines, and a
+/// in the copy. It is the line of `profile`, the profile of the project. The
+/// pack fixtures name `standard` or no profile, so their own key would give a
+/// `lite` project the line of `standard` (ADR 0046).
+/// A fixture with no such file gets only these lines, and a
 /// project with no such line leaves the fixture file as it is.
-fn copy_harness_merged(dir: &Path, files: &[(PathBuf, String)]) -> Result<(), Fatal> {
+fn copy_harness_merged(
+    dir: &Path,
+    files: &[(PathBuf, String)],
+    profile: crate::config::Profile,
+) -> Result<(), Fatal> {
     for (src, rel) in files {
         if rel != "AGENTS.md" && rel != "CLAUDE.md" {
             copy_files(dir, &[(src.clone(), rel.clone())])?;
@@ -1120,7 +1132,7 @@ fn copy_harness_merged(dir: &Path, files: &[(PathBuf, String)]) -> Result<(), Fa
         for l in &lines {
             // The harness line has the marker `spec-dna harness v`.
             let own = if l.contains("<!-- spec-dna v") {
-                crate::adapters::line()
+                crate::adapters::line(profile)
             } else {
                 l.clone()
             };
@@ -2058,9 +2070,19 @@ pub(crate) fn tokens_json(t: &Tokens) -> String {
         .end()
 }
 
-/// Makes the folder of `--out`, and checks that it is a folder.
+/// Makes the folder of `--out`, and checks that it is a folder. A link in the
+/// path of the folder is a refusal, and each result file goes into this folder,
+/// so no result leaves the repository. The check comes before the first run.
 pub(crate) fn make_out_dir(repo: &Repo, dir: &str) -> Result<(), Fatal> {
     let folder = repo.root.join(dir);
+    // A file in the place of a folder of the path stops `create_dir_all` below
+    // with exit code 4, and nothing can be written under a file, so the check
+    // of the links has no work then.
+    let under_a_file =
+        fs::symlink_metadata(&folder).is_err_and(|e| e.kind() == std::io::ErrorKind::NotADirectory);
+    if !under_a_file {
+        crate::mv::refuse_links(repo, "eval run", [dir])?;
+    }
     fs::create_dir_all(&folder).map_err(|e| Fatal::Io(format!("cannot make `{dir}`: {e}")))?;
     if folder.is_dir() {
         Ok(())
@@ -2091,8 +2113,7 @@ pub(crate) fn write_result(
         .collect();
     // The text goes to a temporary file first. A hidden name that does not end
     // with `.json` is no result file, so no reader sees a half-written file.
-    let tmp = folder.join(format!(".{prefix}-{stamp}.{}.tmp", std::process::id()));
-    fs::write(&tmp, text.as_bytes())
+    let tmp = crate::mv::write_temp(&folder, text.as_bytes())
         .map_err(|e| Fatal::Io(format!("cannot write `{dir}`: {e}")))?;
     let result = place_result(&folder, &tmp, dir, prefix, &stamp);
     let _ = fs::remove_file(&tmp);
@@ -2102,22 +2123,12 @@ pub(crate) fn write_result(
 /// Replaces the result file `rel` (from the repository root) with the pretty
 /// text of `compact`. The text goes to a hidden temporary file in the same
 /// folder, and a rename puts it in place, so a reader sees the old file or the
-/// new one, never a half file.
+/// new one, never a half file. The new file has the mode of the old file.
 pub(crate) fn replace_result(repo: &Repo, rel: &str, compact: &str) -> Result<(), Fatal> {
+    crate::mv::refuse_links(repo, "eval run", [rel])?;
     let text = json::pretty(&json::parse(compact).map_err(Fatal::Io)?);
-    let path = repo.root.join(rel);
-    let tmp = path.with_file_name(format!(
-        ".{}.{}.tmp",
-        path.file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-        std::process::id()
-    ));
-    fs::write(&tmp, text.as_bytes())
-        .map_err(|e| Fatal::Io(format!("cannot write `{rel}`: {e}")))?;
-    fs::rename(&tmp, &path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        Fatal::Io(format!("cannot write `{rel}`: {e}"))
-    })
+    crate::mv::write_file(&repo.root.join(rel), &text)
+        .map_err(|e| Fatal::Io(format!("cannot write `{rel}`: {e}")))
 }
 
 /// Gives the temporary file its final name. A hard link never replaces a file
@@ -2183,6 +2194,26 @@ pub(crate) fn utc_time(secs: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn replace_result_keeps_the_mode_of_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("spec-dna-replace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::create_dir_all(root.join("evals")).unwrap();
+        let file = root.join("evals/result.json");
+        fs::write(&file, "{}").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o750)).unwrap();
+        let repo = Repo::discover(&root).unwrap();
+        replace_result(&repo, "evals/result.json", r#"{"a":1}"#).unwrap();
+        let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        let text = fs::read_to_string(&file).unwrap();
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(mode, 0o750);
+        assert!(text.contains("\"a\": 1"), "{text}");
+    }
 
     #[test]
     fn the_time_is_utc() {

@@ -5,7 +5,7 @@ This page lets you look up each key of `spec-dna.toml`, its default and its mean
 An unknown key is an error (exit code 3), so a typo cannot disable a rule without an error message. A key or a type name of 0.5 is also an error, and its message names the new name.
 
 ```toml
-spec-dna = "0.9.3"              # required: the pinned version
+spec-dna = "0.10.0"              # required: the pinned version
 profile = "standard"            # "lite", "standard" (default) or "strict"
 # default: all 16
 types = ["requirements", "decision", "rule", "procedure", "incident", "research"]
@@ -35,7 +35,7 @@ operations = ["valves", "sensors"]
 
 # optional: the release assets of the pin, and their SHA-256 sums
 [spec-dna-sha256]
-"spec-dna-0.9.3-x86_64-unknown-linux-gnu" = "<64 lowercase hexadecimal characters>"
+"spec-dna-0.10.0-x86_64-unknown-linux-gnu" = "<64 lowercase hexadecimal characters>"
 
 [rules]                         # severity overrides (profiles.md)
 drift = "error"                 # a rule group, or a code such as SD704
@@ -113,6 +113,9 @@ rules = { lint = "off" }        # severity overrides for this root
 [budgets]
 # characters that a document over its hard budget can grow in one change
 growth = 4000
+# characters that the amendment sections of an accepted decision can grow by
+# with no part in a budget comparison (no default)
+amendment-growth = 4000
 
 [budgets.requirements]          # characters of body text, per type
 soft = 10000
@@ -249,6 +252,7 @@ sonnet = "high"
 | `budgets.<type>` | table | see below | The `soft` and `hard` character budgets. |
 | `budgets.area` | table | none | The `soft` and `hard` character budgets of an area. With no table, no area has a budget. A field of 0, or an absent field, means no budget of that kind. See [Area budget](#area-budget). |
 | `budgets.growth` | integer | `4000` | The number of characters that a document over its hard budget in the base can grow in one change. Growth up to this number gives a warning (SD703), not an error (SD702). The default of 4,000 characters is about the size of one amendment. |
+| `budgets.amendment-growth` | integer | none | For an accepted decision, the number of characters that its amendment sections can grow by with no part in a budget comparison. With no key, they count as other text. See [The comparison with the base](#the-comparison-with-the-base). |
 | `lint.history-terms` | list of strings | `"previously"`, `"formerly"`, `"no longer"`, `"used to"`, `"was changed"`, `"before this change"`, `"after this change"` | The phrases that SD903 reports in a requirement. A list replaces the default phrases. An empty list means no phrase: SD903 then reports only dates, `round <n>` and `iteration <n>`. A phrase is not blank, and no phrase is listed twice. |
 | `lint.max-words` | integer | `30` | The word limit of a requirement sentence. A longer sentence gives a `sentence-length` warning. |
 | `context.budget` | integer | `8000` | The default budget of `spec-dna context`, in characters. Each later request of an agent carries the output again, so the default is small. |
@@ -283,9 +287,9 @@ sonnet = "high"
 
 This section gives the details of the keys that need more than a table cell.
 
-**`spec-dna`.** If the binary has a different version, some commands do not run. These commands are `check`, `classify`, `finish`, `accept`, `approve`, `refresh`, `evidence stamp`, `evidence run`, `eval run`, `import`, `init`, `status` and `next`. They print the install command and exit with code 3. The other commands print a warning.
+**`spec-dna`.** If the binary has a different version, some commands do not run. These commands are `check`, `classify`, `finish`, `accept`, `approve`, `refresh`, `evidence stamp`, `evidence run`, `eval run`, `import`, `adopt`, `init`, `status` and `next`. They print the install command and exit with code 3. The other commands print a warning.
 
-Each command but `upgrade` runs the binary of the pin instead, when each of these is true ([Keep 2 versions](guides/upgrade.md#keep-2-versions)):
+Each command but `upgrade`, `hook`, `outline`, `skill show`, `eval records` and `eval verdict --release` runs the binary of the pin instead, when each of these is true ([Keep 2 versions](guides/upgrade.md#keep-2-versions)):
 
 - The pin is 0.8.0 or later.
 - The pin is older than the binary.
@@ -301,7 +305,7 @@ In the checkout of spec-dna itself (a tree binary), SD503 does not count a chang
 - `acceptance`: SD927 to SD942
 - `rollup`: SD641 to SD649
 - `area-budget`: SD705 to SD707
-- `layers`: SD901 to SD904
+- `layers`: SD901 to SD904 and SD907
 - `changes`: SD905 and SD910 to SD926
 
 Some rules do not change other groups:
@@ -477,7 +481,7 @@ The layer `summaries` holds the summary of each area of the layer `requirements`
 
 A layer at level 0 needs no `linked-from`, because no layer is more stable than it. `research` and `incidents` keep `linked-from` entries, because a decision, a rule or a procedure names its source. `pending` lists `requirements` and `decisions`, because a requirement can name an open question and a decision can name the roadmap (SD901).
 
-For a project of fewer than 30 documents, also a new project, `init` writes the small graph. It has 7 of the 11 layers: `interfaces`, `procedures`, `research` and `summaries` are not in it. `layer add` adds a missing layer later.
+For a project of fewer than 30 documents, also a new project, `init` writes the small graph. It has 7 of the 11 layers: `interfaces`, `procedures`, `research` and `summaries` are not in it. If a detected root has the type `interface`, `procedure` or `research`, `init` adds that layer ([ADR 0052](adr/0052-the-layers-that-init-adds.md)). `layer add` adds a missing layer later.
 
 | Layer | `moves-to` | Level |
 | --- | --- | --- |
@@ -629,7 +633,7 @@ The rows `watch` and `size` skip the files that the tool writes, because a perso
 
 Thus an `upgrade` commit that changes only the generated lines gives no row `watch` or `size`. In the marker of a generated line, the version has digits and dots only, and the hash has hex digits only.
 
-These limits stay in 0.9.3:
+These limits stay in 0.10.0:
 
 - If a change deletes the line `spec-dna check --staged` of a hook file, or the whole hook `spec-dna`, no row and no other code reports it.
 - If `init` runs after a harness change, `CLAUDE.md`, `AGENTS.md` and `.claude/settings.json` count. The reason is that the lines and the entries are no longer the ones of the base.
@@ -955,16 +959,16 @@ The line is a soft rule: the agent can still consult the advisor. For the tests 
 [ADR 0003](adr/0003-distribution.md) (amendment "phase 2") gives the form of this table. Each release has the file `spec-dna-pin.toml`. It has the key `spec-dna` and the full table of that release. Save the file outside the repository, and run `spec-dna upgrade --pin-file ../spec-dna-pin.toml`. The command moves the pin and writes the table into `spec-dna.toml`. You can remove the lines of the targets that your project does not use.
 
 ```toml
-spec-dna = "0.9.3"
+spec-dna = "0.10.0"
 
 [spec-dna-sha256]
-"spec-dna-0.9.3-aarch64-apple-darwin" = "<64 lowercase hexadecimal characters>"
-"spec-dna-0.9.3-aarch64-pc-windows-gnullvm.exe" = "<...>"
-"spec-dna-0.9.3-aarch64-unknown-linux-gnu" = "<...>"
-"spec-dna-0.9.3-x86_64-apple-darwin" = "<...>"
-"spec-dna-0.9.3-x86_64-pc-windows-gnu.exe" = "<...>"
-"spec-dna-0.9.3-x86_64-unknown-linux-gnu" = "<...>"
-"spec-dna-0.9.3-x86_64-unknown-linux-musl" = "<...>"
+"spec-dna-0.10.0-aarch64-apple-darwin" = "<64 lowercase hexadecimal characters>"
+"spec-dna-0.10.0-aarch64-pc-windows-gnullvm.exe" = "<...>"
+"spec-dna-0.10.0-aarch64-unknown-linux-gnu" = "<...>"
+"spec-dna-0.10.0-x86_64-apple-darwin" = "<...>"
+"spec-dna-0.10.0-x86_64-pc-windows-gnu.exe" = "<...>"
+"spec-dna-0.10.0-x86_64-unknown-linux-gnu" = "<...>"
+"spec-dna-0.10.0-x86_64-unknown-linux-musl" = "<...>"
 ```
 
 - If the pin is the version of the binary, each command validates the table. Each key must be a release asset of that version: one of the 7 targets, with `.exe` for the 2 Windows targets. Each value must be 64 lowercase hexadecimal characters. A table error is a configuration error (exit code 3).
@@ -989,7 +993,7 @@ The default budgets are (soft and hard, in characters):
 - `incident` and `intent`: 6,000 and 12,000
 - `research` and `plan`: none. A plan of small tasks grows with the size of the change, and `finish` deletes it. `[budgets.plan]` sets a budget.
 
-A budget counts the Unicode characters of the body, without front matter and code blocks. The text of amendment sections counts.
+A budget counts the Unicode characters of the body, without front matter and code blocks. The text of amendment sections counts. The one exception is the comparison with the base under `budgets.amendment-growth` ([The comparison with the base](#the-comparison-with-the-base)).
 
 `soft = 0` disables SD701 and SD703 for a type. `hard = 0` disables SD702 and SD704, and it needs `soft = 0`, because a `hard` below `soft` is a configuration error (exit code 3). So `soft = 0` and `hard = 0` give a type no budget.
 
@@ -1005,6 +1009,17 @@ A document over the soft budget gives a warning (SD701). If it also grew against
 - A document that was over the hard budget in the base and did not grow gives a warning (SD704).
 
 A stub that `mv --stub` leaves and an index that `spec-dna index` generates have no budget. In a root with `enforce-budgets = false`, each of the 4 cases above gives SD704. `check --all` uses the same base, so a document that did not change does not give SD702. The profile sets the severity of each budget code ([docs/profiles.md](profiles.md)).
+
+### The comparison with the base
+
+The documents over the hard budget in the base are the debt. There is no debt file. With `growth = 0`, a document in debt cannot grow. Each budget comparison with the base ([ADR 0047](adr/0047-budget-debt-and-the-split-of-a-document.md)) follows these rules, also the comparison of an area:
+
+- Before it compares, `check` writes the renames of the diff into the links of the base text, as `mv` writes them. The size of the base is the larger one of its sizes before and after. Thus a `mv` of another document makes no budget finding new. A link that a person writes in another way than `mv` counts.
+- The renames come from the 2 trees: a moved document, section or requirement, a file with the same bytes at exactly 1 new path, a folder whose files all moved to 1 new folder, and the relative links of a moved document.
+- After a [type change that SD205 accepts](diagnostics.md#a-type-change-that-sd205-accepts), the headings that the change adds do not count.
+- With `budgets.amendment-growth`, the growth of the amendment sections of an accepted decision does not count, up to the value of the key. The growth over the key counts. So does the growth of the other text. The key applies to the budget of a document, not to an area. A decision that was under the hard budget in the base, and that only this growth puts over it, gives an SD704 that is not new.
+
+SD704 of a document in debt that did not grow is not new, also in the profile `strict`. The entry `SD704 = "error"` in `[rules]`, of the root or at the top level, changes this. Then an edit of the body text of a document in debt gives a new SD704 error, until the document fits. The entry `budgets = "error"` of the group and the profile do not do this. Split such a document with [`mv <doc> --split`](commands.md#mv).
 
 ### Area budget
 

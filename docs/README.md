@@ -6,7 +6,7 @@ This page lets you find each page of the documentation. It has 4 parts: start, d
 
 - [Install](install.md): install the binary on any platform, verify it, update it and remove it.
 - [Quickstart: your first change](quickstart.md): 1 change from the intent to `finish`, with each file typed by you.
-- [Adopt in an existing repository](guides/existing-repo.md): `init` on the current folders, the baseline and the gate.
+- [Adopt in an existing repository](guides/existing-repo.md): `init` on the current folders, the baseline, `adopt` for the binding rules and the gate.
 - [Examples](../examples/README.md): scripts that run spec-dna in a scratch repository, with their real output.
 
 ## Guides

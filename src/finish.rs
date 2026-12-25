@@ -2309,7 +2309,6 @@ pub fn write_plan(
     plan: &Plan,
 ) -> Result<(), WriteError> {
     let err = |message: String| WriteError { message };
-    let tmp_of = |p: &str| root.join(format!("{p}.spec-dna.tmp"));
     let mut tmps: Vec<std::path::PathBuf> = Vec::new();
     let cleanup = |tmps: &[std::path::PathBuf]| {
         for t in tmps {
@@ -2317,19 +2316,27 @@ pub fn write_plan(
         }
     };
     for w in &plan.writes {
-        let tmp = tmp_of(&w.path);
-        let made = tmp
+        // A new file with a name that is free: a link or a file that has a
+        // temporary name never takes the text.
+        let dir = root
+            .join(&w.path)
             .parent()
+            .map(std::path::Path::to_path_buf);
+        let made = dir
+            .as_deref()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|_| std::fs::write(&tmp, &w.new));
-        if let Err(e) = made {
-            cleanup(&tmps);
-            return Err(err(format!(
-                "cannot write `{}`: {e}; nothing changed. These files were to change: {}",
-                w.path,
-                list(plan.writes.iter().map(|w| w.path.as_str()))
-            )));
-        }
+            .and_then(|_| crate::mv::write_temp(dir.as_deref().unwrap_or(root), w.new.as_bytes()));
+        let tmp = match made {
+            Ok(t) => t,
+            Err(e) => {
+                cleanup(&tmps);
+                return Err(err(format!(
+                    "cannot write `{}`: {e}; nothing changed. These files were to change: {}",
+                    w.path,
+                    list(plan.writes.iter().map(|w| w.path.as_str()))
+                )));
+            }
+        };
         tmps.push(tmp.clone());
         if w.old.is_some()
             && let Ok(meta) = std::fs::metadata(root.join(&w.path))
@@ -2338,8 +2345,8 @@ pub fn write_plan(
         }
     }
     let mut done: Vec<&Write> = Vec::new();
-    for w in &plan.writes {
-        if let Err(e) = std::fs::rename(tmp_of(&w.path), root.join(&w.path)) {
+    for (w, tmp) in plan.writes.iter().zip(&tmps) {
+        if let Err(e) = std::fs::rename(tmp, root.join(&w.path)) {
             cleanup(&tmps);
             for d in &done {
                 match &d.old {

@@ -22,7 +22,7 @@ SD103 fix: Fix the `verified-by` path. The path must exist in the git tree.
 SD201 fix: Give each document a unique id. Remove the alias from all documents except one.
 SD203 fix: Use a slug key (groups of lowercase letters and digits, with a hyphen between groups). As an alternative, add the legacy pattern to `legacy-keys`.
 SD305 fix: Add the required section heading.
-SD402 fix: Name this id in the `supersedes` field of an active (or accepted) successor.
+SD402 fix: Name this id in the `supersedes` field of an active (or accepted) successor. A decision can also have a chain: each `superseded` decision names the one before it, and the last one is `accepted`.
 SD601 fix: Check the id. A bare token that names no document can be a typo, or plain text such as a ticket number.
 SD602 fix: Link to an existing heading anchor or requirement key.
 SD603 fix: A cross-repository reference resolves only against a pinned index of that repository. spec-dna does not support this yet.

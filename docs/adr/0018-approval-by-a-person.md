@@ -66,3 +66,7 @@ ADR 0006, ADR 0012 and ADR 0017 are accepted and locked, so this ADR does not ed
 - ADR 0017, the table of the profiles: `strict` also writes `protect-approvals = true`, and SD926 is a warning in each profile.
 
 ## Amendments
+
+### 2026-12-17
+
+[ADR 0053](0053-rules-that-match-a-query.md) amends this ADR. In `standard` and `strict`, the line holds a short form of the approval rule. Each skill holds the whole sentence.

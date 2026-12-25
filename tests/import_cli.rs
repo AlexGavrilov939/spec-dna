@@ -68,6 +68,33 @@ fn a_tree_that_is_not_clean_is_exit_code_1_also_with_dry_run() {
 }
 
 #[test]
+fn an_edit_that_git_hides_is_exit_code_1_and_keeps_the_file() {
+    for flag in ["--assume-unchanged", "--skip-worktree"] {
+        let repo = fx::speckit();
+        let tracked = repo.git_out(&["ls-files", "--", "specs"]);
+        let path = tracked
+            .lines()
+            .next()
+            .expect("a tracked spec file")
+            .to_string();
+        repo.git(&["update-index", flag, &path]);
+        repo.write(&path, "a local edit that no commit holds\n");
+        assert_eq!(status(&repo), "", "{flag}");
+        let (code, out, err) = import(&repo, &["speckit"]);
+        assert_eq!(code, 1, "{flag}: {out}{err}");
+        assert!(
+            err.contains("not clean") && err.contains(&path),
+            "{flag}: {err}"
+        );
+        assert_eq!(
+            repo.read(&path),
+            "a local edit that no commit holds\n",
+            "{flag}"
+        );
+    }
+}
+
+#[test]
 fn a_missing_tool_folder_is_exit_code_3_and_names_the_rule_and_the_versions() {
     let repo = fx::speckit();
     repo.git(&["rm", "-rq", ".specify"]);

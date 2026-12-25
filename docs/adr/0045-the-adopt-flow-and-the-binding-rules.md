@@ -114,3 +114,48 @@ A migration is done when all of these are true:
 This ADR amends no accepted text. ADR 0001, amendment of 2026-11-08 (0.2.0), item "Adoption", stays true: `init` never edits a document.
 
 ## Amendments
+
+### 2026-12-15: the interface of `adopt` and a line of `stats --order` (0.10.0)
+
+Status: accepted under the owner's word of 2026-12-16.
+
+The build made these choices of the interface. These rules apply in place of the named text:
+
+- "Without a terminal, the command needs `--answers`, else it stops with exit code 2": `--dry-run` also runs with no terminal. A run with nothing to ask needs neither option. Nothing to ask means: no candidate can get a type, no document in debt can be split, and `spec-dna.toml` holds the budget keys.
+- "The answers file is TOML": the file has up to 3 tables. `[types]` gives a type or `keep` for a document. `[split]` gives `split` or `keep` for a document. `[budgets]` has one key, `hold`, with the value `true` or `false`. A key of `[types]` or `[split]` names a document by its id, an alias or its path. A bad answers file is a usage error (exit code 2), as it is for `init`. These cases are bad: an unknown table, an unknown key, a key that names no document, and a type that the list does not offer. Each later step adds a table of its own.
+- `--json`: one object on one line. [docs/commands.md](../commands.md#the-object-of---json) gives the keys. These keys carry data that the text gives in words:
+  - A candidate has `named_by`: the instruction files that name it, or an empty list. It also has `word`: the word of the list in its file name or title, or `null`. These are the 2 signals of step 1.
+  - Each item of `changes` has `type`, the new type, next to `to`, the new path.
+  - `config_only` is `true` if the run writes only `spec-dna.toml`. It has the meaning of the same key of `import --json`.
+  - `order` holds `before` and `after` as `stats --order --json` gives them.
+- `stats --order`, the list of lines: a line `no budget` comes after the budget debt. It counts the documents that no budget debt can reach. These are a document of a type with no hard budget (by default `research` and `plan`) and a document with no valid type. The line gives their characters and names the 3 largest. A stub and a generated index do not count. The line also prints with 0 documents.
+  - `--json` gives the key `no_budget`, with `documents`, `characters` and `largest`.
+  - An entry of `largest`, and an item of `items`, has `path`, `type` and `characters`, as an item of `budget_debt` has. `type` is `none` for a document with no valid type.
+  - `--list` names each such document, the largest first, so `items` has `documents` entries. The list has no threshold and no reference size.
+
+Consequences:
+
+- Good: the budget debt does not look small when the largest documents of a corpus have no budget.
+- Good: a script reads the signals, the new type and the configuration run, and it does not parse English text.
+- Bad: `stats --order` has 1 more line, and `--list` can name many `research` documents.
+- Neutral: no new code and no new key of `spec-dna.toml`.
+
+### 2026-12-16: a limit for the rules and top files
+
+Status: accepted under the owner's word of 2026-12-16.
+
+This replaces "The rules in `context`" from "In 0.10.0" to "stubs by id", and "Bad: a rule over 6,000 characters is debt". [The share](../commands.md#the-share-of-the-rules-and-top-files) gives the detail.
+
+- The share is 1/RULE_SHARE of the budget that the tier `change` leaves. It is a half, and a constant. Only a half serves a rule of 3,000 characters in full at the default budget.
+- A first tier inside the share is in full. If a document of it then gets no line, the tier packs first.
+- Else each document is a short entry: the id and title, up to 12 headings and the title section, then the full text, while the share has room. Short entries pack first. An id line is never cut, so `used` can pass the budget.
+- One function gives the form and the characters to `context`, `stats --order` and `adopt`.
+
+Consequences:
+
+- Good: no rule or top file drops out of the output.
+- Bad: a short entry serves no section that matches `--query`.
+
+### 2026-12-17
+
+[ADR 0053](0053-rules-that-match-a-query.md) amends this ADR.

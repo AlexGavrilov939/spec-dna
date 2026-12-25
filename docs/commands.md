@@ -8,11 +8,12 @@ This page lets you look up each command of spec-dna, its options, its behavior a
 | --- | --- | --- |
 | `init` | Examine the repository, ask up to 14 questions, write `spec-dna.toml`, the adapters and the harness | [init](#init) |
 | `upgrade` | Move a project that pins 0.4.0 or later to the version of the binary, and move the pin | [upgrade](#upgrade) |
+| `adopt` | Put the binding documents of a project into the layers that are always served, with a proof | [adopt](#adopt) |
 | `import` | Move a project of Spec Kit 1.4.1 or OpenSpec 2.0.0 into the layout of spec-dna, with a proof | [import](#import) |
 | `check` | Run the controls of the gate | [check](#check) |
 | `evidence run` | Run the tests, and stamp the reports of the run | [evidence](#evidence) |
 | `evidence stamp` | Stamp the test reports with the hash of the code tree | [evidence](#evidence) |
-| `context` | Print the sections that an agent needs | [context](#context) |
+| `context` | Print the sections that an agent needs, or search the documents | [context](#context) |
 | `show` | Print a document, a section or a requirement | [show](#show) |
 | `outline` | Print the definitions of a code file with their line ranges | [outline](#outline) |
 | `new` | Write a document from a template, also the 3 documents of a change | [new](#new) |
@@ -26,6 +27,7 @@ This page lets you look up each command of spec-dna, its options, its behavior a
 | `classify` | Print the proposal of the class of a change, its moment and its reasons | [classify](#classify) |
 | `log` | Print the finished changes | [log](#log) |
 | `stats --sdlc` | Print the indicators of the playbook | [stats](#stats) |
+| `stats --order` | Print how ordered the corpus is | [stats --order](#stats---order) |
 | `layer add`, `layer list` | Add a layer to the configuration, or list the layers | [layer](#layer) |
 | `mv`, `history`, `index` | Move a document, move history sections, generate an index | [mv](#mv), [history](#history), [index](#index) |
 | `transcript` | Count the tokens and the reads of an agent transcript | [transcript](#transcript) |
@@ -42,6 +44,10 @@ spec-dna init --dry-run
 spec-dna upgrade --dry-run --pin-file ../spec-dna-pin.toml
 # write the move, then commit it as one change
 spec-dna upgrade --pin-file ../spec-dna-pin.toml
+# the candidates for binding rules and top files; writes nothing
+spec-dna adopt --dry-run
+# the plan, the proof and the moves of the answers file
+spec-dna adopt --answers ../adopt.toml
 # the plan and the proof of the move from Spec Kit; writes nothing (also openspec)
 spec-dna import speckit --dry-run
 spec-dna import openspec --skip-open   # the move from OpenSpec, with no open change
@@ -70,6 +76,7 @@ spec-dna log
 spec-dna log --since v0.6.0         # only the changes that finished after a revision
 spec-dna stats --sdlc               # the indicators of the playbook, from git and the files
 spec-dna stats --sdlc --group operations   # the same for the changes of a group of areas
+spec-dna stats --order --list       # how ordered the corpus is, with each item
 # a new layer in spec-dna.toml
 spec-dna layer add interfaces --types interface --moved-from intent
 spec-dna layer list                 # each layer, its level and its documents
@@ -154,13 +161,17 @@ Then `init` asks at most 14 questions, with the found values as defaults. Questi
 
 `--dry-run` shows this preview only. Without a terminal, `init` uses the defaults. `init` never edits a document. [init.md](init.md) gives the details.
 
+Before it reads the configuration, asks a question or reads an answer file, `init` checks each file that it can write, for each profile and each answer, and each folder in the path of these files: `spec-dna.toml`, `AGENTS.md`, `CLAUDE.md`, the agent files `.claude/agents/*.md` (also `model-team.md`), the skill files `.claude/skills/*/SKILL.md`, `.claude/settings.json`, `REVIEW.md`, `.github/workflows/spec-dna.yml`, `.github/workflows/agent-evals.yml`, `.pre-commit-config.yaml`, `.husky/pre-commit` and the starter files of the evals (`evals/` or `.spec-dna/evals/`). If one of them is, or goes through, a symbolic link, `init` names the link, asks no question, writes nothing and exits with code 1 ([Writes and symbolic links](#writes-and-symbolic-links)). This is true also for a link that points outside the repository, for a link that points to nothing, and with `--dry-run`, `--json`, `--non-interactive`, `--answers` and `--reconfigure`. The check does not wait for the answers, so a link at `REVIEW.md` stops `init` also when the answers do not write that file.
+
+The same check stops `init` with exit code 1 if one of these files, or an agent file or skill file of the project, exists and is not valid UTF-8 or cannot be read. The message names each such file, and `init` asks and writes nothing.
+
 `--approver <e-mail>` gives an approver for `[change] approvers`. The flag can repeat, and `--approver=<e-mail>` is the same. A new configuration and `--reconfigure` read it. The e-mail of an agent or a bot, such as `noreply@anthropic.com`, gives exit code 2 and writes nothing. The answers key `approvers` has the same effect. Without a flag, an answer or a person to list, `init` writes `approval = "base"` and a note ([init.md](init.md#the-approvers)).
 
 With a change policy other than `none`, the preview has a note with the `CODEOWNERS` line for the specs. `--json` has the field `codeowners`. `init` never writes the `CODEOWNERS` file.
 
 `init` writes these adapters:
 
-- one line of 400 bytes or fewer in `AGENTS.md`. In `standard` and `strict`, `init` writes it by default, also next to a `CLAUDE.md`. In `lite`, it writes it if the file exists or if neither file exists. The line names the 5 rules of the disciplines, `spec-dna skill show <name>` and the approval rule;
+- one line of 400 bytes or fewer in `AGENTS.md`. In `standard` and `strict`, `init` writes it by default, also next to a `CLAUDE.md`. In `lite`, it writes it if the file exists or if neither file exists. In `standard` and `strict`, the line names the search `context --query`, the read of a rule marked `not the text` with `spec-dna show <id>`, `spec-dna skill show <name>` and a short form of the approval rule. In `lite`, it names the 5 disciplines, `spec-dna skill show <name>` and the whole approval rule ([agents.md](agents.md#instruction-files));
 - one line in `CLAUDE.md`, unless `CLAUDE.md` imports such an `AGENTS.md`;
 - the skill `.claude/skills/spec-dna/SKILL.md` of the Claude Code adapter;
 - with the answer `agents-skills` (`standard` and `strict` only), these items:
@@ -408,7 +419,7 @@ With an absent or empty `[evidence] reports`, `evidence run` stamps nothing. Thu
 - After the program ends, the command prints this warning on stderr:
 
   ```text
-  spec-dna: warning: `evidence run` stamped nothing: `[evidence] reports` in spec-dna.toml is absent or empty; set it to the globs of the report files (docs/guides/test-reports.md#turn-the-reports-on-in-2-pull-requests)
+  spec-dna: warning: `evidence run` stamped nothing: `[evidence] reports` in spec-dna.toml is absent or empty; set it to the globs of the report files (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)
   ```
 
 - The exit code is the exit code of the program. A code outside 0 to 255 gives 1, and a signal that ends the program gives 1. A program that cannot start gives 4, with no warning.
@@ -445,9 +456,10 @@ The exit codes are:
 
 ```text
 spec-dna context <target>... [--path <file>]... [--budget <chars>] [--query <text>] [--group <name>] [--include-inactive]
+spec-dna context --query <text> [--budget <chars>] [--group <name>] [--include-inactive]
 ```
 
-`context` prints the sections that an agent needs, in this order:
+With no target and no `--path`, `context` needs `--query`, and it is a [search](#search-with-no-target). With a target or a `--path`, `context` prints the sections that an agent needs, in this order:
 
 1. The sections that `[conventions]` names for the type of each target ([show](#show)).
 2. The summaries of the areas that the request reaches, and the top documents above them (the tier `summary`, below).
@@ -467,6 +479,8 @@ spec-dna context <target>... [--path <file>]... [--budget <chars>] [--query <tex
 8. The `depends-on` targets at depth 1, and the linked accepted decisions as summaries.
 9. The other sections.
 10. The spec, the plan and the intent of each started change that names the path (the tier `change`, [below](#the-started-change-of-a-source-file)). This item applies only to a request with a code path, no document target and no `--query`. The tier packs first, and it comes last in the output.
+
+The rules and top files of item 3 have a share of the budget. They are in full only inside the share. Above it, each one is a short entry, or in full while the share has room. With `--query`, a rule or top file whose sections match the query comes first. No document of item 3 drops out of the output. [The share of the rules and top files](#the-share-of-the-rules-and-top-files) gives the rules.
 
 The tier `summary` ([design](dev/0.8.0.md#d56-context-the-tier-summary)) exists only in a project that has a roll-up document: a `summary`, or a `system` or `product` document with `rests-on` ([refresh](#refresh)). It serves the chain of the request:
 
@@ -504,7 +518,7 @@ The share of the tier is at most a half of the budget, and it never takes the ro
 
 Thus a project with many rules still gets the summary of an area. The comparison is with the same tree with no roll-up. The goal is that its rules lose at most the room of the best detail section and of the floor. A stub line that a rule keeps is no part of this loss.
 
-This is a goal, not a guarantee. The stub lines of the tier come first, so at a tight budget a rule can get no line and be absent from the output. A section is also in full or not. A rule that is not in full stays listed while the budget has room for its stub line.
+This is a goal, not a guarantee, because a section is in full or not. A rule is never absent from the output: if this order leaves a document of the first tier with no line, the first tier gets its room before item 1. The first tier also gets its room first when it is short entries ([The share of the rules and top files](#the-share-of-the-rules-and-top-files)).
 
 A summary is not in full at each budget:
 
@@ -545,7 +559,178 @@ In a document with requirements, the requirement sections come first, then the t
 
 If a section does not fit the budget, `context` lists its id, hash and size. Each section has its id and hash.
 
-With `--query` (the task in plain words), the sections that match its words come first. BM25 ranks them, without a network or a model. Use this option for long documents without requirement lists.
+With `--query` (the task in plain words) and a target, the sections that match its words come first. BM25 ranks them, without a network or a model. Use this option for long documents without requirement lists.
+
+The rank gives a section that matches more weight for each word of the query that the title of its document has. 2 words match if they are equal. They also match if the first one starts the second one, has 4 characters or more, and the second one has at most 3 more characters. If 1 of the 2 words has a letter outside ASCII, they also match if their common start has 4 characters or more, and each word has at most 3 more characters than it.
+
+`--query` uses at most 40 terms. `context` drops the function words and the repeats first, and then keeps the first 40 terms in the order of the query. With more terms, the text output has the line `<!-- N more terms of the query were not used (limit 40) -->` (for 1 term: `<!-- 1 more term of the query was not used (limit 40) -->`), and `--json` has the key `ignored_terms`, a number, after `query`. A query of 40 terms or fewer has neither. A term longer than 64 characters is cut to 64 characters for the match. The first line of the text output shows each term cut to 40 characters, with `...` after a cut term. In a search, the budget counts the line. With a target, the budget does not count it, as for the other comment lines.
+
+A `--query` can have no term: it has no word of 2 characters or more that is not a function word (for example, it is empty or it has only spaces). Nothing is ranked then, and the exit code is 0. In a search, the text output has the line `<!-- the query has no terms, so nothing was ranked -->`, and `--json` has the key `note` with the same text, after `query`. A search also keeps its line `no document matches the query`. A request with a target or a `--path` has no such line and no such key. A query with 1 term or more has neither the line nor the key.
+
+### The share of the rules and top files
+
+This rule applies to each request with a target or a `--path` ([ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md), amendment of 2026-12-16). A [search](#search-with-no-target) reads the share for its first list only.
+
+The first tier is item 3 of the list above: the rules and top files of the request. These documents keep their own rules and are not in the first tier: a document that a target names (an entry), and a document of the tier `summary`. A section that `[conventions]` names keeps its place.
+
+The share is `1/RULE_SHARE` of the budget that the tier `change` leaves. It is a half: 4,000 of the 8,000 characters of the default, with no tier `change`. It is a constant of the build. No key and no option change it.
+
+The full text of the first tier is the characters of its sections as `context` plans them. A section in full counts its header line and its text. A section that the plan only lists counts its stub line. With `--query`, a section that matches can be in full, so the query can change the full text.
+
+The first tier has one of 2 forms:
+
+- In full, when its full text fits in the share. `context` packs as before this rule, and the output does not change. If that packing leaves a document of the first tier with no line, the first tier packs again: in full, after the tier `change` and before all other sections. Only then does the output change.
+- Short entries, when its full text is over the share. Each document is a short entry, or it is in full when the share has room for it ([below](#the-packing-of-the-short-entries)).
+
+#### The short entry
+
+A short entry has up to 5 parts, in this order:
+
+1. The line of the document: ``- `<id>` <type>, <chars> chars: <title>``. `<chars>` is the size of the body, as in a search. A title of more than 80 characters is cut to 80, with `...` after it.
+2. The read line, with 2 spaces before it. It says that the entry is not the text, and it gives the command that reads the text:
+
+    ```text
+      not the text: read it with `spec-dna show rules/example`
+    ```
+
+    Each short entry of a first tier over its share has this line. A first tier inside its share has no read line.
+
+    An id with a character other than `A-Za-z0-9._/#:@+-` is in single quotes, so that a POSIX shell gives it to `show` as one argument. A `'` in the id is `'\''`. The code span has 1 backtick more than the longest run of backticks in the id. For the ids `a b` and ``a`b``:
+
+    ```text
+      not the text: read it with `spec-dna show 'a b'`
+      not the text: read it with ``spec-dna show 'a`b'``
+    ```
+
+    `show` does not find an id with a `#`, a `:` with no `/` before it, a `-` at the start, or `@` and 4 to 64 hex digits at the end. Quotes do not change that. Read such a document with `spec-dna show ./<path>`.
+3. The line of its headings: `sections: <heading>; <heading>; and <n> more`, with 2 spaces before it. The headings are those of the top level below the title: of the other sections of the document, those with the smallest level number (`##` comes before `###`). The line has at most 12 of them, in the order of the document, each cut to 40 characters with `...` after it. `and <n> more` counts the other headings of that level, and it is not there when there are none. A document with no such heading has no line of headings.
+4. Its title section: the first section of level 1, in full, with its header line, as `context` serves a section. This is the summary of the document. A document with no section of level 1, or with no text below its title, has none.
+5. Its sections that match the query ([below](#the-sections-that-match-the-query)), each with its header line, its text and an empty line, as the title section has. A request with no match has none.
+
+In the output, the short entries come after the sections of `[conventions]` and before all other sections, in the order of the layers, below this line:
+
+```text
+<!-- rules and top files in short; read the rest with `spec-dna show <id>` -->
+```
+
+#### The sections that match the query
+
+This rule applies to a request with a target or a `--path` and with `--query` ([ADR 0053](adr/0053-rules-that-match-a-query.md)). A rule or top file of the first tier matches when the query has 1 or more terms and 1 or more of its sections has a score above 0 in the rank of the request, as for any other document. A section that `[conventions]` names is not a match. With no `--query`, no document matches.
+
+The documents that match come first in the first tier, the best first: by the score of their best section, then in the order of the layers. A document that matches is served in one of 2 ways:
+
+- In full, when its full text, less its id line and its read line, fits in the room of the share.
+- Else in its short entry. Each of its sections that match is in the entry in full while the share has room, by score and then in the order of the document. A section that does not fit is not there, and a later section can fit. A title section that this step takes is in `matched`, and `title_section` is null.
+
+#### The packing of the short entries
+
+The first tier packs after the tier `change` and before all other sections, the sections of `[conventions]` included, in 5 steps:
+
+1. The line of each document and its read line. These lines are never cut. With many documents, they can be over the share and over the budget. `used` counts them, so `used` can be more than the budget.
+2. The documents that match, as [the sections that match the query](#the-sections-that-match-the-query) give. A document whose full text, less its 2 lines, fits is in full. Another document has its sections that match in its short entry.
+3. The line of headings of each document, in the order of the layers, while the share has room. A line that does not fit is not in the output, and a later line can still fit.
+4. The title section of each document that has one, in the same order and by the same rule. A title section that step 2 took is not there twice.
+5. The full text of each document that is still a short entry, in the same order and by the same rule. It costs its full text less the parts of its short entry.
+
+`used` counts each part, a section with its header line. The comment line above the short entries does not count, as for the other comment lines. When the line of a document goes because a section of the document is in the output for another reason, its read line goes with it.
+
+The short entries of the documents that match come first, in the order of step 2. The other short entries follow in the order of the layers.
+
+A document that step 2 or step 5 takes in full serves its sections as a first tier in full does, in their place in the output, and it has no short entry. A short entry serves no section but the parts above: no other section in full and no stub line. The line of omitted sections does not count its sections. The counts `sections in full` and `listed` of the first line do not count the short entries or their sections that match.
+
+The other sections pack as before, in the budget that the tier `change` and the first tier leave. For a code path with no document target and no `--query`, the first tier thus gets its room before the best detail section and the tier `summary`.
+
+Thus each document of the first tier is in each output, at each budget, `--budget 0` included.
+
+With `--json`, the key `short` holds the short entries, after `omitted`, `summary_by` and `changes`, and before `units`. Each item has these keys:
+
+- `id`, `type`, `title` (not cut) and `chars`;
+- `headings`: the headings of the line of headings, not cut, or an empty list with no such line;
+- `more`: the number of the headings of the top level that `headings` does not hold;
+- `title_section`: `id`, `hash`, `chars` and `text`, or `null` when the entry has no title section;
+- `matched`, after `title_section`: the sections that match, in their order, each with `id`, `hash`, `chars` and `text`. An item with no such section has no key `matched`.
+
+The items of `short` are in the order of the output. `--json` has no key for the read line. A document in full is in `units`, as before. A request with no short entry has no key `short`.
+
+#### The characters of each request
+
+`stats --order` and `adopt` give the characters that `used` counts for a first tier of the documents that are always served ([stats --order](#stats---order)), with the share of `context.budget`, no tier `change` and no `--query`. It is the full text when that fits in the share, else the characters of the 5 steps with no match. These include the read lines. The form is `in full` or `short entries`: `short entries` when 1 or more documents have a short entry. One function gives the number and the form to `context`, `stats --order` and `adopt`, and it runs no request.
+
+A request with the same first tier, the same share and no match gives the same short entries, and at most the full text in the form `in full`. A request can differ in these cases:
+
+- a target adds the rules and top files whose `applies-to` matches it, and a target that names one of these documents takes it out of the first tier;
+- the tier `summary` takes a `product` or `system` document with `rests-on`;
+- `--query` can change the full text and add sections that match, and `--budget` and the tier `change` change the share.
+
+### Search with no target
+
+`context --query` with no target and no `--path` finds the documents for a task or a question ([ADR 0046](adr/0046-search-with-no-target.md)). It prints no section text, but the text of the best section of each rule or top file that matches ([below](#the-rules-and-top-files-that-match-in-a-search)). Read another section with `spec-dna show <id>#<anchor>`. The output has these lists:
+
+| List | Content | Limit |
+| --- | --- | --- |
+| `rules for each target` | Each rule with no `applies-to` or with the entry `**`, and each top file with the entry `**`, as [`stats --order`](#stats---order) counts them. Each item also has the headings of its sections. When the list is [in short](#the-first-list-in-short), each item also has the read line | None |
+| `summaries` | The summaries that match | 3 |
+| `documents` | The other active documents that match | 10, or up to 15 when the scores are close |
+| `inactive documents` | The inactive documents of each type that match, with no `--include-inactive` | 3 |
+| `research and on-request documents` | The `research` documents and the documents of the layers with `context = "on-request"` that match | 3 |
+
+Each item has the id, the type, the size in characters and the title of its document. These rules apply:
+
+- A document is in 1 list at most.
+- The score of a document is the score of its best section. Documents with the same score come by id.
+- The anchor of an item is that of the best section below the title. If only the title section matches, the item has no anchor.
+- `documents` lists its first 10 documents. After the 10th, it adds each next document with a score of 90% or more of the score of the 10th, up to 15 documents in all. No key or option changes these numbers.
+- An inactive document has the status `superseded`, `retired`, `rejected` or `closed`. The search ranks it together with the active documents, so the scores do not change with `--include-inactive`.
+- With no `--include-inactive`, an inactive document is only in `inactive documents`, also when it is a summary, a `research` document or a document of an `on-request` layer.
+- With `--include-inactive`, an inactive document is in the list of its kind, by its score, and the list `inactive documents` is not in the output.
+- The line of an inactive document ends with its status and its successors, as a stub line does: ``[<status>; successor: `<id>`]``, or `[<status>]` with no successor.
+- A stub of `mv` and a generated index are in no list.
+- `--group` keeps its meaning, and one line counts the documents of another area that match, the inactive ones too.
+- The output stays inside `context.budget`, or `--budget`. The lines of the documents come first, then the sections of the part that match, and the headings take the room that is left ([The budget of a search](#the-budget-of-a-search)). One line says how many lines did not fit. The line does not count a section that does not fit. The first line and the note lines, the line of the term limit included, are always there. The first line is short: it shows at most 40 terms.
+- The lines of the documents of `rules for each target` are always there too, also over the budget ([ADR 0046](adr/0046-search-with-no-target.md), amendment of 2026-12-16), with their read lines. A search keeps its lists, its lines and its rank. The new part takes no place in a list.
+- The note `no document matches the query` is not in the output when a document of `rules for each target` matches.
+- A query of function words only matches nothing. The first list is still there.
+- The same input gives the same output.
+
+`--json` has `version`, `entries` and `paths` (both empty), `query`, `budget`, `used` and `estimated_tokens`. In place of `units`, it has the lists `always`, `summaries`, `documents` and `on_request`. Each item has `id`, `type`, `title` and `chars`. An item of `always` also has `headings`. Each other item also has `anchor`, which is empty for an item with no anchor. `--json` has no key for the read line. When a section is in the part below, `--json` also has the key `matched`, after `always`. When the query has no term, `--json` has the key `note` after `query`, with the text of the note. A request with a target has no such note.
+
+The items of `inactive documents` are in `documents`, after the active items. So, with no `--include-inactive`, `documents` holds up to 18 items: up to 15 active ones and up to 3 inactive ones. The item of an inactive document, with or without `--include-inactive`, also has `status` and `successors`, in this order, after `chars`. `successors` is the list of the ids of the documents that name it in `supersedes`, and it is empty if there is none. It is the same list that a unit of `context --json` with a target gives. An item of an active document has neither field.
+
+`used` is the number of characters of the text output after its first line.
+
+#### The first list in short
+
+The first list is in short when the full text of its documents is over the share of the budget of the search. The budget of the search is `--budget` or `context.budget`, and the share is the same as for a request with a target ([The share of the rules and top files](#the-share-of-the-rules-and-top-files)). In short, each item of `rules for each target` has the read line after its line and before its line of headings:
+
+```text
+- `rules/example` rule, 5852 chars: Example
+  not the text: read it with `spec-dna show rules/example`
+  sections: Step 00; Step 01; and 9 more
+```
+
+The lines of the first list and their read lines are never cut. When the full text of the first list fits in the share, the read lines are not there and the list is as before.
+
+#### The rules and top files that match in a search
+
+A document of `rules for each target` matches when the list `documents` of the same request would hold it. It has the score of its best section. It takes no place in `documents`, so `documents` does not change. This means that the document is one of the first 10, or one of the first 15 with 90% or more of the score of the 10th document. A search ranks each document of the first list alone.
+
+The output has a new part after the first list and before `summaries`, below this line:
+
+```text
+<!-- rules and top files that match the query -->
+```
+
+The part has one section for each document that matches: the section of its anchor, or its title section when only the title section matches. The best document comes first: by score, then by id. Each section has its header line, its text and an empty line, as `context` serves a section. The tier in the header is `rule` for a rule and `applies` for a top file. A search with no such document has no part.
+
+`--json` has the key `matched` after `always`: the sections of the part in their order, each with `id`, `hash`, `chars` and `text`. A search with no such section has no key `matched`.
+
+#### The budget of a search
+
+The budget has 3 steps:
+
+1. The lines of the documents, as before. The lines of the first list and their read lines are never cut.
+2. The sections of the part that match, in their order, each while it fits in the room that is left. A section that does not fit is not there, and a later section can fit. The comment line of the part is paid with its first section.
+3. The lines of headings, with the room that is left.
 
 ### The summary of a source file: 4 rules
 
@@ -1754,7 +1939,7 @@ change dose: class routine, proposal higher-risk (moment code)
 With `--json`, the output is one object:
 
 ```json
-{"version":"0.9.3","base":"3f2a9c1b7e0d4a11...","changes":[{"slug":"dose","class":"routine","proposal":"higher-risk","moment":"code","below":true,"implements":null,"rows":[{"row":"watch","floor":"higher-risk","text":"`ci/test.yml` matches `ci/**` of `watch-paths`","path":"ci/test.yml","glob":"ci/**"}]}],"diff":null,"notes":[]}
+{"version":"0.10.0","base":"3f2a9c1b7e0d4a11...","changes":[{"slug":"dose","class":"routine","proposal":"higher-risk","moment":"code","below":true,"implements":null,"rows":[{"row":"watch","floor":"higher-risk","text":"`ci/test.yml` matches `ci/**` of `watch-paths`","path":"ci/test.yml","glob":"ci/**"}]}],"diff":null,"notes":[]}
 ```
 
 `base` is a commit, or `null`. `class` is a string, or `null` for an intent with no valid `class`. `below` is true when the class (`routine` when it is not set) is below the proposal. `implements` is the id of a field that counts, else `null`.
@@ -1858,9 +2043,12 @@ Exit codes: 0 done; 2 usage; 3 configuration, or a `--since` that is not a commi
 
 ```text
 spec-dna stats --sdlc [--group <name>]
+spec-dna stats --order [--list] [--json]
 ```
 
-`stats --sdlc` prints the leading and the lagging indicators of the playbook under the playbook names. It reads the history of git and the committed files. It reads no working tree, no pull request data and no clock. The one exception is the count of the proof states. With `[evidence] reports` and a code of the group `proof` on, `stats` also reads the report files from the disk. `stats` without `--sdlc` is a usage error (exit code 2).
+`stats` has 2 forms. It needs `--sdlc` or `--order`, not both. With neither, it is a usage error (exit code 2). This section gives `--sdlc`, and [stats --order](#stats---order) gives `--order`.
+
+`stats --sdlc` prints the leading and the lagging indicators of the playbook under the playbook names. It reads the history of git and the committed files. It reads no working tree, no pull request data and no clock. The one exception is the count of the proof states. With `[evidence] reports` and a code of the group `proof` on, `stats` also reads the report files from the disk.
 
 The command rebuilds the life of each change from the commits that touched its `intent.md`, `spec.md` and `plan.md`:
 
@@ -1968,7 +2156,47 @@ With `--json`, the output is one object with the 16 indicators of the table, in 
 - `count` is the number of changes that the value counts. For the 2 leading Test indicators, it is the number of result files and incidents. For the share of partial evidence, it is the number of requirements that need evidence. It is `null` for an indicator that git cannot give.
 - `reason` is `null` for a full value. Each `null` value has a reason.
 
-Exit codes: 0 done; 2 usage, an unknown group, or no `--sdlc`; 3 configuration; 4 git.
+Exit codes: 0 done; 2 usage or an unknown group; 3 configuration; 4 git.
+
+### stats --order
+
+`stats --order` shows how ordered a corpus is. It reads the files of the working tree and git, as `check` and `context` do. So a change that is not committed counts. It uses no model. It has no threshold, and its exit code is no gate. It has no `--group`, `--since` or `--base` option.
+
+```text
+budget debt: 2 documents, 3100 characters over the hard budget
+  requirements: 1 document, 2000 characters
+  decision: 1 document, 1100 characters
+no budget: 3 documents, 91000 characters; largest: research/survey.md (88000), research/log.md (2100), research/notes.md (900)
+always served: 3 documents, 5200 characters
+  each request: 1630 characters, short entries
+coverage: 2 of 3 active requirements pinned by a summary (66.7 percent)
+unread requirement lines: 2
+```
+
+| Line | Value | An item of `--list` |
+| --- | --- | --- |
+| Budget debt | The documents over the hard budget of their type, and the number of characters above it, by type. These are the documents that get SD702, SD703 or SD704 when they are compared with a base. A stub, a generated index and a document with no valid type have no budget. | The path, the characters and the budget of the document |
+| No budget | The documents that no debt can reach. They are the documents of a type that has no hard budget (by default `research` and `plan`) and the documents with no valid type (SD303). A document with no valid type has no budget at all. A `[budgets.<type>]` table can give a hard budget to a type, or take it away. The line gives the number of these documents and their characters. It names the 3 largest by characters, each by its path (a tie goes by path). The line does not count a stub or a generated index. The line also prints with 0 documents (`no budget: 0 documents`). | Each document of this line, the largest first. The path and the characters of the document |
+| Always served | The documents that `context` serves to each target, and their characters. These are each rule in any layer that is not inactive, with no `applies-to` or with the entry `**`, and each top file with the entry `**`. A document of a layer with `context = "on-request"` is not one of them. The line below it, `each request`, gives the characters that `context` gives these documents in each request, and the form: `in full` or `short entries` ([The share of the rules and top files](#the-characters-of-each-request)). This line has no threshold either. | The path and the characters of the document, in the order of the layers |
+| Coverage | The share of active requirements that a `summary` pins. An active requirement is a requirement of an `active` document of the type `requirements`, `interface` or `rule`. A stale pin counts, and `check` reports the stale text. A summary can pin only a requirement of a source layer of the roll-up (the layer `requirements`, or the layers that [`rolls-up`](config.md#the-key-rolls-up) names). So a requirement of a `rule` or `interface` document outside these layers lowers the share, and no correct pin changes that. With no active requirement, the line is `coverage: n/a (no active requirement)`. | The id of each requirement that no summary pins |
+| Unread requirement lines | The lines with a `legacy-keys` token that `check` does not read as a requirement: the data of SD806. A line counts one time, also when the SD806 message counts 2 tokens of it. Without `legacy-keys`, the number is 0. The number does not change with the severity of SD806. | The path, the line and the first token |
+
+A character is a character of the body of a document, as for the budgets.
+
+With `--json`, the output is one object with one key for each line:
+
+```json
+{"budget_debt":{"documents":2,"over":3100,"types":[{"type":"requirements","documents":1,"over":2000},{"type":"decision","documents":1,"over":1100}]},"no_budget":{"documents":3,"characters":91000,"largest":[{"path":"research/survey.md","type":"research","characters":88000},{"path":"research/log.md","type":"research","characters":2100},{"path":"research/notes.md","type":"research","characters":900}]},"always_served":{"documents":3,"characters":5200,"per_request":{"characters":1630,"share":4000,"mode":"short"}},"coverage":{"pinned":2,"requirements":3,"percent":66.7},"unread_requirements":{"lines":2}}
+```
+
+- `over` is a number of characters above the hard budget. `characters` is a full size.
+- `per_request` is the line `each request`: `characters`, `share` (the share of `context.budget` in characters) and `mode` (`full` or `short`). It comes after `characters`, and before `items` with `--list`. The example has the share of a half. For a first tier over its share, `characters` counts the read lines of the short entries. `per_request` has no query, so it counts no section that matches.
+- `percent` is `null` with no active requirement.
+- With `--list`, `budget_debt`, `no_budget`, `always_served` and `unread_requirements` have an array `items`, and `coverage` has an array `unpinned` of requirement ids.
+- An item of `no_budget` and an entry of its array `largest` have `path`, `type` and `characters`. `type` is `none` for a document with no valid type. With `--list`, `items` has one entry for each document of the line, so it has `documents` entries. The 3 entries of `largest` are the largest of them.
+- An item of `budget_debt` has `path`, `type`, `characters`, `hard` and `over`. An item of `always_served` has `path` and `characters`. An item of `unread_requirements` has `path`, `line` and `token`.
+
+`stats --order` warns on a pin mismatch. Exit codes: 0 printed; 2 usage; 3 configuration; 4 git.
 
 ## layer
 
@@ -2007,6 +2235,8 @@ The command refuses these cases with exit code 2. It writes nothing, and the fil
 - A `types` list that `--types` must grow and that the command cannot edit in place, such as a list on many lines.
 - A value that is not valid. Examples are a name with a character other than a letter, a digit, `-` or `_`, and an unknown type. Other examples are a numeric option with a value that is not a number, and a `--dir` that leaves the root. A `--keep` or `--context` value that is not in the list is not valid. `--files` with `--dir` is not valid, and a folder that another layer has is not valid.
 - A file layout where the new table has no place, for example `layers = { ... }` as an inline table of the root.
+
+A path of `spec-dna.toml` or of the skill that is, or goes through, a symbolic link gives exit code 1 ([Writes and symbolic links](#writes-and-symbolic-links)). The command writes nothing then.
 
 The command reads its own result before it writes it. The result must give the layers that the command expects. The command writes the skill before `spec-dna.toml`. If the folder of the skill cannot be written, it exits with code 4 and the configuration stays as it was.
 
@@ -2057,6 +2287,8 @@ With `--json`, the output is one object with the keys `declared`, `layers`, `doc
 ```text
 spec-dna mv <from> <to> [--stub]
 spec-dna mv <doc-id>#<key or anchor>... <doc-id or path> [--type <type>]
+spec-dna mv <doc> --type <type>
+spec-dna mv <doc> --split [--dry-run]
 ```
 
 The first form moves a document with `git mv`. It adds the old id to the `aliases` of the document, and it changes the relative links to the document. `--stub` leaves a stub at the old path for tools that read a file by its path. The stub has the front matter `moved-to`, no id and no budget.
@@ -2082,24 +2314,116 @@ These rules apply to a split:
 
 - Requirements move only into a requirements, interface or rule document.
 - Each moved section of `HEAD` keeps its old id as an alias: `<old-id>#<anchor>` in the `aliases` of the destination.
-- Each moved requirement whose id is in `HEAD` gets an inline marker `<!-- aliases: ... -->` with that id. A key that is new in the uncommitted change gets no alias.
+- Each moved requirement whose id is in `HEAD` gets an inline marker `<!-- aliases: ... -->` with that id, and with each other name of it in `HEAD` through an alias of the document. A key that is new in the uncommitted change gets no alias.
 - The rows of `companion-sections`, such as a coverage table, move with their requirements. If a row names a key that moves and a key that stays, `mv` refuses the move.
 - Each moved section leaves its heading in the source, with a one-line pointer to its new place.
-- Links to a moved key or section follow it. This rule also applies in accepted decisions, because a link destination is not locked text.
+- Links to a moved key or section follow it. This rule also applies in accepted decisions: SD405 [allows the destination of a rename](diagnostics.md#the-links-of-a-locked-text).
 - A decision keeps its locked text. Only its amendment and history sections move, into a research document. `mv` lists the moved amendments that can change the outcome. These amendments are candidates for a new decision that supersedes the old one.
 
 Before `mv` changes a file, a preservation check compares the result with the current tree:
 
 - each requirement has the same hash (without link destinations);
 - each requirement id resolves to the same requirement;
-- the locked text of an accepted decision does not change;
+- the locked text of an accepted decision does not change, and each of its link destinations is the old one or the one of the rename (SD405);
 - there is no new error.
 
 If a check fails, `mv` changes nothing. It names each requirement that the move changes, and it exits with code 1.
 
+The move of a whole document checks the same rule of SD405 before it writes.
+
+`mv` does not write or move through a symbolic link. This rule applies to each form of `mv`, to `--dry-run` of `--split` and to `index`. If a path that `mv` writes is, or goes through, a symbolic link (for example, a layer folder that is a link to a folder outside the repository), or leaves the repository, `mv` names the path and exits with code 1. It changes no file and no index entry.
+
+`mv`, `index` and `adopt` write each file through a new temporary file next to it, with a name that no file has, and then rename it. A link or a file at an old temporary name, such as `<name>.spec-dna.tmp`, does not take the text and does not change.
+
 The check does not count SD641 and SD642, because a move can change what a summary must pin. `mv` writes no pin. It prints one line that names each roll-up document that the move makes stale, for example ``roll-up: the move changes the frontier of summaries/a, summaries/b``. The line also says what to do next. `--json` has the list `summaries`, only if the list is not empty.
 
 A move inside one area makes no summary stale, because each pin resolves through the alias and the hash stays. A move to another area makes stale the summary of each area that the move leaves or enters. Edit each such summary, then run `refresh` ([refresh](#refresh)).
+
+The third form changes the type of one document. In the second form, `--type` is the type of a new destination.
+
+- It writes the type, and it adds a level 2 heading for each section that the new type requires and that the document does not have, such as `## Rules` for a rule. The heading goes below the title, before the first text.
+- The place of a file can give its old type. Then the file moves to the folder of the layer of the new type, the old id becomes an alias, and the relative links follow the file. A file whose place gives no type stays, and `mv` writes its `type` line.
+- The status stays. A document with no status gets the first status of the new type.
+- For a document in force, SD205 accepts only the directions of [its table](diagnostics.md#a-type-change-that-sd205-accepts). Another direction gives a new SD205, so `mv` writes nothing. In the profile `lite`, SD205 is a warning, and `mv` writes such a change unless another new error follows.
+- A root of one type is a place that gives the old type. The file moves to [another root](#the-new-root-of-a-type-change).
+
+Before `mv` changes a file, it checks the planned tree against the current tree. Each id, alias and requirement resolves to the same target. Each requirement that the new type adds is a list item of the text. The locked text of each accepted decision stays, and an accepted decision keeps its type. There is no new error of `check`, for example SD702 for a document that is not in force and is over the budget of the new type, or SD203 for a bold list item whose key is not a slug. If a check fails, `mv` changes nothing and exits with code 1. The check does not run the change checks, such as SD917 and SD921: run `check` after the command.
+
+With `--json`, the field `kind` is `type`. A type change prints one line for each change, such as `type: procedure -> rule`. The object has these fields, in this order: `kind`, `from`, `to`, `alias`, `files`, `alias_dropped` (the dropped alias, or `null`), `type` (the new type), `lines` (a list of the lines of the change, as the text prints them) and, only if the list is not empty, `summaries`.
+
+### The new root of a type change
+
+A root of one type cannot hold another type, so the file moves. `mv` takes the first root that can hold the document. The mixed roots come first, in the order of `spec-dna.toml`, then the roots of the new type. `mv` never edits `spec-dna.toml`.
+
+The path in the new root follows these rules:
+
+- A mixed root takes the file into the folder of the layer of the new type. A root of the new type takes it at its top.
+- The path below the old root stays. For example, `docs/procedures/release.md` becomes `docs/rules/release.md`.
+- If another document would have the same path, the folders of the old root come first in the path: `docs/rules/procedures/release.md`. A `README` or `index` file at the top of a root also gets these folders, so it does not become the `README` of a layer. Below a layer of `requirements`, such a folder is an area.
+
+The document keeps what the old root gave it:
+
+- The status stays. `mv` writes a `status` line if the new root does not give the same status. It writes the status itself for a word that only the `status-map` of the old root reads.
+- The old id stays as an alias. An old id that names 2 documents or more (SD201) is no alias. It names another document after the move, and the output says so. Move that other document only after this change is merged. In the same change, `check` reads the old id as that document and gives SD205.
+- The new type decides the required sections of the new root.
+
+`mv` stops with exit code 2 in these cases:
+
+- The project has no mixed root and no root of the new type. Add `[[roots]]` with `type = "mixed"` in a change of its own.
+- The layer of the new type has no folder, or the new path is excluded from the roots.
+- The new root has no `legacy-keys` pattern for a requirement key of the document. Add the pattern to that root.
+
+### The forms of a link destination
+
+`mv` changes a link destination in a document that moves, and in a document that links to the moved file or section. The same rules apply to the moves of `mv <doc> --type`, `mv --split` and `adopt`. A destination is read in these forms:
+
+- in angle brackets, also with a space: `[x](<../a b.md>)`;
+- with percent-encoding in any case of the hex digits (`%20`, `%2F`, `%2f`, `%C3%A9`);
+- with an anchor: `[x](a.md#steps)`;
+- with a title: `[x](a.md "t")` and `[x](<a.md> 'title')`;
+- as a reference definition: `[x]: <a.md>` and `[x]: a.md "t"`;
+- as an image: `![i](a.md)`;
+- with parentheses in the name: `[x](a(1).md)` (balanced parentheses), `[x](<a(1).md>)` and `[x](a%281%29.md)`.
+
+`mv` reads as a link what `check` reads as a link. It finds each destination with the reader of Markdown that `check` uses, and with no reader of its own. So it follows the forms that Markdown allows, such as:
+
+- a destination on the line after `[x](` or after `[r]:`, also in a block quote (`>`, also `> >`) or in a list item, and a tab after `[r]:`;
+- a reference definition in a block quote or in a list item, and after a lone CR;
+- a backslash escape in the destination: `[x](a\(1\).md)`, `[x](a.md\#steps)` and `[x](a.md\?q=1)`. `check` reads `\#` and `\?` as the start of the anchor or of the query, and so does `mv`. An escaped `\#` or `\?` of an anchor or a query that `mv` does not change stays as it is. The new path keeps the escape style of the old path where it can, and it has a `%` code where it cannot. The link resolves in each case. `mv` writes the anchor of a moved section with no backslash. A leading `./` of the old path does not stay: the new path is written with no `./`.
+
+A text that looks like a link in a code span, in a code block (a fence of 3 or more backticks or tildes, or an indent of 4 spaces) or in an HTML block is no link, so `mv` does not change it and does not list it.
+
+If `check` reads a link and `mv` cannot find the bytes of its destination, and the move would change that link, `mv` does not skip it. It stops with exit code 1, names the file, the line of the source document and the destination, and changes no file. An example is a destination with an HTML entity (`a&amp;b.md`). Write the link in a plain form, and run the command again. In the locked text of an accepted decision, this stop applies too.
+
+`mv` decodes the destination to a path before it compares the path with the moved file. It writes the new path in the style of the old destination: it keeps the angle brackets, the anchor and the title. If the old destination has percent-encoding, the new path has it too, with the case of the old hex digits and `%2F` for each slash if the old destination has `%2F`. A character of the new path that needs no escape stays as it is. A new path with a space gets `%20` in a destination with no angle brackets.
+
+In the locked text of an accepted decision, a destination in each of these forms is a rename in the same cases as a plain destination. `mv` changes a destination that does not name the moved file or section in no byte.
+
+If a document that `mv`, `index`, `history`, `finish` or `refresh` must read as text is not valid UTF-8, the command stops with exit code 4 and names each path. For `refresh`, this holds for the documents that you name or that `--all` takes. `refresh <id> --holds` does not stop for a summary of that document that is not valid UTF-8, unless you name the summary. It changes no file. A write would change each byte that is no UTF-8 into the replacement character (U+FFFD). Convert the file to UTF-8, commit, and run the command again.
+
+A new line that `mv` writes in a document has the line end of that document. If each line of the document ends with CRLF, each new line has CRLF. A document with LF only, with a mix of line ends, or with a lone CR keeps its line ends. This holds for `mv <doc>`, `--type`, `--stub`, a section move and `--split`.
+
+If a document that `mv` must edit starts with a byte order mark (BOM), the command stops with exit code 4, names the path and changes no file. This covers the moved document, the document of a type change, the destination and the source of a section move, and each document whose link the move changes. The reader of the front matter does not read a front matter after a BOM, so an edit would damage the file. Remove the BOM, commit, and run the command again. A BOM file that the move does not edit is no reason to stop.
+
+### Split a document by its sections
+
+The fourth form splits one document by its level 2 sections ([ADR 0047](adr/0047-budget-debt-and-the-split-of-a-document.md)). It takes one document and no destination.
+
+- Each level 2 section, with its subsections, is one part. Each part moves into a new document `<file name>-<anchor>.md` beside the source, with a number if the name is taken. The move is the one of the second form.
+- A new document gets the headings that its type requires and that the section does not have, such as `## Rules` for a rule.
+- A decision gives only its amendment and history sections. They move into research documents in the folder of the layer `research`.
+- A section of `companion-sections` is no part, because its rows move with their requirements. A section that is empty, or that holds only the pointer of an earlier move, is no part.
+- The command prints one line for each part, with its characters, then the size of the source before and after. It marks each size over the hard budget. It asks no question: run it with `--dry-run` first to read the parts. `--dry-run` runs the same checks and writes nothing.
+- It checks all parts before it writes a file. If a check fails for one part, it changes nothing and exits with code 1. So does a document with no section to move.
+- A part is a text on its own. A reference that a part uses (`[x][k]`) needs its definition (`[k]: a.md`) in the same file. If the definition is in another section, the command copies it, with its destination for the new place, to the end of each file that uses the label. A footnote (`[^1]`) is the same: the command copies its definition with its continuation lines.
+- The reader of Markdown compares labels with case folding (`Straße` and `STRASSE` are one label) and one space for each run of white space, and `mv` uses the same rules. If a label has 2 definitions, the first one wins in the source, and the copy in each part is that one. The part gets the same destination that it had in the source.
+- If a text moves into a document that has the same label with another destination, the command stops with exit code 1, names the label and the 2 files, and changes no file. With the same destination, it copies nothing. A reference that the command cannot put right stops the move in the same way.
+- A section that has a twin with the same heading (`## Same` two times) has an anchor of its own in the source (`same-1`). In its new part it has the anchor that its heading has there (`same`). The pointer and each link that the command writes use that anchor.
+- A new part of the type `research` has a line that says where the part was split from: `This text was split from [Big](big.md). The rest of the text is there.` A part of another type has no such line.
+- To choose other parts or other names, use the second form.
+- `--split` with a second argument, `#`, `--type`, `--stub` or `--json` is exit code 2. So is `--dry-run` with another form of `mv`.
+
+In `strict`, a part that is over its hard budget is a new error SD704.
 
 ## refresh
 
@@ -2162,7 +2486,9 @@ If no layer has the type `research`, `history` stops with exit code 2 and change
 spec-dna index <dir or file> [--replace]
 ```
 
-`index` writes a generated index of the documents under a directory. The index has one row for each entry, with its name, title and status. A cell with no text, such as a missing status, is written as `| |`. `--replace` replaces a file that a person keeps manually. Then the links to a section of the old file that names an entry go to the entry. `check` reports a stale or manually edited index (SD610).
+`index` writes a generated index of the documents under a directory. The index has one row for each entry, with its name, title and status. A cell with no text, such as a missing status, is written as `| |`. `--replace` replaces a file that a person keeps manually, also a file that git ignores: without it, `index` stops with exit code 2 and changes nothing, because the text of an ignored file is in no commit. Then the links to a section of the old file that names an entry go to the entry. `check` reports a stale or manually edited index (SD610).
+
+The new destination is no rename, so `index` does not write it into the [locked text](diagnostics.md#the-links-of-a-locked-text) of an accepted decision. The link stays, and `index` prints a `note:` line that names the file, the line and the destination. With `--json`, the line goes to stderr. `index` does not replace an accepted decision: it changes nothing and exits with code 1.
 
 `index` gives the file the type of its place, as `check` reads it. The type is one of these:
 
@@ -2465,7 +2791,7 @@ Save the file of `--pin-file` outside the repository, for example in the folder 
 
 `upgrade` always reads and checks this file. The key `spec-dna` must be the version of the binary, and `[spec-dna-sha256]` must have valid sums. If not, `upgrade` exits with code 3. A project that has `[spec-dna-sha256]` needs the flag when the pin changes. A project with no table gets the table from the file, and the report says so.
 
-`upgrade` reads the committed tree (`HEAD`), and it starts only from a clean tree. A staged change, an unstaged change and an untracked file that git does not ignore give exit code 1. The message gives the count and the first 5 paths. It also tells how to keep the work: stash the changes with `git stash -u`, run `spec-dna upgrade`, commit its paths, then run `git stash pop`. A repository with no commit also gives exit code 1. `--dry-run` has the same rules.
+`upgrade` reads the committed tree (`HEAD`), and it starts only from a clean tree. A staged change, an unstaged change and an untracked file that git does not ignore give exit code 1. A tracked file with the git flag `assume-unchanged` or `skip-worktree` counts when its text on disk is not the committed text, because `git status` does not list such an edit. The message gives the count and the first 5 paths. It also tells how to keep the work: stash the changes with `git stash -u`, run `spec-dna upgrade`, commit its paths, then run `git stash pop`. A repository with no commit also gives exit code 1. `--dry-run` has the same rules.
 
 `upgrade` computes the whole plan in memory, runs the proof, and writes nothing before the proof passes. It does these 7 steps and stops at the first failure:
 
@@ -2616,7 +2942,7 @@ If the plan writes a file that holds an older advisor rule, one `note:` line nam
   - the configuration that `upgrade` leaves has an absent or empty `[evidence] reports`;
   - a tracked file calls `evidence run` or `evidence stamp`.
 
-  It names each such file: ``note: `[evidence] reports` is empty, and these files call `evidence run` or `evidence stamp`: <files>; `evidence run` runs its program and stamps nothing, and `evidence stamp` exits with code 3 (docs/guides/test-reports.md#turn-the-reports-on-in-2-pull-requests)``. A call is a line with the words `evidence` and `run`, or `evidence` and `stamp`, with only spaces or tabs between them. A letter, a digit, `-` and `_` are parts of a word. A line whose first text is `#` or `//` is a comment and does not count.
+  It names each such file: ``note: `[evidence] reports` is empty, and these files call `evidence run` or `evidence stamp`: <files>; `evidence run` runs its program and stamps nothing, and `evidence stamp` exits with code 3 (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)``. A call is a line with the words `evidence` and `run`, or `evidence` and `stamp`, with only spaces or tabs between them. A letter, a digit, `-` and `_` are parts of a word. A line whose first text is `#` or `//` is a comment and does not count.
 
   Markdown files, `spec-dna.toml` and the files below `.spec-dna/` do not count. The search reads words, not a parsed command, so read each file that the note names. With an empty plan, the note does not show.
 
@@ -2676,10 +3002,214 @@ These limits apply:
 
 - A link from a file that is not a document stays as it is. Examples are `README.md`, an instruction file and a file outside the roots. The link goes to a moved file. `upgrade` counts these links (`outside_links`) and does not rewrite them. `check` does not read them. Search for the old paths, and fix the links.
 - A link to a folder stays too, if the folder of a change moves or the document that the folder gives changes (`folder_links`).
+- In the locked text of an accepted decision, `upgrade` writes only the destination of a [rename](diagnostics.md#the-links-of-a-locked-text). Another link stays, also when its old destination is then broken. The report has a `note:` line for each one.
 - A file with CRLF line endings that moves gets the new block of `aliases` with LF line endings. `mv` does the same.
 - `git log --follow` can lose the history of a small change that `upgrade` moves, because the same commit edits its front matter and links. [The upgrade guide](guides/upgrade-0.5.md#commit-the-result) gives the advice.
 - If the first write step fails, empty folders can stay. Git does not show them.
 - `status`, `next` and `finish` read a lifecycle base that pins a version before 0.6.0 with the rules of 0.6. `check` does not.
+
+## adopt
+
+```text
+spec-dna adopt [--dry-run] [--answers <file>] [--json]
+```
+
+`adopt` puts the binding documents of a project into the layers that `context` serves to each target, and it holds the budget debt. Run it after `init`, on a clean tree (a file with the git flag `assume-unchanged` or `skip-worktree` and an edit is not clean). The reasons are in [ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md) and [ADR 0047](adr/0047-budget-debt-and-the-split-of-a-document.md).
+
+This version has 2 steps: [binding rules and top files](#candidates), then [budget debt](#budget-debt).
+
+`adopt` does these things in sequence:
+
+1. It reads the committed tree (`HEAD`).
+2. It lists the candidates and the documents in debt.
+3. It takes an answer for each change: from the terminal, or from the answers file.
+4. It builds the whole plan and proves it.
+5. It writes. It moves a file with `git mv` and stages each file that it writes.
+
+It never commits, never deletes a document and never changes `AGENTS.md` or `CLAUDE.md`. It changes `spec-dna.toml` only in [a run of its own](#the-budget-keys).
+
+| Option | Meaning |
+| --- | --- |
+| `--dry-run` | Print the candidates, the plan of the answers and the proof, and write nothing |
+| `--answers <file>` | Take the answers from a TOML file, and ask no question |
+| `--json` | Print [one JSON object](#the-object-of---json) in place of the text |
+
+`--json` asks no question, so it needs `--answers` or `--dry-run`.
+
+Without a terminal, `adopt` needs `--answers` or `--dry-run`. In other cases it stops with exit code 2. It needs none if no candidate can get a type, no document in debt can be split and the budget keys are written.
+
+If 1 document or more of the committed tree is not valid UTF-8, `adopt` stops with exit code 1, also with `--dry-run`, and writes nothing. The message names the path of each such document. A write would change each byte that is no UTF-8 into the replacement character (U+FFFD). Convert the file to UTF-8, commit, and run `adopt` again.
+
+### Candidates
+
+A candidate is a document with 1 or both of these signals:
+
+- `AGENTS.md` or `CLAUDE.md` at the top of the repository names it, by its path or by a link.
+- Its file name or title has a word of the word list.
+
+The list shows the candidates with 2 signals first, then by path. Each entry gives the id, the type, the status, the size, the signals and the offered types.
+
+The word lists are whole words in any case. The English list always applies. The list of the `language` of the project applies too.
+
+| Language | Words |
+| --- | --- |
+| English | `invariant`, `invariants`, `principle`, `principles`, `rule`, `rules`, `guideline`, `guidelines`, `convention`, `conventions`, `constitution`, `glossary`, `terminology`, `terms`, `architecture` |
+| `de` | `invarianten`, `prinzipien`, `grundsätze`, `regeln`, `richtlinien`, `konventionen`, `glossar`, `terminologie`, `architektur` |
+| `es` | `invariantes`, `principios`, `reglas`, `convenciones`, `glosario`, `terminología`, `arquitectura` |
+| `fr` | `principes`, `règles`, `glossaire`, `terminologie` |
+| `pt` | `invariantes`, `princípios`, `regras`, `convenções`, `glossário`, `terminologia`, `arquitetura` |
+| `ru` | `инварианты`, `принципы`, `правила`, `соглашения`, `глоссарий`, `терминология`, `архитектура` |
+| `ja` | `不変条件`, `原則`, `規約`, `ルール`, `用語集`, `アーキテクチャ` |
+| `zh` | `不变量`, `原则`, `规则`, `规范`, `术语`, `架构` |
+
+A word of `ja` and `zh` matches anywhere in the file name or title. For another language, only the English list and the instruction files count.
+
+A document that has another name is not on the list. Name it in the answers file.
+
+### Offered types
+
+| The document | Offered types |
+| --- | --- |
+| A `procedure` in force | `rule`, `requirements`, `interface` |
+| A `requirements` document in force | `rule`, `interface` |
+| A `rule`, an `interface` or a `decision` in force | none: it keeps its type |
+| A document that is not in force | `rule`, `product`, `system`, `terms` |
+| A `product`, `system` or `terms` document with no `applies-to`, or at another place than its top file | its own type |
+
+These limits apply:
+
+- `product`, `system` and `terms` need a layer with a top file of that name, and the root has no such file yet.
+- A document with requirements gets no top type.
+- A document that is not in force and is over the hard budget of a type cannot get that type. Split it first with `spec-dna mv <doc>#<section> <new doc>`.
+- A document in a root of one type moves to [another root](#the-new-root-of-a-type-change). The list shows why a document cannot move.
+- An inactive document, a stub, a generated index and a document of a change are no candidates.
+- `types` of `spec-dna.toml` and the layers limit the list.
+
+### Budget debt
+
+The debt is the set of documents over their hard budget. `adopt` lists each one with its size, its budget and the number of level 2 sections that can move. It does not split a document on its own.
+
+For each document that you select, `adopt` splits it as [`mv <doc> --split`](#mv) does: one new document for each level 2 section. A decision keeps its locked text, so only its amendment and history sections move, into a research document. A link of a locked text to a moved section takes the new place.
+
+These documents need no change, and a `note:` line names each one:
+
+- a document that is not over its hard budget;
+- a document with no section that can move.
+
+These splits cannot be made, and they [stop the run](#the-change-and-the-proof):
+
+- the split of a document that the same run gives another type. In 1 change, `check` gives SD205 for a type change with a split. Set the split to `keep`, merge the type change, then split the document;
+- a split that fails a check. In `strict`, for example, a part over the hard budget is a new SD704.
+
+In `lite` and `standard`, a part over the hard budget is debt, and a `note:` line names it.
+
+#### The budget keys
+
+`adopt` writes `growth = 0` and `amendment-growth = 4000` into the table `[budgets]`. It keeps an `amendment-growth` that the file has. The meaning of the keys is in [config.md](config.md).
+
+A change of `spec-dna.toml` is a pull request of its own (SD503). So the documents change first. A run with a document change does not write `spec-dna.toml`, and the output says so. A run with no document change writes only `spec-dna.toml`. Merge the documents before you commit `spec-dna.toml`: on 1 branch, `check --base` sees both and gives SD503.
+
+`adopt` adds the keys under a `[budgets]` header, or adds the table at the end of the file. For another form of the budgets, such as an inline table, it writes nothing, prints the 2 lines and exits with code 1.
+
+### The answers file
+
+The answers file is TOML with up to 3 tables. A key of `[types]` or `[split]` names a document by its id, an alias or its path. A document that the file does not name gets no change. Keep the file outside the repository, or commit it: an untracked file makes the tree not clean.
+
+| Table | Value |
+| --- | --- |
+| `[types]` | A type, or `keep` for no change |
+| `[split]` | `split`, or `keep` for no change |
+| `[budgets]` | `hold = true` writes [the budget keys](#the-budget-keys) |
+
+```toml
+[types]
+"procedures/coding-rules" = "rule"
+"docs/notes/glossary.md" = "terms"
+"procedures/release" = "keep"
+
+[split]
+"requirements/billing" = "split"
+
+[budgets]
+hold = true
+```
+
+A key that names no document, and a type that the list does not offer, stop `adopt` with exit code 2. A second run can read the same file: the old path resolves by the alias of the move. A file whose old id was [no alias](#the-new-root-of-a-type-change) is the exception. Its old path names no document, so remove that line.
+
+### The change and the proof
+
+`adopt` changes each type as [`mv <doc> --type`](#mv) does. Thus it adds the required headings, and it moves a file whose place gave its old type, also out of a root of one type. The plan shows the new path. It moves a `product`, `system` or `terms` document to the top file of its root and gives it `applies-to: ["**"]`. From a root of another type, the top file is the one of the [new root](#the-new-root-of-a-type-change). It edits each link to a moved file in the documents.
+
+The answers are one request. If a change of the answers cannot be made or fails a check, `adopt` writes nothing and exits with code 1. It names each such document with the reason under `Cannot apply`. Set each one to `keep` and run `adopt` again. In a terminal, answer with no type or no split. In `strict`, for example, a procedure with a bold requirement and no test cannot become a rule (SD608). A dry run shows the same result. A document that needs no change, such as one that has the type already, does not stop the run.
+
+`adopt` checks the selected documents in the sequence of their paths, each with the documents that passed before. So if 2 documents have the same id (SD201) and both would move, the second one fails. Set it to `keep`, and move it [after this change is merged](#the-new-root-of-a-type-change).
+
+The proof of the plan is this, for the changes of both steps together:
+
+- Each id and alias still resolves.
+- Each requirement still resolves to the same requirement, also by each alias of its document.
+- Each accepted decision keeps its locked text and, by SD405, its links.
+- `check` has no new error.
+
+`adopt` writes only a plan that passes. The proof does not read a link in a file that is a symbolic link, so `check` can give SD102 for such a link after `adopt`.
+
+In a locked text, `adopt` changes a link destination only for a rename of the change. It keeps each other link, even if the link then finds no file, and a `note:` line names it. An example is a link to 1 of 2 documents that have the same id.
+
+`adopt` follows a link in each form that [`mv`](#mv) follows ([The forms of a link destination](#the-forms-of-a-link-destination)).
+
+If a document becomes a rule, and 1 line or more of it have a token of a `legacy-keys` pattern that `check` does not read as a requirement, `check` gives SD806 for it, and `stats --order` counts these lines as unread. This is the case for a document with no list item that starts with a bold key. A `note:` line names each such document, with the number of its lines, the first 5 line numbers of the new file and the token of each. If SD806 is off in the configuration, the line does not say that `check` gives SD806. Write each requirement as a list item that starts with its bold key. `--json` has the line in `notes`.
+
+The line ends and the first character of a file stay as they are in the committed text. With `core.autocrlf = true`, `adopt` writes the line ends of the committed text, so a CRLF file on disk gets LF. If a file has CRLF at each line end, the lines that `adopt` adds have CRLF, also in a part of a split. If a file that `adopt` must edit starts with a byte order mark (BOM), the command stops, changes no file and names the file. The exit code is 1, and it is 4 for a document that a `[split]` answer splits. This holds for a note that links to a moved file too: `adopt` changes its link, so it must edit it. A link that `check` reads and that `adopt` cannot write stops `adopt` with exit code 1 ([The forms of a link destination](#the-forms-of-a-link-destination)). A split follows the rules of [Split a document by its sections](#split-a-document-by-its-sections) for the definitions of references and for the anchors of sections with a twin. The reader of the front matter does not read a front matter after a BOM. Remove the BOM, commit, and run `adopt` again.
+
+A document in force that becomes a rule over the budget of a rule is budget debt, and `check` gives no error for it ([SD704](diagnostics.md#budgets-sd701-to-sd704)). Requirements that move into `rules` or `interfaces` change a high-risk layer, but a requirements document that becomes a rule or an interface keeps each key, so `check` gives no SD917 and no SD921 for the move. A document whose bold items `check` first reads as requirements after the move, such as a procedure, does give them, and in `strict` they are errors. Then write a `higher-risk` intent first.
+
+### Output
+
+The output has these parts:
+
+- the candidates and the budget debt;
+- `Changes`, with one line for each document and for each file with an edited link;
+- or `Cannot apply`, with the reason of each document, and no `Changes`;
+- a `note:` line for each thing that you must still do, such as an old path that `AGENTS.md` names;
+- [`stats --order`](#stats---order) before and after the changes. A run with `Cannot apply` does not print it.
+
+The line `each request` of `stats --order` after the changes gives the characters that `context` will give the rules and top files for each target in each request. `adopt` computes it from the plan, with the answers, before it writes and also in a dry run. When the plan changes documents and this line says `short entries` (their full text is over the share), a `note:` line warns:
+
+```text
+note: the rules and top files for each target have 52000 characters in full, over the share of 4000; each request gets them as short entries, 3080 characters
+```
+
+The full text is over the share of [The share of the rules and top files](#the-characters-of-each-request), so `context` serves each of them as a short entry. The example has the share of a half. A run that changes no document gives no such note. `--json` has the note in `notes`, and the numbers in `per_request` of `order.after`.
+
+#### The object of `--json`
+
+With `--json`, stdout has one object on one line. An error message of exit code 2, 3 or 4, and of a tree or a path that stops the run, goes to stderr as without `--json`.
+
+| Key | Value |
+| --- | --- |
+| `version` | The version of spec-dna |
+| `dry_run` | `true` with `--dry-run` |
+| `written` | `true` if the run wrote files |
+| `candidates` | For each candidate: `path`, `id`, `type`, `status` (or `null`), `characters`, `named_by` (the instruction files that name the document, or an empty list), `word` (the matched word of the list in its file name or title, or `null`), `offers`, and `blocked` with `type` and `reason` |
+| `debt` | For each document over its hard budget: `path`, `id`, `type`, `characters`, `hard`, and `sections` that can move |
+| `budgets_held` | `true` if `spec-dna.toml` holds the debt before the run |
+| `changes` | For each document that changes its type: `path`, `to` (the new path), `type` (the new type) and the `lines` of the change |
+| `splits` | For each split: `path`, `parts`, and the characters `before` and `after` |
+| `config_only` | `true` if the run writes only `spec-dna.toml`, as in [`import --json`](#import) |
+| `edited` | The other files that change for their links |
+| `failed` | For each change that cannot be made: `path` and `reason`. It is not empty only with exit code 1 |
+| `notes` | The texts of the `note:` lines |
+| `order` | `before` and `after`, each as [`stats --order --json`](#stats---order) |
+
+If `failed` is not empty, `changes`, `splits` and `edited` are empty, `config_only` is `false`, and `after` is equal to `before`.
+
+| Code | Meaning of `adopt` |
+| --- | --- |
+| 0 | A write, a dry run, or nothing to change |
+| 1 | A change of the answers that cannot be made or fails a check, also in a dry run. A tree that is not clean, a repository with no commit, or a path that git ignores or that goes through a symbolic link |
+| 2 | Usage error: no terminal and no `--answers`, `--json` with no `--answers` and no `--dry-run`, a bad answers file, a type that the list does not offer, or an option that `adopt` does not have |
+| 3 | No project, a bad `spec-dna.toml`, or another pin |
+| 4 | A git or write error |
 
 ## import
 
@@ -2689,7 +3219,7 @@ spec-dna import speckit|openspec [--dry-run] [--skip-open] [--areas <file>] [--k
 
 `import` moves a project of Spec Kit or OpenSpec into the layout of spec-dna, in one diff that a person can read. It reads the layouts of Spec Kit 1.4.1 and OpenSpec 2.0.0. On 2026-12-11, it also imported a small project of Spec Kit 1.5.0 and of OpenSpec 2.3.0. The reasons are in [ADR 0014](adr/0014-import.md).
 
-It needs a project that `init` made. Without `spec-dna.toml` it stops with exit code 3 and says `run spec-dna init first`. It reads the committed tree (`HEAD`), and it starts only from a clean tree, also with `--dry-run`. It computes the whole plan in memory, runs the proof, and then writes. It never deletes a file and never commits. A second run after the commit prints `spec-dna import: nothing to change`.
+It needs a project that `init` made. Without `spec-dna.toml` it stops with exit code 3 and says `run spec-dna init first`. It reads the committed tree (`HEAD`), and it starts only from a clean tree (as for `upgrade`, an edit in a file with `assume-unchanged` or `skip-worktree` is not clean), also with `--dry-run`. It computes the whole plan in memory, runs the proof, and then writes. It never deletes a file and never commits. A second run after the commit prints `spec-dna import: nothing to change`.
 
 | Option | Meaning |
 | --- | --- |
@@ -2719,7 +3249,7 @@ The current truth gets `status: active`. A source can already be a document of t
 
 The import changes no sentence. A line that the target rejects stops the proof. For example `- **SC-001**: ... MUST ...` gives SD203, because the key is no slug and no legacy key. The message names the line and 2 fixes: add the pattern to `legacy-keys`, or remove the bold key in the source and commit.
 
-A link that is broken in the source gives SD102, and it stays broken. The plan edits each relative link of a moved or written file so that it goes to the same file. It also edits each link of a document of the project to a moved file. A link of a file that is no document stays, and the report counts it.
+A link that is broken in the source gives SD102, and it stays broken. The plan edits each relative link of a moved or written file so that it goes to the same file. It also edits each link of a document of the project to a moved file. In the locked text of an accepted decision, `import` writes only the destination of a [rename](diagnostics.md#the-links-of-a-locked-text). Thus a link to a source outside the roots stays, and the report has a `note:` line for it. A link of a file that is no document stays, and the report counts it.
 
 The plan can need a change of `spec-dna.toml` (the legacy key `FR-{n}`, an area of `--areas`, or a type that the `types` list lacks). In this case, the first run writes only that file, because SD503 rejects it together with other files. Commit it in a pull request of its own, and run the command again. An open feature or an open change becomes a draft intent, spec and plan. A draft needs no approval, so it gives no SD910.
 
@@ -2796,11 +3326,25 @@ The message names the file, the rule and the supported version. An `openspec/` f
 | Code | Meaning |
 | --- | --- |
 | 0 | Success. For `check`: no new error (with `--all`: no error). For `eval run`: the pass rate is at least `min-pass-rate`. `hook` always exits with 0. `classify` always exits with 0 when it prints, also for a class below its proposal |
-| 1 | `check` found a new error (with `--all`: any error). `evidence stamp` found an unreadable report or no report. `evidence run` stamped a program that exited with another code or refused to stamp (with no `[evidence] reports`, [evidence run](#evidence-run) exits with the code of its program). The preservation check of `mv`, `history` or `index` refused the change. The guard of `refresh` refused a document. A step of `finish` stopped. `approve` made no approval commit (a refusal, an artifact that has the approval already, or a commit that a hook changed). `accept` refused (an edit that `HEAD` does not have, a change with no plan or no intent, or a changed code). `upgrade` or `import` refused or its proof failed. The pass rate of `eval run` is below `min-pass-rate` |
-| 2 | Usage error. Also `evidence run` with no `--` or with no program after it, or `outline` with no path. Also `transcript --change` or `--prices` with no `--cost`, or `transcript --expect` with `--cost`. Also a `transcript --change` that is not a name of a change, or a prices file of `transcript` that is not valid. Also a refusal of `layer add` (it changes nothing). Also an unknown `--group` of `status`, `stats` or `context`. Also a `classify` with `--group` or with a slug that is not the name of a folder, or `stats` without `--sdlc`. Also an unknown id or an unknown harness arm of `eval run`. Also `--arms` with no arm or more than 3, `--arms` with `--ab`, or `--no-isolate` with `--arms` or `--harness`. Also a `--compare` that is not 2 arms of its files, or an `index` of a place that gives no type. Also a `refresh` with `--all` and `--holds`, with no id, or with an id that is not a roll-up document. Also a `finish` with a `--holds` id that is no due roll-up document. Also a `new summary` of an area that has no folder. Also a `new` or `mv` into an area that differs from a name of `areas` only in case. Also an `import` with a missing layer for a type that it writes or for `--keep research` |
+| 1 | `check` found a new error (with `--all`: any error). `evidence stamp` found an unreadable report or no report. `evidence run` stamped a program that exited with another code or refused to stamp (with no `[evidence] reports`, [evidence run](#evidence-run) exits with the code of its program). The preservation check of `mv`, `history` or `index` refused the change. `mv` also refused a link that it cannot move safely: a destination with an HTML entity, a section that moves with a label that the file defines 2 times with different text, or a footnote that clashes with one of the target. It writes nothing. The guard of `refresh` refused a document. A step of `finish` stopped. `approve` made no approval commit (a refusal, an artifact that has the approval already, or a commit that a hook changed). `accept` refused (an edit that `HEAD` does not have, a change with no plan or no intent, or a changed code). `upgrade`, `import` or `adopt` refused or its proof failed. The pass rate of `eval run` is below `min-pass-rate`. A path that a command writes is, or goes through, a symbolic link, or leaves the repository (see [Writes and symbolic links](#writes-and-symbolic-links)). |
+| 2 | Usage error. Also `evidence run` with no `--` or with no program after it, or `outline` with no path. Also `transcript --change` or `--prices` with no `--cost`, or `transcript --expect` with `--cost`. Also a `transcript --change` that is not a name of a change, or a prices file of `transcript` that is not valid. Also a refusal of `layer add` from [its list](#layer-add) (it changes nothing). Also an unknown `--group` of `status`, `stats` or `context`. Also a `classify` with `--group` or with a slug that is not the name of a folder, or `stats` with neither or both of `--sdlc` and `--order`, or `stats --list` without `--order`. Also an unknown id or an unknown harness arm of `eval run`. Also `--arms` with no arm or more than 3, `--arms` with `--ab`, or `--no-isolate` with `--arms` or `--harness`. Also a `--compare` that is not 2 arms of its files, or an `index` of a place that gives no type. Also a `refresh` with `--all` and `--holds`, with no id, or with an id that is not a roll-up document. Also a `finish` with a `--holds` id that is no due roll-up document. Also a `new summary` of an area that has no folder. Also a `new` or `mv` into an area that differs from a name of `areas` only in case. Also an `import` with a missing layer for a type that it writes or for `--keep research` |
 | 3 | Configuration error: no valid `spec-dna.toml`, a different version pin (see [The binary of the pin](#the-binary-of-the-pin)). Also an unknown base revision (for `log`: an unknown `--since`), or no git repository. No valid `spec-dna.toml` includes these cases: 2 names in `areas` that differ only in case, and `evidence stamp` with no `[evidence] reports`. They also include a glob of `[evidence] reports` that is absolute or has `..`, and `[evidence] reliable-for` other than `none` with no `reports`. For `check`: also a base that pins a version before 0.4.0, or that `upgrade` cannot plan. For `upgrade`: also a form that it cannot edit, or a bad `--pin-file`. For `finish`: also an `accepted` change with no base. For `import`: no project, an unknown layout or a bad file of `--areas`. For `eval run`, `--ab` and `--arms`: also an invalid eval or an estimate above the cap. Also a stop by the cap or by the floor of free space, or a `claude` that is absent. For `eval verdict --compare`: a file that is no result of `eval run --arms`, or a run of one eval in one arm that 2 files hold |
-| 4 | Git or file system error. For `finish`: a write failed, and the message lists the files. For `approve`: the commit failed, and the file has its old text. For `import`: a failed `git mv` or write, and the message gives the commands that restore the tree. For `eval run`: the temporary folder, the copy, the base commit or the result file. For `evidence run`: the program cannot start. For `evidence stamp`, `evidence run` and `check --reports`: a folder of reports that exists and cannot be read |
+| 4 | Git or file system error. For `finish`: a write failed, and the message lists the files. For `approve`: the commit failed, and the file has its old text. For `import`: a failed `git mv` or write, and the message gives the commands that restore the tree. For `adopt`: a failed `git mv` or write. For `mv`, `index` and `history`: a document that is not valid UTF-8, and for `mv` a document with a byte order mark and a link to the moved file (`adopt` exits with 1 for a document that is not valid UTF-8). For `eval run`: the temporary folder, the copy, the base commit or the result file. For `evidence run`: the program cannot start. For `evidence stamp`, `evidence run` and `check --reports`: a folder of reports that exists and cannot be read |
 | 5 | A target names no document, section or requirement. For `context`, a positional target with no extension that has the first folder of a document id also counts, as a mistyped id. Other targets with a `/` or an extension are code paths. For `refresh`: an id names no document. For `finish`, `next`, `classify`, `approve` and `accept`: no folder for the slug, and for `approve` also no file of the artifact. For `transcript --cost`: `--change` names no change. For `outline`: a path has `..`, is outside the repository, or names no file |
+
+### Writes and symbolic links
+
+Each command that writes a file in the repository checks each path before its first write. If a path is, or goes through, a symbolic link, or leaves the repository, the command names the path and the link, writes no file and exits with code 1. The rule applies to `init`, `upgrade`, `adopt`, `import`, `new`, `layer add`, `refresh`, `mv`, `history`, `index`, `approve`, `accept`, `finish`, `evidence stamp`, `evidence run`, `eval pack` and `eval run`. `eval pack` checks the folder `<[evals] dir>/pack` and each file in it. `eval run` checks the folder of its results and the file of `--resume` before the first run. `evidence run` runs its program before the check. When the refusal comes, the program has run, and no report gets a stamp.
+
+With `--dry-run`, `init`, `upgrade`, `adopt`, `import`, `finish` and `mv <doc> --split` check too, so their preview is the preview of a write. The other commands check only when they write.
+
+A dangling symbolic link at the path of a document, inside a document root, is an exception. A command that reads the corpus (for example `check`, `mv` and `history`) fails at that read with exit code 4 and the name of the path, and writes nothing. The check above does not run then.
+
+`upgrade` and `import` with a `spec-dna.toml` that is a symbolic link stop when they parse the configuration, with exit code 3, and write nothing. The check above does not run then.
+
+The exit code of a path that leaves the repository, with `..` or as an absolute path, depends on where the path comes from. A path that the command takes as an argument, and that must be a document id, a folder below a root or a folder below the repository, gives exit code 2 (usage error). These are `new`, `eval run --out`, `eval run --resume`, and `index` or `history` with a path that is under no document root. `mv` gives exit code 2 for a destination that is under no document root, such as `/abs/x.md` or `../../../x.md`, and exit code 1 for a destination that starts under a root and leaves the repository with `..`, such as `docs/../../x.md`. `history` gives exit code 2 for the same 2 destinations (`/abs/x.md` and `../../../x.md`). For a destination such as `docs/../../x.md` or `../x`, and a project with a layer for the type `research`, the preservation check of `history` stops the move with exit code 1, and no file is written. A path that the command builds itself, and that leaves the repository, gives exit code 1.
+
+A command replaces a file in 2 steps: it writes a new temporary file, then it renames that file to the path. The new file has the mode of the old file.
 
 ### The binary of the pin
 
@@ -2810,14 +3354,14 @@ Each command that reads the pin of `spec-dna.toml` runs the installed binary of 
 - the pin is 0.8.0 or later;
 - the pin is older than this binary.
 
-For example, the binary 0.9.3 runs the binary of the pin 0.8.0, 0.8.1, 0.8.2, 0.9.0, 0.9.1 or 0.9.2. The binary of the pin is the file `<versions>/<pin>/bin/spec-dna`. [Keep 2 versions](guides/upgrade.md#keep-2-versions) gives the folder `<versions>` and the install steps.
+For example, the binary 0.10.0 runs the binary of the pin 0.8.0, 0.8.1, 0.8.2, 0.9.0, 0.9.1, 0.9.2 or 0.9.3. The binary of the pin is the file `<versions>/<pin>/bin/spec-dna`. [Keep 2 versions](guides/upgrade.md#keep-2-versions) gives the folder `<versions>` and the install steps.
 
 | Command | Binary of the pin installed | Not installed |
 | --- | --- | --- |
-| `check`, `classify`, `finish`, `approve`, `accept`, `evidence`, `refresh`, `init`, `import`, `eval run`, `status`, `next` | Runs the binary of the pin | Exit code 3 and the message below. `status` and `next` print nothing on stdout, also with `--json` |
-| `new`, `mv`, `layer`, `index`, `history`, `context`, `show`, `log`, `stats`, `skill list`, `transcript`, `eval pack`, `eval verdict` | Runs the binary of the pin | A warning on stderr, then the rules of this binary |
+| `check`, `classify`, `finish`, `approve`, `accept`, `evidence`, `refresh`, `init`, `import`, `adopt`, `eval run`, `status`, `next` | Runs the binary of the pin | Exit code 3 and the message below. `status` and `next` print nothing on stdout, also with `--json` |
+| `new`, `mv`, `layer`, `index`, `history`, `context`, `show`, `log`, `stats`, `skill list`, `transcript`, `eval pack`, `eval verdict` (with no `--release`) | Runs the binary of the pin | A warning on stderr, then the rules of this binary |
 | `upgrade` | Moves the pin, and runs no other binary | Moves the pin |
-| `hook`, `outline`, `skill show`, `eval records` | No change: they read no pin | No change |
+| `hook`, `outline`, `skill show`, `eval records`, `eval verdict --release` | No change: they read no pin | No change |
 
 The command prints one line on stderr: `spec-dna: spec-dna.toml pins <pin>, and this binary is <version>; it runs <path>`. Then it runs the file with the same arguments, folder, streams and environment. It adds the variable `SPEC_DNA_DISPATCHED`, with the canonical path of the file. A binary that finds its own canonical path in this variable runs no other binary. Thus a copy or a link of this binary in the folder cannot start a loop. A wrapper that starts the binary on `PATH` can, so install only the release of the pin.
 
@@ -2875,11 +3419,13 @@ This block holds the usage lines of `spec-dna --help`. A test compares it with t
 ```text
 init [--non-interactive | --answers <file>] [--reconfigure] [--dry-run] [--root <dir>] [--approver <e-mail>]
 upgrade [--dry-run] [--layout [--areas <file>]] [--pin-file <file>]
+adopt [--dry-run] [--answers <file>] [--json]
 import speckit|openspec [--dry-run] [--skip-open] [--areas <file>] [--keep none|research] [--json]
 check [--base <rev>] [--all] [--lint] [--staged] [--reports]
 evidence run [--json] -- <program> [<arg>...]
 evidence stamp [--json]
 context <target>... [--path <file>]... [--budget <chars>] [--query <text>] [--group <name>] [--include-inactive]
+context --query <text> [--budget <chars>] [--group <name>] [--include-inactive]
 show <id>[#<anchor>] [--reports]
 show --conventions <type>
 outline <path>... [--json]
@@ -2888,6 +3434,8 @@ layer add <name> [--types <t,..>] [--paths <glob,..>] [--files <f,..>] [--dir <d
 layer list
 mv <from> <to> [--stub]
 mv <doc-id>#<key or section>... <doc-id or path> [--type <type>]
+mv <doc> --type <type>
+mv <doc> --split [--dry-run]
 refresh <id>... [--holds] [--base <rev>] [--dry-run] [--json]
 refresh --all [--base <rev>] [--dry-run] [--json]
 history <doc-id> [<research doc id or path>]
@@ -2903,6 +3451,7 @@ status [--group <name>] [--base <rev>]
 classify [<slug>] [--base <rev>] [--head <rev>] [--json]
 log [--since <rev>]
 stats --sdlc [--group <name>]
+stats --order [--list] [--json]
 eval run [<id>...] [--runs <n>] [--min-pass-rate <r>] [--max-total-usd <n>] [--out <dir>] [--dry-run] [--isolate] [--harness <arm>]
 eval run --ab <skill|all|agents-line|accept> [--harness <arm>] [--runs <n>] [--max-total-usd <n>] [--out <dir>] [--dry-run] [--isolate | --no-isolate] [--resume <result file>] [--json]
 eval run --arms <arm>[,<arm>[,<arm>]] [<id>...] [--runs <n>] [--max-total-usd <n>] [--out <dir>] [--dry-run] [--resume <result file>] [--json]

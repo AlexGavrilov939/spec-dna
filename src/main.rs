@@ -19,6 +19,7 @@ macro_rules! eprintln {
 mod accept;
 mod acceptance;
 mod adapters;
+mod adopt;
 mod approval;
 mod approve;
 mod change;
@@ -61,6 +62,7 @@ mod lifecycle;
 mod lint;
 mod model;
 mod mv;
+mod order;
 mod out;
 mod outline;
 mod owners;
@@ -70,6 +72,7 @@ mod rank;
 mod record;
 mod registry;
 mod release;
+mod renames;
 mod repo;
 mod report;
 mod rollup;
@@ -133,6 +136,34 @@ lists the proposals to delete, and the last line is the git add command. A
 second run after the commit changes nothing. Exit codes: 0 done or nothing to
 change, 1 a tree that is not clean, a stop of a move or a failed proof, 2 usage,
 3 configuration, pin or pin file, 4 git or write error.",
+    ),
+    (
+        "adopt",
+        "adopt [--dry-run] [--answers <file>] [--json]",
+        "Puts the binding rules of a project into the layers that context serves to
+each target, and holds the budget debt. Run it after init, on a tree that is
+clean (also with --dry-run).
+A candidate is a document that AGENTS.md or CLAUDE.md names, or whose file name
+or title has a word such as invariants, principles, rules, glossary or
+architecture. You select a type for each one, or no change: in a terminal, or
+in an answers file. --dry-run lists the candidates with their signals and
+writes nothing. The answers file stays outside the repository, or the tree is
+not clean. It is TOML. In [types], a line \"<id or path>\" = \"<type>\" or \"keep\"
+gives a document its type. In [split], \"<id or path>\" = \"split\" splits a
+document in debt as mv --split does. In [budgets], hold = true writes growth = 0
+and amendment-growth to spec-dna.toml. A document that the file does not name
+gets no change. adopt changes each type as mv --type does, moves the file with
+git mv, gives a top file applies-to [\"**\"], proves the whole plan and then
+writes. spec-dna.toml changes in a run with no document change only. If one
+change of the answers cannot be made or fails a check, adopt writes nothing
+and names the document: set it to \"keep\". It stages the files, never commits
+and never deletes a document. At the end it prints stats --order before and
+after, and a note if, after the change, context gives the rules and top files of
+each target as short entries. --json prints one object in place of the text. Without a terminal, and
+with --json, it needs --answers or --dry-run. Exit codes: 0 done or nothing to
+change, 1 a tree that is not clean, a change that cannot be made or a path
+that adopt does not write, 2 usage, 3 configuration, pin or no project, 4 git
+or write error.",
     ),
     (
         "import",
@@ -223,13 +254,27 @@ was the same at the end, and that a process wrote the report during the run.",
     ),
     (
         "context",
-        "context <target>... [--path <file>]... [--budget <chars>] [--query <text>] [--group <name>] [--include-inactive]",
+        "context <target>... [--path <file>]... [--budget <chars>] [--query <text>] [--group <name>] [--include-inactive]\ncontext --query <text> [--budget <chars>] [--group <name>] [--include-inactive]",
         "Assembles the sections that an agent needs for the targets. With
 --query, the sections that match the words of the text come first. With
+--query and no target, it lists the rules that apply to each target and the
+documents that match, with no section text. A separate part lists up to 3
+inactive documents that match (superseded, retired, rejected or closed). With
 --group, it serves no document of an area outside the group, and it counts
-them in one line; a target that names such a document serves it. A
-superseded, retired or rejected document is only listed, unless
---include-inactive is set or a target names it.",
+them in one line; a target that names such a document serves it. With a
+target, a superseded, retired or rejected document is only listed, unless
+--include-inactive is set or the target names it. The rules and top files of
+each request are in full only inside a share of the budget that remains after
+the started change. Above it, each one is a short entry: its id and title, the
+line `not the text: read it with spec-dna show <id>`, its headings and its
+title section. Read the rest with show <id>. With --query, a short entry also
+has its sections that match the words, and the best match comes first. No rule
+or top file drops out of the output, also with --budget 0. A search shows its
+first list in the same way when the full text of the first list is over the
+share of the budget of the search. Each item of the first list then has the read
+line, and a part after the first list gives the best section of each rule or top
+file that matches the words. The lines of the first list and their read lines
+are never cut.",
     ),
     (
         "show",
@@ -289,17 +334,21 @@ the rule of each document.",
     ),
     (
         "mv",
-        "mv <from> <to> [--stub]\nmv <doc-id>#<key or section>... <doc-id or path> [--type <type>]",
+        "mv <from> <to> [--stub]\nmv <doc-id>#<key or section>... <doc-id or path> [--type <type>]\nmv <doc> --type <type>\nmv <doc> --split [--dry-run]",
         "Moves a document; --stub leaves a stub at the old path for tools that
 read by path. Or moves requirements and whole sections of a document of
 any type to an existing or a new document of any type. Every moved key and
 section of HEAD keeps its old id as an alias, and the companion rows of the
 moved requirements move with them. Each moved section leaves its heading
 with a one-line pointer. A decision keeps its locked text: only its amendment
-and history sections move, into a research document. A preservation
+and history sections move, into a research document. --split moves each
+level 2 section of one document into a new document of its own; --dry-run
+prints these parts and writes nothing. A preservation
 check runs first; if it fails, nothing changes. It does not count SD641 and
 SD642: the command writes no pin, and it names the summaries whose frontier
-the move changed.",
+the move changed. With one document and --type, it changes the type: it adds
+the headings that the new type requires, and it moves the file when its place
+gives the old type. It writes nothing when a new error would follow.",
     ),
     (
         "refresh",
@@ -524,8 +573,8 @@ not a commit, 4 git.",
     ),
     (
         "stats",
-        "stats --sdlc [--group <name>]",
-        "Prints the leading and the lagging indicators of the playbook under the
+        "stats --sdlc [--group <name>]\nstats --order [--list] [--json]",
+        "With --sdlc, prints the leading and the lagging indicators of the playbook under the
 playbook names. It reads git and the committed files only: the plan and
 design times, the survival rate of the intents, the spec commits after the
 first plan commit, the time from plan approval to the merged pull request,
@@ -538,10 +587,22 @@ the same commit removes no other file of the folder (see log): stats drops
 that change. An indicator
 that git cannot give prints n/a with the reason, and --json has value null
 and a reason. With --group, it counts only the changes that have an area of
-the group. An unknown group is a usage error, and so is stats without --sdlc.
+the group. An unknown group is a usage error.
 With the policy none, it says that the change process is off and gives no
-indicator. Exit codes: 2 usage, unknown group or no --sdlc, 3 configuration,
-4 git.",
+indicator.
+
+With --order, prints how ordered the corpus of the working tree is: the budget
+debt (the documents and the characters over the hard budget, by type), the
+documents that no debt reaches, because their type has no budget or they have
+no valid type (their count, their characters and the 3 largest), the
+documents that `context` serves to each target (count and characters, and the
+characters that each request gives them, in full or as short entries), the
+share of active requirements that a summary pins, and the number of
+unread requirement lines, which `check` does not read (SD806). --list names
+each item. It has no threshold, and its exit code is no gate.
+
+stats needs --sdlc or --order, not both. Exit codes: 0 printed, 2 usage or
+unknown group, 3 configuration, 4 git.",
     ),
     (
         "eval",
@@ -751,6 +812,9 @@ struct Args {
     group: Option<String>,
     since: Option<String>,
     sdlc: bool,
+    /// `--order` and `--list` of `stats`.
+    order: bool,
+    list: bool,
     runs: Option<u32>,
     min_pass_rate: Option<f64>,
     max_total_usd: Option<f64>,
@@ -767,6 +831,8 @@ struct Args {
     /// `--compare <treatment>,<control>` of `eval verdict` (D59).
     compare: Option<String>,
     reports: bool,
+    /// `--split` of `mv` (ADR 0047).
+    split: bool,
     /// `--brief` of `accept` (D3).
     brief: bool,
     /// `--follow-up` of `accept` (D73).
@@ -857,6 +923,7 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
         areas: None,
         ty: None,
         stub: false,
+        split: false,
         replace: false,
         conventions: None,
         template: None,
@@ -864,6 +931,8 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
         group: None,
         since: None,
         sdlc: false,
+        order: false,
+        list: false,
         runs: None,
         min_pass_rate: None,
         max_total_usd: None,
@@ -943,6 +1012,7 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
             "--pin-file" => a.pin_file = Some(value("--pin-file")?),
             "--areas" => a.areas = Some(value("--areas")?),
             "--stub" => a.stub = true,
+            "--split" => a.split = true,
             "--replace" => a.replace = true,
             "--type" => a.ty = Some(value("--type")?),
             "--conventions" => a.conventions = Some(value("--conventions")?),
@@ -954,6 +1024,8 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
             "--group" => a.group = Some(value("--group")?),
             "--since" => a.since = Some(value("--since")?),
             "--sdlc" => a.sdlc = true,
+            "--order" => a.order = true,
+            "--list" => a.list = true,
             "--isolate" => a.isolate = true,
             "--ab" => a.ab = true,
             "--no-isolate" => a.no_isolate = true,
@@ -1138,6 +1210,9 @@ fn run(a: Args) -> Result<u8, Fatal> {
             "--reports is an option of `check` and `show`".into(),
         ));
     }
+    if a.split && a.command != "mv" {
+        return Err(Fatal::Usage("--split is an option of `mv`".into()));
+    }
     if a.command != "accept" {
         for (given, name) in [
             (a.brief, "--brief"),
@@ -1160,6 +1235,11 @@ fn run(a: Args) -> Result<u8, Fatal> {
     }
     if a.sdlc && !matches!(a.command.as_str(), "stats" | "log") {
         return Err(Fatal::Usage("--sdlc is an option of `stats`".into()));
+    }
+    for (given, name) in [(a.order, "--order"), (a.list, "--list")] {
+        if given && a.command != "stats" {
+            return Err(Fatal::Usage(format!("{name} is an option of `stats`")));
+        }
     }
     if a.command != "eval" && a.release {
         return Err(Fatal::Usage(
@@ -1204,6 +1284,7 @@ fn run(a: Args) -> Result<u8, Fatal> {
         "init" => init(&Repo::discover(&cwd)?, &a),
         "upgrade" => upgrade(&Repo::discover(&cwd)?, &a),
         "import" => import(&cwd, &a),
+        "adopt" => adopt_cmd(&Repo::discover(&cwd)?, &a),
         "check" => check(&Repo::discover(&cwd)?, &a),
         "evidence" => evidence_cmd(&Repo::discover(&cwd)?, &a),
         "context" => context(&Repo::discover(&cwd)?, &a),
@@ -1273,9 +1354,9 @@ fn pin_mismatch(cfg: &config::Config) -> Fatal {
 fn command_reads_pin(a: &Args) -> bool {
     let sub = a.positional.first().map(String::as_str);
     match a.command.as_str() {
-        "init" | "import" | "check" | "evidence" | "context" | "show" | "new" | "layer" | "mv"
-        | "refresh" | "history" | "index" | "finish" | "approve" | "accept" | "next" | "status"
-        | "classify" | "log" | "stats" | "transcript" => true,
+        "init" | "import" | "adopt" | "check" | "evidence" | "context" | "show" | "new"
+        | "layer" | "mv" | "refresh" | "history" | "index" | "finish" | "approve" | "accept"
+        | "next" | "status" | "classify" | "log" | "stats" | "transcript" => true,
         "skill" => sub == Some("list"),
         "eval" => matches!(sub, Some("run" | "pack" | "verdict")) && !a.release,
         _ => false,
@@ -1389,6 +1470,38 @@ fn init(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             dry_run: a.dry_run,
             json: a.json,
             approvers: a.approvers.clone(),
+        },
+    )
+}
+
+/// `adopt [--dry-run] [--answers <file>] [--json]` (ADR 0045).
+fn adopt_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
+    expect_args(a, 0, 0)?;
+    if a.json && !a.dry_run && a.answers.is_none() {
+        return Err(Fatal::Usage(
+            "`adopt --json` asks no question, so it needs --answers <file> or --dry-run".into(),
+        ));
+    }
+    for (given, name) in [
+        (a.non_interactive, "--non-interactive"),
+        (a.root.is_some(), "--root"),
+        (a.base.is_some(), "--base"),
+    ] {
+        if given {
+            return Err(Fatal::Usage(format!("`adopt` has no {name} option")));
+        }
+    }
+    let cfg = repo.load_config()?;
+    if cfg.pin != VERSION {
+        return Err(pin_mismatch(&cfg));
+    }
+    adopt::run(
+        repo,
+        &cfg,
+        &adopt::Opts {
+            dry_run: a.dry_run,
+            answers: a.answers.clone(),
+            json: a.json,
         },
     )
 }
@@ -2121,7 +2234,19 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 .as_ref()
                 .is_some_and(|c| !repo.git.at_commit(c).head_is_symlink(base_path))
     };
-    let mut outcome = check::gate_read(&cfg, base, life, head, &base_read, ways.as_ref(), &linked);
+    // The texts of the documents that change their type (ADR 0048).
+    let base_texts = |paths: &[String]| renames::texts(repo, &base_snap, paths);
+    let head_texts = |paths: &[String]| renames::texts(repo, &head_snap, paths);
+    let files = check::HeadFiles {
+        linked: &linked,
+        trees: Some(check::Trees {
+            base: &base_snap,
+            head: &head_snap,
+            base_texts: &base_texts,
+            head_texts: &head_texts,
+        }),
+    };
+    let mut outcome = check::gate_read(&cfg, base, life, head, &base_read, ways.as_ref(), &files);
     // SD914 and SD937 are errors only for a spec that the diff touches (design,
     // K3 and 0.8.0 D6). With no lifecycle base, no spec is touched.
     {
@@ -3104,13 +3229,46 @@ fn load_base(repo: &Repo, cfg: &config::Config, a: &Args) -> Result<Option<model
     Ok(Some(loaded.corpora.remove(0)))
 }
 
+/// The layer data of each document for `context`, with the group of `--group`.
+fn context_places(
+    c: &model::Corpus,
+    cfg: &config::Config,
+    a: &Args,
+) -> Result<context::Places, Fatal> {
+    let places = context::Places::new(c, cfg);
+    Ok(match a.group.as_deref() {
+        Some(g) => places.with_group(c, cfg, g, group_areas(cfg, g)?),
+        None => places,
+    })
+}
+
 fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
-    if a.positional.is_empty() && a.paths.is_empty() {
+    let no_target = a.positional.is_empty() && a.paths.is_empty();
+    if no_target && a.query.is_none() {
         return Err(Fatal::Usage(
-            "`context` needs a target id, path, or --path".into(),
+            "`context` needs a target id, path, or --path; `--query \"<words>\"` searches with no target"
+                .into(),
         ));
     }
     let (cfg, mut c) = load_head(repo, a)?;
+    let query = a.query.as_deref().map(|q| {
+        let (terms, ignored) = rank::limited_terms(q);
+        context::Query {
+            root: &repo.root,
+            terms,
+            ignored,
+        }
+    });
+    let budget = a.budget.unwrap_or(cfg.context_budget);
+    // With no target and no `--path`, `--query` is a search (ADR 0046).
+    if let Some(query) = query.as_ref().filter(|_| no_target) {
+        let places = context_places(&c, &cfg, a)?;
+        print!(
+            "{}",
+            context::search(&c, &places, query, budget, a.include_inactive, a.json)
+        );
+        return Ok(0);
+    }
     let mut targets = Vec::new();
     let mut paths = a.paths.clone();
     for t in &a.positional {
@@ -3136,18 +3294,11 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             },
         }
     }
-    let query = a.query.as_deref().map(|q| context::Query {
-        root: &repo.root,
-        terms: rank::terms(q),
-    });
     let paths: Vec<String> = paths
         .iter()
         .map(|p| p.trim_start_matches("./").to_string())
         .collect();
-    let mut places = context::Places::new(&c, &cfg);
-    if let Some(g) = a.group.as_deref() {
-        places = places.with_group(&c, &cfg, g, group_areas(&cfg, g)?);
-    }
+    let places = context_places(&c, &cfg, a)?;
     // The summary tier of a request with a code path, no document target and no
     // `--query` reads the `covers:` tags of the test files (rule 2 of ADR 0035,
     // amendment of 2026-11-29). Another request, and a tree with no roll-up
@@ -3172,11 +3323,12 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         &targets,
         &paths,
         &cited,
-        a.budget.unwrap_or(cfg.context_budget),
+        budget,
         query.as_ref(),
         a.include_inactive,
         &cfg.conventions,
         &places,
+        &context::reader(&c, &repo.root),
     );
     print!("{}", context::render(&c, &repo.root, &asm, a.json));
     Ok(0)
@@ -3576,6 +3728,9 @@ fn new_doc(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     } else {
         None
     };
+    // A link in the path of the new document is a refusal. The check comes
+    // before the first change.
+    mv::refuse_links(repo, "new", [path.as_str()])?;
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| Fatal::Io(e.to_string()))?;
     }
@@ -3741,6 +3896,13 @@ fn layer_add(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     // not refuse with "layer exists". If the file of the configuration cannot be
     // written after the skill, the old skill comes back.
     if !a.dry_run {
+        // A link in the path of the configuration, or of the skill, is a refusal.
+        // The check comes before the first write.
+        let mut files = vec![config::FILE_NAME];
+        if skill_write.is_some() {
+            files.push(adapters::SKILL);
+        }
+        mv::refuse_links(repo, "layer add", files)?;
         if let Some((old, new_text)) = &skill_write {
             mv::write(&skill_path, new_text)?;
             if let Err(e) = mv::write(&path, &out) {
@@ -4042,10 +4204,33 @@ fn split_opts(a: &Args) -> Result<split::Opts, Fatal> {
             ))
         })?),
     };
-    Ok(split::Opts { ty })
+    Ok(split::Opts { ty, command: None })
 }
 
 fn mv(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
+    if a.split {
+        return mv_split(repo, a);
+    }
+    // The other forms have no preview, so they must not move by mistake.
+    if a.dry_run {
+        return Err(Fatal::Usage(
+            "--dry-run is an option of `mv <doc> --split`".into(),
+        ));
+    }
+    // `mv <doc> --type <type>` changes the type of one document (ADR 0048).
+    // With 2 or more arguments, `--type` is the type of a new destination.
+    if let ([doc], Some(ty)) = (a.positional.as_slice(), split_opts(a)?.ty)
+        && !doc.contains('#')
+    {
+        if a.stub {
+            return Err(Fatal::Usage(
+                "--stub is for `mv <from> <to>`, not for a change of type".into(),
+            ));
+        }
+        let (cfg, c) = load_head(repo, a)?;
+        report_move(&mv::set_type(repo, &cfg, &c, doc, ty)?, a.json);
+        return Ok(0);
+    }
     expect_args(a, 2, usize::MAX)?;
     let (cfg, c) = load_head(repo, a)?;
     // A move of requirements records an alias only for an id of the base
@@ -4066,6 +4251,87 @@ fn mv(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     )?;
     report_move(&m, a.json);
     Ok(0)
+}
+
+/// `mv <doc> --split` (ADR 0047): prints the parts and moves them. With
+/// `--dry-run`, it prints them and writes nothing.
+fn mv_split(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
+    let one = matches!(a.positional.as_slice(), [doc] if !doc.contains('#'));
+    if !one || a.ty.is_some() || a.stub || a.json {
+        return Err(Fatal::Usage(
+            "`mv <doc> --split` takes one document, no destination and no `#`, --type, --stub or --json"
+                .into(),
+        ));
+    }
+    let (cfg, c) = load_head(repo, a)?;
+    let base = load_base(repo, &cfg, a)?;
+    let plan = split::run_sections(repo, &cfg, &c, base.as_ref(), &a.positional[0], a.dry_run)?;
+    report_split(&plan, a.dry_run);
+    Ok(0)
+}
+
+fn report_split(s: &split::Sections, dry_run: bool) {
+    let over = |chars: u32, hard: u32| {
+        if hard > 0 && chars > hard {
+            format!(", over the hard budget of {hard}")
+        } else {
+            String::new()
+        }
+    };
+    for p in &s.parts {
+        let headings = p
+            .headings
+            .iter()
+            .map(|h| format!(", {h}"))
+            .collect::<String>();
+        println!(
+            "{} -> {} ({}, {}, {} characters{}{headings})",
+            p.from,
+            p.to,
+            p.to_path,
+            p.to_type.name(),
+            p.chars,
+            over(p.chars, p.hard)
+        );
+    }
+    let (before, after) = s.chars;
+    println!(
+        "{}: {before} -> {after} characters{}",
+        s.doc,
+        over(after, s.hard)
+    );
+    let (hashes, ids, decisions) = s.preserved;
+    println!(
+        "preservation check: {hashes} requirement hashes unchanged, {ids} ids resolve, {decisions} accepted decisions unchanged"
+    );
+    if s.companion_rows > 0 {
+        println!("companion rows with the requirements: {}", s.companion_rows);
+    }
+    if !s.supersede_candidates.is_empty() {
+        println!(
+            "candidates for a superseding decision (the moved amendments state a requirement, a BCP 14 keyword or a status word; spec-dna writes no decision): {}",
+            s.supersede_candidates.join(", ")
+        );
+    }
+    if dry_run {
+        println!(
+            "dry run: nothing is written; run the command without --dry-run to move the sections"
+        );
+    } else {
+        let n = s.parts.len();
+        println!(
+            "moved {n} section{} of {} to new documents, with a one-line pointer for each; the old section ids stay as aliases",
+            if n == 1 { "" } else { "s" },
+            s.doc
+        );
+        println!("new files are not yet added to git");
+    }
+    if !s.summaries.is_empty() {
+        println!(
+            "roll-up: the move changes the frontier of {}; the move writes no pin. Read each one, edit its text if its meaning changes, then run `spec-dna refresh <id>` (or `spec-dna refresh <id> --holds` if the text still holds); `spec-dna check` shows what each one needs",
+            s.summaries.join(", ")
+        );
+    }
 }
 
 /// The tree of the guard of `refresh` (design 0.8.0, D53): the base of the
@@ -4137,8 +4403,21 @@ fn refresh(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let mut plans = Vec::new();
     for &d in &docs {
         let path = &c.docs[d as usize].path;
-        let text = std::fs::read_to_string(repo.root.join(path))
-            .map_err(|e| Fatal::Io(format!("{path}: {e}")))?;
+        let text = std::fs::read_to_string(repo.root.join(path)).map_err(|e| {
+            // A file that is not valid UTF-8: the stop names it and each other
+            // document that the command reads and that is not valid UTF-8.
+            // This runs on the error path only, before the first write.
+            if e.kind() == std::io::ErrorKind::InvalidData {
+                let bad = mv::non_utf8_paths(
+                    repo,
+                    docs.iter().map(|&o| c.docs[o as usize].path.as_str()),
+                );
+                if !bad.is_empty() {
+                    return mv::not_utf8_all(&bad);
+                }
+            }
+            Fatal::Io(format!("{path}: {e}"))
+        })?;
         // The tool does not read the front matter of a file with a byte order
         // mark, so it cannot write the field there.
         if text.starts_with('\u{feff}') {
@@ -4152,6 +4431,18 @@ fn refresh(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     }
     // With `--dry-run`, the lines say what the command would do.
     let verb = |done: &'static str, plan: &'static str| if a.dry_run { plan } else { done };
+    // A link in the path of a document that the command changes is a refusal.
+    // The check comes before the first write.
+    if !a.dry_run {
+        mv::refuse_links(
+            repo,
+            "refresh",
+            plans
+                .iter()
+                .filter(|(_, changed)| *changed)
+                .map(|(p, _)| p.path.as_str()),
+        )?;
+    }
     let (mut refreshed, mut held, mut refused) = (Vec::new(), Vec::new(), Vec::new());
     for (p, changed) in &plans {
         if *changed && !a.dry_run {
@@ -4299,6 +4590,7 @@ fn history(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     args.push(dest);
     let opts = split::Opts {
         ty: Some(model::DocType::Research),
+        command: Some("history"),
     };
     let m = mv::run(repo, &cfg, &c, base.as_ref(), &args, &opts, false)?;
     report_move(&m, a.json);
@@ -4344,10 +4636,50 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 o.reqs.len()
             )));
         }
+    } else if !a.replace
+        && std::fs::symlink_metadata(repo.root.join(&path)).is_ok_and(|m| m.is_file())
+    {
+        // The corpus holds no such file, so git ignores it. It is no generated
+        // index, and its text is in no commit.
+        return Err(Fatal::Usage(format!(
+            "`{path}` is a file that the corpus does not list (git ignores it, or a tracked file has a name that differs only in case); pass --replace to replace it with a generated index (its text is lost)"
+        )));
     }
-    let existing = old.map(|o| mv::read(repo, &o.path)).transpose()?;
     let id = model::root_doc_id(&cfg.roots[root], &path);
     let entries = registry::entries_for(&c, &path, &id);
+    // The documents with a link to a section of the old file are read too, and
+    // their links go to the entries.
+    let linking: Vec<&model::Doc> = match old {
+        Some(_) => c
+            .docs
+            .iter()
+            .filter(|o| o.path != path)
+            .filter(|o| {
+                o.parsed.refs.iter().any(|r| {
+                    matches!(c.resolve_link(&o.path, &r.target), model::LinkRes::File(ref p, _, Some(_)) if *p == path)
+                })
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    // The title of an entry comes from the text of its file. A byte that is no
+    // UTF-8 would be U+FFFD in the new index. The stop names each file that
+    // the command reads and that is no UTF-8, before the first read as text.
+    // The old file and the entries stop here. A document with a link stops
+    // where the command reads it, so the other checks keep their place.
+    let bad = mv::non_utf8_paths(
+        repo,
+        old.iter()
+            .map(|o| o.path.as_str())
+            .chain(entries.iter().map(|e| e.path.as_str()))
+            .chain(linking.iter().map(|o| o.path.as_str())),
+    );
+    let reads_now =
+        |p: &String| old.is_some_and(|o| o.path == *p) || entries.iter().any(|e| e.path == *p);
+    if bad.iter().any(reads_now) {
+        return Err(mv::not_utf8_all(&bad));
+    }
+    let existing = old.map(|o| mv::read(repo, &o.path)).transpose()?;
     if entries.is_empty() {
         return Err(Fatal::NotFound(format!(
             "no documents under `{}` for the index",
@@ -4387,19 +4719,25 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let text = registry::render(&path, &entries, existing.as_deref(), &title, status);
     let mut changed = std::collections::HashMap::from([(path.clone(), text)]);
     // Links to a section of the old file that names an entry go to the entry.
+    // In the locked text of an accepted decision, the new destination is no
+    // rename, so the link stays and a note names it (ADR 0048).
     let mut rewritten = 0;
+    let mut kept = Vec::new();
     if old.is_some() {
-        for o in c.docs.iter().filter(|o| o.path != path) {
-            let hits = o.parsed.refs.iter().any(|r| {
-                matches!(c.resolve_link(&o.path, &r.target), model::LinkRes::File(ref p, _, Some(_)) if *p == path)
-            });
-            if !hits {
-                continue;
-            }
+        if !bad.is_empty() {
+            return Err(mv::not_utf8_all(&bad));
+        }
+        for o in linking.iter().copied() {
             let t = mv::read(repo, &o.path)?;
-            let nt = split::map_links(&t, &|dest| {
-                registry::entry_link(&c, &o.path, dest, &path, &entries)
-            });
+            let entry = |dest: &str| registry::entry_link(&c, &o.path, dest, &path, &entries);
+            let nt = if o.ty == model::DocType::Decision
+                && o.status_str() == "accepted"
+                && o.generated.is_none()
+            {
+                renames::map_open_links(&cfg, o, &t, &entry, &mut kept)
+            } else {
+                split::map_links(&t, &entry)
+            };
             if nt != t {
                 rewritten += 1;
                 changed.insert(o.path.clone(), nt);
@@ -4411,11 +4749,13 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     } else {
         Vec::new()
     };
-    let lost = split::check_no_new_errors(&cfg, &c, &changed, &created).map_err(|e| {
+    let on_disk = |p: &str| mv::read(repo, p).ok();
+    let lost = split::check_no_new_errors(&cfg, &c, &changed, &created, &on_disk).map_err(|e| {
         Fatal::Refused(format!(
             "the index would break references, so nothing changed: {e}"
         ))
     })?;
+    mv::refuse_links(repo, "index", changed.keys().map(String::as_str))?;
     for (p, t) in &changed {
         let f = repo.root.join(p);
         if let Some(dir) = f.parent() {
@@ -4434,6 +4774,9 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 .num("anchor_warnings", lost)
                 .end()
         );
+        for k in &kept {
+            eprintln!("note: {}", k.note());
+        }
     } else {
         println!(
             "wrote {path}: a generated index of {} entries{}",
@@ -4448,6 +4791,9 @@ fn index(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         );
         if lost > 0 {
             println!("{lost} links name a section that the index no longer has (SD602 warnings)");
+        }
+        for k in &kept {
+            println!("note: {}", k.note());
         }
     }
     Ok(0)
@@ -5127,19 +5473,41 @@ fn eval_verdict_cmd(repo: &Repo, cfg: &config::Config, json: bool) -> Result<u8,
 }
 
 /// `stats --sdlc [--group <name>]`: the indicators of the playbook
-/// (`sdlc.rs`).
+/// (`sdlc.rs`). `stats --order [--list]`: the order of the corpus
+/// (`order.rs`).
 fn stats(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     expect_args(a, 0, 0)?;
-    if !a.sdlc {
+    if a.sdlc == a.order {
         return Err(Fatal::Usage(
-            "`stats` needs --sdlc: `spec-dna stats --sdlc [--group <name>]` prints the indicators of the playbook"
+            "`stats` needs --sdlc or --order, not both: `spec-dna stats --sdlc [--group <name>]` prints the indicators of the playbook, and `spec-dna stats --order [--list]` prints how ordered the corpus is"
                 .into(),
         ));
+    }
+    if a.list && !a.order {
+        return Err(Fatal::Usage(
+            "--list is an option of `stats --order`".into(),
+        ));
+    }
+    if a.group.is_some() && a.order {
+        return Err(Fatal::Usage("`stats --order` has no --group option".into()));
     }
     for (given, name) in [(a.since.is_some(), "--since"), (a.base.is_some(), "--base")] {
         if given {
             return Err(Fatal::Usage(format!("`stats` has no {name} option")));
         }
+    }
+    if a.order {
+        let (cfg, c) = load_head(repo, a)?;
+        let order = order::measure(&cfg, &c, &context::reader(&c, &repo.root));
+        print!(
+            "{}",
+            if a.json {
+                order.json(a.list)
+            } else {
+                order.text(a.list)
+            }
+        );
+        return Ok(0);
     }
     let cfg = repo.load_config()?;
     warn_pin(repo, &cfg);
@@ -5261,7 +5629,21 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         .map(|r| lifecycle::Diff::read(&repo.git, r, true))
         .transpose()
         .map_err(Fatal::Io)?;
-    let read = |p: &str| mv::read(repo, p).map_err(|e| e.message().to_string());
+    // A file that is not valid UTF-8 gives its lossy text to the plan, and its
+    // path goes to `bad_utf8`. The plan only builds the list of writes, so it
+    // changes no file. The stop below names each such file that the plan read,
+    // and not only the first one. A run with valid files adds no read.
+    let bad_utf8: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
+    let read = |p: &str| match mv::read(repo, p) {
+        Ok(text) => Ok(text),
+        Err(e) => match std::fs::read(repo.root.join(p)) {
+            Ok(bytes) if std::str::from_utf8(&bytes).is_err() => {
+                bad_utf8.borrow_mut().push(p.to_string());
+                Ok(String::from_utf8_lossy(&bytes).into_owned())
+            }
+            _ => Err(e.message().to_string()),
+        },
+    };
     let exists = |p: &str| repo.root.join(p).exists();
     let path_problem = |p: &str| finish::path_problem(&repo.root, p);
     // Steps 5.2 and 5.5: the facts of the acceptance record, read with git.
@@ -5347,7 +5729,14 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         holds: &a.hold_ids,
         pre_plan: pre_plan.as_ref(),
     };
-    let plan = match finish::plan(&cx) {
+    let planned = finish::plan(&cx);
+    let mut bad = bad_utf8.take();
+    if !bad.is_empty() {
+        bad.sort();
+        bad.dedup();
+        return Err(mv::not_utf8_all(&bad));
+    }
+    let plan = match planned {
         Ok(p) => p,
         Err(finish::Failure::Stop(s)) => return Ok(report_stop(slug, a, &s)),
         Err(finish::Failure::NoBase) => {
@@ -5635,8 +6024,11 @@ fn report_move(m: &mv::Moved, json: bool) {
         if let Some(st) = &m.stub {
             o = o.str("stub", st);
         }
-        if m.kind == "document" {
+        if m.kind == "document" || m.kind == "type" {
             o = o.opt_str("alias_dropped", m.alias_dropped.as_deref());
+        }
+        if let Some(t) = &m.new_type {
+            o = o.str("type", t).strs("lines", &m.changes);
         }
         // A project with no summary, or a move that changes no pin, adds no key.
         if !m.summaries.is_empty() {
@@ -5667,6 +6059,16 @@ fn report_move(m: &mv::Moved, json: bool) {
         return;
     }
     match &m.split {
+        _ if m.kind == "type" => {
+            if m.from == m.to {
+                println!("changed the type of {}", m.from);
+            } else {
+                println!(
+                    "changed the type and moved {} -> {} (alias kept: {})",
+                    m.from, m.to, m.alias
+                );
+            }
+        }
         Some(s) if m.kind == "split" && s.moved.is_empty() => {
             let (hashes, ids, decisions) = s.preserved;
             println!(

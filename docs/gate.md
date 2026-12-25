@@ -59,6 +59,13 @@ The gate checks fixed rules on files and git. It does not read the meaning of a 
 - Work with no intent and no plan passes the checks of the change process.
 - A file outside a plan is at most a warning (SD913).
 - An edit of a requirement with no intent gives SD921: nothing in `lite`, a warning in `standard`, an error in `strict`.
+- SD405 reports a changed link of an accepted decision ([the links of a locked text](diagnostics.md#the-links-of-a-locked-text)). It has these limits:
+  - A rename in the same change puts the words of the new path or anchor into a destination.
+  - A reference definition in an amendment, history or live section gives a destination to a label of the locked text.
+  - A decision moves, and a link of its locked text stays as it was. The link can then name another file.
+  - A link destination of a requirement of another document in force can change, because SD205 compares the text without destinations.
+- A document that is not in force can become a `procedure`, and a later change can make it a `rule` ([a type change](diagnostics.md#a-type-change-that-sd205-accepts)). Thus a document of up to 28,000 characters, the budget of a procedure, can become a rule with SD704 and no new error.
+- A type change that SD205 accepts can put a document over the budget of its new type with no SD702. The size that it had in the base still counts.
 - A requirement can name its proof with a `verified-by` marker, which runs no test.
 - The CI job that `init` writes runs `check` and no tests. For SD624, a job must run your tests and then `spec-dna check --reports --all` ([turn reports on](guides/test-reports.md)).
 - The profile `lite` turns most codes of the change process into warnings or turns them off. No change in `lite` needs an acceptance record.

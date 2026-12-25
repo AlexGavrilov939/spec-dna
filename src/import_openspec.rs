@@ -49,7 +49,7 @@ pub fn read(ctx: &Ctx) -> Result<Read, Fatal> {
     // earlier run wrote there (a root of the type requirements).
     let foreign = specs.iter().any(|f| {
         !f["openspec/specs/".len()..].contains('/')
-            && !ctx.text(f).is_ok_and(|t| t.starts_with("---\n"))
+            && !ctx.text_strict(f).is_ok_and(|t| t.starts_with("---\n"))
     });
     if domains.is_empty() && foreign {
         return Err(layout_error(
@@ -939,6 +939,7 @@ mod tests {
                 keep_research: keep,
                 link: &|text, _, _| text.to_string(),
                 before: &before,
+                bad: Default::default(),
             })
         });
         Run { read }
@@ -1511,6 +1512,7 @@ mod tests {
                     keep_research: false,
                     link: &|text, _, _| text.replace("../../design.md", "plan.md"),
                     before: &before,
+                    bad: Default::default(),
                 })
             })
             .unwrap();

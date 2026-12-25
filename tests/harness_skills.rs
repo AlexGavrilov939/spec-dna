@@ -938,7 +938,7 @@ fn the_adapter_skill_holds_the_discipline_block_and_the_replace_rule() {
 }
 
 #[test]
-fn the_line_of_agents_md_names_the_rules_the_skill_command_and_the_approval_rule() {
+fn the_line_of_agents_md_names_the_read_of_a_short_entry_the_skill_command_and_the_approval_rule() {
     let r = project_with("[harness]\nlevel = \"lean\"\n");
     let (code, out, err) = r.run(&["init"]);
     assert_eq!(code, 0, "{out}{err}");
@@ -949,12 +949,18 @@ fn the_line_of_agents_md_names_the_rules_the_skill_command_and_the_approval_rule
         .unwrap_or_else(|| panic!("{t}"));
     // The whole line, with its marker, has 400 bytes or fewer.
     assert!(line.len() <= 400, "{} bytes: {line}", line.len());
-    assert!(line.contains("spec-dna skill show"), "{line}");
+    assert!(line.contains("`spec-dna skill show <name>`"), "{line}");
+    // ADR 0053: the line names no discipline. `skill list` names them, and the
+    // skill keeps their rules.
     for w in ["tdd", "debug", "verify", "review", "execute"] {
-        assert!(line.contains(w), "{w}: {line}");
+        assert!(!line.contains(w), "{w}: {line}");
     }
-    // The same sentence as in each skill (question C of the review).
-    assert!(line.contains(APPROVAL_SENTENCE), "{line}");
+    // The line has the short form of the approval rule. Each skill keeps the
+    // whole sentence (question C of the review).
+    assert!(
+        line.contains("Approval commits only on the owner's word in the chat."),
+        "{line}"
+    );
     assert!(APPROVAL_RULE.contains(APPROVAL_SENTENCE));
 }
 

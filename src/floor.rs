@@ -10,7 +10,7 @@
 //! combination of the facts, and on the history of this repository.
 
 use crate::adapters;
-use crate::config::{ChangePolicy, LargeChange};
+use crate::config::{ChangePolicy, LargeChange, Profile};
 use crate::harness::{self, Harness, Level};
 use crate::init;
 
@@ -518,14 +518,18 @@ pub fn without_version(line: &str, strict: bool) -> Option<String> {
     None
 }
 
-/// The generated lines that `init` writes for the head, without their versions:
-/// the line of the adapter, and the model-team line when the harness of the head
-/// writes one. The version is the only part that a later `upgrade` changes, so a
-/// line of an older version has the same form. A line with another text, or with
-/// another hash, has another form: it is own text, also when it holds a marker
+/// The generated lines that `init` writes, without their versions: the line of
+/// the adapter of each profile, and the model-team line when the harness of the
+/// head writes one. The line of `lite` is also the line that 0.9.3 wrote for
+/// each profile (ADR 0046), so an `upgrade` from it changes no own text. The
+/// version is the only part that a later `upgrade` changes, so a line of an
+/// older version has the same form. A line with another text, or with another
+/// hash, has another form: it is own text, also when it holds a marker
 /// (ADR 0040, rule 6).
 fn generated_forms(harness: Option<&Harness>) -> Vec<String> {
-    std::iter::once(adapters::line())
+    Profile::ALL
+        .into_iter()
+        .map(adapters::line)
         .chain(harness.and_then(harness::claude_line))
         .filter_map(|l| without_version(&l, false))
         .collect()
@@ -910,7 +914,7 @@ mod tests {
 
     #[test]
     fn a_generated_line_of_an_adapter_file_is_no_own_text() {
-        let line_new = adapters::line();
+        let line_new = adapters::line(Profile::Standard);
         let line_old = versioned(&line_new, "0.8.1");
         assert_ne!(line_old, line_new);
         let old = format!("# Rules\n\nWrite tests first.\n\n{line_old}\n");
@@ -949,8 +953,23 @@ mod tests {
     }
 
     #[test]
+    fn a_line_of_each_profile_is_no_own_text() {
+        // An upgrade of `standard` from 0.9.3 replaces the line that is now the
+        // line of `lite` with the line of `standard` (ADR 0046).
+        let bare = "# Rules\n\nWrite tests first.\n";
+        let old = versioned(&adapters::line(Profile::Lite), "0.9.3");
+        let new = adapters::line(Profile::Standard);
+        let base = format!("{bare}\n{old}\n");
+        let head = format!("{bare}\n{new}\n");
+        for path in ["AGENTS.md", "CLAUDE.md"] {
+            assert!(!own_text_changes(path, Some(&base), Some(&head), None));
+            assert!(!own_text_changes(path, Some(&head), Some(&base), None));
+        }
+    }
+
+    #[test]
     fn a_line_with_a_marker_that_init_does_not_write_is_own_text() {
-        let line = adapters::line();
+        let line = adapters::line(Profile::Standard);
         let bare = "# Rules\n\nWrite tests first.\n";
         let marker = &line[line.rfind("<!-- spec-dna v").unwrap()..];
         let body = &line[..line.rfind("<!-- spec-dna v").unwrap()];

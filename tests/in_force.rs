@@ -3001,3 +3001,167 @@ fn guard_a_link_that_the_base_holds_gives_no_new_finding() {
     }
     f.done();
 }
+
+// --- the chain of replacements (ADR 0048, "The chain") ---
+
+/// A decision of the chain: its path and its text.
+fn link(name: &str, status: &str, supersedes: &str) -> (String, String) {
+    let supersedes = if supersedes.is_empty() {
+        String::new()
+    } else {
+        format!("supersedes: [{supersedes}]\n")
+    };
+    (
+        format!("docs/decisions/{name}.md"),
+        format!(
+            "---\nstatus: {status}\n{supersedes}---\n# {name}\n\n## Decision Outcome\n\nUse a piston pump.\n"
+        ),
+    )
+}
+
+/// The project of the 5 documents, where the decision `D` is superseded and
+/// `links` are the decisions after it. `check --all` and the gate give these
+/// codes of the decisions, in each profile.
+fn chain_gives(label: &str, links: &[(&str, &str, &str)], codes: &[&str]) {
+    for profile in PROFILES {
+        let r = project(&Config::new(profile));
+        r.write(
+            &D.path(),
+            &D.text("")
+                .replacen("status: accepted", "status: superseded", 1),
+        );
+        for (name, status, supersedes) in links {
+            let (path, text) = link(name, status, supersedes);
+            r.write(&path, &text);
+        }
+        let (_, out) = gate(&r);
+        let (_, all, _) = r.run(&["check", "--all", "--base", "main"]);
+        for code in ["SD205", "SD402", "SD403"] {
+            let got = !lines_of(&all, code).is_empty();
+            assert_eq!(
+                got,
+                codes.contains(&code),
+                "{label} {profile} {code}: {all}"
+            );
+            assert_eq!(
+                !lines_of(&out, code).is_empty(),
+                got,
+                "{label} {profile} {code}, the gate: {out}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_chain_of_3_decisions_supersedes_the_first() {
+    chain_gives(
+        "chain of 3",
+        &[
+            ("pump-2", "superseded", "decisions/pump-kind"),
+            ("pump-3", "accepted", "decisions/pump-2"),
+        ],
+        &[],
+    );
+}
+
+#[test]
+fn a_chain_of_4_decisions_supersedes_the_first() {
+    chain_gives(
+        "chain of 4",
+        &[
+            ("pump-2", "superseded", "decisions/pump-kind"),
+            ("pump-3", "superseded", "decisions/pump-2"),
+            ("pump-4", "accepted", "decisions/pump-3"),
+        ],
+        &[],
+    );
+}
+
+#[test]
+fn a_chain_that_ends_at_no_accepted_decision_gives_sd402() {
+    chain_gives(
+        "the last link is proposed",
+        &[
+            ("pump-2", "superseded", "decisions/pump-kind"),
+            ("pump-3", "proposed", "decisions/pump-2"),
+        ],
+        // SD402 reports the status, so SD205 adds no second finding.
+        &["SD402"],
+    );
+}
+
+#[test]
+fn a_link_that_is_not_superseded_ends_the_chain_with_sd402() {
+    chain_gives(
+        "the middle link is proposed",
+        &[
+            ("pump-2", "proposed", "decisions/pump-kind"),
+            ("pump-3", "accepted", "decisions/pump-2"),
+        ],
+        &["SD402"],
+    );
+}
+
+#[test]
+fn a_cycle_of_superseded_decisions_gives_sd403() {
+    chain_gives(
+        "cycle",
+        &[
+            (
+                "pump-2",
+                "superseded",
+                "decisions/pump-kind, decisions/pump-3",
+            ),
+            ("pump-3", "superseded", "decisions/pump-2"),
+        ],
+        &["SD402", "SD403"],
+    );
+}
+
+#[test]
+fn the_last_link_of_a_chain_is_in_a_layer_that_keeps_documents() {
+    for profile in PROFILES {
+        let r = project(&Config::new(profile));
+        r.write(
+            &D.path(),
+            &D.text("")
+                .replacen("status: accepted", "status: superseded", 1),
+        );
+        let (path, text) = link("pump-2", "superseded", "decisions/pump-kind");
+        r.write(&path, &text);
+        let (_, text) = link("pump-3", "accepted", "decisions/pump-2");
+        r.write(
+            "docs/scratch/pump-3.md",
+            &text.replacen("status:", "type: decision\nstatus:", 1),
+        );
+        let (_, out) = gate(&r);
+        let sd205 = lines_of(&out, "SD205");
+        assert_eq!(sd205.len(), 1, "{profile}: {out}");
+        assert!(sd205[0].contains("chain"), "{profile}: {out}");
+    }
+}
+
+#[test]
+fn a_requirements_document_has_no_chain() {
+    let text = |status: &str, supersedes: &str| {
+        format!("---\nstatus: {status}\n{supersedes}---\n# Old\n\nText.\n")
+    };
+    for profile in PROFILES {
+        let mut files = files_of(&ALL);
+        files.push(("docs/requirements/old.md".to_string(), text("active", "")));
+        let r = project_with(&Config::new(profile), &files);
+        r.write("docs/requirements/old.md", &text("superseded", ""));
+        r.write(
+            "docs/requirements/mid.md",
+            &text("superseded", "supersedes: [requirements/old]\n"),
+        );
+        r.write(
+            "docs/requirements/new.md",
+            &text("active", "supersedes: [requirements/mid]\n"),
+        );
+        let (_, out) = gate(&r);
+        let found = lines_of(&out, "SD402");
+        assert_eq!(found.len(), 1, "{profile}: {out}");
+        assert!(found[0].contains("requirements/old"), "{profile}: {out}");
+    }
+}

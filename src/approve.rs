@@ -175,13 +175,12 @@ fn commit_one(
     message: &str,
 ) -> Result<String, Fatal> {
     let (before, _) = repo.git.head_and_parents().map_err(Fatal::Io)?;
-    let full = repo.root.join(path);
-    std::fs::write(&full, new).map_err(|e| Fatal::Io(format!("{path}: {e}")))?;
+    crate::mv::write_checked(repo, "approve", path, new)?;
     eprintln!(
         "spec-dna: committing `{path}`; if nothing more appears, a commit hook or the signing of git waits for input"
     );
     if let Err(status) = repo.git.commit_file(message, path) {
-        let _ = std::fs::write(&full, old);
+        let _ = crate::mv::write_checked(repo, "approve", path, old);
         let hooks = repo.git.hooks_dir().unwrap_or_else(|| ".git/hooks".into());
         let mut m = format!(
             "git commit failed ({status}). Read the output of git above; if there is none, a commit hook ended with no text: see the hooks in `{hooks}`"
@@ -197,7 +196,7 @@ fn commit_one(
         // The hook took the commit away, and the index can keep the new text.
         // Step 3 proved that the index had the text of `HEAD` before the run, so
         // the reset loses no staged edit.
-        let wrote = std::fs::write(&full, old).is_ok();
+        let wrote = crate::mv::write_checked(repo, "approve", path, old).is_ok();
         let said = match (wrote, repo.git.reset_index_to_head(path)) {
             (true, Ok(())) => format!(
                 "; spec-dna restored `{path}` in the index and in the working tree to the text of `HEAD`"
@@ -292,6 +291,9 @@ fn approve_artifact(
             ));
         }
     };
+    // The file is no link, and its path has no link, so no write leaves the
+    // repository. The check comes before the first change.
+    crate::mv::refuse_links(repo, "approve", [path.as_str()])?;
     // An ended run: the status line alone, from `draft` to the approval value.
     let mut ended = false;
     if let Some((head, work)) = unstaged_edit(repo, &path)?
@@ -406,6 +408,9 @@ fn approve_acceptance(
     }
     let change = find_change(repo, &cfg, slug, &branch)?;
     let path = format!("{}/{}", change.dir, crate::record::FILE_NAME);
+    // The record is no link, and its path has no link, so the write stays in the
+    // repository. The check comes before the first change.
+    crate::mv::refuse_links(repo, "approve", [path.as_str()])?;
     let full = repo.root.join(&path);
     if !full.is_file() {
         return Err(elsewhere(
@@ -652,5 +657,83 @@ fn check_earlier(ch: &FoundChange, artifact: &str) -> Result<(), Fatal> {
         "plan" if ch.class == Class::HigherRisk => need(&ch.spec, "spec", "approved"),
         "plan" => need(&ch.intent, "intent", "accepted"),
         _ => Ok(()),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::path::Path;
+    use std::process::Command;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "commit.gpgsign=false"])
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.org"])
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+    }
+
+    /// A repository with 1 commit, and a folder outside it. The file `docs/a.md`
+    /// of the repository is a link to `<outside>/victim.txt`, which holds
+    /// `kept` if `existing` is true.
+    fn linked(name: &str, existing: bool) -> (Repo, std::path::PathBuf, std::path::PathBuf) {
+        let base =
+            std::env::temp_dir().join(format!("spec-dna-approve-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("repo");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let victim = outside.join("victim.txt");
+        if existing {
+            std::fs::write(&victim, "kept\n").unwrap();
+        }
+        git(&root, &["init", "-q", "-b", "main"]);
+        std::os::unix::fs::symlink(&victim, root.join("docs/a.md")).unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "-m", "base"]);
+        (Repo::discover(&root).unwrap(), outside, base)
+    }
+
+    /// The write of the new text, and the 2 writes of the old text, are the 3
+    /// sites of `commit_one`. A link at the path stops the first, so the 2 others
+    /// never run, and nothing outside the repository changes.
+    #[test]
+    fn commit_one_writes_nothing_through_a_link() {
+        for existing in [true, false] {
+            let (repo, outside, base) = linked(&format!("one-{existing}"), existing);
+            let victim = outside.join("victim.txt");
+            let before = std::fs::metadata(&victim).and_then(|m| m.modified()).ok();
+            let head = repo.git.head_and_parents().unwrap().0;
+            let err = commit_one(&repo, "main", "docs/a.md", "new\n", "old\n", "docs: x")
+                .expect_err("a link is a refusal");
+            assert!(
+                matches!(&err, Fatal::Refused(m) if m.contains("the symbolic link `docs/a.md`")),
+                "{}",
+                err.message()
+            );
+            assert_eq!(repo.git.head_and_parents().unwrap().0, head, "no commit");
+            if existing {
+                assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept\n");
+                assert_eq!(
+                    std::fs::metadata(&victim).and_then(|m| m.modified()).ok(),
+                    before,
+                    "the file outside was not written"
+                );
+            } else {
+                assert!(
+                    !victim.exists(),
+                    "the link that points to nothing made a file"
+                );
+            }
+            let _ = std::fs::remove_dir_all(&base);
+        }
     }
 }

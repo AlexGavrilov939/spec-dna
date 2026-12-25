@@ -1,6 +1,6 @@
 # Move and split documents
 
-This page lets you rename a document, move a requirement and split a long document, with no broken reference.
+This page lets you rename a document, move a requirement and split a long document, and keep the ids that point to them.
 
 `spec-dna mv` moves the file with git and keeps each old id as an alias. A reference to the old id continues to resolve. Commit your work first, and read the diff after each command.
 
@@ -30,7 +30,7 @@ spec-dna mv requirements/circulation/loans#holds requirements/circulation/loans#
 
 `mv` runs a preservation check before it changes a file. It prints the line `preservation check:` with the count of the requirement hashes and ids that it checked. If the check fails, nothing changes.
 
-Split a document when it is over a hard size budget (SD702, and in `strict` also SD701, SD703 and SD704). A size warning needs no split.
+Split a document when it is over a hard size budget (SD702, and in `strict` also SD701, SD703 and SD704). A size warning needs no split. With the entry `SD704 = "error"` of `[rules]`, an edit of a document over its hard budget is a new error, so split that document too.
 
 ## One pull request, one kind of move
 

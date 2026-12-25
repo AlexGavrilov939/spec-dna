@@ -27,9 +27,9 @@ Each skill ran with and without its text, in small fixture projects. Most skills
 | `specify` | 15 of 15 / 9 of 15 | `on` | more runs passed the checks |
 | `tdd` | 11 of 15 / 0 of 15 | `on` | more runs passed the checks |
 | `post-mortem` | 7 of 15 / 0 of 15 | `on` | more runs passed the checks |
-| `brainstorm` | 13 of 15 / 11 of 15 | `on` | a lower cost for each passed run |
-| `clarify` | 15 of 15 / 12 of 15 | `on` | a lower cost for each passed run |
-| `write-plan` | 15 of 15 / 11 of 15 | `on` | a lower cost for each passed run |
+| `brainstorm` | 13 of 15 / 11 of 15 | `on` | rule 2 of the verdict, with no claim about cost |
+| `clarify` | 15 of 15 / 12 of 15 | `on` | rule 2 of the verdict, with no claim about cost |
+| `write-plan` | 15 of 15 / 11 of 15 | `on` | rule 2 of the verdict, with no claim about cost |
 | `execute` | 15 of 15 / 12 of 15 | `inconclusive` | none that the rules accept |
 | `review` | 12 of 15 / 10 of 15 | `inconclusive` | none that the rules accept |
 | `verify` | 15 of 15 / 14 of 15 | `inconclusive` | none that the rules accept |
@@ -40,7 +40,23 @@ The checks of `tdd` include a test commit before the code, so they measure the p
 
 "A lower cost for each passed run" compares a run with the text of a skill to a run without it, in small fixtures. It does not say that spec-dna makes your agent cheaper.
 
-A verdict describes the text of the skill that its batch measured, and later releases changed some texts. The line that `init` adds to `AGENTS.md` has the verdict `on`, with 15 of 15 against 6 of 15.
+A verdict describes the text of the skill that its batch measured, and later releases changed some texts. The line that `init` adds to `AGENTS.md` has the verdict `on`, with 15 of 15 against 6 of 15. That batch measured the line of 0.7.0. 0.10.0 writes a new line in `standard` and `strict`, which no batch measured.
+
+## Lookup tasks on a mature corpus
+
+The measurement of 2026-12-17 ran 24 lookup tasks on one private corpus of about 2,300 Markdown documents. It ran 6 runs of each task in each arm, 288 runs in all, on one model. Arm A had the instructions of the project. Arm B had the same documents after `spec-dna adopt`. A blind grader checked each run. The arms and the grader differ from [the method](#method) above. The deciding set has 12 tasks, and the older set has 12 tasks.
+
+| Measure | Deciding set, A / B | Older set, A / B |
+| --- | --- | --- |
+| Runs that missed a governing document | 10 / 7 | 22 / 20 |
+| Wrong answers | 5 / 4 | 1 / 0 |
+| An outdated rule given as current | 3 / 1 | 2 / 2 |
+| Right answers, of 72 runs | 57 / 55 | 56 / 57 |
+| Cost ratio R of B to A, with the 95% interval | 0.959 (0.863 to 1.110) | 0.804 (0.688 to 0.957) |
+
+The rule "cheaper" of [ADR 0049](adr/0049-the-release-condition-of-0-10-0.md) needs R of 0.90 or less and an upper bound below 1.00. The deciding set did not meet it, so a cost gain is not shown. The release makes no claim about cost.
+
+The limits are one private corpus, lookup tasks only, 24 tasks and one model.
 
 ## The model team
 
@@ -48,7 +64,7 @@ The measurement asked if the Claude Code team of spec-dna 0.8.0, with a second m
 
 ## What is not proven
 
-- spec-dna does not make an agent cheaper or faster: no measurement of this page shows that. On the synthetic project, the median input of a run was 42% to 101% higher with the tool.
+- spec-dna does not reduce tokens by itself. On the synthetic project, the median input of a run was 42% to 101% higher with the tool. The release makes no claim that spec-dna makes an agent cheaper or faster.
 - A split of large documents into smaller ones gave no gain on the real repository. The agents seldom opened the new documents.
 - Many differences depend on 1 or 2 tasks. Most confidence intervals of cost include no change.
 - 2 private projects used spec-dna through several releases. Nobody measured its effect there. All measurements of this page used snapshots.

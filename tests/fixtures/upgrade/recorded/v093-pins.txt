@@ -1,0 +1,62 @@
+# case v093-pins, recorded with spec-dna 0.9.3
+exit 0
+doc docs/decisions/0001-drip-first.md decisions/0001-drip-first decision accepted
+doc docs/decisions/tank/0002-night-fill.md decisions/tank/0002-night-fill decision accepted
+doc docs/decisions/tank/0003-float-span.md decisions/tank/0003-float-span decision accepted
+doc docs/decisions/tank/0004-float-fence.md decisions/tank/0004-float-fence decision accepted
+doc docs/decisions/tank/0005-quote-ref.md decisions/tank/0005-quote-ref decision accepted
+doc docs/decisions/tank/0006-plain-link.md decisions/tank/0006-plain-link decision accepted
+doc docs/intent/drip-schedule/intent.md intent/drip-schedule/intent intent accepted
+doc docs/intent/drip-schedule/plan.md intent/drip-schedule/plan plan approved
+doc docs/intent/drip-schedule/spec.md intent/drip-schedule/spec spec approved
+doc docs/questions.md questions questions -
+doc docs/requirements/valves.md requirements/valves requirements active
+doc docs/research/tank/level-escaped.md research/tank/level-escaped research -
+doc docs/research/tank/level-footnote.md research/tank/level-footnote research -
+doc docs/research/tank/level-plain.md research/tank/level-plain research -
+doc docs/research/tank/level-quote.md research/tank/level-quote research -
+doc docs/roadmap.md roadmap roadmap -
+doc docs/summaries/tank.md summaries/tank summary -
+doc docs/system.md system system -
+file 8412a1be411c47307ba6edf2eace60e921f2c852 .claude/agents/Explore.md
+file 289a87ef46e3016f53bcd0af05ae756df8902372 .claude/agents/acceptor.md
+file 60d805f03b1777b98983eea193808a4d7609f8b2 .claude/agents/model-team.md
+file 0ac58febb2b26dee96c1b970511c69c97f38a069 .claude/agents/verifier.md
+file e539846bec2d5a396adc32a176c3f6a4519e7f45 .claude/settings.json
+file d84c570b6a7cadf1233648f0f42b8a41951ffcf5 .claude/skills/spec-dna-brainstorm/SKILL.md
+file 7257cd1c36f2ddbd3721c4d50372ca48d48c561e .claude/skills/spec-dna-clarify/SKILL.md
+file 1f7e8f310014295c00eaed869aa0421f9cec1ccb .claude/skills/spec-dna-finish/SKILL.md
+file 304bc40530856c3a1e6a8f7a06f95d0e178e1a19 .claude/skills/spec-dna-post-mortem/SKILL.md
+file 724c2bd953d35baa99b914c32911cad066c9f5a9 .claude/skills/spec-dna-review/SKILL.md
+file 9d84b93cba3808652f4efdf1465867edb3649f51 .claude/skills/spec-dna-specify/SKILL.md
+file 393e53470a8025468056086406d5b03e1e1e3ff2 .claude/skills/spec-dna-tdd/SKILL.md
+file c903da86d26834e01b46bfb4e7ab94627c4651c1 .claude/skills/spec-dna-write-plan/SKILL.md
+file 21074ecb228a2836f783aaccb961f8ac26b4822e .claude/skills/spec-dna/SKILL.md
+file 5277090137ac0417f5d2d047f3e4d47ba9b94ea4 .pre-commit-config.yaml
+file ea61d6266e60afc191a34e7d705609f889a69e66 AGENTS.md
+file 6530272f9fb6279b3f66e473c5371f1cfe538602 CLAUDE.md
+file 2206b3719400329103a2ed4ac6d9c93a0dd04683 REVIEW.md
+file d41471ce319577773d2de328d1a7404c2d5d2357 docs/decisions/0001-drip-first.md
+file 94fe9139ca74492fab05e254fb061063b5091814 docs/decisions/tank/0002-night-fill.md
+file 9d02bb3751976648628476d1c0a02e7e6ca6c65c docs/decisions/tank/0003-float-span.md
+file cb65ff14bcd9581017096c324795a1f2dd4c10b2 docs/decisions/tank/0004-float-fence.md
+file 32ffd1e9a84028c8f8eb49c485eba79ee707aef2 docs/decisions/tank/0005-quote-ref.md
+file 1560adfeab1a4ce8913cf4d99d7e0a47806ce71c docs/decisions/tank/0006-plain-link.md
+file ac181e4f7884512810ea020b08a0e88b4815e456 docs/intent/drip-schedule/intent.md
+file 2909636ce72512a8b3b9132d01dd25e69b1da3d6 docs/intent/drip-schedule/plan.md
+file 3c7be354715a8eb1efe3760608137f949012d629 docs/intent/drip-schedule/spec.md
+file ec069de4a22ae223e3ec7c58638202b9bd38f8f1 docs/questions.md
+file b6c5da1e8d4d6a98369d31e53317614a79b4ca9c docs/requirements/valves.md
+file d3e217134c694c7608ef42d7a77118460506fdb0 docs/research/tank/level-escaped.md
+file 1d4a0f22ae046d41870ce7a2d95e400c4d3003a4 docs/research/tank/level-footnote.md
+file 872de66faed2838f46ae617de77903db7cc2c8c5 docs/research/tank/level-plain.md
+file e32fabd856df1e31ec9d42d23d668825e542873b docs/research/tank/level-quote.md
+file d04a851e2aa5ac2b642c5b3fdd730c937a23d2ab docs/roadmap.md
+file b9b559d13f6e4fba0c286fa7de0ee2c4088a6825 docs/summaries/tank.md
+file c3b7238f1e140423ff7c8069510c71fd696a58e1 docs/system.md
+file c4a8c5cafdda7030f3c42b670e3b369b188170f4 evals/check.sh
+file 7a9ebc1780ffaaf52160560edbae0bf284280635 evals/example.json
+file 4212b1264159efb12c63d75c76cd50704d649bd7 evals/fixtures/example/notes.txt
+file 500afe050620b4e0752b3c42274f4f5d16c0c15e spec-dna.toml
+file ee7888a41ff124f9e2fc23efb23d625e7390d7e6 src/schedule.sh
+file 2e25f800513373fd4a9f26ab4ea37e09343c6e2e tests/schedule_test.sh

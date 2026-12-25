@@ -40,6 +40,7 @@ use crate::import_docs::{
 };
 use crate::model::{Corpus, Doc, Res};
 use crate::parse::{ItemSection, has_bcp14, parse, strip_link_destinations, strip_markers};
+use crate::renames;
 use crate::repo::Fatal;
 use crate::upgrade_docs::Tree;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -124,6 +125,7 @@ pub fn prove(
     text_loss(&mut proof, tree, plan, &texts)?;
     ids(&mut proof, plan, &before, &after);
     errors(&mut proof, fin, &before, &after, &texts);
+    locked(&mut proof, tree, plan, fin, (&before, &after), &texts)?;
     // Step 5: the plan on the planned tree is empty.
     let read = |want: &[String]| planned.read(tree, want);
     let tree2 = Tree {
@@ -525,6 +527,44 @@ fn ids_of(d: &Doc) -> BTreeSet<String> {
         }
     }
     ids
+}
+
+/// Step 4 for SD405: the second comparison of a locked text, with its links
+/// (ADR 0048).
+fn locked(
+    proof: &mut Proof,
+    tree: &Tree,
+    plan: &Plan,
+    fin: &Config,
+    (before, after): (&Corpus, &Corpus),
+    texts: &HashMap<String, String>,
+) -> Result<(), Fatal> {
+    let from: HashMap<&str, &str> = plan
+        .moves
+        .iter()
+        .map(|(a, b)| (b.as_str(), a.as_str()))
+        .collect();
+    let old = |p: &str| from.get(p).copied().unwrap_or(p).to_string();
+    let of_new = |paths: &[String]| -> Result<HashMap<String, Vec<u8>>, Fatal> {
+        let planned = apply(tree, plan);
+        planned.read(tree, paths)
+    };
+    let files = renames::plan_snapshots(before, after, tree.read, &of_new)?;
+    let originals = |p: &str| {
+        let got = (tree.read)(&[p.to_string()]).ok()?;
+        Some(String::from_utf8_lossy(got.get(p)?).into_owned())
+    };
+    let found = check::locked_proof(
+        fin,
+        (before, after),
+        (&files.0, &files.1),
+        &originals,
+        &|p| texts.get(p).cloned().or_else(|| originals(&old(p))),
+    );
+    for d in found {
+        proof.failures.push(format!("a new error: {}", d.text()));
+    }
+    Ok(())
 }
 
 /// Step 3: each id of the tree before resolves to the same document.

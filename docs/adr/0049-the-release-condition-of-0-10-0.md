@@ -78,3 +78,95 @@ Before any paid run, a check with no cost runs the built binary on the tree of a
 - Neutral: the test script stays in the lab, so the repository gets no new eval form and no new command.
 
 ## Amendments
+
+### 2026-12-15: the count of the search gate
+
+Status: accepted under the owner's word of 2026-12-15.
+
+The [amendment of 2026-12-15 of ADR 0046](0046-search-with-no-target.md#2026-12-15-inactive-documents-close-scores-and-short-searches) changes the output of a search. The list `documents` can take up to 5 more documents with a close score, and up to 3 inactive documents. This rule applies in place of "names 25 or more of the 36 governing documents of the 12 trial tasks in its output" in "The free check":
+
+- The search gate counts each governing document that the whole output names, in each list of `--json`, the inactive documents too.
+- The run of 2026-12-13 had at most 10 active documents in the list `documents`. It found 24 of the 36 governing documents.
+- The owner counts the gate as met. Thus the free check does not stop the paid batch.
+
+Consequences:
+
+- Bad: the measure of the gate changed after a result under the floor. The rejected option 4 says that a margin set after the data changes the goal. A count of the whole output does not compare with the count of 2026-12-13.
+- Bad: the 12 new tasks stay the only sign of a search that fits the trial tasks. The report gives their counts.
+
+### 2026-12-16: the free check and the search gate
+
+Status: accepted under the owner's word of 2026-12-16.
+
+The owner decided this on 2026-12-16. It applies in place of the item "A target" of "The free check", and in place of "The owner counts the gate as met. Thus the free check does not stop the paid batch." in the amendment of 2026-12-15:
+
+- The check with the recorded `context` calls (the target of "The free check") is for the report only and does not block the measurement, because 4 of its 10 calls cannot run (they name summary ids that the migrated tree does not have).
+- The search gate stays: at least 25 of the 36 governing documents of the 12 trial tasks on the final binary, whole-output count as in the amendment of 2026-12-15, and the control set not below 11 of 27.
+- The gate runs on the arm B tree after `adopt` with the owner's answers.
+
+The control set is the 12 new tasks, with the task question as the query. Their key has 27 governing documents. For the control set, this replaces "This part does not gate". The trial tasks with the task question as the query still do not gate.
+
+Consequences:
+
+- Good: the gate reads the final binary, so a later change of `context` or of the rank cannot pass with an old count.
+- Good: the [amendment of 2026-12-16 of ADR 0045](0045-the-adopt-flow-and-the-binding-rules.md#2026-12-16-a-limit-for-the-rules-and-top-files) gives each rule and top file a line in each output, so the recorded calls are no longer the only sign that they reach an agent.
+- Bad: no rule of the tag reads the recorded `context` calls. The report gives their counts.
+- Bad: the floor of the control set is its count before the build. It shows a search that fits the trial tasks, and it does not show a better search.
+
+### 2026-12-17: the decision set and the right-answer rule
+
+Status: accepted under the owner's word of 2026-12-17.
+
+The first batch of the build (2026-12-17) failed the rule "Right" with 52 right answers of B against 58 of A. The owner decided that one fix and one confirming batch follow. This applies in place of "The batch" and "The rules", where they differ:
+
+- The batch has 24 tasks: the 12 tasks of the trial, and the 12 new tasks that the control set of the search gate uses. The key of the new tasks was checked on 2026-12-15, and no model ran it before this batch. The SHA-256 of the file of the new tasks starts with `dc064959b96e3125`. Each task has 6 runs in each arm, so the batch has 288 runs.
+- The decision uses the 12 new tasks only: 72 runs in each arm. The 12 old tasks run in the same batch for the report. The report gives the same table for them next to the first.
+- Arm B is the migrated tree of the trial with its 100 placeholder files removed, as the trial removed them. Then `upgrade` and `adopt` with the answers of the owner run. The path map is made again from the renames of git and the aliases of that tree.
+- The grader gets no arm label. A path of the tree of a run does not reach it.
+- Each rule below must hold on the new set:
+
+| Rule | Exact test |
+| --- | --- |
+| Cheaper | As before: R is 0.90 or less, and the upper bound of the 95% interval is below 1.00 |
+| Governing documents | The runs of B that miss 1 or more governing documents: not more than in A |
+| Wrong answers and stale rules | The wrong answers of B: not more than in A. The runs of B that give an outdated rule as current: not more than in A |
+| Right | The right answers of B: not fewer than the right answers of A minus 3 (of 72) |
+
+- A run with no grade counts as wrong and as missed. A run that fails for a reason of the system (no result, an API error, a timeout) runs again once, with the same task, arm and run number. A second failure stays as a failed run.
+- There is no second batch for a better result. If a rule fails, there is no merge and no tag.
+
+Consequences:
+
+- Good: the decision set did not shape the build, because no model ran it and the search gate reads only its total.
+- Bad: the margin of 3 right answers is a rule that we write after a failed batch. The first batch had a difference of 6, so the margin does not make the rule easy.
+- Bad: the new tasks are lookup tasks of the same corpus, so the batch still has one corpus, one agent model and one grader.
+
+### 2026-12-17: the result of the batch and a release with no claim of cost
+
+Status: accepted under the owner's word of 2026-12-17.
+
+On the decision set, the rule "Cheaper" failed: R is 0.959, and the 95% interval is 0.863 to 1.110. The other 3 rules held:
+
+| Decision set, 72 runs in each arm | A | B |
+| --- | --- | --- |
+| Runs that miss a governing document | 10 | 7 |
+| Wrong answers | 5 | 4 |
+| Runs that give an outdated rule as current | 3 | 1 |
+| Right answers | 57 | 55 |
+| Partly right answers | 10 | 13 |
+| Sum of the cost in USD | 13.56 | 13.30 |
+
+On the old set, for the report only, R is 0.804 with the interval 0.688 to 0.957, and all 4 rules held. Missed: A 22, B 20. Wrong: 1, 0. Outdated as current: 2, 2. Right: 56, 57. One of the 288 grades has no verdict. It is a run of A, so it counts as wrong and as missed, and it changes no rule.
+
+The owner decided this on 2026-12-17. It applies in place of "there is no tag if a rule fails" in "The batch", and of "If a rule fails, there is no merge and no tag" in the amendment of 2026-12-17 above:
+
+- 0.10.0 is released as tools for existing projects and a fix of the write hole. It makes no claim about cost.
+- The release gives the measured numbers as they are.
+
+The owner ordered this change of an outcome, so the SD605 warning stays.
+
+Consequences:
+
+- Bad: the owner changed the release rule after the measurement, because the rule "Cheaper" failed. As the rejected option 4 says, a rule set after the data changes the goal.
+- Bad: the result has one private corpus, lookup tasks, 24 tasks and one agent model.
+- Good: the 3 rules of quality held on the decision set.

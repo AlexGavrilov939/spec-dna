@@ -137,3 +137,7 @@ This ADR amends [ADR 0001](0001-information-model.md). ADR 0001 is accepted, so 
 ### 2026-11-17: the budget of a plan (0.7.0)
 
 - "Growth controls": the type `plan` has no default budget, as `research`. A plan of small tasks (design 0.7.0, D40) grows with the size of the change, and `finish` deletes it. `[budgets.plan]` sets a budget.
+
+### 2026-12-15: the layers that `init` adds (0.10.0)
+
+[ADR 0052](0052-the-layers-that-init-adds.md), which is accepted, amends "Layer graph" and D6 of the design of 0.6.0.

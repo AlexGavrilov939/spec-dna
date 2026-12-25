@@ -26,7 +26,7 @@ if [ "$git_major" -lt 2 ] || { [ "$git_major" -eq 2 ] && [ "$git_minor" -lt 32 ]
 fi
 
 if ! command -v spec-dna >/dev/null; then
-  echo 'example: spec-dna is not on PATH; install it first (README.md, section "Try it in 1 minute")' >&2
+  echo 'example: spec-dna is not on PATH; install it first (README.md, section "Quickstart")' >&2
   exit 1
 fi
 

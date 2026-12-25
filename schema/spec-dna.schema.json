@@ -419,6 +419,11 @@
           "description": "The number of characters that a document over its hard budget in the base can grow in one change. Growth up to this number gives a warning (SD703), not an error (SD702). Default 4000.",
           "type": "integer",
           "minimum": 0
+        },
+        "amendment-growth": {
+          "description": "For an accepted decision, the number of characters that its amendment sections can grow by with no part in a budget comparison. No default: with no key, they count as other text.",
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
