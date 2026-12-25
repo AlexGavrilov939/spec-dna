@@ -1,0 +1,116 @@
+format = 2
+change = "exact-query-key"
+scope = ["CHANGELOG.md", "docs/commands.md", "src/context.rs", "src/main.rs", "tests/context_search.rs"]
+paths = ["src/context.rs", "src/main.rs", "tests/context_search.rs"]
+tree = "095a0b1fd7a11b98"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "pending"
+session = "f78b7510-5c80-4559-aa28-b36917eb80b6"
+agent = "unknown"
+result = "pending"
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "8c65e04ff1278669"
+session = "defd3305-4836-4ba6-9d93-0ba5a304556e"
+agent = "acceptor"
+model = "claude-opus-5-6"
+result = "rejected"
+
+[[attempt]]
+acceptor = 2
+text = "Proof: context_search, context_short and context_layers pass. pre-commit on all files, cargo fmt --check and clippy pass."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "Proof: cargo test. The full run stopped at its time limit of 1 hour, in type_change. A second run did type_change and the test files after it. 5 tests failed. 4 of them (exit_codes, no_path_gives_2_and_a_folder_outside_git_gives_3, a_missing_repository_or_configuration_gives_exit_code_3, a_plan_error_of_the_base_is_exit_code_3) need a temporary folder outside a git repository, and the scratch folder is inside one. The fifth is rule_d_denies_each_form in hook_approvals. It and a_plan_error passed with GIT_CEILING_DIRECTORIES set. The binary of 0.10.0 gives the same exit code 5 for outline in that folder. None of the 5 tests reads the code of this change."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "Proof: the synthetic tree of the report. 0.10.0 lists 14 documents and not the requirement. The new binary lists requirements/embargo#requirements first."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "Rule 6: 622 random requests with no exact piece on 4 random trees (search, target, --path, --group, --include-inactive, budgets 0 to 400000, text and --json): exit code, stdout and stderr are the same as those of 0.10.0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "Rules 1, 2, 3 and 5: 313 random searches with 1 to 7 exact pieces, against a second implementation of the rules: the order in each list (budget of 8000 or more), the anchor of a key, the limits of 3 and 15, no document twice, no document of another area, and no false note. The other documents keep the order of 0.10.0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "Special documents: a key in the title section, a key in a document with no heading, an id that is also a key in a requirements document, a moved id, an id with a letter that is not ASCII, a legacy key FR-012, a key after the 40th term, 2 keys in 2 rules of the first list, --budget 0 and 700, a key of function words in another area."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "Load: 2,500 documents with 30,000 keys. A query of 3 words takes 0.08 s (0.07 s in 0.10.0). A query of 2,000 words takes 0.22 s (0.13 s)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "A target with --path when 7 documents give the key. Tree: 7 requirements documents (billing, catalog, email, ledger, orders, search, warehouse) cite src/client.rs, and each has the key call-timeout. `context requirements/warehouse --path src/client.rs --query call-timeout` with the default budget: 0.10.0 serves warehouse#calls, the requirement of the target, in full. The new binary only lists it, and serves email#calls in its place. With --budget 4000 it serves billing#calls in its place. With 5 documents that give the key, the output is not worse."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 2
+text = "A target that has the key when 5 documents before it give the same key and are not in the plan: `context requirements/gate --query no-public-release --budget 1000`. The section of the key is not in full, and a section about public releases is, as in 0.10.0. With 4 such documents, the section of the key is in full."
+outcome = "broke"
+
+[[finding]]
+acceptor = 2
+severity = "blocker"
+path = "src/context.rs"
+line = 569
+text = "Worse than 0.10.0. The limit of 5 documents takes the first 5 documents of the corpus order, before the plan is known. When 6 or more documents give one key, the document that the request targets can be the 6th. EXACT_SCORE then ranks the same key of 5 other documents before the requirement of the target, and it loses its full text. Repro at the default budget: the first attempt with the outcome broke. 0.10.0 serves that requirement in full. In 750 random target requests, the section of the key that was asked for came out worse in 7, each one with a key in more than 5 documents. A cause to remove: count only the documents of the plan, with the targets first, or use no limit in a request with a target."
+
+[[finding]]
+acceptor = 2
+severity = "note"
+path = "CHANGELOG.md"
+line = 7
+text = "The line says that the section of an exact key ranks first in a request with a target, with no limit. This is not true when 6 or more documents give the key (both attempts with the outcome broke). Correct it with the blocker, or name the limit of 5 documents, as docs/commands.md does."
+
+[[finding]]
+acceptor = 2
+severity = "note"
+path = "src/context.rs"
+line = 569
+text = "In a search, the 5 places also go to documents of another area (--group) and to inactive documents, which can fill them before an active document of the group. With `warehouse call-timeout` on the tree of the blocker, 0.10.0 lists warehouse first and the new binary lists it 6th. It stays in the list."
+
+[[finding]]
+acceptor = 2
+severity = "note"
+path = "docs/intent/exact-query-key/plan.md"
+line = 29
+text = "The risk says that the list has the same number of items. The list can be shorter: an exact document takes a place, so the 90% rule uses the score of a better document. Seen: 14 or 15 documents without the exact ones in 0.10.0, and 9 to 12 now. The rule in docs/commands.md is correct."
+
+[[finding]]
+acceptor = 2
+severity = "note"
+path = "tests/context_search.rs"
+line = 2520
+text = "a_piece_that_is_an_id_and_a_key_of_one_document_gives_both does not prove its rule. Its document has the type research, which has no requirements, and 0.10.0 gives the same pump-seal#ring from the words. The code is correct with `type: requirements`."
+
+[[finding]]
+acceptor = 2
+severity = "note"
+path = "src/context.rs"
+line = 546
+text = "Limits that 0.10.0 shares: an id with a space, an id that ends with a cut character such as `v(2)`, and an alias such as ADR-28, which `show` reads, are not exact pieces."
+
+[[finding]]
+acceptor = 2
+severity = "note"
+path = "src/context.rs"
+line = 556
+text = "The pieces have no limit, and each one is compared with each document. On 2,500 documents, a query of 20,000 words took 1.5 to 15 s, and 0.10.0 took 0.4 to 3 s (a machine under load). No normal query has this size."
