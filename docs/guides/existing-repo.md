@@ -18,12 +18,12 @@ spec-dna init
 `init` detects the document folders, their types, the tests, the agent files, CI and the hooks. Then it asks its questions with the detected answers as defaults. These answers have the largest effect on an existing repository:
 
 - **Profile.** In `lite`, only the structural errors fail `check`, such as an invalid front matter or an edit of an accepted decision. Most other codes are warnings, and some are off. [profiles.md](../profiles.md) gives each code. Use `lite` for the first weeks. Move to `standard` later.
-- **Layer graph.** `init` proposes `small` for fewer than 30 documents and `default` for 30 documents or more. The small graph has no layer for `interface`, `procedure` and `research`, so `init` writes no root for a folder of these types. Choose `default` to keep these folders.
+- **Layer graph.** `init` proposes `small` for fewer than 30 documents and `default` for 30 documents or more. The small graph has no layer for `interface`, `procedure` and `research`. For each of these types that a detected root has, `init` adds the layer and prints a note. The graph `default` has these layers from the start.
 - **Change policy.** Answer `none` to start with no change process. The layers and their checks still work.
 - **Roots.** `init` shows each detected folder and its type. Accept it, drop it or edit it, for example `type=requirements status=active`. A root of one type gives that type to each document in it, so no document needs a `type:` field. Examine the proposal: `init` can propose one root for all of `docs/`, with one default type. Give each folder its own root, as in [example 2](../../examples/existing-repo/README.md).
 - **Budgets.** The question shows the number of documents over the hard budget at each level. `relaxed` doubles the budgets.
 
-`init` shows a preview of each file. It writes nothing before you confirm. [init.md](../init.md) gives each question.
+`init` shows a preview of each file. With a terminal, it writes nothing before you confirm. Without a terminal, it writes at once, so use `--dry-run` to see the preview only. [init.md](../init.md) gives each question.
 
 Your folders keep their names. A root maps a folder to a type, for example `adr/` to `decision` and `runbooks/` to `procedure`. Old numbers such as `ADR-12` continue to resolve, if you set `legacy-ids` for the root. Old status words map to the statuses of spec-dna with `status-map`. [config.md](../config.md) gives these keys.
 
@@ -39,7 +39,7 @@ Commit `spec-dna.toml` and the files that `init` wrote. `init` prints the `git a
 
 ## Put the binding rules where each agent gets them
 
-`context` serves a rule or a top file to each target. It does not serve a procedure in that way. So a document of binding rules that has the type `procedure` can be missed. In a project of 30 documents or more, `init` names the candidates, and `check` gives SD907 while no document is always served.
+`context` serves a rule or a top file to each target. It does not serve a procedure in that way. So a document of binding rules that has the type `procedure` can be missed. In a project of 30 documents or more, `init` names the candidates, and `check` gives the warning SD907 in `standard` and `strict` while no document is always served. In `lite`, SD907 is off.
 
 Do these steps on a branch after the commit of `init`:
 
@@ -52,7 +52,7 @@ Do these steps on a branch after the commit of `init`:
     "docs/notes/glossary.md" = "terms"
     ```
 
-3. Run `spec-dna adopt --dry-run --answers ../adopt.toml`, and read the plan. If a change cannot be made, `adopt` names the document with the reason, writes nothing and exits with code 1. Set that document to `keep`, or correct it in a commit of its own.
+3. Run `spec-dna adopt --dry-run --answers ../adopt.toml`, and read the plan. If a change cannot be made, `adopt` names the document with the reason and writes nothing. It exits with code 1, or with code 2 for a type that is not offered for the document. Set that document to `keep`, or correct it in a commit of its own.
 4. Run `spec-dna adopt --answers ../adopt.toml`. It moves the files with git, edits the links and stages the result.
 5. Read the `note:` lines. Correct each old path that `AGENTS.md` or `CLAUDE.md` still names.
 6. Commit the result. Then run `spec-dna check --all` and `spec-dna stats --order`.

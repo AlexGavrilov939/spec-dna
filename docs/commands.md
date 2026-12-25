@@ -419,7 +419,7 @@ With an absent or empty `[evidence] reports`, `evidence run` stamps nothing. Thu
 - After the program ends, the command prints this warning on stderr:
 
   ```text
-  spec-dna: warning: `evidence run` stamped nothing: `[evidence] reports` in spec-dna.toml is absent or empty; set it to the globs of the report files (docs/guides/test-reports.md#turn-the-reports-on-in-2-pull-requests)
+  spec-dna: warning: `evidence run` stamped nothing: `[evidence] reports` in spec-dna.toml is absent or empty; set it to the globs of the report files (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)
   ```
 
 - The exit code is the exit code of the program. A code outside 0 to 255 gives 1, and a signal that ends the program gives 1. A program that cannot start gives 4, with no warning.
@@ -2942,7 +2942,7 @@ If the plan writes a file that holds an older advisor rule, one `note:` line nam
   - the configuration that `upgrade` leaves has an absent or empty `[evidence] reports`;
   - a tracked file calls `evidence run` or `evidence stamp`.
 
-  It names each such file: ``note: `[evidence] reports` is empty, and these files call `evidence run` or `evidence stamp`: <files>; `evidence run` runs its program and stamps nothing, and `evidence stamp` exits with code 3 (docs/guides/test-reports.md#turn-the-reports-on-in-2-pull-requests)``. A call is a line with the words `evidence` and `run`, or `evidence` and `stamp`, with only spaces or tabs between them. A letter, a digit, `-` and `_` are parts of a word. A line whose first text is `#` or `//` is a comment and does not count.
+  It names each such file: ``note: `[evidence] reports` is empty, and these files call `evidence run` or `evidence stamp`: <files>; `evidence run` runs its program and stamps nothing, and `evidence stamp` exits with code 3 (docs/guides/change.md#turn-the-reports-on-in-2-pull-requests)``. A call is a line with the words `evidence` and `run`, or `evidence` and `stamp`, with only spaces or tabs between them. A letter, a digit, `-` and `_` are parts of a word. A line whose first text is `#` or `//` is a comment and does not count.
 
   Markdown files, `spec-dna.toml` and the files below `.spec-dna/` do not count. The search reads words, not a parsed command, so read each file that the note names. With an empty plan, the note does not show.
 
@@ -3339,6 +3339,8 @@ Each command that writes a file in the repository checks each path before its fi
 With `--dry-run`, `init`, `upgrade`, `adopt`, `import`, `finish` and `mv <doc> --split` check too, so their preview is the preview of a write. The other commands check only when they write.
 
 A dangling symbolic link at the path of a document, inside a document root, is an exception. A command that reads the corpus (for example `check`, `mv` and `history`) fails at that read with exit code 4 and the name of the path, and writes nothing. The check above does not run then.
+
+`upgrade` and `import` with a `spec-dna.toml` that is a symbolic link stop when they parse the configuration, with exit code 3, and write nothing. The check above does not run then.
 
 The exit code of a path that leaves the repository, with `..` or as an absolute path, depends on where the path comes from. A path that the command takes as an argument, and that must be a document id, a folder below a root or a folder below the repository, gives exit code 2 (usage error). These are `new`, `eval run --out`, `eval run --resume`, and `index` or `history` with a path that is under no document root. `mv` gives exit code 2 for a destination that is under no document root, such as `/abs/x.md` or `../../../x.md`, and exit code 1 for a destination that starts under a root and leaves the repository with `..`, such as `docs/../../x.md`. `history` gives exit code 2 for the same 2 destinations (`/abs/x.md` and `../../../x.md`). For a destination such as `docs/../../x.md` or `../x`, and a project with a layer for the type `research`, the preservation check of `history` stops the move with exit code 1, and no file is written. A path that the command builds itself, and that leaves the repository, gives exit code 1.
 

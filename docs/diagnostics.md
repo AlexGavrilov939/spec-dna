@@ -177,7 +177,7 @@ SD402 accepts a `superseded` decision when its successors lead to an `accepted` 
 SD405 makes 2 comparisons of the locked text of a decision that is `accepted` in the base ([ADR 0048](adr/0048-changes-of-a-document-in-force.md)):
 
 1. The text without link destinations. A change of this text gives SD405 on line 1.
-2. The text with its links: each destination, angle-bracket destination, title, anchor and query, and the rest of the line of a reference definition. This comparison also reads a link in a code span or in a code block. The message names the line of the first link that differs.
+2. The text with its links: each destination, angle-bracket destination, title, anchor and query, and the rest of the line of a reference definition. A text in a code span or in a code block is no link here, so a change of it gives SD405 by comparison 1, on line 1. The message names the line of the first link that differs.
 
 In both comparisons, a change of white space alone passes. In the second one, a destination passes when it is the destination of the base, or the one that `spec-dna mv` writes for a rename of the diff. A rename is a move of a document, a section, a requirement, a folder or a file. A section or a requirement is a rename only if its old document no longer holds it: an alias alone is no move. A section that leaves the pointer line of `mv` under its heading left it. A file that is not a document is a rename only if it has the same bytes at exactly 1 new path, and no file stays at its old path. Another form of the same path, such as `./a.md` for `a.md`, does not pass.
 

@@ -289,7 +289,7 @@ This section gives the details of the keys that need more than a table cell.
 
 **`spec-dna`.** If the binary has a different version, some commands do not run. These commands are `check`, `classify`, `finish`, `accept`, `approve`, `refresh`, `evidence stamp`, `evidence run`, `eval run`, `import`, `init`, `status` and `next`. They print the install command and exit with code 3. The other commands print a warning.
 
-Each command but `upgrade` runs the binary of the pin instead, when each of these is true ([Keep 2 versions](guides/upgrade.md#keep-2-versions)):
+Each command but `upgrade`, `hook`, `outline`, `skill show` and `eval records` runs the binary of the pin instead, when each of these is true ([Keep 2 versions](guides/upgrade.md#keep-2-versions)):
 
 - The pin is 0.8.0 or later.
 - The pin is older than the binary.
@@ -481,7 +481,7 @@ The layer `summaries` holds the summary of each area of the layer `requirements`
 
 A layer at level 0 needs no `linked-from`, because no layer is more stable than it. `research` and `incidents` keep `linked-from` entries, because a decision, a rule or a procedure names its source. `pending` lists `requirements` and `decisions`, because a requirement can name an open question and a decision can name the roadmap (SD901).
 
-For a project of fewer than 30 documents, also a new project, `init` writes the small graph. It has 7 of the 11 layers: `interfaces`, `procedures`, `research` and `summaries` are not in it. `layer add` adds a missing layer later.
+For a project of fewer than 30 documents, also a new project, `init` writes the small graph. It has 7 of the 11 layers: `interfaces`, `procedures`, `research` and `summaries` are not in it. If a detected root has the type `interface`, `procedure` or `research`, `init` adds that layer ([ADR 0052](adr/0052-the-layers-that-init-adds.md)). `layer add` adds a missing layer later.
 
 | Layer | `moves-to` | Level |
 | --- | --- | --- |

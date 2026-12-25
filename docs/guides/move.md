@@ -1,6 +1,6 @@
 # Move and split documents
 
-This page lets you rename a document, move a requirement and split a long document, with no broken reference.
+This page lets you rename a document, move a requirement and split a long document, and keep the ids that point to them.
 
 `spec-dna mv` moves the file with git and keeps each old id as an alias. A reference to the old id continues to resolve. Commit your work first, and read the diff after each command.
 

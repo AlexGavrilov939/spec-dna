@@ -1,6 +1,6 @@
 # `spec-dna init`
 
-This page lets you look up what `spec-dna init` detects, the questions that it asks (at most 14) and the files that it writes. Read it before you adopt spec-dna in a repository, or when you change the setup of one. `init` shows a preview and writes only after a confirmation.
+This page lets you look up what `spec-dna init` detects, the questions that it asks (at most 14) and the files that it writes. Read it before you adopt spec-dna in a repository, or when you change the setup of one. With a terminal, `init` shows a preview and writes only after a confirmation. Without a terminal, it writes at once.
 
 `init` never edits a document. In an instruction file (`AGENTS.md`, `CLAUDE.md`), it changes only its own generated lines: the spec-dna line, and the model-team line of the [Claude Code harness](harness.md). Each generated line carries the version of the generator and a hash of its text, so `check` finds a manual edit.
 

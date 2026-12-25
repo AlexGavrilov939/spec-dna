@@ -40,7 +40,7 @@ The checks of `tdd` include a test commit before the code, so they measure the p
 
 "A lower cost for each passed run" compares a run with the text of a skill to a run without it, in small fixtures. It does not say that spec-dna makes your agent cheaper.
 
-A verdict describes the text of the skill that its batch measured, and later releases changed some texts. The line that `init` adds to `AGENTS.md` has the verdict `on`, with 15 of 15 against 6 of 15.
+A verdict describes the text of the skill that its batch measured, and later releases changed some texts. The line that `init` adds to `AGENTS.md` has the verdict `on`, with 15 of 15 against 6 of 15. That batch measured the line of 0.7.0. 0.10.0 writes a new line in `standard` and `strict`, which no batch measured.
 
 ## Lookup tasks on a mature corpus
 
