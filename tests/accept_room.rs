@@ -127,7 +127,7 @@ fn without_proofs(text: &str) -> usize {
 /// for a fixture of `n` paths with `pad` more characters in the first.
 fn skeleton_bytes(n: usize, pad: usize) -> usize {
     let r = built(&config(""), &paths_of(n, pad));
-    let (code, out, err) = accept(&r, &["--session", "s1"]);
+    let (code, out, err) = accept(&r, &[]);
     assert_eq!(code, 0, "{out}{err}");
     without_proofs(&r.read(RECORD))
 }
@@ -164,7 +164,9 @@ fn a_skeleton_that_leaves_under_a_quarter_gives_a_warning_that_names_the_key() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(warned(&err), "{err}");
     assert!(err.contains("max-record-bytes"), "{err}");
-    assert!(err.contains("12289"), "{err}");
+    // The brief has no session, so the number is the size of the skeleton with
+    // the session `unknown`, which is what `accept` writes with no `--session`.
+    assert!(err.contains("12289 bytes"), "{err}");
     assert!(err.contains("16384"), "{err}");
     assert!(err.contains("4095"), "{err}");
     assert!(err.contains("paths"), "{err}");
@@ -213,7 +215,7 @@ fn the_json_object_has_the_key_warning_only_with_a_warning() {
 #[test]
 fn accept_with_no_brief_and_a_skeleton_with_room_prints_no_warning() {
     let r = built(&config(""), &paths_of(200, pad_for(200, 12_289)));
-    let (code, out, err) = accept(&r, &["--session", "s1"]);
+    let (code, out, err) = accept(&r, &[]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(!warned(&err), "{err}");
     assert!(!out.contains("warning:"), "{out}");
