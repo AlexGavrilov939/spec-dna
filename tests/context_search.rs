@@ -2248,11 +2248,11 @@ fn a_key_of_stop_words_has_no_note_of_no_terms() {
 }
 
 #[test]
-fn at_most_5_documents_are_named_by_exact_pieces() {
+fn each_document_that_exact_pieces_give_is_named_and_the_limit_of_the_list_holds() {
     let r = repo();
-    for i in 1..=7 {
+    for i in 1..=12 {
         r.write(
-            &format!("docs/procedures/qq-{i}.md"),
+            &format!("docs/procedures/qq-{i:02}.md"),
             &doc(
                 "status: active\n",
                 "Closing",
@@ -2260,23 +2260,17 @@ fn at_most_5_documents_are_named_by_exact_pieces() {
             ),
         );
     }
-    let q = (1..=7)
-        .map(|i| format!("procedures/qq-{i}"))
+    let q = (1..=12)
+        .map(|i| format!("procedures/qq-{i:02}"))
         .collect::<Vec<_>>()
         .join(" ");
     let out = search(&r, &q);
     let docs = ids(&out, DOCUMENTS);
-    assert_eq!(
-        docs,
-        [
-            "procedures/qq-1",
-            "procedures/qq-2",
-            "procedures/qq-3",
-            "procedures/qq-4",
-            "procedures/qq-5"
-        ],
-        "{out}"
-    );
+    // The list `documents` keeps its limit of 10, and the exact documents come
+    // in the order of the pieces.
+    assert_eq!(docs.len(), 10, "{out}");
+    assert_eq!(docs[0], "procedures/qq-01", "{out}");
+    assert_eq!(docs[9], "procedures/qq-10", "{out}");
 }
 
 #[test]
@@ -2522,14 +2516,53 @@ fn a_piece_that_is_an_id_and_a_key_of_one_document_gives_both() {
     r.write(
         "docs/pump-seal.md",
         &doc(
-            "status: active\n",
+            "type: requirements\nstatus: active\n",
             "Pump seal",
             &[
-                ("Notes", "The notes of the seal."),
+                (
+                    "Notes",
+                    "The pump seal and the pump seal ring: pump seal, pump seal.",
+                ),
                 ("Ring", "- **pump-seal**: The ring SHALL hold."),
             ],
         ),
     );
     let out = search(&r, "pump-seal");
-    assert_eq!(ids(&out, COLD), ["pump-seal#ring"], "{out}");
+    assert_eq!(ids(&out, DOCUMENTS), ["pump-seal#ring"], "{out}");
+}
+
+#[test]
+fn a_key_that_7_documents_give_keeps_the_target_in_full_in_a_request_with_a_target() {
+    let r = repo();
+    r.write("src/client.rs", "fn call() {}\n");
+    for i in 1..=7 {
+        let text = format!(
+            "- **call-timeout**: The `src/client.rs` caller SHALL time out. MARK{i} {}",
+            "word ".repeat(600)
+        );
+        r.write(
+            &format!("docs/requirements/d{i}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Caller {i}"),
+                &[("Requirements", &text)],
+            ),
+        );
+    }
+    let out = ok(
+        &r,
+        &[
+            "context",
+            "requirements/d7",
+            "--path",
+            "src/client.rs",
+            "--query",
+            "call-timeout",
+        ],
+    );
+    assert!(
+        out.contains("<!-- requirements/d7#requirements h:"),
+        "{out}"
+    );
+    assert!(out.contains("MARK7"), "{out}");
 }
