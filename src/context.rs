@@ -1483,6 +1483,15 @@ pub fn assemble(
             .count();
         let ok = gained > 0
             && probe.fulls.iter().all(|x| again.fulls.contains(x))
+            && probe
+                .kept
+                .iter()
+                .all(|x| again.kept.contains(x) || again.fulls.contains(x))
+            && again
+                .dropped
+                .iter()
+                .zip(&probe.dropped)
+                .all(|(a, b)| !a || *b)
             && again.main == probe.main
             && (second.used <= budget || second.used <= first.used);
         ok.then_some((second, gained))
@@ -1519,6 +1528,12 @@ struct Probe {
     fulls: Vec<(u32, usize)>,
     /// The sections of `picked` that could be in full and are not.
     needy: Vec<(u32, usize)>,
+    /// The sections of `picked` that the first tier serves in full in a way
+    /// other than a stub line that grew: in the text of a whole document, as
+    /// the title section, or as a section that matches the query.
+    kept: Vec<(u32, usize)>,
+    /// The documents of the first tier whose entry has no line at all.
+    dropped: Vec<bool>,
     /// The packing of the other sections of the plan: which are listed and which
     /// are in full, and the same for the convention files.
     main: (Vec<bool>, Vec<bool>, Vec<bool>, Vec<bool>),
@@ -2329,6 +2344,7 @@ fn assemble_with(
     // section or as a section that matches the query, is not in the list.
     let mut cand: Vec<(usize, u32, usize, Tier)> = Vec::new();
     let mut picked_seen: HashSet<(u32, usize)> = HashSet::new();
+    let mut kept: Vec<(u32, usize)> = Vec::new();
     for &(d, j, tier) in &picked {
         if !picked_seen.insert((d, j)) {
             continue;
@@ -2341,12 +2357,16 @@ fn assemble_with(
             continue;
         };
         let Form::Short { title, .. } = forms[k] else {
+            kept.push((d, j));
             continue;
         };
         let served = (title && shorts[k].title == Some(j))
             || packed.matched[k]
                 .iter()
                 .any(|&h| sizes[k].hits[h].chunk == j);
+        if served {
+            kept.push((d, j));
+        }
         if (first_item || plan[i].2 == tier) && skip[i] && !served {
             cand.push((i, d, j, tier));
         }
@@ -2400,6 +2420,8 @@ fn assemble_with(
             .filter(|&(&(i, ..), &f)| !f && eligible[i])
             .map(|(&(_, d, j, _), _)| (d, j))
             .collect(),
+        kept,
+        dropped: dropped.clone(),
         main: (
             listed.clone(),
             full.clone(),

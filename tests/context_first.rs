@@ -210,3 +210,70 @@ fn the_json_output_counts_the_section_once() {
         "{json}"
     );
 }
+
+/// 3 top files that each have a section that cites `src/pump.py`: `Seal` and
+/// `Valve` are small, and `Housing` is not. 0.10.1 serves the 2 small ones in
+/// full, with the top files that hold them.
+fn two_small_and_one_large() -> Repo {
+    let r = Repo::with_config(ROOTS);
+    r.write("src/pump.py", "def pump():\n    pass\n");
+    let top = |title: &str, name: &str, n: usize, pre: &str| {
+        format!(
+            "{TOP_FRONT}# {title}\n\nW.\n{pre}{}",
+            section(2, name, &format!("{CITING} {}", filler(n)))
+        )
+    };
+    r.write(
+        "docs/product.md",
+        &top(
+            "Product",
+            "Housing",
+            6400,
+            &section(2, "Alpha", &filler(2500)),
+        ),
+    );
+    r.write("docs/system.md", &top("System", "Seal", 1300, ""));
+    r.write("docs/terms.md", &top("Terms", "Valve", 1300, ""));
+    r.commit("x");
+    r
+}
+
+#[test]
+fn a_cited_section_that_a_whole_document_serves_stays_in_full() {
+    // Housing needs more room than 0.10.1 leaves it. A second run would give it
+    // the room of 2 cited sections that 0.10.1 serves in full, so the output is
+    // the output of 0.10.1: it loses no cited section.
+    let r = two_small_and_one_large();
+    let out = ctx(&r, &["--path", "src/pump.py"]);
+    assert!(full_in(&out, "system#seal"), "{out}");
+    assert!(full_in(&out, "terms#valve"), "{out}");
+    assert_eq!(out.matches(CITING).count(), 2, "{out}");
+}
+
+#[test]
+fn a_short_entry_that_a_convention_names_keeps_its_id_line() {
+    // `terms#alpha` is a convention. A second run that gives `terms#housing`
+    // its room would leave the entry of `terms` with no line.
+    let r = Repo::with_config(&format!(
+        "{ROOTS}\n[conventions]\nrequirements = [\"terms#alpha\"]\n"
+    ));
+    r.write("src/pump.py", "def pump():\n    pass\n");
+    r.write(
+        "docs/terms.md",
+        &format!(
+            "{TOP_FRONT}# Terms\n\n{}\n{}{}{}",
+            filler(1500),
+            section(2, "Alpha", &filler(1500)),
+            section(2, "Housing", &format!("{CITING} {}", filler(6140))),
+            section(2, "Beta", &filler(2000)),
+        ),
+    );
+    r.write(
+        "docs/requirements/q.md",
+        "---\ndepends-on: [\"terms#housing\"]\n---\n# Q\n\nThe words.\n",
+    );
+    r.commit("x");
+    let out = ctx(&r, &["requirements/q"]);
+    assert_eq!(short_ids(&out), ["terms"], "{out}");
+    assert!(out.contains("not the text"), "{out}");
+}
