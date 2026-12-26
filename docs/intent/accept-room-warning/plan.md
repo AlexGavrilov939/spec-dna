@@ -21,7 +21,7 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 - [x] t3: Write the rule in the reference page and the new ADR. R: `docs-editor`. Files: `docs/commands.md`, `docs/adr/0056-a-warning-when-a-record-has-little-room.md`. Verify: `pre-commit run --all-files` and `cargo test --test docs_links` pass.
 - [x] t4: Write the line of the change. R: `release-engineer`. Files: `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
 - [x] t5: Run the independent check of the finished work with `checker`. R: `checker`. Files: none. Verify: the report has no open high item.
-- [ ] t6: Run the acceptance pass: `spec-dna next accept-room-warning` prints the prompt. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
+- [x] t6: Run the acceptance pass: `spec-dna next accept-room-warning` prints the prompt. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 - [ ] t7: Run `spec-dna finish accept-room-warning --dry-run`, read the diff, then run `spec-dna finish accept-room-warning`. R: the main session. Files: none. Verify: the dry run passes.
 
 ## Risks
