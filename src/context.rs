@@ -3669,6 +3669,10 @@ struct Found {
     chunk: Option<usize>,
 }
 
+/// What `find` gives: the items, the number of documents of another area, the
+/// sections of 0.10.0 that match, and the sections of exact keys that follow.
+type Found4 = (Vec<Found>, usize, Vec<(u32, usize)>, Vec<(u32, usize)>);
+
 /// The documents of a search (ADR 0046): the rules and top files that
 /// `context` serves to each target, then the documents that match, best
 /// first, and by id in one score. It also returns the number of documents of
@@ -3684,12 +3688,7 @@ struct Found {
 /// anchor section, or its title section if only that one matches. The best
 /// document comes first, and a tie goes by id. The scores are the scores of
 /// the list `documents`, so the ranking costs no second pass.
-fn find(
-    c: &Corpus,
-    places: &Places,
-    query: &Query,
-    include_inactive: bool,
-) -> (Vec<Found>, usize, Vec<(u32, usize)>) {
+fn find(c: &Corpus, places: &Places, query: &Query, include_inactive: bool) -> Found4 {
     let always = always_served(c, places);
     let mut out: Vec<Found> = always
         .iter()
@@ -3888,15 +3887,16 @@ fn find(
         })
         .collect();
     hits.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
-    let mut hits: Vec<(u32, usize)> = hits.into_iter().map(|(_, _, d, j)| (d, j)).collect();
-    // The section of an exact key follows the sections of 0.10.0, so that no
-    // section that 0.10.0 serves loses its room.
+    let hits: Vec<(u32, usize)> = hits.into_iter().map(|(_, _, d, j)| (d, j)).collect();
+    // The section of an exact key follows the sections of 0.10.0. `search` gives
+    // it a place only when no line and no section of 0.10.0 loses its room.
+    let mut extra: Vec<(u32, usize)> = Vec::new();
     for (_, _, d, j) in exact_hits {
         if !hits.contains(&(d, j)) {
-            hits.push((d, j));
+            extra.push((d, j));
         }
     }
-    (out, other_area, hits)
+    (out, other_area, hits, extra)
 }
 
 fn title_of(d: &Doc) -> &str {
@@ -4074,7 +4074,7 @@ pub fn search(
     include_inactive: bool,
     as_json: bool,
 ) -> String {
-    let (found, other_area, first_hits) = find(c, places, query, include_inactive);
+    let (found, other_area, first_hits, extra_hits) = find(c, places, query, include_inactive);
     // An exact piece that names a document of the search: the notes of an empty
     // search do not apply.
     let exact_found = query
@@ -4099,6 +4099,7 @@ pub fn search(
     let part_sections: Vec<(u32, usize, String)> = if over {
         first_hits
             .iter()
+            .chain(&extra_hits)
             .map(|&(d, j)| {
                 let doc = &c.docs[d as usize];
                 let text = texts.entry(d).or_insert_with(|| read_doc(c, query.root, d));
@@ -4174,10 +4175,31 @@ pub fn search(
     }
     let max = budget as usize;
     let room = max.saturating_sub(head(max, max).chars().count() + notes.chars().count());
-    let mut fitted = fit(&found, &lines, &section_chars, room);
-    if fitted.dropped > 0 {
-        let room = room.saturating_sub(dropped_line(2 * found.len()).chars().count());
-        fitted = fit(&found, &lines, &section_chars, room);
+    let fit_with = |n: usize| {
+        let mut fitted = fit(&found, &lines, &section_chars[..n], room);
+        if fitted.dropped > 0 {
+            let room = room.saturating_sub(dropped_line(2 * found.len()).chars().count());
+            fitted = fit(&found, &lines, &section_chars[..n], room);
+        }
+        fitted
+    };
+    // The sections of 0.10.0 first. A section of an exact key gets a place only
+    // when each line, each line of headings and each section of 0.10.0 keeps its
+    // room.
+    let base = section_chars.len().min(first_hits.len());
+    let mut fitted = fit_with(base);
+    for n in base + 1..=section_chars.len() {
+        let more = fit_with(n);
+        if more.listed == fitted.listed
+            && more.with_headings == fitted.with_headings
+            && more.dropped == fitted.dropped
+            && more.sections[..n - 1] == fitted.sections[..]
+            && more.sections[n - 1]
+        {
+            fitted = more;
+        } else {
+            break;
+        }
     }
     let Fit {
         listed,
