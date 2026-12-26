@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A warning when the skeleton leaves the acceptor no room: plan
 
