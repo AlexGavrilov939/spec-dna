@@ -1,0 +1,102 @@
+format = 2
+change = "exact-query-key"
+scope = ["CHANGELOG.md", "docs/commands.md", "src/context.rs", "src/main.rs", "tests/context_search.rs"]
+paths = ["src/context.rs", "src/main.rs", "tests/context_search.rs"]
+tree = "42f0fe1c606b9ef6"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "158a373bf1b12848"
+session = "c04d9171-7239-4911-90b5-b93e3f862c94"
+agent = "acceptor"
+model = "claude-opus-5-6"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: context_search, context_short and context_layers pass. pre-commit on all files, cargo fmt --check and clippy with -D warnings pass."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo test --no-fail-fast. All pass except 5 tests in 5 targets: a_plan_error_of_the_base (upgrade), exit_codes (cli), rule_d_denies_each_form (hook_approvals), no_path_gives_2 (outline), a_missing_repository (upgrade_cli). The temporary folder of this session is inside a git repository. With GIT_CEILING_DIRECTORIES set, the first and the third pass. The other 3 were not seen green here. Their failing checks run the tool in a folder that they expect outside a repository. The change edits none of that code."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, the tree of the report (16 documents about a public release): 0.10.0 does not list the requirement for no-public-release. The new binary lists requirements/embargo#hold first."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6 and an exact id with a target: 759 random requests with no exact key or id that counts, on 3 random trees and a copy of this repository (search, target, --path, --group, --include-inactive, budgets 0 to 400000, text and --json). The exit code, stdout and stderr are equal to those of 0.10.0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "323 random searches and 218 random target requests with exact pieces on the same trees: same exit code and stderr, no document twice in the lists of --json, the limits of 3, 15 and 3 hold, the first list has the same documents, and no section of an exact key that 0.10.0 served in full is lost in a request with a target."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The blocker of the earlier passes: a key that 2, 4, 6, 7, 10, 12, 16 or 20 documents give, active and retired, with the target first, in the middle and last. Target only, --path only, both, and both with --include-inactive, 7 budgets from 600 to 16000: the requirement of the target is in full in each case where 0.10.0 has it in full."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 1, 2 and 5: punctuation, a tab and a line end, another case, a part of a key, an empty query, only punctuation, a key of stop words, a doc#anchor, --budget 0 and 1, the 100th piece (counts) and the 101st (does not), a key only in another area with --group, a key in 2 areas. Output and notes are as the rules say."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Load: 2,500 documents that share a key, with 32,500 keys. A query of 100 pieces of the key takes 0.24 s (0.11 s in 0.10.0). With 1 piece, 0.13 s (0.11 s)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A search for a key that 4 retired documents share, with a word that names one of them. Tree: requirements/pay-2021 to pay-2024, all retired, each with the key refund-window; only pay-2024 has the word voucher. `context --query 'voucher refund-window'`: 0.10.0 lists pay-2024#refunds first. The new binary lists pay-2021, pay-2022 and pay-2023, and pay-2024 is not in the output. The query 'refund-window in payments 2024' gives the same. Also with 6 to 20 retired documents, for each wanted document after the third."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "The same search with active documents, or with --include-inactive: the document that the words rank first in 0.10.0 goes to place 2 of 2, 4 of 4, 7 of 7 and 11 of 12 to 20. With 6, 12 and 20 active documents and --budget 500, 0.10.0 lists it and the new binary does not."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "A rule of the first list in short, about the topic of the query, and a key that 10, 12 or 15 active documents give. `context --query 'what is the call-timeout limit'` (also 'call-timeout') at the default budget: 0.10.0 serves the section of rules/calls (Each call timeout SHALL be under 30 s) in full. The new binary does not serve it, with 933 of 8000 characters used. With 2, 5 and 9 such documents it is served."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "CHANGELOG.md under Unreleased and the section of docs/commands.md read against the code and the output. No untrue statement for the user, except the case of the last note."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/context.rs"
+line = 3714
+text = "Worse than 0.10.0: a search can lose the document that the query asks for. When one key gives several documents, they take the places of the list in the order of the corpus, and the rank of the words among them is not used. The list of inactive documents has 3 places, so with 4 retired documents that share the key, the document that the words single out drops out of the output; 0.10.0 lists it first. Repro: the first attempt with the outcome broke. In the list `documents` it stays in the list at the default budget, but it goes from place 1 to as low as 11. This is the search form of the earlier blocker (the order of the corpus decides between documents with the same key). Rule 3 and docs/commands.md describe the behaviour, but the bar of the owner compares with 0.10.0. A cause to remove: order the documents that one piece gives by the score of the words, and use the order of the corpus only for a tie."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/context.rs"
+line = 3807
+text = "Worse than 0.10.0: a search does not serve the section of a rule that matches when 10 or more active documents share an exact key. Each of them counts with the score f64::MAX, so 10 documents come before each rule, and 90% of that score is never reached. The text of a rule that 0.10.0 serves in full is lost, with most of the budget free. The rule keeps its line and its read line in the first list. Repro: the last attempt with the outcome broke."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+line = 3736
+text = "When 10 exact documents fill the list, `floor_score` stays 0.0, so up to 5 more documents come in with any score above 0. docs/commands.md says that a document after the 10th needs 90% of the score of the 10th. The 5 places help here: they keep the documents that the words rank best."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "tests/context_search.rs"
+text = "No test has a key that several documents give and a word that singles out one of them in a search. the_limit_of_a_list_holds_for_exact_documents counts 3 inactive documents and does not check which ones."
