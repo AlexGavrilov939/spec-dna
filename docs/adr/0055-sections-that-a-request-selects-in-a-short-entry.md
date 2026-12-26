@@ -44,7 +44,9 @@ This amends ADR 0045, amendment of 2026-12-16, "Else each document is a short en
 - Bad: when the other sections fill the budget, a selected section has no room and is not in the output. 0.10.0 served no selected section at all. This is a limit.
 - Bad: a section that matches `--query` and does not fit the share is still not in the entry, as in ADR 0053. This is a limit too.
 
-## Amendment 2026-12-26
+## Amendments
+
+### 2026-12-26: the selected section comes before the first tier
 
 Two private projects ran 0.10.1 and found that a selected section can be only a stub line. With a top file that has `applies-to: ["**"]` and the default budget of 8000, `context --path <file>` served the section that cites the file as a stub line. A budget of 12000 to 20000 served it in full.
 
@@ -60,7 +62,7 @@ Decision: the selected section comes before the other text of the first tier.
 
 `applies-to` selects a document, not a section. A top file that `applies-to` selects is in the first tier in full or as a short entry, and the rules above of ADR 0045 and ADR 0053 pack it. Only a citation or a `depends-on` entry selects a section of it.
 
-### Consequences of the amendment
+#### Consequences
 
 - Good: the section that the request needs is in full when the budget has room for it.
 - Good: a request that serves its selected sections in full already, a first tier that fits in the share, a request with no selected section, a search, `stats --order` and `adopt` give the output of 0.10.1.
