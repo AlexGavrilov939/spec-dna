@@ -124,11 +124,14 @@ fn three_top_files_serve_the_cited_section_in_full_and_the_others_in_short() {
     assert!(full_in(&out, "terms#housing"), "{out}");
     assert_eq!(out.matches(CITING).count(), 1, "{out}");
     assert!(used_of(&out) <= 8000, "{out}");
-    // Each document of the first tier has its line, the 2 small ones too.
+    // Each document of the first tier is in the output: a short entry, or its
+    // sections in full.
     let ids = short_ids(&out);
     for id in ["terms", "product", "system"] {
-        assert!(ids.contains(&id.to_string()), "{id}: {out}");
+        let in_full = out.lines().any(|l| l.starts_with(&format!("<!-- {id}#")));
+        assert!(in_full || ids.contains(&id.to_string()), "{id}: {out}");
     }
+    assert!(ids.contains(&"terms".to_string()), "{out}");
 }
 
 #[test]
@@ -168,7 +171,7 @@ fn a_request_with_no_selected_section_keeps_the_text_of_the_first_tier() {
 
 #[test]
 fn the_sections_of_the_other_tiers_keep_the_room_that_they_had() {
-    let r = three(6000);
+    let r = three(5000);
     // A requirements document that cites the path: its sections are in the
     // plan of the other tiers.
     r.write(

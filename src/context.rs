@@ -1445,6 +1445,108 @@ pub fn assemble(
     places: &Places,
     read: ReadDoc,
 ) -> Assembly {
+    let run = |second: Option<Second>| {
+        assemble_with(
+            c,
+            targets,
+            paths,
+            cited,
+            budget,
+            query,
+            include_inactive,
+            conventions,
+            places,
+            read,
+            second,
+        )
+    };
+    let (first, probe) = run(None);
+    // A section that the request selects in a short entry of the first tier
+    // (`picked`) can stay a stub line, because it packs after all other text
+    // of the first tier. It is the text that the request needs, so it comes
+    // before the rest of the first tier: a second run takes the missing
+    // characters out of the share of the first tier, and it gives the other
+    // sections the room that they had. The second run is the result only if it
+    // adds full sections and changes nothing else that the first run packed.
+    if probe.gap == 0 {
+        return first;
+    }
+    let attempt = |reserve: u32| -> Option<(Assembly, usize)> {
+        let (second, again) = run(Some(Second {
+            reserve,
+            room: probe.room,
+        }));
+        let gained = probe
+            .needy
+            .iter()
+            .filter(|x| again.fulls.contains(x))
+            .count();
+        let ok = gained > 0
+            && probe.fulls.iter().all(|x| again.fulls.contains(x))
+            && again.main == probe.main
+            && (second.used <= budget || second.used <= first.used);
+        ok.then_some((second, gained))
+    };
+    // The most that the first tier can give is its whole share. Then the
+    // least reserve that gives as many sections in full: the first tier keeps
+    // the rest of its text.
+    let top = budget / RULE_SHARE;
+    let Some((mut best, most)) = attempt(top) else {
+        return first;
+    };
+    let (mut low, mut high) = (0u32, top);
+    while low + 1 < high {
+        let mid = low + (high - low) / 2;
+        match attempt(mid) {
+            Some((second, n)) if n >= most => {
+                best = second;
+                high = mid;
+            }
+            _ => low = mid,
+        }
+    }
+    best
+}
+
+/// What the second run of `assemble` needs to know about the first run.
+struct Probe {
+    /// The characters that the sections of `picked` need to be in full, with
+    /// the room that their stub lines have.
+    gap: u32,
+    /// The room that the packing of the other sections had.
+    room: u32,
+    /// The sections of `picked` that are in full, as (document, section).
+    fulls: Vec<(u32, usize)>,
+    /// The sections of `picked` that could be in full and are not.
+    needy: Vec<(u32, usize)>,
+    /// The packing of the other sections of the plan: which are listed and which
+    /// are in full, and the same for the convention files.
+    main: (Vec<bool>, Vec<bool>, Vec<bool>, Vec<bool>),
+}
+
+/// The second run of `assemble`: `reserve` characters taken out of the share of
+/// the first tier, and the room of the packing of the other sections.
+struct Second {
+    reserve: u32,
+    room: u32,
+}
+
+/// The assembly of `assemble`. In a second run, the share of the first tier is
+/// smaller, and the other sections pack in the room of the first run.
+#[allow(clippy::too_many_arguments)]
+fn assemble_with(
+    c: &Corpus,
+    targets: &[(u32, Option<String>)],
+    paths: &[String],
+    cited: &[(u32, u8, Vec<usize>)],
+    budget: u32,
+    query: Option<&Query>,
+    include_inactive: bool,
+    conventions: &[Vec<String>; DocType::COUNT],
+    places: &Places,
+    read: ReadDoc,
+    second: Option<Second>,
+) -> (Assembly, Probe) {
     let mut plan: Vec<(u32, usize, Tier)> = Vec::new();
     let mut seen: HashSet<(u32, usize)> = HashSet::new();
     // The started changes that name a path (ADR 0037): only a request with a
@@ -1959,7 +2061,7 @@ pub fn assemble(
         })
         .collect();
     let mut shorts: Vec<ShortDoc> = tier_docs.iter().map(|&d| ShortDoc::new(c, d)).collect();
-    let share = budget / RULE_SHARE;
+    let share = (budget / RULE_SHARE).saturating_sub(second.as_ref().map_or(0, |s| s.reserve));
     // The text of the documents is only for the title sections of short
     // entries: a tier that fits reads none.
     let over = needs.iter().fold(0u32, |a, &b| a.saturating_add(b)) > share;
@@ -2114,7 +2216,11 @@ pub fn assemble(
     let mut skip = vec![false; plan.len()];
     let mut forms = packed.forms.clone();
     let mut by_tier = !packed.fits;
-    let mut packing = pack(&skip, budget);
+    // The room of the packing of the other sections. A second run packs them in
+    // the room of the first run, so they come out as the first run packed them.
+    let fixed_room = second.as_ref().map(|s| s.room);
+    let mut room = fixed_room.unwrap_or(budget);
+    let mut packing = pack(&skip, room);
     // A document has a line if one of its sections is listed or in full, or its
     // sections are packed with the first tier.
     let has_line = |k: usize, packing: &Packing, skip: &[bool]| {
@@ -2157,7 +2263,8 @@ pub fn assemble(
     }
     debug_assert!(packed.fits || first_used == packed.used);
     if first_used > 0 {
-        packing = pack(&skip, budget.saturating_sub(first_used));
+        room = fixed_room.unwrap_or(budget.saturating_sub(first_used));
+        packing = pack(&skip, room);
     }
     // A document that a convention names as a whole has sections of the tier
     // `convention` only, so it has no section in the first tier. If the
@@ -2181,7 +2288,8 @@ pub fn assemble(
                 .saturating_add(sizes[k].line)
                 .saturating_add(read_cost(k));
         }
-        packing = pack(&skip, budget.saturating_sub(first_used));
+        room = fixed_room.unwrap_or(budget.saturating_sub(first_used));
+        packing = pack(&skip, room);
     }
     // A document has its line of the document or a section in the output, not
     // both. The packing with less room can take a section of a document that
@@ -2265,6 +2373,40 @@ pub fn assemble(
         }
     }
     let cand_used = left_before - left;
+    let gap = cand_costs
+        .iter()
+        .enumerate()
+        .filter(|&(n, _)| !cand_full[n] && eligible[cand[n].0])
+        .map(|(n, &(f, stub))| {
+            if cand_listed[n] {
+                f.saturating_sub(stub)
+            } else {
+                f
+            }
+        })
+        .fold(0u32, u32::saturating_add);
+    let probe = Probe {
+        gap,
+        room,
+        fulls: cand
+            .iter()
+            .zip(&cand_full)
+            .filter(|&(_, &f)| f)
+            .map(|(&(_, d, j, _), _)| (d, j))
+            .collect(),
+        needy: cand
+            .iter()
+            .zip(&cand_full)
+            .filter(|&(&(i, ..), &f)| !f && eligible[i])
+            .map(|(&(_, d, j, _), _)| (d, j))
+            .collect(),
+        main: (
+            listed.clone(),
+            full.clone(),
+            file_listed.clone(),
+            file_full.clone(),
+        ),
+    };
     // The short entries with sections of step 2 come first, in the order of step
     // 2. The other short entries follow in the order of the layers, with a
     // document that the loop above made a short entry.
@@ -2363,7 +2505,7 @@ pub fn assemble(
     }
     // The tier `change` comes after all other sections in the output.
     units.extend(tier_units);
-    Assembly {
+    let assembly = Assembly {
         entries: entry_docs
             .iter()
             .map(|&d| c.docs[d as usize].id.clone())
@@ -2384,7 +2526,8 @@ pub fn assemble(
         summary_by,
         changes: named.iter().map(|ch| ch.slug.clone()).collect(),
         short,
-    }
+    };
+    (assembly, probe)
 }
 
 /// The result of one packing of the sections of the plan.
