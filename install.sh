@@ -139,6 +139,7 @@ main() {
   # a musl system with no `ldd`.
   "$staged" --version >/dev/null 2>&1 ||
     die "$asset does not start on this computer; nothing is installed"
+  kept=$(keep_replaced "$dir" "$version") || kept=
   mv -f "$staged" "$dir/spec-dna"
   staged=
 
@@ -146,6 +147,7 @@ main() {
   echo "  from: $base/$asset"
   echo "  SHA-256 agrees with SHA256SUMS: $got"
   echo "  installed: $dir/spec-dna"
+  [ -z "$kept" ] || echo "  kept the version that it replaces: $kept"
   case ":${PATH:-}:" in
   *":$dir:"*) ;;
   *) echo "  note: $dir is not on your PATH. Add it, for example: export PATH=\"$dir:\$PATH\"" ;;
@@ -153,6 +155,37 @@ main() {
   echo "  The sum proves that the download is complete, not who built it. To check the build:"
   quoted=$(printf '%s' "$dir/spec-dna" | sed "s/'/'\\\\''/g")
   echo "  gh attestation verify '$quoted' --repo AlexGavrilov939/spec-dna"
+}
+
+# Copies the binary that an install replaces to the folder of the versions, so
+# a branch that pins it keeps working (docs/guides/upgrade.md, "Keep 2 versions").
+# It prints the path of the copy. It prints nothing and fails nothing when there
+# is no older binary, when it has the version that is installed, when its copy
+# exists, or when the folder of the versions is not an absolute path.
+keep_replaced() {
+  [ -x "$1/spec-dna" ] && [ -f "$1/spec-dna" ] || return 0
+  old=$("$1/spec-dna" --version 2>/dev/null | awk '$1 == "spec-dna" { print $2; exit }')
+  case $old in
+  "" | "$2" | *[!0-9.]*) return 0 ;;
+  esac
+  vdir=${SPEC_DNA_VERSIONS:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/spec-dna/versions}
+  case $vdir in
+  /*) ;;
+  *) return 0 ;;
+  esac
+  case $1 in "$vdir"/*) return 0 ;; esac
+  copy=$vdir/$old/bin/spec-dna
+  [ ! -e "$copy" ] || return 0
+  # A copy and a rename: a copy that stops half way leaves no file to trust.
+  if mkdir -p "$vdir/$old/bin" 2>/dev/null &&
+    cp "$1/spec-dna" "$copy.$$" 2>/dev/null &&
+    chmod 755 "$copy.$$" 2>/dev/null &&
+    mv -f "$copy.$$" "$copy" 2>/dev/null; then
+    echo "$copy"
+  else
+    rm -f "$copy.$$" 2>/dev/null
+  fi
+  return 0
 }
 
 # The whole file runs only when the download of the script is complete.

@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Fixed: `context --path <file>` serves a section that cites the file in full when its room is only taken by other text of the always-served documents. With 0.10.1 and the default budget of 8000, a large top file with `applies-to: ["**"]` and 2 small top files gave the cited section as a stub line, and a budget of 12000 gave it in full. The section now comes before the other text of the first tier, which gets what is left of its share. The other sections do not change, and each document of the first tier stays in the output, as a short entry or in full. A request that serves its sections in full already gives the output of 0.10.1. A selected section never loses its full text for another one: then the output is that of 0.10.1.
+- Changed: `install.sh` keeps the version that it replaces. It copies the old binary to `<versions>/<version>/bin/spec-dna` before it writes the new one, so a branch that pins the old version keeps working after the upgrade. It does not overwrite a copy that exists, and a failed copy does not stop the install.
 - Added: `spec-dna accept <slug> --brief` writes a warning on stderr when the skeleton of the record leaves under a quarter of `[change] max-record-bytes` (4,095 bytes or fewer at the default of 16,384). The warning names the largest part and the key. A project had a skeleton of 16,200 bytes, so the acceptor had 184 bytes for its answers. The brief on stdout and its hash do not change, and `--json` has the key `warning` only with a warning. The skeleton is not smaller, because SD929 and SD938 read `paths` and the text of each deviation.
 
 ## [0.10.1] - 2026-12-26

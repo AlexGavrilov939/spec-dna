@@ -53,7 +53,7 @@ An agent follows these steps for the person.
 
 ## Update
 
-1. Install the new binary: run `install.sh` again.
+1. Install the new binary: run `install.sh` again. It copies the binary that it replaces to `<versions>/<its version>/bin/spec-dna`, so a branch that pins that version keeps working (see [Keep 2 versions](guides/upgrade.md#keep-2-versions)). It does not overwrite a copy that exists, and it keeps nothing when the replaced binary has the new version, when there is none, or when the folder `<versions>` is not an absolute path or cannot be written.
 2. In the repository, on a clean tree, run `spec-dna upgrade`. A project with SHA-256 sums in `spec-dna.toml` gives `--pin-file <spec-dna-pin.toml>` of the release.
 3. Commit the paths that `upgrade` prints.
 
