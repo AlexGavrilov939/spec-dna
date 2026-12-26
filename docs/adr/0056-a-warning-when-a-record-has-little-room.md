@@ -33,4 +33,4 @@ The skeleton has 5 parts that grow with the change: the line `paths`, the line `
 
 ## Amends
 
-[ADR 0054](0054-a-record-for-a-large-change.md) is accepted. It sets the limit `[change] max-record-bytes` and the refusal of `accept` for a record over the limit. This ADR amends no text of it. It adds the warning of `accept --brief`, which comes before the refusal. ADR 0054 has no room in its budget for this text.
+[ADR 0054](0054-a-record-for-a-large-change.md) is accepted, as of 2026-12-26. It sets the limit `[change] max-record-bytes` and the refusal of `accept` for a record over the limit. This ADR amends no text of it. It adds the warning of `accept --brief`, which comes before the refusal. ADR 0054 has no room in its budget for this text.

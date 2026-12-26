@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # 0054. A record for a large change
+
+Status: accepted under the owner's word of 2026-12-26.
 
 ## Context and Problem Statement
 
@@ -129,12 +131,12 @@ The budget of 16,384 bytes for the diff of a chain of follow-ups stays ([ADR 004
 
 ## Amends
 
-ADR 0025 is accepted. When the owner accepts this ADR, these rules apply in place of the named text:
+ADR 0025 is accepted. These rules apply in place of the named text:
 
 - ADR 0025, "The record", "The rules: no unknown key, at most 16,384 bytes": at most the value of `[change] max-record-bytes` in the folder of a change, and at most 65,536 bytes in each record.
 - ADR 0025, "The tree of the record", "`scope` holds the paths and globs of the scope of the plan and of `[change] shared-paths`": except each path that `paths` lists.
 - ADR 0025, "The tree of the record", "It is also stale when the diff of the change has a code path that `scope` matches and `paths` does not list": the compare of the scope reads each entry of `paths` as a pattern of `scope`.
 
-ADR 0012 is accepted. When the owner accepts this ADR, this rule applies in place of the named text:
+ADR 0012 is accepted. This rule applies in place of the named text:
 
 - ADR 0012, "The scope of a plan is its `Files` at the approval commit. A path that a later commit adds has no approved plan, and `check` gives SD910": except a path that the `Files` of the plan of the base tree have, when the base tree approves that plan.
