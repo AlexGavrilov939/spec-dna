@@ -2125,3 +2125,707 @@ fn a_target_with_a_query_of_no_term_gives_the_output_of_no_query() {
         assert!(!path.contains("no terms"), "[{query}] {path}");
     }
 }
+
+// --- an exact key or id finds its document first (change exact-query-key) ----
+
+/// 14 documents that talk about a public release, and one requirement with
+/// the key `no-public-release`. A document with the id `procedures/zz-9` has
+/// no word of its id.
+fn embargo_repo() -> Repo {
+    let r = repo();
+    for i in 1..=14 {
+        r.write(
+            &format!("docs/requirements/notes-{i:02}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Release notes {i}"),
+                &[(
+                    "Requirements",
+                    &format!(
+                        "- **notes-{i}**: The team SHALL write the notes of each public release, and a public release SHALL list its changes."
+                    ),
+                )],
+            ),
+        );
+    }
+    r.write(
+        "docs/requirements/embargo.md",
+        &doc(
+            "status: active\n",
+            "Embargo",
+            &[(
+                "Requirements",
+                "- **no-public-release**: The build SHALL NOT leave the lab before the owner signs.",
+            )],
+        ),
+    );
+    r.write(
+        "docs/procedures/zz-9.md",
+        &doc(
+            "status: active\n",
+            "Closing",
+            &[("Steps", "Shut the door.")],
+        ),
+    );
+    r
+}
+
+#[test]
+fn the_key_of_a_requirement_finds_its_document_first() {
+    let r = embargo_repo();
+    let out = search(&r, "no-public-release");
+    let docs = ids(&out, DOCUMENTS);
+    assert_eq!(docs[0], "requirements/embargo#requirements", "{out}");
+    // The words rank the other documents as before.
+    assert!(docs[1].starts_with("requirements/notes-"), "{out}");
+    assert!(!out.contains("the query has no terms"), "{out}");
+    // The line of the first line shows the words only.
+    assert!(out.contains("(query: public release)"), "{out}");
+}
+
+#[test]
+fn a_piece_with_punctuation_or_in_a_sentence_is_exact() {
+    let r = embargo_repo();
+    for q in [
+        "\"no-public-release\",",
+        "(no-public-release).",
+        "what says `no-public-release`?",
+    ] {
+        let out = search(&r, q);
+        assert_eq!(
+            ids(&out, DOCUMENTS)[0],
+            "requirements/embargo#requirements",
+            "{q}: {out}"
+        );
+    }
+}
+
+#[test]
+fn a_part_of_a_key_or_another_case_is_not_exact() {
+    let r = embargo_repo();
+    for q in ["No-Public-Release", "no-public", "public-release"] {
+        let out = search(&r, q);
+        assert_ne!(
+            ids(&out, DOCUMENTS)[0],
+            "requirements/embargo#requirements",
+            "{q}: {out}"
+        );
+    }
+}
+
+#[test]
+fn the_id_of_a_document_finds_it_first_also_with_no_matching_word() {
+    let r = embargo_repo();
+    let out = search(&r, "procedures/zz-9");
+    assert_eq!(ids(&out, DOCUMENTS)[0], "procedures/zz-9", "{out}");
+    assert!(!out.contains("no document matches the query"), "{out}");
+    // A query with no exact piece and no matching word keeps its note.
+    let none = search(&r, "procedures/zz");
+    assert!(none.contains("no document matches the query"), "{none}");
+}
+
+#[test]
+fn a_key_of_stop_words_has_no_note_of_no_terms() {
+    let r = repo();
+    r.write(
+        "docs/requirements/use.md",
+        &doc(
+            "status: active\n",
+            "Use",
+            &[(
+                "Requirements",
+                "- **no-use**: The system SHALL NOT be used.",
+            )],
+        ),
+    );
+    let out = search(&r, "no-use");
+    assert_eq!(
+        ids(&out, DOCUMENTS),
+        ["requirements/use#requirements"],
+        "{out}"
+    );
+    assert!(!out.contains("the query has no terms"), "{out}");
+}
+
+#[test]
+fn exact_pieces_add_at_most_5_documents_that_no_word_matches_to_a_list() {
+    let r = repo();
+    for i in 1..=12 {
+        r.write(
+            &format!("docs/procedures/qq-{i:02}.md"),
+            &doc(
+                "status: active\n",
+                "Closing",
+                &[("Steps", "Shut the door.")],
+            ),
+        );
+    }
+    let q = (1..=12)
+        .map(|i| format!("procedures/qq-{i:02}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let out = search(&r, &q);
+    let docs = ids(&out, DOCUMENTS);
+    // The words match no document, so the exact documents are all additions,
+    // and the id breaks the tie.
+    assert_eq!(docs.len(), 5, "{out}");
+    assert_eq!(docs[0], "procedures/qq-01", "{out}");
+    assert_eq!(docs[4], "procedures/qq-05", "{out}");
+}
+
+#[test]
+fn the_json_search_lists_the_exact_document_first() {
+    let r = embargo_repo();
+    let out = ok(&r, &["context", "--query", "no-public-release", "--json"]);
+    let at = out.find("\"documents\":[").expect("documents");
+    assert!(
+        out[at..].starts_with("\"documents\":[{\"id\":\"requirements/embargo\""),
+        "{out}"
+    );
+}
+
+#[test]
+fn an_exact_key_does_not_change_the_rank_of_a_request_with_a_target() {
+    let r = repo();
+    let filler = "word ".repeat(100);
+    r.write(
+        "docs/requirements/gate.md",
+        &doc(
+            "status: active\n",
+            "Gate",
+            &[
+                (
+                    "Notes",
+                    &format!("- **notes-key**: The gate SHALL log each public release, each public release, each public release. NOTESMARK {filler}"),
+                ),
+                (
+                    "Embargo",
+                    &format!("- **no-public-release**: The gate SHALL hold a public release. EMBARGOMARK {filler}"),
+                ),
+            ],
+        ),
+    );
+    // A budget for one section in full: the best section of the rank is in full.
+    let out = ok(
+        &r,
+        &[
+            "context",
+            "requirements/gate",
+            "--query",
+            "no-public-release",
+            "--budget",
+            "1000",
+        ],
+    );
+    // The words rank the sections of a request with a target, as in 0.10.0.
+    assert!(out.contains("NOTESMARK"), "{out}");
+    assert!(!out.contains("EMBARGOMARK"), "{out}");
+}
+
+#[test]
+fn an_exact_id_does_not_change_the_rank_of_the_words_in_a_request_with_a_target() {
+    let r = repo();
+    let filler = "word ".repeat(100);
+    r.write(
+        "docs/requirements/gate.md",
+        &doc(
+            "status: active\n",
+            "Gate",
+            &[
+                ("Alpha", &format!("The gate opens. ALPHAMARK {filler}")),
+                ("Beta", &format!("The gate closes. BETAMARK {filler}")),
+                (
+                    "Gamma retries",
+                    &format!("The gate retries each failure. GAMMAMARK {filler}"),
+                ),
+            ],
+        ),
+    );
+    for q in ["retries", "requirements/gate retries"] {
+        let out = ok(
+            &r,
+            &[
+                "context",
+                "requirements/gate",
+                "--query",
+                q,
+                "--budget",
+                "1200",
+            ],
+        );
+        assert!(out.contains("GAMMAMARK"), "{q}: {out}");
+        assert!(!out.contains("ALPHAMARK"), "{q}: {out}");
+    }
+}
+
+#[test]
+fn a_key_in_the_title_section_boosts_that_section_only() {
+    let r = repo();
+    let filler = "word ".repeat(100);
+    r.write(
+        "docs/requirements/gate.md",
+        &format!(
+            "---\nstatus: active\n---\n# Gate\n\n- **title-key**: The gate SHALL hold.\n\n## Alpha\n\nALPHAMARK {filler}\n\n## Gamma retries\n\nGAMMAMARK {filler}\n"
+        ),
+    );
+    let out = ok(
+        &r,
+        &[
+            "context",
+            "requirements/gate",
+            "--query",
+            "title-key retries",
+            "--budget",
+            "1200",
+        ],
+    );
+    assert!(out.contains("GAMMAMARK"), "{out}");
+    assert!(!out.contains("ALPHAMARK"), "{out}");
+}
+
+#[test]
+fn two_keys_of_one_document_both_count_and_the_item_names_the_key_section() {
+    let r = repo();
+    r.write(
+        "docs/requirements/gate.md",
+        &doc(
+            "status: active\n",
+            "Gate",
+            &[
+                ("Alpha", "- **aa-one**: The gate SHALL open."),
+                ("Beta", "- **bb-two**: The gate SHALL close."),
+            ],
+        ),
+    );
+    let out = search(&r, "requirements/gate bb-two");
+    assert_eq!(ids(&out, DOCUMENTS), ["requirements/gate#beta"], "{out}");
+}
+
+#[test]
+fn an_exact_document_takes_a_place_of_the_floor_and_lets_no_weak_rule_in() {
+    let r = repo();
+    for i in 1..=18 {
+        r.write(
+            &format!("docs/requirements/n-{i:02}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Pump {i}"),
+                &[(
+                    "Requirements",
+                    "- **pump-launch**: The pump SHALL start the pump.",
+                )],
+            ),
+        );
+    }
+    let filler = "word ".repeat(1000);
+    r.write(
+        "docs/rules/weak.md",
+        &doc(
+            "status: active\n",
+            "Weak",
+            &[("Long", &format!("The pump is here once. {filler}"))],
+        ),
+    );
+    let plain = search(&r, "start the pump");
+    let exact = search(&r, "requirements/n-12 start the pump");
+    assert!(!plain.contains("The pump is here once."), "{plain}");
+    assert!(!exact.contains("The pump is here once."), "{exact}");
+    assert_eq!(
+        ids(&exact, DOCUMENTS)[0],
+        "requirements/n-12#requirements",
+        "{exact}"
+    );
+}
+
+#[test]
+fn an_exact_document_of_the_first_list_is_found_and_has_no_note_of_no_match() {
+    let r = repo();
+    r.write(
+        "docs/rules/zz-9.md",
+        &doc(
+            "status: active\n",
+            "Closing",
+            &[("Steps", "Shut the door.")],
+        ),
+    );
+    let out = search(&r, "rules/zz-9");
+    assert!(
+        ids(&out, ALWAYS).contains(&"rules/zz-9".to_string()),
+        "{out}"
+    );
+    assert!(!out.contains("no document matches the query"), "{out}");
+}
+
+#[test]
+fn exact_documents_go_over_the_limit_of_a_list_by_at_most_5() {
+    let r = repo();
+    for i in 1..=5 {
+        r.write(
+            &format!("docs/requirements/old-{i}.md"),
+            &doc(
+                "status: retired\n",
+                &format!("Old {i}"),
+                &[("Requirements", "- **old-key**: The gate SHALL hold.")],
+            ),
+        );
+    }
+    let out = search(&r, "old-key");
+    // The words list 3 of them. The others are additions.
+    assert_eq!(ids(&out, INACTIVE).len(), 5, "{out}");
+}
+
+#[test]
+fn an_exact_key_in_a_rule_of_the_first_list_serves_its_section_first() {
+    let r = repo();
+    for i in 1..=14 {
+        r.write(
+            &format!("docs/requirements/notes-{i:02}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Notes {i}"),
+                &[("Notes", "Public release notes of the product.")],
+            ),
+        );
+    }
+    r.write(
+        "docs/rules/zz.md",
+        &doc(
+            "status: active\n",
+            "Embargo",
+            &[(
+                "Requirements",
+                "- **no-public-release**: The team SHALL NOT make a public release before the date.",
+            )],
+        ),
+    );
+    let out = search(&r, "no-public-release");
+    assert_eq!(ids(&out, ALWAYS)[0], "rules/zz#requirements", "{out}");
+    assert!(!out.contains("the query has no terms"), "{out}");
+    // A first list over its share has the section of the key as a match.
+    let filler = "word ".repeat(1500);
+    r.write(
+        "docs/rules/yy.md",
+        &doc("status: active\n", "Long", &[("Long", &filler)]),
+    );
+    let out = search(&r, "no-public-release");
+    assert_eq!(ids(&out, ALWAYS)[0], "rules/zz#requirements", "{out}");
+    assert!(out.contains("SHALL NOT make a public release"), "{out}");
+}
+
+#[test]
+fn a_piece_that_is_an_id_and_a_key_of_one_document_gives_both() {
+    let r = repo();
+    r.write(
+        "docs/pump-seal.md",
+        &doc(
+            "type: requirements\nstatus: active\n",
+            "Pump seal",
+            &[
+                (
+                    "Notes",
+                    "The pump seal and the pump seal ring: pump seal, pump seal.",
+                ),
+                ("Ring", "- **pump-seal**: The ring SHALL hold."),
+            ],
+        ),
+    );
+    let out = search(&r, "pump-seal");
+    assert_eq!(ids(&out, DOCUMENTS), ["pump-seal#ring"], "{out}");
+}
+
+#[test]
+fn a_key_that_7_documents_give_keeps_the_target_in_full_in_a_request_with_a_target() {
+    let r = repo();
+    r.write("src/client.rs", "fn call() {}\n");
+    for i in 1..=7 {
+        let text = format!(
+            "- **call-timeout**: The `src/client.rs` caller SHALL time out. MARK{i} {}",
+            "word ".repeat(600)
+        );
+        r.write(
+            &format!("docs/requirements/d{i}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Caller {i}"),
+                &[("Requirements", &text)],
+            ),
+        );
+    }
+    let out = ok(
+        &r,
+        &[
+            "context",
+            "requirements/d7",
+            "--path",
+            "src/client.rs",
+            "--query",
+            "call-timeout",
+        ],
+    );
+    assert!(
+        out.contains("<!-- requirements/d7#requirements h:"),
+        "{out}"
+    );
+    assert!(out.contains("MARK7"), "{out}");
+}
+
+#[test]
+fn exact_documents_of_one_list_are_ranked_by_the_words() {
+    let r = repo();
+    for year in 2021..=2024 {
+        let extra = if year == 2024 { " voucher voucher" } else { "" };
+        r.write(
+            &format!("docs/requirements/pay-{year}.md"),
+            &doc(
+                "status: retired\n",
+                &format!("Pay {year}"),
+                &[(
+                    "Requirements",
+                    &format!("- **refund-window**: The shop SHALL refund in 30 days.{extra}"),
+                )],
+            ),
+        );
+    }
+    let out = search(&r, "voucher refund-window");
+    let inactive = ids(&out, INACTIVE);
+    // The list of 0.10.0 has 3 documents. The 4th is an addition, and the best
+    // document by the words is first.
+    assert_eq!(inactive.len(), 4, "{out}");
+    assert_eq!(inactive[0], "requirements/pay-2024#requirements", "{out}");
+}
+
+#[test]
+fn many_documents_that_share_a_key_do_not_take_the_text_of_a_matching_rule() {
+    let r = repo();
+    for i in 1..=12 {
+        r.write(
+            &format!("docs/requirements/c-{i:02}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Caller {i}"),
+                &[(
+                    "Requirements",
+                    "- **call-timeout**: The caller SHALL time out.",
+                )],
+            ),
+        );
+    }
+    let filler = "word ".repeat(1500);
+    r.write(
+        "docs/rules/limits.md",
+        &doc(
+            "status: active\n",
+            "Limits",
+            &[
+                (
+                    "Call limit",
+                    "The call timeout limit is 30 seconds for each call.",
+                ),
+                ("Long", &filler),
+            ],
+        ),
+    );
+    let plain = search(&r, "what is the call timeout limit");
+    let exact = search(&r, "what is the call-timeout limit");
+    // The rule is over its share, and its section that matches is the text of
+    // the part below the lists, with and without the exact key.
+    assert!(
+        plain.contains("The call timeout limit is 30 seconds"),
+        "{plain}"
+    );
+    assert!(
+        exact.contains("The call timeout limit is 30 seconds"),
+        "{exact}"
+    );
+}
+
+#[test]
+fn rules_that_share_a_key_keep_the_order_of_the_words_in_the_sections_that_match() {
+    let r = repo();
+    let filler = "word ".repeat(300);
+    for i in 1..=6 {
+        let extra = if i == 6 { " voucher voucher" } else { "" };
+        r.write(
+            &format!("docs/rules/r{i}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Rule {i}"),
+                &[(
+                    "Refund",
+                    &format!(
+                        "- **refund-window**: The shop SHALL refund in {i} days.{extra} {filler}"
+                    ),
+                )],
+            ),
+        );
+    }
+    let out = search(&r, "refund-window voucher");
+    let best = out.find("rules/r6#refund h:").expect("section of r6");
+    let other = out.find("rules/r1#refund h:").expect("section of r1");
+    assert!(best < other, "{out}");
+}
+
+#[test]
+fn the_section_of_an_exact_key_does_not_replace_the_best_section_of_a_rule() {
+    let r = repo();
+    let filler = "word ".repeat(1700);
+    r.write(
+        "docs/rules/refunds.md",
+        &doc(
+            "status: active\n",
+            "Refunds",
+            &[
+                (
+                    "Voucher",
+                    "- **v-1**: The voucher limit SHALL be 30 euro. VOUCHERMARK",
+                ),
+                (
+                    "Window",
+                    &format!("- **refund-window**: The shop SHALL refund. {filler}"),
+                ),
+            ],
+        ),
+    );
+    let plain = search(&r, "refund voucher limit");
+    let exact = search(&r, "refund-window voucher limit");
+    assert!(plain.contains("VOUCHERMARK"), "{plain}");
+    assert!(exact.contains("VOUCHERMARK"), "{exact}");
+}
+
+#[test]
+fn a_key_that_15_documents_share_lists_each_of_them() {
+    let r = repo();
+    for i in 1..=15 {
+        r.write(
+            &format!("docs/requirements/c-{i:02}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Caller {i}"),
+                &[(
+                    "Requirements",
+                    "- **call-timeout**: The caller SHALL time out.",
+                )],
+            ),
+        );
+    }
+    let out = search(&r, "call-timeout");
+    assert_eq!(ids(&out, DOCUMENTS).len(), 15, "{out}");
+}
+
+#[test]
+fn an_exact_document_does_not_remove_a_document_that_the_words_list() {
+    let r = repo();
+    for i in 1..=9 {
+        r.write(
+            &format!("docs/requirements/s-{i}.md"),
+            &doc(
+                "status: active\n",
+                "Seal pressure",
+                &[(
+                    "Requirements",
+                    "- **s-key**: The seal pressure SHALL hold the seal pressure.",
+                )],
+            ),
+        );
+    }
+    for i in 1..=5 {
+        r.write(
+            &format!("docs/requirements/w-{i}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Lid {i}"),
+                &[(
+                    "Requirements",
+                    "- **w-key**: The seal SHALL hold for a day and the lid SHALL close.",
+                )],
+            ),
+        );
+    }
+    r.write(
+        "docs/procedures/zz-9.md",
+        &doc(
+            "status: active\n",
+            "Closing",
+            &[("Steps", "Shut the door.")],
+        ),
+    );
+    let plain = ids(&search(&r, "seal pressure"), DOCUMENTS);
+    let out = search(&r, "procedures/zz-9 seal pressure");
+    let exact = ids(&out, DOCUMENTS);
+    assert_eq!(exact.len(), plain.len() + 1, "{out}");
+    assert_eq!(exact[0], "procedures/zz-9", "{out}");
+}
+
+#[test]
+fn exact_documents_of_the_first_list_are_in_the_order_of_the_words() {
+    let r = repo();
+    r.write(
+        "docs/rules/a.md",
+        &doc(
+            "status: active\n",
+            "Rule a",
+            &[("S", "- **aa-key**: It SHALL hold. voucher voucher")],
+        ),
+    );
+    r.write(
+        "docs/rules/b.md",
+        &doc(
+            "status: active\n",
+            "Rule b",
+            &[("S", "- **bb-key**: It SHALL hold.")],
+        ),
+    );
+    let out = search(&r, "bb-key aa-key voucher");
+    let first = ids(&out, ALWAYS);
+    assert_eq!(first[0], "rules/a#s", "{out}");
+    assert_eq!(first[1], "rules/b#s", "{out}");
+}
+
+#[test]
+fn a_section_of_an_exact_key_does_not_take_the_room_of_the_lines_of_headings() {
+    let r = repo();
+    for i in 0..20 {
+        let sections: Vec<(String, String)> = [
+            "Errors",
+            "Naming of files",
+            "Tests first",
+            "Review steps",
+            "Exceptions",
+            "Examples",
+        ]
+        .iter()
+        .map(|h| (format!("{h} {i}"), "A short text. ".repeat(8)))
+        .collect();
+        let refs: Vec<(&str, &str)> = sections
+            .iter()
+            .map(|(h, b)| (h.as_str(), b.as_str()))
+            .collect();
+        r.write(
+            &format!("docs/rules/r{i}.md"),
+            &doc("status: active\n", &format!("Rule {i}"), &refs),
+        );
+    }
+    r.write(
+        "docs/rules/release.md",
+        &doc(
+            "status: active\n",
+            "Shipping",
+            &[
+                ("Public release", "A public release needs a public note."),
+                (
+                    "Ship list",
+                    &format!(
+                        "- **no-public-release**: The team SHALL ask.\n\n{}",
+                        "Each step has an owner and a date. ".repeat(130)
+                    ),
+                ),
+            ],
+        ),
+    );
+    let plain = search(&r, "public release");
+    let exact = search(&r, "no-public-release");
+    let lines = |o: &str| o.lines().filter(|l| l.starts_with("  sections: ")).count();
+    assert_eq!(lines(&plain), 21, "{plain}");
+    assert_eq!(lines(&exact), 21, "{exact}");
+    assert!(!exact.contains("did not fit"), "{exact}");
+}

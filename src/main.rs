@@ -3257,6 +3257,7 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             root: &repo.root,
             terms,
             ignored,
+            exact: context::exact_matches(&c, q),
         }
     });
     let budget = a.budget.unwrap_or(cfg.context_budget);
