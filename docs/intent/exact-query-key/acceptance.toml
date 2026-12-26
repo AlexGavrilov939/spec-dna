@@ -1,0 +1,105 @@
+format = 2
+change = "exact-query-key"
+scope = ["CHANGELOG.md", "docs/commands.md"]
+paths = ["src/context.rs", "src/main.rs", "tests/context_search.rs"]
+tree = "ab5b45c11efeb865"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "bd6eafce5aca6612"
+session = "1133079d-1f6d-4630-8be7-b250e32a6011"
+agent = "acceptor"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = '''Proof: `cargo test --test context_search --test context_short --test context_layers` passes. `pre-commit run --all-files`, `cargo fmt --check` and clippy with `-D warnings` pass.'''
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = '''Proof: `cargo test` gave 5,350 passed and 5 failed. The 5 tests need a temporary folder outside a git repository, and the TMPDIR of this session is inside one. The same 5 fail on the base c260c5df in the same folder, so the change is not the cause.'''
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = '''Proof: on the synthetic tree, `context --query no-public-release` lists 14 documents and not the requirement in 0.10.0. The code under test lists the requirement first, then the same 14 documents.'''
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = '''The new tests on the code of the base c260c5df: 13 tests of `context_search` fail there and pass here, so they prove the change.'''
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = '''A comparison with 0.10.0 of 9,200 random searches on 155 trees, text and `--json`: shared keys, ids, retired, research, summary, decision and rule documents, 1 to 12 rules, budgets 0 to 30000, `--group`, `--include-inactive`, 1 to 9 exact pieces with punctuation. No list lost a document, no section and no line of headings went while the new lines had room, exact documents came first, and a list got at most 5 more.'''
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = '''In the same runs, each search with no exact piece gave the output of 0.10.0 byte for byte, text and `--json`.'''
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = '''9,200 requests with a target or `--path` and `--query`: each output is equal to the output of the base c260c5df. Against 0.10.0, 720 more requests with a target lost no line; the lines that differ come from the fix #298 of the base.'''
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = '''20 active and 9 retired documents, and 8 rules over their share, that share 1 key, with 9 summaries and 9 research documents, at each budget from 0 to 12000 in steps of 37: nothing of 0.10.0 lost its room while there was room. The best section of each rule stays, and the key sections come after it.'''
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = '''The order of exact documents in a list: 9 retired documents with 1 key come in the order of the words, the best one first, and the list has 8 items (3 of 0.10.0 and 5 more).'''
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = '''Bad and edge input: an empty query, spaces only, a backtick only, a key in capitals, curly quotes, a no-break space, line ends, letters that are not ASCII, `doc#key`, a path, the id of a moved document. No error, and the exit code of 0.10.0.'''
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = '''The limit of pieces: a key as the 100th piece is exact, and as the 101st it gives the output of 0.10.0.'''
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = '''Time: 4,000 documents that share 1 key, and a query of 100 ids, take about 0.25 s, as in 0.10.0.'''
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = '''The text of the output against `--json`: the lists, the anchors, the sections of `matched` and `used` agree in each random search, and the output stays inside the budget except the first list.'''
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = '''Read `docs/commands.md` and `[Unreleased]` of `CHANGELOG.md` against the code: no untrue statement about this change.'''
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+line = 3829
+text = '''A list can now have 5 more documents than the limits of the accepted ADR 0046 (at most 3, and 15 for `documents`). ADR 0046 has no amendment for it. The approved spec and `docs/commands.md` state the rule. No reader loses a document, so this is a gap of the decision record.'''
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+line = 551
+text = '''The comment of `exact_matches` says that the plan of a request cuts the names. A request with a target no longer uses them.'''
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/exact-query-key/spec.md"
+text = '''Rule 4 says that a request with a target gives the output of 0.10.0. The branch also has the fix #298, so such an output can have more sections than 0.10.0. This change itself alters no such output. The user pages do not make the claim of equal bytes.'''
