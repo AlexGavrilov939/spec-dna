@@ -3698,33 +3698,51 @@ fn find(
     };
     let mut ranked: Vec<Found> = Vec::new();
     let mut taken = [0usize; 5];
-    // The scores and ids of the list `documents`, in its order.
+    // The scores and ids of the list `documents` as 0.10.0 builds it, with no
+    // exact document. They decide which documents of the first list match, so
+    // an exact document does not change that.
     let mut listed: Vec<(f64, &str)> = Vec::new();
+    {
+        let floor = SEARCH_LIMITS[PART_DOCUMENTS];
+        let mut floor_score = 0.0;
+        for &(score, id, d, _) in &matched {
+            if part_of(d) != PART_DOCUMENTS {
+                continue;
+            }
+            let n = listed.len();
+            if n < floor || (n < floor + SEARCH_EXTRA && score >= SEARCH_CLOSE * floor_score) {
+                listed.push((score, id));
+                if listed.len() == floor {
+                    floor_score = score;
+                }
+            }
+        }
+    }
     // A document that a piece of the query names exactly comes first in its
     // list. It is there with no matching word, and it takes a place of the
-    // limit of its list. In the count of the first list it ranks before each
-    // document that the words rank. A document of the first list is already in
-    // it, and a document of another area is not added.
+    // limit of its list. The words rank the exact documents of one list, and
+    // the id breaks a tie. A document of the first list is already in it, and a
+    // document of another area is not added.
+    let score_of = |d: u32| matched.iter().find(|m| m.2 == d).map_or(0.0, |m| m.0);
     let mut exact_docs: Vec<u32> = Vec::new();
     for &(d, _) in &query.exact {
-        if !exact_docs.contains(&d) {
+        if !exact_docs.contains(&d) && !always.contains(&d) && !places.other_area[d as usize] {
             exact_docs.push(d);
         }
     }
+    exact_docs.sort_by(|&a, &b| {
+        score_of(b)
+            .total_cmp(&score_of(a))
+            .then_with(|| c.docs[a as usize].id.cmp(&c.docs[b as usize].id))
+    });
     for d in exact_docs {
         let part = part_of(d);
-        if always.contains(&d)
-            || places.other_area[d as usize]
-            || taken[part] >= SEARCH_LIMITS[part]
-        {
+        if taken[part] >= SEARCH_LIMITS[part] {
             continue;
         }
         let key = query.exact.iter().find_map(|&(e, k)| k.filter(|_| e == d));
         let chunk = key.or_else(|| matched.iter().find(|m| m.2 == d).and_then(|m| m.3));
         taken[part] += 1;
-        if part == PART_DOCUMENTS {
-            listed.push((f64::MAX, &c.docs[d as usize].id));
-        }
         ranked.push(Found {
             part,
             doc: d,
@@ -3732,9 +3750,14 @@ fn find(
         });
     }
     matched.retain(|m| !ranked.iter().any(|f| f.doc == m.2));
-    // The score of the last document of the floor of the list `documents`.
-    let mut floor_score = 0.0;
-    for (score, id, d, j) in matched {
+    // The score of the last document of the floor of the list `documents`. If
+    // exact documents fill the floor, no other document is close to it.
+    let mut floor_score = if taken[PART_DOCUMENTS] >= SEARCH_LIMITS[PART_DOCUMENTS] {
+        f64::MAX
+    } else {
+        0.0
+    };
+    for (score, _, d, j) in matched {
         let part = part_of(d);
         let floor = SEARCH_LIMITS[part];
         let room = taken[part] < floor
@@ -3743,9 +3766,6 @@ fn find(
                 && score >= SEARCH_CLOSE * floor_score);
         if room {
             taken[part] += 1;
-            if part == PART_DOCUMENTS {
-                listed.push((score, id));
-            }
             if part == PART_DOCUMENTS && taken[part] == floor {
                 floor_score = score;
             }
