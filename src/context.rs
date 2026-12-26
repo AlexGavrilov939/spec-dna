@@ -101,7 +101,9 @@
 //!   sections of the conventions, in 5 steps (`pack_first_tier`). The id lines
 //!   and the read lines are never cut, so `used` can pass the budget. A
 //!   document in full in step 2 or in step 5 has no short entry. A document with
-//!   a short entry has no other section in the output.
+//!   a short entry has no other section in the output, except a section that
+//!   the request selects: it packs after all other sections, in the room that
+//!   is left (`picked`).
 //!
 //! A section matches when its score in the rank of the request is above 0. A
 //! request with no `--query`, or with a query that has no term, has no match. A
@@ -1560,6 +1562,11 @@ pub fn assemble(
     // requirement sections, or the outcome of a decision, and the title. A
     // intent or an incident is only listed (ADR 0001, "Document types").
     let mut scope_docs = entry_docs.clone();
+    // The sections that the request selects in the steps below: a section that
+    // cites a path, or that a `depends-on` entry names, with the tier of its
+    // step. If its document is a short entry, the section packs after all other
+    // sections, in the room that is left (below).
+    let mut picked: Vec<(u32, usize, Tier)> = Vec::new();
     let listed_only = |d: u32| c.docs[d as usize].ty.is_informative();
     let strong: Vec<&(u32, u8, Vec<usize>)> = cited
         .iter()
@@ -1572,6 +1579,7 @@ pub fn assemble(
         for &j in chunks {
             if plan_it {
                 add(&mut plan, *d, j, Tier::Cites);
+                picked.push((*d, j, Tier::Cites));
             } else {
                 rest.push((*d, j));
             }
@@ -1590,6 +1598,7 @@ pub fn assemble(
                 || doc.amendments.contains(&j);
             if summary && summaries < CITING_SUMMARIES {
                 add(&mut plan, *d, j, Tier::Cites);
+                picked.push((*d, j, Tier::Cites));
             } else {
                 rest.push((*d, j));
             }
@@ -1632,6 +1641,7 @@ pub fn assemble(
         for &j in chunks {
             if plan_it {
                 add(&mut plan, *d, j, Tier::Cites);
+                picked.push((*d, j, Tier::Cites));
             } else {
                 rest.push((*d, j));
             }
@@ -1659,6 +1669,7 @@ pub fn assemble(
                 }) {
                     Some(ch) => {
                         add(&mut plan, d, ch, Tier::Dependency);
+                        picked.push((d, ch, Tier::Dependency));
                         rest.extend((0..c.docs[d as usize].parsed.chunks.len()).map(|j| (d, j)));
                     }
                     None => normative_units(c, d, Tier::Dependency, &mut plan, &mut rest, &mut add),
@@ -2149,6 +2160,58 @@ pub fn assemble(
         file_full,
         used,
     } = packing;
+    // The sections that the request selects in a short entry. The packing above
+    // leaves them out, as a section of its document, and it did the same in
+    // 0.10.0. They pack last, so the other sections keep their room: first a
+    // stub line of each one, then the full text in the same order, in the room
+    // that is left. A section that the entry serves already, as its title
+    // section or as a section that matches the query, is not in the list.
+    let mut cand: Vec<(usize, u32, usize, Tier)> = Vec::new();
+    let mut picked_seen: HashSet<(u32, usize)> = HashSet::new();
+    for &(d, j, tier) in &picked {
+        if !picked_seen.insert((d, j)) {
+            continue;
+        }
+        let Some(i) = plan.iter().position(|p| p.0 == d && p.1 == j) else {
+            continue;
+        };
+        let first_item = matches!(plan[i].2, Tier::Rule | Tier::Concern);
+        let Some(&k) = slot.get(&d) else {
+            continue;
+        };
+        let Form::Short { title, .. } = forms[k] else {
+            continue;
+        };
+        let served = (title && shorts[k].title == Some(j))
+            || packed.matched[k]
+                .iter()
+                .any(|&h| sizes[k].hits[h].chunk == j);
+        if (first_item || plan[i].2 == tier) && skip[i] && !served {
+            cand.push((i, d, j, tier));
+        }
+    }
+    let mut left = budget.saturating_sub(used).saturating_sub(first_used);
+    let left_before = left;
+    let cand_costs: Vec<(u32, u32)> = cand
+        .iter()
+        .map(|&(_, d, j, tier)| unit_costs(c, d, j, tier, is_stale(d, tier)))
+        .collect();
+    let mut cand_listed = vec![false; cand.len()];
+    let mut cand_full = vec![false; cand.len()];
+    for (n, &(_, stub)) in cand_costs.iter().enumerate() {
+        if stub <= left {
+            left -= stub;
+            cand_listed[n] = true;
+        }
+    }
+    for (n, &(f, stub)) in cand_costs.iter().enumerate() {
+        let extra = f.saturating_sub(stub);
+        if cand_listed[n] && eligible[cand[n].0] && extra <= left {
+            left -= extra;
+            cand_full[n] = true;
+        }
+    }
+    let cand_used = left_before - left;
     // The short entries with sections of step 2 come first, in the order of step
     // 2. The other short entries follow in the order of the layers, with a
     // document that the loop above made a short entry.
@@ -2232,6 +2295,19 @@ pub fn assemble(
             omitted += 1;
         }
     }
+    for (n, &(_, d, j, tier)) in cand.iter().enumerate() {
+        if cand_listed[n] {
+            units.push(Unit {
+                doc: d,
+                chunk: j,
+                tier,
+                full: cand_full[n],
+                stale: is_stale(d, tier),
+            });
+        } else {
+            omitted += 1;
+        }
+    }
     // The tier `change` comes after all other sections in the output.
     units.extend(tier_units);
     Assembly {
@@ -2244,7 +2320,10 @@ pub fn assemble(
         units,
         omitted: omitted + tier_omitted,
         budget: total_budget,
-        used: used.saturating_add(tier_used).saturating_add(first_used),
+        used: used
+            .saturating_add(tier_used)
+            .saturating_add(first_used)
+            .saturating_add(cand_used),
         query: terms,
         ignored_terms: query.map_or(0, |q| q.ignored),
         held: count_held(c, places, &held.into_inner()),

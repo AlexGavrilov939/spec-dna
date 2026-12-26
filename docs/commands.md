@@ -636,7 +636,7 @@ The first tier packs after the tier `change` and before all other sections, the 
 
 The short entries of the documents that match come first, in the order of step 2. The other short entries follow in the order of the layers.
 
-A document that step 2 or step 5 takes in full serves its sections as a first tier in full does, in their place in the output, and it has no short entry. A short entry serves no section but the parts above: no other section in full and no stub line. The line of omitted sections does not count its sections. The counts `sections in full` and `listed` of the first line do not count the short entries or their sections that match.
+A document that step 2 or step 5 takes in full serves its sections as a first tier in full does, in their place in the output, and it has no short entry. A short entry serves no section but the parts above: no other section in full and no stub line, except the sections that [the request selects](#the-sections-that-the-request-selects). The line of omitted sections does not count the sections of a short entry, but it counts a selected section that has no room. The counts `sections in full` and `listed` of the first line do not count the short entries or their sections that match.
 
 The other sections pack as before, in the budget that the tier `change` and the first tier leave. For a code path with no document target and no `--query`, the first tier thus gets its room before the best detail section and the tier `summary`.
 
@@ -651,6 +651,19 @@ With `--json`, the key `short` holds the short entries, after `omitted`, `summar
 - `matched`, after `title_section`: the sections that match, in their order, each with `id`, `hash`, `chars` and `text`. An item with no such section has no key `matched`.
 
 The items of `short` are in the order of the output. `--json` has no key for the read line. A document in full is in `units`, as before. A request with no short entry has no key `short`.
+
+#### The sections that the request selects
+
+This rule applies to a request with a target or a `--path` ([ADR 0055](adr/0055-sections-that-a-request-selects-in-a-short-entry.md)). A short entry has none of the other sections of its document. 0.10.0 left out each section that the request selects too. Now these sections are selected, and the output has them:
+
+- A section of items 5 to 7 of the list above: a section that cites a path of the request by its path or by an identifier of the file, a requirement section, an outcome or an amendment of a citing document, and a section that cites only a directory of the path. The plan limits the citing documents and the summaries as it limits them for any other document. It makes no difference whether the section has requirements or is narrative.
+- A section that a `depends-on` entry names with a section, such as `terms#housing`, in an entry document, or in a citing document that is normative and active, among the first 5 that the plan reads for dependencies. A `depends-on` entry that names a whole document selects no section.
+
+A selected section of a short entry packs after all other sections, in the room that they leave. First each one gets a stub line, in the order of the steps above. Then each one that can be in full gets its full text, in the same order, while the room lasts. A section that does not fit is in the count `omitted`, and a section is never cut. So the other sections keep their rank and their room: each section that 0.10.0 serves in full is in full now. When the other sections fill the budget, a selected section has no room and is not in the output. 0.10.0 had no selected section at all.
+
+The title section that the entry has, and a section that the entry has because it matches the query, stay in the entry, and `context` serves no section twice. A title section that the share leaves out of the entry is a section like the others. The id line of the entry stays, unless a convention names a section of its document: then 0.10.0 drops it too. The key `short` has the entries that the output has. The first line counts the section in `sections in full` or `listed`, as for any other section, and `--json` has it in `units`.
+
+A first tier in full, a request that selects no section, a search and `stats --order` do not change.
 
 #### The characters of each request
 
