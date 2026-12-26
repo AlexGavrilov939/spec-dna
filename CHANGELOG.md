@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Fixed: `context --path <file>` serves a section that cites the file in full when its room is only taken by other text of the always-served documents. With 0.10.1 and the default budget of 8000, a large top file with `applies-to: ["**"]` and 2 small top files gave the cited section as a stub line, and a budget of 12000 gave it in full. The section now comes before the other text of the first tier, which gets what is left of its share. The other sections, the id lines and the read lines do not change, and a request that serves its sections in full already gives the output of 0.10.1.
+
 ## [0.10.1] - 2026-12-26
 
 0.10.1 fixes 3 defects that 2 private projects found in 0.10.0. [Full notes](docs/releases/0.10.1.md).

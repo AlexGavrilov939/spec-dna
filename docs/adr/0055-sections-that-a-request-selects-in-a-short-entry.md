@@ -43,3 +43,26 @@ This amends ADR 0045, amendment of 2026-12-16, "Else each document is a short en
 - Good: no other section loses room or rank.
 - Bad: when the other sections fill the budget, a selected section has no room and is not in the output. 0.10.0 served no selected section at all. This is a limit.
 - Bad: a section that matches `--query` and does not fit the share is still not in the entry, as in ADR 0053. This is a limit too.
+
+## Amendment 2026-12-26
+
+Two private projects ran 0.10.1 and found that a selected section can be only a stub line. With a top file that has `applies-to: ["**"]` and the default budget of 8000, `context --path <file>` served the section that cites the file as a stub line. A budget of 12000 to 20000 served it in full.
+
+The cause is the order of the packing. The first tier takes its share first: the id lines, the read lines, the line of headings, the title sections, the sections that match the query and the documents in full. The other sections pack in the room that is left. The selected section packs last, in what remains. A small top file that fits in the share as a whole takes room that the selected section of a large top file needs.
+
+Decision: the selected section comes before the other text of the first tier.
+
+- `context` packs the request as in 0.10.1. If a selected section that can be in full stays a stub line or is in `omitted`, `context` packs the request a second time. The second run takes a part of the share of the first tier away. The other text of the first tier (matches, headings, title sections, documents in full) gets what is left of the share. The id line and the read line of each document stay.
+- The second run gives the other sections the room that they had in the first run. The sections of the conventions, the entry, the citing documents, the `applies-to` documents, the dependencies, the decisions and the tier `summary` come out as in 0.10.1. The tier `change` is not part of this rule: it packs before the first tier.
+- `context` takes the least part of the share that gives the most selected sections in full, so the first tier keeps all other text that it can.
+- The result of the second run is the output only if at least one selected section that was not in full is now in full, each selected section that was in full is still in full, the other sections are as before, and `used` does not pass the budget (or the `used` of 0.10.1). Else the output is the output of 0.10.1.
+- A selected section that does not fit the budget even with no other text of the first tier stays as 0.10.1 serves it.
+
+`applies-to` selects a document, not a section. A top file that `applies-to` selects is in the first tier in full or as a short entry, and the rules above of ADR 0045 and ADR 0053 pack it. Only a citation or a `depends-on` entry selects a section of it.
+
+### Consequences of the amendment
+
+- Good: the section that the request needs is in full when the budget has room for it.
+- Good: a request that serves its selected sections in full already, a first tier that fits in the share, a request with no selected section, a search, `stats --order` and `adopt` give the output of 0.10.1.
+- Bad: when a selected section needs room, a top file that was in full in 0.10.1 can be a short entry, and a title section or a line of headings can go. The output loses this text for the section that cites the file. This is the decision.
+- Bad: the second run costs up to 14 more packings. On a synthetic tree of 3 top files, `context --path` took a median of 23.9 ms with 0.10.1 and 22.7 ms with the change (30 runs each).
