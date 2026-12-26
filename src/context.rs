@@ -1487,6 +1487,10 @@ pub fn assemble(
                 .kept
                 .iter()
                 .all(|x| again.kept.contains(x) || again.fulls.contains(x))
+            && probe
+                .stubs
+                .iter()
+                .all(|x| again.stubs.contains(x) || again.kept.contains(x))
             && again
                 .dropped
                 .iter()
@@ -1528,6 +1532,8 @@ struct Probe {
     fulls: Vec<(u32, usize)>,
     /// The sections of `picked` that could be in full and are not.
     needy: Vec<(u32, usize)>,
+    /// The sections of `picked` that have a stub line.
+    stubs: Vec<(u32, usize)>,
     /// The sections of `picked` that the first tier serves in full in a way
     /// other than a stub line that grew: in the text of a whole document, as
     /// the title section, or as a section that matches the query.
@@ -2443,6 +2449,12 @@ fn assemble_with(
             .iter()
             .zip(&cand_full)
             .filter(|&(&(i, ..), &f)| !f && eligible[i])
+            .map(|(&(_, d, j, _), _)| (d, j))
+            .collect(),
+        stubs: cand
+            .iter()
+            .zip(&cand_listed)
+            .filter(|&(_, &l)| l)
             .map(|(&(_, d, j, _), _)| (d, j))
             .collect(),
         kept,
