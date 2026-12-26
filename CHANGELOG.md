@@ -4,7 +4,7 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
-## [0.10.2] - 2026-12-26
+## [0.10.2] - 2026-12-27
 
 0.10.2 fixes 2 defects that 2 private projects found in 0.10.1, and `install.sh` keeps the version that it replaces. [Full notes](docs/releases/0.10.2.md).
 

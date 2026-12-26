@@ -4,7 +4,7 @@ This page lists one page for each release of spec-dna. Each page gives the long 
 
 | Version | Date |
 | --- | --- |
-| [0.10.2](0.10.2.md) | 2026-12-26 |
+| [0.10.2](0.10.2.md) | 2026-12-27 |
 | [0.10.1](0.10.1.md) | 2026-12-26 |
 | [0.10.0](0.10.0.md) | 2026-12-25 |
 | [0.9.3](0.9.3.md) | 2026-12-13 |
