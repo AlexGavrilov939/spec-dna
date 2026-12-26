@@ -1,0 +1,100 @@
+format = 2
+change = "target-section-first"
+scope = ["CHANGELOG.md", "docs/adr/0055-sections-that-a-request-selects-in-a-short-entry.md", "docs/commands.md"]
+paths = ["src/context.rs", "tests/context_first.rs"]
+tree = "5d320346e4d673bc"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "87ceb9a134c46132"
+session = "294f1279-01b7-4dfb-b922-5a773f4bf4c2"
+agent = "acceptor"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, the named tests: context_first, context_short, context_layers and adopt_cli pass (179 tests)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, the full gate: fmt, clippy and pre-commit pass. cargo test gives 5363 passed and 4 failed. The 4 tests need a temporary folder outside git, and the scratch folder of this pass is inside a git checkout. With GIT_CEILING_DIRECTORIES 2 of them pass. The 2 others (outline, upgrade_cli) expect exit code 3 outside git: 0.10.1 and the head both give 3 in a folder outside git, and both give 5 for outline inside the scratch folder."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "spec-dna check --base origin/master: 0 new errors and 2 new warnings (the size of ADR 0055)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A new random oracle, 0.10.1 against a release build of the head: 24000 requests on 2000 trees (1 to 3 top files, 0 to 14 rules, targets, depends-on, conventions, rests-on, a started change, 1 or 2 paths, citations by path, folder and identifier, queries, budgets 0 to 24000), 2599 outputs differ. No section that cites a path or has a word of the query lost its full text, and no section is served twice."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The same oracle for rules 2, 3 and 5: the sections of the other tiers are the same in the same order, each different output has a new full section of a first-tier document, each document of the first tier stays, no stub line of a short entry is lost, and used does not pass the budget or the used of 0.10.1. 1 request passed the tolerance of the check on used: its output lost comment lines, which used does not count."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The guard of the second run read by hand (fulls, kept, stubs, dropped, main, needy): a first tier that fits, a document in full, a title section, a match of the query, a cited section past the limits of the plan, and a convention that names a section. No way found to lose a cited or matching section."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The trees of the report: 1 and 3 top files at 8000, 12000 and 20000. The head serves the cited section in full at each budget. 0.10.1 gives no full text at 8000 for 1 top file of 7700 and for 3 top files of 6000 and 7000. The other outputs have the same first line."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4 and the limits: a search, stats --order, adopt --json, a path that no section cites, and the budgets 0, 1 and 4294967295 give the bytes of 0.10.1."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The cost of the second run on 2300 documents and 18 always-served documents: a median of 150 ms against 142 ms with 0.10.1 (9 runs each)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The text of CHANGELOG.md, docs/commands.md and the amendment of ADR 0055 against the code: the example of 3 top files at 8000 and 12000, the 13 packings at 8000, the checks of the second run and the limits are true. Each changed file is in Files or in the folder of the change."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+line = 1470
+text = "The comment says that the second run changes nothing else that the first run packed. That is not exact: headings, title sections and whole documents of the first tier can go, as ADR 0055 and docs/commands.md say. The behaviour is correct."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+line = 1537
+text = "The comment of Probe.kept names the sections of `picked` only. The code also puts in it each cited section and each match of the query that the plan limits leave out. The behaviour is correct."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+line = 106
+text = "The module text says that a selected section packs in the room that is left, and it does not name the second run."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/context.rs"
+line = 1481
+text = "Known limit: a section that a depends-on entry names past the first 5 citing documents is not selected, so the guard does not keep its full text."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "tests/upgrade_cli.rs"
+line = 136
+text = "Shared with 0.10.1: with TMPDIR inside a git checkout, this test runs `upgrade` in that checkout. In this pass `upgrade` refused, because the checkout was not clean, and it changed nothing. In a clean checkout it could write there."
