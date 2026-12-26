@@ -68,6 +68,8 @@ impl Release {
             .args(args)
             .env("PATH", path)
             .env("HOME", self.root.join("home"))
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("SPEC_DNA_VERSIONS")
             .env(
                 "SPEC_DNA_BASE_URL",
                 format!("file://{}", self.root.join("release").display()),
@@ -258,4 +260,73 @@ fn a_mirror_needs_a_version() {
     let out = r.run(&[]);
     assert!(!out.status.success(), "{}", text(&out));
     assert!(text(&out).contains("give --version"), "{}", text(&out));
+}
+
+/// The folder of the versions that the script uses with no variable set.
+fn versions(r: &Release) -> PathBuf {
+    r.root.join("home/.local/share/spec-dna/versions")
+}
+
+/// Puts a binary that says `spec-dna <version>` where an install goes.
+fn old_binary(r: &Release, version: &str) {
+    let dir = r.root.join("home/.local/bin");
+    fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("spec-dna");
+    fs::write(&p, format!("#!/bin/sh\necho spec-dna {version}\n")).unwrap();
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn it_keeps_the_version_that_it_replaces_in_the_folder_of_the_versions() {
+    let r = linux("keep");
+    old_binary(&r, "9.8.7");
+    let out = r.run(&["--version", VERSION]);
+    let all = text(&out);
+    assert!(out.status.success(), "{all}");
+    let kept = versions(&r).join("9.8.7/bin/spec-dna");
+    let ran = Command::new(&kept).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "spec-dna 9.8.7\n");
+    assert!(all.contains(&kept.display().to_string()), "{all}");
+    // The installed binary is the new one.
+    let now = Command::new(r.installed()).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&now.stdout), "spec-dna 9.9.9\n");
+}
+
+#[test]
+fn it_keeps_nothing_for_a_first_install_or_the_same_version() {
+    let r = linux("keep-none");
+    let out = r.run(&["--version", VERSION]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!versions(&r).exists());
+    // The second run replaces 9.9.9 with 9.9.9.
+    let out = r.run(&["--version", VERSION]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!versions(&r).exists());
+    assert!(!text(&out).contains("kept"), "{}", text(&out));
+}
+
+#[test]
+fn it_does_not_overwrite_a_copy_that_exists() {
+    let r = linux("keep-exists");
+    old_binary(&r, "9.8.7");
+    let copy = versions(&r).join("9.8.7/bin/spec-dna");
+    fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    fs::write(&copy, "mine").unwrap();
+    let out = r.run(&["--version", VERSION]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(fs::read_to_string(&copy).unwrap(), "mine");
+}
+
+#[test]
+fn a_folder_of_the_versions_that_it_cannot_write_does_not_stop_the_install() {
+    let r = linux("keep-fail");
+    old_binary(&r, "9.8.7");
+    // A file where the folder of the versions should be.
+    let share = r.root.join("home/.local/share");
+    fs::create_dir_all(&share).unwrap();
+    fs::write(share.join("spec-dna"), "a file").unwrap();
+    let out = r.run(&["--version", VERSION]);
+    assert!(out.status.success(), "{:?} {}", out.status, text(&out));
+    let now = Command::new(r.installed()).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&now.stdout), "spec-dna 9.9.9\n");
 }
