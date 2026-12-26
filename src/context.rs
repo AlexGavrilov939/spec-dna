@@ -528,8 +528,9 @@ pub struct Query<'a> {
     pub exact: Vec<(u32, Option<usize>)>,
 }
 
-/// The most documents that the exact pieces of a query name.
-pub const MAX_EXACT: usize = 5;
+/// The most pieces of a query that `exact_matches` reads. A query has 2 to 4
+/// words, so a longer one only costs time.
+pub const MAX_PIECES: usize = 100;
 
 /// The score that the section of an exact key adds in a request with a target.
 /// It is above each score that the words give.
@@ -540,15 +541,17 @@ const EXACT_SCORE: f64 = 1.0e9;
 /// `:`, `.`, `(`, `)`, `[`, `]`, `<`, `>`, `?` and `!` cut at both ends. A piece is
 /// exact when it is the id of a document, or the key of a requirement of a
 /// document. The case of a letter counts. A moved document and a generated index
-/// have no exact piece. The result names at most `MAX_EXACT` documents, in the
-/// order of the pieces and then of the documents. It has one item for an id, with
-/// no section, and one item for each key, with the section of the requirement.
+/// have no exact piece. The result is in the order of the pieces and then of the
+/// documents. It has one item for an id, with no section, and one item for each
+/// key, with the section of the requirement. It reads the first `MAX_PIECES`
+/// pieces. It names each document that a piece gives: the lists of a search and
+/// the plan of a request cut them, not this function.
 pub fn exact_matches(c: &Corpus, raw: &str) -> Vec<(u32, Option<usize>)> {
     const EDGE: &[char] = &[
         '"', '\'', '`', ',', ';', ':', '.', '(', ')', '[', ']', '<', '>', '?', '!',
     ];
     let mut out: Vec<(u32, Option<usize>)> = Vec::new();
-    for piece in raw.split_whitespace() {
+    for piece in raw.split_whitespace().take(MAX_PIECES) {
         let piece = piece.trim_matches(EDGE);
         if piece.is_empty() {
             continue;
@@ -565,23 +568,13 @@ pub fn exact_matches(c: &Corpus, raw: &str) -> Vec<(u32, Option<usize>)> {
                     .map(|r| (i as u32, Some(d.parsed.reqs[r].chunk as usize))),
             ];
             for item in items.into_iter().flatten() {
-                let named = out.iter().any(|o| o.0 == item.0);
-                if out.contains(&item) || (!named && distinct(&out) == MAX_EXACT) {
-                    continue;
+                if !out.contains(&item) {
+                    out.push(item);
                 }
-                out.push(item);
             }
         }
     }
     out
-}
-
-/// The number of documents in a list of exact items.
-fn distinct(items: &[(u32, Option<usize>)]) -> usize {
-    let mut docs: Vec<u32> = items.iter().map(|i| i.0).collect();
-    docs.sort_unstable();
-    docs.dedup();
-    docs.len()
 }
 
 pub fn resolve_target(c: &Corpus, t: &str) -> Option<(u32, Option<String>)> {
