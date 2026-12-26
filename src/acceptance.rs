@@ -926,7 +926,16 @@ pub fn read_record(
     };
     match Record::parse(text) {
         Ok(r) => {
-            let problems = record::validate(&r, &expect);
+            let mut problems = record::validate(&r, &expect);
+            // The key bounds a record in a folder. An archive file needs only the
+            // ceiling of the reader (ADR 0054).
+            if place == Place::Folder && text.len() > cfg.max_record_bytes {
+                problems.push(format!(
+                    "the record has {} bytes, and `[change] max-record-bytes` allows at most {}",
+                    text.len(),
+                    cfg.max_record_bytes
+                ));
+            }
             (Some(r), problems)
         }
         Err(e) => (None, vec![e]),
@@ -2120,22 +2129,31 @@ pub fn stale_reasons(
             .join(", ")
     };
     let shared = &cfg.shared_paths;
-    let plan_side: Vec<&String> = plan
-        .patterns
-        .iter()
-        .filter(|p| !shared.contains(p))
-        .collect();
-    let rec_side: Vec<&String> = rec.scope.iter().filter(|p| !shared.contains(p)).collect();
+    // `scope` of 0.10.1 holds no entry of `paths`, and `scope` of 0.9.3 holds
+    // each one (ADR 0054). The compare removes the entries of `paths` from both
+    // sides, so both forms give the same result.
+    let compared = |p: &&String| !shared.contains(p) && !rec.paths.contains(p);
+    let plan_side: Vec<&String> = plan.patterns.iter().filter(compared).collect();
+    let rec_side: Vec<&String> = rec.scope.iter().filter(compared).collect();
     let only_plan: Vec<&String> = plan_side
         .iter()
         .filter(|p| !rec_side.contains(p))
         .copied()
         .collect();
-    let only_record: Vec<&String> = rec_side
+    // A path of `paths` that no pattern of the plan and no glob of
+    // `shared-paths` covers: the plan dropped it.
+    let mut only_record: Vec<&String> = rec_side
         .iter()
         .filter(|p| !plan_side.contains(p))
         .copied()
+        .chain(
+            rec.paths
+                .iter()
+                .filter(|p| !change::in_scope(&plan.patterns, p) && !change::in_scope(shared, p)),
+        )
         .collect();
+    only_record.sort();
+    only_record.dedup();
     if !only_plan.is_empty() {
         why.push(format!(
             "{SCOPE_MARK} {}, and `scope` of the record has not",
@@ -2173,8 +2191,10 @@ pub fn stale_reasons(
                 ));
             }
         }
-        // `scope` and the globs of `shared-paths` are what the record covers.
+        // `scope`, `paths` and the globs of `shared-paths` are what the record
+        // covers (ADR 0054).
         let mut covered = rec.scope.clone();
+        covered.extend(rec.paths.iter().cloned());
         covered.extend(shared.iter().cloned());
         if let Some((p, pattern)) =
             crate::accept::uncovered_path(&plan.files, &covered, &changed, &is_code)
@@ -2200,7 +2220,10 @@ pub fn stale_reasons(
                 .cloned()
                 .collect();
             for p in changed.iter().filter(|p| is_code(p)) {
-                if change::in_scope(&rec.scope, p) || change::in_scope(&base_shared, p) {
+                if change::in_scope(&rec.scope, p)
+                    || rec.paths.contains(p)
+                    || change::in_scope(&base_shared, p)
+                {
                     continue;
                 }
                 if let Some(g) = added

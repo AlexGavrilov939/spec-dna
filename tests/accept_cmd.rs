@@ -147,9 +147,10 @@ fn the_brief_has_the_first_line_the_files_whole_the_fields_and_its_own_hash() {
     ] {
         assert!(b.contains(&format!("=== {name} ===\n{text}")), "{name}");
     }
-    // scope, paths and tree as the record writes them.
+    // scope, paths and tree as the record writes them: `scope` holds no entry
+    // of `paths` (ADR 0054).
     assert!(
-        b.contains("=== scope ===\n- src/valves.py\n- tests/test_valves.py\n=== paths ===\n- src/valves.py\n- tests/test_valves.py\n=== tree ===\n"),
+        b.contains("=== scope ===\nnone\n=== paths ===\n- src/valves.py\n- tests/test_valves.py\n=== tree ===\n"),
         "{b}"
     );
     // No invariants, no deviations and no owner roles yet.
@@ -334,7 +335,7 @@ fn the_skeleton_lists_each_requirement_with_its_proof_state_and_pending() {
     let t = r.read(RECORD);
     assert_eq!(field(&t, "format"), "2");
     assert_eq!(field(&t, "change"), SLUG);
-    assert!(t.contains("scope = [\"src/valves.py\", \"tests/test_valves.py\"]\n"));
+    assert!(t.contains("scope = []\n"), "{t}");
     assert!(t.contains("paths = [\"src/valves.py\", \"tests/test_valves.py\"]\n"));
     assert_eq!(field(&t, "tree").len(), 16);
     assert_eq!(field(&t, "result"), "pending");
@@ -453,8 +454,10 @@ fn the_scope_has_the_plan_and_the_shared_paths_and_the_paths_are_code_in_scope()
     r.write("docs/notes.md", "# Notes\n");
     r.commit("more");
     let t = write_record(&r);
+    // The 2 paths of the plan are in `paths`, so `scope` does not hold them
+    // again (ADR 0054).
     assert!(
-        t.contains("scope = [\"deps/*.lock\", \"docs/*.md\", \"src/valves.py\", \"tests/test_valves.py\"]\n"),
+        t.contains("scope = [\"deps/*.lock\", \"docs/*.md\"]\n"),
         "{t}"
     );
     // The lock file is in the scope and is code. `src/other.py` is code outside
@@ -1191,7 +1194,6 @@ fn the_scope_leaves_out_the_code_spans_that_are_no_paths() {
         "\"tests/*.py\"",
         "\"tests/golden/**\"",
         "\"schema/spec-dna.schema.json\"",
-        "\"src/valves.py\"",
         "\"Cargo.toml\"",
     ] {
         assert!(scope.contains(path), "{path} not in {scope}");
@@ -1729,7 +1731,7 @@ fn the_message_of_a_record_over_the_limit_names_the_part_of_the_text_that_would_
     let (code, out, err) = accept(&r, &[SLUG, "--session", "s2", "--role", "second"]);
     assert_eq!(code, 1, "{out}{err}");
     assert!(
-        err.contains("the largest part is the other tables (")
+        err.contains("the largest part is the other lines (")
             && err.contains("Shorten the text of the attempts"),
         "{err}"
     );
@@ -1804,7 +1806,7 @@ fn the_brief_of_a_change_of_documents_lists_the_document_and_its_entry_is_the_tr
     let b = brief(&r, &[]);
     assert!(
         b.contains(&format!(
-            "=== scope ===\n- {GUIDE}\n=== paths ===\n- {GUIDE}\n=== tree ===\n"
+            "=== scope ===\nnone\n=== paths ===\n- {GUIDE}\n=== tree ===\n"
         )),
         "{b}"
     );
@@ -1919,7 +1921,9 @@ fn guard_a_change_of_code_keeps_its_paths_its_tree_and_its_brief_hash_of_0_9_0()
     );
     // The values of the base d0b435db (0.9.0): a literal, so a change of the form is seen.
     assert_eq!(field(&t, "tree"), "f813d57cd8281aa3");
-    assert_eq!(last_line(&b), "brief d5b51c79cd127b72");
+    // The brief of 0.9.0 to 0.9.3 had `d5b51c79cd127b72`. From 0.10.1, its part
+    // `scope` holds no entry of `paths` (ADR 0054).
+    assert_eq!(last_line(&b), "brief 4fb1eeaf821400cd");
 }
 
 #[test]

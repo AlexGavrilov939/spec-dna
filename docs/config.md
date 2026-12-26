@@ -58,6 +58,8 @@ max-fanout = 8                  # documents that one change can touch before SD9
 acceptance-for = "higher-risk"
 # the acceptors that a higher-risk change needs, from 1 to 3 (default 1)
 higher-risk-acceptors = 1
+# the most bytes of an acceptance record, from 16384 to 65536 (default 16384)
+max-record-bytes = 16384
 # a spec lists the rules that the change must keep true (default: false)
 invariants = false
 # "base" or "branch": where an approval can be (default: "base")
@@ -199,6 +201,7 @@ sonnet = "high"
 | `change.max-task-files` | integer | `3` | The most paths that one task of an approved plan lists in its label `Files:` before SD924. An integer from 1 to 20, or the exit code is 3. |
 | `change.acceptance-for` | string | `"all"` in `strict`; `"higher-risk"` in `standard` and `lite` | The changes that need an acceptance record: `"none"`, `"higher-risk"` or `"all"`. Another value is exit code 3. The profile gives the default at run time, and `init` writes nothing. A key in the file replaces the default. See [the acceptance record](#the-acceptance-record). |
 | `change.higher-risk-acceptors` | integer | `1` | The acceptor entries that the acceptance record of a `higher-risk` change needs (SD933). An integer from 1 to 3, or the exit code is 3. A `routine` change needs 1 entry. `init` writes `2` in the profile `strict`. See [the acceptance record](#the-acceptance-record). |
+| `change.max-record-bytes` | integer | `16384` | The most bytes of an acceptance record in the folder of a change (SD928, `accept` and its brief). An integer from 16,384 to 65,536, or the exit code is 3. See [the acceptance record](#the-acceptance-record). |
 | `change.invariants` | boolean | `false` | Enables the invariants of a spec ([types.md](types.md#invariants)). Without the key, a section `Invariants` is plain text. `init` writes `true` in the profile `strict`. The item `invariants` in [the acceptance record](#the-acceptance-record) gives the rules. |
 | `change.base` | string | none | The name of a local branch, such as `"main"`. It is the base of the change checks when `--base` and `origin/HEAD` give none, as in a repository with no remote. A bad name is exit code 3. The item `base` under "The table `change`" gives the rules of a name. |
 | `change.approval` | string | `"base"` | `"base"` or `"branch"`. With `"branch"`, an approval commit of an approver in the branch also counts, if it comes before the work that it approves. It needs a full git history and a `change.approvers` that is not empty. With `profile = "strict"` it is an error (exit code 3): `strict` reads the approvals of the base only. |
@@ -541,6 +544,8 @@ max-task-files = 3
 acceptance-for = "higher-risk"
 # the acceptors that a higher-risk change needs (1 to 3)
 higher-risk-acceptors = 1
+# the most bytes of an acceptance record (16384 to 65536)
+max-record-bytes = 16384
 # a spec lists the rules that the change must keep true (SD936, SD937)
 invariants = true
 # "base" or "branch": where an approval can be (default: "base")
@@ -687,6 +692,13 @@ A base tree with no `spec-dna.toml` (a pull request that adopts spec-dna) has no
 `higher-risk-acceptors` is the number of `[[acceptor]]` entries that the record of a `higher-risk` change needs. The class is the class for the acceptance. A `routine` change needs 1 entry. The default is 1. It is an integer from 1 to 3, and another value is an error of the configuration (exit code 3).
 
 `init` writes `2` in the profile `strict`, and `init --reconfigure` keeps the value that the file sets. A project that never runs `accept` meets the key only when it sets it.
+
+**`max-record-bytes`.** The most bytes of an acceptance record in the folder of a change. It is an integer from 16,384 to 65,536, and the default is 16,384. Another value is an error of the configuration (exit code 3). `accept` refuses a record over the value, and SD928 reports one ([ADR 0054](adr/0054-a-record-for-a-large-change.md)). The brief of `accept` names the value to the acceptor ([commands.md](commands.md#accept)).
+
+- The head configuration gives the value. It is not the stricter value of the head and the base, as the keys of the rule above are. SD503 reports a change that edits `spec-dna.toml` and other files, so set the key in a change of its own.
+- Each record has at most 65,536 bytes, also an archive file. A later change of the key does not make an archive file invalid.
+- A rebase of a branch over a commit that raises the key changes the configuration at the commit of its record. SD928 then reports the brief of the entry. Merge the base into the branch instead, or accept again.
+- `init` does not write the key, and `init --reconfigure` keeps the value that the file sets.
 
 **`invariants`.** The key is a boolean, and the default is `false`. With `true`, a spec declares the rules that its change must keep true in a section `Invariants`, and the record answers each one (SD938).
 

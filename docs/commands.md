@@ -1097,7 +1097,8 @@ A path that `scope` does not match never causes a refusal. A file that is not co
     - the 3 passes of the review (bugs, security and compliance);
     - the meaning of the severities `blocker` and `note`;
     - the rule of the shell (start each shell call with the `cd '<root>' &&` of the prompt, and stop when the `cd` fails);
-    - the rule of the commit of the record (commit `acceptance.toml` alone: it is no approval commit).
+    - the rule of the commit of the record (commit `acceptance.toml` alone: it is no approval commit);
+    - the most bytes of the record: the value of `[change] max-record-bytes`, with a comma between each group of 3 digits (`at most 16,384 bytes` by default). The check makes the brief of an entry again with the configuration of the commit that added the entry, so a later change of the key in a commit that comes after it does not change that brief. A rebase of the branch over a commit that raises the key changes the configuration at the commit of the entry, so SD928 then reports the brief of the entry: accept again. The brief format 1 always names 16,384 bytes.
 3. The files `intent.md`, `spec.md` (if it exists) and `plan.md` of the folder, whole, as `HEAD` has them. Each starts with a line `=== <file> ===`.
 4. `scope`, `paths` and `tree`, as the record writes them (see below). For a change of documents only, `=== paths ===` lists the documents in place of `none`. The sections `invariants` (only with `[change] invariants`), `deviations` and `roles` follow when they have an item.
 
@@ -1216,8 +1217,8 @@ The acceptor fills in the rest. The file has no `acknowledged-by` entry. The rec
 ```toml
 format = 2
 change = "sensor-timeout"
-# the plan scope and [change] shared-paths
-scope = ["src/sensors.rs", "src/valves/**", "tests/test_valves.py"]
+# the plan scope and [change] shared-paths, with no entry of paths
+scope = ["src/valves/**"]
 # the code paths of the diff in scope (or document paths: see below)
 paths = ["src/sensors.rs", "tests/test_valves.py"]
 # the hash of the content of paths
@@ -1261,7 +1262,7 @@ line = 88                        # optional
 text = "The constant TIMEOUT has no unit in its name."
 ```
 
-- `scope` is a sorted list. It holds the paths and globs of the plan and the globs of `[change] shared-paths`. The paths and globs of the plan are the items of `Files` and the `Files:` of the tasks, as SD913 reads them. A code span of the plan is in `scope` only if it has no white space and contains a `/`, a `.` or a `*`. A word in a code span, such as `next`, is not a path.
+- `scope` is a sorted list. It holds the paths and globs of the plan and the globs of `[change] shared-paths`. The paths and globs of the plan are the items of `Files` and the `Files:` of the tasks, as SD913 reads them. A code span of the plan is in `scope` only if it has no white space and contains a `/`, a `.` or a `*`. A word in a code span, such as `next`, is not a path. `scope` does not hold an entry that `paths` lists, so the record holds each path once. A record of 0.9.3 or 0.10.0 holds such entries, and stays valid and fresh. `accept` does not add an acceptor to it: delete it and accept again ([ADR 0054](adr/0054-a-record-for-a-large-change.md)).
 
   A bare name with none of these characters, such as `Makefile` or `LICENSE`, is not in `scope`. The reason is that `scope` is a function of the plan text alone, and no file on the disk changes it. To put such a file in `scope`, write it in `Files` with a `/` (the form `./Makefile` works), or add it to `[change] shared-paths`.
 
@@ -1295,10 +1296,10 @@ text = "The constant TIMEOUT has no unit in its name."
 
 A valid record has these rules (SD928):
 
-- The file is TOML with `format = 2`, no unknown key and at most 16,384 bytes. If the skeleton would be longer, `accept` refuses. It names the largest part with its size (`paths`, the invariants or the deviations), and the fix for that part.
+- The file is TOML with `format = 2`, no unknown key and at most the bytes of `[change] max-record-bytes` (default 16,384, at most 65,536; [config.md](config.md)). If the skeleton or the record with a new `[[acceptor]]` entry would be longer, `accept` refuses. It names the largest part with its size (`paths`, the invariants, the deviations or the other lines), and the fix for that part. If the record with a new `[[follow-up]]` entry would be longer, `accept --follow-up` refuses with ``the record `<path>` would have <n> bytes, and a record has at most <limit> bytes``. Under 65,536, each of these messages also names the key.
 - `change` is the slug, and `tree` has 16 hexadecimal digits.
-- `scope` is not empty when the plan has a path in `Files`.
-- `paths` is sorted, has no duplicate, and holds paths that `scope` matches: code paths only, or document paths only. A record with both gives the message ``"`paths` mixes code paths and document paths: `<code path>` and `<document path>`"``, with the first path of each kind. A path that is neither keeps the message "`paths` lists `<path>`, which is not a code path". `paths` is not empty when a task of the plan has `Files:` with a path. A record of 0.8.2 with `paths = []` and `Files: none` in each task stays valid.
+- `scope` or `paths` is not empty when the plan has a path in `Files`.
+- `paths` is sorted, has no duplicate, and holds code paths only, or document paths only. A record with both gives the message ``"`paths` mixes code paths and document paths: `<code path>` and `<document path>`"``, with the first path of each kind. A path that is neither keeps the message "`paths` lists `<path>`, which is not a code path". `paths` is not empty when a task of the plan has `Files:` with a path. A record of 0.8.2 with `paths = []` and `Files: none` in each task stays valid.
 - No value is `pending`.
 - Each `[[invariant]]` has its own `id`, and each `[[deviation]]` has its own `id`. The message names a repeated id.
 - Each `[[acceptor]]` has `brief`, `session`, `agent` and `roles`: a sorted list of 1 or more role names, with no duplicate.

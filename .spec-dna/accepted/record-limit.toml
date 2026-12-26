@@ -1,0 +1,92 @@
+format = 2
+change = "record-limit"
+scope = [".claude/agents/ownership.md", "CHANGELOG.md", "docs/adr/0054-a-record-for-a-large-change.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/guides/approve.md", "docs/init.md", "schema/spec-dna.schema.json"]
+paths = ["src/accept.rs", "src/acceptance.rs", "src/approval.rs", "src/config.rs", "src/init.rs", "src/record.rs", "tests/accept_cmd.rs", "tests/accept_large.rs", "tests/branch_approval.rs", "tests/init_profiles.rs"]
+tree = "5e8e1c43ec06c4f6"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "315c9f0ad4e8c696"
+session = "92a9912f-7db1-4f64-b2d4-240aadc4c41a"
+agent = "unknown"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: the 6 test files of the plan, docs_links and changelog pass (450 passed, 1 ignored). The unit tests of record, config and approval pass (215). fmt, clippy, pre-commit and check of this repository pass. I did not run the whole cargo test: the main session reports 5318 passed at the code of this head."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Records that 0.10.0 wrote, and 1 that 0.9.3 wrote, with entries of paths in scope: finish --dry-run gives no finding with the new binary, also after the key is set later. An edit of the code after the record gives SD929. A note follow-up on a record of 0.10.0 passes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The statements on the hash, with both binaries on the same repositories: globs only gives the same hash (34cae02519ffcaca); an exact changed path in Files gives another hash (f6bcf5c9cd5da651 to f032b1d8072d37e8), and only the part scope differs. The changelog now says this."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The statements on the second acceptor: a record of 0.10.0 with globs only gets one and passes finish. A record with an entry of paths in scope is refused with the message of rule 6, and delete and accept again passes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Path forms in Files with both binaries: brackets, ./Makefile, a bare name, a space, UTF-8 names, a folder, a glob with the same exact path, and another case of the name. A record of each binary passes finish with the new one, and the 2 refusals are the same."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The limit: at the value and 1 byte over it for no key, 16384, 20000 and 65536. SD928 starts at 1 byte over. accept refuses a second acceptor and a follow-up over the limit, and names the key only under 65536. An archive file of 39,000 bytes passes after the key goes down."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A change of 166 code paths: 0.10.0 refuses, the new binary writes a skeleton under 16,384 bytes. With 32768 a record of 32,766 bytes passes finish; with no key 16,766 bytes gives SD928."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Bad values of the key (16383, 65537, 0, -1, the largest integer, a boolean, a list, a string, a float, a double key, a wrong name): exit code 3 in check, and the 10 bad values also in accept, next, finish and status."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "init --reconfigure keeps 16384 and 50000, init writes no key, and a second run changes nothing."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 13, both binaries on the same branches: reason 3 (approval by a non-approver), reason 9 (step back at the head) and reason 8 (the base lacks the path, or its plan is a draft) stay. tests/branch_approval.rs holds reason 2. Reason 8 goes only for a path of the approved plan of the base. 0.10.0 gives reason 8 for the case of the new test."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "CHANGELOG.md"
+line = 8
+text = "'the hash of a new brief differs ... for a change with an exact path in Files' is a little wide. The hash differs when an exact pattern of the scope is in paths. An exact path that is not in paths (README.md beside globs, with a task that lists no exact code path) keeps the hash. An exact changed path of shared-paths changes it with globs only in Files. SD923 asks for exact paths in each task, so the words are true for a plan that follows the rules. Rule 14 of the spec and ADR 0054 have the same words."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/approval.rs"
+line = 608
+text = "Rule 13 as the owner chose it: when an approval commit of the branch removes a path from Files, and a later commit adds it again with no approval, the approved plan of the base still clears the path. 0.10.0 gives reason 8, the new binary gives no finding. The base approved the path, so the branch does not approve its own code. ADR 0054 says 'less strict' but does not name this case."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/config.md"
+line = 696
+text = "Not in the docs: a rebase of the commit of the record over a base commit that raised the key gives SD928, because the adding commit then has the new value in its brief. A merge of the base keeps the record valid. The fix in the message (accept again) works. A project that does not set the key does not meet this."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/record-limit/spec.md"
+line = 51
+text = "2 resolved concerns say that the release page of 0.10.1 names the key and the fix 'delete the record and accept again'. The page does not exist yet. Write both in it."
