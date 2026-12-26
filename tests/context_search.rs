@@ -2780,3 +2780,52 @@ fn exact_documents_of_the_first_list_are_in_the_order_of_the_words() {
     assert_eq!(first[0], "rules/a#s", "{out}");
     assert_eq!(first[1], "rules/b#s", "{out}");
 }
+
+#[test]
+fn a_section_of_an_exact_key_does_not_take_the_room_of_the_lines_of_headings() {
+    let r = repo();
+    for i in 0..20 {
+        let sections: Vec<(String, String)> = [
+            "Errors",
+            "Naming of files",
+            "Tests first",
+            "Review steps",
+            "Exceptions",
+            "Examples",
+        ]
+        .iter()
+        .map(|h| (format!("{h} {i}"), "A short text. ".repeat(8)))
+        .collect();
+        let refs: Vec<(&str, &str)> = sections
+            .iter()
+            .map(|(h, b)| (h.as_str(), b.as_str()))
+            .collect();
+        r.write(
+            &format!("docs/rules/r{i}.md"),
+            &doc("status: active\n", &format!("Rule {i}"), &refs),
+        );
+    }
+    r.write(
+        "docs/rules/release.md",
+        &doc(
+            "status: active\n",
+            "Shipping",
+            &[
+                ("Public release", "A public release needs a public note."),
+                (
+                    "Ship list",
+                    &format!(
+                        "- **no-public-release**: The team SHALL ask.\n\n{}",
+                        "Each step has an owner and a date. ".repeat(130)
+                    ),
+                ),
+            ],
+        ),
+    );
+    let plain = search(&r, "public release");
+    let exact = search(&r, "no-public-release");
+    let lines = |o: &str| o.lines().filter(|l| l.starts_with("  sections: ")).count();
+    assert_eq!(lines(&plain), 21, "{plain}");
+    assert_eq!(lines(&exact), 21, "{exact}");
+    assert!(!exact.contains("did not fit"), "{exact}");
+}
