@@ -534,9 +534,10 @@ pub struct Query<'a> {
 /// words, so a longer one only costs time.
 pub const MAX_PIECES: usize = 100;
 
-/// The score that the section of an exact key adds in a request with a target.
-/// It is above each score that the words give.
-const EXACT_SCORE: f64 = 1.0e9;
+/// The most documents that exact pieces add to one list of a search, and the
+/// most sections that they add to the part of the rules and top files that
+/// match. A document that the words list already is not an addition.
+const MAX_EXTRA: usize = 5;
 
 /// The documents that the pieces of `raw`, the text of a query, name exactly.
 /// A piece is the text between white space, with `"`, `'`, a backtick, `,`, `;`,
@@ -1852,15 +1853,8 @@ pub fn assemble(
 
     // The packing order: the order of the plan, or the ranking under a query.
     let terms = query.map(|q| q.terms.clone()).filter(|t| !t.is_empty());
-    let (order, mut eligible, scores) = match query {
-        Some(q) if terms.is_some() || q.exact.iter().any(|e| e.1.is_some()) => rank_plan(
-            c,
-            q.root,
-            terms.as_deref().unwrap_or(&[]),
-            &plan,
-            &pinned,
-            &q.exact,
-        ),
+    let (order, mut eligible, scores) = match (query, &terms) {
+        (Some(q), Some(terms)) => rank_plan(c, q.root, terms, &plan, &pinned),
         _ => (
             (0..plan.len()).collect(),
             plan.iter()
@@ -3100,7 +3094,6 @@ fn rank_plan(
     terms: &[String],
     plan: &[(u32, usize, Tier)],
     pinned: &HashSet<(u32, usize)>,
-    exact: &[(u32, Option<usize>)],
 ) -> (Vec<usize>, Vec<bool>, Vec<f64>) {
     let mut texts: std::collections::HashMap<u32, String> = std::collections::HashMap::new();
     for &(d, _, _) in plan {
@@ -3110,15 +3103,7 @@ fn rank_plan(
         .iter()
         .map(|&(d, ch, _)| section_of(&c.docs[d as usize], &texts[&d], ch))
         .collect();
-    let mut scores = crate::rank::bm25(terms, &sections);
-    // The section of a requirement that an exact key names ranks before the
-    // other matches. An exact id does not change the rank of a request with a
-    // target. The words rank the sections of such a document.
-    for (i, &(d, ch, _)) in plan.iter().enumerate() {
-        if exact.iter().any(|&(e, k)| e == d && k == Some(ch)) {
-            scores[i] += EXACT_SCORE;
-        }
-    }
+    let scores = crate::rank::bm25(terms, &sections);
     let class = |i: usize| -> u8 {
         let (d, ch, tier) = plan[i];
         if pinned.contains(&(d, ch)) {
@@ -3775,68 +3760,14 @@ fn find(
             PART_DOCUMENTS
         }
     };
+    // The lists of 0.10.0: the exact pieces change none of their items.
     let mut ranked: Vec<Found> = Vec::new();
     let mut taken = [0usize; 5];
-    // The scores and ids of the list `documents` as 0.10.0 builds it, with no
-    // exact document. They decide which documents of the first list match, so
-    // an exact document does not change that.
+    // The score of the last document of the floor of the list `documents`.
+    let mut floor_score = 0.0;
+    // The scores and ids of the list `documents`, in its order.
     let mut listed: Vec<(f64, &str)> = Vec::new();
-    {
-        let floor = SEARCH_LIMITS[PART_DOCUMENTS];
-        let mut floor_score = 0.0;
-        for &(score, id, d, _) in &matched {
-            if part_of(d) != PART_DOCUMENTS {
-                continue;
-            }
-            let n = listed.len();
-            if n < floor || (n < floor + SEARCH_EXTRA && score >= SEARCH_CLOSE * floor_score) {
-                listed.push((score, id));
-                if listed.len() == floor {
-                    floor_score = score;
-                }
-            }
-        }
-    }
-    // A document that a piece of the query names exactly comes first in its
-    // list. It is there with no matching word, and it takes a place of the
-    // limit of its list. The words rank the exact documents of one list, and
-    // the id breaks a tie. A document of the first list is already in it, and a
-    // document of another area is not added.
-    let score_of = |d: u32| matched.iter().find(|m| m.2 == d).map_or(0.0, |m| m.0);
-    let mut exact_docs: Vec<u32> = Vec::new();
-    for &(d, _) in &query.exact {
-        if !exact_docs.contains(&d) && !always.contains(&d) && !places.other_area[d as usize] {
-            exact_docs.push(d);
-        }
-    }
-    exact_docs.sort_by(|&a, &b| {
-        score_of(b)
-            .total_cmp(&score_of(a))
-            .then_with(|| c.docs[a as usize].id.cmp(&c.docs[b as usize].id))
-    });
-    for d in exact_docs {
-        let part = part_of(d);
-        if taken[part] >= SEARCH_LIMITS[part] {
-            continue;
-        }
-        let key = query.exact.iter().find_map(|&(e, k)| k.filter(|_| e == d));
-        let chunk = key.or_else(|| matched.iter().find(|m| m.2 == d).and_then(|m| m.3));
-        taken[part] += 1;
-        ranked.push(Found {
-            part,
-            doc: d,
-            chunk,
-        });
-    }
-    matched.retain(|m| !ranked.iter().any(|f| f.doc == m.2));
-    // The score of the last document of the floor of the list `documents`. If
-    // exact documents fill the floor, no other document is close to it.
-    let mut floor_score = if taken[PART_DOCUMENTS] >= SEARCH_LIMITS[PART_DOCUMENTS] {
-        f64::MAX
-    } else {
-        0.0
-    };
-    for (score, _, d, j) in matched {
+    for &(score, id, d, j) in &matched {
         let part = part_of(d);
         let floor = SEARCH_LIMITS[part];
         let room = taken[part] < floor
@@ -3845,6 +3776,9 @@ fn find(
                 && score >= SEARCH_CLOSE * floor_score);
         if room {
             taken[part] += 1;
+            if part == PART_DOCUMENTS {
+                listed.push((score, id));
+            }
             if part == PART_DOCUMENTS && taken[part] == floor {
                 floor_score = score;
             }
@@ -3855,46 +3789,88 @@ fn find(
             });
         }
     }
-    // A stable sort: each list keeps the order of the rank.
-    ranked.sort_by_key(|f| f.part);
-    out.extend(ranked);
-    // An exact document of the first list comes first in it, in the order of the
-    // pieces. The item of an exact key names the section of the key.
+    // An exact document of a list comes first in it. The words order the exact
+    // documents of one list, and the id breaks a tie. A document that the list
+    // has moves to the front. A document that it has not is added to the list,
+    // at most `MAX_EXTRA` for each list. A document of the first list or of
+    // another area is not added.
+    let key_of = |d: u32| query.exact.iter().find_map(|&(e, k)| k.filter(|_| e == d));
+    let by_words = |score_of: &dyn Fn(u32) -> f64, docs: &mut Vec<u32>| {
+        docs.sort_by(|&a, &b| {
+            score_of(b)
+                .total_cmp(&score_of(a))
+                .then_with(|| c.docs[a as usize].id.cmp(&c.docs[b as usize].id))
+        });
+    };
+    let mut exact_docs: Vec<u32> = Vec::new();
     let mut exact_first: Vec<u32> = Vec::new();
     for &(d, _) in &query.exact {
-        if always.contains(&d) && !places.other_area[d as usize] && !exact_first.contains(&d) {
-            exact_first.push(d);
+        if places.other_area[d as usize] {
+            continue;
+        }
+        let list = if always.contains(&d) {
+            &mut exact_first
+        } else {
+            &mut exact_docs
+        };
+        if !list.contains(&d) {
+            list.push(d);
         }
     }
+    let list_score = |d: u32| matched.iter().find(|m| m.2 == d).map_or(0.0, |m| m.0);
+    by_words(&list_score, &mut exact_docs);
+    let mut front: Vec<Found> = Vec::new();
+    let mut added = [0usize; 5];
+    for d in exact_docs {
+        let part = part_of(d);
+        if let Some(i) = ranked.iter().position(|f| f.doc == d) {
+            let mut f = ranked.remove(i);
+            f.chunk = key_of(d).or(f.chunk);
+            front.push(f);
+        } else if added[part] < MAX_EXTRA {
+            added[part] += 1;
+            let anchor = matched.iter().find(|m| m.2 == d).and_then(|m| m.3);
+            front.push(Found {
+                part,
+                doc: d,
+                chunk: key_of(d).or(anchor),
+            });
+        }
+    }
+    front.extend(ranked);
+    // A stable sort: each list keeps the order of the rank.
+    front.sort_by_key(|f| f.part);
+    // An exact document of the first list comes first in it. The item of an exact
+    // key names the section of the key.
+    let first_score = |d: u32| {
+        first_hits
+            .iter()
+            .filter(|h| h.2 == d)
+            .fold(0.0, |m, h| f64::max(m, h.0))
+    };
+    by_words(&first_score, &mut exact_first);
     if !exact_first.is_empty() {
-        let n = out.iter().take_while(|f| f.part == PART_ALWAYS).count();
-        let mut first_list: Vec<Found> = out.drain(..n).collect();
-        first_list.sort_by_key(|f| {
+        out.sort_by_key(|f| {
             exact_first
                 .iter()
                 .position(|&d| d == f.doc)
                 .unwrap_or(usize::MAX)
         });
-        for f in &mut first_list {
-            f.chunk = query
-                .exact
-                .iter()
-                .find_map(|&(d, k)| k.filter(|_| d == f.doc));
-        }
-        out.splice(0..0, first_list);
-    }
-    // The section of an exact key in a rule or top file of the first list is a
-    // match that comes first. The document is in the first list already.
-    for &(d, requirement) in &query.exact {
-        let Some(j) = requirement else { continue };
-        if always.contains(&d)
-            && !places.other_area[d as usize]
-            && !first_hits.iter().any(|h| h.0 == f64::MAX && h.2 == d)
-        {
-            first_hits.retain(|h| h.2 != d);
-            first_hits.push((f64::MAX, &c.docs[d as usize].id, d, j));
+        for f in &mut out {
+            f.chunk = key_of(f.doc);
         }
     }
+    let exact_hits: Vec<(f64, &str, u32, usize)> = {
+        let mut v: Vec<(f64, &str, u32, usize)> = Vec::new();
+        for &d in &exact_first {
+            if let Some(j) = key_of(d) {
+                v.push((first_score(d), &c.docs[d as usize].id, d, j));
+            }
+        }
+        v.truncate(MAX_EXTRA);
+        v
+    };
+    out.extend(front);
     // A document of the first list is ranked alone with the items of the list
     // `documents`. It takes no place there. It matches when it is one of the
     // first 10 of them, or one of the first 15 with a score of 90% or more of the
@@ -3912,7 +3888,14 @@ fn find(
         })
         .collect();
     hits.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
-    let hits = hits.into_iter().map(|(_, _, d, j)| (d, j)).collect();
+    let mut hits: Vec<(u32, usize)> = hits.into_iter().map(|(_, _, d, j)| (d, j)).collect();
+    // The section of an exact key follows the sections of 0.10.0, so that no
+    // section that 0.10.0 serves loses its room.
+    for (_, _, d, j) in exact_hits {
+        if !hits.contains(&(d, j)) {
+            hits.push((d, j));
+        }
+    }
     (out, other_area, hits)
 }
 
