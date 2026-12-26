@@ -2345,6 +2345,31 @@ fn assemble_with(
     let mut cand: Vec<(usize, u32, usize, Tier)> = Vec::new();
     let mut picked_seen: HashSet<(u32, usize)> = HashSet::new();
     let mut kept: Vec<(u32, usize)> = Vec::new();
+    // The text of a first-tier document that the request asks for, whether the
+    // plan limits select it or not: each section that cites a path of the
+    // request, each section that a `depends-on` entry names, and each match of
+    // the query. The second run must not take its full text away.
+    for (k, &d) in tier_docs.iter().enumerate() {
+        let mut asked: BTreeSet<usize> = sizes[k].hits.iter().map(|h| h.chunk).collect();
+        for x in cited.iter().filter(|x| x.0 == d) {
+            asked.extend(x.2.iter().copied());
+        }
+        asked.extend(picked.iter().filter(|p| p.0 == d).map(|p| p.1));
+        for j in asked {
+            let held_full = match forms[k] {
+                Form::Full => true,
+                Form::Short { title, .. } => {
+                    (title && shorts[k].title == Some(j))
+                        || packed.matched[k]
+                            .iter()
+                            .any(|&h| sizes[k].hits[h].chunk == j)
+                }
+            };
+            if held_full {
+                kept.push((d, j));
+            }
+        }
+    }
     for &(d, j, tier) in &picked {
         if !picked_seen.insert((d, j)) {
             continue;

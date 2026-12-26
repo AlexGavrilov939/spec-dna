@@ -277,3 +277,62 @@ fn a_short_entry_that_a_convention_names_keeps_its_id_line() {
     assert_eq!(short_ids(&out), ["terms"], "{out}");
     assert!(out.contains("not the text"), "{out}");
 }
+
+#[test]
+fn a_match_of_the_query_in_a_short_entry_keeps_its_full_text() {
+    // `Alpha` matches the query and is in full in 0.10.1. A second run would
+    // give its room to the cited section `Housing`, so the output is the output
+    // of 0.10.1.
+    let r = Repo::with_config(ROOTS);
+    r.write("src/pump.py", "def pump():\n    pass\n");
+    r.write(
+        "docs/product.md",
+        &format!(
+            "{TOP_FRONT}# Product\n\nW.\n{}{}",
+            section(2, "Alpha", &format!("The zebra rule. {}", filler(1500))),
+            section(2, "Housing", &format!("{CITING} {}", filler(6400))),
+        ),
+    );
+    r.commit("x");
+    let out = ctx(&r, &["--path", "src/pump.py", "--query", "zebra"]);
+    assert!(full_in(&out, "product#alpha"), "{out}");
+}
+
+#[test]
+fn a_cited_section_past_the_limits_of_the_plan_keeps_its_full_text() {
+    // 9 rules cite the path. The plan selects the sections of 8 of them, so the
+    // section `Seal` of the 9th is not selected. 0.10.1 serves it in the
+    // whole text of its rule, and a second run must not take that away.
+    let r = Repo::with_config(ROOTS);
+    r.write("src/pump.py", "def pump():\n    pass\n");
+    r.write(
+        "docs/product.md",
+        &format!(
+            "{TOP_FRONT}# Product\n\nW.\n{}{}",
+            section(2, "Alpha", &filler(2500)),
+            section(
+                2,
+                "Housing",
+                &format!("{CITING} {CITING} {CITING} {CITING} {}", filler(4000))
+            ),
+        ),
+    );
+    for n in 0..9 {
+        r.write(
+            &format!("docs/rules/r{n:02}.md"),
+            &format!(
+                "# Rule {n}\n\nW.\n{}{}",
+                section(2, "Bulk", &filler(150)),
+                section(2, "Seal", CITING),
+            ),
+        );
+    }
+    r.commit("x");
+    let out = ctx(&r, &["--path", "src/pump.py"]);
+    for n in 0..9 {
+        assert!(
+            out.contains(&format!("rules/r{n:02}#seal")),
+            "rule {n}: {out}"
+        );
+    }
+}
