@@ -79,13 +79,6 @@ fn accept(r: &Repo, args: &[&str]) -> (i32, String, String) {
     r.run(&a)
 }
 
-/// The brief of the change, with the exit code 0.
-fn brief(r: &Repo) -> String {
-    let (code, out, err) = accept(r, &["--brief"]);
-    assert_eq!(code, 0, "{out}{err}");
-    out
-}
-
 /// `n` generated code paths of about 47 bytes. The first 20 paths share `pad`
 /// more characters, so a test can set the size of the line `paths` to the byte
 /// and no path is too long for a file system.
