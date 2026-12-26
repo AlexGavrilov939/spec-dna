@@ -2566,3 +2566,72 @@ fn a_key_that_7_documents_give_keeps_the_target_in_full_in_a_request_with_a_targ
     );
     assert!(out.contains("MARK7"), "{out}");
 }
+
+#[test]
+fn exact_documents_of_one_list_are_ranked_by_the_words() {
+    let r = repo();
+    for year in 2021..=2024 {
+        let extra = if year == 2024 { " voucher voucher" } else { "" };
+        r.write(
+            &format!("docs/requirements/pay-{year}.md"),
+            &doc(
+                "status: retired\n",
+                &format!("Pay {year}"),
+                &[(
+                    "Requirements",
+                    &format!("- **refund-window**: The shop SHALL refund in 30 days.{extra}"),
+                )],
+            ),
+        );
+    }
+    let out = search(&r, "voucher refund-window");
+    let inactive = ids(&out, INACTIVE);
+    // The list keeps its limit of 3, and the best document by the words stays.
+    assert_eq!(inactive.len(), 3, "{out}");
+    assert_eq!(inactive[0], "requirements/pay-2024#requirements", "{out}");
+}
+
+#[test]
+fn many_documents_that_share_a_key_do_not_take_the_text_of_a_matching_rule() {
+    let r = repo();
+    for i in 1..=12 {
+        r.write(
+            &format!("docs/requirements/c-{i:02}.md"),
+            &doc(
+                "status: active\n",
+                &format!("Caller {i}"),
+                &[(
+                    "Requirements",
+                    "- **call-timeout**: The caller SHALL time out.",
+                )],
+            ),
+        );
+    }
+    let filler = "word ".repeat(1500);
+    r.write(
+        "docs/rules/limits.md",
+        &doc(
+            "status: active\n",
+            "Limits",
+            &[
+                (
+                    "Call limit",
+                    "The call timeout limit is 30 seconds for each call.",
+                ),
+                ("Long", &filler),
+            ],
+        ),
+    );
+    let plain = search(&r, "what is the call timeout limit");
+    let exact = search(&r, "what is the call-timeout limit");
+    // The rule is over its share, and its section that matches is the text of
+    // the part below the lists, with and without the exact key.
+    assert!(
+        plain.contains("The call timeout limit is 30 seconds"),
+        "{plain}"
+    );
+    assert!(
+        exact.contains("The call timeout limit is 30 seconds"),
+        "{exact}"
+    );
+}
