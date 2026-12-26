@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A warning when the skeleton leaves the acceptor no room: plan
 
@@ -9,6 +9,7 @@ status: approved
 - `src/accept.rs` The size of the skeleton in `--brief` and the warning (rules 1 to 4).
 - `docs/commands.md` The warning in the section of `accept`.
 - `docs/adr/0056-a-warning-when-a-record-has-little-room.md` The new ADR: the way taken and why.
+- `docs/adr/0054-a-record-for-a-large-change.md` The status `accepted`, and the text of its amendments, which no longer wait for an acceptance.
 - `CHANGELOG.md` The line of the change.
 
 ## Order

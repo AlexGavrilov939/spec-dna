@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A warning when the skeleton leaves the acceptor no room: spec
 
