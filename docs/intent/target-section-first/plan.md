@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # The section that the target needs comes first: plan
 
