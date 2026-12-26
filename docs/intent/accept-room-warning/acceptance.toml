@@ -1,0 +1,69 @@
+format = 2
+change = "accept-room-warning"
+scope = ["CHANGELOG.md", "docs/adr/0054-a-record-for-a-large-change.md", "docs/adr/0056-a-warning-when-a-record-has-little-room.md", "docs/commands.md"]
+paths = ["src/accept.rs", "tests/accept_room.rs"]
+tree = "f1e258935446f7ae"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "63b7053fdff6c206"
+session = "c41095aa-0f6f-458c-a4e3-ad5a7f2bcb3d"
+agent = "acceptor"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Ran cargo test --test accept_room --test accept_large (19 pass), cargo fmt --check, cargo clippy with -D warnings, and pre-commit run --all-files. Each passes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Ran the whole cargo test with the temporary folder inside a repository: 4 tests failed, and all others pass. 2 of them (the plan error of the base in src/upgrade.rs, and rule_d in tests/hook_approvals.rs) pass when GIT_CEILING_DIRECTORIES hides the repository around the folder. The other 2, no_path_gives_2 and a_missing_repository, still fail: the CLI finds the repository around the folder, and the binary of 0.10.1 gives the same exit codes there. No run in a folder outside git was made, so this record has no full pass of cargo test."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Ran spec-dna check --base origin/master: 0 new errors and 0 new warnings against the merge base b52c14e5."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 1, 3 and 4: made 48 changes with limits from 16,384 to 65,536, 0 to 1,500 generated code paths, and different numbers of deviations, invariants and scope entries. The stdout and the exit code of --brief are the same as in 0.10.1. The JSON object is the same without the key warning. 11 changes gave a warning, each on the correct side of the edge. --brief changed no file."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2: where accept wrote the record, the bytes, the limit and the bytes left in the warning agree with that record less its proof entries. The largest part was paths, invariants, deviations or the other lines, as the fixture made it. 1,500 paths at 65,536 give the text of the ceiling. A skeleton over the limit gives 0 bytes left and exit code 0, and accept then refuses the record with the text of 0.10.1."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The synthetic tree: 166 generated code paths under one glob at 16,384 bytes give a skeleton of 6,067 bytes with no warning, and the brief of 0.10.1."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Closed stderr, and closed the reader of stderr: exit code 0 and the whole brief, as in 0.10.1. --brief with --session, --follow-up, and --follow-up with --brief on a change with no record give the exit code and the stdout of 0.10.1."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Compared each sentence that the change adds in ADR 0056, ADR 0054, commands.md, the changelog, the spec, the plan and the intent with the code and the tree. ADR 0054 has status: accepted, so the blocker of the second record is fixed. ADR 0056 describes SD929 and SD938 as diagnostics.md does. The history of the private project (16,200 bytes) is not in this repository, so it was not checked."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "tests/accept_room.rs"
+line = 167
+text = "Task t1 of the plan lists a case for the same stdout with and without the warning. No case compares the 2 texts: the test checks only that stdout has no warning: and that the last line has the length of a hash. The comparison with 0.10.1 in this record shows that the code is correct."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "CHANGELOG.md"
+line = 7
+text = "origin/master moved to e3fd3536 after the branch started. A trial merge gives a conflict in CHANGELOG.md only: both sides add a line under Unreleased. Keep both lines. This record examined the branch without that merge."
