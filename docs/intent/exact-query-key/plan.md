@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A query term that is a key or an id finds it first: plan
 
