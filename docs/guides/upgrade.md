@@ -35,6 +35,8 @@ spec-dna runs the binary of the pin when all of these conditions are true:
 
 If one condition is false, no other binary runs. Then `check`, `classify`, `status`, `next`, `finish` and `init` stop with exit code 3. A read command, such as `context`, prints a warning and runs the rules of your binary. For a pin from 0.8.0 that is older than your binary, the message of exit code 3 names the file `<versions>/<pin>/bin/spec-dna`, and `cargo install` with `--root`. It names no command that writes the binary on `PATH`. `upgrade`, `hook` and `outline` never run another binary.
 
+`install.sh` puts the binary that it replaces in this place, when the place is free. The binary of the pin of a branch is then there after an upgrade.
+
 The folder `<versions>` is the value of the variable `SPEC_DNA_VERSIONS`, when it is set and not empty. The value must be an absolute path. A relative path gives no folder, because a repository must not choose the file that runs. If the variable is not set, the folder is `$XDG_DATA_HOME/spec-dna/versions`, or `$HOME/.local/share/spec-dna/versions` if `XDG_DATA_HOME` is not set. On Windows it is `%LOCALAPPDATA%\spec-dna\versions`. A repository cannot set this variable.
 
 The command prints one line on stderr, then runs the older binary with the same arguments, the same folder and the same streams. The output, the `--json` text and the exit code are those of the older binary:

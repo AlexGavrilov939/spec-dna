@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Changed: `install.sh` keeps the version that it replaces. It copies the old binary to `<versions>/<version>/bin/spec-dna` before it writes the new one, so a branch that pins the old version keeps working after the upgrade. It does not overwrite a copy that exists, and a failed copy does not stop the install.
+
 ## [0.10.1] - 2026-12-26
 
 0.10.1 fixes 3 defects that 2 private projects found in 0.10.0. [Full notes](docs/releases/0.10.1.md).
