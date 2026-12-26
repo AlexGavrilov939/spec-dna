@@ -19,6 +19,6 @@ The class is `higher-risk`: the change edits the rank and the lists of `context`
 ## Out of scope
 
 - A part of a key or of an id. Only a whole piece of the query counts.
-- A key that two documents give, beyond the first 5 documents that the query names.
+- A query of more than 100 pieces. Only the first 100 count.
 - A fuzzy match, a change of the words rank or of the function words.
 - A section id (`doc#anchor`) as a query piece. The `show` command reads it.
