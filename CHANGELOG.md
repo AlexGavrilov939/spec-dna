@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Added: `spec-dna accept <slug> --brief` writes a warning on stderr when the skeleton of the record leaves under a quarter of `[change] max-record-bytes` (4,095 bytes or fewer at the default of 16,384). The warning names the largest part and the key. A project had a skeleton of 16,200 bytes, so the acceptor had 184 bytes for its answers. The brief on stdout and its hash do not change, and `--json` has the key `warning` only with a warning. The skeleton is not smaller, because SD929 and SD938 read `paths` and the text of each deviation.
+
 ## [0.10.1] - 2026-12-26
 
 0.10.1 fixes 3 defects that 2 private projects found in 0.10.0. [Full notes](docs/releases/0.10.1.md).
