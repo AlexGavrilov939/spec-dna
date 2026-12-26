@@ -408,16 +408,38 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
             },
             &decl,
         );
+        // The skeleton that `accept` would write, without its proof entries: they
+        // need the test reports, which the brief does not read.
+        let skeleton = record::skeleton(&record::Skeleton {
+            slug,
+            scope: &stored,
+            paths: &paths,
+            tree: &tree_hash,
+            roles: &roles,
+            session: &record::session_value(o.session),
+            proofs: &[],
+            invariants: &decl.invariants,
+            deviations: &decl.deviations,
+        });
+        let warning = room_warning(
+            (skeleton.len(), cfg.max_record_bytes),
+            record::text_parts(&skeleton),
+            (paths.len(), decl.invariants.len(), decl.deviations.len()),
+        );
+        if let Some(w) = &warning {
+            eprintln!("{w}");
+        }
         if o.json {
-            println!(
-                "{}",
-                Obj::new()
-                    .str("slug", slug)
-                    .strs("roles", &roles)
-                    .str("brief", &record::brief_hash(&text).unwrap_or_default())
-                    .str("text", &text)
-                    .end()
-            );
+            let obj = Obj::new()
+                .str("slug", slug)
+                .strs("roles", &roles)
+                .str("brief", &record::brief_hash(&text).unwrap_or_default())
+                .str("text", &text);
+            let obj = match &warning {
+                Some(w) => obj.str("warning", w),
+                None => obj,
+            };
+            println!("{}", obj.end());
         } else {
             print!("{text}");
         }
@@ -1149,21 +1171,13 @@ fn raise_note(limit: usize) -> String {
     }
 }
 
-/// The refusal for a record over `[change] max-record-bytes`. It names the
-/// largest part of the text that `accept` would write: the line `paths`, the
-/// invariants, the deviations, or all other lines, with its size, and the fix
-/// for that part. `size` is the bytes of the text and the limit. `counts` is
-/// the number of paths, of invariants and of deviations.
-fn oversize_message(
-    record_path: &str,
-    size: (usize, usize),
+/// The largest part of the text of a record, for a message: its name, its
+/// size, and the fix for that part. `counts` is the number of paths, of
+/// invariants and of deviations.
+fn largest_part(
     parts: record::TextParts,
     counts: (usize, usize, usize),
-) -> String {
-    let (bytes, limit) = size;
-    let head = format!(
-        "the record `{record_path}` would have {bytes} bytes, and a record has at most {limit} bytes"
-    );
+) -> (String, usize, String) {
     let all = [
         ("paths", parts.paths),
         ("invariants", parts.invariants),
@@ -1190,10 +1204,60 @@ fn oversize_message(
         "other" => "the other lines".to_string(),
         n => n.to_string(),
     };
+    (named, part, fix)
+}
+
+/// The refusal for a record over `[change] max-record-bytes`. It names the
+/// largest part of the text that `accept` would write: the line `paths`, the
+/// invariants, the deviations, or all other lines, with its size, and the fix
+/// for that part. `size` is the bytes of the text and the limit. `counts` is
+/// the number of paths, of invariants and of deviations.
+fn oversize_message(
+    record_path: &str,
+    size: (usize, usize),
+    parts: record::TextParts,
+    counts: (usize, usize, usize),
+) -> String {
+    let (bytes, limit) = size;
+    let head = format!(
+        "the record `{record_path}` would have {bytes} bytes, and a record has at most {limit} bytes"
+    );
+    let (named, part, fix) = largest_part(parts, counts);
     format!(
         "{head}; the largest part is {named} ({part} bytes); {fix}{}",
         raise_note(limit)
     )
+}
+
+/// The warning of `accept --brief`: the skeleton of the record, without its
+/// proof entries, leaves under a quarter of `[change] max-record-bytes` for the
+/// answers of the acceptor (ADR 0056). `None` when a
+/// quarter or more is left. `size` is the bytes of the skeleton and the limit.
+fn room_warning(
+    size: (usize, usize),
+    parts: record::TextParts,
+    counts: (usize, usize, usize),
+) -> Option<String> {
+    let (bytes, limit) = size;
+    let left = limit.saturating_sub(bytes);
+    if left * 4 >= limit {
+        return None;
+    }
+    let (named, part, _) = largest_part(parts, counts);
+    let key = if limit < record::MAX_BYTES {
+        format!(
+            "`[change] max-record-bytes` can raise the limit to {} bytes, in a change of its own",
+            record::MAX_BYTES
+        )
+    } else {
+        format!(
+            "`[change] max-record-bytes` is at its ceiling of {} bytes, so the change needs to be smaller",
+            record::MAX_BYTES
+        )
+    };
+    Some(format!(
+        "warning: the skeleton of the record has {bytes} bytes without its proof entries, and a record has at most {limit} bytes, so {left} bytes are left for the answers of the acceptor, under a quarter of the limit; the largest part is {named} ({part} bytes); {key}"
+    ))
 }
 
 /// The paths of the documents that `finish` writes, which steps 3 and 4 of
@@ -1548,4 +1612,59 @@ fn proof_entries(
     out.sort_by(|a, b| a.requirement.cmp(&b.requirement));
     out.dedup_by(|a, b| a.requirement == b.requirement);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parts(paths: usize, other: usize) -> record::TextParts {
+        record::TextParts {
+            paths,
+            invariants: 0,
+            deviations: 0,
+            other,
+        }
+    }
+
+    #[test]
+    fn a_quarter_of_the_limit_is_enough_room_and_one_byte_less_is_not() {
+        let at = |bytes: usize| room_warning((bytes, 16_384), parts(bytes - 100, 100), (3, 0, 0));
+        assert_eq!(at(12_288), None);
+        let w = at(12_289).expect("a warning");
+        assert!(
+            w.starts_with("warning: the skeleton of the record has 12289 bytes"),
+            "{w}"
+        );
+        assert!(w.contains("4095 bytes are left"), "{w}");
+        assert!(w.contains("the largest part is paths (12189 bytes)"), "{w}");
+    }
+
+    #[test]
+    fn a_limit_that_four_does_not_divide_has_the_exact_edge() {
+        // 20,001 bytes: 5,000 left is under 5,000.25, so it is under a quarter.
+        let at = |left: usize| room_warning((20_001 - left, 20_001), parts(1, 1), (1, 0, 0));
+        assert!(at(5_000).is_some());
+        assert!(at(5_001).is_none());
+    }
+
+    #[test]
+    fn the_warning_names_the_key_and_its_ceiling() {
+        let w = room_warning((16_000, 16_384), parts(1, 1), (1, 0, 0)).unwrap();
+        assert!(
+            w.contains("`[change] max-record-bytes` can raise the limit to 65536 bytes"),
+            "{w}"
+        );
+        let top = room_warning((60_000, 65_536), parts(1, 1), (1, 0, 0)).unwrap();
+        assert!(
+            top.contains("`[change] max-record-bytes` is at its ceiling of 65536 bytes"),
+            "{top}"
+        );
+    }
+
+    #[test]
+    fn a_skeleton_over_the_limit_has_no_bytes_left() {
+        let w = room_warning((17_000, 16_384), parts(1, 1), (1, 0, 0)).unwrap();
+        assert!(w.contains("so 0 bytes are left"), "{w}");
+    }
 }
