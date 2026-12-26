@@ -26,7 +26,7 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 ## Risks
 
 - A piece of a normal sentence can be the id of a document, such as a short id `terms`. The query then lists that document first. This is the intent of the change.
-- The first place of an exact document can push a document that the words rank first. The list `documents` can be shorter than before: an exact document takes a place, so the rule of 90% counts it as a better document and keeps fewer of the others.
+- The first place of an exact document can push a document that the words rank first. The list `documents` can have fewer of the other documents than before: an exact document takes a place, and a list that exact documents fill adds no document by the rule of 90%.
 - A change of the first line or of the notes can change a golden file. Rule 6 pins them.
 
 ## Proof
