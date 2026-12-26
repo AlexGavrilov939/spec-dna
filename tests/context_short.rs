@@ -2218,3 +2218,291 @@ fn a_short_entry_with_sections_that_match_has_no_empty_line_before_them() {
     // The next entry, which has no section, has its own empty line after it.
     assert!(lines[at + 8].starts_with("- `rules/b-intro`"), "{out}");
 }
+
+// --- the sections that a request selects (rules of `short-entry-sections`) -----
+
+/// A document of about 5,000 characters, so its full text is over the share.
+/// Its small section `Housing` has `housing`, a text that can cite a path.
+fn pumpish(front: &str, housing: &str) -> String {
+    format!(
+        "{front}# Pump\n\nThe pump words.\n{}{}{}",
+        section(2, "Alpha", &filler(2500)),
+        section(2, "Beta", &filler(2500)),
+        section(2, "Housing", housing),
+    )
+}
+
+const TOP_FRONT: &str = "---\napplies-to: [\"**\"]\n---\n";
+const RULE_FRONT: &str = "---\nstatus: active\n---\n";
+
+/// A top file and a rule: the path of the file, its front matter and its id.
+const PUMPISH: [(&str, &str, &str); 2] = [
+    ("docs/terms.md", TOP_FRONT, "terms"),
+    ("docs/rules/pump.md", RULE_FRONT, "rules/pump"),
+];
+
+const CITING: &str = "The code in `src/pump.py` keeps the housing closed.";
+
+fn pumpish_repo(path: &str, front: &str, housing: &str) -> Repo {
+    let r = repo("");
+    r.write("src/pump.py", "def pump():\n    pass\n");
+    r.write(path, &pumpish(front, housing));
+    r.commit("x");
+    r
+}
+
+#[test]
+fn a_section_that_cites_the_path_stays_out_of_the_short_entry() {
+    for (path, front, id) in PUMPISH {
+        let r = pumpish_repo(path, front, CITING);
+        let out = ctx(&r, &["--path", "src/pump.py"]);
+        // The document is a short entry with its title section, and the section
+        // that cites the path is in the output with its text.
+        assert_eq!(ids(&out), [id], "{id}: {out}");
+        assert_eq!(
+            section_ids(&out),
+            [format!("{id}#pump"), format!("{id}#housing")],
+            "{id}: {out}"
+        );
+        assert_eq!(out.matches(CITING).count(), 1, "{id}: {out}");
+        // The first line counts the section.
+        assert!(out.contains("1 sections in full"), "{id}: {out}");
+        let json = ctx(&r, &["--path", "src/pump.py", "--json"]);
+        assert!(json.contains(&format!("\"doc\":\"{id}\"")), "{id}: {json}");
+        assert!(short_ids_json(&json).contains(&id.to_string()), "{json}");
+    }
+}
+
+#[test]
+fn a_section_that_does_not_cite_the_path_is_not_selected() {
+    for (path, front, id) in PUMPISH {
+        let r = pumpish_repo(path, front, CITING);
+        let out = ctx(&r, &["--path", "src/other.py"]);
+        assert_eq!(ids(&out), [id], "{id}: {out}");
+        assert_eq!(section_ids(&out), [format!("{id}#pump")], "{id}: {out}");
+        assert!(!out.contains(CITING), "{id}: {out}");
+    }
+}
+
+#[test]
+fn a_selected_section_is_never_cut_and_the_entry_stays_at_budget_0() {
+    for (path, front, id) in PUMPISH {
+        let r = pumpish_repo(path, front, CITING);
+        let out = ctx(&r, &["--path", "src/pump.py", "--budget", "0"]);
+        assert_eq!(ids(&out), [id], "{id}: {out}");
+        // The section is a stub line or absent, and never a part of its text.
+        assert!(!out.contains("keeps the housing"), "{id}: {out}");
+    }
+}
+
+#[test]
+fn the_title_section_is_served_once_when_it_cites_the_path() {
+    let r = repo("");
+    r.write("src/pump.py", "def pump():\n    pass\n");
+    let text = format!(
+        "{TOP_FRONT}# Terms\n\nThe words of `src/pump.py`.\n{}{}",
+        section(2, "Alpha", &filler(2500)),
+        section(2, "Beta", &filler(2500)),
+    );
+    r.write("docs/terms.md", &text);
+    r.commit("x");
+    let out = ctx(&r, &["--path", "src/pump.py"]);
+    assert_eq!(ids(&out), ["terms"], "{out}");
+    assert_eq!(
+        out.matches("The words of `src/pump.py`.").count(),
+        1,
+        "{out}"
+    );
+}
+
+#[test]
+fn a_section_that_matches_the_query_and_cites_the_path_is_served_once() {
+    for (path, front, id) in PUMPISH {
+        let r = pumpish_repo(path, front, CITING);
+        let out = ctx(&r, &["--path", "src/pump.py", "--query", "housing closed"]);
+        assert_eq!(out.matches(CITING).count(), 1, "{id}: {out}");
+        let json = ctx(
+            &r,
+            &[
+                "--path",
+                "src/pump.py",
+                "--query",
+                "housing closed",
+                "--json",
+            ],
+        );
+        assert_eq!(json.matches(CITING).count(), 1, "{id}: {json}");
+    }
+}
+
+#[test]
+fn a_depends_on_entry_with_a_section_selects_it_and_one_with_no_section_does_not() {
+    for (path, front, id) in PUMPISH {
+        let r = repo("");
+        r.write(path, &pumpish(front, "The housing stays closed."));
+        let valves = |dep: &str| {
+            format!(
+                "---\nstatus: active\ndepends-on: [{dep}]\n---\n# Valve control\n\n## Requirements\n\n- **close**: The controller SHALL close each valve.\n"
+            )
+        };
+        r.write(
+            "docs/requirements/valves.md",
+            &valves(&format!("{id}#housing")),
+        );
+        r.commit("x");
+        let out = ctx(&r, &["requirements/valves"]);
+        assert_eq!(ids(&out), [id], "{id}: {out}");
+        assert_eq!(
+            out.matches("The housing stays closed.").count(),
+            1,
+            "{id}: {out}"
+        );
+        // A `depends-on` entry with no section selects no section.
+        r.write("docs/requirements/valves.md", &valves(id));
+        r.commit("y");
+        let out = ctx(&r, &["requirements/valves"]);
+        assert_eq!(ids(&out), [id], "{id}: {out}");
+        assert!(!out.contains("The housing stays closed."), "{id}: {out}");
+    }
+}
+
+#[test]
+fn a_selected_section_packs_after_the_target_and_does_not_take_its_room() {
+    for (path, front, id) in PUMPISH {
+        let big = format!("{CITING} {}", filler(1500));
+        let r = pumpish_repo(path, front, &big);
+        r.write(
+            "docs/requirements/valve.md",
+            &format!(
+                "---\nstatus: active\n---\n# Valve\n\n## Requirements\n\n- **close**: The controller SHALL close each valve. {}\n",
+                filler(3000)
+            ),
+        );
+        r.commit("y");
+        let out = ctx(
+            &r,
+            &[
+                "requirements/valve",
+                "--path",
+                "src/pump.py",
+                "--budget",
+                "3800",
+            ],
+        );
+        // The section of the target is in full, as in 0.10.0. The selected
+        // section is in full only if the budget leaves room for it.
+        assert!(out.contains(&filler(3000)), "{id}: {out}");
+        assert_eq!(ids(&out), [id], "{id}: {out}");
+    }
+}
+
+#[test]
+fn a_section_that_cites_only_a_directory_of_the_path_is_selected() {
+    let r = repo("");
+    r.write("src/pump/a.py", "def a():\n    pass\n");
+    r.write(
+        "docs/terms.md",
+        &pumpish(
+            TOP_FRONT,
+            "The code in `src/pump/` keeps the housing closed.",
+        ),
+    );
+    r.commit("x");
+    let out = ctx(&r, &["--path", "src/pump/a.py"]);
+    assert_eq!(ids(&out), ["terms"], "{out}");
+    assert!(out.contains("keeps the housing closed."), "{out}");
+}
+
+#[test]
+fn a_target_that_fills_the_budget_stays_in_full_with_a_depends_on_section() {
+    for (path, front, id) in PUMPISH {
+        let r = pumpish_repo(path, front, CITING);
+        r.write(
+            "docs/requirements/valve.md",
+            &format!(
+                "---\nstatus: active\ndepends-on: [\"{id}#housing\"]\n---\n# Valve\n\n## Requirements\n\n- **close**: The controller SHALL close each valve. {}\n",
+                filler(7400)
+            ),
+        );
+        r.commit("y");
+        let out = ctx(&r, &["requirements/valve"]);
+        // 0.10.0 serves the section of the target in full, and it still does.
+        assert!(out.contains(&filler(7400)), "{id}: {out}");
+    }
+}
+
+#[test]
+fn a_selected_section_with_a_query_does_not_take_the_room_of_the_target() {
+    for (path, front, id) in PUMPISH {
+        let housing = format!("The seal seal seal in `src/pump.py`. {}", filler(4000));
+        let r = pumpish_repo(path, front, &housing);
+        r.write(
+            "docs/requirements/valve.md",
+            &format!(
+                "---\nstatus: active\n---\n# Valve\n\n## Requirements\n\n- **close**: The seal SHALL close. {}\n",
+                filler(3000)
+            ),
+        );
+        r.commit("y");
+        let out = ctx(
+            &r,
+            &[
+                "requirements/valve",
+                "--path",
+                "src/pump.py",
+                "--query",
+                "seal",
+            ],
+        );
+        assert!(out.contains(&filler(3000)), "{id}: {out}");
+    }
+}
+
+#[test]
+fn a_tier_in_full_and_a_query_rank_the_target_as_before() {
+    let r = repo("");
+    r.write("src/pump.py", "def pump():\n    pass\n");
+    r.write(
+        "docs/rules/r.md",
+        "---\nstatus: active\napplies-to: [\"**\"]\n---\n# R\n\n## One\n\nThe alpha of `src/pump.py` holds.\n\n## Two\n\nThe beta of the thing holds.\n",
+    );
+    r.write(
+        "docs/requirements/valve.md",
+        &format!(
+            "---\nstatus: active\n---\n# Valve\n\n## Requirements\n\n### Requirement: First\n\n- **q1**: The alpha SHALL close. {}\n\n### Requirement: Second\n\n- **q2**: The beta SHALL close. {}\n",
+            filler(4500),
+            filler(4500)
+        ),
+    );
+    r.commit("y");
+    let out = ctx(
+        &r,
+        &[
+            "requirements/valve",
+            "--path",
+            "src/pump.py",
+            "--query",
+            "alpha beta",
+        ],
+    );
+    // The first tier is in full, so the output is the output of 0.10.0.
+    assert!(out.contains("The alpha SHALL close."), "{out}");
+    assert!(!out.contains("The beta SHALL close."), "{out}");
+}
+
+#[test]
+fn a_narrative_section_of_a_rule_with_requirements_is_selected_by_a_citation() {
+    let r = repo("");
+    r.write("src/pump.py", "def pump():\n    pass\n");
+    r.write(
+        "docs/rules/pump.md",
+        &format!(
+            "---\nstatus: active\n---\n# Pump\n\nThe pump words.\n\n## Requirements\n\n- **hold**: The pump SHALL hold. {}\n\n## Why housing\n\n{CITING}\n",
+            filler(7000)
+        ),
+    );
+    r.commit("x");
+    let out = ctx(&r, &["--path", "src/pump.py"]);
+    assert!(out.contains(CITING), "{out}");
+    assert!(ids(&out).contains(&"rules/pump".to_string()), "{out}");
+}

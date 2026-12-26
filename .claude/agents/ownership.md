@@ -240,6 +240,7 @@ tests/finish.rs                      HYG
 tests/branch_approval.rs             DIA. COR: the cases of `next` and `status`
 tests/approve_cmd.rs                 COR
 tests/accept_cmd.rs                  COR: `accept`, the skeleton and the brief of the record. HYG is C for the cases of `finish`
+tests/accept_large.rs                COR: the record of a large change: the stored `scope`, a record of 0.9.3 and `[change] max-record-bytes` in `accept` (ADR 0054). DIA is C for SD928 and SD929
 tests/accept_archive_owner.rs         COR: the archive file that belongs to a change by its field `change`
 tests/accept_followup.rs, tests/accept_stop.rs   COR: the follow-up of a note (D73) and the stop rule (D74). DIA is C for SD929 and SD941
 tests/acceptance_need.rs             DIA: the rule "a change that needs a record" and the key `[change] acceptance-for` (D70, ADR 0032)

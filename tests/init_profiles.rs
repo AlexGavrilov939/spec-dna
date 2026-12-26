@@ -567,6 +567,32 @@ fn strict_writes_two_higher_risk_acceptors_and_the_other_profiles_write_none() {
 }
 
 #[test]
+fn reconfigure_keeps_max_record_bytes() {
+    let r = repo();
+    let (code, out, err) = init_with(&r, "profile = \"standard\"\nharness = \"lean\"\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    let text = r.read("spec-dna.toml").replace(
+        "[change]  # the change process (docs/config.md)\n",
+        "[change]  # the change process (docs/config.md)\nmax-record-bytes = 32768\n",
+    );
+    assert!(text.contains("max-record-bytes = 32768\n"), "{text}");
+    r.write("spec-dna.toml", &text);
+    r.commit("adopt spec-dna");
+
+    let (code, out, err) = init_with(
+        &r,
+        "profile = \"standard\"\nharness = \"lean\"\n",
+        &["--reconfigure"],
+    );
+
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(
+        table(&r)["change"]["max-record-bytes"].as_integer(),
+        Some(32768)
+    );
+}
+
+#[test]
 fn reconfigure_keeps_higher_risk_acceptors() {
     let r = repo();
     let (code, out, err) = init_with(&r, "profile = \"strict\"\nharness = \"lean\"\n", &[]);
