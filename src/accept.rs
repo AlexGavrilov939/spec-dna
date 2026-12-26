@@ -1231,7 +1231,7 @@ fn oversize_message(
 
 /// The warning of `accept --brief`: the skeleton of the record, without its
 /// proof entries, leaves under a quarter of `[change] max-record-bytes` for the
-/// answers of the acceptor (ADR 0054, amendment of 2026-12-26). `None` when a
+/// answers of the acceptor (ADR 0056). `None` when a
 /// quarter or more is left. `size` is the bytes of the skeleton and the limit.
 fn room_warning(
     size: (usize, usize),

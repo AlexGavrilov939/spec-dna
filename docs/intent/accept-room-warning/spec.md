@@ -5,7 +5,7 @@ status: approved
 
 ## Delta
 
-None. This repository has no layer of requirements. The change sets these rules. [ADR 0054](../../adr/0054-a-record-for-a-large-change.md), "Amendment 2026-12-26", gives the reasons.
+None. This repository has no layer of requirements. The change sets these rules. [ADR 0056](../../adr/0056-a-warning-when-a-record-has-little-room.md) gives the reasons.
 
 Rule 1 (the warning): `spec-dna accept <slug> --brief` writes one warning on stderr when the bytes that the skeleton leaves under `[change] max-record-bytes` are fewer than a quarter of the limit. The skeleton is the text that `accept` writes for the first entry, without its `[[proof]]` entries. A quarter of 16,384 is 4,096 bytes.
 

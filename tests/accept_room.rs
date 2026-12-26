@@ -1,6 +1,6 @@
 //! Integration tests of the warning of `accept --brief` when the skeleton of
 //! the record leaves the acceptor little room (change `accept-room-warning`;
-//! ADR 0054, amendment of 2026-12-26). The size rules are also unit tests of
+//! ADR 0056). The size rules are also unit tests of
 //! `src/accept.rs`, because the crate is a binary.
 //!
 //! Each fixture is a pull request, as in `accept_large.rs`. The fixtures use
