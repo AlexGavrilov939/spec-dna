@@ -1,6 +1,6 @@
 [package]
 name = "spec-dna"
-version = "0.10.0"
+version = "0.10.1"
 edition = "2024"
 rust-version = "1.88"
 description = "Spec-driven development for coding agents. You approve the plan, and a check fails a change that ignores it."

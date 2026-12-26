@@ -4,11 +4,18 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-26
+
+0.10.1 fixes 3 defects that 2 private projects found in 0.10.0. [Full notes](docs/releases/0.10.1.md).
+
+Upgrade from 0.10.0: install 0.10.1, run `spec-dna upgrade` on a clean tree, and commit the paths that it prints. A second run changes nothing. A branch can keep the pin 0.10.0 when that binary is installed beside the new one.
+
 - Added: the key `[change] max-record-bytes`, an integer from 16384 to 65536 with the default 16384. It sets the most bytes of an acceptance record, so `accept` can write the record of a large change (a change of 166 code paths had a skeleton of 20,779 bytes). `accept` now writes in `scope` no entry that `paths` lists, so a record holds each path once. A record of 0.9.3 or 0.10.0 stays valid and fresh, but `accept` adds no second acceptor to a record whose `scope` holds an entry of `paths`: delete it and accept again. A rebase of a branch over a commit that raises the key also makes SD928 report its record: merge the base instead, or accept again ([ADR 0054](docs/adr/0054-a-record-for-a-large-change.md)).
 - Fixed: the brief of `accept` told the acceptor "at most 16,384 bytes" whatever the key said. It now names the value of the key. With the default key, the sentence of the size does not change. The brief lists the shorter `scope`, so the hash of a new brief differs from the hash of 0.10.0 for a change with an exact path in `Files`. The brief of a record that exists stays valid.
 - Fixed: SD910 gave reason 8 for a path that the approved plan of the base tree has in `Files`, when the branch had approval commits of its own plan. It now gives no reason 8 for such a path. Reasons 2 and 9 do not change.
 - Fixed: `context --path <file>` serves a section that cites the file, and a section that a `depends-on` entry names, from a rule or top file that is a short entry. After `adopt` made a large top file always served, 0.10.0 served only its short entry, and the section that the file needs was missing. Such a section packs after all other sections, in the room that is left, so no other section loses room ([commands](docs/commands.md#the-sections-that-the-request-selects)).
 - Fixed: `context --query` finds a requirement by its key and a document by its id. In a search, a piece of the query that is exactly a key or an id puts its document first in its list, also when no word matches. The lists of 0.10.0 keep their documents, and an exact document that a list lacks is added (at most 5 for each list), so a list can be longer than its limit. A request with a target ranks as before. 0.10.0 split a key such as `no-public-release` into words, and a tree with many documents about a public release did not list the requirement ([commands](docs/commands.md#the-exact-pieces-of-a-query)).
+- Known limits: the line of a document that an exact piece adds takes room, so with a tight budget the last lines of a search or a section of a rule can lose room. A request with a target still splits a key into words. A section that a short entry gets because the request selects it has no room when the budget is full. SD910 gives no reason 8 for a path that an approval commit removes from `Files` and a later commit adds back with no approval (0.10.0 gave it).
 
 ## [0.10.0] - 2026-12-25
 
@@ -416,7 +423,8 @@ A local tag for the first demo. It was not published. [Full notes](docs/releases
 - The warnings SD606 and SD607, and `init`.
 - `transcript` counts the spec-dna commands of an agent.
 
-[Unreleased]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.9.3...v0.10.0
 [0.9.3]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.9.1...v0.9.2
