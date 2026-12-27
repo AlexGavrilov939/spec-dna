@@ -397,7 +397,7 @@ step, and then it changes nothing. A stop is an open task of the plan (not
 another document, a status that is not accepted (intent) or approved (plan,
 spec), an open concern or question, a decision that is not accepted, a delta
 line that does not match the tree (SD914), a delta that differs from the
-approved delta of the base tree, an interface that the diff does not change,
+approved delta of the base tree or of the approval commit of the branch, an interface that the diff does not change,
 a requirement with no evidence (SD916), or a new error. The base is the merge
 base of --base (default: origin/HEAD, then [change] base) and HEAD. An intent
 with the status closed runs the first two steps and deletes the folder. The
