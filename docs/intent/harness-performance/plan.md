@@ -15,9 +15,9 @@ status: approved
 
 ## Order
 
-- [ ] t1: Remove the advisor from the settings and from the roster, and give `claude-sonnet-5-6` the effort `high`. Files: `.claude/settings.json`, `.claude/agents/fallback-advisor.md`. Verify: `python3 -m json.tool .claude/settings.json`, and a new session in the branch started with `--advisor fable` has no advisor.
-- [ ] t2: Write the rule of the team: no advisor, the lookup of a path with `grep`, and the rule for waiting. Files: `CLAUDE.md`, `.claude/agents/README.md`, `.claude/agents/ownership.md`. Verify: `pre-commit run --files CLAUDE.md .claude/agents/README.md .claude/agents/ownership.md`, and `ls .claude/agents` shows the 14 agents of the roster.
-- [ ] t3: Ask for the tests of the change during the work and for the full checks one time before a pull request, and add the note about git on macOS. Files: `AGENTS.md`, `CONTRIBUTING.md`. Verify: `spec-dna check --base origin/master`.
+- [x] t1: Remove the advisor from the settings and from the roster, and give `claude-sonnet-5-6` the effort `high`. Files: `.claude/settings.json`, `.claude/agents/fallback-advisor.md`. Verify: `python3 -m json.tool .claude/settings.json`, and a new session in the branch started with `--advisor fable` has no advisor.
+- [x] t2: Write the rule of the team: no advisor, the lookup of a path with `grep`, and the rule for waiting. Files: `CLAUDE.md`, `.claude/agents/README.md`, `.claude/agents/ownership.md`. Verify: `pre-commit run --files CLAUDE.md .claude/agents/README.md .claude/agents/ownership.md`, and `ls .claude/agents` shows the 14 agents of the roster.
+- [x] t3: Ask for the tests of the change during the work and for the full checks one time before a pull request, and add the note about git on macOS. Files: `AGENTS.md`, `CONTRIBUTING.md`. Verify: `spec-dna check --base origin/master`.
 
 ## Risks
 
