@@ -34,3 +34,14 @@ The skeleton has 5 parts that grow with the change: the line `paths`, the line `
 ## Amends
 
 [ADR 0054](0054-a-record-for-a-large-change.md) is accepted, as of 2026-12-26. It sets the limit `[change] max-record-bytes` and the refusal of `accept` for a record over the limit. This ADR amends no text of it. It adds the warning of `accept --brief`, which comes before the refusal. ADR 0054 has no room in its budget for this text.
+
+## Amendments
+
+### 2026-12-27: the warning counts the proof entries
+
+A private project ran 0.10.2 and its warning said that 3,901 bytes were free where 184 were left. The first rule counted the skeleton with no `[[proof]]` entry, because `--brief` reads no test report. The proof entries were most of the missing bytes.
+
+Decision: `--brief` reads the test reports as `accept` does, and the warning counts the `[[proof]]` entries. This replaces the first rule above. The skeleton that the warning counts has the session `unknown` and the proof entries that `accept` writes now, so a longer session id adds bytes and a shorter one saves up to 6. If a report cannot be read, `--brief` counts no proof entry and still writes the brief and the warning. The stdout of `--brief` and its hash do not change.
+
+- Good: the number of the warning is the size of the record that `accept` writes for the first entry, up to the session id.
+- Bad: `--brief` reads the test reports, so it does the work of the proof step of `accept`.

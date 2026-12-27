@@ -375,6 +375,24 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
     };
     let roles = entry_roles(o.roles, matched);
 
+    // The proof states: the reports bind to the tags as `finish` binds them. The
+    // brief reads them too, to count the proof entries in its warning (ADR 0056,
+    // amendment of 2026-12-27). A failure of the reports gives `--brief` no proof
+    // entry to count, and `accept` the same error as before.
+    let proofs = match proof_states(
+        repo,
+        &cfg,
+        &mut head,
+        ch,
+        base.as_ref(),
+        diff.as_ref(),
+        &changes,
+    ) {
+        Ok(p) => p,
+        Err(_) if o.brief => Vec::new(),
+        Err(e) => return Err(e),
+    };
+
     if o.brief {
         let read = |p: &str| -> Result<String, Fatal> {
             let got = repo
@@ -408,8 +426,7 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
             },
             &decl,
         );
-        // The skeleton that `accept` would write, without its proof entries: they
-        // need the test reports, which the brief does not read.
+        // The skeleton that `accept` would write for the first entry.
         let skeleton = record::skeleton(&record::Skeleton {
             slug,
             scope: &stored,
@@ -417,7 +434,7 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
             tree: &tree_hash,
             roles: &roles,
             session: &record::session_value(o.session),
-            proofs: &[],
+            proofs: &proofs,
             invariants: &decl.invariants,
             deviations: &decl.deviations,
         });
@@ -445,19 +462,6 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
         }
         return Ok(0);
     }
-
-    // The proof states: the reports bind to the tags as `finish` binds them.
-    head.covers = evidence::load(repo, &cfg, None, true)?;
-    if !cfg.evidence_reports.is_empty()
-        && crate::diag::Code::REPORT_CODES
-            .iter()
-            .chain([&crate::diag::Code::ProofNotReliable])
-            .any(|c| !cfg.is_off(*c))
-    {
-        let reads = report::read(repo, &cfg)?;
-        evidence::bind_covers(&repo.root, &mut head.covers, &reads);
-    }
-    let proofs = proof_entries(&cfg, ch, &head, base.as_ref(), diff.as_ref(), &changes);
 
     let record_path = format!("{folder}/{}", record::FILE_NAME);
     let full = repo.root.join(&record_path);
@@ -1229,8 +1233,8 @@ fn oversize_message(
     )
 }
 
-/// The warning of `accept --brief`: the skeleton of the record, without its
-/// proof entries, leaves under a quarter of `[change] max-record-bytes` for the
+/// The warning of `accept --brief`: the skeleton of the record, with its proof
+/// entries, leaves under a quarter of `[change] max-record-bytes` for the
 /// answers of the acceptor (ADR 0056). `None` when a
 /// quarter or more is left. `size` is the bytes of the skeleton and the limit.
 fn room_warning(
@@ -1256,7 +1260,7 @@ fn room_warning(
         )
     };
     Some(format!(
-        "warning: the skeleton of the record has {bytes} bytes without its proof entries, and a record has at most {limit} bytes, so {left} bytes are left for the answers of the acceptor, under a quarter of the limit; the largest part is {named} ({part} bytes); {key}"
+        "warning: the skeleton of the record has {bytes} bytes, and a record has at most {limit} bytes, so {left} bytes are left for the answers of the acceptor, under a quarter of the limit; the largest part is {named} ({part} bytes); {key}"
     ))
 }
 
@@ -1506,6 +1510,30 @@ fn refuse_dirty(
             .join(", "),
         if found.len() == 1 { "it" } else { "them" },
     )))
+}
+
+/// The proof entries of the change: the reports bind to the tags as `finish`
+/// binds them. `head` gets the evidence of the tags.
+fn proof_states(
+    repo: &Repo,
+    cfg: &Config,
+    head: &mut Corpus,
+    ch: &Change,
+    base: Option<&Corpus>,
+    diff: Option<&Diff>,
+    changes: &[Change],
+) -> Result<Vec<ProofEntry>, Fatal> {
+    head.covers = evidence::load(repo, cfg, None, true)?;
+    if !cfg.evidence_reports.is_empty()
+        && crate::diag::Code::REPORT_CODES
+            .iter()
+            .chain([&crate::diag::Code::ProofNotReliable])
+            .any(|c| !cfg.is_off(*c))
+    {
+        let reads = report::read(repo, cfg)?;
+        evidence::bind_covers(&repo.root, &mut head.covers, &reads);
+    }
+    Ok(proof_entries(cfg, ch, head, base, diff, changes))
 }
 
 /// One `[[proof]]` entry for each requirement of the set of SD916: with a delta,
