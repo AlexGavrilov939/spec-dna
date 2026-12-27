@@ -53,49 +53,46 @@ pub fn body(text: &str) -> Body {
         .filter(|i| i.section == ItemSection::Order && i.task.is_some())
         .collect();
     tasks.sort_by_key(|i| i.range.start);
+    // The free sections are the chunks of the parser, so a fence, a comment or a
+    // heading form is read as the other checks read it. A section ends at the next
+    // chunk of level 1 or 2.
+    let free: Vec<(usize, usize)> = parsed
+        .chunks
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            c.level == 2
+                && FREE_SECTIONS
+                    .iter()
+                    .any(|s| c.heading.eq_ignore_ascii_case(s))
+        })
+        .map(|(i, c)| {
+            let end = parsed.chunks[i + 1..]
+                .iter()
+                .find(|n| n.level <= 2)
+                .map_or(text.len(), |n| n.start as usize);
+            (c.start as usize, end)
+        })
+        .collect();
     let mut lines: Vec<(u32, String)> = Vec::new();
     let mut offset = start;
     let first = 1 + text[..start].matches('\n').count() as u32;
-    let (mut skip_to, mut free, mut fence) = (0, false, None::<(char, usize)>);
+    let mut skip_to = 0;
     for (n, raw) in (first..).zip(text[start..].split_inclusive('\n')) {
         let from = offset;
         offset += raw.len();
-        if from < skip_to {
+        if from < skip_to || free.iter().any(|(s, e)| (*s..*e).contains(&from)) {
             continue;
         }
-        let line = raw.trim_end();
-        fence = match (fence, fence_line(line)) {
-            (None, Some((c, n, _))) => Some((c, n)),
-            (Some((c, n)), Some((d, m, true))) if c == d && m >= n => None,
-            (other, _) => other,
-        };
-        if fence.is_none() {
-            if let Some((level, title)) = heading(line)
-                && level <= 2
-            {
-                free = FREE_SECTIONS
-                    .iter()
-                    .any(|s| level == 2 && title.eq_ignore_ascii_case(s));
-                if free {
-                    continue;
-                }
-            }
-            if free {
-                continue;
-            }
-            if let Some(item) = tasks
-                .iter()
-                .find(|i| (from..offset).contains(&(i.range.start as usize)))
-            {
-                skip_to = item.range.end as usize;
-                let whole = &text[from..skip_to];
-                lines.push((n, task_form(whole, &item.text)));
-                continue;
-            }
-        } else if free {
+        if let Some(item) = tasks
+            .iter()
+            .find(|i| (from..offset).contains(&(i.range.start as usize)))
+        {
+            skip_to = item.range.end as usize;
+            lines.push((n, task_form(&text[from..skip_to], &item.text)));
             continue;
         }
-        lines.push((n, line.to_string()));
+        lines.push((n, raw.trim_end().to_string()));
     }
     // The destinations of the links go from the joined text, with its blank
     // lines, as the reader of links finds a definition only after a blank line,
@@ -115,49 +112,6 @@ pub fn body(text: &str) -> Body {
             .map(|(n, l)| (n, l.to_string()))
             .collect(),
     }
-}
-
-/// A line that opens or closes a fenced code block: the character of the fence
-/// (a backtick or a tilde), its length, and whether nothing follows it. A fence
-/// can be indented, and it can follow the marker of a list item (`- ` or `1. `).
-/// The text after a backtick fence of an opening line holds no backtick, so
-/// inline code that starts a line is no fence.
-fn fence_line(line: &str) -> Option<(char, usize, bool)> {
-    let mut s = line.trim_start();
-    loop {
-        let rest = s
-            .strip_prefix(['-', '*', '+', '>'])
-            .or_else(|| {
-                let digits = s.trim_start_matches(|c: char| c.is_ascii_digit());
-                (digits.len() < s.len() && digits.len() + 9 > s.len())
-                    .then(|| digits.strip_prefix(['.', ')']))
-                    .flatten()
-            })
-            .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace));
-        match rest {
-            Some(r) => s = r.trim_start(),
-            None => break,
-        }
-    }
-    let c = s.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-    let n = s.chars().take_while(|x| *x == c).count();
-    if n < 3 {
-        return None;
-    }
-    let after = &s[n..];
-    if c == '`' && after.contains('`') {
-        return None;
-    }
-    Some((c, n, after.trim().is_empty()))
-}
-
-/// An ATX heading: its level and its title.
-fn heading(line: &str) -> Option<(usize, &str)> {
-    let level = line.chars().take_while(|&c| c == '#').count();
-    let rest = line[level..].strip_prefix(' ')?;
-    (1..=6)
-        .contains(&level)
-        .then(|| (level, rest.trim().trim_end_matches('#').trim_end()))
 }
 
 /// The form of a task: the box is open, the work labels are cut, and the
@@ -311,6 +265,29 @@ mod tests {
         let a = "# T\n\n```sh``` is a word.\n\n## Order\n\n- [ ] t1: Do it.\n";
         let b = a.replace("- [ ] t1", "- [x] t1") + "\n## Lessons\n\n- A lesson.\n";
         assert_eq!(first_change(&body(a), &body(&b)), None);
+    }
+
+    #[test]
+    fn the_parser_decides_fences_and_headings() {
+        // Forms that the tool reads as code or as a heading: a tick and a free
+        // section after them are free edits, and an edit after a setext heading
+        // that ends a free section is a change.
+        let forms = [
+            "> ```\n> run\n\nText after.",
+            "- ```sh\n  run\n  ```",
+            "<!--\n```\n-->",
+            "    ```\n    run",
+        ];
+        for form in forms {
+            let a = format!("# T\n\n{form}\n\n## Order\n\n- [ ] t1: Do it.\n\n## Risks\n\n- A.\n");
+            let b = a.replace("- [ ] t1", "- [x] t1") + "\n## Deviations\n\n- d1: A step.\n";
+            assert_eq!(first_change(&body(&a), &body(&b)), None, "{form}");
+        }
+        let a = "# T\n\n## Deviations\n\n- d1: A step.\n\nRisks\n-----\n\n- A risk.\n";
+        let b = a.replace("- A risk.", "- Another risk.");
+        assert!(first_change(&body(a), &body(&b)).is_some());
+        let c = a.replace("- d1: A step.", "- d1: Another step.");
+        assert_eq!(first_change(&body(a), &body(&c)), None);
     }
 
     #[test]

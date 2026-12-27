@@ -1243,7 +1243,14 @@ fn approved_delta(cx: &Ctx, ch: &Change, base: &Corpus, lines: &[DeltaLine]) -> 
             &sha[..sha.len().min(12)],
             crate::approved::way_out(cx.config)
         ),
-        None => "the delta of the spec differs from the delta that the base tree has (the approved delta); an approved delta must not change. Correct the delta in a pull request of its own, set the spec to `draft` and approve it again there, merge it, and run `finish` again".to_string(),
+        None => format!(
+            "the delta of the spec differs from the delta that the base tree has (the approved delta); an approved delta must not change. Correct the delta in a pull request of its own, {}, and run `finish` again",
+            if cx.config.change_approval == crate::config::Approval::Branch {
+                "set the spec to `draft` and approve it again there, merge it"
+            } else {
+                "set the spec to `draft` there, merge it, approve it again in a later pull request, merge that"
+            }
+        ),
     };
     vec![check::diag(
         anchor,

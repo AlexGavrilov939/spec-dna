@@ -567,6 +567,12 @@ fn finish_refuses_in_each_profile() {
             format!("{out}{err}").contains("differs from the text that the approval commit"),
             "{profile}: {out}{err}"
         );
+        // `strict` has `approval = "base"`: the new approval comes later.
+        assert_eq!(
+            format!("{out}{err}").contains("later pull request"),
+            profile == "strict",
+            "{profile}: {out}{err}"
+        );
     }
 }
 
