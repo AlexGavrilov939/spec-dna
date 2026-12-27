@@ -209,7 +209,7 @@ The result of `finish` is the last commit of the pull request, so the owner can 
 A spike is a short task that tries or measures one option before you decide. Sometimes the text of a delta line depends on its result. `finish` applies the delta of the base tree, and it stops when the pull request of `finish` changes the delta (SD914, step 3). Thus the edit of the delta must merge before the pull request of `finish`.
 
 - Run the spike before the approval of the spec when you can. Before a plan exists, a spike gives no SD913. When the plan comes in the same branch, SD913 reports the file of the spike. Then list it in `Files`, or merge the spike in a pull request of its own.
-- An approved spec stays `approved` after a text edit. `check` asks for no new approval of the edit.
+- An approved spec stays `approved` after a text edit. `check` reports the edit with SD943, a warning in 0.10.3, and the way out is a new approval.
 - With `approval = "branch"`, run the spike in the first pull request, after the approval commit of the plan. Edit the delta in the same pull request. The count stays 2 pull requests.
 - With `approval = "base"`, edit the delta in a pull request before the pull request of `finish`. An example is the pull request of the spike.
 - If the approver must read the new delta, set the spec to `draft` in the commit of the edit. Then the approver commits `status: approved` alone. With `approval = "branch"`, that commit is the approval. With `"base"`, only the merge records the review. If the base tree already has the spec `approved`, `check` gives SD401 for the commit with `draft` until the approval commit follows.
