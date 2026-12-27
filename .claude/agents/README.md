@@ -1,10 +1,10 @@
 # spec-dna agent team
 
-This folder defines 15 Claude Code agents, with one file for each agent. An agent file gives the scope of the agent, its invariants, its limits, and the agents that it delegates to. It links to the docs and does not copy them. This README and `ownership.md` apply to all agents.
+This folder defines 14 Claude Code agents, with one file for each agent. An agent file gives the scope of the agent, its invariants, its limits, and the agents that it delegates to. It links to the docs and does not copy them. This README and `ownership.md` apply to all agents.
 
-- [ownership.md](ownership.md) gives the responsible agent of each task and each path. Read it before you delegate.
-- `CLAUDE.md` tells the main session when to use an agent, the advisor or no agent.
-- `AGENTS.md` gives the rules that every agent follows: rule zero, the checks before a commit, and a pointer to the rules for prose in `CONTRIBUTING.md`. Each agent loads `AGENTS.md` through `CLAUDE.md`, except `Explore`.
+- [ownership.md](ownership.md) gives the responsible agent of each task and each path. Before you delegate, find the row of the path or of its folder in it. Read its section "Change sets" for a change of a contract. An agent follows the "Read first" line of its own file.
+- `CLAUDE.md` tells the main session when to use an agent or no agent, and how to wait for a long command.
+- `AGENTS.md` gives the rules that every agent follows: rule zero, the checks before a pull request, and a pointer to the rules for prose in `CONTRIBUTING.md`. Each agent loads `AGENTS.md` through `CLAUDE.md`, except `Explore`.
 
 ## Pick an agent
 
@@ -26,7 +26,6 @@ This folder defines 15 Claude Code agents, with one file for each agent. An agen
 | Finished work, before you say that it is done | `checker` |
 | The acceptance record of a `higher-risk` change, with the line that `spec-dna next` prints | `acceptor` |
 | A wide search or a docs lookup | `Explore` |
-| A decision point of a `higher-risk` change while the advisor tool is off or fails | `fallback-advisor` |
 
 ## Roster
 
@@ -68,55 +67,52 @@ This folder defines 15 Claude Code agents, with one file for each agent. An agen
 | Agent | Owns | Model | Effort | Edits files |
 | --- | --- | :-: | :-: | :-: |
 | [Explore](Explore.md) | A read-only search of the repository and the web. It replaces the built-in `Explore` | haiku | high | no |
-| [fallback-advisor](fallback-advisor.md) | Advice at a decision point of a `higher-risk` change while the advisor tool is off or fails | opus | xhigh | no |
 
 There is no product role. The owner decides what to build and when.
 
 ## Model team
 
-`.claude/settings.json` sets the models of the main session and the advisor:
+`.claude/settings.json` sets the model of the main session and the model of a subagent with no `model` field:
 
 | Role | Model and effort | Source |
 | --- | --- | --- |
 | Main session: writes code and runs tests | Sonnet, `high` | `model` and `modelSettings` |
-| Advisor: gives advice and writes no code | Fable, no effort setting | `advisorModel` |
 | A subagent without a `model` field, for example `general-purpose` | Haiku | `CLAUDE_CODE_SUBAGENT_MODEL` in `env` |
+| Advisor | None | `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` in `env` |
 
 Each agent file in this folder sets the `model` and the `effort` of its agent. Exceptions:
 
 - The built-in `Plan` subagent uses the model of the main session. `CLAUDE_CODE_SUBAGENT_MODEL` does not change it.
 - A `model` parameter in an Agent tool call overrides the `model` field of an agent file. Do not pass a `model` parameter to an agent of this folder. Give `sonnet` only to a subagent without a `model` field that must write code.
-- Subagents also get the advisor tool. Each agent can call Fable, and each call costs tokens. `CLAUDE.md` asks for a consult only in a `higher-risk` change, and no gate enforces it.
+- The team has no advisor. `.claude/settings.json` has no `advisorModel`, and it sets `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` in `env`, so an advisor of the user settings or of `--advisor` does not apply. A subagent gets the advisor of the session, and no setting removes it from one agent, so the team turns it off for all. Claude Code turns the advisor off on 2027-01-05 for Claude subscriptions and Console accounts. The amendment of 2026-11-24 of [ADR 0004](../../docs/adr/0004-harness.md) gives the measurement of the advisor: no gain at 1.49 times the cost on all runs, and `inconclusive` by the rule of ADR 0033.
 
 ### Fallbacks
 
 - `fallbackModel` is `["opus", "sonnet"]`. When a model is overloaded or not available, Claude Code tries Opus and then Sonnet for that turn. Subagents use the same chain.
 - Billing, authentication and rate-limit errors do not start a fallback.
-- No setting moves the advisor to a different model. When the advisor tool is not available or fails, the main session briefs `fallback-advisor`.
-- On some plans, Fable usage bills to usage credits and needs a one-time consent. Until you give it, the session has no advisor and shows a notice. To give consent, run `/model fable`, accept, and then run `/model sonnet`.
 
 ### What overrides these settings
 
 - Managed settings and an `availableModels` allowlist override all settings files.
-- For one session, these override the project values: `--model`, `--advisor`, `--effort`, `--fallback-model`, `ANTHROPIC_MODEL` and `CLAUDE_CODE_EFFORT_LEVEL`.
+- For one session, these override the project values: `--model`, `--effort`, `--fallback-model`, `ANTHROPIC_MODEL` and `CLAUDE_CODE_EFFORT_LEVEL`.
 - A session that you resume with `--resume` or `--continue` keeps the model of its transcript.
-- `/model`, `/advisor` and `/effort` save a choice in your user settings. The project file overrides the user file, so the project values apply again in the next session. If a launcher sets `CLAUDE_CONFIG_DIR`, your user settings file is in that directory.
-- The advisor needs the Anthropic API or Claude Platform on AWS. It also needs feature flags from Anthropic. `DISABLE_TELEMETRY`, `DO_NOT_TRACK`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` and `CLAUDE_CODE_DISABLE_FEATURE_FLAGS` stop the fetch of these flags. `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` removes the advisor.
+- `/model` and `/effort` save a choice in your user settings. The project file overrides the user file, so the project values apply again in the next session. If a launcher sets `CLAUDE_CONFIG_DIR`, your user settings file is in that directory.
 
-A session that runs reloads `env`, `advisorModel`, `fallbackModel` and the files in this folder. A change to `model` or `modelSettings` applies after a restart.
+A session that runs reloads `env`, `fallbackModel` and the files in this folder. A change to `model` or `modelSettings` applies after a restart.
 
 ### Check the team
 
 1. Start a new session. Do not resume an old session. The header shows Sonnet and names `.claude/settings.json`.
 2. Run `/effort status`. It shows `high`.
-3. Find the notice `Advisor Tool (experimental) is on`. Run `/advisor`. It shows Fable.
-4. Type `@`. The list shows the 15 agents of the roster. Since v2.1.198, `/agents` prints only a reminder.
+3. Run `/advisor`. The command is not available.
+4. Type `@`. The list shows the 14 agents of the roster. Since v2.1.198, `/agents` prints only a reminder.
 5. While a subagent runs, run `/tasks`. The row of the subagent shows its model.
-6. When Claude calls the advisor, an `Advising` line shows. Press `Ctrl+O` to read the advice. Run `/usage` to see the cost.
+6. Run `git log -1` in the checkout that starts your sessions. A session reads `CLAUDE.md`, `AGENTS.md` and this folder from that checkout, so a checkout behind `master` runs an old team.
 
 ## Rules for delegation
 
 - Delegate a task only if it needs more context than this session can hold, needs an independent view, or can run in parallel.
+- Start a long command in the background and wait for its notification. Do not wait with `sleep`. `CLAUDE.md` gives the rule.
 - Only one agent edits a given file at a given time.
 - Give a brief. State the goal, the files and the change sets of the task. Also state the constraints and the check that proves the result. Do not give the history of the session.
 - Check the diff and the command output. Do not accept the summary of an agent as proof.
