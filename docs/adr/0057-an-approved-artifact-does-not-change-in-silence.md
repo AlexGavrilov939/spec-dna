@@ -21,13 +21,13 @@ An artifact is an `intent.md` with the status `accepted`, or a `spec.md` or a `p
 1. The text at the newest approval commit of the branch that the head still holds, when `[change] approval = "branch"` and the walk of the branch runs. A later approval commit therefore covers each edit before it. If the walk stops (a shallow clone, or a merge of another branch), the base tree is the approved text, as with `approval = "base"`. A status that no approval commit set leaves the base tree as the approved text.
 2. Else the text in the base tree, when the base tree holds the same status.
 
-An artifact with no approved text (a draft, or a status that no approval commit set and the base tree does not hold) gets no SD943. A change that the branch added and finished gets none either: SD910 reason 7 reports it.
+An artifact with no approved text (a draft, or a status that no approval commit set and the base tree does not hold) gets no SD943. A change that the branch added and finished gets none: SD910 reason 7 reports it.
 
-The way out is the one that the tool has: set the artifact to `draft` in a commit, then approve it again with an approval commit. The new approval commit is the new approved text.
+The way out: set the artifact to `draft` in a commit, then approve it again. The new approval commit is the new approved text.
 
 ### What the body is
 
-SD943 compares everything that a command reads from the artifact, wherever it stands in the file. The body is the file without its front matter, but with the `class` of the front matter, because the gate reads it. The other fields (`areas` and the rest) are not part of the body. Two texts are the same when the lines are the same and the items that a command reads are the same. The lines may differ in line ends, in the spaces at the end of a line, in blank lines, in the spaces and the line breaks inside a task, and in the destination and the title of a link (`](dest "title")` and `[label]: dest`).
+SD943 compares everything that a command reads from the artifact, wherever it stands in the file. The body is the file without its front matter, but with the `class` of the front matter, because the gate reads it. The other fields (`areas` and the rest) are not part of the body. Two texts are the same when the lines are the same and the items that a command reads are the same. The lines may differ in line ends, in the spaces at the end of a line, in blank lines (but a blank line inside an item that is not a task splits it in paragraphs, and that is a change), in the spaces and the line breaks inside a task, and in the destination and the title of a link (`](dest "title")` and `[label]: dest`).
 
 A command reads each list item of the sections `Delta`, `Interfaces`, `Decisions`, `Concerns`, `Files`, `Follow-ups`, `Order`, `Open questions` and `Invariants`, and the heading that names such a section, in any form that the parser reads (ATX, setext, with marks such as bold). `Invariants` is a section at level 2 only. A command reads them under a `###` heading, in a quote, and inside the sections `## Deviations` and `## Lessons`. A blank line or a line break can change what the parser reads (it ends an HTML block, or it joins a label to a task) with no change of a line, so SD943 compares the items too. The items of `## Deviations` are free. A list under a free heading is either read as an item, and then SD943 compares it, or not read, and then `finish` does not apply it.
 
@@ -57,8 +57,8 @@ SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branc
 
 - Good: an edit of an approved body shows in `check`, with the first line that changed, and the approver sees the text that is checked.
 - Bad: a squash merge puts the approval commit out of the history, and `finish` reads no commit of the base. After the merge, `finish` has the base tree only, as in 0.10.2, and SD943 in the pull request that holds the approval commit is the only guard.
-- Bad: a tool that rewrites an approved body (for example `upgrade` on an old tree) gives SD943 in its branch.
-- Bad: a box of each section but `Order`, a nested box, and the second paragraph of a task that gets a `Skip:` or an `Actual:` label are text, and they give a warning. A changed title or destination of a link gives no finding, and `finish` writes it after the merge, as in 0.10.2. For a change that the base has, `finish` stops at such a change.
-- Bad: a paragraph under a `### Files` heading inside a free section is read by `next` only, and SD943 does not compare it. A `spec-dna mv` of a document that a delta links to can stop `finish` with SD914, as in 0.10.2.
+- Bad: a tool that rewrites an approved body (as `upgrade` can) gives SD943 in its branch.
+- Bad: a box of each section but `Order`, a nested box, and the second paragraph of a task that gets a `Skip:` or an `Actual:` label are text, and they give a warning. A changed title or destination of a link gives no finding (if the title holds no task label), and `finish` writes it after the merge, as in 0.10.2. For a change that the base has, `finish` stops at it. A `Skip:` or `Actual:` label on a box item with no task id is text.
+- Bad: a paragraph under a `### Files` heading inside a free section is read by `next` only, and SD943 skips it. A `spec-dna mv` of a document that a delta links to can stop `finish`, as in 0.10.2.
 - Bad: an approval commit, then `draft`, then `approved` with more changes of `spec.md` leaves `finish` with no approval commit to compare with, as in 0.10.2.
 - Bad: the proposed [ADR 0043](0043-the-command-audit.md) names SD943 for `audit-invalid`. ADR 0057 takes the number.

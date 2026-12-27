@@ -181,13 +181,29 @@ fn item_form(item: &parse::ListItem) -> String {
             // The labels come from the text of the file, before the cut of the
             // links, as the reader of tasks takes them.
             form.push_str(&one_line(&change::without_work_labels(&item.text)));
+            // A link in `Files:` or `Verify:` has the destination that `mv`
+            // rewrites, so the cut applies to the values too.
+            let cut = |v: &Option<String>| v.as_deref().map(one_line);
             form.push_str(&format!(
-                " | files {:?} {:?} | verify {:?}",
-                t.files, t.files_text, t.verify
+                " | files {:?} | verify {:?}",
+                cut(&t.files_text),
+                cut(&t.verify)
             ));
         }
         None => {
-            form.push_str(&one_line(&item.text));
+            // A blank line splits an item in paragraphs, and a delta line is one
+            // paragraph: the break stays as a mark.
+            let marked = item
+                .text
+                .lines()
+                .map(str::trim)
+                .collect::<Vec<_>>()
+                .split(|l| l.is_empty())
+                .filter(|p| !p.is_empty())
+                .map(|p| p.join(" "))
+                .collect::<Vec<_>>()
+                .join(" \u{b6} ");
+            form.push_str(&one_line(&marked));
             form.push_str(if item.nested { " (nested)" } else { "" });
         }
     }
@@ -486,6 +502,16 @@ mod tests {
         // A blank line between 2 paragraphs reads nothing new: it stays free.
         let a = "# T\n\nOne.\nTwo.\n";
         assert_eq!(first_change(&body(a), &body("# T\n\nOne.\n\nTwo.\n")), None);
+    }
+
+    #[test]
+    fn a_link_in_a_task_label_is_free_and_a_paragraph_break_is_not() {
+        let a = "# P\n\n## Order\n\n- [ ] t1: Do it. Files: `a.rs`. Verify: see [the link](../a/x.md).\n";
+        let b = a.replace("../a/x.md", "../b/y.md");
+        assert_eq!(first_change(&body(a), &body(&b)), None, "mv");
+        let a = "# T\n\n## Delta\n\n- ADD requirements/v#a: Text.\n\n  A note.\n";
+        let b = a.replace("Text.\n\n  A note.", "Text.\n  A note.");
+        assert!(first_change(&body(a), &body(&b)).is_some(), "paragraph");
     }
 
     #[test]
