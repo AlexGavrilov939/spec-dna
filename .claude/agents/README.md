@@ -84,7 +84,7 @@ Each agent file in this folder sets the `model` and the `effort` of its agent. E
 
 - The built-in `Plan` subagent uses the model of the main session. `CLAUDE_CODE_SUBAGENT_MODEL` does not change it.
 - A `model` parameter in an Agent tool call overrides the `model` field of an agent file. Do not pass a `model` parameter to an agent of this folder. Give `sonnet` only to a subagent without a `model` field that must write code.
-- The team has no advisor. `.claude/settings.json` has no `advisorModel`, and it sets `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` in `env`, so an advisor of the user settings or of `--advisor` does not apply. A subagent gets the advisor of the session, and no setting removes it from one agent, so the team turns it off for all. Claude Code turns the advisor off on 2027-01-05. The amendment of 2026-11-24 of [ADR 0004](../../docs/adr/0004-harness.md) gives the measurement of the advisor: no gain at 1.49 times the cost on all runs, and `inconclusive` by the rule of ADR 0033.
+- The team has no advisor. `.claude/settings.json` has no `advisorModel`, and it sets `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` in `env`, so an advisor of the user settings or of `--advisor` does not apply. A subagent gets the advisor of the session, and no setting removes it from one agent, so the team turns it off for all. Claude Code turns the advisor off on 2027-01-05 for Claude subscriptions and Console accounts. The amendment of 2026-11-24 of [ADR 0004](../../docs/adr/0004-harness.md) gives the measurement of the advisor: no gain at 1.49 times the cost on all runs, and `inconclusive` by the rule of ADR 0033.
 
 ### Fallbacks
 
