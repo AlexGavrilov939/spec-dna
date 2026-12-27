@@ -1,139 +1,122 @@
 format = 2
 change = "approved-edit"
-scope = ["CHANGELOG.md", "docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md", "docs/commands.md", "docs/diagnostics.md", "docs/guides/change.md", "docs/profiles.md"]
+scope = ["CHANGELOG.md", "docs/adr/0003-distribution.md", "docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md", "docs/commands.md", "docs/diagnostics.md", "docs/guides/change.md", "docs/profiles.md"]
 paths = ["src/approval.rs", "src/approved.rs", "src/change.rs", "src/config.rs", "src/diag.rs", "src/finish.rs", "src/lifecycle.rs", "src/main.rs", "tests/approved_edit.rs", "tests/git_count.rs"]
-tree = "c1ed271c8a10af2d"
+tree = "19e2435bf89d4a11"
 result = "rejected"
 acknowledged-by = []
 
 [[acceptor]]
 roles = ["acceptor"]
-brief = "199dc9fc579c09c7"
-session = "1f9b72d9-5e40-4b29-bc2b-45ceea59bb94"
+brief = "c2849ead22b3ac67"
+session = "a045f4d9-d43c-4904-82e8-2e8b9bf6a52c"
 agent = "claude-code"
-model = "claude-opus-5-5"
+model = "claude-opus-5-6"
 result = "rejected"
 
 [[attempt]]
 acceptor = 1
-text = "The 3 edits of issue 305 on a synthetic tree (a line added to the accepted intent, the approved spec and the approved plan): 1 warning SD943 each, with the approval commit and the line. 0.10.2 gives 0 new warnings on the same trees."
+text = "The 3 edits of issue 305 on a synthetic tree (a line added to the accepted intent, the approved spec and the approved plan): 1 warning SD943 each, with the approval commit, the line and the way out."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "Free edits of a plan: a tick (`[x]`, `[X]`, the markers `-`, `*`, `+`, `1.`, `1)`), `Skip:`, `Actual:`, `## Deviations`, `## Lessons`, a link destination, CRLF, spaces at the end of a line, blank lines and a line break inside a task. No SD943."
+text = "18 free edits: a tick, `Skip:`, `Actual:`, `## Deviations` (also between 2 sections, with a quote and a fence), `## Lessons`, a link destination and title, CRLF, spaces, blank lines, a line break in a task, `areas`. No SD943."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "Edits that are not free: the text and `Files:` of a task, a new `## Files` item, `### Deviations`, `## Deviations (plan)`, a bold paragraph `**Deviations**`, a comment, a box of `Concerns`, a nested box, and `Actual:` added to a task with a second paragraph. 1 SD943 each."
+text = "14 edits that are not free: the text, `Files:`, `Hours:` and `By:` of a task, a new or a lost task, the `class`, and lists under `Delta`, `Files`, `Order`, `Concerns` and `Invariants` headings in or after a free section (a quote, a setext heading, an HTML block). 1 SD943 each. The blockers 1 and 2 of pass 2 are fixed."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "A list under `### Delta` inside `## Deviations` of an approved spec, edited after the approval: plain, indented, lazy and indented continuation, nested, `*`, ordered, a tab, and in an HTML block. 1 SD943 each."
+text = "1000 random mutations of a spec and a plan with free sections, quotes, HTML blocks, comments and fences. The oracle is 0.10.2: the lines that `finish --dry-run` adds, and the paths that SD913 reports. Each mutation that changed one of them gave SD943."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "A list in a block quote under `### Delta` inside `## Deviations` (`> - ADD requirements/valves#purge: ...`), edited after the approval: no SD943. `finish` reads it as a delta line. After a squash merge, in `lite`, `finish` wrote the edited requirement `purge` into valves.md."
+text = "The approved text: a re-approval clears SD943, a later edit names the new commit, and the old text gives none. A base that approves the change, `approval = \"base\"` in 3 profiles, a merge of another branch (the base tree and the way out of `base`), an evil merge, and a change that the branch added and finished act as the texts say."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Severity: a warning in each profile. `SD943 = \"error\"` gives exit code 1, also in `lite`. `off` removes it, the group `changes` does not change it, and a bad value gives exit code 3."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`finish` with a delta edited after its approval commit: a stop at step 3 with SD914 in `lite`, `standard` and `strict`, with `approval = \"base\"`, with `SD914 = \"off\"`, and after a merge of a side branch. 0.10.2 writes the edited requirement in `lite`. No edit, a re-approval and a free section pass. A squash merge and `draft` then `approved` with more changes pass, as the texts say."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`finish` with an approved delta line that has a nested list (`- Only when the bed is empty.`) or a second paragraph, and a later commit that removes the nested list or the blank line. SD943 reports it. `finish` in `lite` gives no stop: exit code 0, and it writes the requirement without the approved condition. 0.10.2 does the same."
 outcome = "broke"
 
 [[attempt]]
 acceptor = 1
-text = "A `### Files` list under `## Deviations` that adds `src/other.py`, with an edit of that file. No SD943. With `approval = \"base\"`, or with a plan that the base approves, `check` gives no diagnostic, and the same path in `## Files` gives SD943. 0.10.2 gives none for both."
+text = "A paragraph `The valve files.` under `### Files` inside `## Deviations`, in a plan with no path. `next`, `status` and the message of SD913 of `check` all change. The texts say that `next` alone reads it."
 outcome = "broke"
 
 [[attempt]]
 acceptor = 1
-text = "Heading forms of a free section: `## **Deviations**`, `## *Lessons*`, a code span, `<b>Deviations</b>` and a setext heading `Deviations` with `---` are free sections. docs/diagnostics.md says a heading with marks such as bold is text, and ADR 0057 says an ATX heading."
+text = "`spec-dna upgrade` from the pins 0.7.0 and 0.10.1 in a branch with 3 approved artifacts: it changes no artifact, and SD943 gives nothing. docs/commands.md says that `upgrade` changes a document body only for the destinations of links, and they are a free edit. ADR 0057 says that `upgrade` can give SD943."
 outcome = "broke"
 
 [[attempt]]
 acceptor = 1
-text = "`finish` for a change that the base tree approves: the branch sets the spec to `draft` with another delta, an approval commit, then the delta of the base again. `finish` stops at step 3 on the approval commit. `check` gives no SD943. ADR 0057 says that the base tree is the reference for such a change."
-outcome = "broke"
-
-[[attempt]]
-acceptor = 1
-text = "`finish` for a change that the branch adds, with a delta edited after the approval commit: a stop at step 3 with SD914 in `standard`, in `lite` with SD914 `off`, with `approval = \"base\"` (the message names a later pull request), with `--base main`, and after a merge of another branch. 0.10.2 passes step 3."
+text = "`spec-dna mv` of a document that an accepted intent names with an inline link, a definition, a link in angle brackets and `[[id]]`: no SD943."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "`finish` limits as the texts say: a link destination in the delta gives no stop and no SD943, a changed link title gives none, and `draft` then `approved` with more changes leaves no approval commit. A change of the base tree with an edited delta gives the base-tree stop with the new way out."
+text = "Random trees against 0.10.2 (`rand943.py`, 150 trees, a new seed): SD943 as its oracle says, and the other lines and the exit codes are the same. `check --base origin/master` gives 0 new errors and 0 new warnings."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "Re-approval: `draft`, then an approval commit, clears SD943, and a later edit names the new commit. An approval by a non-approver, or with more changes, gives SD910 and hides no edit. With `approval = \"base\"` a branch approval does not count. `strict` refuses `approval = \"branch\"`."
-outcome = "held"
-
-[[attempt]]
-acceptor = 1
-text = "Severity: a warning in `lite`, `standard` and `strict`. `SD943 = \"error\"` gives exit code 1, also in `lite`. `off` removes it. `changes = \"off\"` and `\"error\"` do not change it. `\"fatal\"` gives exit code 3. The JSON has the code, the name, the severity and the line."
-outcome = "held"
-
-[[attempt]]
-acceptor = 1
-text = "The walk: in a clone of this branch, which has a merge of master, an edit of the approved spec names the approval commit 515c5daf. A shallow clone uses the base tree. An edit in the working tree and a staged edit give SD943. A file with a byte that is not UTF-8 is compared. The front matter is not."
-outcome = "held"
-
-[[attempt]]
-acceptor = 1
-text = "300 random trees against 0.10.2 (profile, approval, a change in the base or in the branch, fences, quotes, comments, setext, tabs, Unicode, 0 to 3 random edits): 38 got SD943. The other diagnostics, the exit codes and the step of `finish --dry-run` are the same in each tree."
-outcome = "held"
-
-[[attempt]]
-acceptor = 1
-text = "Proof: `cargo test` ran 125 test binaries: 5423 passed, 2 failed and 5 ignored. The 2 failures are the known tests that need a folder outside git (`no_path_gives_2...` and `a_missing_repository...`). `approved_edit` (30), `finish`, `git_count`, `docs_links` and `changelog` pass, as do the hooks, `cargo fmt --check` and `cargo clippy`. `check --base origin/master` gives 0 new errors and 0 new warnings."
+text = "Proof: the hooks, `cargo fmt --check` and `cargo clippy` pass. `cargo test`: 125 binaries, 5427 passed, 5 failed, 5 ignored. The 5 failures need a folder outside git, and my scratch folder is in a repository. With GIT_CEILING_DIRECTORIES 2 of them pass. The other 3 run a command in the temporary folder, where 0.10.2 also finds the parent project. `approved_edit`, `finish`, `git_count`, `changelog` and `docs_links` pass."
 outcome = "held"
 
 [[finding]]
 acceptor = 1
 severity = "blocker"
-path = "src/approved.rs"
-line = 92
-text = "A delta line in a block quote under a `Delta` heading inside `## Deviations` or `## Lessons` stays hidden. The test of a delta item uses the start of the line, and a list item in a quote starts after the `>` marker: an edit of the second line of such an item gives SD943, an edit of the first line gives none. `finish` reads the line as a delta line: after a squash merge it wrote the edited requirement, and SD943 gave nothing. This breaks rule 4 of the spec, and makes untrue the sentence that a list under a `Delta` heading is compared also inside a free section (CHANGELOG.md line 9, ADR 0057 lines 47 and 66, docs/diagnostics.md lines 501 and 506). 0.10.2 also applies the line."
-
-[[finding]]
-acceptor = 1
-severity = "blocker"
-path = "src/approved.rs"
-line = 79
-text = "Only a `Delta` list is compared inside a free section. A `### Files` list under `## Deviations` adds a path to the `Files` of the plan (SD913 reads it, and SD910 reason 8 reports it in a branch with an approval commit), and the edit gives no SD943. With `approval = \"base\"`, or with a plan that the base approves, `check` gives no diagnostic for the new path. ADR 0057 line 47 says that the `Files` of a plan are not on the list of free edits, so the sentence is untrue for this form. 0.10.2 also gives no diagnostic."
+path = "src/finish.rs"
+line = 1201
+text = "`finish` does not stop for each delta that differs from the approved one. It compares the text of an item before its nested list, with all white space joined. So a nested list or a blank line that goes after the approval is no difference, and `finish` writes the requirement without the approved condition. The behaviour is that of 0.10.2, but these new texts are untrue: rule 8 of the spec (the deltas are the same as in rule 3, where a blank line inside an item is a change), ADR 0057 line 54 (`finish` refuses a difference), docs/commands.md line 1646, the `finish` item of the SD943 section of docs/diagnostics.md, and CHANGELOG.md line 10. Compare the items as `approved::body` does, or name the limit in the texts."
 
 [[finding]]
 acceptor = 1
 severity = "blocker"
 path = "docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md"
-line = 55
-text = "The ADR says that the compare with the approval commit is for a change that the branch adds, and that the base tree is the reference for a change that the base tree has. The code compares with the newest approval commit of `base..HEAD` also for a change of the base tree. Seen: the base approves delta A, the branch sets `draft` with delta B, makes an approval commit, then writes delta A again. `finish` stops at step 3 on the approval commit, and `check` gives no SD943. Rule 8 of the spec agrees with the code. docs/commands.md line 1646 also names only a change that the branch adds."
+line = 62
+text = "The ADR, the limits in docs/diagnostics.md and the known limits in CHANGELOG.md say that a paragraph under a `### Files` heading inside a free section is read by `next` only. `status` and the message of SD913 in `check` read it too (src/stage.rs line 1353 and 1404, src/lifecycle.rs line 2937). The gate does not change, only the hint. The word `only` is untrue."
 
 [[finding]]
 acceptor = 1
 severity = "blocker"
-path = "docs/diagnostics.md"
-line = 506
-text = "The text says that a heading with marks such as bold is text. The free sections come from the parser, which removes the marks: `## **Deviations**`, `## *Lessons*`, a heading in a code span and `## <b>Deviations</b>` are free sections (SD939 reads `## **Deviations**` as `Deviations`). ADR 0057 line 66 says that a free section is an ATX heading of level 2, but a setext heading `Deviations` with `---` is a free section too. Only a bold paragraph `**Deviations**` is text."
+path = "docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md"
+line = 60
+text = "The ADR says that a tool that rewrites an approved body, `as upgrade can`, gives SD943 in its branch. docs/commands.md says that `upgrade` changes a document body only for the link destinations of a move. A link destination is a free edit of the same ADR, so `upgrade` gives no SD943. The example is untrue."
 
 [[finding]]
 acceptor = 1
 severity = "note"
-path = "src/approved.rs"
-line = 131
-text = "The note of pass 1 holds: `whole.find(text)` can find the text of the task in its marker or its box. The tick of the task `- [ ] x` gives a false SD943 with the text `- [ ] x ] x`."
+path = "docs/intent/approved-edit/intent.md"
+line = 17
+text = "The accepted intent puts a check of the front matter of an approved artifact out of scope. SD943 now compares the `class`, a field of the front matter. Rule 1 of the spec, which was approved later, names the `class`, so the code agrees with the spec. The intent does not say it, and the plan has no deviation for it."
 
 [[finding]]
 acceptor = 1
 severity = "note"
-path = "src/approved.rs"
-line = 161
-text = "When a line in the middle of an approved body is gone, the message names the next line, which did not change, as the first change. Rule 7 asks for the first line of the body that changed. The text `(a line of the approved text is gone)` shows only when the last lines are gone."
+path = "src/finish.rs"
+line = 1212
+text = "With `approval = \"base\"`, an approval commit of the branch does not count for SD910 and SD943, but `finish` compares with it. If the base approves delta A, and the branch approves delta B and then writes A again, `finish` stops, although the delta is the one of the base. 0.10.2 applies it. Rule 8 and the texts give this rule for every profile, and a new approval is the way out."
 
 [[finding]]
 acceptor = 1
 severity = "note"
-path = "src/approved.rs"
-line = 115
-text = "When the cut of a link destination joins lines (a link definition over 3 lines), each line of the body gets the line 1. Then SD943 names line 1 for an edit later in the file."
+path = "src/finish.rs"
+line = 1209
+text = "The comment that a change which the base tree does not have was added in this branch, so there is nothing to compare, stands on `approved_delta` and in its body. It is true for the base tree only: the next lines compare such a change with its approval commit."
