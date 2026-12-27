@@ -1182,8 +1182,8 @@ fn status_problems(ch: &Change, head: &Corpus) -> Vec<String> {
 /// of the base tree (an approved delta must not change in the pull request of
 /// `finish`, design F3), or, if the base tree has no such change or the same
 /// delta, from the delta at the newest approval commit of the branch (ADR 0057).
-/// The compare is on the text of each delta line: a nested line or a paragraph
-/// break of a delta line is a finding of SD943 only.
+/// The compare is on the text of each delta line: if a later commit removes a
+/// nested line or a paragraph break of a delta line, only SD943 reports it.
 fn approved_delta(cx: &Ctx, ch: &Change, base: &Corpus, lines: &[DeltaLine]) -> Vec<Diag> {
     // `links`: the destination of a link is no text, as `spec-dna mv` rewrites it
     // (a free edit of SD943). The compare with the base tree keeps the text as
