@@ -16,6 +16,7 @@ status: draft
 - `src/finish.rs` The stop of `finish` (rule 8).
 - `src/main.rs` The text of the approval for `finish`, and the module.
 - `docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md` The new ADR: the way taken and why.
+- `docs/adr/0003-distribution.md` The amendment: a minor release before 1.0 may make a rule an error.
 - `docs/diagnostics.md` The entry of SD943.
 - `docs/profiles.md` SD943 in the table of the profiles.
 - `docs/commands.md` The stop of `finish`.
