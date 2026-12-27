@@ -11,9 +11,9 @@ Rule 1 (the finding): SD943 `approved-edited` reports an `intent.md` with the st
 
 Rule 2 (the approved text): with `[change] approval = "branch"` and a walk that runs, the approved text is the text at the newest approval commit of the branch that the head still holds. A later approval commit covers each edit before it. With no such commit, or with `approval = "base"`, or with a walk that stopped, or when a status change that no approval commit made is the newest one, the approved text is the text in the base tree, when the base tree holds the same status. An artifact with no approved text gets no SD943.
 
-Rule 3 (the same text): 2 texts are the same when they differ only in line ends, in the spaces at the end of a line, in blank lines, or in the destination of a link.
+Rule 3 (the same text): 2 texts are the same when they differ only in line ends, in the spaces at the end of a line, in blank lines, in the spaces and the line breaks inside a task, or in the destination of a link.
 
-Rule 4 (the free edits): these edits give no SD943: the task box of an item of `Order`, a `Skip:` label with its text, an `Actual:` label with its text, the section `## Deviations`, the section `## Lessons`, and the destination of a link. Each other edit of the body gives SD943. A deviation that changes a delta line is not free: the edit of the line in `spec.md` gives SD943.
+Rule 4 (the free edits): these edits give no SD943: the task box of an item of `Order`, a `Skip:` label with its text, an `Actual:` label with its text, the section `## Deviations`, the section `## Lessons`, and the destination of a link. Each other edit of the body gives SD943. A deviation that changes a delta line is not free: the edit of the line in `spec.md` gives SD943. A list under a `Delta` heading is compared also inside a free section.
 
 Rule 5 (the way out): the artifact is set to `draft` in a commit and approved again with an approval commit. The new approval commit gives the approved text.
 
