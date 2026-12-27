@@ -52,14 +52,14 @@ SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branc
 
 ### The rule of `finish`
 
-`finish` already refuses a delta that differs from the delta of the base tree. It now also refuses when the delta differs from the delta that the newest approval commit in the history of the repository approved. An approval commit here is a commit that changes the `status` line of `spec.md` to `approved` and changes nothing else. This part is an error in every profile, because `finish` is the step that writes requirements. The message says that the delta differs from the approved text, and it gives the way out of SD943: set the spec to `draft`, approve it again, merge it and run `finish` again.
+`finish` already refuses a delta that differs from the delta of the base tree. It now also refuses when the delta differs from the delta that the newest approval commit in `base..HEAD` approved. This part works for a change that the branch adds, because for a change that the base tree has, the base tree is the reference. An approval commit here is a commit that changes the `status` line of `spec.md` to `approved` and changes nothing else. This part is an error in every profile, because `finish` is the step that writes requirements. The message says that the delta differs from the approved text, and it gives the way out of SD943: set the spec to `draft`, approve it again, merge it and run `finish` again.
 
 ### Consequences
 
 - Good: an edit of an approved body shows in `check`, with the first line that changed.
 - Good: the reference is the approval commit, so the approver sees the text that is checked.
-- Bad: a squash merge puts the approval commit out of the history. After the merge, `finish` has the base tree only, and it behaves as in 0.10.2. SD943 in the pull request that holds the approval commit is then the only guard, and in 0.10.3 it is a warning.
+- Bad: a squash merge puts the approval commit out of the history, and `finish` reads no commit of the base. After the merge, `finish` has the base tree only, and it behaves as in 0.10.2. SD943 in the pull request that holds the approval commit is then the only guard, and in 0.10.3 it is a warning.
 - Bad: `check` reads the approved text with 1 more git program when the diff changes an approved artifact.
 - Bad: the front matter is not compared. A change of `class` or `areas` after the approval gives no SD943.
 - Bad: a tool that rewrites an approved body (for example `upgrade` on an old tree) gives SD943 in its branch. The way out is the one above.
-- Bad: SD943 does not read the author of an approval commit in the history that `finish` reads. SD910 reason 3 reports an approval commit by a person who is not an approver, in the pull request.
+- Bad: `finish` does not read the author of the approval commit that it compares with. SD910 reason 3 reports an approval commit by a person who is not an approver, in the pull request.

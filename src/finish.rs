@@ -1229,9 +1229,9 @@ fn approved_delta(cx: &Ctx, ch: &Change, base: &Corpus, lines: &[DeltaLine]) -> 
     };
     let message = match history {
         Some(sha) => format!(
-            "the delta of the spec differs from the delta that the approval commit {} approved (the approved text); an approved delta must not change. To change it, {}, merge it, and run `finish` again",
+            "the delta of `spec.md` differs from the text that the approval commit {} approved; {}, then run `finish` again",
             &sha[..sha.len().min(12)],
-            crate::approved::WAY_OUT
+            crate::approved::way_out(cx.config)
         ),
         None => "the delta of the spec differs from the delta that the base tree has (the approved delta); an approved delta must not change. Correct the delta in a pull request of its own, set the spec to `draft` and approve it again there, merge it, and run `finish` again".to_string(),
     };

@@ -140,7 +140,7 @@ If the work needs a file that `Files` does not list, the agent stops and asks th
 
 A plan with an approval commit in this branch needs a new approval commit first. This is because a path that a later commit adds to `Files` gives SD910 (reason 8). Set the plan back to `draft`, add the path, and approve it again (see [The approval commit](approve.md#the-approval-commit)).
 
-The same holds for each edit of an approved body. A body that differs from the text of its approval gives [SD943](../diagnostics.md#an-approved-artifact-that-changed-sd943), a warning in 0.10.3. A task box, a `Skip:` label, an `Actual:` label, the sections `Deviations` and `Lessons`, and the destination of a link are free. For another edit, set the artifact back to `draft`, edit it, and approve it again. `finish` stops when the delta differs from the delta that the approval commit approved.
+The same holds for each edit of an approved body. A body that differs from the text of its approval gives [SD943](../diagnostics.md#an-approved-artifact-that-changed-sd943), a warning in 0.10.3. A task box, a `Skip:` label, an `Actual:` label, the sections `Deviations` and `Lessons`, and the destination of a link are free. For another edit, set the artifact back to `draft`, edit it, and approve it again. With `approval = "base"`, approve it again in a later pull request. `finish` stops when the delta differs from the delta that the approval commit approved.
 
 Write the test first, and commit it alone before the code. The `tdd` skill gives the way. The commit of the red test has the subject `test: <what the test checks> (red)`. If a hook of the project runs the tests, that hook rejects the commit, because the test fails. Skip only that hook, for that commit only:
 

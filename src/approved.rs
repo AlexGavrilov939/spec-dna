@@ -10,8 +10,24 @@ use crate::parse::{self, ItemSection};
 /// The sections that the builder writes while it does the work (ADR 0057).
 const FREE_SECTIONS: [&str; 2] = ["Deviations", "Lessons"];
 
-/// The way out of SD943 and of the stop of `finish` (ADR 0057).
-pub const WAY_OUT: &str = "set the artifact to `draft` in a commit and approve it again with an approval commit, or put the text back";
+/// The way out of SD943 and of the stop of `finish`, for the approval of the
+/// branch (ADR 0057).
+const WAY_OUT: &str = "set the artifact to `draft` in a commit and approve it again with an approval commit, or put the text back";
+
+/// The same for `approval = "base"`, which counts no approval commit of the
+/// branch: the new approval comes in a later pull request.
+const WAY_OUT_BASE: &str = "set the artifact to `draft` in a pull request, merge it, and approve it again in a later pull request, or put the text back";
+
+/// The way out for a project and a walk of the branch that counts approval
+/// commits (`branch`).
+pub fn way_out_for(branch: bool) -> &'static str {
+    if branch { WAY_OUT } else { WAY_OUT_BASE }
+}
+
+/// The way out that the configuration of the project gives.
+pub fn way_out(config: &crate::config::Config) -> &'static str {
+    way_out_for(config.change_approval == crate::config::Approval::Branch)
+}
 
 /// The lines of a body, each with its line in the file (from 1).
 #[derive(Debug, PartialEq, Eq)]
@@ -89,15 +105,14 @@ pub fn body(text: &str) -> Body {
         } else if free {
             continue;
         }
-        if !line.is_empty() {
-            lines.push((n, line.to_string()));
-        }
+        lines.push((n, line.to_string()));
     }
-    // The destinations of the links go from the joined text, as the reader of
-    // links finds a definition that goes over more than 1 line. If a cut joins
-    // lines, the lines of the file are no more known, and each line is the
-    // first one.
-    let joined: Vec<String> = lines.iter().map(|(_, l)| l.clone()).collect();
+    // The destinations of the links go from the joined text, with its blank
+    // lines, as the reader of links finds a definition only after a blank line,
+    // and a definition may go over more than 1 line. If a cut joins lines, the
+    // lines of the file are no more known, and each line is the first one. The
+    // blank lines go last.
+    let joined: Vec<&str> = lines.iter().map(|(_, l)| l.as_str()).collect();
     let stripped = parse::strip_link_destinations(&joined.join("\n"));
     let cut: Vec<&str> = stripped.split('\n').collect();
     let same = cut.len() == lines.len();
@@ -105,7 +120,9 @@ pub fn body(text: &str) -> Body {
         lines: cut
             .into_iter()
             .enumerate()
-            .map(|(i, l)| (if same { lines[i].0 } else { 1 }, l.trim_end().to_string()))
+            .map(|(i, l)| (if same { lines[i].0 } else { 1 }, l.trim_end()))
+            .filter(|(_, l)| !l.is_empty())
+            .map(|(n, l)| (n, l.to_string()))
             .collect(),
     }
 }
@@ -233,6 +250,17 @@ mod tests {
         let (n, line) = first_change(&a, &body(&after)).unwrap();
         assert_eq!(line, "## Notes");
         assert!(n > 17, "{n}");
+    }
+
+    #[test]
+    fn the_destination_of_a_definition_is_not_text() {
+        let t = |d: &str| {
+            format!("# T\n\nA line [ref].\n\n[ref]: {d}\n\n- An item.\n\n[two]: <{d}> \"Title\"\n")
+        };
+        assert_eq!(
+            first_change(&body(&t("a.md")), &body(&t("../b/c.md"))),
+            None
+        );
     }
 
     #[test]

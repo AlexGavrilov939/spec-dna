@@ -500,8 +500,8 @@ SD943 is in no rule group. It is a warning in `lite`, `standard` and `strict`. A
 
   A section ends at the next heading of level 1 or 2. A deviation that changes a delta line is not free: the edit of the delta line in `spec.md` gives SD943.
 - The message names the artifact, the place of the approved text (the approval commit or the base tree), the first change, and the way out.
-- The way out: set the artifact to `draft` in a commit, then approve it again with an approval commit. The new approval commit gives the new approved text. Or put the text back.
-- `finish` has the same rule for the delta of the spec: it stops, in every profile, when the delta differs from the delta at the newest approval commit in the history ([finish](commands.md#finish), step 3).
+- The way out: set the artifact to `draft` in a commit, then approve it again with an approval commit. The new approval commit gives the new approved text. Or put the text back. With `approval = "base"` (the only mode of `strict`) the branch has no approval commit that counts: set the artifact to `draft` in a pull request, merge it, and approve it again in a later pull request.
+- `finish` has the same rule for the delta of the spec: it stops, in every profile, when the delta differs from the delta at the newest approval commit in `base..HEAD` ([finish](commands.md#finish), step 3).
 - A squash merge puts the approval commits out of the history. After it, SD943 reads the base tree only, and `finish` compares with the base tree, as in 0.10.2.
 
 ## The acceptance record (SD927 to SD935)

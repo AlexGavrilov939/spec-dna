@@ -427,6 +427,14 @@ fn finish_base() -> Repo {
 
 /// The same, with a profile. `strict` reads the approvals of the base only.
 fn finish_base_in(profile: &str) -> Repo {
+    let r = finish_tree(profile);
+    write_change(&r);
+    close_base(&r);
+    r
+}
+
+/// The tree of a project with no change yet.
+fn finish_tree(profile: &str) -> Repo {
     let approval = if profile == "strict" {
         "approval = \"base\"\n"
     } else {
@@ -439,6 +447,11 @@ fn finish_base_in(profile: &str) -> Repo {
         "tests/test_valves.py",
         "# covers: requirements/valves#flush\n",
     );
+    r
+}
+
+/// The 3 files of the change `dose`: the intent, the plan and the draft spec.
+fn write_change(r: &Repo) {
     r.write(
         FINTENT,
         "---\nstatus: accepted\nclass: higher-risk\n---\n# Dose\n\n## Intent\n\nThe dose is too high.\n",
@@ -448,8 +461,12 @@ fn finish_base_in(profile: &str) -> Repo {
         "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n- `src/dose.py`\n- `tests/test_valves.py`\n\n## Order\n\n- Edit the code.\n\n## Risks\n\n- None.\n\n## Proof\n\n- A test.\n",
     );
     r.write(FSPEC, &fspec("draft", ADD_FLUSH));
-    // The change is on the base from a commit that pins 0.7.1, so it needs no
-    // acceptance record (design 0.8.0, P5). A later commit sets the pin again.
+}
+
+/// Commits the base with the pin 0.7.1, and a later commit with the pin of now.
+/// A plan that a commit with the old pin adds needs no acceptance record (design
+/// 0.8.0, P5). The branch starts there: its approval commits are in `base..HEAD`.
+fn close_base(r: &Repo) {
     let toml = r.read("spec-dna.toml");
     let pin = format!("spec-dna = \"{VERSION}\"");
     r.write(
@@ -459,12 +476,42 @@ fn finish_base_in(profile: &str) -> Repo {
     r.commit("base");
     r.write("spec-dna.toml", &toml);
     r.commit("move the pin");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+}
+
+/// A project whose base has no change: the branch adds the change `dose` (under
+/// the old pin, so no record is needed), and the spec is still a draft.
+fn finish_branch() -> Repo {
+    finish_branch_in("standard")
+}
+
+fn finish_branch_in(profile: &str) -> Repo {
+    let r = finish_tree(profile);
+    let toml = r.read("spec-dna.toml");
+    let pin = format!("spec-dna = \"{VERSION}\"");
+    r.write(
+        "spec-dna.toml",
+        &toml.replacen(&pin, "spec-dna = \"0.7.1\"", 1),
+    );
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    write_change(&r);
+    r.commit_as("add the change", AGENT);
+    r.write("spec-dna.toml", &toml);
+    r.commit_as("move the pin", AGENT);
     r
 }
 
+/// True if `finish` got past the step 3 (the delta). A change that the branch
+/// adds needs an acceptance record, so these tests stop at the step 5 at best.
+fn past_the_delta(out: &str, err: &str) -> bool {
+    let all = format!("{out}{err}");
+    !all.contains("SD914") && !all.contains("stopped at step 3")
+}
+
 fn finish_with(r: &Repo) -> (i32, String, String) {
-    origin_head(&r.dir, "main");
-    r.git(&["checkout", "-q", "-b", "feature"]);
     r.run(&["finish", "dose"])
 }
 
@@ -475,16 +522,15 @@ fn approve_spec(r: &Repo) {
 
 #[test]
 fn finish_applies_a_delta_that_the_approval_commit_approved() {
-    let r = finish_base();
+    let r = finish_branch();
     approve_spec(&r);
-    let (code, out, err) = finish_with(&r);
-    assert_eq!(code, 0, "{out}{err}");
-    assert!(!r.dir.join(FDIR).exists(), "the folder stays");
+    let (_, out, err) = finish_with(&r);
+    assert!(past_the_delta(&out, &err), "{out}{err}");
 }
 
 #[test]
 fn finish_refuses_a_delta_that_differs_from_the_approval_commit() {
-    let r = finish_base();
+    let r = finish_branch();
     approve_spec(&r);
     let text = fspec("approved", ADD_FLUSH_EDITED);
     step(&r, AGENT, "edit the delta", &[(FSPEC, &text)]);
@@ -492,7 +538,10 @@ fn finish_refuses_a_delta_that_differs_from_the_approval_commit() {
     let (code, out, err) = finish_with(&r);
     assert_ne!(code, 0, "{out}{err}");
     let all = format!("{out}{err}");
-    assert!(all.contains("approved text"), "{all}");
+    assert!(
+        all.contains("differs from the text that the approval commit"),
+        "{all}"
+    );
     assert!(
         all.contains("`draft`") && all.contains("approve it again"),
         "{all}"
@@ -504,7 +553,7 @@ fn finish_refuses_a_delta_that_differs_from_the_approval_commit() {
 #[test]
 fn finish_refuses_in_each_profile() {
     for profile in ["lite", "standard", "strict"] {
-        let r = finish_base_in(profile);
+        let r = finish_branch_in(profile);
         approve_spec(&r);
         step(
             &r,
@@ -515,7 +564,7 @@ fn finish_refuses_in_each_profile() {
         let (code, out, err) = finish_with(&r);
         assert_ne!(code, 0, "{profile}: {out}{err}");
         assert!(
-            format!("{out}{err}").contains("approved text"),
+            format!("{out}{err}").contains("differs from the text that the approval commit"),
             "{profile}: {out}{err}"
         );
     }
@@ -523,7 +572,7 @@ fn finish_refuses_in_each_profile() {
 
 #[test]
 fn finish_accepts_the_delta_after_a_new_approval_commit() {
-    let r = finish_base();
+    let r = finish_branch();
     approve_spec(&r);
     step(
         &r,
@@ -532,31 +581,136 @@ fn finish_accepts_the_delta_after_a_new_approval_commit() {
         &[(FSPEC, &fspec("draft", ADD_FLUSH_EDITED))],
     );
     approve_spec(&r);
-    let (code, out, err) = finish_with(&r);
-    assert_eq!(code, 0, "{out}{err}");
+    let (_, out, err) = finish_with(&r);
+    assert!(past_the_delta(&out, &err), "{out}{err}");
 }
 
 #[test]
 fn finish_has_the_base_tree_only_when_no_approval_commit_is_in_the_history() {
     // A squash merge puts the approval commit out of the history: the spec
     // comes as approved in one commit, as in 0.10.2.
-    let r = finish_base();
+    let r = finish_branch();
     step(
         &r,
         AGENT,
         "squash",
         &[(FSPEC, &fspec("approved", ADD_FLUSH_EDITED))],
     );
-    let (code, out, err) = finish_with(&r);
-    assert_eq!(code, 0, "{out}{err}");
+    let (_, out, err) = finish_with(&r);
+    assert!(past_the_delta(&out, &err), "{out}{err}");
 }
 
 #[test]
 fn a_change_of_a_free_edit_of_the_spec_does_not_stop_finish() {
-    let r = finish_base();
+    let r = finish_branch();
     approve_spec(&r);
     let text = format!("{}\n## Deviations\n\n- d1 (plan): A step.\n", r.read(FSPEC));
     step(&r, AGENT, "a free section", &[(FSPEC, &text)]);
+    let (_, out, err) = finish_with(&r);
+    assert!(past_the_delta(&out, &err), "{out}{err}");
+}
+
+#[test]
+fn an_artifact_that_the_base_approves_is_cleared_by_a_new_approval_commit_of_the_branch() {
+    let r = based(&config("standard", BRANCH, ""));
+    edit(&r, SPEC, |t| {
+        format!("{t}\nRule 2: a rule that the approver sees.\n")
+    });
+    assert_eq!(found(&r).1.len(), 1);
+    edit(&r, SPEC, |t| t.replace("status: approved", "status: draft"));
+    let text = r.read(SPEC).replace("status: draft", "status: approved");
+    step(&r, APPROVER, "approve spec again", &[(SPEC, &text)]);
+    none(&r);
+}
+
+#[test]
+fn with_approval_base_the_message_names_a_later_pull_request() {
+    let r = based(&config("standard", "approval = \"base\"\n", ""));
+    edit(&r, SPEC, |t| {
+        format!("{t}\nRule 2: a rule that nobody approved.\n")
+    });
+    let line = one(&r);
+    assert!(line.contains("in a later pull request"), "{line}");
+    let r = based(&config("standard", BRANCH, ""));
+    edit(&r, SPEC, |t| {
+        format!("{t}\nRule 2: a rule that nobody approved.\n")
+    });
+    assert!(!one(&r).contains("later pull request"));
+}
+
+#[test]
+fn a_staged_edit_is_a_finding_and_the_file_of_the_disk_is_not_read() {
+    let r = flow();
+    let text = format!("{}\nRule 2: a rule that nobody approved.\n", r.read(SPEC));
+    r.write(SPEC, &text);
+    r.git(&["add", SPEC]);
+    // The disk has the approved text again, and the index keeps the edit.
+    r.write(SPEC, &spec("approved"));
+    let (code, out, err) = r.run(&["check", "--base", "main", "--staged"]);
+    assert!(code == 0 || code == 1, "{out}{err}");
+    assert_eq!(sd943(&out).len(), 1, "{out}");
+}
+
+#[test]
+fn spec_dna_mv_gives_no_finding() {
+    // `mv` rewrites the destination of each link to the document that it moves,
+    // and a definition of a link too.
+    let r = Repo::with_config(&config("standard", BRANCH, ""));
+    r.write("src/valves.py", "def close_valve(bed):\n    pass\n");
+    r.write(
+        "docs/requirements/valves.md",
+        "---\nstatus: active\n---\n# Valves\n\n## Requirements\n\n- **close**: The controller SHALL close the valve in 5 seconds.\n",
+    );
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    let linked = |t: String| {
+        t.replace(
+            "## Out of scope",
+            "See [the valves](../../requirements/valves.md).\n\n[ref]: ../../requirements/valves.md\n\n## Out of scope",
+        )
+    };
+    step(
+        &r,
+        AGENT,
+        "intent draft",
+        &[(INTENT, &linked(intent("draft")))],
+    );
+    step(
+        &r,
+        APPROVER,
+        "approve intent",
+        &[(INTENT, &linked(intent("accepted")))],
+    );
+    let (code, out, err) = r.run(&[
+        "mv",
+        "docs/requirements/valves.md",
+        "docs/requirements/pumps.md",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        r.read(INTENT).contains("../../requirements/pumps.md"),
+        "mv wrote no link"
+    );
+    none(&r);
+}
+
+#[test]
+fn finish_does_not_read_an_approval_commit_of_the_base() {
+    // The base holds an approval commit, and a later commit of the base changes
+    // the delta with the status still `approved` (a squash of a re-approval).
+    // The branch starts after both, so only the base tree is the reference, as in
+    // 0.10.2.
+    let r = finish_base();
+    approve_spec(&r);
+    step(
+        &r,
+        AGENT,
+        "squash of a re-approval",
+        &[(FSPEC, &fspec("approved", ADD_FLUSH_EDITED))],
+    );
+    // The base has now both commits: the branch starts after them.
+    origin_head(&r.dir, "HEAD");
     let (code, out, err) = finish_with(&r);
     assert_eq!(code, 0, "{out}{err}");
 }

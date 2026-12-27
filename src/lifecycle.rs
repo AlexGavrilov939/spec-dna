@@ -2808,19 +2808,36 @@ fn approved_edited(ctx: &Ctx, changes: &[DiffChange], branch: Option<&Branch>) -
     if items.is_empty() {
         return Vec::new();
     }
-    let specs: Vec<(String, String)> = items
+    let mut specs: Vec<(String, String)> = items
         .iter()
         .map(|(d, _, _, place)| {
             let rev = place.clone().unwrap_or_else(|| ctx.base_rev.to_string());
             (rev, d.path.clone())
         })
         .collect();
-    let Ok(approved_texts) = ctx.git.read_at(&specs) else {
+    // The head text of a staged or a commit head comes in the same read. The
+    // working tree is read from the disk.
+    let head_rev = if ctx.git.is_staged() {
+        Some(String::new())
+    } else if ctx.git.head_is_commit() {
+        Some(ctx.git.head_rev().to_string())
+    } else {
+        None
+    };
+    if let Some(rev) = &head_rev {
+        specs.extend(items.iter().map(|(d, ..)| (rev.clone(), d.path.clone())));
+    }
+    let Ok(mut texts) = ctx.git.read_at(&specs) else {
         return Vec::new();
     };
+    let heads = texts.split_off(items.len());
     let mut out = Vec::new();
-    for ((d, name, status, place), old) in items.iter().zip(approved_texts) {
-        let (Some(old), Ok(Some(new))) = (old, ctx.git.head_file(&d.path)) else {
+    for (n, ((d, name, status, place), old)) in items.iter().zip(texts).enumerate() {
+        let new = match &head_rev {
+            Some(_) => heads[n].clone(),
+            None => std::fs::read(ctx.git.root().join(&d.path)).ok(),
+        };
+        let (Some(old), Some(new)) = (old, new) else {
             continue;
         };
         let (old, new) = (String::from_utf8_lossy(&old), String::from_utf8_lossy(&new));
@@ -2842,7 +2859,7 @@ fn approved_edited(ctx: &Ctx, changes: &[DiffChange], branch: Option<&Branch>) -
             "body",
             format!(
                 "`{name}` has the status `{status}`, and its text differs from the text that {who} approved; the first change is `{shown}{cut}`; {}",
-                approved::WAY_OUT
+                approved::way_out_for(walk.is_some())
             ),
         ));
     }

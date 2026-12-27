@@ -5696,11 +5696,13 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         None
     };
     // The delta at the newest approval commit of the spec in the history (ADR 0057).
-    let approved_spec = change::collect(&head)
-        .into_iter()
-        .find(|c| c.dir == folder)
-        .and_then(|c| c.spec)
-        .and_then(|a| approval::text_at_last_approval(&repo.git, &head.docs[a.doc as usize].path));
+    let approved_spec = base_rev.as_deref().and_then(|rev| {
+        let spec = change::collect(&head)
+            .into_iter()
+            .find(|c| c.dir == folder)?
+            .spec?;
+        approval::text_at_last_approval(&repo.git, rev, &head.docs[spec.doc as usize].path)
+    });
     // The approved plan of step 0: a task that the branch deleted stays open.
     let approved = match base.as_ref() {
         Some(base) => {

@@ -1307,14 +1307,19 @@ pub(crate) fn only_status_differs(old: &str, new: &str) -> bool {
     differ == [line as usize - 1] && a[differ[0]].trim_start().starts_with("status:")
 }
 
-/// The newest approval commit of `path` in the history of `git`, with the text
-/// that it approved: a commit that changes the `status` line to `approved` and
-/// nothing else (D11, condition 3). `finish` compares the delta with it (ADR
-/// 0057). The author of the commit is not read: SD910 reason 3 reports it in the
-/// pull request. `None` if the history has no such commit, as after a squash
-/// merge, or if git cannot give a text.
-pub fn text_at_last_approval(git: &Git, path: &str) -> Option<(String, String)> {
-    let log = git.file_log(git.head_rev(), path).ok()?;
+/// The approval commit of `path` that sets the status it has now, in the commits
+/// of `base..HEAD` of `git`, with the text that it approved. It is the newest commit that moves
+/// the status into `approved`, and it counts only if it changes the `status` line
+/// and nothing else (D11, condition 3). `finish` compares the delta with it (ADR
+/// 0057). A commit that adds the file as `approved`, or moves it into `approved`
+/// with more changes, is no approval commit, so the history gives nothing. A
+/// commit of the base is not read, so after a squash merge, and for a file of an
+/// older change with the same name, only the base tree is the reference.
+/// The author of the commit is not read: SD910 reason 3 reports it in the pull
+/// request. `None` also if git cannot give a text.
+pub fn text_at_last_approval(git: &Git, base: &str, path: &str) -> Option<(String, String)> {
+    let range = format!("{base}..{}", git.head_rev());
+    let log = git.file_log(&range, path).ok()?;
     let specs: Vec<(String, String)> = log
         .iter()
         .flat_map(|(c, _)| {
@@ -1325,12 +1330,25 @@ pub fn text_at_last_approval(git: &Git, path: &str) -> Option<(String, String)> 
         })
         .collect();
     let texts = git.read_at(&specs).ok()?;
-    log.iter().enumerate().find_map(|(i, (c, _))| {
-        let new = String::from_utf8_lossy(texts[2 * i].as_ref()?).into_owned();
-        let old = String::from_utf8_lossy(texts[2 * i + 1].as_ref()?).into_owned();
-        (status_of(&new).as_deref() == Some("approved") && only_status_differs(&old, &new))
-            .then(|| (c.clone(), new))
-    })
+    let text = |i: usize| {
+        texts[i]
+            .as_ref()
+            .map(|t| String::from_utf8_lossy(t).into_owned())
+    };
+    for (i, (c, _)) in log.iter().enumerate() {
+        // The commit deletes the file, or the status stays as it was.
+        let Some(new) = text(2 * i).filter(|t| status_of(t).as_deref() == Some("approved")) else {
+            continue;
+        };
+        let old = text(2 * i + 1);
+        if old.as_deref().and_then(status_of).as_deref() == Some("approved") {
+            continue;
+        }
+        return old
+            .filter(|old| only_status_differs(old, &new))
+            .map(|_| (c.clone(), new));
+    }
+    None
 }
 
 /// The patterns of `Files` of a plan text. The path of the plan decides its
