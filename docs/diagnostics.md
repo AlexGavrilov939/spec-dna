@@ -77,6 +77,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 | SD801 to SD807 | Requirement text | [Requirement text](#requirement-text-sd801-to-sd807) |
 | SD901 to SD904, SD907 | Layers | [Layers](#layers-sd901-to-sd904-and-sd907) |
 | SD905, SD906, SD910 to SD926 | Changes | [Changes](#changes-sd905-and-sd910-to-sd926) |
+| SD943 | An approved artifact that changed | [An approved artifact that changed](#an-approved-artifact-that-changed-sd943) |
 | SD927 to SD935, SD941 | The acceptance record | [The acceptance record](#the-acceptance-record-sd927-to-sd935) |
 | SD936 to SD940, SD942 | Invariants and deviations | [Invariants and deviations](#invariants-and-deviations-sd936-to-sd940) |
 
@@ -475,6 +476,34 @@ These codes are new in 0.6.0, except SD923 to SD926, which are new in 0.7.0. The
 | SD925 | checkbox-missing | warning | An item of `Concerns` or `Open questions` of a spec has no task box, so SD919 and SD922 cannot see if it is open. A spec of each status gives it, except the spec of a `closed` change. Off in `lite`, an error in `strict`. |
 | SD926 | approver-agent | warning | An item of `[change] approvers` is the address of an agent or a bot. Thus a commit of this author can come from an agent, and it proves no approval of a person. The addresses are `noreply@anthropic.com` and each address that ends with `[bot]@users.noreply.github.com`. The diagnostic is on the line of the key `approvers` in `spec-dna.toml`, and the target is the item. One diagnostic for each item, with `approval = "branch"` and with `"base"`. A warning in each profile. A project that wants an agent identity as an approver sets `[rules] SD926 = "off"`. |
 
+## An approved artifact that changed (SD943)
+
+SD943 is new in 0.10.3 ([ADR 0057](adr/0057-an-approved-artifact-does-not-change-in-silence.md)). It reports an `intent.md` with the status `accepted`, or a `spec.md` or a `plan.md` with the status `approved`, that the diff adds or changes, when its body differs from the approved text. In 0.10.2, SD910 read the `status` line and the paths of `Files` only, so a line added to an approved body gave no diagnostic, and `finish` could apply a delta that the approver never saw.
+
+SD943 is in no rule group. It is a warning in `lite`, `standard` and `strict`. A rule `SD943 = "error"` in `[rules]` makes it an error, and `off` turns it off. In the next minor version it becomes an error in `standard` and `strict`. It needs a `[change]` table with a `policy` other than `none`, and a lifecycle base, as SD910 does.
+
+- The approved text:
+  - With `approval = "branch"`: the text at the newest approval commit of the branch. A later approval commit therefore covers each edit before it.
+  - Else, and when the branch changed no status: the text in the base tree, if the base tree holds the same status.
+  - A draft, an artifact that SD910 reports, and a change that the branch added and finished have no approved text, so they get no SD943.
+- The body is the file without its front matter. A change of `class`, `areas` or another field is no edit of the body. 2 texts are the same when they differ only in line ends, in the spaces at the end of a line, in blank lines, or in the destination of a link.
+- These edits are free, and they give no SD943:
+
+  | Edit | Reason |
+  | --- | --- |
+  | The task box of an item of `Order` | The plan is a to-do list. |
+  | A `Skip:` label of a task, with its text | A task closes with `Skip:` in place of a tick. |
+  | An `Actual:` label of a task, with its text | The builder writes the real hours after the work. |
+  | The section `## Deviations` | The builder writes the differences between the plan and the work. |
+  | The section `## Lessons` | The builder writes what the change taught. |
+  | The destination of a link | `spec-dna mv` rewrites the links to a document that it moves. |
+
+  A section ends at the next heading of level 1 or 2. A deviation that changes a delta line is not free: the edit of the delta line in `spec.md` gives SD943.
+- The message names the artifact, the place of the approved text (the approval commit or the base tree), the first change, and the way out.
+- The way out: set the artifact to `draft` in a commit, then approve it again with an approval commit. The new approval commit gives the new approved text. Or put the text back.
+- `finish` has the same rule for the delta of the spec: it stops, in every profile, when the delta differs from the delta at the newest approval commit in the history ([finish](commands.md#finish), step 3).
+- A squash merge puts the approval commits out of the history. After it, SD943 reads the base tree only, and `finish` compares with the base tree, as in 0.10.2.
+
 ## The acceptance record (SD927 to SD935)
 
 These codes are new in 0.8.0. They are in the rule group `acceptance`, so a rule for the group `changes` does not change them. In `lite`, each of them is off. A rule for the group `acceptance`, or for one code, turns them on there.
@@ -745,6 +774,7 @@ The checks of the change codes read these trees:
   - SD905 (the part for a change with no delta);
   - SD906;
   - SD910, SD913, SD915, SD916, SD917 and SD918;
+  - SD943 ([an approved artifact that changed](#an-approved-artifact-that-changed-sd943));
   - SD920 (a decision that is not `accepted`);
   - SD921;
   - SD927 to SD931, SD933 and SD935 ([the acceptance record](#the-acceptance-record-sd927-to-sd935));
