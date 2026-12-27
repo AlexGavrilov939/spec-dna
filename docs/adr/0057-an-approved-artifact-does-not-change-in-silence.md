@@ -27,7 +27,7 @@ The way out is the one that the tool has: set the artifact to `draft` in a commi
 
 ### What the body is
 
-The body is the file without its front matter, so a change of `class`, `areas` or any other field is not an edit of the body. A field is not the text that the approver reads. Two texts are the same when they differ only in line ends, in the spaces at the end of a line, or in the destination of a link (`](dest)` and `[label]: dest`).
+The body is the file without its front matter, so a change of `class`, `areas` or any other field is not an edit of the body. A field is not the text that the approver reads. Two texts are the same when they differ only in line ends, in the spaces at the end of a line, in blank lines, or in the destination of a link (`](dest)` and `[label]: dest`).
 
 ### The free edits
 
@@ -59,6 +59,7 @@ SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branc
 - Good: an edit of an approved body shows in `check`, with the first line that changed.
 - Good: the reference is the approval commit, so the approver sees the text that is checked.
 - Bad: a squash merge puts the approval commit out of the history. After the merge, `finish` has the base tree only, and it behaves as in 0.10.2. SD943 in the pull request that holds the approval commit is then the only guard, and in 0.10.3 it is a warning.
+- Bad: `check` reads the approved text with 1 more git program when the diff changes an approved artifact.
 - Bad: the front matter is not compared. A change of `class` or `areas` after the approval gives no SD943.
 - Bad: a tool that rewrites an approved body (for example `upgrade` on an old tree) gives SD943 in its branch. The way out is the one above.
 - Bad: SD943 does not read the author of an approval commit in the history that `finish` reads. SD910 reason 3 reports an approval commit by a person who is not an approver, in the pull request.

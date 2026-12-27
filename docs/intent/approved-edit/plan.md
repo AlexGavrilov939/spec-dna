@@ -1,11 +1,12 @@
 ---
-status: approved
+status: draft
 ---
 # An approved artifact does not change in silence: plan
 
 ## Files
 
 - `tests/approved_edit.rs` The cases of rules 1 to 9.
+- `tests/git_count.rs` The number of git programs of 2 cases that now read the approved text of an artifact that the diff changes (rule 2).
 - `src/approved.rs` The form of a body and the first difference (rules 3 and 4), and the text of the approval in the history (rule 8).
 - `src/change.rs` The cut of the labels `Skip:` and `Actual:` of a task (rule 4).
 - `src/approval.rs` The place of the approved text of an artifact (rule 2).
