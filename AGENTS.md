@@ -17,14 +17,16 @@ The project is at an early stage. It has one Rust crate at the repository root (
 
 ## Done means checked
 
-Before each commit, run:
+While you work, run only the tests of the code that you change: `cargo test --test <file>` or `cargo test <name>`. At each commit, the git hook runs `pre-commit` on the staged files, so you do not need to run it by hand before a commit.
+
+Before you open or update a pull request, run the full checks one time:
 
 ```sh
 pre-commit run --all-files
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
-CI runs the same hooks (`.github/workflows/ci.yml`). A change is complete only when these checks pass.
+CI runs the same hooks (`.github/workflows/ci.yml`). A change is complete only when these checks pass. Do not run the full checks again when no file changed after a run that passed.
 
 ## Conventions
 
