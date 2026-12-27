@@ -70,22 +70,22 @@ Rejected:
 
 ### 2026-11-07: Windows ABI
 
-The owner selected the GNU ABI for the Windows binaries: `x86_64-pc-windows-gnu` and `aarch64-pc-windows-gnullvm`. One host builds them with zig, as it builds the other 5 targets. This build does not need the Microsoft SDK or a Windows runner. At this date, no test ran the Windows binaries on Windows.
+The owner selected the GNU ABI for the Windows binaries: `x86_64-pc-windows-gnu` and `aarch64-pc-windows-gnullvm`. One host builds them with zig, as it builds the other 5 targets. This needs no Microsoft SDK and no Windows runner. No test ran them on Windows at this date.
 
 ### 2026-11-08: one build target in phase 1
 
-The owner ruled that phase 1 needs a build for one platform only: `aarch64-apple-darwin`, the platform of the first consumer. CI builds only this target. `scripts/cross-build.sh --all` keeps the 7 targets of phase 2, so phase 2 needs no new build recipe. ADR 0002 recorded the proof that one Linux host builds all 7 targets.
+The owner ruled that phase 1 needs a build for one platform only: `aarch64-apple-darwin`. CI builds only this target. `scripts/cross-build.sh --all` keeps the 7 targets of phase 2.
 
 ### 2026-11-08: adapters and upgrade in phase 1
 
 The owner gave these rulings after checkpoint 4.
 
 - Adapters. This rule replaces "an `AGENTS.md` block, a `CLAUDE.md` import line" in "Decision Outcome". `init` writes one line into each root instruction file, and one skill ([ADR 0001](0001-information-model.md), amendment "code citations"). The line never imports another file, so it adds only its own bytes to each request.
-- Upgrade in phase 1. `spec-dna upgrade` does not exist yet. An upgrade has 4 steps: install the new version from its tag, set the pin in `spec-dna.toml`, run `spec-dna init`, and commit the result. A rollback installs the old version and reverts that commit. `init` does not run if the pin and the binary have different versions. Thus it cannot write adapters of the wrong version. The message of a pin mismatch gives the steps to install the pinned version. It also gives the steps to move the project to the version of the binary.
+- Upgrade in phase 1. The phase 2 steps below replace the 4 steps of phase 1. `init` does not run if the pin and the binary have different versions, so it cannot write adapters of the wrong version.
 
 ### 2026-11-08: install source
 
-The owner approved this rule after checkpoint 5. In phase 1, a project can install spec-dna from a local or a private git clone. The optional key `install-source` in `spec-dna.toml` gives that git URL. The message of a pin mismatch and the CI job of the quickstart use it. Without the key, they use the public repository.
+The owner approved this rule after checkpoint 5. In phase 1, a project can install spec-dna from a local or a private git clone. The optional key `install-source` in `spec-dna.toml` gives that git URL. The message of a pin mismatch and the CI job of the quickstart use it, else the public repository.
 
 ### 2026-11-13: phase 2 (0.4.0)
 
@@ -135,3 +135,7 @@ The owner made the repository public and started phase 2 with release 0.4.0. Git
 
   A rollback reverts the commit and installs the earlier version.
 - Dispatch shim. Phase 2 has no dispatch shim. A tool manager such as mise or aqua can keep several versions for each project at the same time. The pin mismatch message gives the URL and the sum of the pinned binary, and a download replaces a build from source. A shim adds a second executable, a version directory and a PATH rule on 3 operating systems, and it needs its own verification. A new amendment can add a shim when a consumer needs one.
+
+### 2026-12-27: a new error in a minor release before 1.0
+
+Before 1.0, a minor release may make a rule an error in `standard` and `strict` when the rule closes a way past the gate and was a warning for the one release before. The earlier release page names that release. `lite` keeps the warning; another new rule is an error only in a major release. SD943 ([ADR 0057](0057-an-approved-artifact-does-not-change-in-silence.md)): a warning in 0.10.3, an error in `standard` and `strict` in 0.11.0.

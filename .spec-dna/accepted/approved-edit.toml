@@ -1,0 +1,105 @@
+format = 2
+change = "approved-edit"
+scope = ["CHANGELOG.md", "docs/adr/0003-distribution.md", "docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md", "docs/commands.md", "docs/diagnostics.md", "docs/guides/change.md", "docs/profiles.md"]
+paths = ["src/approval.rs", "src/approved.rs", "src/change.rs", "src/config.rs", "src/diag.rs", "src/finish.rs", "src/lifecycle.rs", "src/main.rs", "tests/approved_edit.rs", "tests/git_count.rs"]
+tree = "5fc1efd7b3908638"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "5acfa932238bda7a"
+session = "3a8d698a-f62d-4e3b-a938-310e48a32856"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "The 3 edits of issue 305 on a synthetic tree: 0.10.2 gives 0 new warnings for each, and the new build gives 1 warning SD943 each, with the approval commit, the line and the way out. No edit, 5 free edits and a new approval give none."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "27 edits of a plan against rules 1a, 3 and 4 and the limits in the texts: tick, `Skip:` and `Actual:` in 6 places, a nested box, a box of `Concerns`, a task `x`, a lost middle line, a blank line and a line break in a task, link titles, a definition over 2 lines, `Invariants` at levels 2 and 3, bold and setext headings, a fence and a comment. Each result and line is as the texts say."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`finish --dry-run` for a delta with an approval commit. A changed, added or lost delta line and a lost second paragraph stop at step 3 with SD914 (a changed line in `lite`, `standard`, `strict`, and with `SD914 = \"off\"`). 0.10.2 writes the changed line in `lite`. A lost nested list and a lost paragraph break pass, as in 0.10.2, and SD943 reports them, as the corrected texts say. Blocker 1 of pass 3 is fixed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`finish` and its approval commit: a new approval passes. An approval commit that also changes another file counts. `draft` then `approved` with more changes, and a file that was deleted and added again, give no reference. A delta that differs from the base stops, also after a new approval in the branch. All as rule 8 and the texts say."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A paragraph under `### Files` inside `## Deviations`: `next`, `status`, and the messages of SD913 and SD915 read it, and the exit code of `check` and the result of `finish` do not change. SD943 skips a change of the paragraph. Blocker 2 of pass 3 is fixed, and the sentence on `upgrade` (blocker 3) is gone."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The way out from start to end, with the approval in the base. `approval = \"base\"` in `lite`, `standard` and `strict`: draft, merge, approve, merge, then `finish` passes. `approval = \"branch\"`: draft and approve in 1 pull request, merge, then `finish` passes. The pull request that sets the draft with `base` has the errors SD401 and SD915 (see the note)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Severity and input: `error` gives an error in `lite`, `off` removes the finding, `warning` keeps it. A merge of a side branch leaves the base tree as the reference of SD943. A file with bytes that are not UTF-8 and one with a NUL character give a finding and no crash."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`spec-dna mv` of a document that a delta of the base links to: no SD943, and `finish` stops with SD914 in 0.10.2 and in the new build, as the texts say."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Random trees against 0.10.2 (`rand943.py`, 60 trees, a new seed): 0 differences. `check --base origin/master` gives 0 new errors and 0 new warnings."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: the hooks, `cargo fmt --check` and `cargo clippy` pass. `cargo test`: 125 binaries, 5427 passed, 5 failed, 5 ignored. The 5 failures need a folder outside git, and my scratch folder is in a repository. With GIT_CEILING_DIRECTORIES 2 of them pass. The other 3 are `exit_codes`, `no_path_gives_2` and `a_missing_repository`: they start in a folder where 0.10.2 also finds the parent project. `approved_edit` passes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The existing pages that describe the same behaviour, read against the new code. 2 sentences and 1 help text of 0.10.2 are no longer correct (see the notes)."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/guides/change.md"
+line = 212
+text = "The section on a spike says: `check` asks for no new approval of the edit of an approved spec. It tells the reader to edit the delta after the approval, in the same pull request. That flow now gives SD943, which asks for a new approval, and line 143 of the same page says so. The sentence is from 0.10.2, and this change makes it untrue. It is no blocker by the bar of the owner, because the change did not add it. Correct it before the release."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/diagnostics.md"
+line = 1018
+text = "The page says of a change that the base tree does not have: its delta has no approved text to compare. `finish` now compares it with the approval commit of the branch, as line 504 of the same page says. The row of step 3 (line 1014) names the base tree only. The sentences are from 0.10.2, and this change makes them untrue or incomplete. Correct them before the release."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 400
+text = "The help of `finish` lists the stops and names only a delta that differs from the approved delta of the base tree. The stop for the approval commit is not in the list."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/diagnostics.md"
+line = 503
+text = "With `approval = \"base\"`, the way out says to set the artifact to `draft` in a pull request and merge it. For a started change, `check` gives that pull request the errors SD401 and SD915 (SD915 is a warning in `lite`), and SD915 says to restore the artifact. 0.10.2 gives the same errors. The way out works only if the owner merges a pull request with a failed check, and the text does not say it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0003-distribution.md"
+line = 73
+text = "Besides the amendment, the change shortens 4 older amendments of this ADR. It cuts the 4 steps of an upgrade in phase 1, the pointer to the proof in ADR 0002, and the content of the pin message. The plan names only the new amendment, and it has no deviation for the cut. No sentence that stays is untrue."

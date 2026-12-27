@@ -777,16 +777,9 @@ enum Label {
     By,
 }
 
-/// Parses one item of the `Order` section as a task. Returns `None` if the
-/// item is not a task (`duplicate` is false: `plan_tasks` sets it). The
-/// labels `Files:`, `Verify:`, `Hours:`, `Actual:`, `Skip:` and `By:` are case-sensitive, they
-/// follow white space or the start of the text, and a code span does not hold
-/// a label. Each is
-/// optional and ends at the next label.
-pub fn parse_task(item: &ListItem) -> Option<PlanTask> {
-    let done = item.task?;
-    let text = item.text.as_str();
-    // The labels outside code spans: (start, end, the label).
+/// The labels outside code spans of the text of a task, in the order of the
+/// text: where each starts, where it ends and which it is.
+fn task_labels(text: &str) -> Vec<(usize, usize, Label)> {
     let mut labels: Vec<(usize, usize, Label)> = Vec::new();
     for (start, end) in plain_pieces(text) {
         for (label, kind) in [
@@ -808,6 +801,36 @@ pub fn parse_task(item: &ListItem) -> Option<PlanTask> {
         }
     }
     labels.sort();
+    labels
+}
+
+/// The text of a task without the labels that doing the work writes: `Skip:`
+/// and `Actual:` with their values (ADR 0057). The reader of the labels is the
+/// one of [`parse_task`].
+pub fn without_work_labels(text: &str) -> String {
+    let labels = task_labels(text);
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (n, &(start, _, kind)) in labels.iter().enumerate() {
+        if matches!(kind, Label::Actual | Label::Skip) {
+            out.push_str(&text[at..start]);
+            at = labels.get(n + 1).map_or(text.len(), |l| l.0);
+        }
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// Parses one item of the `Order` section as a task. Returns `None` if the
+/// item is not a task (`duplicate` is false: `plan_tasks` sets it). The
+/// labels `Files:`, `Verify:`, `Hours:`, `Actual:`, `Skip:` and `By:` are case-sensitive, they
+/// follow white space or the start of the text, and a code span does not hold
+/// a label. Each is
+/// optional and ends at the next label.
+pub fn parse_task(item: &ListItem) -> Option<PlanTask> {
+    let done = item.task?;
+    let text = item.text.as_str();
+    let labels = task_labels(text);
     let head_end = labels.first().map_or(text.len(), |l| l.0);
     let head = text[..head_end].trim_start();
     let id_len = head

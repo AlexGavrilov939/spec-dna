@@ -77,6 +77,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 | SD801 to SD807 | Requirement text | [Requirement text](#requirement-text-sd801-to-sd807) |
 | SD901 to SD904, SD907 | Layers | [Layers](#layers-sd901-to-sd904-and-sd907) |
 | SD905, SD906, SD910 to SD926 | Changes | [Changes](#changes-sd905-and-sd910-to-sd926) |
+| SD943 | An approved artifact that changed | [An approved artifact that changed](#an-approved-artifact-that-changed-sd943) |
 | SD927 to SD935, SD941 | The acceptance record | [The acceptance record](#the-acceptance-record-sd927-to-sd935) |
 | SD936 to SD940, SD942 | Invariants and deviations | [Invariants and deviations](#invariants-and-deviations-sd936-to-sd940) |
 
@@ -475,6 +476,36 @@ These codes are new in 0.6.0, except SD923 to SD926, which are new in 0.7.0. The
 | SD925 | checkbox-missing | warning | An item of `Concerns` or `Open questions` of a spec has no task box, so SD919 and SD922 cannot see if it is open. A spec of each status gives it, except the spec of a `closed` change. Off in `lite`, an error in `strict`. |
 | SD926 | approver-agent | warning | An item of `[change] approvers` is the address of an agent or a bot. Thus a commit of this author can come from an agent, and it proves no approval of a person. The addresses are `noreply@anthropic.com` and each address that ends with `[bot]@users.noreply.github.com`. The diagnostic is on the line of the key `approvers` in `spec-dna.toml`, and the target is the item. One diagnostic for each item, with `approval = "branch"` and with `"base"`. A warning in each profile. A project that wants an agent identity as an approver sets `[rules] SD926 = "off"`. |
 
+## An approved artifact that changed (SD943)
+
+SD943 is new in 0.10.3 ([ADR 0057](adr/0057-an-approved-artifact-does-not-change-in-silence.md)). It reports an `intent.md` with the status `accepted`, or a `spec.md` or a `plan.md` with the status `approved`, that the diff adds or changes, when its body differs from the approved text. In 0.10.2, SD910 read the `status` line and the paths of `Files` only, so a line added to an approved body gave no diagnostic, and `finish` could apply a delta that the approver never saw.
+
+SD943 is in no rule group. It is a warning in `lite`, `standard` and `strict`. A rule `SD943 = "error"` in `[rules]` makes it an error, and `off` turns it off. In 0.11.0 it becomes an error in `standard` and `strict` ([ADR 0003](adr/0003-distribution.md), amendment of 2026-12-27). It needs a `[change]` table with a `policy` other than `none`, and a lifecycle base, as SD910 does.
+
+- The approved text:
+  - With `approval = "branch"` and a walk of the branch that runs: the text at the newest approval commit of the branch. A later approval commit therefore covers each edit before it. If the walk stops (a shallow clone, or a merge of another branch), the base tree is the approved text, as with `approval = "base"`.
+  - Else, and when the branch changed no status: the text in the base tree, if the base tree holds the same status.
+  - A draft, a status that no approval commit set and that the base tree does not hold, and a change that the branch added and finished have no approved text, so they get no SD943. A status that no approval commit set, with the same status in the base tree, leaves the base tree as the approved text.
+- The body is everything that a command reads from the file, wherever it stands: the file without its front matter, with the `class` of the front matter (the gate reads it). A change of `areas` or of another field is no edit of the body. 2 texts are the same when the lines are the same and the items that a command reads are the same. The lines may differ in line ends, in the spaces at the end of a line, in blank lines, in the spaces and the line breaks inside a task, and in the destination and the title of a link. A blank line inside an item of a section that a command reads, but not of a task, splits it in paragraphs, and that is a change. A blank line or a line break that changes what the parser reads is a change: it can end an HTML block, or join a label to a task.
+- A command reads each list item of the sections `Delta`, `Interfaces`, `Decisions`, `Concerns`, `Files`, `Follow-ups`, `Order`, `Open questions` and `Invariants`, and the heading that names such a section (ATX, setext, with marks such as bold). `Invariants` is a section at level 2 only. A command reads them under a `###` heading, in a quote, and inside `## Deviations` and `## Lessons`. SD943 compares each of these lines. The items of `## Deviations` are free. A line that no command reads is not applied by `finish`.
+- These edits are free, and they give no SD943:
+
+  | Edit | Reason |
+  | --- | --- |
+  | The task box of an item of `Order` | The plan is a to-do list. |
+  | A `Skip:` label of a task, with its text | A task closes with `Skip:` in place of a tick. |
+  | An `Actual:` label of a task, with its text | The builder writes the real hours after the work. |
+  | The prose and the items of `## Deviations` and of `## Lessons` | The builder writes the differences between the plan and the work, and what the change taught. |
+  | The destination of a link | `spec-dna mv` rewrites the links to a document that it moves. |
+
+  A free section ends at the next heading of level 1 or 2, in each form that the parser reads as a heading, and a fence or a comment hides a heading as it does elsewhere. A list that a command reads stays compared inside it. A deviation that changes a delta line is not free: the line is a delta line, and SD943 reports it.
+- The message names the artifact, the place of the approved text (the approval commit or the base tree), the first change, and the way out.
+- The way out: set the artifact to `draft` in a commit, then approve it again with an approval commit. The new approval commit gives the new approved text. Or put the text back. With `approval = "base"` (the only mode of `strict`) the branch has no approval commit that counts: set the artifact to `draft` in a pull request, merge it, and approve it again in a later pull request.
+- `finish` has a rule for the delta of the spec. If the delta is the same as in the base tree, or the base tree has no such change, it stops, in every profile, when the text of a delta line differs from the delta at the newest approval commit in `base..HEAD`, the newest commit there that sets the status `approved` on `spec.md`, if its change to `spec.md` is the `status` line and nothing else ([finish](commands.md#finish), step 3).
+- A squash merge puts the approval commits out of the history. After it, SD943 reads the base tree only, and `finish` compares with the base tree, as in 0.10.2.
+- Limits of the free edits: a box of each section but `Order`, a nested box, and a `Skip:` or `Actual:` label that stands before a later paragraph or code block of its task are text, and they give a warning. The title of a link, as in `[a](b "title")`, is cut with its destination: a changed title or destination gives no finding (if it holds no task label), and `finish` writes it after the merge, as in 0.10.2 (for a change that the base has, `finish` stops at it). A `Skip:` or `Actual:` label on a box item with no task id is text. A paragraph under a `### Files` heading inside a free section is read for hints only (`next`, `status`, and the messages of SD913 and SD915), and SD943 does not compare it. A `spec-dna mv` of a document that a delta links to can stop `finish` with SD914, as in 0.10.2. A task whose whole text is `x` gives a false finding when its box is ticked. When a middle line goes, the message names the next line as the first change. After a link definition over more than 1 line, the line of the finding is 1. A file that is not UTF-8 is compared with its bad bytes replaced.
+- A sequence of an approval commit, `draft`, and then `approved` with more changes of `spec.md` leaves `finish` with no approval commit to compare with, as in 0.10.2. A file that a commit deletes and a later commit adds again as `approved` has no approval commit for `finish` either.
+
 ## The acceptance record (SD927 to SD935)
 
 These codes are new in 0.8.0. They are in the rule group `acceptance`, so a rule for the group `changes` does not change them. In `lite`, each of them is off. A rule for the group `acceptance`, or for one code, turns them on there.
@@ -745,6 +776,7 @@ The checks of the change codes read these trees:
   - SD905 (the part for a change with no delta);
   - SD906;
   - SD910, SD913, SD915, SD916, SD917 and SD918;
+  - SD943 ([an approved artifact that changed](#an-approved-artifact-that-changed-sd943));
   - SD920 (a decision that is not `accepted`);
   - SD921;
   - SD927 to SD931, SD933 and SD935 ([the acceptance record](#the-acceptance-record-sd927-to-sd935));

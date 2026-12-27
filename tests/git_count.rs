@@ -328,7 +328,9 @@ fn a_diff_that_deletes_no_change_folder_costs_check_no_new_git_program() {
     assert!(calls <= CHECK_NO_DELETE, "check runs {calls} git programs");
 }
 
-const CHECK_NO_DELETE: usize = 29;
+/// 29 before SD943. The diff of this fixture edits an accepted intent, so SD943
+/// reads its text in the base tree with 1 program (ADR 0057).
+const CHECK_NO_DELETE: usize = 30;
 
 /// A project with a started change and its plan on `main`, a commit after it on
 /// the branch, and then 1 commit with `edit` and an edit of `spec-dna.toml`.
@@ -396,7 +398,9 @@ const CONFIGURATION_AND: [(&str, [usize; 3]); 6] = [
     ("readme", [38, 39, 31]),
     ("decision", [39, 40, 32]),
     ("deleted", [39, 40, 32]),
-    ("tick", [41, 41, 34]),
+    // 1 program more than before SD943, which reads the approved text of the
+    // plan that the diff ticks (ADR 0057).
+    ("tick", [42, 42, 35]),
     ("upgrade", [35, 36, 31]),
     // Rule 8 allows this one: with the policy `none` in the head, `check`
     // reads the diff of the lifecycle base first (21 and 22 before the rule).
