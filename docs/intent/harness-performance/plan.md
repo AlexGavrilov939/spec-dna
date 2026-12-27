@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A faster agent team for this repository
 
