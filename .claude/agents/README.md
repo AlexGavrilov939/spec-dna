@@ -2,7 +2,7 @@
 
 This folder defines 14 Claude Code agents, with one file for each agent. An agent file gives the scope of the agent, its invariants, its limits, and the agents that it delegates to. It links to the docs and does not copy them. This README and `ownership.md` apply to all agents.
 
-- [ownership.md](ownership.md) gives the responsible agent of each task and each path. Before you delegate, find the line of the path in it. Read its section "Change sets" for a change of a contract.
+- [ownership.md](ownership.md) gives the responsible agent of each task and each path. Before you delegate, find the row of the path or of its folder in it. Read its section "Change sets" for a change of a contract. An agent follows the "Read first" line of its own file.
 - `CLAUDE.md` tells the main session when to use an agent or no agent, and how to wait for a long command.
 - `AGENTS.md` gives the rules that every agent follows: rule zero, the checks before a pull request, and a pointer to the rules for prose in `CONTRIBUTING.md`. Each agent loads `AGENTS.md` through `CLAUDE.md`, except `Explore`.
 
@@ -84,7 +84,7 @@ Each agent file in this folder sets the `model` and the `effort` of its agent. E
 
 - The built-in `Plan` subagent uses the model of the main session. `CLAUDE_CODE_SUBAGENT_MODEL` does not change it.
 - A `model` parameter in an Agent tool call overrides the `model` field of an agent file. Do not pass a `model` parameter to an agent of this folder. Give `sonnet` only to a subagent without a `model` field that must write code.
-- The team has no advisor. `.claude/settings.json` has no `advisorModel`, and it sets `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` in `env`, so an advisor of the user settings or of `--advisor` does not apply. A subagent gets the advisor of the session, and no setting removes it from one agent, so the team turns it off for all. Claude Code turns the advisor off on 2027-01-05. The intent `harness-performance` gives the counts.
+- The team has no advisor. `.claude/settings.json` has no `advisorModel`, and it sets `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` in `env`, so an advisor of the user settings or of `--advisor` does not apply. A subagent gets the advisor of the session, and no setting removes it from one agent, so the team turns it off for all. Claude Code turns the advisor off on 2027-01-05. The amendment of 2026-11-24 of [ADR 0004](../../docs/adr/0004-harness.md) gives the measurement of the advisor: no gain at 1.49 times the cost on all runs, and `inconclusive` by the rule of ADR 0033.
 
 ### Fallbacks
 
