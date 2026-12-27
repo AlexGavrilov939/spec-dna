@@ -1,0 +1,64 @@
+---
+status: accepted
+---
+
+# 0057. An approved artifact does not change in silence
+
+Status: accepted under the owner's word of 2026-12-27.
+
+## Context and Problem Statement
+
+[Issue 305](https://github.com/AlexGavrilov939/spec-dna/issues/305) reports a hole in 0.10.2. After the approval of a spec, a plan or an intent, a later commit can change its body, and `check --base` gives no new diagnostic. SD910 reads the `status` line and the paths in `Files`, and it reads nothing else of an approved artifact. The hole was seen on a synthetic tree with 0.10.2: a line added to the body of an approved spec, of an approved plan and of an accepted intent each gave "0 new errors and 0 new warnings". So `finish` can apply a delta line that the approver never saw. The first promise of the tool is that the approver sees what is built.
+
+## Decision Outcome
+
+Decision: a new diagnostic, SD943 `approved-edited`, finds a body that differs from its approved text. `finish` refuses a delta line that differs from the approved text, in every profile.
+
+### The rule of SD943
+
+An artifact is an `intent.md` with the status `accepted`, or a `spec.md` or a `plan.md` with the status `approved`. SD943 reports an artifact that the diff adds or changes when its body differs from the approved text. The approved text is:
+
+1. The text at the newest approval commit of the branch that the head still holds, when `[change] approval = "branch"` and the walk of the branch runs. A later approval commit therefore covers each edit before it.
+2. Else the text in the base tree, when the base tree holds the same status.
+
+An artifact with no approved text (a draft, or an approval that SD910 reports) gets no SD943. A change that the branch added and finished gets none either: SD910 reason 7 reports it.
+
+The way out is the one that the tool has: set the artifact to `draft` in a commit, then approve it again with an approval commit. The new approval commit is the new approved text.
+
+### What the body is
+
+The body is the file without its front matter, so a change of `class`, `areas` or any other field is not an edit of the body. A field is not the text that the approver reads. Two texts are the same when they differ only in line ends, in the spaces at the end of a line, or in the destination of a link (`](dest)` and `[label]: dest`).
+
+### The free edits
+
+The edits that are part of doing the work stay free. This list is complete.
+
+| Edit | Reason |
+| --- | --- |
+| The task box of an item of `Order`, ticked or not | The plan is a to-do list, and `finish` needs each box ticked. |
+| A `Skip:` label on a task, with its text | A task is closed with `Skip:` instead of a tick. |
+| An `Actual:` label on a task, with its text | The builder writes the real hours after the work. |
+| The section `## Deviations` | The builder writes there the differences between the plan and the work. |
+| The section `## Lessons` | The builder writes there what the change taught. |
+| The destination of a link | `spec-dna mv` rewrites the links to a document that it moves. |
+
+`finish` writes nothing in an artifact: it deletes the folder of the change, and an artifact that the head does not have gets no SD943.
+
+A deviation is free as text. A deviation that changes a delta line is not free: the edit of the delta line in `spec.md` is a change of the body of the spec, and SD943 reports it. The `Files` of a plan and the lines of a delta are not on the list.
+
+### Severity
+
+SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branch in flight does not break on `upgrade` ([ADR 0003](0003-distribution.md): a new rule is a warning). A key `SD943 = "error"` in `[rules]` makes it an error. The plan is that it becomes an error in `standard` and `strict` in the next minor version, and the release page of 0.10.3 says so.
+
+### The rule of `finish`
+
+`finish` already refuses a delta that differs from the delta of the base tree. It now also refuses when the delta differs from the delta that the newest approval commit in the history of the repository approved. An approval commit here is a commit that changes the `status` line of `spec.md` to `approved` and changes nothing else. This part is an error in every profile, because `finish` is the step that writes requirements. The message says that the delta differs from the approved text, and it gives the way out of SD943: set the spec to `draft`, approve it again, merge it and run `finish` again.
+
+### Consequences
+
+- Good: an edit of an approved body shows in `check`, with the first line that changed.
+- Good: the reference is the approval commit, so the approver sees the text that is checked.
+- Bad: a squash merge puts the approval commit out of the history. After the merge, `finish` has the base tree only, and it behaves as in 0.10.2. SD943 in the pull request that holds the approval commit is then the only guard, and in 0.10.3 it is a warning.
+- Bad: the front matter is not compared. A change of `class` or `areas` after the approval gives no SD943.
+- Bad: a tool that rewrites an approved body (for example `upgrade` on an old tree) gives SD943 in its branch. The way out is the one above.
+- Bad: SD943 does not read the author of an approval commit in the history that `finish` reads. SD910 reason 3 reports an approval commit by a person who is not an approver, in the pull request.
