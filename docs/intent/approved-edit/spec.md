@@ -9,7 +9,7 @@ None. This repository has no layer of requirements. The change sets these rules.
 
 Rule 1 (the finding): SD943 `approved-edited` reports an `intent.md` with the status `accepted`, or a `spec.md` or a `plan.md` with the status `approved`, that the diff adds or changes, when its body differs from its approved text. The body is the file without its front matter.
 
-Rule 2 (the approved text): with `[change] approval = "branch"` and a walk that runs, the approved text is the text at the newest approval commit of the branch that the head still holds. A later approval commit covers each edit before it. With no such commit, or with `approval = "base"`, or with a walk that stopped, the approved text is the text in the base tree, when the base tree holds the same status. An artifact with no approved text gets no SD943.
+Rule 2 (the approved text): with `[change] approval = "branch"` and a walk that runs, the approved text is the text at the newest approval commit of the branch that the head still holds. A later approval commit covers each edit before it. With no such commit, or with `approval = "base"`, or with a walk that stopped, or when a status change that no approval commit made is the newest one, the approved text is the text in the base tree, when the base tree holds the same status. An artifact with no approved text gets no SD943.
 
 Rule 3 (the same text): 2 texts are the same when they differ only in line ends, in the spaces at the end of a line, in blank lines, or in the destination of a link.
 
@@ -21,7 +21,7 @@ Rule 6 (the severity): SD943 is a warning in `lite`, `standard` and `strict`. A 
 
 Rule 7 (the message): the finding names the artifact, the place of the approved text (the approval commit or the base tree), the first line of the body that changed, and the way out of rule 5.
 
-Rule 8 (`finish`): `finish` stops, in every profile, when the delta of the spec differs from the delta at the newest approval commit of the spec in `base..HEAD`. An approval commit is a commit that changes the `status` line of `spec.md` to `approved` and changes nothing else. The stop is a step 3 stop with the code SD914, and its message says that the delta differs from the approved text and gives the way out of rule 5. `finish` reads no commit of the base. For a change that the base tree has, and with no such commit in `base..HEAD`, `finish` compares with the base tree as in 0.10.2.
+Rule 8 (`finish`): `finish` stops, in every profile, when the delta of the spec differs from the delta at the newest approval commit of the spec in `base..HEAD`. The approval commit is the newest commit there that sets the status `approved` on `spec.md`, if it changes the `status` line and nothing else. The 2 deltas are the same as in rule 3, so the destination of a link is no text. The stop is a step 3 stop with the code SD914, and its message says that the delta differs from the approved text and gives the way out of rule 5. `finish` reads no commit of the base, and a commit that sets `approved` and changes more is no approval commit. For a change that the base tree has, and with no such commit in `base..HEAD`, `finish` compares with the base tree as in 0.10.2.
 
 Rule 9 (no other change): a tree with no edit of an approved body gets the same diagnostics as in 0.10.2. The other diagnostics, the exit codes and the JSON of `check` keep their form. SD943 is a new code in the JSON.
 
