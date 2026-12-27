@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Fixed: the warning of `accept --brief` counts the `[[proof]]` entries. In 0.10.2 it counted the skeleton with no proof entry, so a project saw 3,901 bytes free where 184 were left. `--brief` now reads the test reports as `accept` does, and a report that cannot be read gives no proof entry in the count. The stdout of `--brief` and its hash do not change. [ADR 0056](docs/adr/0056-a-warning-when-a-record-has-little-room.md), amendment of 2026-12-27.
+
 ## [0.10.2] - 2026-12-27
 
 0.10.2 fixes 2 defects that 2 private projects found in 0.10.1, and `install.sh` keeps the version that it replaces. [Full notes](docs/releases/0.10.2.md).
