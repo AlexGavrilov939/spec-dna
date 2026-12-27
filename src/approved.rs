@@ -74,6 +74,14 @@ pub fn body(text: &str) -> Body {
             (c.start as usize, end)
         })
         .collect();
+    // A list under a `Delta` heading is a delta line, also in a free section: the
+    // edit of a delta line is never free (rule 4 of the spec).
+    let deltas: Vec<(usize, usize)> = parsed
+        .items
+        .iter()
+        .filter(|i| i.section == ItemSection::Delta)
+        .map(|i| (i.range.start as usize, i.range.end as usize))
+        .collect();
     let mut lines: Vec<(u32, String)> = Vec::new();
     let mut offset = start;
     let first = 1 + text[..start].matches('\n').count() as u32;
@@ -81,7 +89,9 @@ pub fn body(text: &str) -> Body {
     for (n, raw) in (first..).zip(text[start..].split_inclusive('\n')) {
         let from = offset;
         offset += raw.len();
-        if from < skip_to || free.iter().any(|(s, e)| (*s..*e).contains(&from)) {
+        let hidden = free.iter().any(|(s, e)| (*s..*e).contains(&from))
+            && !deltas.iter().any(|(s, e)| (*s..*e).contains(&from));
+        if from < skip_to || hidden {
             continue;
         }
         if let Some(item) = tasks
@@ -288,6 +298,17 @@ mod tests {
         assert!(first_change(&body(a), &body(&b)).is_some());
         let c = a.replace("- d1: A step.", "- d1: Another step.");
         assert_eq!(first_change(&body(a), &body(&c)), None);
+    }
+
+    #[test]
+    fn a_delta_under_a_free_section_is_compared() {
+        let a = "# T\n\n## Deviations\n\n### Delta\n\n- ADD requirements/valves#a: The valve SHALL close.\n\n## Risks\n\n- A.\n";
+        let b = a.replace("SHALL close", "SHALL open");
+        assert!(first_change(&body(a), &body(&b)).is_some());
+        // A line with no `Delta` heading is a line of the free section.
+        let c = "# T\n\n## Deviations\n\n- ADD requirements/valves#a: The valve SHALL close.\n";
+        let d = c.replace("SHALL close", "SHALL open");
+        assert_eq!(first_change(&body(c), &body(&d)), None);
     }
 
     #[test]

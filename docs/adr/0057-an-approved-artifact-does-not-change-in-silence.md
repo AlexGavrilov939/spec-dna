@@ -27,7 +27,7 @@ The way out is the one that the tool has: set the artifact to `draft` in a commi
 
 ### What the body is
 
-The body is the file without its front matter, so a change of `class`, `areas` or any other field is not an edit of the body. A field is not the text that the approver reads. Two texts are the same when they differ only in line ends, in the spaces at the end of a line, in blank lines, or in the destination of a link (`](dest)` and `[label]: dest`).
+The body is the file without its front matter, so a change of `class`, `areas` or any other field is not an edit of the body. A field is not the text that the approver reads. Two texts are the same when they differ only in line ends, in the spaces at the end of a line, in blank lines, in the spaces and the line breaks inside a task, or in the destination of a link (`](dest)` and `[label]: dest`).
 
 ### The free edits
 
@@ -63,5 +63,7 @@ SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branc
 - Bad: the front matter is not compared. A change of `class` or `areas` after the approval gives no SD943.
 - Bad: a tool that rewrites an approved body (for example `upgrade` on an old tree) gives SD943 in its branch. The way out is the one above.
 - Bad: `finish` does not read the author of the approval commit that it compares with. SD910 reason 3 reports an approval commit by a person who is not an approver, in the pull request.
-- Bad: the list of free edits is narrow. A free section is an ATX heading of level 2. A box of `Concerns`, a nested box, and the second paragraph of a task that gets an `Actual:` label are text, and they give a warning. A delta line under `## Deviations` is neither compared nor applied. The title of a link, as in `[a](b "title")`, is cut with the destination, so a changed title gives no finding, and `finish` writes the new title; 0.10.2 does the same.
+- Bad: the list of free edits is narrow. A free section is an ATX heading of level 2. A box of `Concerns`, a nested box, and the second paragraph of a task that gets an `Actual:` label are text, and they give a warning. A list under a `Delta` heading is compared also inside a free section, and a line `- ADD ...` under `## Deviations` with no `Delta` heading is no delta line, so it is free. The title of a link, as in `[a](b "title")`, is cut with the destination, so a changed title gives no finding, and `finish` writes the new title; 0.10.2 does the same.
 - Bad: an approval commit, then `draft`, then `approved` with more changes leaves `finish` with no approval commit to compare with. `check` reports the last commit with SD910, and 0.10.2 behaves the same.
+- Bad: the next minor version makes SD943 an error in `standard` and `strict`, and [ADR 0003](0003-distribution.md) allows a new error only in a major release. The owner chose this for SD943 on 2026-12-27. ADR 0003 stays as it is, and the release page of 0.10.3 says that SD943 becomes an error in the next minor version.
+- Bad: the proposed [ADR 0043](0043-the-command-audit.md) and `docs/dev/0.9.0.md` name the code SD943 for `audit-invalid`. The tool has no such code and no command `audit`. ADR 0057 takes the number, and the command `audit` takes another when it is built.
