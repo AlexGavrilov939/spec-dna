@@ -18,6 +18,7 @@
 //! ([`crate::approval`], design 0.7.0, D11 to D17).
 
 use crate::approval::{Approval, Branch, Fail, Reason, Source};
+use crate::approved;
 use crate::change::{self, Change, Delta, Verb};
 use crate::config::{self, ChangePolicy, Config};
 use crate::diag::{Code, Diag};
@@ -2047,6 +2048,7 @@ pub fn base_checks(
                 Code::DeltaInvalid,
                 Code::IncidentEvalMissing,
                 Code::FinishedFolderNamed,
+                Code::ApprovedEdited,
             ]
             .iter()
             .any(|&k| on(k)))
@@ -2073,6 +2075,9 @@ pub fn base_checks(
         let (diags, used) = approval_missing(&ctx, &changes, ctx.branch());
         out.extend(diags);
         approvals = used;
+    }
+    if on(Code::ApprovedEdited) {
+        out.extend(approved_edited(&ctx, &changes, ctx.branch()));
     }
     if on(Code::OutsidePlan) {
         out.extend(outside_plan(&ctx, &changes));
@@ -2750,6 +2755,98 @@ fn approval_missing(
     used.sort_by_key(|a| a.order);
     used.dedup_by(|a, b| a.commit == b.commit);
     (out, used)
+}
+
+/// SD943: the body of an `accepted` intent, or of an `approved` spec or plan,
+/// that the diff adds or changes differs from the text that its approval
+/// approved (ADR 0057). The approved text is the text at the newest approval
+/// commit of the branch ([`Branch::approved_text_at`]), or the text of the base
+/// tree. The comparison is `approved::body`: the front matter, the edits that
+/// are part of doing the work and the form of the lines do not count.
+fn approved_edited(ctx: &Ctx, changes: &[DiffChange], branch: Option<&Branch>) -> Vec<Diag> {
+    let walk = branch.filter(|b| b.stopped().is_none());
+    // The artifact, its name, its status, and the approval commit (`None`: the
+    // base tree) that holds its approved text.
+    let mut items: Vec<(&Doc, &str, &str, Option<String>)> = Vec::new();
+    for ch in changes {
+        if ch.origin == Origin::Born || !matches!(ch.side, Side::Head) {
+            continue;
+        }
+        let corpus = ctx.corpus(ch);
+        let c = &ch.change;
+        for (name, art, status) in [
+            ("intent.md", &c.intent, "accepted"),
+            ("spec.md", &c.spec, "approved"),
+            ("plan.md", &c.plan, "approved"),
+        ] {
+            let Some(a) = art else { continue };
+            let d = &corpus.docs[a.doc as usize];
+            if a.status != status
+                || !matches!(
+                    ctx.diff.kind(&d.path),
+                    Some(PathChange::Added | PathChange::Modified)
+                )
+            {
+                continue;
+            }
+            let place = match walk {
+                Some(w) => w
+                    .approved_text_at(&d.path, status)
+                    .map(|p| p.map(str::to_string)),
+                None => ctx
+                    .base
+                    .by_path
+                    .get(&d.path)
+                    .is_some_and(|&i| ctx.base.docs[i as usize].status_str() == status)
+                    .then_some(None),
+            };
+            if let Some(place) = place {
+                items.push((d, name, status, place));
+            }
+        }
+    }
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let specs: Vec<(String, String)> = items
+        .iter()
+        .map(|(d, _, _, place)| {
+            let rev = place.clone().unwrap_or_else(|| ctx.base_rev.to_string());
+            (rev, d.path.clone())
+        })
+        .collect();
+    let Ok(approved_texts) = ctx.git.read_at(&specs) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for ((d, name, status, place), old) in items.iter().zip(approved_texts) {
+        let (Some(old), Ok(Some(new))) = (old, ctx.git.head_file(&d.path)) else {
+            continue;
+        };
+        let (old, new) = (String::from_utf8_lossy(&old), String::from_utf8_lossy(&new));
+        let Some((line, text)) =
+            approved::first_change(&approved::body(&old), &approved::body(&new))
+        else {
+            continue;
+        };
+        let who = match place {
+            Some(sha) => format!("the approval commit {}", &sha[..sha.len().min(12)]),
+            None => "the base tree".to_string(),
+        };
+        let shown: String = text.chars().take(60).collect();
+        let cut = if text.chars().count() > 60 { "..." } else { "" };
+        out.push(crate::check::diag(
+            d,
+            line,
+            Code::ApprovedEdited,
+            "body",
+            format!(
+                "`{name}` has the status `{status}`, and its text differs from the text that {who} approved; the first change is `{shown}{cut}`; {}",
+                approved::WAY_OUT
+            ),
+        ));
+    }
+    out
 }
 
 /// SD913: a path of the diff is outside the scope of each change of the diff.

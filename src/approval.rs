@@ -631,6 +631,24 @@ impl Branch {
         self.need(path, "accepted", self.n)
     }
 
+    /// Where the text that the approval of `path` approved is, for SD943 (ADR
+    /// 0057). `Some(Some(commit))`: the newest approval commit of the branch,
+    /// when it set `status`. `Some(None)`: the base tree, when the branch did not
+    /// change the status and the base tree holds `status`. `None`: no approved
+    /// text, as when a step back or a commit that is no approval commit set the
+    /// status last.
+    pub fn approved_text_at(&self, path: &str, status: &str) -> Option<Option<&str>> {
+        match self.entries.get(path).and_then(|v| v.last()) {
+            Some(Entry {
+                how: How::Approved(a),
+                status: s,
+                ..
+            }) if s == status => Some(Some(a.commit.as_str())),
+            Some(_) => None,
+            None => (self.base_status(path) == Some(status)).then_some(None),
+        }
+    }
+
     /// The rule of the last approval (D11): the artifact has the status
     /// `status`, which differs from the base tree. An approval commit must have
     /// set it. A status that only the working tree (or the index) sets gives
@@ -1249,7 +1267,7 @@ fn kind_of(dirs: &[String], path: &str) -> Option<Kind> {
 }
 
 /// The `status` of the front matter of a document, if it has one.
-fn status_of(text: &str) -> Option<String> {
+pub(crate) fn status_of(text: &str) -> Option<String> {
     let (fm, _) = frontmatter::split(text)?;
     let parsed = frontmatter::parse(fm, 2).ok()?;
     match parsed.get("status") {
@@ -1271,7 +1289,7 @@ pub fn implements_of(text: &str) -> Option<String> {
 
 /// True if the 2 texts differ in one line only, and that line is the `status`
 /// line of the front matter (condition 3 of D11).
-fn only_status_differs(old: &str, new: &str) -> bool {
+pub(crate) fn only_status_differs(old: &str, new: &str) -> bool {
     let (a, b): (Vec<&str>, Vec<&str>) = (old.split('\n').collect(), new.split('\n').collect());
     if a.len() != b.len() {
         return false;
@@ -1287,6 +1305,32 @@ fn only_status_differs(old: &str, new: &str) -> bool {
     };
     let differ: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect();
     differ == [line as usize - 1] && a[differ[0]].trim_start().starts_with("status:")
+}
+
+/// The newest approval commit of `path` in the history of `git`, with the text
+/// that it approved: a commit that changes the `status` line to `approved` and
+/// nothing else (D11, condition 3). `finish` compares the delta with it (ADR
+/// 0057). The author of the commit is not read: SD910 reason 3 reports it in the
+/// pull request. `None` if the history has no such commit, as after a squash
+/// merge, or if git cannot give a text.
+pub fn text_at_last_approval(git: &Git, path: &str) -> Option<(String, String)> {
+    let log = git.file_log(git.head_rev(), path).ok()?;
+    let specs: Vec<(String, String)> = log
+        .iter()
+        .flat_map(|(c, _)| {
+            [
+                (c.clone(), path.to_string()),
+                (format!("{c}^"), path.to_string()),
+            ]
+        })
+        .collect();
+    let texts = git.read_at(&specs).ok()?;
+    log.iter().enumerate().find_map(|(i, (c, _))| {
+        let new = String::from_utf8_lossy(texts[2 * i].as_ref()?).into_owned();
+        let old = String::from_utf8_lossy(texts[2 * i + 1].as_ref()?).into_owned();
+        (status_of(&new).as_deref() == Some("approved") && only_status_differs(&old, &new))
+            .then(|| (c.clone(), new))
+    })
 }
 
 /// The patterns of `Files` of a plan text. The path of the plan decides its

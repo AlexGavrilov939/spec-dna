@@ -1418,6 +1418,9 @@ impl Profile {
             "SD912" => (None, Some(W), Some(E)),
             "SD917" | "SD921" | "SD923" | "SD924" | "SD925" => (None, Some(W), Some(E)),
             "SD918" => (None, Some(W), Some(W)),
+            // An edit of an approved body (ADR 0057). A new rule is a warning
+            // (ADR 0003), also in `lite`: the gate of the approval is on there.
+            "SD943" => (Some(W), Some(W), Some(W)),
             "SD507" => (None, None, Some(W)),
             // The test reports (design 0.8.0, D1). Off in `lite`. The codes run
             // only with a `[evidence] reports` key that is not empty.

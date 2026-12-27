@@ -62,6 +62,20 @@ fn step(r: &Repo, who: &str, msg: &str, files: &[(&str, &str)]) {
     r.commit_as(msg, who);
 }
 
+/// A repository with the 3 approved artifacts in the base commit, and the
+/// branch `feature`.
+fn based(config: &str) -> Repo {
+    let r = Repo::with_config(config);
+    r.write("src/valves.py", "def close_valve(bed):\n    pass\n");
+    r.write(INTENT, &intent("accepted"));
+    r.write(SPEC, &spec("approved"));
+    r.write(PLAN, &plan("approved"));
+    r.commit("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r
+}
+
 /// The 6 commits of an approved change: each artifact as a draft, then its
 /// approval commit, and no code.
 fn approved_flow(r: &Repo) {
@@ -83,6 +97,9 @@ fn flow() -> Repo {
     approved_flow(&r);
     r
 }
+
+/// An edit of the text of a file.
+type Edit = fn(&str) -> String;
 
 /// Writes `f` of the text of `path`, and commits it as the agent.
 fn edit(r: &Repo, path: &str, f: impl Fn(&str) -> String) {
@@ -186,7 +203,7 @@ fn the_message_names_the_approval_commit_the_changed_line_and_the_way_out() {
 
 #[test]
 fn the_free_edits_of_a_plan_give_no_finding() {
-    let cases: [(&str, fn(&str) -> String); 8] = [
+    let cases: [(&str, Edit); 8] = [
         ("tick", |t| t.replace("- [ ] t1", "- [x] t1")),
         ("skip", |t| {
             t.replace("- [ ] t1", "- [x] t1").replace(
@@ -218,7 +235,7 @@ fn the_free_edits_of_a_plan_give_no_finding() {
 
 #[test]
 fn a_task_edit_that_is_no_free_label_is_a_finding() {
-    let cases: [(&str, fn(&str) -> String); 4] = [
+    let cases: [(&str, Edit); 4] = [
         ("task text", |t| {
             t.replace("Close the valve.", "Open the valve.")
         }),
@@ -308,14 +325,7 @@ fn a_new_approval_covers_the_edit() {
 
 #[test]
 fn the_base_tree_is_the_approved_text_of_an_artifact_that_it_approves() {
-    let r = Repo::with_config(&config("standard", BRANCH, ""));
-    r.write("src/valves.py", "def close_valve(bed):\n    pass\n");
-    r.write(INTENT, &intent("accepted"));
-    r.write(SPEC, &spec("approved"));
-    r.write(PLAN, &plan("approved"));
-    r.commit("base");
-    origin_head(&r.dir, "main");
-    r.git(&["checkout", "-q", "-b", "feature"]);
+    let r = based(&config("standard", BRANCH, ""));
     edit(&r, SPEC, |t| {
         format!("{t}\nRule 2: a rule that nobody approved.\n")
     });
@@ -328,14 +338,7 @@ fn the_base_tree_is_the_approved_text_of_an_artifact_that_it_approves() {
 
 #[test]
 fn the_rule_reads_the_base_tree_when_approval_is_base() {
-    let r = Repo::with_config(&config("standard", "approval = \"base\"\n", ""));
-    r.write("src/valves.py", "def close_valve(bed):\n    pass\n");
-    r.write(INTENT, &intent("accepted"));
-    r.write(SPEC, &spec("approved"));
-    r.write(PLAN, &plan("approved"));
-    r.commit("base");
-    origin_head(&r.dir, "main");
-    r.git(&["checkout", "-q", "-b", "feature"]);
+    let r = based(&config("standard", "approval = \"base\"\n", ""));
     edit(&r, SPEC, |t| {
         format!("{t}\nRule 2: a rule that nobody approved.\n")
     });
@@ -354,29 +357,35 @@ fn a_draft_and_a_change_that_has_no_approval_get_no_finding() {
 
 #[test]
 fn the_finding_is_a_warning_in_each_profile_and_a_key_makes_it_an_error() {
-    for profile in ["lite", "standard", "strict"] {
-        let r = start(&config(profile, BRANCH, ""));
-        approved_flow(&r);
-        edit(&r, SPEC, |t| {
+    let edit_spec = |r: &Repo| {
+        edit(r, SPEC, |t| {
             format!("{t}\nRule 2: a rule that nobody approved.\n")
         });
+    };
+    // `strict` reads the approvals of the base only, so its fixture has the
+    // approval in the base commit.
+    for profile in ["lite", "standard", "strict"] {
+        let r = if profile == "strict" {
+            based(&config(profile, "approval = \"base\"\n", ""))
+        } else {
+            let r = start(&config(profile, BRANCH, ""));
+            approved_flow(&r);
+            r
+        };
+        edit_spec(&r);
         let (code, lines, out) = found(&r);
         assert_eq!(code, 0, "{profile}: {out}");
         assert!(lines[0].contains("warning SD943"), "{profile}: {out}");
     }
     let r = start(&config("standard", BRANCH, "SD943 = \"error\""));
     approved_flow(&r);
-    edit(&r, SPEC, |t| {
-        format!("{t}\nRule 2: a rule that nobody approved.\n")
-    });
+    edit_spec(&r);
     let (code, lines, out) = found(&r);
     assert_eq!(code, 1, "{out}");
     assert!(lines[0].contains("error SD943"), "{out}");
     let r = start(&config("standard", BRANCH, "SD943 = \"off\""));
     approved_flow(&r);
-    edit(&r, SPEC, |t| {
-        format!("{t}\nRule 2: a rule that nobody approved.\n")
-    });
+    edit_spec(&r);
     none(&r);
 }
 
@@ -413,7 +422,17 @@ fn fspec(status: &str, line: &str) -> String {
 
 /// A change on `main`: the spec is a draft in the first commit.
 fn finish_base() -> Repo {
-    let r = Repo::with_config(&config("standard", BRANCH, ""));
+    finish_base_in("standard")
+}
+
+/// The same, with a profile. `strict` reads the approvals of the base only.
+fn finish_base_in(profile: &str) -> Repo {
+    let approval = if profile == "strict" {
+        "approval = \"base\"\n"
+    } else {
+        BRANCH
+    };
+    let r = Repo::with_config(&config(profile, approval, ""));
     r.write(VALVES_PATH, VALVES);
     r.write("src/dose.py", "x = 1\n");
     r.write(
@@ -485,15 +504,7 @@ fn finish_refuses_a_delta_that_differs_from_the_approval_commit() {
 #[test]
 fn finish_refuses_in_each_profile() {
     for profile in ["lite", "standard", "strict"] {
-        let r = finish_base();
-        r.write(
-            "spec-dna.toml",
-            &r.read("spec-dna.toml").replace(
-                "profile = \"standard\"",
-                &format!("profile = \"{profile}\""),
-            ),
-        );
-        r.commit("profile");
+        let r = finish_base_in(profile);
         approve_spec(&r);
         step(
             &r,

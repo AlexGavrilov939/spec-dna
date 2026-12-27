@@ -132,6 +132,10 @@ pub struct Ctx<'a> {
     /// with `base`. `main` reads it only for a project that has a roll-up
     /// document.
     pub pre_plan: Option<&'a Corpus>,
+    /// The newest approval commit of the spec in the history, with the text that
+    /// it approved ([`crate::approval::text_at_last_approval`], ADR 0057). `None`:
+    /// the change has no spec, or the history has no such commit.
+    pub approved_spec: Option<&'a (String, String)>,
 }
 
 /// A file that `finish` writes.
@@ -1180,9 +1184,6 @@ fn status_problems(ch: &Change, head: &Corpus) -> Vec<String> {
 /// tree does not have was added in this branch: nothing was approved, so there
 /// is nothing to compare.
 fn approved_delta(cx: &Ctx, ch: &Change, base: &Corpus, lines: &[DeltaLine]) -> Vec<Diag> {
-    let Some(bch) = change::collect(base).into_iter().find(|c| c.dir == ch.dir) else {
-        return Vec::new();
-    };
     let texts = |c: &Corpus, ch: &Change| -> Vec<String> {
         ch.spec
             .as_ref()
@@ -1193,7 +1194,28 @@ fn approved_delta(cx: &Ctx, ch: &Change, base: &Corpus, lines: &[DeltaLine]) -> 
             })
             .unwrap_or_default()
     };
-    if texts(base, &bch) == texts(cx.head, ch) {
+    let now = texts(cx.head, ch);
+    // The delta of the base tree. A change that the base tree does not have was
+    // added in this branch: nothing was approved, so there is nothing to compare.
+    let base_differs = change::collect(base)
+        .into_iter()
+        .find(|c| c.dir == ch.dir)
+        .is_some_and(|bch| texts(base, &bch) != now);
+    // The delta at the newest approval commit of the history (ADR 0057).
+    let history = cx
+        .approved_spec
+        .filter(|_| !base_differs)
+        .and_then(|(sha, text)| {
+            let path = ch
+                .spec
+                .as_ref()
+                .map(|a| cx.head.docs[a.doc as usize].path.clone())?;
+            let doc = Arc::new(parse(text));
+            let corpus = Corpus::build(cx.config, vec![path.clone()], vec![(path, doc)]);
+            let approved = change::collect(&corpus).into_iter().next()?;
+            (texts(&corpus, &approved) != now).then(|| sha.clone())
+        });
+    if !base_differs && history.is_none() {
         return Vec::new();
     }
     let anchor = ch
@@ -1205,12 +1227,20 @@ fn approved_delta(cx: &Ctx, ch: &Change, base: &Corpus, lines: &[DeltaLine]) -> 
     let Some(anchor) = anchor else {
         return Vec::new();
     };
+    let message = match history {
+        Some(sha) => format!(
+            "the delta of the spec differs from the delta that the approval commit {} approved (the approved text); an approved delta must not change. To change it, {}, merge it, and run `finish` again",
+            &sha[..sha.len().min(12)],
+            crate::approved::WAY_OUT
+        ),
+        None => "the delta of the spec differs from the delta that the base tree has (the approved delta); an approved delta must not change. Correct the delta in a pull request of its own, set the spec to `draft` and approve it again there, merge it, and run `finish` again".to_string(),
+    };
     vec![check::diag(
         anchor,
         lines.first().map_or(1, |l| l.line),
         Code::DeltaInvalid,
         "delta",
-        "the delta of the spec differs from the delta that the base tree has (the approved delta); an approved delta must not change. Correct the delta in a pull request of its own, merge it, and run `finish` again",
+        message,
     )]
 }
 
@@ -2530,6 +2560,7 @@ mod tests {
             accept_on: !cfg.is_off(Code::AcceptanceMissing),
             holds: &[],
             pre_plan: None,
+            approved_spec: None,
         })
     }
 
