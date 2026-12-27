@@ -99,34 +99,17 @@ fn paths_of(n: usize, pad: usize) -> Vec<String> {
         .collect()
 }
 
-/// The bytes of a record skeleton without its `[[proof]]` entries: the bytes
-/// that the warning counts. An entry starts with a blank line and ends before
-/// the blank line of the next entry.
-fn without_proofs(text: &str) -> usize {
-    let mut total = 0;
-    let mut rest = text;
-    while let Some(i) = rest.find("\n[[proof]]\n") {
-        total += i;
-        let after = &rest[i + 1..];
-        match after.find("\n[[") {
-            Some(k) => rest = &after[k..],
-            None => rest = "",
-        }
-    }
-    total + rest.len()
-}
-
-/// The bytes of the skeleton that `accept` writes, without its proof entries,
-/// for a fixture of `n` paths with `pad` more characters in the first.
+/// The bytes of the record that `accept` writes, with its proof entries, for a
+/// fixture of `n` paths with `pad` more characters in the first.
 fn skeleton_bytes(n: usize, pad: usize) -> usize {
     let r = built(&config(""), &paths_of(n, pad));
     let (code, out, err) = accept(&r, &[]);
     assert_eq!(code, 0, "{out}{err}");
-    without_proofs(&r.read(RECORD))
+    r.read(RECORD).len()
 }
 
-/// The pad that gives a skeleton of exactly `want` bytes without its proof
-/// entries, for `n` paths.
+/// The pad that gives a record of exactly `want` bytes, with its proof entries,
+/// for `n` paths.
 fn pad_for(n: usize, want: usize) -> usize {
     let base = skeleton_bytes(n, 0);
     assert!(base <= want, "{n} paths give {base} bytes, over {want}");
@@ -212,4 +195,19 @@ fn accept_with_no_brief_and_a_skeleton_with_room_prints_no_warning() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(!warned(&err), "{err}");
     assert!(!out.contains("warning:"), "{out}");
+}
+
+#[test]
+fn the_warning_counts_the_proof_entries() {
+    // The record of the fixture has a `[[proof]]` entry, and the number of the
+    // brief is the size of the whole record that `accept` writes (0.10.2 left the
+    // proof entries out and gave a number that was too small).
+    let r = built(&config(""), &paths_of(200, pad_for(200, 12_289)));
+    let (code, out, err) = accept(&r, &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    let record = r.read(RECORD);
+    assert!(record.contains("[[proof]]"), "{record}");
+    let r2 = built(&config(""), &paths_of(200, pad_for(200, 12_289)));
+    let (_, _, err) = accept(&r2, &["--brief"]);
+    assert!(err.contains("12289 bytes"), "{err}");
 }
