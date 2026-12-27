@@ -26,14 +26,14 @@ status: approved
 
 The rules are the rules of [the spec](spec.md). `R:` names the responsible agent of each task.
 
-- [ ] t1: Write the cases first, and commit them before the code: each edit of the body of an intent, a spec and a plan, each free edit, the re-approval, the base tree as the approved text, `[rules]` as an error, and the stop of `finish`. R: `test-engineer`. Files: `tests/approved_edit.rs`. Verify: `cargo test --test approved_edit` fails on each new case before t2.
-- [ ] t2: Write the form of a body, the first difference and the text of the approval in the history. R: `core-engineer`. Files: `src/approved.rs`, `src/change.rs`, `src/main.rs`. Verify: the unit tests of `approved` pass.
-- [ ] t3: Write the code SD943 and its severity. R: `diagnostics-engineer`. Files: `src/diag.rs`, `src/config.rs`. Verify: `cargo test --lib config` passes.
-- [ ] t4: Write the place of the approved text and the check SD943. R: `diagnostics-engineer`. Files: `src/approval.rs`, `src/lifecycle.rs`. Verify: `cargo test --test approved_edit` passes.
-- [ ] t5: Write the stop of `finish`. R: `diagnostics-engineer`. Files: `src/finish.rs`, `src/main.rs`. Verify: `cargo test --test approved_edit` and `cargo test --test finish` pass.
-- [ ] t6: Write the reference pages. R: `docs-editor`. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/commands.md`. Verify: `pre-commit run --all-files` and `cargo test --test docs_links` pass.
-- [ ] t7: Write the guide and the line of the change. R: `docs-editor`. Files: `docs/guides/change.md`, `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
-- [ ] t8: Run the independent check of the finished work with `checker`. R: `checker`. Files: none. Verify: the report has no open high item.
+- [x] t1: Write the cases first, and commit them before the code: each edit of the body of an intent, a spec and a plan, each free edit, the re-approval, the base tree as the approved text, `[rules]` as an error, and the stop of `finish`. R: `test-engineer`. Files: `tests/approved_edit.rs`. Verify: `cargo test --test approved_edit` fails on each new case before t2.
+- [x] t2: Write the form of a body, the first difference and the text of the approval in the history. R: `core-engineer`. Files: `src/approved.rs`, `src/change.rs`, `src/main.rs`. Verify: the unit tests of `approved` pass.
+- [x] t3: Write the code SD943 and its severity. R: `diagnostics-engineer`. Files: `src/diag.rs`, `src/config.rs`. Verify: `cargo test --lib config` passes.
+- [x] t4: Write the place of the approved text and the check SD943. R: `diagnostics-engineer`. Files: `src/approval.rs`, `src/lifecycle.rs`. Verify: `cargo test --test approved_edit` passes.
+- [x] t5: Write the stop of `finish`. R: `diagnostics-engineer`. Files: `src/finish.rs`, `src/main.rs`. Verify: `cargo test --test approved_edit` and `cargo test --test finish` pass.
+- [x] t6: Write the reference pages. R: `docs-editor`. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/commands.md`. Verify: `pre-commit run --all-files` and `cargo test --test docs_links` pass.
+- [x] t7: Write the guide and the line of the change. R: `docs-editor`. Files: `docs/guides/change.md`, `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
+- [x] t8: Run the independent check of the finished work with `checker`. R: `checker`. Files: none. Verify: the report has no open high item.
 - [ ] t9: Run the acceptance pass: `spec-dna next approved-edit` prints the prompt. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 - [ ] t10: Run `spec-dna finish approved-edit --dry-run`, read the diff, then run `spec-dna finish approved-edit`. R: the main session. Files: none. Verify: the dry run passes.
 
