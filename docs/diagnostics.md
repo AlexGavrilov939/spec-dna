@@ -483,9 +483,9 @@ SD943 is new in 0.10.3 ([ADR 0057](adr/0057-an-approved-artifact-does-not-change
 SD943 is in no rule group. It is a warning in `lite`, `standard` and `strict`. A rule `SD943 = "error"` in `[rules]` makes it an error, and `off` turns it off. In the next minor version it becomes an error in `standard` and `strict`. It needs a `[change]` table with a `policy` other than `none`, and a lifecycle base, as SD910 does.
 
 - The approved text:
-  - With `approval = "branch"`: the text at the newest approval commit of the branch. A later approval commit therefore covers each edit before it.
+  - With `approval = "branch"` and a walk of the branch that runs: the text at the newest approval commit of the branch. A later approval commit therefore covers each edit before it. If the walk stops (a shallow clone, or a merge of another branch), the base tree is the approved text, as with `approval = "base"`.
   - Else, and when the branch changed no status: the text in the base tree, if the base tree holds the same status.
-  - A draft, an artifact that SD910 reports, and a change that the branch added and finished have no approved text, so they get no SD943.
+  - A draft, a status that no approval commit set and that the base tree does not hold, and a change that the branch added and finished have no approved text, so they get no SD943. A status that no approval commit set, with the same status in the base tree, leaves the base tree as the approved text.
 - The body is the file without its front matter. A change of `class`, `areas` or another field is no edit of the body. 2 texts are the same when they differ only in line ends, in the spaces at the end of a line, in blank lines, or in the destination of a link.
 - These edits are free, and they give no SD943:
 
@@ -501,8 +501,10 @@ SD943 is in no rule group. It is a warning in `lite`, `standard` and `strict`. A
   A section ends at the next heading of level 1 or 2. A deviation that changes a delta line is not free: the edit of the delta line in `spec.md` gives SD943.
 - The message names the artifact, the place of the approved text (the approval commit or the base tree), the first change, and the way out.
 - The way out: set the artifact to `draft` in a commit, then approve it again with an approval commit. The new approval commit gives the new approved text. Or put the text back. With `approval = "base"` (the only mode of `strict`) the branch has no approval commit that counts: set the artifact to `draft` in a pull request, merge it, and approve it again in a later pull request.
-- `finish` has the same rule for the delta of the spec: it stops, in every profile, when the delta differs from the delta at the newest approval commit in `base..HEAD` ([finish](commands.md#finish), step 3).
+- `finish` has the same rule for the delta of the spec: it stops, in every profile, when the delta differs from the delta at the newest approval commit in `base..HEAD`, the newest commit there that sets the status `approved` if it changes the `status` line and nothing else ([finish](commands.md#finish), step 3).
 - A squash merge puts the approval commits out of the history. After it, SD943 reads the base tree only, and `finish` compares with the base tree, as in 0.10.2.
+- Limits of the free edits: a free section is an ATX heading `## Deviations` or `## Lessons` of level 2 (`### Deviations`, a setext heading and a bold title are text). A delta line under `## Deviations` is not read by SD943, and `finish` still reads it for a change that the branch adds. A task box is free in `Order` only: a box of `Concerns`, a nested box, and the second paragraph of a task that gets an `Actual:` label are text. The title of a link is text. A byte of a file that is not UTF-8 is not compared.
+- A sequence of an approval commit, `draft`, and then `approved` with more changes leaves `finish` with no approval commit to compare with (SD910 reports the last commit in `check`), as in 0.10.2.
 
 ## The acceptance record (SD927 to SD935)
 

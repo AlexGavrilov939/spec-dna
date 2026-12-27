@@ -18,10 +18,10 @@ Decision: a new diagnostic, SD943 `approved-edited`, finds a body that differs f
 
 An artifact is an `intent.md` with the status `accepted`, or a `spec.md` or a `plan.md` with the status `approved`. SD943 reports an artifact that the diff adds or changes when its body differs from the approved text. The approved text is:
 
-1. The text at the newest approval commit of the branch that the head still holds, when `[change] approval = "branch"` and the walk of the branch runs. A later approval commit therefore covers each edit before it.
+1. The text at the newest approval commit of the branch that the head still holds, when `[change] approval = "branch"` and the walk of the branch runs. A later approval commit therefore covers each edit before it. If the walk stops (a shallow clone, or a merge of another branch), the base tree is the approved text, as with `approval = "base"`. A status that no approval commit set (for example, an agent sets `accepted` again after `draft`) leaves the base tree as the approved text.
 2. Else the text in the base tree, when the base tree holds the same status.
 
-An artifact with no approved text (a draft, or an approval that SD910 reports) gets no SD943. A change that the branch added and finished gets none either: SD910 reason 7 reports it.
+An artifact with no approved text (a draft, or a status that no approval commit set and the base tree does not hold) gets no SD943. A change that the branch added and finished gets none either: SD910 reason 7 reports it.
 
 The way out is the one that the tool has: set the artifact to `draft` in a commit, then approve it again with an approval commit. The new approval commit is the new approved text.
 
@@ -52,7 +52,7 @@ SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branc
 
 ### The rule of `finish`
 
-`finish` already refuses a delta that differs from the delta of the base tree. It now also refuses when the delta differs from the delta that the newest approval commit in `base..HEAD` approved. This part works for a change that the branch adds, because for a change that the base tree has, the base tree is the reference. An approval commit here is a commit that changes the `status` line of `spec.md` to `approved` and changes nothing else. This part is an error in every profile, because `finish` is the step that writes requirements. The message says that the delta differs from the approved text, and it gives the way out of SD943: set the spec to `draft`, approve it again, merge it and run `finish` again.
+`finish` already refuses a delta that differs from the delta of the base tree. It now also refuses when the delta differs from the delta that the newest approval commit in `base..HEAD` approved. This part works for a change that the branch adds, because for a change that the base tree has, the base tree is the reference. An approval commit here is the newest commit of `base..HEAD` that sets the status `approved` on `spec.md`, if it changes the `status` line and nothing else. If that commit changes more, `finish` has no approval commit to compare with, and `check` reports the commit with SD910. The compare ignores the destination of a link, as SD943 does. This part is an error in every profile, because `finish` is the step that writes requirements. The message says that the delta differs from the approved text, and it gives the way out of SD943: set the spec to `draft`, approve it again, and run `finish` again.
 
 ### Consequences
 
@@ -63,3 +63,5 @@ SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branc
 - Bad: the front matter is not compared. A change of `class` or `areas` after the approval gives no SD943.
 - Bad: a tool that rewrites an approved body (for example `upgrade` on an old tree) gives SD943 in its branch. The way out is the one above.
 - Bad: `finish` does not read the author of the approval commit that it compares with. SD910 reason 3 reports an approval commit by a person who is not an approver, in the pull request.
+- Bad: the list of free edits is narrow. A free section is an ATX heading of level 2. A box of `Concerns`, a nested box, the second paragraph of a task that gets an `Actual:` label, and the title of a link are text, and a delta line under `## Deviations` is not read by SD943 (`finish` reads it). Each gives a warning or no finding, not a wrong write.
+- Bad: an approval commit, then `draft`, then `approved` with more changes leaves `finish` with no approval commit to compare with. `check` reports the last commit with SD910, and 0.10.2 behaves the same.

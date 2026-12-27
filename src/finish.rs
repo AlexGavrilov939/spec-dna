@@ -1184,23 +1184,33 @@ fn status_problems(ch: &Change, head: &Corpus) -> Vec<String> {
 /// tree does not have was added in this branch: nothing was approved, so there
 /// is nothing to compare.
 fn approved_delta(cx: &Ctx, ch: &Change, base: &Corpus, lines: &[DeltaLine]) -> Vec<Diag> {
-    let texts = |c: &Corpus, ch: &Change| -> Vec<String> {
+    // `links`: the destination of a link is no text, as `spec-dna mv` rewrites it
+    // (a free edit of SD943). The compare with the base tree keeps the text as
+    // 0.10.2 reads it.
+    let texts = |c: &Corpus, ch: &Change, links: bool| -> Vec<String> {
         ch.spec
             .as_ref()
             .map(|a| {
                 change::section_items(&c.docs[a.doc as usize], ItemSection::Delta)
-                    .map(|i| i.text.split_whitespace().collect::<Vec<_>>().join(" "))
+                    .map(|i| {
+                        let text = if links {
+                            crate::parse::strip_link_destinations(&i.text)
+                        } else {
+                            i.text.clone()
+                        };
+                        text.split_whitespace().collect::<Vec<_>>().join(" ")
+                    })
                     .collect()
             })
             .unwrap_or_default()
     };
-    let now = texts(cx.head, ch);
+    let now = texts(cx.head, ch, false);
     // The delta of the base tree. A change that the base tree does not have was
     // added in this branch: nothing was approved, so there is nothing to compare.
     let base_differs = change::collect(base)
         .into_iter()
         .find(|c| c.dir == ch.dir)
-        .is_some_and(|bch| texts(base, &bch) != now);
+        .is_some_and(|bch| texts(base, &bch, false) != now);
     // The delta at the newest approval commit of the history (ADR 0057).
     let history = cx
         .approved_spec
@@ -1213,7 +1223,7 @@ fn approved_delta(cx: &Ctx, ch: &Change, base: &Corpus, lines: &[DeltaLine]) -> 
             let doc = Arc::new(parse(text));
             let corpus = Corpus::build(cx.config, vec![path.clone()], vec![(path, doc)]);
             let approved = change::collect(&corpus).into_iter().next()?;
-            (texts(&corpus, &approved) != now).then(|| sha.clone())
+            (texts(&corpus, &approved, true) != texts(cx.head, ch, true)).then(|| sha.clone())
         });
     if !base_differs && history.is_none() {
         return Vec::new();

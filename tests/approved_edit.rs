@@ -714,3 +714,38 @@ fn finish_does_not_read_an_approval_commit_of_the_base() {
     let (code, out, err) = finish_with(&r);
     assert_eq!(code, 0, "{out}{err}");
 }
+
+#[test]
+fn a_status_that_draft_and_a_non_approver_restore_does_not_hide_an_edit() {
+    // The base approves the intent. The branch sets it to `draft` and an agent sets
+    // it to `accepted` again with a new line: no approval commit made this text, so
+    // the base tree is the approved text.
+    let r = based(&config("standard", BRANCH, ""));
+    step(&r, AGENT, "draft intent", &[(INTENT, &intent("draft"))]);
+    let text = format!("{}\nThe agent adds a line.\n", intent("accepted"));
+    step(&r, AGENT, "accept again", &[(INTENT, &text)]);
+    let line = one(&r);
+    assert!(
+        line.contains("intent.md") && line.contains("the base tree"),
+        "{line}"
+    );
+}
+
+#[test]
+fn finish_does_not_stop_for_the_destination_of_a_link_in_the_delta() {
+    // `spec-dna mv` rewrites the destination of a link in an approved delta.
+    let with = |dest: &str| format!("{ADD_FLUSH} See [the guide](../../requirements/{dest}).");
+    let r = finish_branch();
+    r.write(FSPEC, &fspec("draft", &with("guide.md")));
+    r.commit_as("the link", AGENT);
+    let text = r.read(FSPEC).replace("status: draft", "status: approved");
+    step(&r, APPROVER, "approve spec", &[(FSPEC, &text)]);
+    step(
+        &r,
+        AGENT,
+        "mv",
+        &[(FSPEC, &fspec("approved", &with("handbook.md")))],
+    );
+    let (_, out, err) = finish_with(&r);
+    assert!(past_the_delta(&out, &err), "{out}{err}");
+}

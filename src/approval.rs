@@ -644,8 +644,9 @@ impl Branch {
                 status: s,
                 ..
             }) if s == status => Some(Some(a.commit.as_str())),
-            Some(_) => None,
-            None => (self.base_status(path) == Some(status)).then_some(None),
+            // An entry that no approval commit made leaves the base tree as the
+            // approved text, if the base tree has the status.
+            _ => (self.base_status(path) == Some(status)).then_some(None),
         }
     }
 

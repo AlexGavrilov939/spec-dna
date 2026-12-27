@@ -56,7 +56,7 @@ pub fn body(text: &str) -> Body {
     let mut lines: Vec<(u32, String)> = Vec::new();
     let mut offset = start;
     let first = 1 + text[..start].matches('\n').count() as u32;
-    let (mut skip_to, mut free, mut fence) = (0, false, None::<char>);
+    let (mut skip_to, mut free, mut fence) = (0, false, None::<(char, usize)>);
     for (n, raw) in (first..).zip(text[start..].split_inclusive('\n')) {
         let from = offset;
         offset += raw.len();
@@ -64,21 +64,11 @@ pub fn body(text: &str) -> Body {
             continue;
         }
         let line = raw.trim_end();
-        let trimmed = line.trim_start();
-        let opens = if trimmed.starts_with("```") {
-            Some('`')
-        } else if trimmed.starts_with("~~~") {
-            Some('~')
-        } else {
-            None
+        fence = match (fence, fence_line(line)) {
+            (None, Some((c, n, _))) => Some((c, n)),
+            (Some((c, n)), Some((d, m, true))) if c == d && m >= n => None,
+            (other, _) => other,
         };
-        if let Some(c) = opens {
-            fence = match fence {
-                None => Some(c),
-                Some(f) if f == c => None,
-                other => other,
-            };
-        }
         if fence.is_none() {
             if let Some((level, title)) = heading(line)
                 && level <= 2
@@ -125,6 +115,40 @@ pub fn body(text: &str) -> Body {
             .map(|(n, l)| (n, l.to_string()))
             .collect(),
     }
+}
+
+/// A line that opens or closes a fenced code block: the character of the fence
+/// (a backtick or a tilde), its length, and whether nothing follows it. A fence
+/// can be indented, and it can follow the marker of a list item (`- ` or `1. `).
+/// The text after a backtick fence of an opening line holds no backtick, so
+/// inline code that starts a line is no fence.
+fn fence_line(line: &str) -> Option<(char, usize, bool)> {
+    let mut s = line.trim_start();
+    loop {
+        let rest = s
+            .strip_prefix(['-', '*', '+', '>'])
+            .or_else(|| {
+                let digits = s.trim_start_matches(|c: char| c.is_ascii_digit());
+                (digits.len() < s.len() && digits.len() + 9 > s.len())
+                    .then(|| digits.strip_prefix(['.', ')']))
+                    .flatten()
+            })
+            .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace));
+        match rest {
+            Some(r) => s = r.trim_start(),
+            None => break,
+        }
+    }
+    let c = s.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let n = s.chars().take_while(|x| *x == c).count();
+    if n < 3 {
+        return None;
+    }
+    let after = &s[n..];
+    if c == '`' && after.contains('`') {
+        return None;
+    }
+    Some((c, n, after.trim().is_empty()))
 }
 
 /// An ATX heading: its level and its title.
@@ -261,6 +285,32 @@ mod tests {
             first_change(&body(&t("a.md")), &body(&t("../b/c.md"))),
             None
         );
+    }
+
+    #[test]
+    fn a_fence_in_a_list_item_is_a_fence() {
+        // The close of each form leaves no open fence: a tick and a new free
+        // section after the block are free edits.
+        let forms = [
+            "- ```sh\n  run\n  ```",
+            "1. ```sh\n   run\n   ```",
+            "   ```sh\nrun\n   ```",
+            "````md\n```\n````",
+            "~~~\nrun\n~~~",
+        ];
+        for form in forms {
+            let a =
+                format!("# T\n\n## Order\n\n{form}\n\n- [ ] t1: Do it.\n\n## Proof\n\n{form}\n");
+            let b = a.replace("- [ ] t1", "- [x] t1") + "\n## Deviations\n\n- d1: A step.\n";
+            assert_eq!(first_change(&body(&a), &body(&b)), None, "{form}");
+        }
+    }
+
+    #[test]
+    fn inline_code_at_the_start_of_a_line_is_no_fence() {
+        let a = "# T\n\n```sh``` is a word.\n\n## Order\n\n- [ ] t1: Do it.\n";
+        let b = a.replace("- [ ] t1", "- [x] t1") + "\n## Lessons\n\n- A lesson.\n";
+        assert_eq!(first_change(&body(a), &body(&b)), None);
     }
 
     #[test]
