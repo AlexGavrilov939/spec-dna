@@ -35,7 +35,7 @@ The rules are the rules of [the spec](spec.md). `R:` names the responsible agent
 - [x] t6: Write the reference pages. R: `docs-editor`. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/commands.md`. Verify: `pre-commit run --all-files` and `cargo test --test docs_links` pass.
 - [x] t7: Write the guide and the line of the change. R: `docs-editor`. Files: `docs/guides/change.md`, `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
 - [x] t8: Run the independent check of the finished work with `checker`. R: `checker`. Files: none. Verify: the report has no open high item.
-- [ ] t9: Run the acceptance pass: `spec-dna next approved-edit` prints the prompt. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
+- [x] t9: Run the acceptance pass: `spec-dna next approved-edit` prints the prompt. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 - [ ] t10: Run `spec-dna finish approved-edit --dry-run`, read the diff, then run `spec-dna finish approved-edit`. R: the main session. Files: none. Verify: the dry run passes.
 
 ## Risks
