@@ -33,6 +33,12 @@ pub fn way_out(config: &crate::config::Config) -> &'static str {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Body {
     pub lines: Vec<(u32, String)>,
+    /// The items that a command reads, each with its line and its form: the
+    /// section, the text with no work label and no link destination, and the
+    /// `Files:` and `Verify:` of a task as the reader of tasks gives them. A
+    /// blank line or a line break changes no line of `lines`, but it can change
+    /// what the parser reads, and so it changes this list.
+    pub read: Vec<(u32, String)>,
 }
 
 /// The body of `text` in the form that SD943 compares:
@@ -139,7 +145,15 @@ pub fn body(text: &str) -> Body {
     let stripped = parse::strip_link_destinations(&joined.join("\n"));
     let cut: Vec<&str> = stripped.split('\n').collect();
     let same = cut.len() == lines.len();
+    let mut items: Vec<&parse::ListItem> = parsed
+        .items
+        .iter()
+        .filter(|i| i.section != ItemSection::Deviations)
+        .collect();
+    items.sort_by_key(|i| i.range.start);
+    let read = items.into_iter().map(|i| (i.line, item_form(i))).collect();
     Body {
+        read,
         lines: cut
             .into_iter()
             .enumerate()
@@ -148,6 +162,36 @@ pub fn body(text: &str) -> Body {
             .map(|(n, l)| (n, l.to_string()))
             .collect(),
     }
+}
+
+/// The form of an item that a command reads (see [`Body::read`]).
+fn item_form(item: &parse::ListItem) -> String {
+    let one_line = |t: &str| {
+        parse::strip_link_destinations(t)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let mut form = format!("{} ", item.section as u8);
+    let task = (item.section == ItemSection::Order && item.task.is_some())
+        .then(|| change::parse_task(item))
+        .flatten();
+    match task {
+        Some(t) => {
+            // The labels come from the text of the file, before the cut of the
+            // links, as the reader of tasks takes them.
+            form.push_str(&one_line(&change::without_work_labels(&item.text)));
+            form.push_str(&format!(
+                " | files {:?} {:?} | verify {:?}",
+                t.files, t.files_text, t.verify
+            ));
+        }
+        None => {
+            form.push_str(&one_line(&item.text));
+            form.push_str(if item.nested { " (nested)" } else { "" });
+        }
+    }
+    form
 }
 
 /// The form of a task: the box is open, the work labels are cut, and the
@@ -182,7 +226,22 @@ pub fn first_change(approved: &Body, head: &Body) -> Option<(u32, String)> {
         i += 1;
     }
     if i == approved.lines.len() && i == head.lines.len() {
-        return None;
+        // The same lines: the parser can still read other items from them.
+        let k = (0..approved.read.len().max(head.read.len()))
+            .find(|&k| approved.read.get(k).map(|r| &r.1) != head.read.get(k).map(|r| &r.1))?;
+        return Some(match head.read.get(k) {
+            Some((n, f)) => (
+                *n,
+                format!("(what a command reads from this line changed) {f}"),
+            ),
+            None => (
+                head.read.last().map_or(1, |r| r.0),
+                format!(
+                    "(an item that a command reads is gone) {}",
+                    approved.read[k].1
+                ),
+            ),
+        });
     }
     match head.lines.get(i) {
         // A line that the head has and the approved text does not.
@@ -403,6 +462,33 @@ mod tests {
     }
 
     #[test]
+    fn a_blank_line_or_a_line_break_that_changes_what_is_read_is_a_change() {
+        let d = "- ADD requirements/valves#a: The valve SHALL close.";
+        // A blank line ends an HTML block, so a line inside it becomes a delta line.
+        let a = format!(
+            "# T\n\n## Delta\n\n{d}\n\n<details><summary>x</summary>\n- ADD requirements/valves#b: Evil.\n</details>\n"
+        );
+        let b = a.replace("</summary>\n", "</summary>\n\n");
+        assert_ne!(read(&a), read(&b), "the parser reads a new line");
+        assert!(first_change(&body(&a), &body(&b)).is_some(), "html block");
+        // A line break inside a task puts a label in the scope.
+        let a = "# P\n\n## Order\n\n- [ ] t1: Edit it.\n  - Files: `src/evil.py`\n";
+        let b = "# P\n\n## Order\n\n- [ ] t1: Edit it. Files: `src/evil.py`\n";
+        assert!(first_change(&body(a), &body(b)).is_some(), "task break");
+        // A label in a link title is read by the reader of tasks.
+        let a = "# P\n\n## Order\n\n- [ ] t1: Edit [it](x.md).\n";
+        let b = "# P\n\n## Order\n\n- [ ] t1: Edit [it](x.md \"y Files: `src/evil.py`\").\n";
+        assert!(first_change(&body(a), &body(b)).is_some(), "link title");
+        // A heading that goes changes the section of the item under it.
+        let a = "# T\n\n## Lessons\n\n### Order\n\n#### Delta\n\n#### Notes\n\n- ADD requirements/v#a: Evil.\n";
+        let b = a.replace("#### Notes\n\n", "");
+        assert!(first_change(&body(a), &body(&b)).is_some(), "heading");
+        // A blank line between 2 paragraphs reads nothing new: it stays free.
+        let a = "# T\n\nOne.\nTwo.\n";
+        assert_eq!(first_change(&body(a), &body("# T\n\nOne.\n\nTwo.\n")), None);
+    }
+
+    #[test]
     fn the_class_is_part_of_the_body() {
         let a = "---\nstatus: accepted\nclass: routine\n---\n# T\n\n## Intent\n\nA.\n";
         let b = a.replace("routine", "higher-risk");
@@ -436,6 +522,8 @@ mod tests {
             "## Concerns",
             "## Lessons\n\n## Invariants",
             "## Deviations",
+            "## Delta\n\n<details><summary>x</summary>",
+            "## Lessons\n\n<div>",
         ];
         let marks = ["- ", "* ", "1. ", "> - ", "> * ", "- [ ] ", "  - "];
         for _ in 0..600 {
@@ -474,7 +562,18 @@ mod tests {
                     edited[i].0 = next(heads.len());
                 }
             }
-            let b = build(&edited);
+            let mut b = build(&edited);
+            // A blank line that goes or comes changes no line of the text, but it
+            // can change what the parser reads.
+            if next(3) == 0 {
+                let at: Vec<usize> = b.match_indices('\n').map(|m| m.0).collect();
+                let k = at[next(at.len())];
+                if b[k..].starts_with("\n\n") {
+                    b.replace_range(k..k + 1, "");
+                } else {
+                    b.insert(k, '\n');
+                }
+            }
             if read(&a) != read(&b) {
                 assert!(
                     first_change(&body(&a), &body(&b)).is_some(),

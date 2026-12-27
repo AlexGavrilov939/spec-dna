@@ -8,7 +8,7 @@ Status: accepted under the owner's word of 2026-12-27.
 
 ## Context and Problem Statement
 
-[Issue 305](https://github.com/AlexGavrilov939/spec-dna/issues/305) reports a hole in 0.10.2. After the approval of a spec, a plan or an intent, a later commit can change its body, and `check --base` gives no new diagnostic. SD910 reads the `status` line and the paths in `Files`, and it reads nothing else of an approved artifact. On a synthetic tree, a line added to an approved spec, to an approved plan and to an accepted intent each gave "0 new errors and 0 new warnings" in 0.10.2. So `finish` can apply a delta line that the approver never saw. The first promise of the tool is that the approver sees what is built.
+[Issue 305](https://github.com/AlexGavrilov939/spec-dna/issues/305) reports a hole in 0.10.2. After the approval of a spec, a plan or an intent, a later commit can change its body, and `check --base` gives no new diagnostic. SD910 reads the `status` line and the paths in `Files`, and it reads nothing else of an approved artifact. On a synthetic tree, a line added to each of them gave "0 new errors and 0 new warnings" in 0.10.2. So `finish` can apply a delta line that the approver never saw.
 
 ## Decision Outcome
 
@@ -27,9 +27,9 @@ The way out is the one that the tool has: set the artifact to `draft` in a commi
 
 ### What the body is
 
-SD943 compares everything that a command reads from the artifact, wherever it stands in the file. The body is the file without its front matter, but with the `class` of the front matter, because the gate reads it. The other fields (`areas` and the rest) are not part of the body. Two texts are the same when they differ only in line ends, in the spaces at the end of a line, in blank lines, in the spaces and the line breaks inside a task, or in the destination and the title of a link (`](dest "title")` and `[label]: dest`).
+SD943 compares everything that a command reads from the artifact, wherever it stands in the file. The body is the file without its front matter, but with the `class` of the front matter, because the gate reads it. The other fields (`areas` and the rest) are not part of the body. Two texts are the same when the lines are the same and the items that a command reads are the same. The lines may differ in line ends, in the spaces at the end of a line, in blank lines, in the spaces and the line breaks inside a task, and in the destination and the title of a link (`](dest "title")` and `[label]: dest`).
 
-A command reads each list item of the sections `Delta`, `Interfaces`, `Decisions`, `Concerns`, `Files`, `Follow-ups`, `Order`, `Open questions` and `Invariants`, and the heading that names such a section, in any form that the parser reads (ATX, setext, with marks such as bold). It reads them under a `###` heading, in a quote, and inside the sections `## Deviations` and `## Lessons`. So a line under a free heading is either read by the parser, and then SD943 compares it, or not read, and then `finish` does not apply it.
+A command reads each list item of the sections `Delta`, `Interfaces`, `Decisions`, `Concerns`, `Files`, `Follow-ups`, `Order`, `Open questions` and `Invariants`, and the heading that names such a section, in any form that the parser reads (ATX, setext, with marks such as bold). `Invariants` is a section at level 2 only. A command reads them under a `###` heading, in a quote, and inside the sections `## Deviations` and `## Lessons`. A blank line or a line break can change what the parser reads (it ends an HTML block, or it joins a label to a task) with no change of a line, so SD943 compares the items too. The items of `## Deviations` are free. A list under a free heading is either read as an item, and then SD943 compares it, or not read, and then `finish` does not apply it.
 
 ### The free edits
 
@@ -47,7 +47,7 @@ The edits that are part of doing the work stay free. This list is complete.
 
 ### Severity
 
-SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branch in flight does not break on `upgrade`. A key `SD943 = "error"` in `[rules]` makes it an error. It becomes an error in `standard` and `strict` in 0.11.0, under the amendment of 2026-12-27 to [ADR 0003](0003-distribution.md). The release page of 0.10.3 says so.
+SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branch in flight does not break on `upgrade`. A key `SD943 = "error"` in `[rules]` makes it an error. It becomes an error in `standard` and `strict` in 0.11.0, under the amendment of 2026-12-27 to [ADR 0003](0003-distribution.md).
 
 ### The rule of `finish`
 
@@ -57,9 +57,8 @@ SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branc
 
 - Good: an edit of an approved body shows in `check`, with the first line that changed, and the approver sees the text that is checked.
 - Bad: a squash merge puts the approval commit out of the history, and `finish` reads no commit of the base. After the merge, `finish` has the base tree only, as in 0.10.2, and SD943 in the pull request that holds the approval commit is the only guard.
-- Bad: `check` reads the approved text with 1 more git program when the diff changes an approved artifact.
 - Bad: a tool that rewrites an approved body (for example `upgrade` on an old tree) gives SD943 in its branch.
-- Bad: `finish` does not read the author of the approval commit that it compares with. SD910 reason 3 reports it in the pull request.
-- Bad: a box of `Concerns`, a nested box, and the second paragraph of a task that gets an `Actual:` label are text, and they give a warning. A changed title of a link gives no finding, and `finish` writes it, as in 0.10.2.
+- Bad: a box of each section but `Order`, a nested box, and the second paragraph of a task that gets a `Skip:` or an `Actual:` label are text, and they give a warning. A changed title or destination of a link gives no finding, and `finish` writes it after the merge, as in 0.10.2. For a change that the base has, `finish` stops at such a change.
+- Bad: a paragraph under a `### Files` heading inside a free section is read by `next` only, and SD943 does not compare it. A `spec-dna mv` of a document that a delta links to can stop `finish` with SD914, as in 0.10.2.
 - Bad: an approval commit, then `draft`, then `approved` with more changes of `spec.md` leaves `finish` with no approval commit to compare with, as in 0.10.2.
-- Bad: the proposed [ADR 0043](0043-the-command-audit.md) and `docs/dev/0.9.0.md` name SD943 for `audit-invalid`, which the tool lacks. ADR 0057 takes the number.
+- Bad: the proposed [ADR 0043](0043-the-command-audit.md) names SD943 for `audit-invalid`. ADR 0057 takes the number.
