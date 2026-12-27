@@ -1178,11 +1178,12 @@ fn status_problems(ch: &Change, head: &Corpus) -> Vec<String> {
     why
 }
 
-/// A delta that the base tree did not approve: the base tree has the change,
-/// and its delta differs from the delta of the head. An approved delta must not
-/// change in the pull request of `finish` (design, F3). A change that the base
-/// tree does not have was added in this branch: nothing was approved, so there
-/// is nothing to compare.
+/// A delta that was not approved. The delta of the head differs from the delta
+/// of the base tree (an approved delta must not change in the pull request of
+/// `finish`, design F3), or, if the base tree has no such change or the same
+/// delta, from the delta at the newest approval commit of the branch (ADR 0057).
+/// The compare is on the text of each delta line: a nested line or a paragraph
+/// break of a delta line is a finding of SD943 only.
 fn approved_delta(cx: &Ctx, ch: &Change, base: &Corpus, lines: &[DeltaLine]) -> Vec<Diag> {
     // `links`: the destination of a link is no text, as `spec-dna mv` rewrites it
     // (a free edit of SD943). The compare with the base tree keeps the text as

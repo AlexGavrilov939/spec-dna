@@ -51,14 +51,14 @@ SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branc
 
 ### The rule of `finish`
 
-`finish` already refuses a delta that differs from the delta of the base tree. If the delta is the same as in the base tree, or the base tree has no such change, `finish` also compares it with the delta that the newest approval commit in `base..HEAD` approved, and it refuses a difference. An approval commit here is the newest commit of `base..HEAD` that sets the status `approved` on `spec.md`, if its change to `spec.md` is the `status` line and nothing else (`finish` reads `spec.md` only). Otherwise `finish` has no approval commit to compare with. The compare ignores the destination and the title of a link. This part is an error in every profile, because `finish` is the step that writes requirements. The message gives the way out of SD943. With `approval = "base"`, the new approval comes in a later pull request.
+`finish` already refuses a delta that differs from the delta of the base tree. It compares the text of each delta line: a nested line or a paragraph break of a delta line is a finding of SD943 only. If the delta is the same as in the base tree, or the base tree has no such change, `finish` also compares it with the delta that the newest approval commit in `base..HEAD` approved, and it refuses a difference. An approval commit here is the newest commit of `base..HEAD` that sets the status `approved` on `spec.md`, if its change to `spec.md` is the `status` line and nothing else. Otherwise `finish` has no approval commit to compare with. The compare ignores the destination and the title of a link. This part is an error in every profile, because `finish` is the step that writes requirements. With `approval = "base"`, the new approval comes in a later pull request.
 
 ### Consequences
 
 - Good: an edit of an approved body shows in `check`, with the first line that changed, and the approver sees the text that is checked.
 - Bad: a squash merge puts the approval commit out of the history, and `finish` reads no commit of the base. After the merge, `finish` has the base tree only, as in 0.10.2, and SD943 in the pull request that holds the approval commit is the only guard.
-- Bad: a tool that rewrites an approved body (as `upgrade` can) gives SD943 in its branch.
+- Bad: a tool that rewrites an approved body gives SD943 in its branch.
 - Bad: a box of each section but `Order`, a nested box, and a `Skip:` or `Actual:` label that stands before a later paragraph or code block of its task are text, and they give a warning. A changed title or destination of a link gives no finding (if it holds no task label), and `finish` writes it after the merge, as in 0.10.2. For a change that the base has, `finish` stops at it. A `Skip:` or `Actual:` label on a box item with no task id is text.
-- Bad: a paragraph under a `### Files` heading inside a free section is read by `next` only, and SD943 skips it. A `spec-dna mv` of a document that a delta links to can stop `finish`, as in 0.10.2.
+- Bad: a paragraph under a `### Files` heading inside a free section is read for hints only (`next`, `status` and the text of SD913), and SD943 skips it. A `spec-dna mv` of a document that a delta links to can stop `finish`, as in 0.10.2.
 - Bad: an approval commit, then `draft`, then `approved` with more changes of `spec.md` leaves `finish` with no approval commit to compare with, as in 0.10.2.
 - Bad: the proposed [ADR 0043](0043-the-command-audit.md) names SD943 for `audit-invalid`. ADR 0057 takes the number.
