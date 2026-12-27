@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # An approved artifact does not change in silence: plan
 
