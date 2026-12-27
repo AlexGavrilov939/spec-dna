@@ -37,12 +37,13 @@ pub struct Body {
 
 /// The body of `text` in the form that SD943 compares:
 ///
-/// - no front matter, so a field is no text;
+/// - no front matter, so a field is no text, but the `class`, which the gate reads;
 /// - no end of line, no space at the end of a line and no blank line;
 /// - the task box of an item of `Order` is never ticked, and the labels `Skip:`
 ///   and `Actual:` of a task are cut with their values;
-/// - no section `Deviations` and no section `Lessons`, up to the next heading of
-///   level 1 or 2;
+/// - no prose of a section `Deviations` or `Lessons`, up to the next heading of
+///   level 1 or 2, and no deviation; a list that a command reads (`Delta`,
+///   `Files` and the others), wherever it stands, stays;
 /// - no destination of a link, as `spec-dna mv` rewrites it.
 pub fn body(text: &str) -> Body {
     let start = frontmatter::split(text).map_or(0, |(_, off)| off);
@@ -74,15 +75,40 @@ pub fn body(text: &str) -> Body {
             (c.start as usize, end)
         })
         .collect();
-    // A list under a `Delta` heading is a delta line, also in a free section: the
-    // edit of a delta line is never free (rule 4 of the spec).
-    let deltas: Vec<(usize, usize)> = parsed
+    // The items that a command reads: each item of a section but `Deviations`,
+    // wherever it stands in the file (a list under a `Delta` or a `Files` heading
+    // inside a free section, a quote). A line that such an item touches is
+    // compared. The prose of a free section, and the deviations, are free (ADR
+    // 0057).
+    let mut read: Vec<(usize, usize)> = parsed
         .items
         .iter()
-        .filter(|i| i.section == ItemSection::Delta)
+        .filter(|i| i.section != ItemSection::Deviations)
         .map(|i| (i.range.start as usize, i.range.end as usize))
         .collect();
-    let mut lines: Vec<(u32, String)> = Vec::new();
+    // A heading that names a section of items decides which section the items
+    // under it belong to, so it is read too.
+    read.extend(
+        parsed
+            .chunks
+            .iter()
+            .filter(|c| {
+                ItemSection::from_heading(&c.heading)
+                    .is_some_and(|s| s != ItemSection::Deviations && (!s.is_new() || c.level == 2))
+            })
+            .map(|c| (c.start as usize, c.start as usize + 1)),
+    );
+    // The class is read by the gate, so it is part of the body.
+    let mut lines: Vec<(u32, String)> = parsed
+        .front_matter
+        .as_ref()
+        .and_then(|f| f.get("class"))
+        .map(|(v, line)| match v {
+            frontmatter::Value::Str(c) => (line, format!("class: {}", c.trim())),
+            other => (line, format!("class: {other:?}")),
+        })
+        .into_iter()
+        .collect();
     let mut offset = start;
     let first = 1 + text[..start].matches('\n').count() as u32;
     let mut skip_to = 0;
@@ -90,7 +116,7 @@ pub fn body(text: &str) -> Body {
         let from = offset;
         offset += raw.len();
         let hidden = free.iter().any(|(s, e)| (*s..*e).contains(&from))
-            && !deltas.iter().any(|(s, e)| (*s..*e).contains(&from));
+            && !read.iter().any(|(s, e)| *s < offset && *e > from);
         if from < skip_to || hidden {
             continue;
         }
@@ -309,6 +335,153 @@ mod tests {
         let c = "# T\n\n## Deviations\n\n- ADD requirements/valves#a: The valve SHALL close.\n";
         let d = c.replace("SHALL close", "SHALL open");
         assert_eq!(first_change(&body(c), &body(&d)), None);
+    }
+
+    /// What the commands read from a text: each item of a section but `Deviations`,
+    /// as `finish` and the other commands see it.
+    fn read(text: &str) -> Vec<(u8, String)> {
+        let mut v: Vec<(u8, String)> = parse::parse(text)
+            .items
+            .iter()
+            .filter(|i| i.section != ItemSection::Deviations)
+            .map(|i| {
+                (
+                    i.section as u8,
+                    i.text.split_whitespace().collect::<Vec<_>>().join(" "),
+                )
+            })
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn each_form_that_hid_a_delta_or_a_files_list_is_compared() {
+        let delta = "- ADD requirements/valves#a: The valve SHALL close.";
+        let heads = [
+            "## Deviations\n\n### Delta\n\n",
+            "## Lessons\n\n### Delta\n\n",
+            "## **Deviations**\n\n### **Delta**\n\n",
+            "Deviations\n----------\n\n#### Delta\n\n",
+            "## Deviations\n\n### Files\n\n",
+        ];
+        let wraps = [("", ""), ("> ", "> ")];
+        for head in heads {
+            for (first, rest) in wraps {
+                let line = |t: &str| format!("{first}{t}\n{rest}- nested\n");
+                let a = format!("# T\n\n{head}{}\n## Risks\n\n- A.\n", line(delta));
+                let b = a.replace("SHALL close", "SHALL open");
+                let b2 = a.replace("- nested", "- nested two");
+                for e in [&b, &b2] {
+                    if read(&a) != read(e) {
+                        assert!(
+                            first_change(&body(&a), &body(e)).is_some(),
+                            "{head:?} {first:?}"
+                        );
+                    }
+                }
+                // A line that no command reads stays free.
+                let c = a.replace("## Risks", "Text.\n\n## Risks");
+                if read(&a) == read(&c) {
+                    assert_eq!(first_change(&body(&a), &body(&c)), None, "{head:?}");
+                }
+            }
+        }
+        // The cases that matter, by name.
+        let a = format!("# T\n\n## Deviations\n\n### Delta\n\n> {delta}\n");
+        let b = a.replace("SHALL close", "SHALL open");
+        assert!(first_change(&body(&a), &body(&b)).is_some(), "quote");
+        let a = "# T\n\n## Deviations\n\n### Files\n\n- `src/a.rs` A.\n";
+        let b = format!("{a}- `src/b.rs` B.\n");
+        assert!(first_change(&body(a), &body(&b)).is_some(), "files");
+        // The prose of a free section with a bold or a setext heading is free.
+        let a = "# T\n\n## **Deviations**\n\n- d1: A step.\n\nLessons\n-------\n\nA lesson.\n";
+        let b = a
+            .replace("A step", "Another step")
+            .replace("A lesson", "More");
+        assert_eq!(first_change(&body(a), &body(&b)), None);
+    }
+
+    #[test]
+    fn the_class_is_part_of_the_body() {
+        let a = "---\nstatus: accepted\nclass: routine\n---\n# T\n\n## Intent\n\nA.\n";
+        let b = a.replace("routine", "higher-risk");
+        assert!(first_change(&body(a), &body(&b)).is_some());
+        let c = a.replace("status: accepted", "status: accepted\nareas: [x]");
+        assert_eq!(first_change(&body(a), &body(&c)), None);
+    }
+
+    /// A property of the rule: if the items that a command reads differ between
+    /// an approved text and an edited one, SD943 sees a change. The texts are
+    /// built at random from forms that hid a line in a free section.
+    #[test]
+    fn a_change_of_what_a_command_reads_is_never_free() {
+        let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut next = |n: usize| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((seed >> 33) as usize) % n
+        };
+        let heads = [
+            "## Delta",
+            "## Deviations\n\n### Delta",
+            "## Lessons\n\n#### Delta",
+            "## **Deviations**\n\n### Delta",
+            "Deviations\n----------\n\n### Files",
+            "## Files",
+            "## Deviations\n\n### Files",
+            "## Order",
+            "## Deviations\n\n### Order",
+            "## Concerns",
+            "## Lessons\n\n## Invariants",
+            "## Deviations",
+        ];
+        let marks = ["- ", "* ", "1. ", "> - ", "> * ", "- [ ] ", "  - "];
+        for _ in 0..600 {
+            let mut parts: Vec<(usize, usize, String)> = Vec::new();
+            for _ in 0..(1 + next(4)) {
+                parts.push((
+                    next(heads.len()),
+                    next(marks.len()),
+                    format!("t{}", next(6)),
+                ));
+            }
+            let build = |p: &[(usize, usize, String)]| {
+                let mut t = String::from("---\nstatus: approved\n---\n# T\n\n");
+                for (h, m, x) in p {
+                    t.push_str(&format!(
+                        "{}\n\n{}ADD requirements/v#{x}: Text {x}.\n\n",
+                        heads[*h], marks[*m]
+                    ));
+                }
+                t.push_str("## Risks\n\n- A.\n");
+                t
+            };
+            let a = build(&parts);
+            let mut edited = parts.clone();
+            match next(4) {
+                0 => {
+                    let i = next(edited.len());
+                    edited[i].2 = format!("u{}", next(6));
+                }
+                1 => edited.push((next(heads.len()), next(marks.len()), "n".to_string())),
+                2 => {
+                    edited.remove(next(edited.len()));
+                }
+                _ => {
+                    let i = next(edited.len());
+                    edited[i].0 = next(heads.len());
+                }
+            }
+            let b = build(&edited);
+            if read(&a) != read(&b) {
+                assert!(
+                    first_change(&body(&a), &body(&b)).is_some(),
+                    "a command reads a change that SD943 does not see:\n{a}\n---\n{b}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -755,3 +755,46 @@ fn finish_does_not_stop_for_the_destination_of_a_link_in_the_delta() {
     let (_, out, err) = finish_with(&r);
     assert!(past_the_delta(&out, &err), "{out}{err}");
 }
+
+#[test]
+fn a_delta_or_a_files_list_under_a_free_heading_is_a_finding() {
+    // The forms that hid a line from SD943 in the first builds: a quote under a
+    // `Delta` heading inside `## Deviations`, and a `Files` list there.
+    for add in [
+        "\n## Deviations\n\n### Delta\n\n> - ADD requirements/valves#a: A new rule.\n",
+        "\n## Lessons\n\n### Delta\n\n- ADD requirements/valves#a: A new rule.\n",
+        "\n## Deviations\n\n### Files\n\n- `src/other.py` Another file.\n",
+    ] {
+        let r = flow();
+        let path = if add.contains("### Files") {
+            PLAN
+        } else {
+            SPEC
+        };
+        edit(&r, path, |t| format!("{t}{add}"));
+        let line = one(&r);
+        assert!(
+            line.contains(path.rsplit('/').next().unwrap()),
+            "{add}: {line}"
+        );
+    }
+    // The prose of the same sections stays free.
+    let r = flow();
+    edit(&r, SPEC, |t| {
+        format!("{t}\n## Deviations\n\n- d1 (plan): A step.\n\n## Lessons\n\nA lesson.\n")
+    });
+    none(&r);
+}
+
+#[test]
+fn a_change_of_the_class_is_a_finding() {
+    let r = flow();
+    edit(&r, INTENT, |t| {
+        t.replace("class: higher-risk", "class: routine")
+    });
+    let line = one(&r);
+    assert!(
+        line.contains("intent.md") && line.contains("class: routine"),
+        "{line}"
+    );
+}

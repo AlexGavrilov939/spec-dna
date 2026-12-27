@@ -27,7 +27,9 @@ The way out is the one that the tool has: set the artifact to `draft` in a commi
 
 ### What the body is
 
-The body is the file without its front matter, so a change of `class`, `areas` or any other field is not an edit of the body. Two texts are the same when they differ only in line ends, in the spaces at the end of a line, in blank lines, in the spaces and the line breaks inside a task, or in the destination of a link (`](dest)` and `[label]: dest`).
+SD943 compares everything that a command reads from the artifact, wherever it stands in the file. The body is the file without its front matter, but with the `class` of the front matter, because the gate reads it. The other fields (`areas` and the rest) are not part of the body. Two texts are the same when they differ only in line ends, in the spaces at the end of a line, in blank lines, in the spaces and the line breaks inside a task, or in the destination and the title of a link (`](dest "title")` and `[label]: dest`).
+
+A command reads each list item of the sections `Delta`, `Interfaces`, `Decisions`, `Concerns`, `Files`, `Follow-ups`, `Order`, `Open questions` and `Invariants`, and the heading that names such a section, in any form that the parser reads (ATX, setext, with marks such as bold). It reads them under a `###` heading, in a quote, and inside the sections `## Deviations` and `## Lessons`. So a line under a free heading is either read by the parser, and then SD943 compares it, or not read, and then `finish` does not apply it.
 
 ### The free edits
 
@@ -38,32 +40,26 @@ The edits that are part of doing the work stay free. This list is complete.
 | The task box of an item of `Order`, ticked or not | The plan is a to-do list, and `finish` needs each box ticked. |
 | A `Skip:` label on a task, with its text | A task is closed with `Skip:` instead of a tick. |
 | An `Actual:` label on a task, with its text | The builder writes the real hours after the work. |
-| The section `## Deviations` | The builder writes there the differences between the plan and the work. |
-| The section `## Lessons` | The builder writes there what the change taught. |
+| The prose and the items of `## Deviations` and of `## Lessons` | The builder writes there the differences from the plan and what the change taught. A list that a command reads stays compared. |
 | The destination of a link | `spec-dna mv` rewrites the links to a document that it moves. |
 
-`finish` writes nothing in an artifact.
-
-A deviation is free as text. A deviation that changes a delta line is not free: the edit of the delta line in `spec.md` is a change of the body of the spec, and SD943 reports it. The `Files` of a plan and the lines of a delta are not on the list.
+`finish` writes nothing in an artifact. A deviation that changes a delta line is not free: the line is a delta line, and SD943 reports it.
 
 ### Severity
 
-SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branch in flight does not break on `upgrade` ([ADR 0003](0003-distribution.md): a new rule is a warning). A key `SD943 = "error"` in `[rules]` makes it an error. The plan is that it becomes an error in `standard` and `strict` in the next minor version, and the release page of 0.10.3 says so.
+SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branch in flight does not break on `upgrade`. A key `SD943 = "error"` in `[rules]` makes it an error. It becomes an error in `standard` and `strict` in 0.11.0, under the amendment of 2026-12-27 to [ADR 0003](0003-distribution.md). The release page of 0.10.3 says so.
 
 ### The rule of `finish`
 
-`finish` already refuses a delta that differs from the delta of the base tree. It now also refuses when the delta differs from the delta that the newest approval commit in `base..HEAD` approved. This part is for a change that the branch adds. For a change that the base tree has, the base tree is the reference. An approval commit here is the newest commit of `base..HEAD` that sets the status `approved` on `spec.md`, if its change to `spec.md` is the `status` line and nothing else (`finish` reads `spec.md` only). If that commit changes more of `spec.md`, `finish` has no approval commit to compare with. The compare ignores the destination of a link, as SD943 does. This part is an error in every profile, because `finish` is the step that writes requirements. The message says that the delta differs from the approved text, and it gives the way out of SD943: set the spec to `draft`, approve it again, and run `finish` again. With `approval = "base"`, the way out has a later pull request for the new approval.
+`finish` already refuses a delta that differs from the delta of the base tree. If the delta is the same as in the base tree, or the base tree has no such change, `finish` also compares it with the delta that the newest approval commit in `base..HEAD` approved, and it refuses a difference. An approval commit here is the newest commit of `base..HEAD` that sets the status `approved` on `spec.md`, if its change to `spec.md` is the `status` line and nothing else (`finish` reads `spec.md` only). Otherwise `finish` has no approval commit to compare with. The compare ignores the destination and the title of a link. This part is an error in every profile, because `finish` is the step that writes requirements. The message gives the way out of SD943. With `approval = "base"`, the new approval comes in a later pull request.
 
 ### Consequences
 
-- Good: an edit of an approved body shows in `check`, with the first line that changed.
-- Good: the reference is the approval commit, so the approver sees the text that is checked.
+- Good: an edit of an approved body shows in `check`, with the first line that changed, and the approver sees the text that is checked.
 - Bad: a squash merge puts the approval commit out of the history, and `finish` reads no commit of the base. After the merge, `finish` has the base tree only, as in 0.10.2, and SD943 in the pull request that holds the approval commit is the only guard.
 - Bad: `check` reads the approved text with 1 more git program when the diff changes an approved artifact.
-- Bad: the front matter is not compared. A change of `class` or `areas` after the approval gives no SD943.
 - Bad: a tool that rewrites an approved body (for example `upgrade` on an old tree) gives SD943 in its branch.
-- Bad: `finish` does not read the author of the approval commit that it compares with. SD910 reason 3 reports an approval commit by a person who is not an approver, in the pull request.
-- Bad: the list of free edits is narrow. A free section is an ATX heading of level 2. A box of `Concerns`, a nested box, and the second paragraph of a task that gets an `Actual:` label are text, and they give a warning. A list under a `Delta` heading is compared also inside a free section, and a line `- ADD ...` under `## Deviations` with no `Delta` heading is no delta line, so it is free. A changed title of a link, `[a](b "title")`, gives no finding, and `finish` writes it, as in 0.10.2.
+- Bad: `finish` does not read the author of the approval commit that it compares with. SD910 reason 3 reports it in the pull request.
+- Bad: a box of `Concerns`, a nested box, and the second paragraph of a task that gets an `Actual:` label are text, and they give a warning. A changed title of a link gives no finding, and `finish` writes it, as in 0.10.2.
 - Bad: an approval commit, then `draft`, then `approved` with more changes of `spec.md` leaves `finish` with no approval commit to compare with, as in 0.10.2.
-- Bad: [ADR 0003](0003-distribution.md) allows a new error only in a major release. The owner chose an error in `standard` and `strict` in the next minor version for SD943 (2026-12-27). ADR 0003 stays as it is.
 - Bad: the proposed [ADR 0043](0043-the-command-audit.md) and `docs/dev/0.9.0.md` name SD943 for `audit-invalid`, which the tool lacks. ADR 0057 takes the number.

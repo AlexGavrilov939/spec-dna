@@ -135,3 +135,7 @@ The owner made the repository public and started phase 2 with release 0.4.0. Git
 
   A rollback reverts the commit and installs the earlier version.
 - Dispatch shim. Phase 2 has no dispatch shim. A tool manager such as mise or aqua can keep several versions for each project at the same time. The pin mismatch message gives the URL and the sum of the pinned binary, and a download replaces a build from source. A shim adds a second executable, a version directory and a PATH rule on 3 operating systems, and it needs its own verification. A new amendment can add a shim when a consumer needs one.
+
+### 2026-12-27: a new error in a minor release before 1.0
+
+Before 1.0, a minor release may make a rule an error in `standard` and `strict` when the rule closes a way past the gate and was a warning for the one release before. The release page of that release names the release that makes it an error. `lite` keeps the warning. Each other new rule becomes an error only in a major release. SD943 ([ADR 0057](0057-an-approved-artifact-does-not-change-in-silence.md)): a warning in 0.10.3, an error in `standard` and `strict` in 0.11.0.
