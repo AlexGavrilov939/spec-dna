@@ -1,0 +1,133 @@
+format = 2
+change = "approved-edit"
+scope = ["CHANGELOG.md", "docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md", "docs/commands.md", "docs/diagnostics.md", "docs/guides/change.md", "docs/profiles.md"]
+paths = ["src/approval.rs", "src/approved.rs", "src/change.rs", "src/config.rs", "src/diag.rs", "src/finish.rs", "src/lifecycle.rs", "src/main.rs", "tests/approved_edit.rs", "tests/git_count.rs"]
+tree = "6b197b388af3b05b"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "98ee3c918555cfdf"
+session = "6755aefb-e053-481b-9bde-2af10729128a"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "The 3 edits of issue 305 on a synthetic tree, each alone, all in 1 commit, and with no commit: 1 warning SD943 for each artifact. 0.10.2 gives 0 new errors and 0 new warnings on the same tree."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The free edits of a plan: tick, untick, `Skip:`, `Actual:`, `## Deviations`, `## Lessons`, the destination of a link, line ends and spaces at the end of a line. None gives SD943."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A `### Delta` heading with an ADD line under `## Deviations` or `## Lessons` of an approved spec. `check` gives no SD943. `finish` stops in the branch, but after a squash merge in the profile `lite` it applies the ADD line."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "White space inside a task of `Order`: a new line break in the text of the task, and another indent in a code block of the task. The texts say that each other edit gives SD943, and `check` gives none."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Edits that are not free: the text, `Files:`, `Verify:` and nested items of a task, a nested box, `### Deviations`, a new section after a free section, a comment, the label of a link, a removed definition. Each gives 1 SD943."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The way out with `approval = \"branch\"`: `draft`, then a new approval commit, clears SD943 and the stop of `finish`. With `approval = \"base\"`, a new approval commit in the branch does not count, as the text says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The severity: a warning in `lite` and `standard`, `SD943 = \"error\"` gives exit code 1, `off` removes it, `changes = \"off\"` does not change it, and the policy `none` gives no SD943. The tests cover `strict`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`finish` with an edited delta after an approval commit stops at step 3 with SD914 in `lite` and `standard`, with `approval = \"base\"`, in a project in a subfolder of the repository, and with SD914 `off`. 0.10.2 passes step 3."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`finish` after a squash merge, after a new approval in the base that a merge brings into the branch, for a change that the base tree approves, and after `draft` then `approved` with more changes: as the texts say, and as in 0.10.2."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Odd histories: a merge of another branch, a base that moved, a renamed folder, a deleted folder, a file that is not UTF-8, a staged edit. No stop of the program, and the other diagnostics are those of 0.10.2."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`spec-dna mv` of a document and of a requirement that an approved spec names: no SD943."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "470 random trees against 0.10.2: 120 with the random check of the builder and a new seed, and 350 with random Markdown (fences, comments, HTML, tabs, letters outside ASCII). No panic, and no difference in the other diagnostics."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `approved_edit` (30), `finish` (123), `git_count`, `docs_links` and `changelog` pass. The pre-commit hooks, `cargo fmt --check` and `cargo clippy` pass. `check --base origin/master` gives 0 new errors and 0 new warnings."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: the full `cargo test` did not finish here. A time limit stopped it after 38 test binaries: 2861 passed and 1 failed. The failed unit test of `src/upgrade.rs` needs a folder outside git, and it passes with `GIT_CEILING_DIRECTORIES`."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/approved.rs"
+line = 64
+text = "A `### Delta` heading (each level from 3) under `## Deviations` or `## Lessons` of an approved `spec.md` hides delta lines from SD943. The body cuts the free section up to the next heading of level 1 or 2, but `ItemSection::from_heading` reads `Delta` at each level. So `check` gives no SD943, and after a squash merge `finish` writes the requirement: seen in `lite`, with `### Delta` and with `#### Delta`. This breaks rule 4 of the spec (an edit of a delta line is not free). It also makes a sentence untrue in CHANGELOG.md (line 9), ADR 0057 (line 66) and docs/diagnostics.md (line 506): a delta line under `## Deviations` is neither compared nor applied. `finish` compares and applies it. 0.10.2 also applies the line, so the behaviour is not worse. The untrue sentence and the broken rule make this a blocker."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/approved.rs"
+line = 133
+text = "Rule 4 of the spec says that each other edit of the body gives SD943, and ADR 0057 says that its list of free edits is complete. Both are untrue for a task of `Order`. `task_form` joins all words of the item with 1 space, so a new line break in the text and a changed indent in a nested list or in a code block of the task give no SD943. Rule 3 names only line ends, spaces at the end of a line, blank lines and link destinations. The effect is small: no word of the task can change. It is a blocker only because the texts are untrue."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/approved.rs"
+line = 121
+text = "`whole.find(text)` looks for the text of the task from the start of the item, so it can find it in the marker or in the box. The task `- [ ] x` gives a false SD943 when it is ticked, with the text `- [ ] x ] x` in the message. Only a task text that is a part of `- [x] ` does this."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md"
+line = 51
+text = "The ADR plans SD943 as an error in the next minor version. The accepted ADR 0003 says that a new rule becomes an error only in a major release. ADR 0057 cites ADR 0003 for the warning, and it does not say that it departs from this part."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md"
+line = 51
+text = "The ADR says that the release page of 0.10.3 names the plan for the severity. That page is not in the tree. The release must write it, or the sentence is untrue in the release."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/diag.rs"
+line = 187
+text = "ADR 0043 (status `proposed`) and docs/dev/0.9.0.md give the code SD943 to `audit-invalid`. No binary has that code. The 2 texts now name another meaning for a code that ships."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/approved-edit/plan.md"
+text = "The known limits name 2 tests that fail when `TMPDIR` is in a repository. A third does too: `a_plan_error_of_the_base_is_exit_code_3_and_names_the_base_and_the_pin` in src/upgrade.rs. The change does not touch it."
