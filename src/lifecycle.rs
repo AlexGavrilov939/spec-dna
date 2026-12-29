@@ -2760,11 +2760,15 @@ fn approval_missing(
 /// SD943: the body of an `accepted` intent, or of an `approved` spec or plan,
 /// that the diff adds or changes differs from the text that its approval
 /// approved (ADR 0057). The approved text is the text at the newest approval
-/// commit of the branch ([`Branch::approved_text_at`]), or the text of the base
-/// tree. The comparison is `approved::body`: the front matter, the edits that
+/// commit of the branch ([`Branch::approved_text_at`]; with a merge commit of
+/// another branch, of its first-parent line), or the text of the base tree. The
+/// comparison is `approved::body`: the front matter, the edits that
 /// are part of doing the work and the form of the lines do not count.
 fn approved_edited(ctx: &Ctx, changes: &[DiffChange], branch: Option<&Branch>) -> Vec<Diag> {
-    let walk = branch.filter(|b| b.stopped().is_none());
+    // A merge commit of another branch stops SD910, but not this rule: the
+    // approval commits of the first-parent line of the branch still give the
+    // approved text.
+    let walk = branch.filter(|b| b.has_text_walk());
     // The artifact, its name, its status, and the approval commit (`None`: the
     // base tree) that holds its approved text.
     let mut items: Vec<(&Doc, &str, &str, Option<String>)> = Vec::new();
