@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Fixed: SD943 is reported when a merge commit of another branch stops SD910 (reason 6). In 0.10.3 that stop hid SD943: the branch gave only SD910 errors, one for each changed path, and the edit of the approved body was not named. Now SD943 reads the approval commits of the first-parent line of the branch. The lines of SD910 stay as they are. An approval commit that only the merged branch brings does not count, and a shallow clone (reason 5) can still hide SD943.
+
 ## [0.10.3] - 2026-12-27
 
 0.10.3 closes the hole of issue 305: SD943 reports a body of an approved spec, plan or accepted intent that changed after its approval. SD943 is a warning in every profile now, and it becomes an error in `standard` and `strict` in 0.11.0. It also fixes the warning of `accept --brief`. [Full notes](docs/releases/0.10.3.md).

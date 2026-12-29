@@ -62,3 +62,15 @@ SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branc
 - Bad: a paragraph under a `### Files` heading inside a free section is read for hints only (`next`, `status`, SD913, SD915), and SD943 skips it. A `spec-dna mv` of a document that a delta links to can stop `finish`, as in 0.10.2.
 - Bad: an approval commit, then `draft`, then `approved` with more changes of `spec.md` leaves `finish` with no approval commit to compare with, as in 0.10.2.
 - Bad: the proposed [ADR 0043](0043-the-command-audit.md) names SD943 for `audit-invalid`. ADR 0057 takes the number.
+
+## Amendments
+
+### 2026-12-30: a merge commit of another branch
+
+This amendment replaces the sentence of rule 1 of "The rule of SD943" that says: if the walk stops (a shallow clone, or a merge of another branch), the base tree is the approved text. In 0.10.3 the merge of another branch stopped SD943 as it stops SD910 (reason 6). A branch that approved a spec, took in another branch and then edited the spec got SD910 errors and no SD943.
+
+- A shallow clone (reason 5) still stops the walk of SD943. The base tree is the approved text.
+- A merge commit of another branch (reason 6) does not stop SD943. The approved text is the text at the newest approval commit of the first-parent line of the branch: the tip of `base..HEAD`, its first parent, and so on. A merge commit sets no approval. An edit that comes with the merged branch is an edit of the artifact.
+- An approval commit that only the merged branch brings does not count, as SD910 does not count it. A status that only the merged branch approved has no approved text, and it gets no SD943. This is a limit.
+- An artifact that no approval commit of an approver approved (SD910 reasons 2, 3 and 4), and a change that the branch finished (reason 7), still have no approved text.
+- SD910 does not change: it reports the same lines for the same tree.
