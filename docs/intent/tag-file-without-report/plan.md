@@ -25,11 +25,11 @@ status: approved
 
 ## Order
 
-- [ ] t1: Write the tests of SD626, and see them fail. Files: `tests/evidence_reports.rs`. Verify: `cargo test --test evidence_reports tag_file` fails for SD626 only.
-- [ ] t2: Add the code SD626 with its profile row and its group. Files: `src/diag.rs`, `src/config.rs`. Verify: `cargo test config` passes.
-- [ ] t3: Compute `unreported` in `bind_covers`, and give the diagnostics. Files: `src/evidence.rs`, `src/upgrade.rs`, `src/finish.rs`. Verify: `cargo build` passes.
-- [ ] t4: Call the diagnostics, and gate SD626 in the diff mode. Files: `src/check.rs`, `src/main.rs`, `tests/git_count.rs`. Verify: `cargo test --test evidence_reports` and `cargo test --test git_count` pass.
-- [ ] t5: Print the note of SD626 at `finish`. Files: `src/finish.rs`. Verify: the test of `finish` passes.
+- [x] t1: Write the tests of SD626, and see them fail. Files: `tests/evidence_reports.rs`. Verify: `cargo test --test evidence_reports tag_file` fails for SD626 only.
+- [x] t2: Add the code SD626 with its profile row and its group. Files: `src/diag.rs`, `src/config.rs`. Verify: `cargo test config` passes.
+- [x] t3: Compute `unreported` in `bind_covers`, and give the diagnostics. Files: `src/evidence.rs`, `src/upgrade.rs`, `src/finish.rs`. Verify: `cargo build` passes.
+- [x] t4: Call the diagnostics, and gate SD626 in the diff mode. Files: `src/check.rs`, `src/main.rs`, `tests/git_count.rs`. Verify: `cargo test --test evidence_reports` and `cargo test --test git_count` pass.
+- [x] t5: Print the note of SD626 at `finish`. Files: `src/finish.rs`. Verify: the test of `finish` passes.
 - [ ] t6: Write the pages of the codes. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/config.md`. Verify: `pre-commit run --all-files` passes.
 - [ ] t7: Write the pages of the commands and of the reports. Files: `docs/commands.md`, `docs/test-report.md`, `docs/guides/test-reports.md`. Verify: `pre-commit run --all-files` passes.
 - [ ] t8: Write the row of the change guide and the line of the changelog. Files: `docs/guides/change.md`, `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.

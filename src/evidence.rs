@@ -47,6 +47,10 @@ pub struct Cover {
     /// The detail of the bind: the test, the reason for no case, and the
     /// strength. `None` when `proof` is `None`.
     pub bind: Option<Bind>,
+    /// True if the tag binds no case, and no case of a fresh report names its
+    /// file (`bind_covers`). SD626 reads it. It is `false` for a partial tag,
+    /// and where the reports are not read.
+    pub unreported: bool,
 }
 
 /// The result of the bind of a tag to the test cases of the reports.
@@ -629,6 +633,7 @@ pub fn load(
                 case: t.case,
                 proof: None,
                 bind: None,
+                unreported: false,
             });
         }
     }
@@ -4302,6 +4307,27 @@ struct Names<'t> {
     naming: OnceCell<Naming<'t>>,
 }
 
+/// What the cases of the reports name (`Binder::named_places`).
+#[derive(Default)]
+pub struct Named<'a> {
+    files: HashSet<&'a str>,
+    /// The `classname` of a case that is one word: it can be the stem of a test
+    /// file, or the name of the folder of a Go package.
+    words: HashSet<&'a str>,
+}
+
+impl Named<'_> {
+    /// True if a case names the file `path`: by its path or its locator, or by a
+    /// word that is the stem of the file or the name of its folder.
+    pub fn names(&self, path: &str) -> bool {
+        let name = base_name(path);
+        let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+        self.files.contains(path)
+            || self.words.contains(stem)
+            || self.words.contains(base_name(folder_of(path)))
+    }
+}
+
 /// The files of the code tree by the names that a locator can give them.
 #[derive(Default)]
 struct Naming<'t> {
@@ -6531,6 +6557,28 @@ impl<'a> Binder<'a> {
         out
     }
 
+    /// What the cases of the reports name, for SD626: the files that a `file` or a
+    /// full locator of a case names, and the words that a case has as its
+    /// `classname`. A title and a case with no `classname` name nothing.
+    pub fn named_places(&self, read: Read) -> Named<'a> {
+        let mut out = Named::default();
+        let cases: &'a [Case] = self.cases;
+        for case in cases {
+            if let Some(file) = &case.file {
+                out.files
+                    .extend(self.names.files_of_path(&report_path(file)));
+            } else if let Some(cn) = case.classname.as_deref() {
+                if matches!(locator(cn, &case.name), Locator::Word) {
+                    out.words.insert(cn);
+                } else {
+                    out.files
+                        .extend(self.named_files(case, read).iter().copied());
+                }
+            }
+        }
+        out
+    }
+
     /// The Go module of the test files of a folder, found once.
     fn go_module_of(&self, folder: &str, read: Read) -> Option<GoModule> {
         if let Some(known) = self.go_module_by_folder.borrow().get(folder) {
@@ -8458,6 +8506,8 @@ pub fn bind_covers(root: &std::path::Path, covers: &mut [Cover], reads: &Reads) 
     }
     let binder = Binder::new(&reads.cases, &reads.paths).with_test_files(&reads.in_tree);
     let mut texts: HashMap<String, Option<String>> = HashMap::new();
+    // What the cases name: read once, for the first tag that binds no case.
+    let mut named: Option<Named> = None;
     for cv in covers.iter_mut().filter(|c| !c.partial) {
         // The stamp covers the code tree only (design 0.8.1, D85).
         if !reads.in_tree.contains(&cv.path) {
@@ -8494,6 +8544,10 @@ pub fn bind_covers(root: &std::path::Path, covers: &mut [Cover], reads: &Reads) 
             cv.case.as_deref(),
             &read,
         );
+        cv.unreported = proof == Proof::Unbound
+            && !named
+                .get_or_insert_with(|| binder.named_places(&read))
+                .names(&cv.path);
         cv.proof = Some(proof);
         cv.bind = Some(bind);
     }
@@ -8711,6 +8765,71 @@ pub fn group_tag_diags(c: &Corpus) -> Vec<Diag> {
             }
         })
         .collect()
+}
+
+/// SD626 (0.10.4): each test file whose full `covers:` tags all bind no case, and
+/// that no case of a fresh report names (`Cover::unreported`). One diagnostic for
+/// each file, on the line of its first tag that names a requirement that the
+/// reports check: an active requirement of the tree with no `verified-by`. The
+/// message lists the ids of these requirements. A file that a report names, and
+/// where no case binds to a tag, has SD616 or SD617, so it has no SD626. Only the
+/// head tree has a bind, and only when the reports are read (`bind_covers`). The
+/// caller applies the severity and the gate.
+pub fn tag_file_diags(c: &Corpus) -> Vec<Diag> {
+    let mut order: Vec<&str> = Vec::new();
+    let mut by_file: HashMap<&str, Vec<&Cover>> = HashMap::new();
+    for cv in c.covers.iter().filter(|cv| !cv.partial) {
+        by_file
+            .entry(cv.path.as_str())
+            .or_insert_with(|| {
+                order.push(cv.path.as_str());
+                Vec::new()
+            })
+            .push(cv);
+    }
+    let mut out = Vec::new();
+    for path in order {
+        let tags = &by_file[path];
+        if !tags.iter().all(|cv| cv.unreported) {
+            continue;
+        }
+        let mut ids: Vec<String> = Vec::new();
+        let mut line = u32::MAX;
+        for cv in tags {
+            let Res::Found(d, Some(key), true) = c.resolve(&cv.target) else {
+                continue;
+            };
+            let doc = &c.docs[d as usize];
+            let Some(r) = doc.req(&key) else { continue };
+            if !needs_evidence(doc)
+                || !doc.verified_by.is_empty()
+                || !doc.parsed.reqs[r].verified_by.is_empty()
+            {
+                continue;
+            }
+            ids.push(format!("{}#{key}", doc.id));
+            line = line.min(cv.line);
+        }
+        ids.sort();
+        ids.dedup();
+        if ids.is_empty() {
+            continue;
+        }
+        let list: Vec<String> = ids.iter().map(|i| format!("`{i}`")).collect();
+        out.push(Diag {
+            path: path.to_string(),
+            line,
+            code: Code::TagFileWithoutReport,
+            doc: path.to_string(),
+            target: ids.join(", "),
+            message: format!(
+                "no case of a fresh report names the test file, so the tags of {} bind no case; make the tests of the file write a report that `[evidence] reports` matches, or add `<!-- verified-by: <path> -->` for a check by a person",
+                list.join(", ")
+            ),
+            severity: Code::TagFileWithoutReport.severity(),
+        });
+    }
+    out
 }
 
 /// The first failed bound case of the proofs of a requirement: its place in
@@ -10997,6 +11116,7 @@ mod tests {
                 case: None,
                 proof: None,
                 bind: None,
+                unreported: false,
             });
             for name in ["a", "b"] {
                 cases.push(case(
@@ -11077,6 +11197,7 @@ mod tests {
             case: None,
             proof: None,
             bind: None,
+            unreported: false,
         };
         let mut covers = [mk(false), mk(true)];
         bind_covers(

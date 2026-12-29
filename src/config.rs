@@ -1438,6 +1438,9 @@ impl Profile {
             // an error where SD616 is a warning. A rule for the group `reports`
             // or for the code sets it down.
             "SD624" => (None, Some(E), Some(E)),
+            // A test file with a tag that no report names (0.10.4). A new rule is
+            // a warning (ADR 0003).
+            "SD626" => (None, Some(W), Some(W)),
             // The proof levels and the proof debt (design 0.8.0, D2). Off in
             // `lite`. SD618 and SD619 run on a marker, and SD620 on the key
             // `reliable-for`.
@@ -1503,6 +1506,7 @@ pub const GROUPS: [(&str, &[&str]); 13] = [
         "reports",
         &[
             "SD613", "SD614", "SD615", "SD616", "SD617", "SD621", "SD622", "SD623", "SD624",
+            "SD626",
         ],
     ),
     ("proof", &["SD618", "SD619", "SD620"]),
@@ -3393,7 +3397,7 @@ rules = { lint = "error" }
         assert!(c.evidence_tree_exclude.is_empty());
         let e = Config::parse(&text("reports = \"out.xml\"")).unwrap_err();
         assert!(e.contains("evidence.reports"), "{e}");
-        // The group `reports` is a rule group: it sets SD613 to SD617, SD621 to SD624, and the
+        // The group `reports` is a rule group: it sets SD613 to SD617, SD621 to SD624 and SD626, and the
         // group `evidence` does not.
         let on = |rule: &str, p: &str| {
             Config::parse(&format!(
@@ -5114,9 +5118,9 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
                 .collect();
             assert_eq!(groups, ["reports"], "{}", code.code());
         }
-        // SD613 to SD617, SD621 (its row has a test of its own), SD622, SD623
-        // and SD624 (its row has a test of its own).
-        assert_eq!(Code::REPORT_CODES.len(), 9);
+        // SD613 to SD617, SD621 (its row has a test of its own), SD622, SD623,
+        // SD624 (its row has a test of its own) and SD626.
+        assert_eq!(Code::REPORT_CODES.len(), 10);
     }
 
     #[test]
@@ -5178,12 +5182,16 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
     }
 
     #[test]
-    fn the_profile_rows_of_sd623_and_sd649_are_in_their_groups() {
+    fn the_profile_rows_of_sd623_sd626_and_sd649_are_in_their_groups() {
         use Severity::{Error as E, Warning as W};
         // Design 0.8.2, D106 and item 4: off in `lite`, a warning in the 2 other
         // profiles. SD623 is in the group `reports` and SD649 in the group
         // `rollup`, each in no other group.
-        for (name, group) in [("SD623", "reports"), ("SD649", "rollup")] {
+        for (name, group) in [
+            ("SD623", "reports"),
+            ("SD626", "reports"),
+            ("SD649", "rollup"),
+        ] {
             let code = Code::from_code(name).unwrap_or_else(|| panic!("the code {name} exists"));
             assert_eq!(code.severity(), W, "{name}");
             for (profile, want) in [("lite", None), ("standard", Some(W)), ("strict", Some(W))] {

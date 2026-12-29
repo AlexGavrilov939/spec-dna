@@ -7415,8 +7415,7 @@ fn finish_stops_on_sd623_where_a_rule_makes_it_an_error() {
 // SD626: a test file with a `covers:` tag that no report names.
 
 /// The tags of a shell test: the file has no test that a report can name.
-const SH_TAGS: &str =
-    "#!/bin/sh\n# covers: requirements/valves#close\n# covers: requirements/valves#flush\nset -e\ntest 1 = 1\n";
+const SH_TAGS: &str = "#!/bin/sh\n# covers: requirements/valves#close\n# covers: requirements/valves#flush\nset -e\ntest 1 = 1\n";
 
 /// The pytest file that proves `close` and `flush`, and that the report names.
 const PY_PROOF: &str = "# covers: requirements/valves#flush\n# covers: requirements/valves#close\ndef test_closes_on_timeout():\n    assert True\n";
@@ -7436,7 +7435,10 @@ fn shell_pr_with_report(profile: &str, rules: &str, name: &str, text: &str) -> R
         profile,
         rules,
         REPORTS,
-        &[("tests/test_valves.py", PY_PROOF), ("tests/valve.sh", SH_TAGS)],
+        &[
+            ("tests/test_valves.py", PY_PROOF),
+            ("tests/valve.sh", SH_TAGS),
+        ],
     );
     r.write(&format!("reports/{name}"), text);
     stamp(&r);
@@ -7497,12 +7499,26 @@ fn a_tag_file_that_a_report_names_gives_no_sd626() {
     let r = shell_pr_with_report("standard", "", "r.txt", lines_report);
     let (_, out) = check(&r, &["--all"]);
     assert!(!has(&out, "SD626"), "{out}");
+    // A case with one word as its `classname`: the word is the stem of the file.
+    let word = junit(
+        "runner",
+        &[
+            ("tests.test_valves", "test_closes_on_timeout", ""),
+            ("valve", "check", ""),
+        ],
+    );
+    let r = shell_pr_with_report("standard", "", "junit.xml", &word);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626"), "{out}");
     // A file that a report names, where no case binds to the tag: SD616 or SD617
     // say it, and SD626 does not double them.
     let r = pr(
         "standard",
         REPORTS,
-        &[("tests/valve.sh", "#!/bin/sh\n# covers: requirements/valves#close\ntrue\n")],
+        &[(
+            "tests/valve.sh",
+            "#!/bin/sh\n# covers: requirements/valves#close\ntrue\n",
+        )],
     );
     r.write(
         "reports/junit.xml",
@@ -7522,10 +7538,7 @@ fn a_tag_file_whose_tag_binds_a_case_gives_no_sd626() {
     let r = pr("standard", REPORTS, &[("tests/valves.test.ts", text)]);
     r.write(
         "reports/r.xml",
-        &junit(
-            "runner",
-            &[("closes on timeout", "closes on timeout", "")],
-        ),
+        &junit("runner", &[("closes on timeout", "closes on timeout", "")]),
     );
     stamp(&r);
     let (_, out) = check(&r, &["--all"]);
@@ -7618,7 +7631,10 @@ fn a_tag_file_is_new_in_the_diff_mode_only_where_the_diff_touches_it() {
     // shell test. A Markdown file is no part of the code tree: the stamp holds.
     let r = shell_pr("standard", "");
     r.git(&["checkout", "-q", "-b", "next"]);
-    r.write("docs/requirements/valves.md", &format!("{VALVES}{FLUSH}\nA note.\n"));
+    r.write(
+        "docs/requirements/valves.md",
+        &format!("{VALVES}{FLUSH}\nA note.\n"),
+    );
     r.commit("notes");
     let run = |extra: &[&str]| {
         let mut args = vec!["check", "--reports", "--base", "feature"];
