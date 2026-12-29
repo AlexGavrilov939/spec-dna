@@ -798,3 +798,170 @@ fn a_change_of_the_class_is_a_finding() {
         "{line}"
     );
 }
+
+// A merge commit of another branch stops SD910 (reason 6). It does not stop
+// SD943: the approved text is on the first-parent line of the branch.
+
+/// A branch `side` from `main` with one commit, merged into `feature` with a
+/// merge commit. `feature` has a commit of its own before the merge, so the
+/// merge is no fast-forward.
+fn merge_side(r: &Repo) {
+    r.git(&["checkout", "-q", "-b", "side", "main"]);
+    r.write("other.txt", "other\n");
+    r.commit("side work");
+    r.git(&["checkout", "-q", "feature"]);
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+}
+
+/// The lines of SD910 of a check against `main`.
+fn sd910(out: &str) -> Vec<&str> {
+    out.lines().filter(|l| l.contains(" SD910 ")).collect()
+}
+
+fn spec_rule(t: &str) -> String {
+    format!("{t}\nRule 2: a rule that nobody approved.\n")
+}
+
+#[test]
+fn a_merge_of_another_branch_does_not_hide_an_edit() {
+    let r = flow();
+    merge_side(&r);
+    edit(&r, SPEC, spec_rule);
+    let (code, lines, out) = found(&r);
+    // SD910 stops with reason 6, and SD943 still reports the edit.
+    assert_eq!(code, 1, "{out}");
+    assert!(sd910(&out).iter().all(|l| l.contains("reason 6")), "{out}");
+    assert!(!sd910(&out).is_empty(), "{out}");
+    assert_eq!(lines.len(), 1, "{out}");
+    let sha = r.git_out(&["log", "--format=%h", "--grep", "approve spec", "-1"]);
+    assert!(lines[0].starts_with(&format!("{SPEC}:")), "{}", lines[0]);
+    assert!(lines[0].contains(&sha[..7]), "{}", lines[0]);
+    assert!(lines[0].contains("Rule 2: a rule that nobody"), "{out}");
+}
+
+#[test]
+fn an_edit_before_the_merge_is_a_finding_and_a_merge_alone_is_none() {
+    let r = flow();
+    merge_side(&r);
+    none(&r);
+    let r = flow();
+    edit(&r, PLAN, |t| format!("{t}\n- A risk that nobody approved.\n"));
+    merge_side(&r);
+    assert!(one(&r).starts_with(&format!("{PLAN}:")));
+}
+
+#[test]
+fn the_lines_of_sd910_do_not_change_with_the_finding() {
+    let r = flow();
+    merge_side(&r);
+    let (_, _, before) = found(&r);
+    edit(&r, SPEC, spec_rule);
+    let (_, lines, after) = found(&r);
+    assert_eq!(lines.len(), 1, "{after}");
+    assert_eq!(sd910(&before).len(), sd910(&after).len(), "{after}");
+    for l in sd910(&before) {
+        assert!(after.contains(l.trim_end()), "{l}\n{after}");
+    }
+}
+
+#[test]
+fn a_new_approval_after_the_merge_covers_the_edit_before_it() {
+    // The base tree approves the 3 artifacts. The edit differs from it, but the
+    // new approval commit of the line approves the edit.
+    let r = based(&config("standard", BRANCH, ""));
+    edit(&r, SPEC, spec_rule);
+    merge_side(&r);
+    assert!(one(&r).contains("base tree"));
+    edit(&r, SPEC, |t| t.replace("status: approved", "status: draft"));
+    step(
+        &r,
+        APPROVER,
+        "approve spec again",
+        &[(
+            SPEC,
+            &r.read(SPEC).replace("status: draft", "status: approved"),
+        )],
+    );
+    none(&r);
+    edit(&r, SPEC, |t| format!("{t}\nRule 3: one more.\n"));
+    let line = one(&r);
+    let sha = r.git_out(&["log", "--format=%h", "--grep", "approve spec again", "-1"]);
+    assert!(line.contains(&sha[..7]), "{line}");
+}
+
+#[test]
+fn an_edit_that_the_merged_branch_brings_is_a_finding() {
+    let r = flow();
+    r.git(&["checkout", "-q", "-b", "side", "feature"]);
+    edit(&r, SPEC, spec_rule);
+    r.git(&["checkout", "-q", "feature"]);
+    step(&r, AGENT, "feature work", &[("other.txt", "other\n")]);
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+    let line = one(&r);
+    assert!(line.starts_with(&format!("{SPEC}:")), "{line}");
+}
+
+#[test]
+fn an_approval_commit_that_only_the_merged_branch_brings_is_not_counted() {
+    // The limit of the first-parent line: the merged branch approved the spec,
+    // and the branch took it in. SD910 reports reason 6, and SD943 has no
+    // approved text.
+    let r = start(&config("standard", BRANCH, ""));
+    step(&r, AGENT, "intent draft", &[(INTENT, &intent("draft"))]);
+    step(
+        &r,
+        APPROVER,
+        "approve intent",
+        &[(INTENT, &intent("accepted"))],
+    );
+    r.git(&["checkout", "-q", "-b", "side", "feature"]);
+    step(&r, AGENT, "spec draft", &[(SPEC, &spec("draft"))]);
+    step(&r, APPROVER, "approve spec", &[(SPEC, &spec("approved"))]);
+    r.git(&["checkout", "-q", "feature"]);
+    step(&r, AGENT, "feature work", &[("other.txt", "other\n")]);
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+    edit(&r, SPEC, spec_rule);
+    let (code, lines, out) = found(&r);
+    assert_eq!(code, 1, "{out}");
+    assert!(lines.is_empty(), "{out}");
+    assert!(sd910(&out).iter().any(|l| l.contains("reason 6")), "{out}");
+}
+
+#[test]
+fn a_merge_of_the_base_keeps_the_finding() {
+    let r = flow();
+    r.git(&["checkout", "-q", "main"]);
+    step(&r, AGENT, "main moves", &[("README.md", "# Valves\n")]);
+    r.git(&["checkout", "-q", "feature"]);
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge main", "main"]);
+    edit(&r, SPEC, spec_rule);
+    let (code, lines, out) = found(&r);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(lines.len(), 1, "{out}");
+}
+
+#[test]
+fn a_merge_of_a_newer_base_than_the_checked_one_does_not_hide_an_edit() {
+    // `--base` names an older commit of `main`. The merge takes a newer commit
+    // of `main`, which is no commit of that base, so SD910 reports reason 6.
+    let r = flow();
+    r.git(&["branch", "stale", "main"]);
+    r.git(&["checkout", "-q", "main"]);
+    step(&r, AGENT, "main moves", &[("README.md", "# Valves\n")]);
+    r.git(&["checkout", "-q", "feature"]);
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge main", "main"]);
+    edit(&r, SPEC, spec_rule);
+    let (code, out, _) = r.run(&["check", "--base", "stale"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("reason 6"), "{out}");
+    assert_eq!(sd943(&out).len(), 1, "{out}");
+}
+
+#[test]
+fn with_approval_base_a_merge_of_another_branch_changes_nothing() {
+    let r = based(&config("standard", "approval = \"base\"\n", ""));
+    merge_side(&r);
+    edit(&r, SPEC, spec_rule);
+    let line = one(&r);
+    assert!(line.contains("base tree"), "{line}");
+}
