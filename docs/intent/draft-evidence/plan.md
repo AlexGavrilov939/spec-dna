@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A requirement with a test in a draft document
 
