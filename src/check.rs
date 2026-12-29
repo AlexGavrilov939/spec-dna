@@ -857,6 +857,27 @@ fn doc_diags(config: &Config, c: &Corpus, d: &Doc, facts: &Facts) -> Vec<Diag> {
             }
         }
     }
+    // SD625: a `draft` document has no evidence check, so a full `covers:` tag
+    // in it proves nothing yet. One warning for each document, on the first
+    // tagged requirement. The target is the document, so the fingerprint stays
+    // the same when more requirements get a tag.
+    let tagged = ev.draft_tagged(di, d);
+    if let Some(&first) = tagged.first() {
+        let r = &p.reqs[first];
+        out.push(diag(
+            d,
+            r.line,
+            Code::DraftEvidenceUnchecked,
+            d.id.clone(),
+            format!(
+                "`{}` is `draft`, and its evidence is not checked while it is `draft`: {} requirement(s) have a full `covers:` tag, the first is `{}#{}`",
+                d.id,
+                tagged.len(),
+                d.id,
+                r.key
+            ),
+        ));
+    }
     for t in &p.placeholders {
         out.push(diag(
             d,

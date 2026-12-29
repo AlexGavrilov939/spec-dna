@@ -9131,6 +9131,35 @@ impl Evidence {
             .count()
     }
 
+    /// The requirements of the document `di` that a full `covers:` tag names,
+    /// in the order of the document, when the document is `draft` and has
+    /// requirements. It is empty for each other document. A partial tag does
+    /// not count. SD625 reads it.
+    pub fn draft_tagged(&self, di: u32, d: &Doc) -> Vec<usize> {
+        if !is_draft_requirements(d) {
+            return Vec::new();
+        }
+        d.reqs
+            .iter()
+            .copied()
+            .filter(|ri| self.covers.contains_key(&(di, *ri)))
+            .collect()
+    }
+
+    /// The `draft` documents with requirements that a full tag names, as
+    /// (id, count of tagged requirements), in the order of the documents. The
+    /// counts add up to `draft_covered`.
+    pub fn draft_documents(&self, c: &Corpus) -> Vec<(String, usize)> {
+        c.docs
+            .iter()
+            .enumerate()
+            .filter_map(|(di, d)| {
+                let n = self.draft_tagged(di as u32, d).len();
+                (n > 0).then(|| (d.id.clone(), n))
+            })
+            .collect()
+    }
+
     /// The notes of the tags that SD105 skips (design 0.9.0, D130): the slug,
     /// the count and the text with no prefix `note:`, in the order of the slugs.
     pub fn skipped_notes(&self) -> Vec<(String, usize, String)> {
@@ -9259,6 +9288,12 @@ fn same_target(c: &Corpus, target: &str) -> String {
 /// active document.
 pub fn needs_evidence(d: &Doc) -> bool {
     d.ty.has_requirements() && d.status_str() == "active"
+}
+
+/// Returns true for a document with requirements that is `draft`. The gate of
+/// the evidence skips it (SD625).
+pub fn is_draft_requirements(d: &Doc) -> bool {
+    d.ty.has_requirements() && d.status_str() == "draft"
 }
 
 #[cfg(test)]
