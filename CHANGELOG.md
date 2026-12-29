@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Changed: the message of SD943 shows the first changed line up to 200 characters, not 60, and it gives the count of the lines that differ.
+
 ## [0.10.3] - 2026-12-27
 
 0.10.3 closes the hole of issue 305: SD943 reports a body of an approved spec, plan or accepted intent that changed after its approval. SD943 is a warning in every profile now, and it becomes an error in `standard` and `strict` in 0.11.0. It also fixes the warning of `accept --brief`. [Full notes](docs/releases/0.10.3.md).
