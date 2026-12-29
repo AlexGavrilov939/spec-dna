@@ -51,6 +51,8 @@ SD624 is new in the same way. But in the diff mode, it is new only in these case
 
 An edit of the document that leaves the text of the requirement as it is does not touch the requirement. The file of each failed case that the tag binds touches the finding, also the file of a case of a second name (a subclass). The report can give no `file` for such a case. Then the files that hold a subclass or an import of the test touch the finding. Where no such file is known, any change touches it. The file of a failed case of the same name that the tag does not bind does not touch the finding.
 
+SD625 is no state code, and the base has no report: it is new where the base has no SD625 for the document ([a tag in a draft document](#a-tag-in-a-draft-document-sd625)).
+
 SD616, SD618 and SD621 are state codes and never new. The exception is SD621 for a requirement that a change adds or changes: it is new where SD617 is.
 
 The codes SD401 to SD405, SD202, SD205, SD605, SD606, SD607, SD702, SD703 and SD921 compare the base tree with the head tree. Thus these diagnostics are always new. SD704 is not one of them: [Budgets](#budgets-sd701-to-sd704) says when it is new.
@@ -71,6 +73,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 | SD601 to SD612 | Links, drift, evidence and quality | [Links, drift and quality](#links-drift-and-quality-sd601-to-sd612) |
 | SD613 to SD617 and SD621 to SD624 | Test reports | [Test reports](#test-reports-sd613-to-sd617-and-sd621-to-sd624) |
 | SD618 to SD620 | Proof levels and the proof debt | [Proof levels and the proof debt](#proof-levels-and-the-proof-debt-sd618-to-sd620) |
+| SD625 | A `covers:` tag in a `draft` document | [A tag in a draft document](#a-tag-in-a-draft-document-sd625) |
 | SD641 to SD649 | The roll-up: summaries and pins | [Roll-up](#roll-up-sd641-to-sd649) |
 | SD701 to SD704 | Budgets | [Budgets](#budgets-sd701-to-sd704) |
 | SD705 to SD707 | Area budgets | [Area budgets](#area-budgets-sd705-to-sd707) |
@@ -352,6 +355,20 @@ These codes are new in 0.8.0. They are in the rule group `proof`, so a rule for 
 - SD618 and SD619 run on a marker. No key turns them on. The marker is an act of the author on one requirement, as `verified-by` is.
 - SD620 runs only when `check` reads the reports (`--reports`) and `reliable-for` covers the change. A requirement with no passed case gives SD617 or SD916, not SD620. When SD617 is off, a requirement with a tag and no passed case gives SD620. A requirement with a `verified-by` record and a tag whose bound case failed, was skipped or passed too few times gives SD620 too. A `verified-by` record with no tag is exempt.
 - A debt is never proof. SD916, SD617 and SD620 stop `finish` for a requirement that has a debt, as they stop one that has none.
+
+## A tag in a draft document (SD625)
+
+SD625 is new in 0.10.4. The evidence gate (SD608 and the codes of the reports) runs only for a document with the status `active`. A document of requirements with the status `draft` is skipped with no message, so a `covers:` tag in it proves nothing yet. After `spec-dna finish`, a document that got `ADD` lines can still be `draft`, because `finish` changes no status.
+
+| Code | Name | Severity | Meaning |
+| --- | --- | --- | --- |
+| SD625 | draft-evidence-unchecked | warning | A `draft` document of the types `requirements`, `interface` or `rule` holds at least one requirement that a full `covers:` tag names. Its evidence is not checked while it is `draft`. |
+
+- The rule gives one warning for each document, on the line of the first requirement that a full tag names. The message names the document, the count of such requirements and the first one. A requirement with 2 tags counts once. A partial tag (`covers: partial`) does not count. A `verified-by` record does not count either: the rule reads the tags only, and it reads no report.
+- The fix is to set `status: active` in the front matter of the document when its requirements need evidence. SD608 then reports each requirement that has no test, and the codes of the reports apply to it. To keep the document `draft`, set `SD625 = "off"` in `[rules]`.
+- SD625 is in no rule group. It is off in `lite`, and a warning in `standard` and `strict`, because a new rule is a warning ([ADR 0003](adr/0003-distribution.md)). A rule `SD625 = "error"` makes it an error. It needs no key and no report.
+- It is no state code. Its fingerprint is the code, the document and the target, which is the id of the document. In the diff mode, it is new when the base has no SD625 for the document, for example in the pull request that adds the first tag, or the pull request of `finish`. A later tag in the same document is not new. `check --all` shows each SD625 of the tree.
+- `finish` prints a note for the same case: it names each document that got `ADD` lines and is `draft` in the result, with the count of added requirements ([finish](commands.md#finish)). `status` names the documents of its line `drafts:` ([status](commands.md#status)). `check --reports` still gives its note with the count ([check](commands.md#check)).
 
 ## Roll-up (SD641 to SD649)
 

@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Added: SD625 `draft-evidence-unchecked`. The evidence gate skips a document of requirements with the status `draft`, so after `finish` a test with a `covers:` tag in such a document proved nothing, and no message said so. `check` now gives one warning for each `draft` document that holds a requirement with a full `covers:` tag, with the count and the first requirement. It is new against the base where the tag arrives, and `check --all` shows it for the whole tree. It is in no rule group, off in `lite`, and a warning in `standard` and `strict`. `finish` prints one note that names each `draft` document that got `ADD` lines, with the count, and changes no status. `status` names the documents of its line `drafts:` in the text and in the JSON (the array `draft_documents`). The old line and the old keys stay.
+
 ## [0.10.3] - 2026-12-27
 
 0.10.3 closes the hole of issue 305: SD943 reports a body of an approved spec, plan or accepted intent that changed after its approval. SD943 is a warning in every profile now, and it becomes an error in `standard` and `strict` in 0.11.0. It also fixes the warning of `accept --brief`. [Full notes](docs/releases/0.10.3.md).

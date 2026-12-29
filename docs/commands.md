@@ -348,6 +348,8 @@ note: 2 covered requirement(s) are in draft documents; the reports do not check 
 
 `--json` then has the number field `draft_covered`, after `binds`.
 
+Since 0.10.4, SD625 also gives one warning for each draft document that holds a requirement with a full tag ([SD625](diagnostics.md#a-tag-in-a-draft-document-sd625)). It needs no report and no `--reports`.
+
 With an absent or empty `[evidence] reports`, `check --reports` reads no report. It still gives the note and the field when a code of the group `proof` or `reports` is on. The output then has no `binds`, so `draft_covered` follows `approvals`.
 
 With a key that is not empty, the note needs a read of the reports. The note and the field are absent with no `--reports`, with a count of 0 and in `lite`. The note changes no exit code. `status` shows the same count, also with no key ([status](#status)).
@@ -1801,6 +1803,14 @@ note: list the lessons of this change for the person: the target file, the text 
 
 A stop, `--dry-run`, `--json` and the profile `lite` print no such note. [harness.md](harness.md#lessons) says what a lesson is and how an accepted lesson enters the repository.
 
+When a document of requirements got `ADD` lines and is still `draft` in the result, `finish` also prints one note on stderr, with `--dry-run` too ([SD625](diagnostics.md#a-tag-in-a-draft-document-sd625)). The note names each such document with its count of added requirements, in the order of the ids. A new document that `finish` creates has the status `active`, so it is not in the list. `finish` changes no status.
+
+```text
+note: each document in this list is `draft`, so `check` does not check the evidence of its requirements: `requirements/valves` (2 added). `finish` does not change a status. Set `status: active` in the front matter of the document when its requirements need evidence; SD608 then reports each requirement that has no test (SD625)
+```
+
+`lite` and a rule that turns SD625 off print no such note. `--json` prints no note, as it prints none of the other notes.
+
 `finish` is the one command that deletes documents. It deletes only the files of the intent folder, and only after the steps. Git is the archive.
 
 ## status
@@ -1837,13 +1847,13 @@ The line gives the count, then the count of each reason that has a debt ([Proof 
 
 `status` reads no report, so it counts the debts only. With the policy `none`, `status` has no `proof`.
 
-`status` ends with the line `drafts: <n> covered requirement(s) in draft documents` when 3 facts are true:
+`status` ends with the line `drafts: <n> covered requirement(s) in draft documents`, and the lines of the documents below, when 3 facts are true:
 
 - `<n>` is above 0. It counts the requirements of documents with the status `draft` that a full `covers:` tag names. A requirement with 2 or more full tags counts once, and a partial tag does not count.
 - A code of the group `proof` or `reports` is on.
 - The change policy is not `none`.
 
-The line follows the line `proof:`. `status --json` then ends with the number field `draft_covered`. Else the line and the field are absent, so `lite` prints neither. `status` reads no report. [check](#check) gives the same count as a note.
+The line follows the line `proof:`. Since 0.10.4, one more line follows it for each such document, in the order of the documents. Its form is ``draft document <id>: <n> covered requirement(s); its evidence is not checked while it is `draft`; set `status: active` when they need evidence``. `status --json` then ends with the array `draft_documents` (an object `{"id","covered"}` for each document) and the number field `draft_covered`. Else the lines and the fields are absent, so `lite` prints none of them. `status` reads no report. [check](#check) gives the same count as a note, and SD625 gives one warning for each of these documents.
 
 Then `status` lists each open follow-up of an incident. A follow-up is an item `- [ ]` in the `Follow-ups` section. The list gives the incident id, the path, the line and the text, and it ends with `[skill: post-mortem]`. This is the stage Maintain. The follow-ups are not part of a group, because an incident has no areas.
 
