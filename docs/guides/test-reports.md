@@ -39,6 +39,15 @@ A runner with no JUnit output can write the line format. The first line is `spec
 
 Put the tag in a comment on the line above the test, or above its decorators. A tag binds to the test directly below it ([How a tag binds to a test case](../test-report.md#how-a-tag-binds-to-a-test-case)). If a layout does not allow this, add the whole name of the case to the tag: `// covers: requirements/valves/closing#sensor-timeout case:closes_on_timeout`. A pre-commit hook that runs the tests needs `spec-dna evidence run` or `spec-dna evidence stamp` in its entry ([A hook that runs the tests](../test-report.md#a-hook-that-runs-the-tests)).
 
+### A test that writes no report
+
+A test can run outside the runner, for example a shell test. No report names its file, so its `covers:` tag binds no case. If another tag proves the requirement, nothing else shows that this tag proves nothing. With the key set, `check --reports` gives the warning SD626 for the file. The message names the file and the requirement ids. `finish` prints it as a note and never stops on it. Use one of these 2 fixes:
+
+- Make the test write a report that `[evidence] reports` matches, with the path of the file in each case. The line format does this: `pass`, a tab, the path of the file, a tab and the name of the case.
+- Add `<!-- verified-by: <path> -->` to the requirement, and remove the tag. A `verified-by` is a check by a person, so no report applies to it.
+
+[SD626](../diagnostics.md#test-reports-sd613-to-sd617-and-sd621-to-sd624) gives the rule, and the case where a report names the file and no case binds to the tag.
+
 ## Turn the reports on in 2 pull requests
 
 SD503 counts `spec-dna.toml` with each other file ([Files that SD503 counts](../diagnostics.md#files-that-sd503-counts)). Thus the key `[evidence] reports` needs a pull request of its own. If one pull request holds the key and the tags or the CI job, `check` reports the error SD503, with `--reports` and without it. Use 2 pull requests, and merge the first before the second.

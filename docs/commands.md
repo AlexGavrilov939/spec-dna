@@ -221,6 +221,7 @@ spec-dna check [--base <rev>] [--all] [--lint] [--staged] [--reports]
   - a requirement whose bound test case failed, as the error SD624 in `standard` and `strict`;
   - a tag with a weak bind (SD621, with `--all` and for a change that the diff finishes);
   - a tag above a group, which binds no case (SD623, a warning);
+  - a test file with a full tag that no report names (SD626, a warning). In the diff mode, it is new where the diff touches the file;
   - a requirement of a finished change that passed fewer times than `[evidence] reliable-runs`, when `[evidence] reliable-for` covers the change (SD620).
 
   `check` reports SD624 with `--all`. In the diff mode, it reports SD624 where the diff adds or changes the requirement itself, or touches the test or the tag. A rule for the group `reports`, or for SD624, lowers the severity of SD624.
@@ -1662,6 +1663,8 @@ spec-dna finish <slug> [--holds <id>]... [--dry-run] [--base <rev>] [--json]
     With `[evidence] reports`, step 5 has 2 more parts, and the numbers of the steps stay. Step 5.1 runs first: each test report must be present, readable and fresh (SD613 to SD615). A plain stamp that says that the report is older than the code tree (SD622) gives a note with the word warning. It stops step 5.1 only where a rule makes SD622 an error.
 
     Step 5.4 is the check of the evidence. A requirement that has a tag also needs a bound test case that passed in the reports (SD617). With `[evidence] reliable-for`, a requirement of a covered change can pass fewer times than `[evidence] reliable-runs`. Such a requirement stops step 5.4 with SD620 ([Proof levels and the proof debt](config.md#proof-levels-and-the-proof-debt)).
+
+    A test file with a tag that no report names (SD626) and a tag above a group (SD623) give a note with the word warning. They stop step 5 only where a rule makes them an error.
 
     A proof debt (`proof-owed`) is no evidence for SD916, SD617 and SD620. Run the tests and `spec-dna evidence stamp` before `finish`, in the same checkout ([Test reports](test-report.md)). The steps are off in `lite`.
 7. Steps 5.2 and 5.5: the acceptance record ([accept](#accept)). They run in `standard` and `strict`, and in `lite` only with a rule that turns the group `acceptance` on. A change needs a record when both of these conditions are true ([diagnostics.md](diagnostics.md#the-acceptance-record-sd927-to-sd935)):

@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Added: SD626 `tag-file-without-report`. With `[evidence] reports`, `check --reports` names a test file that has a full `covers:` tag when no case of a fresh report names the file and no tag of the file binds a case, for example a shell test that writes no report. In 0.10.3, the tag of such a file gave no finding where another tag proved the requirement. The message lists the file and its requirement ids, and the way out is a report that names the file or a `verified-by`. SD626 is a warning in `standard` and `strict` (ADR 0003), and off in `lite`. In the diff mode it is new where the diff touches the test file. `finish` prints it as a note and never stops on it.
+
 ## [0.10.3] - 2026-12-27
 
 0.10.3 closes the hole of issue 305: SD943 reports a body of an approved spec, plan or accepted intent that changed after its approval. SD943 is a warning in every profile now, and it becomes an error in `standard` and `strict` in 0.11.0. It also fixes the warning of `accept --brief`. [Full notes](docs/releases/0.10.3.md).
