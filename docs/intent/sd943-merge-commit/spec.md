@@ -15,11 +15,11 @@ Rule 3 (the approved text): on the line, an approval commit is a commit that an 
 
 Rule 4 (the edits): an edit that comes in with a merged branch is an edit of the artifact. If the head text of an approved artifact differs from the approved text, SD943 reports it, wherever the edit came from.
 
-Rule 5 (the other stops): the stop of reason 5 (a shallow clone with an incomplete range) and each other stop keep the base tree as the approved text. The reasons 2, 3, 4, 7 and 9 give an artifact no approval commit, so they give no approved text, and the rule of SD943 leaves such an artifact without a finding.
+Rule 5 (the other reasons): reasons 1, 2, 3, 4 and 7 of SD910 name an artifact that no approval commit of an approver approved, or a change that the branch finished. Such an artifact has no approved text, and it gets no SD943, as in 0.10.3. Reasons 8 and 9 do not stop SD943, in 0.10.3 or after this change. Reason 5 (a shallow clone) stops SD943 as before: the range of `base..HEAD` is not the branch there, so the approved text is the text in the base tree. A shallow clone with no merge base can hide SD943. This is a limit of 0.10.3 that this change keeps.
 
-Rule 6 (the message): the finding has the form of 0.10.3. It names the approval commit of the line.
+Rule 6 (the message): the finding has the form of 0.10.3. It names the approval commit of the line, or the base tree. The way out is the way out of a walk that runs.
 
-Rule 7 (no other change): the lines of SD910, their text, their order and the exit code stay as in 0.10.3. A tree with no merge commit of another branch gets the same output as in 0.10.3. With `approval = "base"` the output is the same as in 0.10.3. The only new lines are lines of SD943 on a tree with a merge commit of another branch.
+Rule 7 (no other change): the lines of SD910, their text, their order and their count stay as in 0.10.3. A tree that has no merge commit of another branch gets the same output as in 0.10.3, and so does a tree with `approval = "base"`. On a tree with such a merge commit, SD943 follows rules 2 and 3, so its lines can differ from 0.10.3: a new line where 0.10.3 had none, and a changed or a removed line where a later approval commit of the line covers an edit that the base tree does not. The summary line and the exit code follow the lines of SD943 and the severity of SD943, and no other rule.
 
 ## Interfaces
 
