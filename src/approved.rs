@@ -341,34 +341,40 @@ fn last_line(head: &Body) -> u32 {
 }
 
 /// The first line of the task `new` whose text, up to it, is not the start of the
-/// form of the task `old`. If the text of `new` is only a start of `old`, the
-/// last line of `new`. A free edit before it does not count, as the forms cut it.
+/// form of the task `old`, or is a start that ends in the middle of a line of
+/// `old`. If the text of `new` is only a start of `old`, the last line of `new`.
+/// A free edit before it does not count, as the forms cut it.
 fn task_line(old: &(u32, String, String), new: &(u32, String, String), free: &[String]) -> u32 {
-    let form =
-        |whole: &str, text: &str| parse::strip_link_destinations(&task_form(whole, text, free));
-    let target = form(&old.1, &old.2);
-    // The first byte of the text in the item, so that a start of the item keeps
-    // the text up to the end of the line.
-    let whole = new.1.trim_end();
-    let at = whole.find(&new.2).filter(|_| !new.2.is_empty());
-    let ends: Vec<usize> = whole
-        .match_indices('\n')
-        .map(|(k, _)| k + 1)
-        .chain(Some(whole.len()))
-        .collect();
-    for (j, &end) in ends.iter().enumerate() {
-        let part = match at {
-            Some(k) => &whole[k..end.max(k).min(k + new.2.len())],
-            None => "",
-        };
-        let f = form(&whole[..end], part);
-        let is_start =
-            target.starts_with(&f) && target[f.len()..].chars().next().is_none_or(|c| c == ' ');
-        if !is_start {
+    // The form of the text of the task up to the end of each of its lines.
+    let forms = |t: &(u32, String, String)| {
+        let whole = t.1.trim_end();
+        // The first byte of the text in the item, so that a start of the item
+        // keeps the text up to the end of the line.
+        let at = whole.find(&t.2).filter(|_| !t.2.is_empty());
+        let ends = whole
+            .match_indices('\n')
+            .map(|(k, _)| k + 1)
+            .chain(Some(whole.len()));
+        ends.map(|end| {
+            let part = at.map_or("", |k| &whole[k..end.max(k).min(k + t.2.len())]);
+            parse::strip_link_destinations(&task_form(&whole[..end], part, free))
+        })
+        .collect::<Vec<_>>()
+    };
+    let cuts = forms(old);
+    let target = cuts.last().cloned().unwrap_or_default();
+    let new_forms = forms(new);
+    for (j, f) in new_forms.iter().enumerate() {
+        let is_start = target.starts_with(f.as_str())
+            && target[f.len()..].chars().next().is_none_or(|c| c == ' ');
+        // A start of the old form is a start of one of its lines only if the old
+        // form has a line that ends there: else a word of this line is gone.
+        let at_end = j + 1 == new_forms.len() || cuts.iter().any(|c| c.len() == f.len());
+        if !(is_start && at_end) {
             return new.0 + j as u32;
         }
     }
-    new.0 + ends.len().saturating_sub(1) as u32
+    new.0 + new_forms.len().saturating_sub(1) as u32
 }
 
 /// The first `SHOWN` characters of `text`, with `...` if it is longer.
@@ -857,5 +863,49 @@ mod tests {
         let ticked = plan("it fails").replace("- [ ] t1", "- [x] t1");
         let (n, _) = first_change(&body(&plan("it works")), &body(&ticked)).unwrap();
         assert_eq!(n, 10);
+    }
+
+    #[test]
+    fn a_line_that_loses_or_gains_words_at_its_end_is_named_and_not_the_next_line() {
+        // The task has 5 lines. The line 9 to 13 of the file are its lines.
+        let plan = |lines: [&str; 5]| {
+            format!(
+                "---\nstatus: approved\n---\n# T\n\n## Order\n\n- [ ] t1: {}\n  {}\n  {}\n  {}\n  {}\n",
+                lines[0], lines[1], lines[2], lines[3], lines[4]
+            )
+        };
+        let base = [
+            "Check it.",
+            "Close the valve.",
+            "Open the valve.",
+            "Stop the pump.",
+            "Start it.",
+        ];
+        let line = |change: &dyn Fn(&mut [&str; 5])| {
+            let mut head = base;
+            change(&mut head);
+            first_change(&body(&plan(base)), &body(&plan(head))).map(|c| c.0)
+        };
+        // The first line of the task (the file has it on line 8).
+        assert_eq!(line(&|h| h[0] = "Check"), Some(8));
+        // A line cut at its end, with more lines after it.
+        assert_eq!(line(&|h| h[1] = "Close the"), Some(9));
+        assert_eq!(line(&|h| h[2] = "Open"), Some(10));
+        assert_eq!(line(&|h| h[3] = "Stop the"), Some(11));
+        // The last line cut: the last line of the task.
+        assert_eq!(line(&|h| h[4] = "Start"), Some(12));
+        // A line that gains words at its end, also words that the next line starts with.
+        assert_eq!(line(&|h| h[0] = "Check it. Close"), Some(8));
+        assert_eq!(line(&|h| h[1] = "Close the valve. Open the"), Some(9));
+        // A middle word is gone.
+        assert_eq!(line(&|h| h[2] = "Open valve."), Some(10));
+        // A second change further down does not move the line.
+        assert_eq!(
+            line(&|h| {
+                h[1] = "Close the";
+                h[3] = "Stop";
+            }),
+            Some(9)
+        );
     }
 }

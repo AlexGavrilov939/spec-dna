@@ -1154,6 +1154,30 @@ fn a_change_in_a_later_line_of_a_task_names_that_line() {
 }
 
 #[test]
+fn a_line_that_loses_or_gains_words_at_its_end_is_named_and_not_the_next_line() {
+    // A line of the task is cut or extended at its end, and more lines follow:
+    // its text is a start of the approved task, and the line is still the line.
+    let cases: [(&str, &str, usize); 5] = [
+        ("Close the valve.\n", "Close the\n", 0),
+        ("Close the valve.\n", "Close\n", 0),
+        ("Close the valve.\n", "Close the valve. Files:\n", 0),
+        (
+            "  Files: `src/valves.py`.\n",
+            "  Files: `src/valves.py`. Verify:\n",
+            1,
+        ),
+        ("  Verify: the test passes.\n", "  Verify: the test\n", 2),
+    ];
+    for (from, to, at) in cases {
+        let r = plan_flow(&|status| long_plan("the test passes").replace("approved", status));
+        let t1 = line_of(&r, PLAN, "t1: Close");
+        edit(&r, PLAN, |t| t.replace(from, to));
+        let line = one(&r);
+        assert_eq!(named(&line, PLAN), t1 + at, "{from:?} to {to:?}: {line}");
+    }
+}
+
+#[test]
 fn a_free_edit_before_the_change_in_a_task_does_not_move_the_line() {
     let r = plan_flow(&|status| long_plan("the test passes").replace("approved", status));
     let t1 = line_of(&r, PLAN, "t1: Close");
