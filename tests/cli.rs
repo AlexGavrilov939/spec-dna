@@ -2097,6 +2097,59 @@ fn transcript_cost_marks_an_advisor_with_no_price_as_partial() {
 }
 
 #[test]
+fn transcript_cost_prices_a_past_advisor_call_with_no_entry_as_0_10_4_did() {
+    // 0.10.4 read a table with no entry `advisor` as `fable`. The owner removes
+    // the entry, as SD508 asks, and the price of the past calls stays.
+    let usage = cost_usage(30, 100, 3000, 200, "");
+    let line = cost_line(None, None, "m1", "model-x", &usage, &advisor_block("a1"));
+    let repo = |harness: &str, roles: &str| {
+        let r = Repo::empty();
+        r.write("prices.toml", CASE_PRICES);
+        r.write(
+            "spec-dna.toml",
+            &format!(
+                "spec-dna = \"0.1.0\"\n\n[harness]\nlevel = \"{harness}\"\n{roles}\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
+            ),
+        );
+        r
+    };
+    let priced = "  advisor: 1 calls, at least 0.031300 USD\n";
+    let unpriced = "  advisor: 1 calls, no price\n";
+    for (level, roles, want) in [
+        ("lean", "", priced),
+        (
+            "lean",
+            "\n[harness.roles]\nverifier = { claude-code = \"opus\" }\n",
+            priced,
+        ),
+        (
+            "lean",
+            "\n[harness.roles]\nadvisor = { claude-code = \"fable\" }\n",
+            priced,
+        ),
+        (
+            "lean",
+            "\n[harness.roles]\nadvisor = { agent = \"opus\" }\n",
+            priced,
+        ),
+        (
+            "lean",
+            "\n[harness.roles]\nadvisor = { claude-code = \"none\" }\n",
+            unpriced,
+        ),
+        (
+            "lean",
+            "\n[harness.roles]\nadvisor = { claude-code = \"inherit\" }\n",
+            unpriced,
+        ),
+        ("none", "", unpriced),
+    ] {
+        let (text, _) = cost_of(&repo(level, roles), &line);
+        assert_has(&text, &[want]);
+    }
+}
+
+#[test]
 fn transcript_cost_takes_the_role_of_a_subagent_from_its_lines() {
     let r = cost_repo(Some("fable"));
     let usage = cost_usage(1000, 0, 0, 0, "");

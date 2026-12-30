@@ -776,10 +776,15 @@ impl Harness {
         self.advisor.model.as_deref()
     }
 
-    /// The value that spec-dna 0.10.4 wrote into `advisorModel` for this
-    /// configuration: the model of the entry, or `fable` when the file has no
-    /// entry (the default of 0.10.4). `None`: the entry is `none` or `inherit`.
-    fn written_advisor_model(&self) -> Option<&str> {
+    /// The advisor model that spec-dna 0.10.4 used for this configuration: the
+    /// value that it wrote into `advisorModel` and the model that prices the
+    /// calls of a past session. It is the model of the entry, or `fable` when
+    /// the file has no entry (the default of 0.10.4). `None`: the entry is
+    /// `none` or `inherit`, or the level is `none`, which wrote no key.
+    pub fn written_advisor_model(&self) -> Option<&str> {
+        if self.level == Level::None {
+            return None;
+        }
         match (&self.advisor.model, self.advisor.row) {
             (Some(m), _) => Some(m),
             (None, false) => Some(LEGACY_ADVISOR_MODEL),
@@ -3069,19 +3074,22 @@ pub fn plan(
     if mode == Mode::Upgrade
         && new.level != Level::None
         && let Some(t) = get(LEGACY_ADVISOR_AGENT)
-        && let Some(m) = file_marker(t)
     {
-        if m.edited() {
-            plan.kept.push(format!(
+        match file_marker(t) {
+            Some(m) if m.edited() => plan.kept.push(format!(
                 "kept {LEGACY_ADVISOR_AGENT}: edited by hand (SD501), and the advisor role ended; delete the file if you do not need it"
-            ));
-        } else {
-            plan.changes.push(FileChange {
+            )),
+            Some(_) => plan.changes.push(FileChange {
                 path: LEGACY_ADVISOR_AGENT.to_string(),
                 action: Action::Remove,
                 note: "the advisor role ended in 0.11.0".into(),
                 text: String::new(),
-            });
+            }),
+            // An own file, or a symbolic link (git holds the path of its
+            // target as the text): spec-dna did not write it.
+            None => plan.kept.push(format!(
+                "kept {LEGACY_ADVISOR_AGENT}: no marker (an own file or a symbolic link), so spec-dna did not write it, and the advisor role ended; delete the file if you do not need it"
+            )),
         }
     }
     copy_changes(&mut plan, existing, &expected, new, mode);
@@ -3238,8 +3246,16 @@ fn settings_change(
         apply_want(&mut doc, w, mode == Mode::Reconfigure || off);
     }
     // At the level `none`, only `--reconfigure` changes the settings (ADR 0062).
-    let advisor_removed = (new.level != Level::None || mode == Mode::Reconfigure)
-        && remove_advisor_model(&mut doc, old);
+    let advisor_gate = new.level != Level::None || mode == Mode::Reconfigure;
+    let advisor_removed = advisor_gate && remove_advisor_model(&mut doc, old);
+    // 0.10.4 wrote the key, so a configuration that existed may own a key that
+    // stays: its value is not the one that 0.10.4 wrote (ADR 0062).
+    if advisor_gate && old.is_some() && *doc.get("advisorModel") != Value::Null {
+        plan.kept.push(
+            "kept advisorModel: its value is not the one that spec-dna 0.10.4 wrote for this configuration, and spec-dna no longer sets it; remove it by hand if you do not want it"
+                .to_string(),
+        );
+    }
     if let Some(old) = old {
         plan.kept.extend(kept_keys(&before, old, new));
     }
@@ -3412,7 +3428,7 @@ pub fn check(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
             ));
         } else {
             let fix = if p == LEGACY_ADVISOR_AGENT {
-                "the advisor role ended in 0.11.0; run `spec-dna upgrade` to remove it"
+                "the advisor role ended in 0.11.0; run `spec-dna upgrade` to remove it, or delete the file (`upgrade` keeps a symbolic link)"
             } else {
                 "the configuration does not generate this file; run `spec-dna init --reconfigure` to remove it"
             };
@@ -5133,12 +5149,21 @@ opus = "xhigh"
         let t = legacy_tree(&named, "fable");
         let p = plan(&t, Some(&named), &named, Mode::Upgrade).unwrap();
         assert!(!p.changes.iter().any(|c| c.path == SETTINGS), "{p:?}");
+        // The plan names the key that stays, one line.
+        let kept: Vec<_> = p
+            .kept
+            .iter()
+            .filter(|k| k.contains("advisorModel"))
+            .collect();
+        assert_eq!(kept.len(), 1, "{:?}", p.kept);
+        assert!(kept[0].starts_with("kept advisorModel: its value is not the one"));
         // The entry `none`: 0.10.4 wrote no key, so a key is not generated.
         let none = parse("level = \"lean\"\n[harness.roles]\nadvisor = { claude-code = \"none\" }")
             .unwrap();
         let t = legacy_tree(&none, "fable");
         let p = plan(&t, Some(&none), &none, Mode::Upgrade).unwrap();
         assert!(!p.changes.iter().any(|c| c.path == SETTINGS), "{p:?}");
+        assert!(p.kept.iter().any(|k| k.starts_with("kept advisorModel:")));
         // An edited agent file stays, and the plan says so.
         let h = lean();
         let mut t = legacy_tree(&h, "fable");
@@ -5157,7 +5182,8 @@ opus = "xhigh"
             "{:?}",
             p.kept
         );
-        // A file of the project with no marker is not touched.
+        // A file of the project with no marker, or a link (git holds the
+        // path of its target as the text), is not touched, and the plan says so.
         let mut t = legacy_tree(&h, "fable");
         t.iter_mut()
             .find(|f| f.0 == LEGACY_ADVISOR_AGENT)
@@ -5165,7 +5191,13 @@ opus = "xhigh"
             .1 = "mine\n".into();
         let p = plan(&t, Some(&h), &h, Mode::Upgrade).unwrap();
         assert!(!p.changes.iter().any(|c| c.path == LEGACY_ADVISOR_AGENT));
-        assert!(!p.kept.iter().any(|k| k.contains("fallback-advisor")));
+        assert!(
+            p.kept.iter().any(|k| k.starts_with(
+                "kept .claude/agents/fallback-advisor.md: no marker (an own file or a symbolic link)"
+            )),
+            "{:?}",
+            p.kept
+        );
     }
 
     #[test]
@@ -5221,6 +5253,27 @@ opus = "xhigh"
         // With no old configuration, as in `eval run`, the key stays.
         let p = plan(&t, None, &lean(), Mode::Reconfigure).unwrap();
         assert!(!p.changes.iter().any(|c| c.path == SETTINGS), "{p:?}");
+    }
+
+    #[test]
+    fn the_level_none_of_the_old_configuration_wrote_no_key_so_none_goes() {
+        let none = Harness::new(Level::None);
+        assert_eq!(none.written_advisor_model(), None);
+        // `--reconfigure` from the level `none` keeps the key of a person.
+        let t = legacy_tree(&lean(), "fable");
+        let p = plan(&t, Some(&none), &lean(), Mode::Reconfigure).unwrap();
+        for c in p.changes.iter().filter(|c| c.path == SETTINGS) {
+            assert!(c.text.contains("\"advisorModel\": \"fable\""), "{}", c.text);
+        }
+        assert!(p.kept.iter().any(|k| k.starts_with("kept advisorModel:")));
+        // The plan of `upgrade` at the level `none` touches neither file.
+        let p = plan(&t, Some(&none), &none, Mode::Upgrade).unwrap();
+        assert!(!p.changes.iter().any(|c| c.path == LEGACY_ADVISOR_AGENT));
+        assert!(
+            !p.kept.iter().any(|k| k.contains("advisor")),
+            "{:?}",
+            p.kept
+        );
     }
 
     #[test]

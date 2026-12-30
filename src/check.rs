@@ -3299,6 +3299,10 @@ pub fn skill_unproven(
 /// Claude Code turns the advisor feature off on 2027-01-05. The diagnostic is
 /// on the line `line` of `spec-dna.toml`. The caller applies the rules.
 pub fn advisor_configured(harness: &crate::harness::Harness, line: u32) -> Vec<Diag> {
+    // The level `none` writes no harness file, so the entry has no effect.
+    if harness.level == crate::harness::Level::None {
+        return Vec::new();
+    }
     let Some(model) = harness.named_advisor() else {
         return Vec::new();
     };
@@ -3309,7 +3313,7 @@ pub fn advisor_configured(harness: &crate::harness::Harness, line: u32) -> Vec<D
         doc: "spec-dna.toml".to_string(),
         target: "advisor".to_string(),
         message: format!(
-            "`[harness.roles]` names the advisor model `{model}`. Claude Code turns the advisor feature off on 2027-01-05 (https://claude.com/changelog/claude-code-advisor-turns-off-by-default), and spec-dna 0.11.0 writes no advisor file. Remove the entry `advisor`, and run `spec-dna upgrade` to remove the files that 0.10.4 wrote for it"
+            "`[harness.roles]` names the advisor model `{model}`. Claude Code turns the advisor feature off on 2027-01-05 (https://claude.com/changelog/claude-code-advisor-turns-off-by-default), and spec-dna 0.11.0 writes no advisor file. Run `spec-dna upgrade` to remove the files and the key that 0.10.4 wrote for it, then remove the entry `advisor`. With the entry gone, `upgrade` removes only the model `fable`"
         ),
         severity: Code::AdvisorConfigured.severity(),
     }]

@@ -1827,15 +1827,34 @@ fn skills_line(repo: &Repo) -> u32 {
 }
 
 /// The line of the entry `advisor` of `[harness.roles]` in the text of
-/// `spec-dna.toml`, or 1.
+/// `spec-dna.toml`: its key under `[harness.roles]`, or its table header. It
+/// is 1 for a dotted key of `[harness]`, an inline `roles` table and a missing
+/// file.
 fn advisor_line(repo: &Repo) -> u32 {
-    std::fs::read_to_string(repo.config_path())
-        .ok()
-        .and_then(|t| {
-            t.lines()
-                .position(|l| l.trim_start().starts_with("advisor") && l.contains('='))
-        })
-        .map_or(1, |i| i as u32 + 1)
+    std::fs::read_to_string(repo.config_path()).map_or(1, |t| advisor_line_of(&t))
+}
+
+/// The line of the entry `advisor` in a text of `spec-dna.toml`, or 1.
+fn advisor_line_of(text: &str) -> u32 {
+    let unquote = |s: &str| s.replace(['"', '\''], "").replace(char::is_whitespace, "");
+    let mut table = String::new();
+    for (i, line) in text.lines().enumerate() {
+        let t = line.trim();
+        if t.starts_with("[[") {
+            table.clear();
+        } else if let Some(h) = t.strip_prefix('[') {
+            table = unquote(h.split(']').next().unwrap_or(""));
+            if table == "harness.roles.advisor" {
+                return i as u32 + 1;
+            }
+        } else if table == "harness.roles" && t.contains('=') {
+            let key = unquote(t.split('=').next().unwrap_or(""));
+            if key == "advisor" || key.starts_with("advisor.") {
+                return i as u32 + 1;
+            }
+        }
+    }
+    1
 }
 
 /// The objects of the field `binds` of `check --reports --json`: one for each
@@ -6490,16 +6509,56 @@ fn change_facts(
     Ok(())
 }
 
-/// The model id of the entry `advisor` of `[harness.roles]`, if it names one. A
-/// past session can hold advisor calls, and the model prices them (ADR 0062).
+/// The model id that prices the advisor calls of a past session (ADR 0062). It
+/// is the model that 0.10.4 used: the entry `advisor`, or `fable` when the file
+/// has no entry. The level `none`, and the entry `none` or `inherit`, give
+/// none.
 fn advisor_model(cfg: &config::Config) -> Option<String> {
     let h = cfg.harness.as_ref()?;
-    harness::model_id(h.named_advisor()?)
+    harness::model_id(h.written_advisor_model()?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_line_of_the_advisor_entry_follows_its_form() {
+        let at = |text: &str| advisor_line_of(text);
+        // A key under `[harness.roles]`, bare or quoted, or a dotted key.
+        assert_eq!(
+            at("[harness.roles]\nverifier = {}\nadvisor = { x = 1 }\n"),
+            3
+        );
+        assert_eq!(at("[harness.roles]\n\"advisor\" = { x = 1 }\n"), 2);
+        assert_eq!(at("[harness.roles]\nadvisor.claude-code = \"opus\"\n"), 2);
+        // The table form, bare or quoted.
+        assert_eq!(
+            at("[harness]\nlevel = \"lean\"\n\n[harness.roles.advisor]\nclaude-code = \"opus\"\n"),
+            4
+        );
+        assert_eq!(
+            at(
+                "[harness]\nlevel = \"lean\"\n[harness.roles.\"advisor\"]\nclaude-code = \"opus\"\n"
+            ),
+            3
+        );
+        assert_eq!(
+            at("\n[ harness.roles.'advisor' ]\nclaude-code = \"opus\"\n"),
+            2
+        );
+        // The key `advisor` of the entry `acceptor` is another thing.
+        assert_eq!(at("[harness.roles.acceptor]\nadvisor = true\n"), 1);
+        // A dotted key of `[harness]` and an inline `roles` table: line 1.
+        assert_eq!(
+            at("[harness]\nroles.advisor = { claude-code = \"opus\" }\n"),
+            1
+        );
+        assert_eq!(
+            at("[harness]\nroles = { advisor = { claude-code = \"opus\" } }\n"),
+            1
+        );
+    }
 
     /// The part of `docs/diagnostics.md` under the heading "Files that SD503
     /// counts", up to the next heading.
