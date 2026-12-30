@@ -30,7 +30,7 @@ use crate::parse::{ItemSection, ParsedDoc, RefKind, parse};
 use crate::registry;
 use crate::rollup::{self, Pin, Rollup};
 use crate::split;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// The note that a success of `finish` prints, so that each agent gets the rule
@@ -680,9 +680,10 @@ pub fn plan(cx: &Ctx) -> Result<Plan, Failure> {
                 d.message
             ));
         }
-        // SD623 (design 0.8.2, D106): a warning is a note of the result. An error
-        // stops at the check of the result (`no_new_errors`).
-        let tags = crate::evidence::group_tag_diags(&rebuilt);
+        // SD623 (design 0.8.2, D106) and SD626 (0.10.4): a warning is a note of the
+        // result. An error stops at the check of the result (`no_new_errors`).
+        let mut tags = crate::evidence::group_tag_diags(&rebuilt);
+        tags.extend(crate::evidence::tag_file_diags(&rebuilt));
         for d in crate::check::apply_severity(cx.config, tags) {
             if d.severity == Severity::Warning {
                 out.notes.push(format!(
@@ -811,10 +812,44 @@ pub fn plan(cx: &Ctx) -> Result<Plan, Failure> {
     // step number, because it never stops, and it comes before the archive and
     // the check of the result.
     let (rebuilt, stale) = rollup(cx, &lines, &removed, &mut out, rebuilt)?;
+    out.notes.extend(draft_note(cx, &todo, &rebuilt));
     // Step 5.5: the record moves to the archive folder.
     archive(cx, record, &mut out)?;
     no_new_errors(cx, &rebuilt, Some(base), &created, &stale)?;
     Ok(out)
+}
+
+/// The note of SD625 (change `draft-evidence`): a document with requirements
+/// that got `ADD` lines is still `draft` in the result, so the evidence gate
+/// skips its requirements. It names each such document with its count of added
+/// requirements, in the order of the ids. `finish` changes no status. A rule
+/// that turns SD625 off turns the note off.
+fn draft_note(cx: &Ctx, todo: &[&Delta], rebuilt: &Corpus) -> Option<String> {
+    let mut added: BTreeMap<String, usize> = BTreeMap::new();
+    for d in todo.iter().filter(|d| d.verb == Verb::Add) {
+        if let Res::Found(i, None, _) = rebuilt.resolve(&d.id) {
+            let doc = &rebuilt.docs[i as usize];
+            if crate::evidence::is_draft_requirements(doc)
+                && cx
+                    .config
+                    .severity(Code::DraftEvidenceUnchecked, cx.config.root_of(&doc.path))
+                    .is_some()
+            {
+                *added.entry(doc.id.clone()).or_default() += 1;
+            }
+        }
+    }
+    if added.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = added
+        .iter()
+        .map(|(id, n)| format!("`{id}` ({n} added)"))
+        .collect();
+    Some(format!(
+        "each document in this list is `draft`, so `check` does not check the evidence of its requirements: {}. `finish` does not change a status. Set `status: active` in the front matter of the document when its requirements need evidence; SD608 then reports each requirement that has no test (SD625)",
+        names.join(", ")
+    ))
 }
 
 /// A diagnostic of the record, on the record file.
@@ -2548,6 +2583,7 @@ mod tests {
                 case: None,
                 proof: None,
                 bind: None,
+                unreported: false,
             })
             .collect();
         let base = corpus(cfg, base_files);

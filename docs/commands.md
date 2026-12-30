@@ -221,6 +221,7 @@ spec-dna check [--base <rev>] [--all] [--lint] [--staged] [--reports]
   - a requirement whose bound test case failed, as the error SD624 in `standard` and `strict`;
   - a tag with a weak bind (SD621, with `--all` and for a change that the diff finishes);
   - a tag above a group, which binds no case (SD623, a warning);
+  - a test file with a full tag that no report names (SD626, a warning). In the diff mode, it is new where the diff touches the file;
   - a requirement of a finished change that passed fewer times than `[evidence] reliable-runs`, when `[evidence] reliable-for` covers the change (SD620).
 
   `check` reports SD624 with `--all`. In the diff mode, it reports SD624 where the diff adds or changes the requirement itself, or touches the test or the tag. A rule for the group `reports`, or for SD624, lowers the severity of SD624.
@@ -347,6 +348,8 @@ note: 2 covered requirement(s) are in draft documents; the reports do not check 
 ```
 
 `--json` then has the number field `draft_covered`, after `binds`.
+
+Since 0.10.4, SD625 also gives one warning for each draft document that holds a requirement with a full tag ([SD625](diagnostics.md#a-tag-in-a-draft-document-sd625)). It needs no report and no `--reports`.
 
 With an absent or empty `[evidence] reports`, `check --reports` reads no report. It still gives the note and the field when a code of the group `proof` or `reports` is on. The output then has no `binds`, so `draft_covered` follows `approvals`.
 
@@ -1663,6 +1666,8 @@ spec-dna finish <slug> [--holds <id>]... [--dry-run] [--base <rev>] [--json]
 
     Step 5.4 is the check of the evidence. A requirement that has a tag also needs a bound test case that passed in the reports (SD617). With `[evidence] reliable-for`, a requirement of a covered change can pass fewer times than `[evidence] reliable-runs`. Such a requirement stops step 5.4 with SD620 ([Proof levels and the proof debt](config.md#proof-levels-and-the-proof-debt)).
 
+    A test file with a tag that no report names (SD626) and a tag above a group (SD623) give a note with the word warning. They stop step 5 only where a rule makes them an error.
+
     A proof debt (`proof-owed`) is no evidence for SD916, SD617 and SD620. Run the tests and `spec-dna evidence stamp` before `finish`, in the same checkout ([Test reports](test-report.md)). The steps are off in `lite`.
 7. Steps 5.2 and 5.5: the acceptance record ([accept](#accept)). They run in `standard` and `strict`, and in `lite` only with a rule that turns the group `acceptance` on. A change needs a record when both of these conditions are true ([diagnostics.md](diagnostics.md#the-acceptance-record-sd927-to-sd935)):
     - `[change] acceptance-for` asks for it, or a role of [`[owners]`](config.md#the-table-owners) matches a role path of the change;
@@ -1801,6 +1806,14 @@ note: list the lessons of this change for the person: the target file, the text 
 
 A stop, `--dry-run`, `--json` and the profile `lite` print no such note. [harness.md](harness.md#lessons) says what a lesson is and how an accepted lesson enters the repository.
 
+When a document of requirements got `ADD` lines and is still `draft` in the result, `finish` also prints one note on stderr, with `--dry-run` too ([SD625](diagnostics.md#a-tag-in-a-draft-document-sd625)). The note names each such document with its count of added requirements, in the order of the ids. A new document that `finish` creates has the status `active`, so it is not in the list. `finish` changes no status.
+
+```text
+note: each document in this list is `draft`, so `check` does not check the evidence of its requirements: `requirements/valves` (2 added). `finish` does not change a status. Set `status: active` in the front matter of the document when its requirements need evidence; SD608 then reports each requirement that has no test (SD625)
+```
+
+`lite` and a rule that turns SD625 off print no such note. `--json` prints no note, as it prints none of the other notes.
+
 `finish` is the one command that deletes documents. It deletes only the files of the intent folder, and only after the steps. Git is the archive.
 
 ## status
@@ -1837,13 +1850,13 @@ The line gives the count, then the count of each reason that has a debt ([Proof 
 
 `status` reads no report, so it counts the debts only. With the policy `none`, `status` has no `proof`.
 
-`status` ends with the line `drafts: <n> covered requirement(s) in draft documents` when 3 facts are true:
+`status` ends with the line `drafts: <n> covered requirement(s) in draft documents`, and the lines of the documents below, when 3 facts are true:
 
 - `<n>` is above 0. It counts the requirements of documents with the status `draft` that a full `covers:` tag names. A requirement with 2 or more full tags counts once, and a partial tag does not count.
 - A code of the group `proof` or `reports` is on.
 - The change policy is not `none`.
 
-The line follows the line `proof:`. `status --json` then ends with the number field `draft_covered`. Else the line and the field are absent, so `lite` prints neither. `status` reads no report. [check](#check) gives the same count as a note.
+The line follows the line `proof:`. Since 0.10.4, one more line follows it for each such document, in the order of the documents. Its form is ``draft document <id>: <n> covered requirement(s); its evidence is not checked while it is `draft`; set `status: active` when they need evidence``. `status --json` then ends with the array `draft_documents` (an object `{"id","covered"}` for each document) and the number field `draft_covered`. Else the lines and the fields are absent, so `lite` prints none of them. `status` reads no report. It names the documents also when SD625 is off or the root is `lite`, because the line follows the codes of the group `proof` and `reports`. [check](#check) gives the same count as a note, and SD625 gives a warning for a draft document that holds a full tag, where SD625 is on.
 
 Then `status` lists each open follow-up of an incident. A follow-up is an item `- [ ]` in the `Follow-ups` section. The list gives the incident id, the path, the line and the text, and it ends with `[skill: post-mortem]`. This is the stage Maintain. The follow-ups are not part of a group, because an incident has no areas.
 

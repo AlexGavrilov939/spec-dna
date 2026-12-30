@@ -163,6 +163,8 @@ A change that needs an acceptance record gets it before `finish`, from an agent 
 
 `--dry-run` prints the diff and writes nothing. `finish` does not commit. Commit its result in the pull request of the code.
 
+`finish` does not change a status. A document of requirements that got `ADD` lines can still be `draft`. The evidence gate (SD608) skips a `draft` document, so a test with a `covers:` tag proves nothing yet. `finish` prints one note that names each such document, whatever its evidence is. `check` gives the warning SD625 for such a document only when a full `covers:` tag names one of its requirements ([diagnostics.md](../diagnostics.md#a-tag-in-a-draft-document-sd625)). A `verified-by` marker with no tag gives no SD625. Set `status: active` in its front matter when its requirements need evidence. SD608 then reports each requirement that has no test.
+
 At the end of a change, list its [lessons](../harness.md#lessons). A lesson is one fact that a rule, an instruction file or a skill of the project does not state yet. In `standard` and `strict`, a success of `finish` prints a note that asks the agent for this list.
 
 1. The agent lists each lesson of the change, with the lessons of its subagents: the target file, the text and the evidence.
@@ -306,6 +308,7 @@ Some of these codes are warnings in some profiles. [profiles.md](../profiles.md)
 | SD942 | A plan that a pin before 0.8.0 added repeats the id of an item of `Deviations`. It is a warning, and `next` and `accept` stop before the acceptor on it | Give each item its own id, for example `t1-2`, and commit. The acceptor does not edit the plan. If a record of the change is not committed, delete it |
 | SD935 | The diff changes or deletes a file of `.spec-dna/accepted/` | Revert the edit. The file is the record of a finished change |
 | SD613 to SD615, SD617 | With `[evidence] reports`: a test report is missing, stale or unreadable, or a tag has no passed test case | Run the tests, then `spec-dna evidence stamp`. Put the tag above the test, or add `case:<name>` ([test reports in CI](#test-reports-in-ci)) |
+| SD626 | With `[evidence] reports`: a test file has a `covers:` tag, and no report names the file. It is a warning | Make the tests of the file write a report, or add a `verified-by` ([a test that writes no report](test-reports.md#a-test-that-writes-no-report)) |
 | SD917 | The class of the intent is too low for the diff, or below the proposal of the class floor | Set a higher class. Add the documents of that class. If only the rows `watch` and `size` apply, name an accepted decision in `implements:` and approve the intent again |
 | SD919 | An approved spec has an open concern | Resolve the concern. Write its resolution |
 | SD922 | An approved spec has an open question | Answer the question (`- [x]`). Write the answer after it |

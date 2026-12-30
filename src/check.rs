@@ -94,6 +94,10 @@ pub fn diagnose_against(config: &Config, c: &Corpus, base: Option<&Corpus>) -> V
     if !config.is_off(Code::TagAboveGroup) {
         out.extend(crate::evidence::group_tag_diags(c));
     }
+    // SD626 reads the binds too, so it runs only with `--reports`.
+    if !config.is_off(Code::TagFileWithoutReport) {
+        out.extend(crate::evidence::tag_file_diags(c));
+    }
     let layers = doc_layers(config, c);
     let facts = Facts::build(config, c, &ev, &layers);
     let per_doc = crate::repo::par_map(&c.docs, |d| doc_diags(config, c, d, &facts));
@@ -856,6 +860,27 @@ fn doc_diags(config: &Config, c: &Corpus, d: &Doc, facts: &Facts) -> Vec<Diag> {
                 ));
             }
         }
+    }
+    // SD625: a `draft` document has no evidence check, so a full `covers:` tag
+    // in it proves nothing yet. One warning for each document, on the first
+    // tagged requirement. The target is the document, so the fingerprint stays
+    // the same when more requirements get a tag.
+    let tagged = ev.draft_tagged(di, d);
+    if let Some(&first) = tagged.first() {
+        let r = &p.reqs[first];
+        out.push(diag(
+            d,
+            r.line,
+            Code::DraftEvidenceUnchecked,
+            d.id.clone(),
+            format!(
+                "`{}` is `draft`, and its evidence is not checked while it is `draft`: {} requirement(s) have a full `covers:` tag, the first is `{}#{}`",
+                d.id,
+                tagged.len(),
+                d.id,
+                r.key
+            ),
+        ));
     }
     for t in &p.placeholders {
         out.push(diag(
@@ -3586,7 +3611,14 @@ pub fn gate_read(
                 .get(d.doc.as_str())
                 .copied()
                 .unwrap_or(d.doc.as_str());
-            ((d.code, doc, d.target.as_str()), d.severity)
+            // The target of SD625 is the id of the document, so it moves with
+            // the old id.
+            let target = if d.code == Code::DraftEvidenceUnchecked && d.target == d.doc {
+                doc
+            } else {
+                d.target.as_str()
+            };
+            ((d.code, doc, target), d.severity)
         })
         .map(|(fp, severity)| match base_fp.get_mut(&fp) {
             Some(n) if *n > 0 => {

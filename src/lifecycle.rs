@@ -2845,24 +2845,33 @@ fn approved_edited(ctx: &Ctx, changes: &[DiffChange], branch: Option<&Branch>) -
             continue;
         };
         let (old, new) = (String::from_utf8_lossy(&old), String::from_utf8_lossy(&new));
-        let Some((line, text)) =
-            approved::first_change(&approved::body(&old), &approved::body(&new))
-        else {
+        let (old_body, new_body) = (approved::body(&old), approved::body(&new));
+        let Some((line, text)) = approved::first_change(&old_body, &new_body) else {
             continue;
+        };
+        let count = approved::changed_count(&old_body, &new_body);
+        let changed = if count == 1 {
+            "1 line differs".to_string()
+        } else {
+            format!("{count} lines differ")
         };
         let who = match place {
             Some(sha) => format!("the approval commit {}", &sha[..sha.len().min(12)]),
             None => "the base tree".to_string(),
         };
-        let shown: String = text.chars().take(60).collect();
-        let cut = if text.chars().count() > 60 { "..." } else { "" };
+        let shown: String = text.chars().take(approved::SHOWN).collect();
+        let cut = if text.chars().count() > approved::SHOWN {
+            "..."
+        } else {
+            ""
+        };
         out.push(crate::check::diag(
             d,
             line,
             Code::ApprovedEdited,
             "body",
             format!(
-                "`{name}` has the status `{status}`, and its text differs from the text that {who} approved; the first change is `{shown}{cut}`; {}",
+                "`{name}` has the status `{status}`, and its text differs from the text that {who} approved; the first change is `{shown}{cut}`; {changed}; {}",
                 approved::way_out_for(walk.is_some())
             ),
         ));
