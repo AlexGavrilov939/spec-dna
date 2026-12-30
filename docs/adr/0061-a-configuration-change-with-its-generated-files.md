@@ -1,10 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # 0061. A configuration change with its generated files
 
-Status: proposed.
+Status: accepted under the owner's word of 2026-12-30.
 
 ## Context and Problem Statement
 
