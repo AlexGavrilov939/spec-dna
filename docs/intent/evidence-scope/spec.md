@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A report goes stale only when its own sources change: spec
 
@@ -25,8 +25,7 @@ Rule 8 (the config change): a change of `[[evidence.scope]]` counts as a change 
 
 ## Interfaces
 
-- The config key `[[evidence.scope]]`, with a schema entry in `schema/spec-dna.schema.json`.
-- The key `scope` of a stamp, and the field `scope` of the reports in the `--json` of `evidence stamp` and `evidence run`.
+- None: no interface document describes the configuration, the stamp or the output of the commands, and reference pages describe them. The contracts that change are the config key `[[evidence.scope]]` (with its schema), the key `scope` of a stamp, and the field `scope` of the reports in the `--json` of `evidence stamp` and `evidence run`.
 
 ## Decisions
 

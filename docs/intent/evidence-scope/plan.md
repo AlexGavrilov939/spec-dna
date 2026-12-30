@@ -1,10 +1,11 @@
 ---
-status: approved
+status: draft
 ---
 # A report goes stale only when its own sources change: plan
 
 ## Files
 
+- `docs/adr/0060-a-report-goes-stale-only-when-its-sources-change.md` The design of the change.
 - `src/config.rs` The table `[[evidence.scope]]` and its validation.
 - `src/tree.rs` The scope of a report and the scoped hash.
 - `src/report.rs` The key `scope` of a stamp, the check of freshness, `evidence stamp` and `evidence run`.
@@ -26,8 +27,9 @@ status: approved
 - [ ] t2: Write the stamp key, the check of freshness, the reuse rule, and the output of `evidence stamp` and `evidence run`. Files: `src/report.rs`, `src/main.rs`, `src/diag.rs`. Verify: `cargo test --test evidence_reports --test evidence_scope` passes.
 - [ ] t3: Write `init --reconfigure` and the schema. Files: `src/init.rs`, `schema/spec-dna.schema.json`. Verify: `cargo test --test init_profiles` passes.
 - [ ] t4: Write the tests of rules 1 to 8, and the random trees with an oracle that shares no code with the binary. Files: `tests/evidence_scope.rs`. Verify: `cargo test --test evidence_scope` passes, and the random trees agree with the oracle.
-- [ ] t5: Write the reference pages, the guide and the line of the change. Files: `docs/config.md`, `docs/commands.md`, `docs/test-report.md`, `docs/guides/test-reports.md`, `docs/diagnostics.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files` passes.
-- [ ] t6: Run the acceptance pass: `spec-dna next evidence-scope` prints the prompt. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
+- [ ] t5: Write the reference pages. Files: `docs/config.md`, `docs/commands.md`, `docs/diagnostics.md`. Verify: `cargo test --test docs_links` passes.
+- [ ] t6: Write the page of the reports, the guide and the line of the change. Files: `docs/test-report.md`, `docs/guides/test-reports.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files` passes.
+- [ ] t7: Run the acceptance pass: `spec-dna next evidence-scope` prints the prompt. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 
 ## Risks
 
