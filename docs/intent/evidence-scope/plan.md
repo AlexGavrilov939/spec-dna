@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A report goes stale only when its own sources change: plan
 
