@@ -23,7 +23,7 @@ use crate::evidence::{self, Evidence, Proof};
 use crate::json::Obj;
 use crate::lifecycle::{self, Diff};
 use crate::model::{Corpus, Res};
-use crate::record::{self, ProofEntry, Record};
+use crate::record::{self, ProofCases, ProofEntry, Record};
 use crate::repo::{self, Fatal, Repo, Snapshot};
 use crate::tree;
 use crate::{VERSION, report};
@@ -1634,7 +1634,7 @@ fn proof_entries(
         out.push(ProofEntry {
             requirement: name,
             state: state.name().to_string(),
-            cases,
+            cases: ProofCases::digest_of(&cases),
         });
     }
     out.sort_by(|a, b| a.requirement.cmp(&b.requirement));

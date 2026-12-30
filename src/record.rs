@@ -99,7 +99,52 @@ pub struct Acceptor {
 pub struct ProofEntry {
     pub requirement: String,
     pub state: String,
-    pub cases: Vec<String>,
+    pub cases: ProofCases,
+}
+
+/// The bound cases of a `[[proof]]` entry. A record of 0.10.4 and earlier lists
+/// the names (`cases`). A record that 0.11.0 writes holds the count and one hash
+/// of the names (`count` and `hash`, ADR 0059).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProofCases {
+    Names(Vec<String>),
+    Digest { count: i64, hash: String },
+}
+
+impl ProofCases {
+    /// The form that `accept` writes for these names: the count of the different
+    /// names and the hash of the sorted names ([`cases_hash`]).
+    pub fn digest_of(names: &[String]) -> ProofCases {
+        ProofCases::Digest {
+            count: sorted_unique(names).len() as i64,
+            hash: cases_hash(names),
+        }
+    }
+}
+
+/// The different names, sorted by bytes.
+fn sorted_unique(names: &[String]) -> Vec<&String> {
+    let mut sorted: Vec<&String> = names.iter().collect();
+    sorted.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    sorted.dedup();
+    sorted
+}
+
+/// The first line of the hashed text of the case names of a `[[proof]]` entry.
+const CASES_HEADER: &str = "spec-dna-cases 1\n";
+
+/// The hash of the names of the bound cases of one requirement (ADR 0059): the
+/// line `spec-dna-cases 1`, then one line `<n>:<name>` for each different name,
+/// sorted by bytes, where `<n>` is the length of the name in bytes. The length
+/// makes the text one-to-one: a name with a line end, or a colon, cannot give
+/// the same text as another set of names. The hash is the first 8 bytes of
+/// SHA-256 over the text, as `tree_hash` gives it.
+pub fn cases_hash(names: &[String]) -> String {
+    let mut text: Vec<u8> = CASES_HEADER.as_bytes().to_vec();
+    for n in sorted_unique(names) {
+        text.extend_from_slice(format!("{}:{n}\n", n.len()).as_bytes());
+    }
+    hash::hex(&hash::hash_bytes(&text))
 }
 
 /// One entry `[[invariant]]` (D6, slice S5).
@@ -258,6 +303,10 @@ const KEYS_FOLLOW_UP: [&str; 9] = [
     "kind", "brief", "session", "agent", "tree", "closes", "carried", "result", "text",
 ];
 const KEYS_PROOF: [&str; 3] = ["requirement", "state", "cases"];
+/// The keys of an entry `[[proof]]` that 0.11.0 writes, in place of `cases` (ADR
+/// 0059). The brief does not name them: the fixed text of the brief keeps its
+/// hash, and the acceptor changes no `[[proof]]` entry.
+const KEYS_PROOF_DIGEST: [&str; 4] = ["requirement", "state", "count", "hash"];
 const KEYS_INVARIANT: [&str; 3] = ["id", "answer", "reason"];
 const KEYS_DEVIATION: [&str; 4] = ["id", "kind", "text", "verdict"];
 const KEYS_ATTEMPT: [&str; 3] = ["acceptor", "text", "outcome"];
@@ -440,11 +489,39 @@ impl Record {
             });
         }
         for (at, t) in tables(&root, "proof")? {
-            check_keys(t, &KEYS_PROOF, &at)?;
+            // The old form lists the names in `cases`. The new form has `count` and
+            // `hash` (ADR 0059). An entry with no key of the cases is the old form
+            // with no name, as before. A mix of the 2 forms is no record.
+            let digest = t.contains_key("count") || t.contains_key("hash");
+            if digest && t.contains_key("cases") {
+                return Err(format!(
+                    "{at} has `cases` and also `count` or `hash`: write the names in `cases`, or write `count` and `hash`, not both"
+                ));
+            }
+            check_keys(
+                t,
+                if digest {
+                    &KEYS_PROOF_DIGEST
+                } else {
+                    &KEYS_PROOF
+                },
+                &at,
+            )?;
+            let cases = if digest {
+                if !(t.contains_key("count") && t.contains_key("hash")) {
+                    return Err(format!("{at} must have `count` and `hash` together"));
+                }
+                ProofCases::Digest {
+                    count: int_of(t, "count", &at)?,
+                    hash: text_of(t, "hash", &at)?,
+                }
+            } else {
+                ProofCases::Names(list_of(t, "cases", &at)?)
+            };
             r.proofs.push(ProofEntry {
                 requirement: text_of(t, "requirement", &at)?,
                 state: text_of(t, "state", &at)?,
-                cases: list_of(t, "cases", &at)?,
+                cases,
             });
         }
         for (at, t) in tables(&root, "invariant")? {
@@ -666,6 +743,20 @@ pub fn validate(r: &Record, x: &Expect) -> Vec<String> {
                 "`[[proof]]` `{}`: `state` `{}` is not a proof state",
                 p.requirement, p.state
             ));
+        }
+        if let ProofCases::Digest { count, hash } = &p.cases {
+            if *count < 0 {
+                out.push(format!(
+                    "`[[proof]]` `{}`: `count` must not be negative, not {count}",
+                    p.requirement
+                ));
+            }
+            if !is_hash(hash) {
+                out.push(format!(
+                    "`[[proof]]` `{}`: `hash` must be 16 hexadecimal digits",
+                    p.requirement
+                ));
+            }
         }
     }
     for (i, t) in r.attempts.iter().enumerate() {
@@ -1611,11 +1702,16 @@ pub fn skeleton(s: &Skeleton) -> String {
     out.push('\n');
     out.push_str(&acceptor_block(s.roles, s.session));
     for p in s.proofs {
+        let cases = match &p.cases {
+            ProofCases::Names(names) => format!("cases = {}", toml_list(names)),
+            ProofCases::Digest { count, hash } => {
+                format!("count = {count}\nhash = {}", toml_string(hash))
+            }
+        };
         out.push_str(&format!(
-            "\n[[proof]]\nrequirement = {}\nstate = {}\ncases = {}\n",
+            "\n[[proof]]\nrequirement = {}\nstate = {}\n{cases}\n",
             toml_string(&p.requirement),
             toml_string(&p.state),
-            toml_list(&p.cases)
         ));
     }
     for id in s.invariants {
@@ -1921,7 +2017,10 @@ mod tests {
         assert_eq!(r.scope, ["src/**"]);
         assert_eq!(r.paths, ["src/a.rs", "src/b.rs"]);
         assert_eq!(r.acceptors[0].brief, HASH);
-        assert_eq!(r.proofs[0].cases, ["t::one"]);
+        assert_eq!(
+            r.proofs[0].cases,
+            ProofCases::Names(vec!["t::one".to_string()])
+        );
         assert_eq!(r.findings[0].line, Some(8));
     }
 
@@ -2642,12 +2741,179 @@ mod tests {
         assert_eq!(got, ["a\"b", "c\\d"]);
     }
 
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_hash_of_the_cases_is_the_hash_of_the_sorted_length_prefixed_names() {
+        // The values come from an independent script: SHA-256 of the text, first 8 bytes.
+        assert_eq!(cases_hash(&[]), "6394ce7293274888");
+        assert_eq!(cases_hash(&names(&["bc", "a"])), "41cd41b6f31d1b2c");
+        assert_eq!(cases_hash(&names(&["a\nb"])), "a7b8793b2365395c");
+        // The order and a repeat of a name change nothing, and the byte order sorts.
+        assert_eq!(cases_hash(&names(&["a", "bc", "a"])), "41cd41b6f31d1b2c");
+        assert_eq!(cases_hash(&names(&["\u{e9}", "e"])), "07ed33ac30a5829e");
+    }
+
+    #[test]
+    fn two_different_sets_of_names_do_not_give_one_text() {
+        // A name with a line end, or with the digits and the colon of a prefix, is
+        // not another set of names.
+        assert_ne!(
+            cases_hash(&names(&["a", "b"])),
+            cases_hash(&names(&["a\nb"]))
+        );
+        assert_ne!(
+            cases_hash(&names(&["1:a", "1:b"])),
+            cases_hash(&names(&["1:a\n1:b"]))
+        );
+        assert_ne!(cases_hash(&names(&["ab"])), cases_hash(&names(&["a", "b"])));
+    }
+
+    #[test]
+    fn the_count_is_the_count_of_the_different_names() {
+        assert_eq!(
+            ProofCases::digest_of(&names(&["a", "b", "a"])),
+            ProofCases::Digest {
+                count: 2,
+                hash: cases_hash(&names(&["a", "b"]))
+            }
+        );
+        assert_eq!(
+            ProofCases::digest_of(&[]),
+            ProofCases::Digest {
+                count: 0,
+                hash: "6394ce7293274888".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn a_proof_entry_with_count_and_hash_reads_and_is_valid() {
+        let text = edit(
+            "cases = [\"t::one\"]\n",
+            "count = 1\nhash = \"a738d7dec82c9bc0\"\n",
+        );
+        assert_eq!(problems_of(&text), Vec::<String>::new());
+        let r = Record::parse(&text).unwrap();
+        assert_eq!(
+            r.proofs[0].cases,
+            ProofCases::Digest {
+                count: 1,
+                hash: "a738d7dec82c9bc0".to_string()
+            }
+        );
+        assert_eq!(
+            r.proofs[0].cases,
+            ProofCases::digest_of(&names(&["t::one"]))
+        );
+    }
+
+    #[test]
+    fn a_proof_entry_of_the_old_form_reads_as_before_also_with_no_cases() {
+        let r = Record::parse(&valid_text()).unwrap();
+        assert_eq!(r.proofs[0].cases, ProofCases::Names(names(&["t::one"])));
+        // No key of the cases: the old form with no name.
+        let none = edit("cases = [\"t::one\"]\n", "");
+        assert_eq!(problems_of(&none), Vec::<String>::new());
+        assert_eq!(
+            Record::parse(&none).unwrap().proofs[0].cases,
+            ProofCases::Names(vec![])
+        );
+    }
+
+    #[test]
+    fn a_proof_entry_with_a_mix_of_the_forms_is_an_error_and_no_panic() {
+        let both = edit(
+            "cases = [\"t::one\"]\n",
+            "cases = [\"t::one\"]\ncount = 1\nhash = \"a738d7dec82c9bc0\"\n",
+        );
+        let p = problems_of(&both);
+        assert!(has(&p, "has `cases` and also `count` or `hash`"), "{p:?}");
+        let count_only = edit("cases = [\"t::one\"]\n", "count = 1\n");
+        assert!(
+            has(
+                &problems_of(&count_only),
+                "must have `count` and `hash` together"
+            ),
+            "{:?}",
+            problems_of(&count_only)
+        );
+        let hash_only = edit("cases = [\"t::one\"]\n", "hash = \"a738d7dec82c9bc0\"\n");
+        assert!(has(
+            &problems_of(&hash_only),
+            "must have `count` and `hash` together"
+        ));
+    }
+
+    #[test]
+    fn a_proof_entry_with_a_bad_count_or_hash_is_a_problem() {
+        let bad_hash = edit("cases = [\"t::one\"]\n", "count = 1\nhash = \"xyz\"\n");
+        assert!(
+            has(
+                &problems_of(&bad_hash),
+                "`hash` must be 16 hexadecimal digits"
+            ),
+            "{:?}",
+            problems_of(&bad_hash)
+        );
+        let negative = edit(
+            "cases = [\"t::one\"]\n",
+            "count = -1\nhash = \"a738d7dec82c9bc0\"\n",
+        );
+        assert!(
+            has(&problems_of(&negative), "`count` must not be negative"),
+            "{:?}",
+            problems_of(&negative)
+        );
+        let text = edit(
+            "cases = [\"t::one\"]\n",
+            "count = \"1\"\nhash = \"a738d7dec82c9bc0\"\n",
+        );
+        assert!(
+            has(
+                &problems_of(&text),
+                "`count` of `[[proof]]` entry 1 must be an integer"
+            ),
+            "{:?}",
+            problems_of(&text)
+        );
+    }
+
+    #[test]
+    fn the_skeleton_writes_the_count_and_the_hash_in_place_of_the_names() {
+        let proofs = vec![ProofEntry {
+            requirement: "requirements/a#k".to_string(),
+            state: "passed-once".to_string(),
+            cases: ProofCases::digest_of(&names(&["a", "bc"])),
+        }];
+        let sk = skeleton(&Skeleton {
+            slug: "demo",
+            scope: &[],
+            paths: &[],
+            tree: "3f2a9c1b7e0d4a11",
+            roles: &["acceptor".to_string()],
+            session: "s1",
+            proofs: &proofs,
+            invariants: &[],
+            deviations: &[],
+        });
+        assert!(
+            sk.contains(
+                "[[proof]]\nrequirement = \"requirements/a#k\"\nstate = \"passed-once\"\ncount = 2\nhash = \"41cd41b6f31d1b2c\"\n"
+            ),
+            "{sk}"
+        );
+        assert!(!sk.contains("cases"), "{sk}");
+    }
+
     #[test]
     fn the_skeleton_round_trips_and_lists_each_entry() {
         let proofs = vec![ProofEntry {
             requirement: "requirements/a#k".to_string(),
             state: "tagged".to_string(),
-            cases: vec![],
+            cases: ProofCases::digest_of(&["t::one".to_string(), "t::two".to_string()]),
         }];
         let scope = vec!["src/\"q\".rs".to_string()];
         let sk = skeleton(&Skeleton {
