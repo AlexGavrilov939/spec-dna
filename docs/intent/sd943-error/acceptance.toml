@@ -1,0 +1,98 @@
+format = 2
+change = "sd943-error"
+scope = ["CHANGELOG.md", "docs/adr/0058-sd943-is-an-error-and-its-message-is-exact.md", "docs/config.md", "docs/diagnostics.md", "docs/guides/approve.md", "docs/guides/change.md", "docs/init.md", "docs/profiles.md", "schema/spec-dna.schema.json"]
+paths = ["src/approved.rs", "src/change.rs", "src/config.rs", "src/diag.rs", "src/init.rs", "src/lifecycle.rs", "tests/acceptance_checks.rs", "tests/approved_edit.rs", "tests/branch_approval.rs", "tests/change_config.rs", "tests/classify_cmd.rs", "tests/in_force.rs", "tests/init_change.rs", "tests/lifecycle_base.rs"]
+tree = "15ce169dab4b3c5f"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "a52c44e623e1040b"
+session = "daa67051-d948-4635-968a-6f105153dc8c"
+agent = "unknown"
+model = "claude-opus-5-6"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo fmt --check, clippy -D warnings and pre-commit --all-files pass; check --base origin/master gives 0 new errors and 0 new warnings. cargo test: 5494 passed, 1 failed, 5 ignored. The failure is the timing test an_agent_that_runs_too_long of tests/eval_ab.rs on a loaded machine; it passes alone, and the change does not touch it."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "300 random edits of an intent, a spec and a plan (seed 40417) in 0.10.4 and in the head: the set of files with SD943 is the same, 99 findings. For 55 of them (1 edit of a kept line) the line agrees with a compare of the physical lines."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Drop the last words of a line of a task that is not its last line. 19 such edits on a task of 5 lines: 0.10.4 names the edited line in 10, the head in 2."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Remove 2 list items that are not adjacent, or remove 1 and edit a later line, and read the shown text against the docs."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "The line: front matter of 3 and of 30 lines, first and last line, an added line, a removed line, CRLF, a tab, a quote, a fence and a nested list in a task, a body of 1 line, an empty body, a line lost before a free section."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The window: emoji, joined emoji, multi-byte text, tabs, a line of 10,000 characters, 2 differences, a part of more than 200 characters, added lines of 200 and 201 characters, a deletion, a backtick, a space at the end of a line."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Severity: lite, standard and strict, with no rule, off, warning and error, for approval branch and base, with the exit code, in both binaries."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "False errors: tick, Actual, Deviations, Lessons, CRLF, a merge of the base, a base that edits the artifact, draft then a new approval, a move of the folder, a mv of a link target, an artifact with no approval. No SD943."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "free-task-fields: other case, no colon, inside a word, in a code span, 2 labels, the key in the base only, in the head only and in neither. 17 values: each value that the docs forbid gives exit code 3."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A free field that follows Files: gets a new path. SD943 is silent, and the gate reads the path as a path of the task. See the note."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "finish and finish --dry-run in lite and standard with an edited delta line: both binaries stop with SD914."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/approved.rs"
+line = 365
+text = "Wrong line, and worse than 0.10.4. task_line asks if the text of the task up to a line is a start of the approved form. If the edit drops the last words of a line, that text is still a start, so the next line is named. Approved: line 13 `- [ ] t2: Check it.`, line 14 `  Files: ...`. Head: line 13 `- [ ] t2: Check`. The head names line 14, which did not change; 0.10.4 names 13. The same for a dropped last sentence, and for a wrapped task (`and write` at the end of line 13 names 14; an edit of line 14 names 15). Rule 2 and the intent ask for the first line that differs."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "docs/adr/0058-sd943-is-an-error-and-its-message-is-exact.md"
+line = 57
+text = "Untrue: `The line is exact for each other case`, and `the line and the text are those that the author edited`. See the finding for src/approved.rs line 365. The entry of CHANGELOG.md (`names the line that changed, also when it is a later line of a task`) and docs/diagnostics.md line 537 say the same."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "docs/diagnostics.md"
+line = 538
+text = "Untrue: `A block of lines that the head loses shows the first lost approved line after (a line of the approved text is gone)`. It is true only if nothing else changed. Risks `A slow sensor`, `A leak`, `A fire`: remove the first and the third, or remove the first and edit the third. The message shows `- A leak.`, a line that nobody edited, with no mark. 0.10.4 shows the same, so the behaviour is a limit, but its page said so (`When a middle line goes, the message names the next line as the first change`), and this change removes that sentence. ADR 0058 (The shown text) and CHANGELOG.md (`A line that the head lost shows the approved line`) have the same claim."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/config.md"
+line = 599
+text = "The reader of tasks does not know the free labels. A field `State:` after `Files:` is part of the value of `Files:` for the gate, so a free edit `State: see <a path in a code span>` adds a path to the scope of the change with no SD943. With approval branch, SD910 reason 8 stops a changed file at that path. With approval base, the edit also removes the SD913 warning. The page does not say it. Advice: say that a free field belongs after `Verify:`, or cut it in the reader too."
