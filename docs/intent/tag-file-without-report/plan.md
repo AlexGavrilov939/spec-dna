@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD626: a test file with a tag that no report names
 
@@ -14,6 +14,7 @@ status: approved
 - `src/main.rs` The gate of SD626 in the diff mode, and the help text of `check`.
 - `tests/evidence_reports.rs` The tests of SD626.
 - `tests/git_count.rs` The count of git calls, if the gate adds one.
+- `tests/golden/check-binds.json` The golden file of `check --reports --json`: its fixture has a tag in a file that no report names.
 - `docs/diagnostics.md` The row and the rules of SD626.
 - `docs/profiles.md` The row of SD626 in the group `reports`.
 - `docs/config.md` The list of the codes of the group `reports`.
@@ -29,7 +30,7 @@ status: approved
 - [x] t2: Add the code SD626 with its profile row and its group. Files: `src/diag.rs`, `src/config.rs`. Verify: `cargo test config` passes.
 - [x] t3: Compute `unreported` in `bind_covers`, and give the diagnostics. Files: `src/evidence.rs`, `src/upgrade.rs`, `src/finish.rs`. Verify: `cargo build` passes.
 - [x] t4: Call the diagnostics, and gate SD626 in the diff mode. Files: `src/check.rs`, `src/main.rs`, `tests/git_count.rs`. Verify: `cargo test --test evidence_reports` and `cargo test --test git_count` pass.
-- [x] t5: Print the note of SD626 at `finish`. Files: `src/finish.rs`. Verify: the test of `finish` passes.
+- [x] t5: Print the note of SD626 at `finish`, and update the golden file of the binds. Files: `src/finish.rs`, `tests/golden/check-binds.json`. Verify: the test of `finish` and `cargo test --test cli` pass.
 - [x] t6: Write the pages of the codes. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/config.md`. Verify: `pre-commit run --all-files` passes.
 - [x] t7: Write the pages of the commands and of the reports. Files: `docs/commands.md`, `docs/test-report.md`, `docs/guides/test-reports.md`. Verify: `pre-commit run --all-files` passes.
 - [x] t8: Write the row of the change guide and the line of the changelog. Files: `docs/guides/change.md`, `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
