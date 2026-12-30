@@ -4,10 +4,17 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-30
+
+0.10.4 closes 4 gaps that 2 private projects found in 0.10.3: 2 new warnings for evidence that no gate checks, an SD943 that a merge commit hid, and a longer SD943 message. It adds 2 diagnostics, SD625 and SD626, and no command and no key. [Full notes](docs/releases/0.10.4.md).
+
+Upgrade from 0.10.3: install 0.10.4, run `spec-dna upgrade` on a clean tree, and commit the paths that it prints. A second run changes nothing. A branch can keep the pin 0.10.3 when that binary is installed beside the new one. The 2 new warnings can show on a tree that was clean: set `SD625 = "off"` or `SD626 = "off"` in `[rules]`, or give the evidence they ask for.
+
 - Added: SD625 `draft-evidence-unchecked`. The evidence gate skips a document of requirements with the status `draft`, so after `finish` a test with a `covers:` tag in such a document proved nothing. In 0.10.3, `check --reports` printed a note with the count and `status` printed the line `drafts:`, but plain `check` and `finish` said nothing and no message named the document. `check` now gives one warning for each `draft` document that holds a requirement with a full `covers:` tag, with the count and the first requirement. It is new against the base where the tag arrives, and `check --all` shows it for the whole tree. It is in no rule group, off in `lite`, and a warning in `standard` and `strict`. A `verified-by` marker with no tag gives no SD625. `finish` prints one note that names each `draft` document that got `ADD` lines, with the count, whatever the evidence is, and changes no status. `status` names the documents of its line `drafts:` in the text and in the JSON (the array `draft_documents`). The old line and the old keys stay.
-- Changed: the message of SD943 shows the first changed line up to 200 characters, not 60, and it gives the count of the lines that differ.
 - Added: SD626 `tag-file-without-report`. With `[evidence] reports`, `check --reports` names a test file that has a full `covers:` tag when no case of a fresh report names the file and no tag of the file binds a case, for example a shell test that writes no report. In 0.10.3, the tag of such a file gave no finding where another tag proved the requirement. The message lists the file and its requirement ids, and the way out is a report that names the file or a `verified-by`. SD626 is a warning in `standard` and `strict` (ADR 0003), and off in `lite`. In the diff mode it is new where the diff touches the test file, or where a change of `spec-dna.toml` raises SD626 to an error or changes the reports. `finish` prints it as a note, and it stops only where a rule makes SD626 an error. The rule `reports = "error"`, which 0.10.3 accepts, now covers SD626 too, so a tree that was clean with it can get a new error in `check --reports` and in `finish`.
 - Fixed: SD943 is reported when a merge commit of another branch stops SD910 (reason 6). In 0.10.3 that stop hid SD943: the branch gave SD910 errors and no line of SD943, so the edit of the approved body was not named. Now SD943 reads the approval commits of the first-parent line of the branch. On the test merge of a code host, the line starts at the second parent. The lines of SD910 stay as they are. An approval commit that only the merged branch brings does not count, and a shallow clone (reason 5) can still hide SD943.
+- Changed: the message of SD943 shows the first changed line up to 200 characters, not 60, and it gives the count of the lines that differ.
+- Known limits: SD625 reads full `covers:` tags only, so a `verified-by` marker with no tag gives the `finish` note and no SD625. `evidence.tree-exclude` does not remove tags from SD625. SD626 reads the reports, so `check` without `--reports` gives nothing, and a tag above a `describe` with default jest-junit titles gives SD623 and SD626 on the same line. SD943 stays silent in a shallow clone whose merge base is missing (SD910 reason 5, [#325](https://github.com/AlexGavrilov939/spec-dna/issues/325)), where no approval commit can be named, and an approval commit that only a merged branch brings does not count.
 
 ## [0.10.3] - 2026-12-27
 
@@ -450,7 +457,8 @@ A local tag for the first demo. It was not published. [Full notes](docs/releases
 - The warnings SD606 and SD607, and `init`.
 - `transcript` counts the spec-dna commands of an agent.
 
-[Unreleased]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.3...HEAD
+[Unreleased]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.4...HEAD
+[0.10.4]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.0...v0.10.1
