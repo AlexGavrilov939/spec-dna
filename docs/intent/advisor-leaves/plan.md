@@ -31,7 +31,7 @@ status: approved
 - [x] t11: Update the docs of the commands, the configuration and the profiles. Files: `docs/commands.md`, `docs/config.md`, `docs/profiles.md`. Verify: `cargo test --test docs_links`.
 - [x] t12: Update the docs of `init`, the harness and the diagnostics. Files: `docs/init.md`, `docs/harness.md`, `docs/diagnostics.md`. Verify: `cargo test --test docs_links`.
 - [x] t13: Update the docs of the evals, the transcript and the glossary. Files: `docs/evals.md`, `docs/transcript.md`, `docs/glossary.md`. Verify: `cargo test --test docs_links`.
-- [ ] t14: Add the line of the change to the changelog. Files: `CHANGELOG.md`. Verify: `spec-dna check --base origin/master`.
+- [x] t14: Add the line of the change to the changelog. Files: `CHANGELOG.md`. Verify: `spec-dna check --base origin/master`.
 
 ## Risks
 
