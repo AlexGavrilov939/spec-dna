@@ -23,11 +23,11 @@ status: approved
 - [x] t3: Remove the advisor rule note and the advisor edit of `upgrade`. Files: `src/upgrade.rs`, `src/upgrade_config.rs`, `src/floor.rs`. Verify: `cargo test --bin spec-dna upgrade`.
 - [x] t4: Add the warning SD508 to the diagnostics, the configuration and `check`. Files: `src/diag.rs`, `src/config.rs`, `src/check.rs`. Verify: `cargo test --bin spec-dna check`.
 - [x] t5: Print the warning SD508 in `check` and describe the ended entry in the schema. Files: `src/main.rs`, `schema/spec-dna.schema.json`. Verify: `cargo build`.
-- [ ] t6: Update the tests of the harness and its golden files. Files: `tests/harness.rs`, `tests/harness_roles.rs`, `tests/harness_skills.rs`. Verify: `cargo test --test harness --test harness_roles --test harness_skills`.
-- [ ] t7: Update the tests of `init` and of the generated text. Files: `tests/init_profiles.rs`, `tests/cli.rs`, `tests/generated_lint.rs`. Verify: `cargo test --test init_profiles --test cli --test generated_lint`.
-- [ ] t8: Update the tests of the eval runner. Files: `tests/eval_ab.rs`, `tests/eval_run.rs`. Verify: `cargo test --test eval_ab --test eval_run`.
-- [ ] t9: Update the tests of `upgrade` for the older versions. Files: `tests/upgrade_0100.rs`, `tests/upgrade_cli.rs`, `tests/upgrade_v061.rs`. Verify: `cargo test --test upgrade_0100 --test upgrade_cli --test upgrade_v061`.
-- [ ] t10: Add the proof of the removal with the trees that 0.10.4 made. Files: `tests/upgrade_v070.rs`, `tests/upgrade_0110.rs`, `tests/fixtures/upgrade/make.sh`. Verify: `cargo test --test upgrade_v070 --test upgrade_0110`.
+- [x] t6: Update the tests of the harness and its golden files. Files: `tests/harness.rs`, `tests/harness_roles.rs`, `tests/harness_skills.rs`. Verify: `cargo test --test harness --test harness_roles --test harness_skills`.
+- [x] t7: Update the tests of `init` and of the generated text. Files: `tests/init_profiles.rs`, `tests/cli.rs`, `tests/generated_lint.rs`. Verify: `cargo test --test init_profiles --test cli --test generated_lint`.
+- [x] t8: Update the tests of the eval runner. Files: `tests/eval_ab.rs`, `tests/eval_run.rs`. Verify: `cargo test --test eval_ab --test eval_run`.
+- [x] t9: Update the tests of `upgrade` for the older versions. Files: `tests/upgrade_0100.rs`, `tests/upgrade_cli.rs`, `tests/upgrade_v061.rs`. Verify: `cargo test --test upgrade_0100 --test upgrade_cli --test upgrade_v061`.
+- [x] t10: Add the proof of the removal with the trees that 0.10.4 made. Files: `tests/upgrade_v070.rs`, `tests/upgrade_0110.rs`, `tests/fixtures/upgrade/make.sh`. Verify: `cargo test --test upgrade_v070 --test upgrade_0110`.
 - [ ] t11: Update the docs of the commands, the configuration and the profiles. Files: `docs/commands.md`, `docs/config.md`, `docs/profiles.md`. Verify: `cargo test --test docs_links`.
 - [ ] t12: Update the docs of `init`, the harness and the diagnostics. Files: `docs/init.md`, `docs/harness.md`, `docs/diagnostics.md`. Verify: `cargo test --test docs_links`.
 - [ ] t13: Update the docs of the evals, the transcript and the glossary. Files: `docs/evals.md`, `docs/transcript.md`, `docs/glossary.md`. Verify: `cargo test --test docs_links`.
