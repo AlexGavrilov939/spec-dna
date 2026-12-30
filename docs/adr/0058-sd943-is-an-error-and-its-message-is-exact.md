@@ -16,7 +16,7 @@ Status: accepted under the owner's word of 2026-12-30.
 
 ## Decision Outcome
 
-Decision: SD943 is an error in `standard` and `strict` and a warning in `lite`. The message names the right line and shows the part that differs. A key `[change] free-task-fields` frees more task fields.
+Decision: SD943 is an error in `standard` and `strict` and a warning in `lite`. The message names the line that changed, with the limits below, and shows the part that differs. A key `[change] free-task-fields` frees more task fields.
 
 ### Severity
 
@@ -24,7 +24,7 @@ Decision: SD943 is an error in `standard` and `strict` and a warning in `lite`. 
 
 ### The line
 
-The message names the line of the head file, from 1, with the front matter counted, as an editor shows it. The body compares a task as one form, so the name of the line comes from a second step: the first line of the task whose text up to it is no more a prefix of the approved task. The first change of each other kind of line is its own line.
+The message names the line of the head file, from 1, with the front matter counted, as an editor shows it. The body compares a task as one form, so the name of the line comes from a second step: the first line of the task whose text up to it is not the start of the approved task, or is a start that ends inside a line of the approved task (a line that lost its last words). The first change of each other kind of line is its own line.
 
 | Case | The line |
 | --- | --- |
@@ -37,7 +37,7 @@ A blank line is no part of the body, so a change of only blank lines names the n
 
 ### The shown text
 
-For a changed line, the message shows the part of the head line from 40 characters before the first character that differs to 40 characters after the last one. The cut is at a character boundary, and `...` marks each cut. A line that is shorter than the window is shown whole. A differing part of more than 200 characters is cut after 200, and the text after it is not shown. A block of added lines shows the first added line, up to 200 characters. A block of removed lines shows the first removed approved line after `(a line of the approved text is gone)`. The count `1 line differs` or `N lines differ` does not change.
+For a changed line, the message shows the part of the head line from 40 characters before the first character that differs to 40 characters after the last one. The cut is at a character boundary, and `...` marks each cut. A line that is shorter than the window is shown whole. A differing part of more than 200 characters is cut after 200, and the text after it is not shown. A block of added lines shows the first added line, up to 200 characters. A block of removed lines, with the rest of the body the same, shows the first removed approved line after `(a line of the approved text is gone)`. The count `1 line differs` or `N lines differ` does not change.
 
 ### The key `free-task-fields`
 
@@ -50,12 +50,14 @@ For a changed line, the message shows the part of the head line from 40 characte
 ### Consequences
 
 - Good: the error stops an edit of an approved body in `standard` and `strict`, as the release page of 0.10.3 said.
-- Good: the line and the text are those that the author edited.
+- Good: for a changed line, the line and the shown text are those that the author edited. The limits are in the next bullets.
 - Bad: the error breaks a branch in flight that edited an approved body. The release notes say so, with the way out.
 - Bad: a project that adds the key must merge it before the first free edit. In the same branch, the edit still gives SD943.
-- Bad: where a link destination or a title goes over more than 1 line, the reader of links gives no position, so the line is 1. 0.10.4 has the same limit.
-- Bad: a line that the head loses just before a free section is named at the next body line after the section. An editor shows the loss at the section. The line is exact for each other case.
-- Bad: the shown text of a task is the one-line form of the whole task, so for a change in a later line it starts with the text of the first line.
+- Bad: where a link destination or a title goes over more than 1 line, the reader of links gives no position, so the line of each finding in the file is 1, also for a change before or after the definition. 0.10.4 has the same limit.
+- Bad: a line that the head loses just before a free section is named at the next body line after the section. An editor shows the loss at the section.
+- Bad: when a line is lost and a later line also changes, the shown text is the head line that took the place of the lost line, with no mark. The line number is that line. 0.10.4 has the same limit.
+- Bad: the shown text of a task is the one-line form of the whole task, so for a change in a later line the window can hold the earlier lines of the task.
+- Bad: the gate does not know the labels of the key. A label right after `Files:` is part of that field for the gate, so a path in its text counts as a path of the task, SD943 does not report its edit, and SD913 does not report that file. A label after `Verify:` has no such effect. The docs say it.
 
 ## Amends
 
