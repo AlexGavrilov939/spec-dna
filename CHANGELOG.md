@@ -4,6 +4,7 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Added: SD625 `draft-evidence-unchecked`. The evidence gate skips a document of requirements with the status `draft`, so after `finish` a test with a `covers:` tag in such a document proved nothing. In 0.10.3, `check --reports` printed a note with the count and `status` printed the line `drafts:`, but plain `check` and `finish` said nothing and no message named the document. `check` now gives one warning for each `draft` document that holds a requirement with a full `covers:` tag, with the count and the first requirement. It is new against the base where the tag arrives, and `check --all` shows it for the whole tree. It is in no rule group, off in `lite`, and a warning in `standard` and `strict`. A `verified-by` marker with no tag gives no SD625. `finish` prints one note that names each `draft` document that got `ADD` lines, with the count, whatever the evidence is, and changes no status. `status` names the documents of its line `drafts:` in the text and in the JSON (the array `draft_documents`). The old line and the old keys stay.
 - Changed: the message of SD943 shows the first changed line up to 200 characters, not 60, and it gives the count of the lines that differ.
 
 ## [0.10.3] - 2026-12-27

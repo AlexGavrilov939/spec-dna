@@ -1438,6 +1438,10 @@ impl Profile {
             // an error where SD616 is a warning. A rule for the group `reports`
             // or for the code sets it down.
             "SD624" => (None, Some(E), Some(E)),
+            // A `covers:` tag in a `draft` document (change `draft-evidence`).
+            // The evidence gate skips such a document. A new rule is a warning
+            // (ADR 0003), off in `lite`.
+            "SD625" => (None, Some(W), Some(W)),
             // The proof levels and the proof debt (design 0.8.0, D2). Off in
             // `lite`. SD618 and SD619 run on a marker, and SD620 on the key
             // `reliable-for`.
