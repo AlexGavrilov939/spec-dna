@@ -33,6 +33,14 @@ SD508 `advisor-configured` is a warning in `standard` and `strict`, and off in `
 
 `upgrade` does not edit the entry of the owner in `spec-dna.toml`. A second run changes nothing.
 
+### Text that this ADR ends
+
+This ADR replaces the advisor text of these ADRs. They keep their text as history.
+
+- [ADR 0004](0004-harness.md): the row `advisor` of the table of roles. ADR 0004 is near its hard budget, so it gets no amendment.
+- [ADR 0008](0008-harness-and-evals.md): the rule that `advisor` keeps the name of Claude Code.
+- [ADR 0032](0032-acceptance-in-one-pass.md): the amendments of 2026-11-23 and 2026-11-25 on the advisor of the acceptor.
+
 ### Consequences
 
 - Good: no generated file names a feature that Claude Code turns off.
