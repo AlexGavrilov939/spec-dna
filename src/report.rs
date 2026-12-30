@@ -503,12 +503,14 @@ pub enum Kind {
 }
 
 /// The stamp of a report: the tree hash, the hash of the report bytes and the
-/// kind.
+/// kind. A report with a scope (ADR 0060) has the line `scope`: the scope id,
+/// and then `tree` is the hash of the scope paths.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stamp {
     pub tree: String,
     pub report: String,
     pub kind: Kind,
+    pub scope: Option<String>,
 }
 
 /// The hash of the bytes of a report, as 16 hexadecimal digits.
@@ -546,6 +548,9 @@ impl Stamp {
             "{STAMP_HEADER}\ntree {}\nreport {}\n",
             self.tree, self.report
         );
+        if let Some(id) = &self.scope {
+            out.push_str(&format!("scope {id}\n"));
+        }
         match &self.kind {
             Kind::Run { exit, command } => {
                 out.push_str(&format!("kind run\nexit {exit}\ncommand {command}\n"));
@@ -577,6 +582,7 @@ impl Stamp {
         let mut exit = None;
         let mut command = None;
         let mut reused = None;
+        let mut scope = None;
         for line in lines.filter(|l| !l.trim().is_empty()) {
             let (key, value) = line
                 .split_once(' ')
@@ -590,12 +596,13 @@ impl Stamp {
                 "exit" if v2 => &mut exit,
                 "command" if v2 => &mut command,
                 "reused" if v2 => &mut reused,
+                "scope" if v2 => &mut scope,
                 other => return Err(format!("unknown key `{other}`")),
             };
             if v2 && slot.is_some() {
                 return Err(format!("the key `{key}` comes more than once"));
             }
-            if matches!(key, "tree" | "report") && !is_hash(value) {
+            if matches!(key, "tree" | "report" | "scope") && !is_hash(value) {
                 return Err(format!("`{value}` is not a hash of 16 hexadecimal digits"));
             }
             *slot = Some(value.to_string());
@@ -641,7 +648,12 @@ impl Stamp {
             }
             (true, None) => return Err("the stamp needs the line `kind`".to_string()),
         };
-        Ok(Stamp { tree, report, kind })
+        Ok(Stamp {
+            tree,
+            report,
+            kind,
+            scope,
+        })
     }
 }
 
@@ -843,6 +855,66 @@ impl Reads {
     }
 }
 
+/// The end of each message of SD614 for the tree.
+const RUN_AGAIN: &str = "Run `spec-dna evidence run -- <test command>`, or run the tests, then `spec-dna evidence stamp`";
+
+/// The text of the tables that give a report its scope: `[[evidence.scope]] #1, #2`.
+pub fn tables_text(tables: &[usize]) -> String {
+    let list: Vec<String> = tables.iter().map(|n| format!("#{n}")).collect();
+    format!("[[evidence.scope]] {}", list.join(", "))
+}
+
+/// The count of paths with its noun: `1 path`, `3 paths`.
+pub fn paths_text(n: usize) -> String {
+    format!("{n} path{}", if n == 1 { "" } else { "s" })
+}
+
+/// Why the stamp of the report `f` is stale for the code tree, or `None` if
+/// the stamp is fresh. `tree_now` is the hash of the whole code tree. A report
+/// with no scope compares the whole tree. A report with a scope compares the kind
+/// of the stamp, the scope id and the hash of the scope paths (ADR 0060).
+fn stale_scope(
+    config: &Config,
+    f: &str,
+    stamp: &Stamp,
+    entries: &[tree::Entry],
+    tree_now: &str,
+) -> Option<String> {
+    let scope = tree::scope_of(config, f);
+    match (&stamp.scope, &scope) {
+        (None, None) => (!tree::matches(&stamp.tree, tree_now)).then(|| {
+            format!(
+                "the stamp of `{f}` names the code tree {}, and the code tree now is {tree_now}; the code changed after the tests. {RUN_AGAIN}",
+                stamp.tree
+            )
+        }),
+        (Some(_), None) => Some(format!(
+            "the stamp of `{f}` is a stamp of a scope, and no `[[evidence.scope]]` gives `{f}` a scope now. {RUN_AGAIN}"
+        )),
+        (None, Some(sc)) => Some(format!(
+            "the stamp of `{f}` is a stamp of the whole code tree, and {} gives `{f}` a scope now. {RUN_AGAIN}",
+            tables_text(&sc.tables)
+        )),
+        (Some(id), Some(sc)) if !id.eq_ignore_ascii_case(&sc.id) => Some(format!(
+            "the scope of `{f}` changed after its stamp: the stamp has the scope {id}, and {} gives the scope {} now. {RUN_AGAIN}",
+            tables_text(&sc.tables),
+            sc.id
+        )),
+        (Some(_), Some(sc)) => {
+            let matched = sc.entries(entries);
+            let now = sc.hash(&matched);
+            (!tree::matches(&stamp.tree, &now)).then(|| {
+                format!(
+                    "the stamp of `{f}` names the scoped tree {}, and the scoped tree now is {now} ({} matched by {}); a file of the scope changed after the tests. {RUN_AGAIN}",
+                    stamp.tree,
+                    paths_text(matched.len()),
+                    tables_text(&sc.tables)
+                )
+            })
+        }
+    }
+}
+
 /// Reads all reports: SD613 (no file, no stamp), SD614 (a stamp of another tree
 /// or of other bytes), SD615 (an unreadable report, or a report that git
 /// tracks) and SD622 (a fresh report with a plain stamp that holds the line
@@ -852,8 +924,12 @@ pub fn read(repo: &Repo, config: &Config) -> Result<Reads, Fatal> {
     if config.evidence_reports.is_empty() {
         return Ok(out);
     }
-    let (now, paths) = tree::compute(repo, config).map_err(Fatal::Io)?;
-    out.tree = now;
+    let entries = tree::entries(repo, config).map_err(Fatal::Io)?;
+    out.tree = tree::hash_entries(&entries);
+    let paths: Vec<String> = entries
+        .iter()
+        .map(|e| String::from_utf8_lossy(&e.2).into_owned())
+        .collect();
     out.in_tree = paths
         .iter()
         .filter(|p| config.is_test_file(p))
@@ -969,14 +1045,11 @@ pub fn read(repo: &Repo, config: &Config) -> Result<Reads, Fatal> {
             });
             continue;
         }
-        if !tree::matches(&stamp.tree, &out.tree) {
+        if let Some(why) = stale_scope(config, f, &stamp, &entries, &out.tree) {
             out.problems.push(Problem {
                 code: Code::ReportStale,
                 path: f.clone(),
-                message: format!(
-                    "the stamp of `{f}` names the code tree {}, and the code tree now is {}; the code changed after the tests. Run `spec-dna evidence run -- <test command>`, or run the tests, then `spec-dna evidence stamp`",
-                    stamp.tree, out.tree
-                ),
+                message: why,
             });
             continue;
         }
@@ -1025,6 +1098,90 @@ pub struct StampedReport {
     /// The evidence of reuse that `evidence stamp` found (`stamp <tree>` or
     /// `file <path>`). `evidence run` never gives it.
     pub reused: Option<String>,
+    /// The scope of the report (ADR 0060). `None`: the whole code tree.
+    pub scope: Option<ScopeNote>,
+    /// Warnings for the person who stamps: a scope that matches no path, or a
+    /// case whose test file the scope leaves out.
+    pub warnings: Vec<String>,
+}
+
+/// The scope that a stamped report got: the tables and the number of paths.
+pub struct ScopeNote {
+    pub tables: Vec<usize>,
+    pub paths: usize,
+}
+
+/// The stamp of a report for the entries of the code tree: the hash for the
+/// line `tree`, the scope id, and the note of the output.
+struct Bound {
+    tree: String,
+    scope: Option<String>,
+    note: Option<ScopeNote>,
+    warnings: Vec<String>,
+    newest: Option<(String, std::time::SystemTime)>,
+}
+
+/// Binds the report `l` to the entries of the code tree: the whole tree, or the
+/// scope of the report (ADR 0060).
+fn bind_scope(
+    root: &Path,
+    config: &Config,
+    l: &Loaded,
+    entries: &[tree::Entry],
+    now: &str,
+) -> Bound {
+    let Some(sc) = tree::scope_of(config, &l.path) else {
+        return Bound {
+            tree: now.to_string(),
+            scope: None,
+            note: None,
+            warnings: Vec::new(),
+            newest: tree::newest(root, entries),
+        };
+    };
+    let matched = sc.entries(entries);
+    let mut warnings = Vec::new();
+    let tables = tables_text(&sc.tables);
+    if matched.is_empty() {
+        warnings.push(format!(
+            "the scope of `{}` ({tables}) matches no path of the code tree, so its stamp goes stale only when a path begins to match",
+            l.path
+        ));
+    }
+    let known: BTreeSet<String> = entries
+        .iter()
+        .map(|e| String::from_utf8_lossy(&e.2).into_owned())
+        .collect();
+    let inside: BTreeSet<String> = matched
+        .iter()
+        .map(|e| String::from_utf8_lossy(&e.2).into_owned())
+        .collect();
+    let out: BTreeSet<&str> = l
+        .cases
+        .iter()
+        .filter_map(|c| c.file.as_deref())
+        .filter(|f| known.contains(*f) && !inside.contains(*f))
+        .collect();
+    if !out.is_empty() {
+        let list: Vec<&str> = out.iter().copied().take(3).collect();
+        warnings.push(format!(
+            "`{}` has a case of {} of the code tree that the scope ({tables}) does not match, so an edit of {} keeps the stamp fresh{}",
+            l.path,
+            list.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", "),
+            if out.len() == 1 { "that file" } else { "those files" },
+            if out.len() > 3 { format!(" ({} files in all)", out.len()) } else { String::new() }
+        ));
+    }
+    Bound {
+        tree: sc.hash(&matched),
+        scope: Some(sc.id.clone()),
+        note: Some(ScopeNote {
+            tables: sc.tables,
+            paths: matched.len(),
+        }),
+        warnings,
+        newest: tree::newest(root, &matched),
+    }
 }
 
 /// The result of `evidence stamp`.
@@ -1045,18 +1202,16 @@ fn mtime(root: &Path, rel: &str) -> Option<std::time::SystemTime> {
 /// are no evidence). R1 comes first. A file system with a coarse clock can give
 /// a false R1: a deterministic report that a run wrote in the same tick as the
 /// old stamp.
-fn reuse_of(
-    root: &Path,
-    loaded: &Loaded,
-    tree_now: &str,
-    newest: Option<&(String, std::time::SystemTime)>,
-) -> Option<String> {
+fn reuse_of(root: &Path, loaded: &Loaded, bound: &Bound) -> Option<String> {
+    let (tree_now, newest) = (bound.tree.as_str(), bound.newest.as_ref());
     let at = mtime(root, &loaded.path)?;
     let old = std::fs::read(root.join(stamp_path(&loaded.path)))
         .ok()
         .and_then(|b| Stamp::parse(&String::from_utf8_lossy(&b)).ok());
     if let Some(old) = old
         && !tree::matches(&old.tree, tree_now)
+        // A stamp of another kind says nothing about this scope (ADR 0060).
+        && old.scope.as_deref().map(str::to_ascii_lowercase) == bound.scope
         && old.report == report_hash(&loaded.bytes)
         && mtime(root, &stamp_path(&loaded.path)).is_some_and(|s| at <= s)
     {
@@ -1137,17 +1292,18 @@ pub fn stamp(repo: &Repo, config: &Config) -> Result<Stamped, Fatal> {
     let loaded = load_reports(repo, &files, &tracked)?;
     let entries = tree::entries(repo, config).map_err(Fatal::Io)?;
     let now = tree::hash_entries(&entries);
-    let newest = tree::newest(&repo.root, &entries);
     refuse_stamp_links(repo, "evidence stamp", &loaded, "so nothing got a stamp")?;
     let mut reports = Vec::new();
     for l in &loaded {
-        let reused = reuse_of(&repo.root, l, &now, newest.as_ref());
+        let bound = bind_scope(&repo.root, config, l, &entries, &now);
+        let reused = reuse_of(&repo.root, l, &bound);
         let stamp = Stamp {
-            tree: now.clone(),
+            tree: bound.tree,
             report: report_hash(&l.bytes),
             kind: Kind::Plain {
                 reused: reused.clone(),
             },
+            scope: bound.scope,
         };
         crate::mv::write_file(&repo.root.join(stamp_path(&l.path)), &stamp.render())
             .map_err(|e| Fatal::Io(format!("cannot write the stamp of `{}`: {e}", l.path)))?;
@@ -1156,6 +1312,8 @@ pub fn stamp(repo: &Repo, config: &Config) -> Result<Stamped, Fatal> {
             format: l.format,
             counts: Counts::of(&l.cases),
             reused,
+            scope: bound.note,
+            warnings: bound.warnings,
         });
     }
     Ok(Stamped { tree: now, reports })
@@ -1257,10 +1415,11 @@ pub fn run(repo: &Repo, config: &Config, program: &[String]) -> Result<Ran, Fata
             "git tracks {list}, and a committed report or stamp can be a hand-written one; remove it from git (`git rm --cached`) and add it to `.gitignore`. The program did not start"
         )));
     }
-    let (before_tree, _) = tree::compute(repo, config).map_err(Fatal::Io)?;
+    let before_entries = tree::entries(repo, config).map_err(Fatal::Io)?;
+    let before_tree = tree::hash_entries(&before_entries);
     let before = snapshot(&repo.root, &config.evidence_reports)?;
     let status = start(name, args)?;
-    let (after_tree, _) = tree::compute(repo, config).map_err(Fatal::Io)?;
+    let after_tree = tree::hash_entries(&tree::entries(repo, config).map_err(Fatal::Io)?);
     if !tree::matches(&before_tree, &after_tree) {
         return Err(Fatal::Refused(format!(
             "the code tree changed during the run (before: {before_tree}, after: {after_tree}), and no tree holds for the whole run. Nothing got a stamp"
@@ -1303,13 +1462,15 @@ pub fn run(repo: &Repo, config: &Config, program: &[String]) -> Result<Ran, Fata
     )?;
     let mut reports = Vec::new();
     for l in &loaded {
+        let bound = bind_scope(&repo.root, config, l, &before_entries, &before_tree);
         let stamp = Stamp {
-            tree: before_tree.clone(),
+            tree: bound.tree,
             report: report_hash(&l.bytes),
             kind: Kind::Run {
                 exit,
                 command: command.clone(),
             },
+            scope: bound.scope,
         };
         crate::mv::write_file(&repo.root.join(stamp_path(&l.path)), &stamp.render())
             .map_err(|e| Fatal::Io(format!("cannot write the stamp of `{}`: {e}", l.path)))?;
@@ -1318,6 +1479,8 @@ pub fn run(repo: &Repo, config: &Config, program: &[String]) -> Result<Ran, Fata
             format: l.format,
             counts: Counts::of(&l.cases),
             reused: None,
+            scope: bound.note,
+            warnings: bound.warnings,
         });
     }
     Ok(Ran {
@@ -1442,8 +1605,17 @@ mod tests {
             tree: "3f2a9c1b7e0d4a11".into(),
             report: "9c1b7e0d4a113f2a".into(),
             kind: Kind::Plain { reused: None },
+            scope: None,
         };
         assert_eq!(Stamp::parse(&plain.render()).unwrap(), plain);
+        let scoped = Stamp {
+            scope: Some("0123456789abcdef".into()),
+            ..plain.clone()
+        };
+        assert_eq!(Stamp::parse(&scoped.render()).unwrap(), scoped);
+        assert!(scoped.render().contains("\nscope 0123456789abcdef\n"));
+        assert!(!plain.render().contains("scope"));
+        assert!(Stamp::parse("spec-dna-stamp 1\ntree 3f2a9c1b7e0d4a11\nreport 9c1b7e0d4a113f2a\nscope 0123456789abcdef\n").is_err());
         assert!(Stamp::parse("spec-dna-stamp 1\ntree 3f2a9c1b7e0d4a11\n").is_err());
         assert!(Stamp::parse("spec-dna-stamp 1\ntree xyz\nreport 9c1b7e0d4a113f2a\n").is_err());
         assert!(Stamp::parse("wrong\n").is_err());
@@ -1473,6 +1645,7 @@ mod tests {
                 tree: tree.clone(),
                 report: report.clone(),
                 kind,
+                scope: None,
             };
             assert_eq!(Stamp::parse(&s.render()).unwrap(), s, "{}", s.render());
         }
@@ -1483,6 +1656,7 @@ mod tests {
                 exit: 0,
                 command: "cargo test".into(),
             },
+            scope: None,
         };
         assert_eq!(
             run.render(),

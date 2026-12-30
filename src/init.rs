@@ -348,6 +348,8 @@ pub struct Plan {
     /// `reports = []` with a comment in `standard` and `strict`, and it detects
     /// no runner. For `--reconfigure` it is the list of the current file.
     pub reports: Vec<String>,
+    /// For `--reconfigure`: the `[[evidence.scope]]` tables of the current file.
+    pub scopes: Vec<config::EvidenceScope>,
     /// For `--reconfigure`: the `[evidence] tree-exclude` of the current file,
     /// if it sets one. `None`: the default list.
     pub tree_exclude: Option<Vec<String>>,
@@ -1219,6 +1221,7 @@ fn defaults(facts: &Facts, root: Option<&str>) -> Plan {
         tests: facts.tests.iter().map(|t| t.0.clone()).collect(),
         reports: Vec::new(),
         tree_exclude: None,
+        scopes: Vec::new(),
         reliable_runs: None,
         reliable_for: None,
         language,
@@ -1388,6 +1391,7 @@ fn current(cfg: &Config, text: &str, facts: &Facts) -> Plan {
     // The current globs stay. The default list renders as no `[evidence]`.
     p.tests = cfg.evidence_tests.clone();
     p.reports = cfg.evidence_reports.clone();
+    p.scopes = cfg.evidence_scopes.clone();
     p.tree_exclude = (cfg.evidence_tree_exclude != config::DEFAULT_TREE_EXCLUDE)
         .then(|| cfg.evidence_tree_exclude.clone());
     p.reliable_runs = (cfg.evidence_reliable_runs != config::DEFAULT_RELIABLE_RUNS)
@@ -1775,6 +1779,13 @@ pub fn render(plan: &Plan) -> String {
     }
     if !evidence.is_empty() {
         out.push_str(&format!("\n[evidence]\n{}\n", evidence.join("\n")));
+    }
+    for s in &plan.scopes {
+        out.push_str(&format!(
+            "\n[[evidence.scope]]\nreports = {}\npaths = {}\n",
+            toml_list(&s.reports),
+            toml_list(&s.paths)
+        ));
     }
     let factor = match plan.budgets {
         Budgets::Relaxed => Some(2.0),

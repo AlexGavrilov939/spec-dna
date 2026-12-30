@@ -2187,6 +2187,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         reports_wanted(&cfg, true)
             && (!reports_wanted(o, true)
                 || !same_globs(&o.evidence_reports, &cfg.evidence_reports)
+                || o.evidence_scopes != cfg.evidence_scopes
                 || !same_globs(&o.evidence_tests, &cfg.evidence_tests))
     });
     let made_by_config = |d: &diag::Diag| {
@@ -2879,16 +2880,47 @@ fn evidence_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
 
 /// The JSON of one stamped report. `reused` is the field of `evidence stamp`.
 fn stamped_json(r: &report::StampedReport, with_reused: bool) -> String {
+    let scope = r.scope.as_ref().map_or_else(
+        || "null".to_string(),
+        |s| {
+            let tables = s.tables.iter().map(ToString::to_string);
+            Obj::new()
+                .raw("tables", &json::array(tables))
+                .num("paths", s.paths)
+                .end()
+        },
+    );
     let o = Obj::new()
         .str("path", &r.path)
         .str("format", r.format.name())
         .num("pass", r.counts.pass)
         .num("fail", r.counts.fail)
-        .num("skip", r.counts.skip);
+        .num("skip", r.counts.skip)
+        .raw("scope", &scope);
     if with_reused {
         o.opt_str("reused", r.reused.as_deref()).end()
     } else {
         o.end()
+    }
+}
+
+/// The line of each stamped report that says which scope it got (ADR 0060), and
+/// the warnings of the scopes on stderr.
+fn print_scopes(reports: &[report::StampedReport], lines: bool) {
+    for r in reports {
+        match (&r.scope, lines) {
+            (_, false) => {}
+            (None, true) => println!("report {}: whole tree", r.path),
+            (Some(s), true) => println!(
+                "report {}: scope {} matched by {}",
+                r.path,
+                report::paths_text(s.paths),
+                report::tables_text(&s.tables)
+            ),
+        }
+        for w in &r.warnings {
+            eprintln!("spec-dna: warning: {w}");
+        }
     }
 }
 
@@ -2934,6 +2966,7 @@ fn evidence_stamp(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             done.tree
         );
     }
+    print_scopes(&done.reports, !a.json);
     Ok(0)
 }
 
@@ -2958,6 +2991,7 @@ fn evidence_run(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let done = report::run(repo, &cfg, program)?;
     let (pass, fail, skip) = stamped_counts(&done.reports);
     if a.json {
+        print_scopes(&done.reports, false);
         let reports = done.reports.iter().map(|r| stamped_json(r, false));
         // The program shares the standard output, and it may end no line. An
         // empty line is no harm: the JSON is the last line.
@@ -2983,6 +3017,7 @@ fn evidence_run(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             done.tree,
             done.reports.len()
         );
+        print_scopes(&done.reports, true);
         for k in &done.kept {
             println!("kept {k}: the run did not write it");
         }
