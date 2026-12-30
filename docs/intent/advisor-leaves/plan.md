@@ -28,9 +28,9 @@ status: approved
 - [x] t8: Update the tests of the eval runner. Files: `tests/eval_ab.rs`, `tests/eval_run.rs`. Verify: `cargo test --test eval_ab --test eval_run`.
 - [x] t9: Update the tests of `upgrade` for the older versions. Files: `tests/upgrade_0100.rs`, `tests/upgrade_cli.rs`, `tests/upgrade_v061.rs`. Verify: `cargo test --test upgrade_0100 --test upgrade_cli --test upgrade_v061`.
 - [x] t10: Add the proof of the removal with the trees that 0.10.4 made. Files: `tests/upgrade_v070.rs`, `tests/upgrade_0110.rs`, `tests/fixtures/upgrade/make.sh`. Verify: `cargo test --test upgrade_v070 --test upgrade_0110`.
-- [ ] t11: Update the docs of the commands, the configuration and the profiles. Files: `docs/commands.md`, `docs/config.md`, `docs/profiles.md`. Verify: `cargo test --test docs_links`.
-- [ ] t12: Update the docs of `init`, the harness and the diagnostics. Files: `docs/init.md`, `docs/harness.md`, `docs/diagnostics.md`. Verify: `cargo test --test docs_links`.
-- [ ] t13: Update the docs of the evals, the transcript and the glossary. Files: `docs/evals.md`, `docs/transcript.md`, `docs/glossary.md`. Verify: `cargo test --test docs_links`.
+- [x] t11: Update the docs of the commands, the configuration and the profiles. Files: `docs/commands.md`, `docs/config.md`, `docs/profiles.md`. Verify: `cargo test --test docs_links`.
+- [x] t12: Update the docs of `init`, the harness and the diagnostics. Files: `docs/init.md`, `docs/harness.md`, `docs/diagnostics.md`. Verify: `cargo test --test docs_links`.
+- [x] t13: Update the docs of the evals, the transcript and the glossary. Files: `docs/evals.md`, `docs/transcript.md`, `docs/glossary.md`. Verify: `cargo test --test docs_links`.
 - [ ] t14: Add the line of the change to the changelog. Files: `CHANGELOG.md`. Verify: `spec-dna check --base origin/master`.
 
 ## Risks

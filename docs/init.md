@@ -70,8 +70,7 @@ Without a terminal (for example, when an agent runs `init`), `init` uses the det
 
 **Harness defaults.**
 
-- The `model` and the `advisorModel` of a current `.claude/settings.json` become the main model and the advisor.
-- A detected `advisorModel` has priority over the advisor of the profile ([The preset of a profile](#the-preset-of-a-profile)).
+- The `model` of a current `.claude/settings.json` becomes the main model. `init` does not read `advisorModel`: the role ended in 0.11.0 ([ADR 0062](adr/0062-the-advisor-role-leaves-the-product.md)).
 - `init` adds `NotebookEdit` to `deny` if git tracks no `*.ipynb` file.
 - A file in `.claude/agents` that is not generated and has the name of a role file makes that role `none`. The name is the `name` of the front matter, or the file name.
 
@@ -166,7 +165,7 @@ Question 5 has 2 prompts: the gate and the approvers. Question 12 has 2 prompts:
 | 10 | The agent adapters: `agents-md`, `claude-md`, `skill`, `agents-skills` or `none`. The list "Question 10" below the table gives what each value writes ([The copies in `.agents/skills/`](#the-copies-in-agentsskills)). | In `standard` and `strict`: `agents-md`, `claude-md` and `skill`. In `lite`: `claude-md` and `skill`, and `agents-md` when `AGENTS.md` exists or `CLAUDE.md` does not exist. No profile has `agents-skills` in the default. In `--reconfigure`, the default of `lite`, and `agents-skills` when the file has `agents-skills = true` |
 | 11 | The CI step (`github`, `gitlab`, `none`), the hook (`pre-commit`, `husky`, `lefthook`, `none`) and the base branch | The detected CI system, hook framework and default branch |
 | 12 | The Claude Code harness: `none`, `lean` or `full` ([harness.md](harness.md)). Then the parts, as words `skills=<names or none>`, `review-md=<true or false>` and `protect-tests=<fix-branches, always or off>`, in any order. A word that you omit keeps its default. The list "Question 12" below the table gives more details | `lean`. In `--reconfigure`, the current level; for a configuration with no `[harness]` table, `lean`. For the parts, see [Parts of the harness](#parts-of-the-harness) |
-| 13 | The models: `role=model[:effort]` words, such as `verifier=sonnet:medium`. `advisor=<model>/<agent model>[:effort]` sets the advisor and the model of `fallback-advisor`. `none` disables a role. The question says what the advisor costs, and that only `strict` has it by default. `init` does not ask the question if the level is `none` | `orchestrator=opus:xhigh advisor=none verifier=opus:high researcher=haiku:high helper=haiku` (`advisor=fable` in `strict`; in `--reconfigure`, the current values), and `acceptor=opus:high` in `standard` and `strict` when the skills have `review`. The list "Question 13" below the table gives more rules |
+| 13 | The models: `role=model[:effort]` words, such as `verifier=sonnet:medium`. `none` disables a role. The word `advisor=none` of an old answer file has no effect, and another `advisor` word is an error. `init` does not ask the question if the level is `none` | `orchestrator=opus:xhigh verifier=opus:high researcher=haiku:high helper=haiku` (in `--reconfigure`, the current values), and `acceptor=opus:high` in `standard` and `strict` when the skills have `review`. The list "Question 13" below the table gives more rules |
 | 14 | The evals: `none` or `skeleton` ([Evals](#evals)). The question says what `skeleton` writes. `init` does not ask it for the harness level `none`. The answer is then `none` in a new project, and the current state in `--reconfigure` | `skeleton` in a new project, `none` for the profile `lite`, and `none` for the level `none`. In `--reconfigure`, `skeleton` if the file has the table `[evals]`, else `none`, also for the level `none` |
 
 The numbers are the numbers of the question in the `--json` output.
@@ -178,14 +177,15 @@ The numbers are the numbers of the question in the `--json` output.
 - `skill` writes the skill for Claude Code.
 - `agents-skills` writes the copies of the skills into `.agents/skills/`, which Codex and Gemini CLI read. The prompt of `lite` has no `agents-skills`.
 
-**Question 12.** The question says what each level installs, and that the files are for Claude Code. It also says that `init` writes the advisor and `fallback-advisor` only when question 13 enables the advisor.
+**Question 12.** The question says what each level installs, and that the files are for Claude Code.
 
 **Question 13.**
 
-- The answer for `acceptor` changes the model and the effort, and it keeps the key `advisor`: no question asks for it ([config.md](config.md#the-key-advisor-of-the-entry-acceptor)).
+- The answer for `acceptor` changes the model and the effort.
+- The role `advisor` ended in 0.11.0, so the question has no word for it. `advisor=none` of an old answer file has no effect. Another `advisor` word is a usage error (exit code 2) with the message "the role `advisor` ended in 0.11.0, because Claude Code turns the advisor feature off on 2027-01-05; remove the word".
 - For `full`, the default also has `implementer=sonnet:high code-simplifier=sonnet:high`.
 - The words `reviewer=` and `spec-writer=` of spec-dna 0.5 give exit code 3: the role `reviewer` is now `verifier`, and the role `spec-writer` ended.
-- The detected values replace the main model and the advisor.
+- The detected value replaces the main model.
 
 Question 2 writes the tables `[layers.<name>]` of the graph. The layers give the types of the project, so `init` writes no `types` key. Question 3 writes `areas = [...]`, if the answer has a name. `init` never proposes a group: add a `[groups]` table manually.
 
@@ -243,9 +243,9 @@ For a project of `standard` or `strict`, `upgrade` prints a note that names the 
 
 The answer to question 1 sets the defaults of a new project. The answers to the other questions replace them. [profiles.md](profiles.md#what-init-writes-for-each-profile) gives the table of the keys. In short:
 
-- `lite` asks for `two-class` and `warn`. Its default of question 10 is the default of 0.8.2. It writes no `REVIEW.md`, `protect-tests = "off"`, `subagent-card = false`, `fix-limit = 0`, no `[evals]` table, no starter file and no advisor. Its skills are `brainstorm`, `write-plan` and `finish`, each one only if it is on by default.
-- `standard` asks for `three-class` and `block`. It writes `AGENTS.md` by default, also next to a `CLAUDE.md`. It writes `REVIEW.md`, `protect-tests = "fix-branches"`, `subagent-card = true`, `fix-limit = 3`, the starter files of the evals and `advisor = false` in the entry `acceptor`. It writes no advisor. Its skills are the skills that are on by default.
-- `strict` is as `standard`, with the advisor, `approval = "base"`, `protect-approvals = true`, `advisor = true` in the entry `acceptor` and `[change] invariants = true` ([config.md](config.md#the-acceptance-record)). `init` writes no eval pack for it: the pack has 62 evals and 932 files. With the answer `skeleton`, the preview and the result print a note that names `spec-dna eval pack` and the folder `<dir>/pack/`. With `--json`, the note is an item of `notes`.
+- `lite` asks for `two-class` and `warn`. Its default of question 10 is the default of 0.8.2. It writes no `REVIEW.md`, `protect-tests = "off"`, `subagent-card = false`, `fix-limit = 0`, no `[evals]` table, and no starter file. Its skills are `brainstorm`, `write-plan` and `finish`, each one only if it is on by default.
+- `standard` asks for `three-class` and `block`. It writes `AGENTS.md` by default, also next to a `CLAUDE.md`. It writes `REVIEW.md`, `protect-tests = "fix-branches"`, `subagent-card = true`, `fix-limit = 3`, and the starter files of the evals. Its skills are the skills that are on by default.
+- `strict` is as `standard`, with `approval = "base"`, `protect-approvals = true` and `[change] invariants = true` ([config.md](config.md#the-acceptance-record)). `init` writes no eval pack for it: the pack has 62 evals and 932 files. With the answer `skeleton`, the preview and the result print a note that names `spec-dna eval pack` and the folder `<dir>/pack/`. With `--json`, the note is an item of `notes`.
 - `standard` and `strict` write the table `[budgets.area]`, and `lite` writes none. The budget level of question 9 scales the 2 values ([profiles.md](profiles.md#what-init-writes-for-each-profile)).
 - The level `full` of question 12 proposes the 11 skills, for each profile. The profile `lite` writes no agent file `acceptor.md` and no entry `acceptor` at any level ([harness.md](harness.md#roles)): the acceptance is off there. Its skill texts are the texts of 0.7.1 ([harness.md](harness.md#the-workflow-pack-and-reviewmd)).
 
@@ -253,7 +253,7 @@ A skill is on by default when `spec-dna skill list` says so ([ADR 0023](adr/0023
 
 With the constant `true`, a skill is on only with the verdict `on`. With `false`, a skill of the 7 stays on unless its verdict is `off`. A skill outside the 7 is on only with the verdict `on`. The constant is `false`, so `execute`, `verify` and `debug` are off by default and the 8 other skills are on. `init` never reads a table of the project for this: the default is the same in each project of a release.
 
-The role `advisor` of a new configuration is `none` in `lite` and `standard`, and `fable` in `strict`. In each case, the row has `agent = "opus"` and `effort = "xhigh"`. With `none`, `init` writes no `advisorModel`, no `fallback-advisor.md` and no sentence on the advisor in the line of `CLAUDE.md`. An answer to question 13 wins. A detected `advisorModel` of `.claude/settings.json` also wins, because the project already sets it. The default of the code stays `fable`, so a table with no row `advisor` reads as `fable` ([config.md](config.md#roles)).
+The role `advisor` ended in 0.11.0 ([ADR 0062](adr/0062-the-advisor-role-leaves-the-product.md)), so no profile has an advisor. `init` writes no entry `advisor`, no `advisorModel`, no `fallback-advisor.md` and no sentence on the advisor in a generated file ([config.md](config.md#the-entry-advisor)).
 
 `init` writes the keys `subagent-card` and `fix-limit` of [the 3 hooks](harness.md#spec-dna-hook-subagent-card) only when no `spec-dna.toml` exists and the level is not `none`. No question and no answers key sets them: edit the file to change them. `init --reconfigure` and `upgrade` keep the keys of the file, and add none, also for a new harness. So a project of 0.8.0 gets no new hook until a person adds the keys.
 
@@ -269,13 +269,7 @@ A project has [agent files of its own](harness.md#agent-files-of-the-project) wh
 
 `init --reconfigure` keeps the keys of the file and adds none. Thus a project of 0.8.1 with agent files of its own gets the 2 lines from `upgrade` only ([Upgrade](#upgrade)).
 
-`init` with no `--reconfigure` on a project that has a `spec-dna.toml` applies no preset, and `upgrade` applies none. With `--reconfigure`, a harness is new if the file has no `[harness]` table or has the level `none`. A new harness takes the advisor of the profile. A harness that the file has keeps its role `advisor`, also with a new answer to question 1.
-
-If the advisor is on and the change policy is `none`, no change has a class. The model-team line then asks for no consult ([harness.md](harness.md#the-advisor-of-the-team)), and `init` prints this warning:
-
-```text
-warning: the advisor is on, and the policy `none` has no change of class `higher-risk`, so the model-team line asks for no consult; write advisor=none, or choose the policy three-class or two-class
-```
+`init` with no `--reconfigure` on a project that has a `spec-dna.toml` applies no preset, and `upgrade` applies none. With `--reconfigure`, a harness is new if the file has no `[harness]` table or has the level `none`.
 
 `--reconfigure` keeps the current values and applies no preset. A part that the file does not set gets the default of the profile of the file.
 
@@ -284,7 +278,7 @@ If the answer to question 1 differs from the file, `init` changes the severities
 - `approval = "base"`, also when the file has `branch`, because `strict` reads the approvals of the base only. The list `approvers` stays in the file, and a note says so.
 - `protect-approvals = true`, only in a file that has no such key.
 
-`init` also moves the key `advisor` of the entry `acceptor` if its value is the default of the old profile ([config.md](config.md#the-key-advisor-of-the-entry-acceptor)). It does not move the role `advisor` of a harness that the file has. The reason is that the file has no record of who set a value. Thus, after you move a project from `standard` to `strict`, it has no advisor. It gets one only when an answer to question 13 enables it ([The preset of a profile](#the-preset-of-a-profile)). `init` prints this note: "the profile `<p>` sets other defaults only for a new project; answer questions 4, 5, 12, 13 and 14 to change them".
+`init` prints this note: "the profile `<p>` sets other defaults only for a new project; answer questions 4, 5, 12, 13 and 14 to change them".
 
 ### The approvers
 
@@ -541,7 +535,7 @@ ci = "github"                   # "github", "gitlab" or "none"
 hook = "pre-commit"             # "pre-commit", "husky", "lefthook" or "none"
 base = "main"
 harness = "lean"                # "none", "lean" or "full"
-harness-models = ["orchestrator=opus:xhigh", "verifier=sonnet:medium", "advisor=fable/opus"]
+harness-models = ["orchestrator=opus:xhigh", "verifier=sonnet:medium"]
 harness-deny = ["NotebookEdit"] # tools that no agent gets; replaces the default
 # [] for none; the default follows the policy and the level
 harness-skills = ["brainstorm", "specify", "clarify", "write-plan", "review", "finish", "post-mortem"]
@@ -566,7 +560,7 @@ The answers key `types` of 0.5 does not exist in 0.6. An answers file with this 
 
 The text after the last `:` is an effort if it has no digit, also when it is empty. An unknown effort is an error: `opus:x-high` and `opus:` give `unknown effort`. Text with a digit is part of the model name.
 
-A suffix with a digit, such as `:0` in a cloud model id, stays part of the model. The advisor model cannot be haiku, in any letter case.
+A suffix with a digit, such as `:0` in a cloud model id, stays part of the model.
 
 ## Reconfigure
 
@@ -584,7 +578,6 @@ With `custom`, `init` writes the current `[layers.<name>]` tables again, in the 
   - `base` is the local branch of the change checks. `init` never asks for it, and it stays as you set it.
   - `high-risk-layers` stays only if it is not the default of the current graph. If it is that default, `init` writes the default of the new graph. Thus a file that changes from the small graph to the default graph gets `["interfaces", "rules"]`. In each case, `init` writes only the layers that the new graph has. A list that you set, such as `[]`, stays.
   - The answers of questions 4 and 5 replace `policy` and `gate`.
-- the key `advisor` of the entry `acceptor`. It stays, with one exception: a new answer to question 1 moves a value that equals the default of the old profile ([config.md](config.md#the-key-advisor-of-the-entry-acceptor))
 - `language`: it is the default of question 7. The answer `en` removes the key
 - every rule of `[rules]`. An answer replaces only the rule of its group: `evidence` and `budgets`.
 - the test globs
@@ -601,7 +594,7 @@ In `standard` and `strict`, an answer with the value writes `true`. An answer wi
 
 A smaller level removes the generated files that it no longer produces, if you did not edit them. These files include the skills and `REVIEW.md`. It removes the model-team line and the hook handlers too.
 
-`init` keeps each key of `.claude/settings.json` that the new configuration no longer sets, and it prints one `kept` line for each key. Remove these keys manually. The one exception is `advisorModel`: `--reconfigure` removes it when the advisor goes and the key has the model of the old configuration ([harness.md](harness.md)). This also applies to an answer `advisor=none` with the same level.
+`init` keeps each key of `.claude/settings.json` that the new configuration no longer sets, and it prints one `kept` line for each key. Remove these keys manually. The one exception is `advisorModel`: `init` removes it when its value is the one that 0.10.4 wrote for the old configuration ([harness.md](harness.md#generated-files)).
 
 `init` does not edit the key `types`. If the answer to question 4 is not `none`, and the `types` list lacks `intent`, `spec` or `plan`, `init` prints `warning: the policy <p> needs the types intent, spec and plan; add <list> to types in spec-dna.toml`. A file with no `types` key allows each type, so it gets no warning. With `--json`, the warning is in the top-level field `warnings`.
 
