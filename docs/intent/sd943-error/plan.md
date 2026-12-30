@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD943 is an error, and its message is exact: plan
 
@@ -22,6 +22,9 @@ status: approved
 - `docs/guides/change.md` The severity.
 - `docs/adr/0058-sd943-is-an-error-and-its-message-is-exact.md` The decisions.
 - `docs/init.md` The list of the keys that `init --reconfigure` keeps.
+- `tests/acceptance_checks.rs` Tests that edit an approved plan and expect no error.
+- `tests/branch_approval.rs` The same.
+- `tests/classify_cmd.rs` The same.
 - `CHANGELOG.md` The entry of the change.
 
 ## Order
@@ -34,6 +37,7 @@ status: approved
 - [ ] t6: Write the reference pages. Files: `docs/config.md`, `docs/diagnostics.md`, `docs/profiles.md`. Verify: `pre-commit run --all-files`.
 - [ ] t7: Write ADR 0058 and the changelog entry. Files: `docs/adr/0058-sd943-is-an-error-and-its-message-is-exact.md`, `CHANGELOG.md`. Verify: `spec-dna check --base origin/master` gives 0 new errors and 0 new warnings.
 - [ ] t8: Update the guides and the pages that name the severity or the kept keys. Files: `docs/guides/approve.md`, `docs/guides/change.md`, `docs/init.md`. Verify: `pre-commit run --all-files`.
+- [ ] t9: Update the tests that edit an approved artifact and expect exit code 0. Files: `tests/acceptance_checks.rs`, `tests/branch_approval.rs`, `tests/classify_cmd.rs`. Verify: `cargo test --test acceptance_checks`, `cargo test --test branch_approval` and `cargo test --test classify_cmd`.
 
 ## Risks
 
