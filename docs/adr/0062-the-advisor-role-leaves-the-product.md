@@ -1,10 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # 0062. The advisor role leaves the product
 
-Status: proposed. The owner chose the direction (issue 320). The status becomes `accepted` when the owner says so.
+Status: accepted under the owner's word of 2026-12-30.
 
 ## Context and Problem Statement
 
