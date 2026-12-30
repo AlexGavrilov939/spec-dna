@@ -34,7 +34,7 @@ status: approved
 - [x] t6: Write the pages of the codes. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/config.md`. Verify: `pre-commit run --all-files` passes.
 - [x] t7: Write the pages of the commands and of the reports. Files: `docs/commands.md`, `docs/test-report.md`, `docs/guides/test-reports.md`. Verify: `pre-commit run --all-files` passes.
 - [x] t8: Write the row of the change guide and the line of the changelog. Files: `docs/guides/change.md`, `CHANGELOG.md`. Verify: `cargo test --test changelog` passes.
-- [ ] t9: Compare the output with 0.10.3 on random trees, and run the full checks. Files: none. Verify: the outputs differ only in the lines of SD626, and `cargo test` passes.
+- [x] t9: Compare the output with 0.10.3 on random trees, and run the full checks. Files: none. Verify: the outputs differ only in the lines of SD626, and `cargo test` passes.
 
 ## Risks
 
