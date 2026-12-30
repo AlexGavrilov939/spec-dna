@@ -17,10 +17,10 @@ status: approved
 
 The rules are the rules of [the spec](spec.md). `R:` names the responsible agent of each task.
 
-- [ ] t1: Write the cases first, and commit them before the code: reason 6 with an edit after a merge commit, an edit before the merge, a new approval after the merge, an approval that only the merged branch brings, an edit that the merged branch brings, a merge of the base only, `approval = "base"`, and the lines of SD910 as in 0.10.3. R: `test-engineer`. Files: `tests/approved_edit.rs`. Verify: `cargo test --test approved_edit` fails on the cases of reason 6 before t2.
-- [ ] t2: Write the first-parent line and make SD943 read it when reason 6 stops the walk. R: `diagnostics-engineer`. Files: `src/approval.rs`, `src/lifecycle.rs`. Verify: `cargo test --test approved_edit` and `cargo test --test branch_approval` pass.
-- [ ] t3: Write the reference text, the amendment of the ADR and the line of the change. R: `docs-editor`. Files: `docs/diagnostics.md`, `docs/guides/approve.md`, `docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files` and `cargo test --test docs_links` pass.
-- [ ] t4: Compare 0.10.3 with the new build on random trees with merge commits. R: `diagnostics-engineer`. Files: none. Verify: the lines of SD910 and each other line are the same, and SD943 differs only where rule 7 allows.
+- [x] t1: Write the cases first, and commit them before the code: reason 6 with an edit after a merge commit, an edit before the merge, a new approval after the merge, an approval that only the merged branch brings, an edit that the merged branch brings, a merge of the base only, `approval = "base"`, and the lines of SD910 as in 0.10.3. R: `test-engineer`. Files: `tests/approved_edit.rs`. Verify: `cargo test --test approved_edit` fails on the cases of reason 6 before t2.
+- [x] t2: Write the first-parent line and make SD943 read it when reason 6 stops the walk. R: `diagnostics-engineer`. Files: `src/approval.rs`, `src/lifecycle.rs`. Verify: `cargo test --test approved_edit` and `cargo test --test branch_approval` pass.
+- [x] t3: Write the reference text, the amendment of the ADR and the line of the change. R: `docs-editor`. Files: `docs/diagnostics.md`, `docs/guides/approve.md`, `docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files` and `cargo test --test docs_links` pass.
+- [x] t4: Compare 0.10.3 with the new build on random trees with merge commits. R: `diagnostics-engineer`. Files: none. Verify: the lines of SD910 and each other line are the same, and SD943 differs only where rule 7 allows.
 
 ## Risks
 
