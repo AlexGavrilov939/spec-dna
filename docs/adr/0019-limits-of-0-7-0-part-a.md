@@ -56,3 +56,7 @@ ADR 0012 and ADR 0013 are accepted and locked, so this ADR does not edit them. T
 ### 2026-11-19
 
 In each binary, SD503 does not count `spec-dna.toml` when its text differs from the base text only in the pin line and in the table `[spec-dna-sha256]`, and the base pins an earlier version. This is the edit of `spec-dna upgrade` for a release that needs no other edit of the configuration. A hook that runs `check` refuses each commit while the pin is older than the binary, so the upgrade is the first commit of a branch. With this rule, the same branch can also hold other work. An edit of another line counts as before. The pin stays exact (ADR 0003). SD913 does not report the files that SD503 does not count. The feedback of a second project gave the reason (design 0.7.1 part B, B3).
+
+### 2026-12-30
+
+ADR 0061 changes the rule of SD503 for a generated file. A file that `init` or `upgrade` writes for the adapters and the harness is compared by its bytes with a run of `init --reconfigure` on the base tree with the head configuration. The list of paths above is the list of the files that the run covers, and the rule of 0.10.4 stays for each file that `init` writes from an answer and for each case where the run gives no result.
