@@ -161,6 +161,4 @@ Consequences:
 - Bad: each request of a subagent carries up to 800 more bytes. A report with no state line costs one more request.
 - Bad: no hook makes an agent obey the card or stop at the limit, or checks a state. The verifier and the acceptance record stay the controls.
 
-### 2026-12-30: the advisor role ends
-
-The role `advisor` of the table "Roles" leaves the product in 0.11.0, because Claude Code turns the advisor feature off on 2027-01-05. `init` writes no `advisorModel` and no `fallback-advisor.md`, and no generated file names the advisor. [ADR 0062](0062-the-advisor-role-leaves-the-product.md) gives the decision, its source and what `upgrade` removes. The sections "2026-11-24: the advisor in 0.8.1" and "Rejected" describe the role of 0.10.4 and earlier.
+### 2026-12-30: ADR 0062 ends the advisor

@@ -5,11 +5,11 @@ status: draft
 
 ## Delta
 
-- none
+None.
 
 ## Interfaces
 
-- none
+None.
 
 ## Decisions
 
