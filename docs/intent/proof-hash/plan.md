@@ -6,13 +6,20 @@ status: draft
 ## Files
 
 - `src/record.rs` The type `ProofCases`, the hash, the reader, the rules of a valid record and the skeleton.
-- `src/accept.rs` `accept` writes the count and the hash.
+- `src/accept.rs` `accept` writes the count and the hash, and the compare of SD944 with its notes.
+- `src/diag.rs` The code SD944 and its fix text.
+- `src/config.rs` The profile row and the group `reports`.
+- `src/main.rs` `check --reports` reports SD944, and `finish` prints its note.
+- `tests/proof_drift.rs` The tests of SD944 and of its notes (a new file).
 - `tests/accept_cmd.rs` The skeleton and the proof entry of a passed case.
 - `tests/acceptance_checks.rs` The new form, the old form and a mix of both in `check` and `finish`.
 - `docs/adr/0059-proof-entries-hold-a-count-and-a-hash.md` The decision.
 - `docs/adr/0056-a-warning-when-a-record-has-little-room.md` The amendment of the warning.
-- `docs/commands.md` The example record and the text of `[[proof]]`.
-- `docs/diagnostics.md` The text of the table `[[proof]]`.
+- `docs/commands.md` The example record, the text of `[[proof]]` and the notes.
+- `docs/diagnostics.md` The text of the table `[[proof]]` and the section of SD944.
+- `docs/profiles.md` The row of SD944.
+- `docs/config.md` The group `reports`.
+- `docs/guides/change.md` The row of SD944.
 - `CHANGELOG.md` The line of the change.
 
 ## Order
@@ -21,14 +28,17 @@ status: draft
 - [x] t2: Add `ProofCases`, the hash, the reader and the rules, and write the new form in `accept`. R: `core-engineer`. Files: `src/record.rs`, `src/accept.rs`. Verify: `cargo test --test accept_cmd` passes.
 - [x] t3: Write the ADR and the amendment of ADR 0056. R: `architect`. Files: `docs/adr/0059-proof-entries-hold-a-count-and-a-hash.md`, `docs/adr/0056-a-warning-when-a-record-has-little-room.md`. Verify: `spec-dna check --base origin/master` has no new diagnostic.
 - [x] t4: Write the reference pages and the line of the changelog. R: `docs-editor`. Files: `docs/commands.md`, `docs/diagnostics.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files` passes.
-- [ ] t5: Run the acceptance pass: `spec-dna next proof-hash` prints the prompt of `spec-dna accept proof-hash`. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
+- [ ] t5: Write the tests of SD944 and of its notes, then add the code SD944 with its profile row, the compare in `src/accept.rs`, the report in `check --reports` and the notes of `finish` and `accept`. R: `diagnostics-engineer`; `core-engineer` for `src/config.rs`. Files: `tests/proof_drift.rs`, `src/diag.rs`, `src/config.rs`, `src/accept.rs`, `src/main.rs`. Verify: `cargo test --test proof_drift` and `cargo test --bin spec-dna` pass.
+- [ ] t6: Write the pages of SD944. R: `docs-editor`. Files: `docs/profiles.md`, `docs/config.md`, `docs/guides/change.md`, `docs/diagnostics.md`, `docs/commands.md`. Verify: `pre-commit run --all-files` passes.
+- [ ] t7: Run the acceptance pass: `spec-dna next proof-hash` prints the prompt of `spec-dna accept proof-hash`. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 
 ## Risks
 
 - A record of the new form is not valid for 0.10.4.
+- SD944 gives a warning where 0.10.4 gives nothing, for a record of the new form only.
 
 ## Proof
 
 - `cargo test` passes.
-- 300 random trees: the old form gives the same diagnostics with 0.10.4 and with this build, and the new form is fresh and stale where the old form is.
+- 300 random trees: the old form gives the same output with 0.10.4 and with this build, the new form is fresh and stale where the old form is, and an oracle says where SD944 fires.
 - The size of a record of 42 requirements and 1,600 cases: [ADR 0059](../../adr/0059-proof-entries-hold-a-count-and-a-hash.md).

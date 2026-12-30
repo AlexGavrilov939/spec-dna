@@ -6,7 +6,7 @@ class: higher-risk
 
 ## Intent
 
-The `[[proof]]` entries of an acceptance record hold, for each requirement, the count of its bound cases and one hash of their names, not the names. A record of a large change then fits in the limit of its size. A record of 0.10.4 or earlier stays valid and is read as before.
+The `[[proof]]` entries of an acceptance record hold, for each requirement, the count of its bound cases and one hash of their names, not the names. A record of a large change then fits in the limit of its size. A record of 0.10.4 or earlier stays valid and is read as before. `check --reports`, `finish` and a second `accept` also say when the cases that the tree binds differ from the count and the hash of a record (SD944, a warning).
 
 ## Why now
 
@@ -14,6 +14,6 @@ A record of a change with 42 requirements and 1,600 bound cases has 79,056 bytes
 
 ## Out of scope
 
-- A check that compares the hash with the cases of the tree. The word of the owner asks for a compare. 0.10.4 has none: no code compares the table `[[proof]]` with the tree, and `docs/diagnostics.md` says so. A compare is a new rule with a new code, and it stops a merge where 0.10.4 does not. This change adds none, and the owner decides whether to order it.
+- A compare that stops a merge. 0.10.4 has no compare of the table `[[proof]]` with the tree, and `docs/diagnostics.md` says so. SD944 is the new compare, and it is a warning. A project can make it an error with a rule.
 - A new brief format. The fixed text of the brief keeps its hash.
 - A change of the limit `[change] max-record-bytes`.

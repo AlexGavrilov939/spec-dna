@@ -13,11 +13,13 @@ Rule 2 (the hash): the text is the line `spec-dna-cases 1`, then, for each diffe
 
 Rule 3 (the reader): the reader accepts both forms. An entry with `cases`, or with none of `cases`, `count` and `hash`, is the old form, with the same result and the same messages as in 0.10.4. An entry with `count` and `hash` is the new form. An entry with `cases` and also `count` or `hash`, or with only one of `count` and `hash`, is a problem of SD928 with a message. `count` must be an integer that is not negative, and `hash` must be 16 hexadecimal digits. The reader does not panic on any of these.
 
-Rule 4 (no compare): no check compares `[[proof]]` with the tree, as in 0.10.4. `accept`, `check` and `finish` read the new form and the old form with the same rules, and they find no stale record that 0.10.4 does not find.
+Rule 4 (the compare, SD944): a new code `proof-drifted`, in the group `reports`. It is off in `lite` and a warning in `standard` and `strict`. With `check --reports`, for a record of the new form in the folder of a change that the diff adds or changes, and for each requirement that the record and the tree both have, SD944 compares the count and the hash with the passed cases that the reports bind now (the set that `accept` writes). When they differ, it gives one warning. The text names the requirement, the count of the record and the count now. When the counts are equal, it says that the hash differs. It says that the test reports hold the names, and that the acceptor can run again, or the warning can stay if the change of the cases is meant. SD944 gives nothing for a record of the old form, for an archive file, for a record that the diff does not touch, and without `--reports`. 0.10.4 has no such code, so the output for a tree with old records does not change.
+
+Rule 4a (the notes): `finish` prints one `note:` line for the same drift of each requirement, and does not stop for it. A second `accept` on a record that exists prints one note for each such requirement before it writes. Both need the reports.
 
 Rule 5 (the size): the proof entries of a record have a size that does not depend on the number of cases. The limit `[change] max-record-bytes` and its messages stay as they are.
 
-Rule 6 (older binaries): 0.10.4 reads a record of the new form as not valid. SD928 names the unknown key `count`. A project that pins 0.10.4 cannot read such a record.
+Rule 6 (older binaries): 0.10.4 reads a record of the new form as not valid. SD928 names the unknown key `count`. A project that pins 0.10.4 cannot read such a record: it runs 0.10.4 only on trees that hold records of the old form, or it upgrades.
 
 ## Interfaces
 
@@ -30,7 +32,7 @@ Rule 6 (older binaries): 0.10.4 reads a record of the new form as not valid. SD9
 ## Concerns
 
 - [x] The names of the cases are no longer in the record. Resolution: they stay in the test reports, and nothing read the names in the record.
-- [x] A new check would be stricter than 0.10.4. Resolution: rule 4 adds none, and the ADR states that the compare is not built.
+- [x] A compare can stop a merge where 0.10.4 does not. Resolution: SD944 is a warning in every profile, and no profile makes it an error.
 - [x] The brief names the keys `requirement`, `state` and `cases`. Resolution: its text keeps its hash, and the acceptor changes no `[[proof]]` entry. The ADR states the limit.
 
 ## Open questions
