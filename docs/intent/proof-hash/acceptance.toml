@@ -1,0 +1,122 @@
+format = 2
+change = "proof-hash"
+scope = ["CHANGELOG.md", "docs/adr/0056-a-warning-when-a-record-has-little-room.md", "docs/adr/0059-proof-entries-hold-a-count-and-a-hash.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/guides/change.md", "docs/profiles.md"]
+paths = ["src/accept.rs", "src/config.rs", "src/diag.rs", "src/main.rs", "src/record.rs", "tests/accept_cmd.rs", "tests/acceptance_checks.rs", "tests/proof_drift.rs"]
+tree = "0d1dc7399458d6f2"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "b10e826ddf14b1fe"
+session = "039c831f-9209-47c0-a4f6-9fcec4913a39"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Ran cargo test --no-fail-fast: 5495 passed, 4 failed, 5 ignored. The 4 failed tests are a_plan_error_of_the_base_is_exit_code_3, rule_d_denies_each_form_that_a_real_shell_reads, no_path_gives_2_and_a_folder_outside_git_gives_3 and a_missing_repository_or_configuration_gives_exit_code_3. Each needs a folder outside a git repository, and the TMPDIR of this session is inside the checkout. The first 2 pass with GIT_CEILING_DIRECTORIES. The other 2 were not seen green here. The change does not touch these tests. The tests of proof_drift, accept_cmd, acceptance_checks and reference pass, and cargo fmt --check passes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A parametrized test with 3 passed cases under one tag, then 2 cases more, then only 1 case, each with a new stamp. The record has count = 1, and check --reports and finish give no SD944 for each change."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "The same tree, with a second report that repeats case 1 of the 3. The set of case names is the same, and SD944 fires."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Followed the way out of SD944 after a renamed case: spec-dna next gives no acceptor step. A complete second acceptor entry, committed, keeps the warning. Only a deleted record and a new accept remove it."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "SD944 = off and reports = off in standard and strict: check and finish are silent, and a second accept still prints the note."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "No false warning right after accept, with the reports in another order, a case that 2 reports hold, reports with swapped files, a comment and a new stamp, another order of the tags and tests, a case in 2 requirements, 0 cases, an untracked test file, a change with no delta, and a merge of the base."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Plain renamed, added, removed, failed and skipped cases give one SD944 for each requirement in check --reports. A stale or missing report gives it too, as the pages say. The archive after finish gives none."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Profiles lite, standard and strict with SD944 = error and reports = error: the severity and the exit code of check follow the rule, and finish only prints the note."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "An entry with a count that is a string, a float, a bool, negative or over 64 bits, a hash that is short or an integer, one key only, both forms, and an unknown key: SD928 and no panic. A mix of the forms in 2 entries is valid."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A record that 0.10.4 wrote, in 3 profiles and with fresh, renamed, stale and missing reports: check, check --all, check --reports, finish --dry-run, next, status, accept --brief and a second accept give the same output with both binaries. finish gives the same output and archive bytes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Names with non-ASCII letters and of 3,000 bytes: the hash is the hash of an independent script. The length prefix keeps names with a line end apart."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Sizes with 42 requirements and names of 43 bytes: 0.10.4 gives 50,856 bytes for 1,000 cases and refuses 1,600 cases at 79,056 bytes. This build gives 5,032 bytes for both, and accept --brief gives no warning of the room."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "finish of a record of the new form keeps its bytes in the archive, and 0.10.4 rejects the record with SD928 and the unknown key count, as the pages say."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/accept.rs"
+line = 1706
+text = "The entry takes one name for each tag, not each bound case. A tag above a parametrized test with 3 passed cases gives count = 1, and check --reports --json says cases: 3 for such a tag. So cases that are added or removed under the tag give no SD944, and the drift is hidden. The sentences that count is the number of the different names of the passed bound cases (ADR 0059, docs/commands.md, the spec, the CHANGELOG) are not true for it. 0.10.4 also kept one name for each tag, but it made no claim of a count and had no compare."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/accept.rs"
+line = 1555
+text = "A false SD944. The one name of a tag is the name of the case that passed in the fewest reports. With test_p[1], test_p[2] and test_p[3] in one report, a second report that repeats test_p[1] moves the name to test_p[2]. The set of bound cases is the same, and SD944 says that the hash of the names differs. finish prints the note too."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/diag.rs"
+line = 192
+text = "The fix text says to run the acceptor again and that spec-dna next <slug> gives the step. In a real run, next marks the record as valid, fresh and accepted, and it names no acceptor step. A second acceptor entry keeps the old [[proof]] entries, so SD944 stays after it. The person must delete the record and accept again, and no text of SD944 says so. The message in src/accept.rs, ADR 0059, docs/diagnostics.md and docs/guides/change.md give the same way out."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/accept.rs"
+line = 573
+text = "A second accept prints the drift note also with SD944 = off, and with reports = off in standard and strict. finish tests the code and is silent. docs/diagnostics.md says that such a rule turns SD944 off."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 1863
+text = "A project that turned off each older report and proof code by its own rule now reads the reports, because SD944 is on. For a record of the old form, check --reports --json then has the key binds, which 0.10.4 does not give. The other outputs are the same."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0059-proof-entries-hold-a-count-and-a-hash.md"
+line = 64
+text = "The entry has 114 bytes only for a count of 2 digits. The digits of the count add bytes, so whatever the number of cases is not exact."
