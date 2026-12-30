@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # SD626: a test file with a tag that no report names
 
