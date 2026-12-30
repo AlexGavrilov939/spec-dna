@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A configuration change and the files that it generates may go together: spec
 
