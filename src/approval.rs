@@ -24,7 +24,7 @@
 use crate::change;
 use crate::config::Config;
 use crate::frontmatter;
-use crate::git::{BranchWalk, Git, PathChange};
+use crate::git::{BranchCommit, BranchWalk, Git, PathChange};
 use crate::lifecycle::intent_dirs;
 use crate::model::Corpus;
 use crate::parse::{ParsedDoc, parse};
@@ -249,6 +249,10 @@ pub struct Branch {
     /// The status of each artifact at the head: the working tree, or the index
     /// with `--staged`. An artifact that the head does not have is not here.
     head: HashMap<String, String>,
+    /// Set if a merge commit that merges another branch stops the walk
+    /// (reason 6): the walk of the first-parent line of the branch. SD943 reads
+    /// the approved text from it (ADR 0057), and nothing else does.
+    first_parent: Option<Box<Branch>>,
 }
 
 impl Branch {
@@ -263,16 +267,7 @@ impl Branch {
         base: &Corpus,
         head: &Corpus,
     ) -> Branch {
-        let mut b = Branch {
-            stop: None,
-            n: 0,
-            commits: Vec::new(),
-            entries: HashMap::new(),
-            touches: HashMap::new(),
-            base: statuses(base),
-            base_files: approved_files(base),
-            head: statuses(head),
-        };
+        let mut b = Branch::empty(base, head);
         let walk = match git.branch_walk(base_rev, git.head_rev()) {
             Ok(w) => w,
             Err(_) => {
@@ -283,9 +278,52 @@ impl Branch {
         b.n = walk.commits.len();
         b.commits = walk.commits.iter().map(|c| c.commit.clone()).collect();
         if let Some(f) = walk_stop(git, base_rev, &walk) {
+            if f.reason == Reason::Merge {
+                let tip = git.branch_tip(base_rev);
+                b.first_parent = first_parent_line(&walk, &tip).and_then(|line| {
+                    let mut fp = Branch::empty(base, head);
+                    fp.n = line.len();
+                    fp.commits = line.iter().map(|c| c.commit.clone()).collect();
+                    fp.fill(config, git, &line, head, true);
+                    fp.stop.is_none().then(|| Box::new(fp))
+                });
+            }
             b.stop = Some(f);
             return b;
         }
+        let line: Vec<&BranchCommit> = walk.commits.iter().collect();
+        b.fill(config, git, &line, head, false);
+        b
+    }
+
+    /// A walk with no commit.
+    fn empty(base: &Corpus, head: &Corpus) -> Branch {
+        Branch {
+            stop: None,
+            n: 0,
+            commits: Vec::new(),
+            entries: HashMap::new(),
+            touches: HashMap::new(),
+            base: statuses(base),
+            base_files: approved_files(base),
+            head: statuses(head),
+            first_parent: None,
+        }
+    }
+
+    /// Reads the commits of the list `commits`, the oldest first, into the
+    /// entries and the touches. The working tree is one more commit. With
+    /// `merges`, a merge commit gives the status of each artifact too (a merge can
+    /// bring a step back to `draft`): this is the first-parent line of SD943.
+    fn fill(
+        &mut self,
+        config: &Config,
+        git: &Git,
+        commits: &[&BranchCommit],
+        head: &Corpus,
+        merges: bool,
+    ) {
+        let b = self;
         let dirs = intent_dirs(config);
         let approvers: HashSet<String> = config
             .change_approvers
@@ -296,7 +334,7 @@ impl Branch {
         // each commit that changed it, and, for a commit that could be an
         // approval commit, the artifact at its parent.
         let mut specs: Vec<(String, String)> = Vec::new();
-        for c in &walk.commits {
+        for c in commits {
             if c.parents.len() > 1 {
                 continue;
             }
@@ -313,21 +351,41 @@ impl Branch {
             Ok(t) => t,
             Err(_) => {
                 b.stop = Some(Fail::new(Reason::Shallow));
-                return b;
+                return;
             }
         };
         // A text that git cannot give (a partial clone without the blob) makes
         // the walk a guess, so the rule stops.
         if texts.iter().any(Option::is_none) {
             b.stop = Some(Fail::new(Reason::Shallow));
-            return b;
+            return;
         }
+        // The status of each artifact at each merge commit of the line.
+        let mut paths: Vec<String> = b.head.keys().cloned().collect();
+        paths.sort();
+        let merge_specs: Vec<(String, String)> = commits
+            .iter()
+            .filter(|c| merges && c.parents.len() > 1)
+            .flat_map(|c| paths.iter().map(|p| (c.commit.clone(), p.clone())))
+            .collect();
+        let Ok(merge_texts) = git.read_at(&merge_specs) else {
+            b.stop = Some(Fail::new(Reason::Shallow));
+            return;
+        };
+        let merge_status: HashMap<(&str, &str), String> = merge_specs
+            .iter()
+            .zip(&merge_texts)
+            .filter_map(|((c, p), t)| {
+                let status = status_of(&String::from_utf8_lossy(t.as_ref()?))?;
+                Some(((c.as_str(), p.as_str()), status))
+            })
+            .collect();
         let text_at: HashMap<(&str, &str), &Vec<u8>> = specs
             .iter()
             .zip(&texts)
             .filter_map(|((c, p), t)| t.as_ref().map(|t| ((c.as_str(), p.as_str()), t)))
             .collect();
-        for (i, c) in walk.commits.iter().enumerate() {
+        for (i, c) in commits.iter().enumerate() {
             // A neutral merge brings the base, or the commits that the walk
             // lists on their own. The paths that differ from each of its
             // parents are the work of the merge itself (a new file, a fix of
@@ -336,6 +394,27 @@ impl Branch {
             if c.parents.len() > 1 {
                 for (p, _) in &c.paths {
                     b.touches.entry(p.clone()).or_default().push(i);
+                }
+                for p in &paths {
+                    let key = (c.commit.as_str(), p.as_str());
+                    let (Some(status), Some(kind)) = (merge_status.get(&key), kind_of(&dirs, p))
+                    else {
+                        continue;
+                    };
+                    if b.status_of(p, i) == Some(status.as_str()) {
+                        continue;
+                    }
+                    // No approval commit: a merge sets no approval.
+                    let how = if status != kind.wanted() {
+                        b.step_back(p, i, Some(c.commit.as_str()), status)
+                    } else {
+                        How::Unapproved(Fail::new(Reason::NoCommit))
+                    };
+                    b.entries.entry(p.clone()).or_default().push(Entry {
+                        idx: i,
+                        status: status.clone(),
+                        how,
+                    });
                 }
                 continue;
             }
@@ -430,7 +509,6 @@ impl Branch {
                 });
             }
         }
-        b
     }
 
     /// The `how` of a change to a status that is not the approval status, at
@@ -482,6 +560,12 @@ impl Branch {
     /// base tree, or an approval commit of the branch that the head still holds.
     pub fn approval_before(&self, path: &str, i: usize) -> Result<Source, Fail> {
         self.need(path, "approved", i)
+    }
+
+    /// True if [`Branch::approved_text_at`] can answer: the walk runs, or a merge
+    /// commit stops it and the first-parent line of the branch runs (ADR 0057).
+    pub fn has_text_walk(&self) -> bool {
+        self.stop.is_none() || self.first_parent.is_some()
     }
 
     /// The reason that stops the rule, or `None`.
@@ -638,6 +722,9 @@ impl Branch {
     /// text, as when a step back or a commit that is no approval commit set the
     /// status last.
     pub fn approved_text_at(&self, path: &str, status: &str) -> Option<Option<&str>> {
+        if let Some(line) = &self.first_parent {
+            return line.approved_text_at(path, status);
+        }
         match self.entries.get(path).and_then(|v| v.last()) {
             Some(Entry {
                 how: How::Approved(a),
@@ -665,6 +752,30 @@ impl Branch {
             _ => Err(Fail::new(Reason::NoCommit)),
         }
     }
+}
+
+/// The commits of the first-parent line of the branch, the oldest first: the
+/// tip of the branch (`tip`, the id that [`Git::branch_tip`] gives, or else the
+/// last commit of the walk), its first parent, and so on, to the last commit that the
+/// walk lists. A commit that only a merged branch brings is not in the line. It
+/// is `None` for an empty walk.
+fn first_parent_line<'a>(walk: &'a BranchWalk, tip: &str) -> Option<Vec<&'a BranchCommit>> {
+    let by_id: HashMap<&str, &BranchCommit> = walk
+        .commits
+        .iter()
+        .map(|c| (c.commit.as_str(), c))
+        .collect();
+    let mut line = Vec::new();
+    let mut next = by_id.get(tip).copied().or(walk.commits.last());
+    while let Some(c) = next {
+        line.push(c);
+        next = c
+            .parents
+            .first()
+            .and_then(|p| by_id.get(p.as_str()).copied());
+    }
+    line.reverse();
+    (!line.is_empty()).then_some(line)
 }
 
 /// The stops of D13 for a walk of the commits of `base_rev..HEAD`, or `None`. The
@@ -1383,6 +1494,55 @@ mod tests {
         let new = "---\nstatus: draft\n---\n# T\n\nstatus: accepted\n";
         assert!(!only_status_differs(old, new));
         assert!(!only_status_differs("a\n", "b\n"));
+    }
+
+    fn commit(id: &str, parents: &[&str]) -> BranchCommit {
+        BranchCommit {
+            commit: id.to_string(),
+            parents: parents.iter().map(|p| p.to_string()).collect(),
+            author_email: String::new(),
+            paths: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_first_parent_line_leaves_out_the_merged_branch() {
+        // `a` and `b` are on the branch, `s1` and `s2` come with the merge `m`,
+        // and `c` follows it. The first parent of `a` is the base, which the
+        // walk does not list.
+        let walk = BranchWalk {
+            commits: vec![
+                commit("a", &["base"]),
+                commit("s1", &["base"]),
+                commit("s2", &["s1"]),
+                commit("b", &["a"]),
+                commit("m", &["b", "s2"]),
+                commit("c", &["m"]),
+            ],
+            merge_base: Some("base".to_string()),
+            shallow: false,
+        };
+        let line: Vec<&str> = first_parent_line(&walk, "HEAD")
+            .unwrap()
+            .iter()
+            .map(|c| c.commit.as_str())
+            .collect();
+        assert_eq!(line, ["a", "b", "m", "c"]);
+        let empty = BranchWalk {
+            commits: Vec::new(),
+            merge_base: None,
+            shallow: false,
+        };
+        assert!(first_parent_line(&empty, "HEAD").is_none());
+        // The test merge of a code host: the base is its first parent, so the line
+        // starts at its second parent.
+        let test_merge = BranchWalk {
+            commits: vec![commit("a", &["base"]), commit("t", &["base", "a"])],
+            merge_base: Some("base".to_string()),
+            shallow: false,
+        };
+        let line = first_parent_line(&test_merge, "a").unwrap();
+        assert_eq!(line.len(), 1);
     }
 
     #[test]

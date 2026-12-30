@@ -62,3 +62,7 @@ SD943 is a warning in `lite`, `standard` and `strict` in 0.10.3, so that a branc
 - Bad: a paragraph under a `### Files` heading inside a free section is read for hints only (`next`, `status`, SD913, SD915), and SD943 skips it. A `spec-dna mv` of a document that a delta links to can stop `finish`, as in 0.10.2.
 - Bad: an approval commit, then `draft`, then `approved` with more changes of `spec.md` leaves `finish` with no approval commit to compare with, as in 0.10.2.
 - Bad: the proposed [ADR 0043](0043-the-command-audit.md) names SD943 for `audit-invalid`. ADR 0057 takes the number.
+
+## Amendments
+
+SD910 reason 6 no longer stops rule 1.

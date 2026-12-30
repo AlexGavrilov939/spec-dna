@@ -65,7 +65,7 @@ A `draft` spec or plan needs no approval of the artifact before it. The approval
 - The check needs the full history. Use `fetch-depth: 0` in the step of the checkout in your workflow. A shallow clone gives no approval, and `check` reports SD910 as with `approval = "base"`.
 
   A clone can be so shallow that the merge base is not reachable. Then `check` reports SD910 with reason 5 for each change that needs an approval. It does not skip the check. `init` writes `fetch-depth: 0` in the workflows that it generates.
-- A merge commit that merges another branch into the branch stops the rule. Rebase the branch, or merge the base into it. A required check must also run on the event `merge_group` of a merge queue.
+- A merge commit that merges another branch into the branch stops the rule. Rebase the branch, or merge the base into it. SD943 (a body that differs from its approved text) still reads the approval commits of the first-parent line of the branch. A required check must also run on the event `merge_group` of a merge queue.
 - A squash merge keeps the net diff only, so a change that starts and ends in one pull request leaves no record. `check` reports SD910 (reason 7) for a branch that adds a change and finishes it. Merge the artifacts and their approvals in a pull request first, and `finish` in a later one.
 - `status` shows the source of each approval, `base` or `branch <short sha>`. `check --json` lists the approval commits in `approvals`.
 
