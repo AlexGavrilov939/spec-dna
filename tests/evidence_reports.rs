@@ -68,7 +68,7 @@ fn pr_class_in(class: &str, config: &str, tests: &[(&str, &str)]) -> Repo {
     );
     r.write(
         &format!("{FOLDER}/plan.md"),
-        "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n- `src/valves.py`\n- `tests/test_valves.py`\n\n## Order\n\n- Edit the code.\n\n## Risks\n\n- None.\n\n## Proof\n\n- A test.\n",
+        "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n- `src/valves.py`\n- `tests/test_valves.py`\n- `tests/valve.sh`\n- `tests/valves.test.ts`\n\n## Order\n\n- Edit the code.\n\n## Risks\n\n- None.\n\n## Proof\n\n- A test.\n",
     );
     r.write(
         &format!("{FOLDER}/spec.md"),
@@ -7410,6 +7410,493 @@ fn finish_stops_on_sd623_where_a_rule_makes_it_an_error() {
     assert_eq!(code, 1, "{out}{err}");
     assert!(format!("{out}{err}").contains("SD623"), "{out}{err}");
     assert!(r.dir.join(FOLDER).exists());
+}
+
+// SD626: a test file with a `covers:` tag that no report names.
+
+/// The tags of a shell test: the file has no test that a report can name.
+const SH_TAGS: &str = "#!/bin/sh\n# covers: requirements/valves#close\n# covers: requirements/valves#flush\nset -e\ntest 1 = 1\n";
+
+/// The pytest file that proves `close` and `flush`, and that the report names.
+const PY_PROOF: &str = "# covers: requirements/valves#flush\n# covers: requirements/valves#close\ndef test_closes_on_timeout():\n    assert True\n";
+
+/// The report of the pytest file only.
+fn py_report() -> String {
+    junit(
+        "pytest",
+        &[("tests.test_valves", "test_closes_on_timeout", "")],
+    )
+}
+
+/// A pull request with the pytest file and the shell test. The report `name`
+/// holds `text`, and it is stamped.
+fn shell_pr_with_report(profile: &str, rules: &str, name: &str, text: &str) -> Repo {
+    let r = pr_with(
+        profile,
+        rules,
+        REPORTS,
+        &[
+            ("tests/test_valves.py", PY_PROOF),
+            ("tests/valve.sh", SH_TAGS),
+        ],
+    );
+    r.write(&format!("reports/{name}"), text);
+    stamp(&r);
+    r
+}
+
+/// Like `shell_pr_with_report`, with the report of the pytest file only.
+fn shell_pr(profile: &str, rules: &str) -> Repo {
+    shell_pr_with_report(profile, rules, "junit.xml", &py_report())
+}
+
+#[test]
+fn a_tag_file_that_no_report_names_gives_one_sd626_with_its_requirements() {
+    for profile in ["standard", "strict"] {
+        let r = shell_pr(profile, "");
+        for extra in [&[][..], &["--all"][..]] {
+            let (code, out) = check(&r, extra);
+            let found = lines(&out, "SD626");
+            assert_eq!(found.len(), 1, "{profile} {extra:?}: {out}");
+            assert!(
+                found[0].starts_with("tests/valve.sh:2: warning SD626 tag-file-without-report: "),
+                "{}",
+                found[0]
+            );
+            assert!(
+                found[0].contains("`requirements/valves#close`, `requirements/valves#flush`"),
+                "{}",
+                found[0]
+            );
+            assert!(
+                found[0].contains("make the tests of the file write a report")
+                    && found[0].contains("verified-by"),
+                "{}",
+                found[0]
+            );
+            // The other tags prove the requirements, so no other code speaks.
+            assert!(!has(&out, "SD616") && !has(&out, "SD617"), "{out}");
+            assert_eq!(code, 0, "{profile} {extra:?}: {out}");
+        }
+    }
+}
+
+#[test]
+fn a_tag_file_that_a_report_names_gives_no_sd626() {
+    // A case with the path of the file as its `classname`.
+    let both = junit(
+        "runner",
+        &[
+            ("tests.test_valves", "test_closes_on_timeout", ""),
+            ("tests/valve.sh", "valve", ""),
+        ],
+    );
+    let r = shell_pr_with_report("standard", "", "junit.xml", &both);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626"), "{out}");
+    // A case of the line format, with the path of the file.
+    let lines_report = "spec-dna-report 1\npass\ttests/test_valves.py\ttest_closes_on_timeout\npass\ttests/valve.sh\tvalve\n";
+    let r = shell_pr_with_report("standard", "", "r.txt", lines_report);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626"), "{out}");
+    // A case with a `file` of a built file and the path of the tag file as its
+    // `classname`: the `classname` names the tag file too.
+    let built = "<?xml version=\"1.0\"?><testsuites><testsuite name=\"s\" tests=\"2\"><testcase classname=\"tests.test_valves\" name=\"test_closes_on_timeout\"/><testcase classname=\"tests/valve.sh\" name=\"check\" file=\"dist/tests/valve.js\"/></testsuite></testsuites>";
+    let r = shell_pr_with_report("standard", "", "junit.xml", built);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626"), "{out}");
+    // A case with the base name of the file as its `classname`.
+    let base = junit(
+        "runner",
+        &[
+            ("tests.test_valves", "test_closes_on_timeout", ""),
+            ("valve.sh", "check", ""),
+        ],
+    );
+    let r = shell_pr_with_report("standard", "", "junit.xml", &base);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626"), "{out}");
+    // A case with one word as its `classname`: the word is the stem of the file.
+    let word = junit(
+        "runner",
+        &[
+            ("tests.test_valves", "test_closes_on_timeout", ""),
+            ("valve", "check", ""),
+        ],
+    );
+    let r = shell_pr_with_report("standard", "", "junit.xml", &word);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626"), "{out}");
+    // A file that a report names, where no case binds to the tag: SD616 or SD617
+    // say it, and SD626 does not double them.
+    let r = pr(
+        "standard",
+        REPORTS,
+        &[(
+            "tests/valve.sh",
+            "#!/bin/sh\n# covers: requirements/valves#close\ntrue\n",
+        )],
+    );
+    r.write(
+        "reports/junit.xml",
+        &junit("runner", &[("tests/valve.sh", "valve", "")]),
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD616").len(), 1, "{out}");
+    assert!(!has(&out, "SD626"), "{out}");
+}
+
+#[test]
+fn a_tag_file_whose_tag_binds_a_case_gives_no_sd626() {
+    // The case has a title as its `classname`, so it names no file. It binds
+    // the test under the tag by its name, so the tag is not unbound.
+    let text = "// covers: requirements/valves#close\nit('closes on timeout', () => {\n  expect(1).toBe(1);\n});\n";
+    let r = pr("standard", REPORTS, &[("tests/valves.test.ts", text)]);
+    r.write(
+        "reports/r.xml",
+        &junit("runner", &[("closes on timeout", "closes on timeout", "")]),
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626"), "{out}");
+    // The same file, with a report that holds no case of its test: SD626.
+    let r = pr("standard", REPORTS, &[("tests/valves.test.ts", text)]);
+    r.write(
+        "reports/r.xml",
+        &junit("runner", &[("another test", "another test", "")]),
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD626").len(), 1, "{out}");
+}
+
+/// The document `valves` where `close` and, with `both`, `flush` have a
+/// `verified-by`.
+fn guarded_valves(both: bool) -> String {
+    let by = " <!-- verified-by: tests/test_other.py -->";
+    format!(
+        "---\nstatus: active\n---\n# Valves\n\n## Requirements\n\n- **close**: The controller SHALL close the valve in 5 seconds.{by}\n- **open**: The controller SHALL open the valve in 5 seconds.\n- **flush**: The controller SHALL flush the line.{}\n",
+        if both { by } else { "" }
+    )
+}
+
+#[test]
+fn a_tag_file_with_a_verified_by_requirement_gives_no_sd626_for_it() {
+    // Both requirements have a `verified-by`: the file has nothing to prove.
+    let r = shell_pr("standard", "");
+    r.write("docs/requirements/valves.md", &guarded_valves(true));
+    r.commit("verified");
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626"), "{out}");
+    // Only `close` has one: the message names `flush` alone.
+    let r = shell_pr("standard", "");
+    r.write("docs/requirements/valves.md", &guarded_valves(false));
+    r.commit("verified");
+    let (_, out) = check(&r, &["--all"]);
+    let found = lines(&out, "SD626");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(
+        found[0].contains("`requirements/valves#flush`")
+            && !found[0].contains("requirements/valves#close"),
+        "{}",
+        found[0]
+    );
+}
+
+#[test]
+fn a_tag_file_needs_the_reports_and_a_fresh_report_for_sd626() {
+    // Without `--reports`, no report is read.
+    let r = shell_pr("standard", "");
+    let (_, out, err) = r.run(&["check", "--base", "main", "--all"]);
+    assert!(!has(&format!("{out}{err}"), "SD626"), "{out}{err}");
+    // With no stamp, no report is fresh: SD613 says so, and SD626 is silent.
+    let r = pr("standard", REPORTS, &[("tests/valve.sh", SH_TAGS)]);
+    r.write("reports/junit.xml", &py_report());
+    let (_, out) = check(&r, &["--all"]);
+    assert!(has(&out, "SD613"), "{out}");
+    assert!(!has(&out, "SD626"), "{out}");
+    // With no key, nothing reads the reports.
+    let r = pr("standard", "", &[("tests/valve.sh", SH_TAGS)]);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626"), "{out}");
+}
+
+#[test]
+fn a_rule_turns_the_tag_file_code_on_off_or_into_an_error() {
+    // `lite` gives no SD626, and the group `reports` turns it on there.
+    let r = shell_pr("lite", "");
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626"), "{out}");
+    let r = shell_pr("lite", "reports = \"warning\"\n");
+    let (_, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD626").len(), 1, "{out}");
+    let r = shell_pr("standard", "SD626 = \"off\"\n");
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626"), "{out}");
+    let r = shell_pr("standard", "SD626 = \"error\"\n");
+    let (code, out) = check(&r, &[]);
+    let found = lines(&out, "SD626");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains(": error SD626 "), "{}", found[0]);
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn a_tag_file_is_new_in_the_diff_mode_only_where_the_diff_touches_it() {
+    // The branch `next` starts after the pull request, so the base has the
+    // shell test. A Markdown file is no part of the code tree: the stamp holds.
+    let r = shell_pr("standard", "");
+    r.git(&["checkout", "-q", "-b", "next"]);
+    r.write(
+        "docs/requirements/valves.md",
+        &format!("{VALVES}{FLUSH}\nA note.\n"),
+    );
+    r.commit("notes");
+    let run = |extra: &[&str]| {
+        let mut args = vec!["check", "--reports", "--base", "feature"];
+        args.extend(extra);
+        let (code, out, err) = r.run(&args);
+        (code, format!("{out}{err}"))
+    };
+    let (_, out) = run(&[]);
+    assert!(!has(&out, "SD626"), "{out}");
+    assert!(out.contains("0 new warnings"), "{out}");
+    assert!(out.contains("1 warning in total"), "{out}");
+    let (_, out) = run(&["--all"]);
+    assert_eq!(lines(&out, "SD626").len(), 1, "{out}");
+    // A commit that touches the shell test makes the finding new.
+    r.write("tests/valve.sh", &format!("{SH_TAGS}true\n"));
+    r.commit("touch");
+    stamp(&r);
+    let (_, out) = run(&[]);
+    assert_eq!(lines(&out, "SD626").len(), 1, "{out}");
+}
+
+#[test]
+fn a_tag_file_is_in_the_json_of_check() {
+    let r = shell_pr("standard", "");
+    let (_, out, err) = r.run(&["check", "--reports", "--base", "main", "--json"]);
+    assert!(out.contains("\"SD626\""), "{out}{err}");
+}
+
+/// A change in the state of `finish`, with the test files `tests`. The report is
+/// stamped. The test file `tests/test_valves.py` holds the proof.
+fn finish_with_tests(rules: &str, tests: &[(&str, &str)]) -> Repo {
+    let r = Repo::with_config(&config_with("standard", rules, REPORTS));
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", VALVES);
+    r.write("src/valves.py", "x = 1\n");
+    // A shell test of the base that the change does not touch.
+    r.write(
+        "tests/old.sh",
+        "#!/bin/sh\n# covers: requirements/valves#close\ntrue\n",
+    );
+    r.write(
+        &format!("{FOLDER}/intent.md"),
+        "---\nstatus: accepted\nclass: higher-risk\n---\n# Dose\n\n## Intent\n\nFlush the line.\n",
+    );
+    r.write(
+        &format!("{FOLDER}/plan.md"),
+        "---\nstatus: approved\n---\n# Plan\n\n## Files\n\n- `src/valves.py`\n- `tests/test_valves.py`\n- `tests/valve.sh`\n\n## Order\n\n- Edit the code.\n\n## Risks\n\n- None.\n\n## Proof\n\n- A test.\n",
+    );
+    r.write(
+        &format!("{FOLDER}/spec.md"),
+        &format!("---\nstatus: approved\n---\n# Spec\n\n## Delta\n\n- ADD {TAG}: The controller SHALL flush the line.\n"),
+    );
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    for (path, text) in tests {
+        r.write(path, text);
+    }
+    r.commit("test");
+    r.write("reports/junit.xml", LINE_REPORT);
+    stamp(&r);
+    r
+}
+
+#[test]
+fn a_tag_file_prints_sd626_as_a_note_at_finish_and_goes_on() {
+    let r = finish_with_tests(
+        "",
+        &[
+            (
+                "tests/test_valves.py",
+                "# covers: requirements/valves#flush\ndef test_closes_on_timeout():\n    assert True\n",
+            ),
+            (
+                "tests/valve.sh",
+                "#!/bin/sh\n# covers: requirements/valves#flush\ntrue\n",
+            ),
+        ],
+    );
+    let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let all = format!("{out}{err}");
+    assert!(
+        all.contains("warning SD626 tag-file-without-report: tests/valve.sh:2: no case of a fresh report names the test file"),
+        "{all}"
+    );
+    // The note also names a file that the change does not touch.
+    assert!(
+        all.contains("warning SD626 tag-file-without-report: tests/old.sh:2: no case of a fresh report names the test file"),
+        "{all}"
+    );
+}
+
+#[test]
+fn a_tag_file_is_new_where_a_change_of_the_configuration_turns_the_reports_on() {
+    // The base has the shell test and no key. The branch adds the key alone, so
+    // the diff touches no test file. The finding is new, because the change of
+    // `spec-dna.toml` makes it.
+    let base = config("standard", "");
+    let r = Repo::with_config(&base);
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", VALVES);
+    r.write("src/valves.py", "x = 1\n");
+    r.write("tests/test_valves.py", PY_PROOF);
+    r.write("tests/valve.sh", SH_TAGS);
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    let toml = r.read("spec-dna.toml");
+    assert!(toml.contains("[evidence]\n"), "{toml}");
+    r.write(
+        "spec-dna.toml",
+        &toml.replace("[evidence]\n", &format!("[evidence]\n{REPORTS}")),
+    );
+    r.commit("key");
+    r.write("reports/junit.xml", &py_report());
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD626").len(), 1, "{out}");
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn a_tag_file_with_a_case_tag_and_a_report_that_names_the_file_binds_and_gives_no_sd626() {
+    // The way out of SD626 for a shell test: the report holds a case with the
+    // path of the file, and the tag names the case.
+    let tags = "#!/bin/sh\n# covers: requirements/valves#close case:\"valve\"\nset -e\ntrue\n";
+    let r = pr_with(
+        "standard",
+        "",
+        REPORTS,
+        &[("tests/test_valves.py", PY_PROOF), ("tests/valve.sh", tags)],
+    );
+    r.write("reports/junit.xml", &py_report());
+    r.write(
+        "reports/lines.txt",
+        "spec-dna-report 1\npass\ttests/valve.sh\tvalve\n",
+    );
+    stamp(&r);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626"), "{out}");
+    let (_, out, err) = r.run(&["show", "requirements/valves#close", "--reports"]);
+    assert!(
+        format!("{out}{err}").contains("tests/valve.sh:2 [passed valve]"),
+        "{out}{err}"
+    );
+}
+
+#[test]
+fn finish_stops_on_sd626_where_a_rule_makes_it_an_error() {
+    let r = finish_with_tests(
+        "SD626 = \"error\"\n",
+        &[
+            (
+                "tests/test_valves.py",
+                "# covers: requirements/valves#flush\ndef test_closes_on_timeout():\n    assert True\n",
+            ),
+            (
+                "tests/valve.sh",
+                "#!/bin/sh\n# covers: requirements/valves#flush\ntrue\n",
+            ),
+        ],
+    );
+    let (code, out, err) = r.run(&["finish", "dose", "--dry-run"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(format!("{out}{err}").contains("SD626"), "{out}{err}");
+    assert!(r.dir.join(FOLDER).exists());
+}
+
+/// A project with the pytest file and the shell test in the base, and the
+/// configuration `base_config`. The branch `feature` starts at the base.
+fn shell_base(base_config: &str) -> Repo {
+    let r = Repo::with_config(base_config);
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", VALVES);
+    r.write("src/valves.py", "x = 1\n");
+    r.write("tests/test_valves.py", PY_PROOF);
+    r.write("tests/valve.sh", SH_TAGS);
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r
+}
+
+#[test]
+fn a_tag_file_is_new_where_a_change_of_the_configuration_raises_it_to_an_error() {
+    // The branch edits `spec-dna.toml` only, and the shell test is untouched.
+    let r = shell_base(&config("standard", REPORTS));
+    let toml = r.read("spec-dna.toml");
+    r.write(
+        "spec-dna.toml",
+        &toml.replace("SD608 = \"off\"\n", "SD608 = \"off\"\nSD626 = \"error\"\n"),
+    );
+    r.commit("rule");
+    r.write("reports/junit.xml", &py_report());
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    let found = lines(&out, "SD626");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains(": error SD626 "), "{}", found[0]);
+    assert!(out.contains("1 new error"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn a_tag_file_is_not_new_where_a_change_of_the_configuration_ends_tree_exclude() {
+    // The base keeps the shell test out of the code tree. The branch removes
+    // that key only. The file gets a finding, and the finding is not new.
+    let base = config(
+        "standard",
+        &format!("{REPORTS}tree-exclude = [\"**/*.md\", \"tests/valve.sh\"]\n"),
+    );
+    let r = shell_base(&base);
+    let toml = r.read("spec-dna.toml");
+    r.write(
+        "spec-dna.toml",
+        &toml.replace("tree-exclude = [\"**/*.md\", \"tests/valve.sh\"]\n", ""),
+    );
+    r.commit("tree");
+    r.write("reports/junit.xml", &py_report());
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD626"), "{out}");
+    assert!(out.contains("0 new errors and 0 new warnings"), "{out}");
+    assert_eq!(code, 0, "{out}");
+    let (_, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD626").len(), 1, "{out}");
+}
+
+#[test]
+fn a_tag_file_out_of_the_tree_gives_no_sd626_and_no_sd616_where_another_tag_proves() {
+    let evidence = format!("{REPORTS}tree-exclude = [\"**/*.md\", \"tests/valve.sh\"]\n");
+    let r = pr(
+        "standard",
+        &evidence,
+        &[
+            ("tests/test_valves.py", PY_PROOF),
+            ("tests/valve.sh", SH_TAGS),
+        ],
+    );
+    r.write("reports/junit.xml", &py_report());
+    stamp(&r);
+    let (code, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626") && !has(&out, "SD616"), "{out}");
+    assert_eq!(code, 0, "{out}");
 }
 
 // Draft documents and the reports (design 0.9.0, D129): the reports do not

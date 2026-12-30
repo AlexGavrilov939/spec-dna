@@ -25,7 +25,7 @@ macro_rules! codes {
 
         impl Code {
             pub const ALL: &[Code] = &[$(Code::$variant),*];
-            /// The codes of the test reports (SD613 to SD617, SD621 to SD624). They
+            /// The codes of the test reports (SD613 to SD617, SD621 to SD624 and SD626). They
             /// run only with `[evidence] reports`.
             pub const REPORT_CODES: &[Code] = &[
                 Code::ReportMissing,
@@ -37,6 +37,7 @@ macro_rules! codes {
                 Code::ReportReused,
                 Code::TagAboveGroup,
                 Code::RequirementFailed,
+                Code::TagFileWithoutReport,
             ];
             /// The codes of the proof levels and the proof debt (SD618 to
             /// SD620). SD618 and SD619 run on a marker `proof-owed`, and SD620
@@ -122,6 +123,7 @@ codes! {
     TagAboveGroup = "SD623", "tag-above-group", Warning, "A full `covers:` tag stands above a group (`describe`, `context`, `suite`, `class` or a like block), and it binds no test case. This is so also when the requirement has other proof. The message names the head of the group. Put the tag above each test of the group. As an alternative, add one tag with `case:\"<name>\"` for each case of a test that a loop declares.";
     RequirementFailed = "SD624", "requirement-failed", Warning, "A `covers:` tag names the requirement, and a test case that binds to the tag failed in the report. This is so also when another case of the requirement passed, and for a case of the test that runs under another name (a subclass or an import) or as a case of the same name in another file. The message names the case, and its `classname` and file where the report has them. Fix the test or the code, then run the tests again with `spec-dna evidence run -- <test command>`. As an alternative, add `<!-- verified-by: <path> -->` for a check by a person. A rule for the group `reports` or for SD624 sets the severity.";
     DraftEvidenceUnchecked = "SD625", "draft-evidence-unchecked", Warning, "Set `status: active` in the front matter of the document when its requirements need evidence. Then SD608 reports each requirement with no test, and the reports apply to it. A document of `draft` has no evidence check, so a `covers:` tag in it proves nothing yet. If the requirements are not in force, keep `draft`, and set `SD625 = \"off\"` in `[rules]` or in `rules` of a root to hide the warning. A rule for the group `evidence` does not change it.";
+    TagFileWithoutReport = "SD626", "tag-file-without-report", Warning, "A test file has a full `covers:` tag, and no case of a fresh report names the file, so the tags of the file prove nothing. Make the tests of the file write a report that `[evidence] reports` matches, and run them with `spec-dna evidence run -- <test command>`. As an alternative, add `<!-- verified-by: <path> -->` for a check by a person.";
     BudgetSoft = "SD701", "budget-soft", Warning, "As a warning, it needs no change in this task. Do not split the document for a warning.";
     BudgetHard = "SD702", "budget-hard", Error, "The document is new and too large, or it went over the hard budget, or it grew by more than `[budgets] growth` characters. Put the new text into a new document and link it, or move sections out with `spec-dna mv`.";
     BudgetGrew = "SD703", "budget-grew", Warning, "The document is over a budget and it grew a little. Add only the text that the task needs. Do not split the document for a warning.";

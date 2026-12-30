@@ -789,6 +789,7 @@ fn after(tree: &Tree, plan: &Plan) -> Result<After, Fatal> {
                     case: None,
                     proof: None,
                     bind: None,
+                    unreported: false,
                 });
             }
         }

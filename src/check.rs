@@ -94,6 +94,10 @@ pub fn diagnose_against(config: &Config, c: &Corpus, base: Option<&Corpus>) -> V
     if !config.is_off(Code::TagAboveGroup) {
         out.extend(crate::evidence::group_tag_diags(c));
     }
+    // SD626 reads the binds too, so it runs only with `--reports`.
+    if !config.is_off(Code::TagFileWithoutReport) {
+        out.extend(crate::evidence::tag_file_diags(c));
+    }
     let layers = doc_layers(config, c);
     let facts = Facts::build(config, c, &ev, &layers);
     let per_doc = crate::repo::par_map(&c.docs, |d| doc_diags(config, c, d, &facts));

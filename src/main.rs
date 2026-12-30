@@ -218,8 +218,8 @@ unreadable report (SD615), a plain stamp that says that the report is older
 than the code tree (SD622), a requirement whose tag binds to no passed test
 case (SD616 with --all, SD617 for a change), a requirement whose bound test
 case failed (SD624, an error in standard and strict), and a tag that binds a
-case by its name only (SD621 with --all, and for a change), and a tag above a
-group (SD623). It does not combine with --staged. --json lists all diagnostics. With --reports, it also gives the
+case by its name only (SD621 with --all, and for a change), a tag above a
+group (SD623), and a test file that no report names (SD626). It does not combine with --staged. --json lists all diagnostics. With --reports, it also gives the
 field binds: the test and the result of each full tag. A report is JUnit XML
 or the line format `spec-dna-report 1`
 (docs/test-report.md#the-report-formats).",
@@ -2578,22 +2578,38 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         Some(OwnBase::Read(_, corpus)) => Some(corpus.as_ref()),
         _ => base,
     };
+    // SD626 (0.10.4) is new in the same way, where the diff touches its test file.
+    // Both codes read the paths of the diff, which a run reads once.
+    let gated = |d: &diag::Diag| {
+        matches!(
+            d.code,
+            diag::Code::RequirementFailed | diag::Code::TagFileWithoutReport
+        )
+    };
     if let Some(c) = &base_commit
-        && let Some(base) = touch_base
-        && outcome
-            .head
-            .iter()
-            .any(|d| d.code == diag::Code::RequirementFailed)
+        && outcome.head.iter().any(gated)
         && let Ok(paths) = repo.git.diff_paths(c, untracked)
     {
         let touched: Vec<&str> = paths.iter().map(|(t, _)| t.as_str()).collect();
-        let tree: &[String] = reads.as_ref().map_or(&[], |r| r.paths.as_slice());
-        let changed = check::changed_requirements(base, head);
-        let (ev, _) = evidence::Evidence::build(head);
         for (d, new) in outcome.head.iter().zip(outcome.new.iter_mut()) {
-            if d.code == diag::Code::RequirementFailed {
-                *new = check::failed_is_touched(head, &ev, d, &touched, tree, &changed)
-                    || made_by_config(d);
+            if d.code == diag::Code::TagFileWithoutReport {
+                *new = touched.contains(&d.path.as_str()) || made_by_config(d);
+            }
+        }
+        if let Some(base) = touch_base
+            && outcome
+                .head
+                .iter()
+                .any(|d| d.code == diag::Code::RequirementFailed)
+        {
+            let tree: &[String] = reads.as_ref().map_or(&[], |r| r.paths.as_slice());
+            let changed = check::changed_requirements(base, head);
+            let (ev, _) = evidence::Evidence::build(head);
+            for (d, new) in outcome.head.iter().zip(outcome.new.iter_mut()) {
+                if d.code == diag::Code::RequirementFailed {
+                    *new = check::failed_is_touched(head, &ev, d, &touched, tree, &changed)
+                        || made_by_config(d);
+                }
             }
         }
     }

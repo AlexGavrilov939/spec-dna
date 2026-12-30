@@ -680,9 +680,10 @@ pub fn plan(cx: &Ctx) -> Result<Plan, Failure> {
                 d.message
             ));
         }
-        // SD623 (design 0.8.2, D106): a warning is a note of the result. An error
-        // stops at the check of the result (`no_new_errors`).
-        let tags = crate::evidence::group_tag_diags(&rebuilt);
+        // SD623 (design 0.8.2, D106) and SD626 (0.10.4): a warning is a note of the
+        // result. An error stops at the check of the result (`no_new_errors`).
+        let mut tags = crate::evidence::group_tag_diags(&rebuilt);
+        tags.extend(crate::evidence::tag_file_diags(&rebuilt));
         for d in crate::check::apply_severity(cx.config, tags) {
             if d.severity == Severity::Warning {
                 out.notes.push(format!(
@@ -2582,6 +2583,7 @@ mod tests {
                 case: None,
                 proof: None,
                 bind: None,
+                unreported: false,
             })
             .collect();
         let base = corpus(cfg, base_files);
