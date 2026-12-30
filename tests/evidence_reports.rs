@@ -2783,7 +2783,9 @@ fn evidence_stamp_writes_the_stamp_and_prints_the_counts() {
     assert_eq!(tree.len(), 16);
     assert_eq!(
         out.trim(),
-        format!("stamped 1 report(s) at tree {tree}: 2 pass, 1 fail, 1 skip")
+        format!(
+            "stamped 1 report(s) at tree {tree}: 2 pass, 1 fail, 1 skip\nreport reports/junit.xml: whole tree"
+        )
     );
     // JSON.
     let (code, out, err) = r.run(&["evidence", "stamp", "--json"]);
