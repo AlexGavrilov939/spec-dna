@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: draft
 class: higher-risk
 ---
 # SD943 is an error, and its message is exact
@@ -15,7 +15,7 @@ An edit of an approved artifact stops the gate in `standard` and `strict`, as th
 
 ## Why now
 
-0.10.3 made SD943 a warning, and its release page promised an error in 0.11.0. A private project saw line 58 in the message for a change on line 59. The same project writes a `State:` field in its tasks, and each edit of it gives SD943. Two private projects found these gaps in 0.10.3 and 0.10.4.
+0.10.3 made SD943 a warning, and its release page promised an error in 0.11.0. Two private projects that ran 0.10.3 and 0.10.4 reported two gaps: the message names line 58 for a change on line 59, and each edit of a task field that a project writes while it works gives SD943.
 
 ## Out of scope
 
