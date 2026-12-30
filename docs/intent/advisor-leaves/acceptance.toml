@@ -2,157 +2,138 @@ format = 2
 change = "advisor-leaves"
 scope = ["CHANGELOG.md", "REVIEW.md", "docs/**", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/evals.md", "docs/glossary.md", "docs/harness.md", "docs/init.md", "docs/profiles.md", "docs/transcript.md", "fallback-advisor.md", "schema/spec-dna.schema.json", "tests/**", "tests/golden/**"]
 paths = ["src/check.rs", "src/config.rs", "src/diag.rs", "src/eval_run.rs", "src/floor.rs", "src/harness.rs", "src/harness_text.rs", "src/init.rs", "src/main.rs", "src/upgrade.rs", "src/upgrade_config.rs", "tests/cli.rs", "tests/eval_ab.rs", "tests/eval_run.rs", "tests/fixtures/upgrade/make.sh", "tests/fixtures/upgrade/v0104-advisor/.claude/settings.json", "tests/fixtures/upgrade/v0104-advisor/.pre-commit-config.yaml", "tests/fixtures/upgrade/v0104-advisor/src/schedule.sh", "tests/fixtures/upgrade/v0104-advisor/tests/schedule_test.sh", "tests/fixtures/upgrade/v0104-strict/.claude/settings.json", "tests/fixtures/upgrade/v0104-strict/.pre-commit-config.yaml", "tests/fixtures/upgrade/v0104-strict/src/schedule.sh", "tests/fixtures/upgrade/v0104-strict/tests/schedule_test.sh", "tests/fixtures/upgrade/v0104/.claude/settings.json", "tests/fixtures/upgrade/v0104/.pre-commit-config.yaml", "tests/fixtures/upgrade/v0104/src/schedule.sh", "tests/fixtures/upgrade/v0104/tests/schedule_test.sh", "tests/generated_lint.rs", "tests/golden/agents-skills/lite/init-config.toml", "tests/golden/agents-skills/lite/upgrade.txt", "tests/golden/classify/lite/init-config.toml", "tests/golden/harness/settings-additions.json", "tests/golden/harness/settings-lean.json", "tests/golden/harness/settings-strict.json", "tests/harness.rs", "tests/harness_roles.rs", "tests/harness_skills.rs", "tests/init_profiles.rs", "tests/upgrade_0100.rs", "tests/upgrade_0110.rs", "tests/upgrade_cli.rs", "tests/upgrade_v061.rs", "tests/upgrade_v070.rs"]
-tree = "ceacae8d4dfe0a61"
+tree = "5aa368c413ee1db5"
 result = "rejected"
 acknowledged-by = []
 
 [[acceptor]]
 roles = ["acceptor"]
-brief = "8d740856d80fedea"
-session = "c7bdfbec-3791-43f0-9145-8679d2dc7e53"
+brief = "9c2c8a67b1f09397"
+session = "e71f2dc5-9418-4fbf-8dd8-f56abc4d447a"
 agent = "claude-code"
 result = "rejected"
 
 [[attempt]]
 acceptor = 1
-text = "Tests of the change with the head code: the unit tests of the binary and 13 test files (harness*, init_profiles, cli, generated_lint, eval_ab, eval_run, upgrade_0100, 0110, cli, v061, v070): 2103 passed, 0 failed. `check --base origin/master`: 0 new errors and warnings."
+text = "Tests with the head code: the unit tests of the binary and 14 test files (harness*, init_profiles, cli, generated_lint, eval_ab, eval_run, upgrade_0100, 0110, cli, v061, v070, docs_links): 0 failed. `check --base origin/master`: 0 new errors and warnings."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "Proof: adv5-rand.py with 6 new seeds (777001 to 777006): 300 upgrade trees and 60 fresh trees, 0 failures. Trees of the real 0.10.4 (default, advisor model, hand-edited fallback-advisor.md) upgrade as planned, and the second run changes nothing."
+text = "Proof: adv5-rand.py with 3 new seeds (881001 to 881003): 300 upgrade trees and 60 fresh trees, 0 failures. Trees of the real 0.10.4 (default, advisor model, hand-edited agent file) upgrade as planned."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "Fresh `init` of 0.10.4 against the head for lite, standard and strict at lean, full and none: only advisor parts differ. No advisor word in a new tree. `check --all` gives 0 errors and warnings."
+text = "The 8 blockers of pass 1: SD508 gives the order `upgrade` first; another `advisorModel` gives one `kept` line in text and in `--json`; `transcript --cost` equals 0.10.4 in 10 of 10 cases; the counts, the 522 bytes and the lines of SD508 are right."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "`upgrade` of the fixtures v071-strict, v093, v093-lite, v093-strict, v0104* and of trees made by 0.10.1: the advisor parts go, the dry run names the same paths, the second run changes nothing, `check --base` gives 0 new."
+text = "Fresh `init` of 0.10.4 against the head for lite, standard and strict at lean, full and none: only advisor parts differ, and no new tree names the advisor. `check --all` has no error; strict at full has the 3 SD507 warnings of 0.10.4."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "Hand edits: an edited CLAUDE.md team line, acceptor.md, model-team.md, REVIEW.md, review skill and fallback-advisor.md all stay, each with a `kept` line. Own lines (CRLF) around the generated line of CLAUDE.md keep their bytes. Other keys of settings.json and their order stay."
+text = "`upgrade` of the 15 fixture trees (0.4 to 0.10.4): exit 0, no advisor text left outside spec-dna.toml, and a second run changes nothing."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "fallback-advisor.md as a folder, with no marker, or as a symbolic link (into the repository or outside): `upgrade` deletes nothing and writes nothing through the link. settings.json as a link to an outside file: exit 1, the outside file is unchanged."
+text = "Hand edits: an edited CLAUDE.md line and acceptor.md stay with a `kept` line. Own lines with CRLF in CLAUDE.md, own lines in AGENTS.md, a comment in spec-dna.toml and other keys of settings.json with their order stay."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "SD508 fires for a model, `{}` and an entry with no claude-code. It is silent for none, inherit, no entry, acceptor.advisor, lite and `[rules] SD508 = \"off\"`; `error` makes it an error. `advisor = false`, a string, an empty model and a number give exit 3, as in 0.10.4."
+text = "SD508 fires for a model, `{}`, an entry with no claude-code, a quoted key and a dotted key. It is silent for none, inherit, no entry, lite, the level none and `SD508 = \"off\"`; `error` gives an error. `false`, a string, an empty model and a number give exit 3."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "`init --reconfigure` and plain `init` on a 0.10.4 tree against `upgrade`: the same generated files. `--reconfigure` also removes the entry from spec-dna.toml, as docs/config.md says. `advisor=opus` in the answers is exit 2, `advisor=none` has no effect."
+text = "`fallback-advisor.md` own, edited, with text after the marker, deleted, a folder or a link: `upgrade`, `init` and `init --reconfigure` never delete or change it, and never write through the link."
 outcome = "held"
 
 [[attempt]]
 acceptor = 1
-text = "Set another `advisorModel` (opus) in a tree with the entry fable, then `upgrade`: the key stays, and no line of the output names it. The changelog says that it prints a line."
+text = "Default 0.10.4 tree, a person sets `advisorModel` to `fable`: `init --reconfigure` prints `kept advisorModel`, and the next `upgrade` or `init --reconfigure` removes the key. 0.10.4 keeps it in each run."
 outcome = "broke"
 
 [[attempt]]
 acceptor = 1
-text = "Follow the text of SD508 in its order on a tree with the model opus: remove the entry, then `upgrade`. `advisorModel` stays, the output does not say so, and `check --all` is clean."
+text = "Plain `init` with `fallback-advisor.md` as a link to the generated text: exit 1, nothing changed, no `kept` line. As a dangling link: exit 0, no `kept` line. docs/harness.md says that it stays with a `kept` line."
 outcome = "broke"
 
 [[attempt]]
 acceptor = 1
-text = "`transcript --cost` on a session with 1 advisor call, after the removal of the entry: 0.10.4 gives at least 0.800000 USD, the head gives `no price`."
-outcome = "broke"
-
-[[attempt]]
-acceptor = 1
-text = "Read each added sentence of the docs against a real run: 5 sentences are not true (the findings)."
+text = "Read the added sentences of the docs and of ADR 0062 against real runs: 4 sentences are not true (the blockers)."
 outcome = "broke"
 
 [[finding]]
 acceptor = 1
 severity = "blocker"
-path = "CHANGELOG.md"
-line = 7
-text = "The line says of `upgrade`: \"It keeps an edited file and another value, and it prints a line for each.\" It prints no line for another value of `advisorModel`. docs/harness.md says the opposite: \"No `kept` line names it\". Also \"A tree that 0.10.4 made shows SD502\" is false for a tree with the level `none`: `check --all` gives 0 errors."
-
-[[finding]]
-acceptor = 1
-severity = "blocker"
-path = "src/check.rs"
-line = 3312
-text = "SD508 says: remove the entry, and run `upgrade` to remove the files of 0.10.4. The fix text in src/diag.rs has the same order. In this order a value other than `fable` stays in `advisorModel`, with no line in the output and no later diagnostic. The docs say to run `upgrade` first. Reproduce: 0.10.4 init with advisor=opus/opus, delete the entry, `upgrade`."
-
-[[finding]]
-acceptor = 1
-severity = "blocker"
-path = "src/main.rs"
-line = 6495
-text = "`advisor_model` gives no model for a table with no entry `advisor`. In 0.10.4 it was `fable`. When the owner removes the entry, as SD508 asks, `transcript --cost` loses the price of past advisor calls (`at least 0.800000 USD` becomes `no price`). docs/transcript.md line 118 still says: \"A table with no `advisor` entry reads as `fable`\"."
-
-[[finding]]
-acceptor = 1
-severity = "blocker"
-path = "docs/harness.md"
-line = 117
-text = "\"The entry `advisor` is read only for SD508\" is not true. `upgrade` and `init` read it to find the `advisorModel` to remove (line 171 says so), and `transcript --cost` reads it for the price."
-
-[[finding]]
-acceptor = 1
-severity = "blocker"
-path = "docs/harness.md"
-line = 715
-text = "\"Plain `init` removes no file, with 2 exceptions\" now has a list of 3. This change adds the third item (`fallback-advisor.md`) and keeps the number."
-
-[[finding]]
-acceptor = 1
-severity = "blocker"
-path = "docs/harness.md"
-line = 693
-text = "\"The model-team line has about 400 bytes\" is not true. The line of a new `standard` project at `lean` has 522 bytes. The old text said about 500 with no advisor, and that line did not change."
-
-[[finding]]
-acceptor = 1
-severity = "blocker"
-path = "docs/evals.md"
-line = 857
-text = "\"needs a new rerun, with the 3 exceptions below\": this change adds a fourth exception below, and its table names the 4th exception."
-
-[[finding]]
-acceptor = 1
-severity = "blocker"
-path = "docs/diagnostics.md"
-line = 215
-text = "\"The diagnostic is on the line of the entry\" is not true for `[harness.roles.advisor]` as a table or for a quoted key: SD508 is on line 1. `advisor_line` in src/main.rs finds only a line that starts with `advisor`."
-
-[[finding]]
-acceptor = 1
-severity = "note"
-path = "src/harness.rs"
-line = 3071
-text = "A `fallback-advisor.md` that is a symbolic link to the unedited generated text stays, and the output does not say so."
-
-[[finding]]
-acceptor = 1
-severity = "note"
-path = "src/harness.rs"
-line = 3241
-text = "A 0.10.4 tree whose level was set to `none` by hand: SD508 asks for `upgrade`, and `upgrade` changes nothing. Only `init --reconfigure` removes the files."
-
-[[finding]]
-acceptor = 1
-severity = "note"
-path = "src/harness.rs"
-line = 2576
-text = "`init --reconfigure` from the level `none` to `lean` removes the `advisorModel` `fable` of a person, though 0.10.4 wrote no key at `none`. 0.10.4 kept it. The docs name the limit for a project with no entry."
-
-[[finding]]
-acceptor = 1
-severity = "note"
 path = "docs/config.md"
-line = 945
-text = "\"Their values need no rule on the model\": an empty model or one with a space still gives exit 3. docs/init.md: `advisor=none/opus:high` is accepted too, not only `advisor=none`."
+line = 176
+text = "The comment of the example says of the entry `advisor`: \"A file that has it gets SD508.\" Not true for the most common file: the default entry of 0.10.4, `advisor = { claude-code = \"none\", ... }`, gives no SD508, and `lite` gives none. Line 948 of the same page says the opposite. Write: a file whose entry names a model gets SD508."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "docs/harness.md"
+line = 720
+text = "\"`upgrade` and plain `init` ... A file with no marker (an own file, or a symbolic link ...) stays too, with a `kept` line.\" Not true for plain `init` and a link: with a link to the generated text, `init` stops with exit 1 and changes nothing (0.10.4 does too), and with a dangling link it prints no `kept` line. True for `upgrade`."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "docs/init.md"
+line = 168
+text = "\"A word with the model `none`, such as `advisor=none` or `advisor=none/opus:high`, has no effect\" is not true: `verifier=none` turns the role off, as the sentence before it says. Write: a word `advisor=none`, also with a suffix, has no effect."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "docs/adr/0062-the-advisor-role-leaves-the-product.md"
+line = 19
+text = "\"`init` no longer reads `advisorModel` of an existing `.claude/settings.json`\" is not true: plain `init` and `init --reconfigure` on a 0.10.4 tree read the key, remove it or print `kept advisorModel` (docs/harness.md line 171). True only for a first `init`, or as: sets no model from it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/harness.rs"
+line = 3250
+text = "After `init --reconfigure` drops the entry `none` (or from the level `none`), the line `kept advisorModel: ... remove it by hand if you do not want it` holds for one run only: the next `upgrade` or `init` removes a person's `fable`, and `upgrade` prints only `wrote .claude/settings.json`. A note, because it is a case of the stated limit (value, not history; no entry). The docs do not name this path."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/harness.md"
+line = 184
+text = "\"If the removed entry named another model, set `advisorModel` by hand\" gives the wrong action: the key is still there. The reader must remove it by hand, as the `kept` line says."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/harness.rs"
+line = 3075
+text = "`init --reconfigure` prints no line for an own `fallback-advisor.md` with no marker. `upgrade` and plain `init` print one. The file stays in each case."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/init.md"
+line = 597
+text = "A configuration with no `[harness]` table (docs/config.md: the same as the level `none`): `init --reconfigure` to `lean` keeps `advisorModel` and prints no `kept` line."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/harness.rs"
+line = 3250
+text = "The removal of the key writes settings.json again with a 2-space indent, so a file with another indent changes in each line. 0.10.4 has the same rule for each change of the file, and the docs state it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/diagnostics.md"
+line = 28
+text = "\"A finding that an upgrade makes is not new\" now names SD508 too. After an `upgrade` from 0.6.1 (the fixture v061), `check --base HEAD~1` counts SD508 as 1 new warning, because the base configuration does not parse. 0.10.4 has the same limit for SD501, and a warning does not fail the gate."
