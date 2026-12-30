@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # The advisor role leaves the product
 
