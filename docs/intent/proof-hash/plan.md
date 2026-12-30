@@ -17,10 +17,10 @@ status: approved
 
 ## Order
 
-- [ ] t1: Write the tests of the hash, the reader and the skeleton, and the tests of `check` and `finish` for the 2 forms and a mix. R: `core-engineer`. Files: `src/record.rs`, `tests/accept_cmd.rs`, `tests/acceptance_checks.rs`. Verify: `cargo test record::` and `cargo test --test acceptance_checks` pass.
-- [ ] t2: Add `ProofCases`, the hash, the reader and the rules, and write the new form in `accept`. R: `core-engineer`. Files: `src/record.rs`, `src/accept.rs`. Verify: `cargo test --test accept_cmd` passes.
-- [ ] t3: Write the ADR and the amendment of ADR 0056. R: `architect`. Files: `docs/adr/0059-proof-entries-hold-a-count-and-a-hash.md`, `docs/adr/0056-a-warning-when-a-record-has-little-room.md`. Verify: `spec-dna check --base origin/master` has no new diagnostic.
-- [ ] t4: Write the reference pages and the line of the changelog. R: `docs-editor`. Files: `docs/commands.md`, `docs/diagnostics.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files` passes.
+- [x] t1: Write the tests of the hash, the reader and the skeleton, and the tests of `check` and `finish` for the 2 forms and a mix. R: `core-engineer`. Files: `src/record.rs`, `tests/accept_cmd.rs`, `tests/acceptance_checks.rs`. Verify: `cargo test record::` and `cargo test --test acceptance_checks` pass.
+- [x] t2: Add `ProofCases`, the hash, the reader and the rules, and write the new form in `accept`. R: `core-engineer`. Files: `src/record.rs`, `src/accept.rs`. Verify: `cargo test --test accept_cmd` passes.
+- [x] t3: Write the ADR and the amendment of ADR 0056. R: `architect`. Files: `docs/adr/0059-proof-entries-hold-a-count-and-a-hash.md`, `docs/adr/0056-a-warning-when-a-record-has-little-room.md`. Verify: `spec-dna check --base origin/master` has no new diagnostic.
+- [x] t4: Write the reference pages and the line of the changelog. R: `docs-editor`. Files: `docs/commands.md`, `docs/diagnostics.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files` passes.
 - [ ] t5: Run the acceptance pass: `spec-dna next proof-hash` prints the prompt of `spec-dna accept proof-hash`. R: `acceptor`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 
 ## Risks

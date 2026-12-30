@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Changed: each `[[proof]]` entry of an acceptance record holds the `count` of its bound cases and one `hash` of their names, not the names. A record of a change with 42 requirements and 1,600 cases had 79,056 bytes with 0.10.4, and `accept` refused it, also with `[change] max-record-bytes = 65536`. It has 5,032 bytes now. A record of the older form stays valid and is read as before. `accept` writes the new form, and 0.10.4 reads such a record as not valid (SD928, unknown key `count`). No check compares the table `[[proof]]` with the tree, in 0.10.4 and now. [ADR 0059](docs/adr/0059-proof-entries-hold-a-count-and-a-hash.md).
+
 ## [0.10.4] - 2026-12-30
 
 0.10.4 closes 4 gaps that 2 private projects found in 0.10.3: 2 new warnings for evidence that no gate checks, an SD943 that a merge commit hid, and a longer SD943 message. It adds 2 diagnostics, SD625 and SD626, and no command and no key. [Full notes](docs/releases/0.10.4.md).
