@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: draft
 class: routine
 ---
 # A warning for a tag file that no report names
@@ -10,7 +10,7 @@ Add the warning SD626 `tag-file-without-report`. With `[evidence] reports` set, 
 
 Today the same file is silent when another tag proves the requirement. `check --reports --all` shows SD616 only for a requirement that has no other proof, and the diff mode never shows SD616 (a state code). The tag of the file looks like proof, and no code says that no report holds its test.
 
-SD626 is in the group `reports`: off in `lite`, a warning in `standard` and `strict` (ADR 0003). It is no state code. In the diff mode it is new where the diff touches the tag file, or where the configuration makes it. `check --all` shows it for the whole tree. `finish` prints it as a note and never stops on it.
+SD626 is in the group `reports`: off in `lite`, a warning in `standard` and `strict` (ADR 0003). It is no state code. In the diff mode it is new where the diff touches the tag file, or where the configuration makes it. `check --all` shows it for the whole tree. `finish` prints it as a note. It stops only where a rule makes SD626 an error.
 
 ## Why now
 
