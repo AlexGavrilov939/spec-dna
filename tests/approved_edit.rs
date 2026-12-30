@@ -967,3 +967,64 @@ fn with_approval_base_a_merge_of_another_branch_changes_nothing() {
     let line = one(&r);
     assert!(line.contains("base tree"), "{line}");
 }
+
+#[test]
+fn a_new_approval_after_a_merged_draft_is_the_approved_text() {
+    // The branch approved the spec. A merged branch sets it to `draft` and edits
+    // it. An approver then approves it again on the branch itself: the way out
+    // of SD943 is followed, so no finding is left.
+    let r = flow();
+    r.git(&["checkout", "-q", "-b", "side", "feature"]);
+    edit(&r, SPEC, |t| {
+        spec_rule(&t.replace("status: approved", "status: draft"))
+    });
+    r.git(&["checkout", "-q", "feature"]);
+    step(&r, AGENT, "feature work", &[("other.txt", "other\n")]);
+    r.git(&["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+    // The draft has no approved text.
+    none(&r);
+    step(
+        &r,
+        APPROVER,
+        "approve spec again",
+        &[(
+            SPEC,
+            &r.read(SPEC).replace("status: draft", "status: approved"),
+        )],
+    );
+    let (code, lines, out) = found(&r);
+    assert_eq!(code, 1, "{out}");
+    assert!(lines.is_empty(), "{out}");
+    assert!(sd910(&out).iter().any(|l| l.contains("reason 6")), "{out}");
+    // A later edit is a finding, and the new approval commit is its text.
+    edit(&r, SPEC, |t| format!("{t}\nRule 3: one more.\n"));
+    let sha = r.git_out(&["log", "--format=%h", "--grep", "approve spec again", "-1"]);
+    let line = one(&r);
+    assert!(line.contains(&sha[..7]), "{line}");
+}
+
+#[test]
+fn the_test_merge_of_a_code_host_does_not_hide_an_edit() {
+    // The default checkout of a pull request is a merge commit: the base is its
+    // first parent, and the branch is its second parent. The branch has a merge
+    // of another branch, so SD910 reports reason 6, and the line of SD943 starts
+    // at the tip of the branch, not at the test merge.
+    let r = flow();
+    merge_side(&r);
+    edit(&r, SPEC, spec_rule);
+    r.git(&["checkout", "-q", "-b", "merge-ref", "main"]);
+    r.git(&["merge", "-q", "--no-ff", "-m", "test merge", "feature"]);
+    let (code, lines, out) = found(&r);
+    assert_eq!(code, 1, "{out}");
+    assert!(sd910(&out).iter().any(|l| l.contains("reason 6")), "{out}");
+    assert_eq!(lines.len(), 1, "{out}");
+    let sha = r.git_out(&[
+        "log",
+        "--format=%h",
+        "--grep",
+        "approve spec",
+        "-1",
+        "feature",
+    ]);
+    assert!(lines[0].contains(&sha[..7]), "{}", lines[0]);
+}
