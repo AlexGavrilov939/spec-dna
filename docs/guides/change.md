@@ -163,6 +163,8 @@ A change that needs an acceptance record gets it before `finish`, from an agent 
 
 `--dry-run` prints the diff and writes nothing. `finish` does not commit. Commit its result in the pull request of the code.
 
+`finish` does not change a status. A document of requirements that got `ADD` lines can still be `draft`. The evidence gate (SD608) skips a `draft` document, so a test with a `covers:` tag proves nothing yet. `finish` prints one note that names each such document, whatever its evidence is. `check` gives the warning SD625 for such a document only when a full `covers:` tag names one of its requirements ([diagnostics.md](../diagnostics.md#a-tag-in-a-draft-document-sd625)). A `verified-by` marker with no tag gives no SD625. Set `status: active` in its front matter when its requirements need evidence. SD608 then reports each requirement that has no test.
+
 At the end of a change, list its [lessons](../harness.md#lessons). A lesson is one fact that a rule, an instruction file or a skill of the project does not state yet. In `standard` and `strict`, a success of `finish` prints a note that asks the agent for this list.
 
 1. The agent lists each lesson of the change, with the lessons of its subagents: the target file, the text and the evidence.

@@ -53,6 +53,8 @@ SD624 is new in the same way. But in the diff mode, it is new only in these case
 
 An edit of the document that leaves the text of the requirement as it is does not touch the requirement. The file of each failed case that the tag binds touches the finding, also the file of a case of a second name (a subclass). The report can give no `file` for such a case. Then the files that hold a subclass or an import of the test touch the finding. Where no such file is known, any change touches it. The file of a failed case of the same name that the tag does not bind does not touch the finding.
 
+SD625 is no state code, and the base has no report: it is new where the base has no SD625 for the document, also under the old id of a moved document ([a tag in a draft document](#a-tag-in-a-draft-document-sd625)).
+
 SD616, SD618 and SD621 are state codes and never new. The exception is SD621 for a requirement that a change adds or changes: it is new where SD617 is.
 
 The codes SD401 to SD405, SD202, SD205, SD605, SD606, SD607, SD702, SD703 and SD921 compare the base tree with the head tree. Thus these diagnostics are always new. SD704 is not one of them: [Budgets](#budgets-sd701-to-sd704) says when it is new.
@@ -73,6 +75,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 | SD601 to SD612 | Links, drift, evidence and quality | [Links, drift and quality](#links-drift-and-quality-sd601-to-sd612) |
 | SD613 to SD617, SD621 to SD624 and SD626 | Test reports | [Test reports](#test-reports-sd613-to-sd617-and-sd621-to-sd624) |
 | SD618 to SD620 | Proof levels and the proof debt | [Proof levels and the proof debt](#proof-levels-and-the-proof-debt-sd618-to-sd620) |
+| SD625 | A `covers:` tag in a `draft` document | [A tag in a draft document](#a-tag-in-a-draft-document-sd625) |
 | SD641 to SD649 | The roll-up: summaries and pins | [Roll-up](#roll-up-sd641-to-sd649) |
 | SD701 to SD704 | Budgets | [Budgets](#budgets-sd701-to-sd704) |
 | SD705 to SD707 | Area budgets | [Area budgets](#area-budgets-sd705-to-sd707) |
@@ -368,6 +371,20 @@ These codes are new in 0.8.0. They are in the rule group `proof`, so a rule for 
 - SD620 runs only when `check` reads the reports (`--reports`) and `reliable-for` covers the change. A requirement with no passed case gives SD617 or SD916, not SD620. When SD617 is off, a requirement with a tag and no passed case gives SD620. A requirement with a `verified-by` record and a tag whose bound case failed, was skipped or passed too few times gives SD620 too. A `verified-by` record with no tag is exempt.
 - A debt is never proof. SD916, SD617 and SD620 stop `finish` for a requirement that has a debt, as they stop one that has none.
 
+## A tag in a draft document (SD625)
+
+SD625 is new in 0.10.4. The evidence gate (SD608 and the codes of the reports) runs only for a document with the status `active`. A document of requirements with the status `draft` is skipped, so a `covers:` tag in it proves nothing yet. After `spec-dna finish`, a document that got `ADD` lines can still be `draft`, because `finish` changes no status. In 0.10.3, `check --reports` printed a note with the count of covered requirements in draft documents, and `status` printed the line `drafts:` with the same count. Plain `check` and `finish` said nothing, and no message named the document. Since 0.10.4, SD625 names it in `check`, and `finish` and `status` name it too.
+
+| Code | Name | Severity | Meaning |
+| --- | --- | --- | --- |
+| SD625 | draft-evidence-unchecked | warning | A `draft` document of the types `requirements`, `interface` or `rule` holds at least one requirement that a full `covers:` tag names. Its evidence is not checked while it is `draft`. |
+
+- The rule gives one warning for each document, on the line of the first requirement that a full tag names. The message names the document, the count of such requirements and the first one. A requirement with 2 tags counts once. A partial tag (`covers: partial`) does not count. A `verified-by` record does not count either: the rule reads the tags only, and it reads no report. `[evidence] tree-exclude` removes no tag from SD625, and none from the count of the line `drafts:` of `status`.
+- The fix is to set `status: active` in the front matter of the document when its requirements need evidence. SD608 then reports each requirement that has no test, and the codes of the reports apply to it. To keep the document `draft`, set `SD625 = "off"` in `[rules]` or in `rules` of a root. The profile `lite`, set for the project or with `profile` of a root, turns it off too.
+- SD625 is in no rule group. It is off in `lite`, and a warning in `standard` and `strict`, because a new rule is a warning ([ADR 0003](adr/0003-distribution.md)). A rule `SD625 = "error"` makes it an error, and the error can stop `finish` at step 5 when the `ADD` lines bring the first full tag to a draft document. A rule for the group `evidence` or `reports` does not change it. It needs no key and no report.
+- It is no state code. Its fingerprint is the code, the document and the target, which is the id of the document. In the diff mode, it is new when the base has no SD625 for the document, for example in the pull request that adds the first tag, or the pull request of `finish`. A later tag in the same document is not new. A moved document is compared under its old id, the target too, so `mv` of a draft document that has the tag gives no new SD625. `check --all` shows each SD625 of the tree. With more than 10 warnings of SD625 in a run, the text output gives one count line, ``warning SD625 draft-evidence-unchecked: <n> in <m> documents (`check --json` lists them)``.
+- `finish` prints a note that names each document that got `ADD` lines and is `draft` in the result, with the count of added requirements, whatever the evidence is ([finish](commands.md#finish)). A requirement with a `verified-by` marker and no tag is in the note, but SD625 gives nothing for it, so `check` is then silent. `status` names the documents of its line `drafts:`, also when SD625 is off ([status](commands.md#status)). `check --reports` still gives its note with the count ([check](commands.md#check)).
+
 ## Roll-up (SD641 to SD649)
 
 The codes SD641 to SD645 are new in 0.8.0. The codes SD646, SD647 and SD648 are new in 0.8.1. The code SD649 is new in 0.8.2. They are in the rule group `rollup`, so a rule for the group `budgets` does not change them.
@@ -514,7 +531,7 @@ SD943 is in no rule group. It is a warning in `lite`, `standard` and `strict`. A
   | The destination of a link | `spec-dna mv` rewrites the links to a document that it moves. |
 
   A free section ends at the next heading of level 1 or 2, in each form that the parser reads as a heading, and a fence or a comment hides a heading as it does elsewhere. A list that a command reads stays compared inside it. A deviation that changes a delta line is not free: the line is a delta line, and SD943 reports it.
-- The message names the artifact, the place of the approved text (the approval commit or the base tree), the first change, and the way out.
+- The message names the artifact, the place of the approved text (the approval commit or the base tree), the first change (up to 200 characters, then `...`), the count of the lines that differ (a line that the head replaces counts once), and the way out.
 - The way out: set the artifact to `draft` in a commit, then approve it again with an approval commit. The new approval commit gives the new approved text. Or put the text back. With `approval = "base"` (the only mode of `strict`) the branch has no approval commit that counts: set the artifact to `draft` in a pull request, merge it, and approve it again in a later pull request.
 - `finish` has a rule for the delta of the spec. If the delta is the same as in the base tree, or the base tree has no such change, it stops, in every profile, when the text of a delta line differs from the delta at the newest approval commit in `base..HEAD`, the newest commit there that sets the status `approved` on `spec.md`, if its change to `spec.md` is the `status` line and nothing else ([finish](commands.md#finish), step 3).
 - A squash merge puts the approval commits out of the history. After it, SD943 reads the base tree only, and `finish` compares with the base tree, as in 0.10.2.

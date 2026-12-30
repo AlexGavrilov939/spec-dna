@@ -1438,6 +1438,10 @@ impl Profile {
             // an error where SD616 is a warning. A rule for the group `reports`
             // or for the code sets it down.
             "SD624" => (None, Some(E), Some(E)),
+            // A `covers:` tag in a `draft` document (change `draft-evidence`).
+            // The evidence gate skips such a document. A new rule is a warning
+            // (ADR 0003), off in `lite`.
+            "SD625" => (None, Some(W), Some(W)),
             // A test file with a tag that no report names (0.10.4). A new rule is
             // a warning (ADR 0003).
             "SD626" => (None, Some(W), Some(W)),

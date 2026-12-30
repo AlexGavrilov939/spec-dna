@@ -2476,6 +2476,13 @@ pub fn status(
     } else {
         0
     };
+    // The same count for each document: the evidence of a draft document is not
+    // checked (SD625).
+    let draft_docs = if draft_covered > 0 {
+        tags.draft_documents(&view.head)
+    } else {
+        Vec::new()
+    };
     let walk = match (&view.base, &view.base_rev) {
         (Some(base), Some(rev)) if view.branch => {
             Some(Branch::read(cfg, &repo.git, rev, base, &view.head))
@@ -2600,6 +2607,10 @@ pub fn status(
             out = out.raw("proof", &proof.owed_json());
         }
         if draft_covered > 0 {
+            let docs = draft_docs
+                .iter()
+                .map(|(id, n)| Obj::new().str("id", id).num("covered", *n).end());
+            out = out.raw("draft_documents", &json::array(docs));
             out = out.num("draft_covered", draft_covered);
         }
         println!("{}", out.end());
@@ -2699,6 +2710,11 @@ pub fn status(
     }
     if draft_covered > 0 {
         println!("drafts: {draft_covered} covered requirement(s) in draft documents");
+        for (id, n) in &draft_docs {
+            println!(
+                "draft document {id}: {n} covered requirement(s); its evidence is not checked while it is `draft`; set `status: active` when they need evidence"
+            );
+        }
     }
     Ok(0)
 }
