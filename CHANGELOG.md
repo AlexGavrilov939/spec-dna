@@ -4,7 +4,7 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
-- Fixed: SD943 is reported when a merge commit of another branch stops SD910 (reason 6). In 0.10.3 that stop hid SD943: the branch gave only SD910 errors, one for each changed path, and the edit of the approved body was not named. Now SD943 reads the approval commits of the first-parent line of the branch. The lines of SD910 stay as they are. An approval commit that only the merged branch brings does not count, and a shallow clone (reason 5) can still hide SD943.
+- Fixed: SD943 is reported when a merge commit of another branch stops SD910 (reason 6). In 0.10.3 that stop hid SD943: the branch gave SD910 errors and no line of SD943, so the edit of the approved body was not named. Now SD943 reads the approval commits of the first-parent line of the branch. On the test merge of a code host, the line starts at the second parent. The lines of SD910 stay as they are. An approval commit that only the merged branch brings does not count, and a shallow clone (reason 5) can still hide SD943.
 
 ## [0.10.3] - 2026-12-27
 
