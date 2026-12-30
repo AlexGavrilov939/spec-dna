@@ -43,7 +43,7 @@ Put the tag in a comment on the line above the test, or above its decorators. A 
 
 A test can run outside the runner, for example a shell test. No report names its file, so its `covers:` tag binds no case. If another tag proves the requirement, nothing else shows that this tag proves nothing. With the key set, `check --reports` gives the warning SD626 for the file. The message names the file and the requirement ids. `finish` prints it as a note and never stops on it. Use one of these 2 fixes:
 
-- Make the test write a report that `[evidence] reports` matches, with the path of the file in each case. The line format does this: `pass`, a tab, the path of the file, a tab and the name of the case.
+- Make the test write a report that `[evidence] reports` matches, with the path of the file in each case. The line format does this: `pass`, a tab, the path of the file, a tab and the name of the case. A shell file has no test that spec-dna reads, so also add `case:"<name>"` to the tag, with the name of the case, for example `# covers: requirements/valves#close case:"valve"`. Then `show <id> --reports` gives `[passed valve]` for the tag. Without `case:`, the tag stays unbound (`no-test`) although a report names the file. SD626 is then silent, and SD616 or SD617 speak only where the requirement has no other proof.
 - Add `<!-- verified-by: <path> -->` to the requirement, and remove the tag. A `verified-by` is a check by a person, so no report applies to it.
 
 [SD626](../diagnostics.md#test-reports-sd613-to-sd617-and-sd621-to-sd624) gives the rule, and the case where a report names the file and no case binds to the tag.

@@ -4311,20 +4311,22 @@ struct Names<'t> {
 #[derive(Default)]
 pub struct Named<'a> {
     files: HashSet<&'a str>,
-    /// The `classname` of a case that is one word: it can be the stem of a test
-    /// file, or the name of the folder of a Go package.
+    /// The `classname` of a case with no `file`: it can be the stem or the base
+    /// name of a test file, or the name of the folder of a Go package.
     words: HashSet<&'a str>,
 }
 
 impl Named<'_> {
     /// True if a case names the file `path`: by its path or its locator, or by a
-    /// word that is the stem of the file or the name of its folder.
+    /// `classname` that is the stem or the base name of the file or the name of
+    /// its folder.
     pub fn names(&self, path: &str) -> bool {
         let name = base_name(path);
         let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
         self.files.contains(path)
-            || self.words.contains(stem)
-            || self.words.contains(base_name(folder_of(path)))
+            || [stem, name, base_name(folder_of(path))]
+                .iter()
+                .any(|w| self.words.contains(w))
     }
 }
 
@@ -6558,8 +6560,9 @@ impl<'a> Binder<'a> {
     }
 
     /// What the cases of the reports name, for SD626: the files that a `file` or a
-    /// full locator of a case names, and the words that a case has as its
-    /// `classname`. A title and a case with no `classname` name nothing.
+    /// full locator of a case names, and the `classname` of each case, which can
+    /// be the stem or the base name of a file or the name of its folder. A case
+    /// with no `classname` names nothing.
     pub fn named_places(&self, read: Read) -> Named<'a> {
         let mut out = Named::default();
         let cases: &'a [Case] = self.cases;
@@ -6568,12 +6571,9 @@ impl<'a> Binder<'a> {
                 out.files
                     .extend(self.names.files_of_path(&report_path(file)));
             } else if let Some(cn) = case.classname.as_deref() {
-                if matches!(locator(cn, &case.name), Locator::Word) {
-                    out.words.insert(cn);
-                } else {
-                    out.files
-                        .extend(self.named_files(case, read).iter().copied());
-                }
+                out.words.insert(cn);
+                out.files
+                    .extend(self.named_files(case, read).iter().copied());
             }
         }
         out
