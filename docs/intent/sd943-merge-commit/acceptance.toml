@@ -1,0 +1,97 @@
+format = 2
+change = "sd943-merge-commit"
+scope = ["CHANGELOG.md", "docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md", "docs/diagnostics.md", "docs/guides/approve.md"]
+paths = ["src/approval.rs", "src/lifecycle.rs", "tests/approved_edit.rs"]
+tree = "771c8d51b70a954c"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "e25501d1ee528ebe"
+session = "29a1fcd5-01ea-433f-86bd-69b66d7ec2d0"
+agent = "acceptor"
+model = "claude-opus-5-6"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Way out through a merged branch: the branch approves the spec, a side branch sets it to `draft` and edits it, the branch merges the side branch, and an approver commits `draft` to `approved` alone on the first-parent line. The new build reports SD943 and names the old approval commit. 0.10.3 gives no SD943."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Test merge of a code host: HEAD is a merge with the base as first parent and the branch as second parent, and the branch has a merge of another branch, then an edit of the approved spec. SD910 gives reason 6 and SD943 is silent, as in 0.10.3. The same branch at its own tip gives SD943."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "The SD910 count of the changelog: a branch with 5 changed paths (intent, spec, plan, one file of `Files`, one other file) gives 3 lines of SD910 with 0.10.3 and with the new build."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "The synthetic tree of `Proof`: 0.10.3 gives 2 SD910 and no SD943, the new build gives the same 2 SD910 and one SD943. It also holds with an uncommitted edit, `--staged`, an octopus merge, a newer main than `--base`, and `SD943 = \"error\"`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "No false finding after a merge with no edit, with the free edits (task box, `Skip:`, `Actual:`, Deviations), after the text is put back, and after a `draft` and a new approval that are both on the line."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A merge of the base only and `approval = \"base\"` give the same output as 0.10.3. A shallow clone with reason 5 stays silent, as the texts say. A status that a non-approver sets gives no approved text."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "200 random trees with a merge of another branch, against 0.10.3 and an independent oracle: 0 mismatches of SD943, 0 other lines that differ, 0 differences of `finish --dry-run`. The first 2 broken attempts are rare shapes that these trees did not show."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `approved_edit` and `branch_approval` 189 passed; fmt, clippy and pre-commit pass. `cargo test --no-fail-fast`: 5438 passed, 4 failed, 5 ignored. The 4 tests need a temporary folder outside a git repository, and the scratch folder of this session is inside one. 2 of the 4 pass with GIT_CEILING_DIRECTORIES. The other 2 (`outline`, `upgrade_cli`) were not seen to pass here."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/approval.rs"
+line = 386
+text = "False SD943 that 0.10.3 does not give. `fill` skips a merge commit, so a step back to `draft` that a merge brings makes no entry. `status_of` still gives `approved`, and the later approval commit of the line is skipped as no change of the status. SD943 then compares with the old approval commit. This breaks rule 3 of the spec, and the ADR amendment and docs/diagnostics.md (the newest approval commit of the line is the approved text). If the base tree approved the spec, the same skip leaves the base tree as the approved text; 0.10.3 shares that finding. Compare the status with the first parent of the commit."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "CHANGELOG.md"
+line = 7
+text = "The line says that SD943 is reported when a merge commit of another branch stops SD910. This is untrue on the test merge of a code host, the default checkout of a pull request: `first_parent_line` starts at HEAD, its first parent is the base, and the line is the test merge alone. docs/guides/approve.md and docs/diagnostics.md make the same statement with no limit. The silence is as in 0.10.3; the untrue text is new. `Git::branch_tip` gives the correct tip."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "docs/intent/sd943-merge-commit/plan.md"
+line = 29
+text = "Untrue: `The case of the code host is neutral and never reaches the line.` The test merge is neutral, but an earlier merge of another branch in the same walk gives reason 6, and then the line starts at the test merge. No case of tests/approved_edit.rs has this shape."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "CHANGELOG.md"
+line = 7
+text = "Untrue: `only SD910 errors, one for each changed path`. SD910 reports `spec.md`, `plan.md` and the paths under `Files`. It gives no line for `intent.md` or for a path outside `Files`: 5 changed paths gave 3 lines. The intent has the same statement."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/diagnostics.md"
+line = 486
+text = "If the line approved the spec and a merged branch then sets it to `draft`, edits it and approves it again, SD943 now names the old approval commit. 0.10.3 is silent. Rules 3 and 4 of the spec intend this, but the page gives only the case where no approved text exists."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/sd943-merge-commit/plan.md"
+line = 22
+text = "`check --base origin/master` gives 0 new errors and 3 new warnings: SD924 for this task (4 paths, the limit is 3), and SD701 and SD703 for ADR 0057."
