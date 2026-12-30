@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Added: the table `[[evidence.scope]]`. It gives the test reports of some globs the paths that they depend on, and their stamp holds the hash of those paths only, so an edit outside them no longer makes the report stale (SD614). A report that no table matches keeps the hash of the whole code tree and its stamp of 0.10.4. The stamp of a scoped report has the line `scope`, and 0.10.4 reads it as unreadable (SD615). `evidence stamp` and `evidence run` print the scope of each report, and their `--json` has the field `scope` in each report. [ADR 0060](docs/adr/0060-a-report-goes-stale-only-when-its-sources-change.md).
+
 ## [0.10.4] - 2026-12-30
 
 0.10.4 closes 4 gaps that 2 private projects found in 0.10.3: 2 new warnings for evidence that no gate checks, an SD943 that a merge commit hid, and a longer SD943 message. It adds 2 diagnostics, SD625 and SD626, and no command and no key. [Full notes](docs/releases/0.10.4.md).
