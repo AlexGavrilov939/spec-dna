@@ -199,6 +199,26 @@ fn the_message_names_the_approval_commit_the_changed_line_and_the_way_out() {
     );
 }
 
+#[test]
+fn the_message_shows_up_to_200_characters_of_the_first_line_and_the_count_of_lines() {
+    let long = format!("Rule 2: {}.", "a rule that nobody approved ".repeat(5));
+    assert!(long.chars().count() > 60 && long.chars().count() <= 200);
+    let r = flow();
+    edit(&r, SPEC, |t| format!("{t}\n{long}\n"));
+    let line = one(&r);
+    assert!(line.contains(&format!("`{long}`")), "{line}");
+    assert!(line.contains("1 line differs"), "{line}");
+
+    let longer = format!("Rule 2: {}.", "a rule that nobody approved ".repeat(10));
+    assert!(longer.chars().count() > 200);
+    let r = flow();
+    edit(&r, SPEC, |t| format!("{t}\n{longer}\nRule 3: one more.\n"));
+    let line = one(&r);
+    let shown: String = longer.chars().take(200).collect();
+    assert!(line.contains(&format!("`{shown}...`")), "{line}");
+    assert!(line.contains("2 lines differ"), "{line}");
+}
+
 // Rule 4: the free edits.
 
 #[test]

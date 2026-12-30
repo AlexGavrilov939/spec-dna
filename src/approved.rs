@@ -29,6 +29,10 @@ pub fn way_out(config: &crate::config::Config) -> &'static str {
     way_out_for(config.change_approval == crate::config::Approval::Branch)
 }
 
+/// The most characters of the first changed line that the message of SD943
+/// shows.
+pub const SHOWN: usize = 200;
+
 /// The lines of a body, each with its line in the file (from 1).
 #[derive(Debug, PartialEq, Eq)]
 pub struct Body {
@@ -273,9 +277,62 @@ pub fn first_change(approved: &Body, head: &Body) -> Option<(u32, String)> {
     }
 }
 
+/// The count of the lines that differ between `approved` and `head`. A line
+/// that the head replaces counts once. If the lines are the same as a set, the
+/// count is the count of the places where the order differs, and if the lines
+/// are the same, it is the count of the items that a command reads and that
+/// differ. It is at least 1 when `first_change` gives a place.
+pub fn changed_count(approved: &Body, head: &Body) -> usize {
+    use std::collections::HashMap;
+    let mut seen: HashMap<&str, i64> = HashMap::new();
+    for (_, l) in &approved.lines {
+        *seen.entry(l.as_str()).or_default() += 1;
+    }
+    for (_, l) in &head.lines {
+        *seen.entry(l.as_str()).or_default() -= 1;
+    }
+    let gone: i64 = seen.values().filter(|n| **n > 0).sum();
+    let added: i64 = seen.values().filter(|n| **n < 0).map(|n| -n).sum();
+    let n = gone.max(added) as usize;
+    if n > 0 {
+        return n;
+    }
+    let moved = approved
+        .lines
+        .iter()
+        .zip(&head.lines)
+        .filter(|(a, h)| a.1 != h.1)
+        .count();
+    if moved > 0 {
+        return moved;
+    }
+    let len = approved.read.len().max(head.read.len());
+    (0..len)
+        .filter(|&k| approved.read.get(k).map(|r| &r.1) != head.read.get(k).map(|r| &r.1))
+        .count()
+        .max(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_count_of_changed_lines_counts_a_replaced_line_once() {
+        let a = body(PLAN);
+        assert_eq!(changed_count(&a, &a), 1, "same body: the floor is 1");
+        let b = body(&PLAN.replace("Then this.", "Then that."));
+        assert_eq!(changed_count(&a, &b), 1);
+        let c = body(&format!("{PLAN}\n## Extra\n\n- One.\n- Two.\n"));
+        assert_eq!(changed_count(&a, &c), 3);
+        let d = body(&PLAN.replace("## Risks\n\n- None.\n", ""));
+        assert_eq!(changed_count(&a, &d), 2);
+        let e = body(&PLAN.replace(
+            "- [ ] t1: Do it. Files: `a.rs`. Verify: a test.\n- [ ] t2: Then this.\n",
+            "- [ ] t2: Then this.\n- [ ] t1: Do it. Files: `a.rs`. Verify: a test.\n",
+        ));
+        assert_eq!(changed_count(&a, &e), 2, "a swap moves 2 lines");
+    }
 
     const PLAN: &str = "---\nstatus: approved\n---\n# P\n\n## Files\n\n- `a.rs` The file.\n\n## Order\n\nSee [the spec](spec.md).\n\n- [ ] t1: Do it. Files: `a.rs`. Verify: a test.\n- [ ] t2: Then this.\n\n## Risks\n\n- None.\n";
 
