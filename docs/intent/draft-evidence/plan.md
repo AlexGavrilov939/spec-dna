@@ -21,11 +21,11 @@ status: approved
 
 ## Order
 
-- [ ] t1: Add the code SD625, its profile row and the check. Files: `src/diag.rs`, `src/config.rs`, `src/evidence.rs`, `src/check.rs`. Verify: `cargo test --test draft_evidence` passes the tests of `check`.
-- [ ] t2: Add the note of `finish`. Files: `src/finish.rs`. Verify: `cargo test --test draft_evidence` passes the tests of `finish`, also with `--dry-run`.
-- [ ] t3: Name the draft documents in `status`. Files: `src/stage.rs`, `tests/proof_debt.rs`. Verify: `cargo test --test proof_debt --test draft_evidence` passes.
-- [ ] t4: Write the tests. Files: `tests/draft_evidence.rs`. Verify: each test passes, and a test fails with the code of 0.10.3.
-- [ ] t5: Write the docs and the line of the changelog. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/commands.md`, `docs/guides/change.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files` passes.
+- [x] t1: Add the code SD625, its profile row and the check. Files: `src/diag.rs`, `src/config.rs`, `src/evidence.rs`, `src/check.rs`. Verify: `cargo test --test draft_evidence` passes the tests of `check`.
+- [x] t2: Add the note of `finish`. Files: `src/finish.rs`. Verify: `cargo test --test draft_evidence` passes the tests of `finish`, also with `--dry-run`.
+- [x] t3: Name the draft documents in `status`. Files: `src/stage.rs`, `tests/proof_debt.rs`. Verify: `cargo test --test proof_debt --test draft_evidence` passes.
+- [x] t4: Write the tests. Files: `tests/draft_evidence.rs`. Verify: each test passes, and a test fails with the code of 0.10.3.
+- [x] t5: Write the docs and the line of the changelog. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/commands.md`, `docs/guides/change.md`, `CHANGELOG.md`. Verify: `pre-commit run --all-files` passes.
 
 ## Risks
 
