@@ -31,16 +31,16 @@ status: approved
 
 ## Order
 
-- [ ] t1: Add the key `free-task-fields`, with its validation, its schema entry and the keep of `init --reconfigure`. Files: `src/config.rs`, `src/init.rs`, `schema/spec-dna.schema.json`. Verify: `cargo test --test change_config` and `cargo test --test init_change`.
-- [ ] t2: Make the body of SD943 cut the free fields, and read only the fields that the base tree lists too. Files: `src/change.rs`, `src/approved.rs`, `src/lifecycle.rs`. Verify: `cargo test --test approved_edit`.
-- [ ] t3: Name the right line and show the part that differs. Files: `src/approved.rs`, `src/lifecycle.rs`. Verify: `cargo test --test approved_edit`.
-- [ ] t4: Make SD943 an error in `standard` and `strict`. Files: `src/config.rs`, `src/diag.rs`, `tests/approved_edit.rs`. Verify: `cargo test --test approved_edit`.
-- [ ] t5: Write the tests of the 4 rules. Files: `tests/approved_edit.rs`, `tests/change_config.rs`, `tests/init_change.rs`. Verify: `cargo test`.
-- [ ] t6: Write the reference pages. Files: `docs/config.md`, `docs/diagnostics.md`, `docs/profiles.md`. Verify: `pre-commit run --all-files`.
-- [ ] t7: Write ADR 0058 and the changelog entry. Files: `docs/adr/0058-sd943-is-an-error-and-its-message-is-exact.md`, `CHANGELOG.md`. Verify: `spec-dna check --base origin/master` gives 0 new errors and 0 new warnings.
-- [ ] t8: Update the guides and the pages that name the severity or the kept keys. Files: `docs/guides/approve.md`, `docs/guides/change.md`, `docs/init.md`. Verify: `pre-commit run --all-files`.
-- [ ] t9: Update the tests that edit an approved artifact and expect exit code 0. Files: `tests/acceptance_checks.rs`, `tests/branch_approval.rs`, `tests/classify_cmd.rs`. Verify: `cargo test --test acceptance_checks`, `cargo test --test branch_approval` and `cargo test --test classify_cmd`.
-- [ ] t10: Update the tests of the gate of SD205 and of SD913 that edit an approved artifact and expect exit code 0. Files: `tests/in_force.rs`, `tests/lifecycle_base.rs`. Verify: `cargo test --test in_force` and `cargo test --test lifecycle_base`.
+- [x] t1: Add the key `free-task-fields`, with its validation, its schema entry and the keep of `init --reconfigure`. Files: `src/config.rs`, `src/init.rs`, `schema/spec-dna.schema.json`. Verify: `cargo test --test change_config` and `cargo test --test init_change`.
+- [x] t2: Make the body of SD943 cut the free fields, and read only the fields that the base tree lists too. Files: `src/change.rs`, `src/approved.rs`, `src/lifecycle.rs`. Verify: `cargo test --test approved_edit`.
+- [x] t3: Name the right line and show the part that differs. Files: `src/approved.rs`, `src/lifecycle.rs`. Verify: `cargo test --test approved_edit`.
+- [x] t4: Make SD943 an error in `standard` and `strict`. Files: `src/config.rs`, `src/diag.rs`, `tests/approved_edit.rs`. Verify: `cargo test --test approved_edit`.
+- [x] t5: Write the tests of the 4 rules. Files: `tests/approved_edit.rs`, `tests/change_config.rs`, `tests/init_change.rs`. Verify: `cargo test`.
+- [x] t6: Write the reference pages. Files: `docs/config.md`, `docs/diagnostics.md`, `docs/profiles.md`. Verify: `pre-commit run --all-files`.
+- [x] t7: Write ADR 0058 and the changelog entry. Files: `docs/adr/0058-sd943-is-an-error-and-its-message-is-exact.md`, `CHANGELOG.md`. Verify: `spec-dna check --base origin/master` gives 0 new errors and 0 new warnings.
+- [x] t8: Update the guides and the pages that name the severity or the kept keys. Files: `docs/guides/approve.md`, `docs/guides/change.md`, `docs/init.md`. Verify: `pre-commit run --all-files`.
+- [x] t9: Update the tests that edit an approved artifact and expect exit code 0. Files: `tests/acceptance_checks.rs`, `tests/branch_approval.rs`, `tests/classify_cmd.rs`. Verify: `cargo test --test acceptance_checks`, `cargo test --test branch_approval` and `cargo test --test classify_cmd`.
+- [x] t10: Update the tests of the gate of SD205 and of SD913 that edit an approved artifact and expect exit code 0. Files: `tests/in_force.rs`, `tests/lifecycle_base.rs`. Verify: `cargo test --test in_force` and `cargo test --test lifecycle_base`.
 
 ## Risks
 
