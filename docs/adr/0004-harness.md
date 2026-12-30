@@ -160,5 +160,3 @@ Consequences:
 
 - Bad: each request of a subagent carries up to 800 more bytes. A report with no state line costs one more request.
 - Bad: no hook makes an agent obey the card or stop at the limit, or checks a state. The verifier and the acceptance record stay the controls.
-
-### 2026-12-30: ADR 0062 ends the advisor
