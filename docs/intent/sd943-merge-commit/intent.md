@@ -6,7 +6,7 @@ class: higher-risk
 
 ## Intent
 
-`check` reports SD943 for an approved artifact that a later commit edits, also when the branch has a merge commit of another branch. In 0.10.3 such a merge commit stops the walk of SD910 (reason 6), and SD943 then reads the base tree only. An artifact that the branch approved has no approved text there, so SD943 stays silent, and the maintainer sees only SD910 errors, one for each path that the branch changes. This change gives SD943 the approved text of the first-parent line of the branch. SD910 stays as it is.
+`check` reports SD943 for an approved artifact that a later commit edits, also when the branch has a merge commit of another branch. In 0.10.3 such a merge commit stops the walk of SD910 (reason 6), and SD943 then reads the base tree only. An artifact that the branch approved has no approved text there, so SD943 stays silent, and the maintainer sees SD910 errors and no line of SD943. This change gives SD943 the approved text of the first-parent line of the branch. SD910 stays as it is.
 
 ## Why now
 
