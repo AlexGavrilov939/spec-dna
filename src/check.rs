@@ -3607,7 +3607,14 @@ pub fn gate_read(
                 .get(d.doc.as_str())
                 .copied()
                 .unwrap_or(d.doc.as_str());
-            ((d.code, doc, d.target.as_str()), d.severity)
+            // The target of SD625 is the id of the document, so it moves with
+            // the old id.
+            let target = if d.code == Code::DraftEvidenceUnchecked && d.target == d.doc {
+                doc
+            } else {
+                d.target.as_str()
+            };
+            ((d.code, doc, target), d.severity)
         })
         .map(|(fp, severity)| match base_fp.get_mut(&fp) {
             Some(n) if *n > 0 => {

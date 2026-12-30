@@ -130,6 +130,28 @@ fn sd625_is_new_where_the_diff_adds_the_first_tag_and_not_after() {
     assert!(out.contains("3 requirement(s) have a full"), "{out}");
 }
 
+#[test]
+fn a_moved_draft_document_keeps_its_sd625_and_it_is_not_new() {
+    for rules in ["", "SD625 = \"error\"\n"] {
+        let r = repo("standard", rules, "draft", FULL);
+        origin_head(&r.dir, "main");
+        r.git(&["checkout", "-q", "-b", "feature"]);
+        let (code, out, err) = r.run(&["mv", "requirements/valves", "docs/requirements/taps.md"]);
+        assert_eq!(code, 0, "{out}{err}");
+        r.commit("move");
+        let (code, out, err) = r.run(&["check", "--base", "main"]);
+        assert!(
+            out.contains("0 new errors and 0 new warnings"),
+            "{rules}: {out}{err}"
+        );
+        assert_eq!(code, 0, "{rules}: {out}{err}");
+        // The warning is still there for the whole tree, under the new id.
+        let (_, out, _) = r.run(&["check", "--all"]);
+        assert_eq!(lines(&out, "SD625").len(), 1, "{out}");
+        assert!(out.contains("docs/requirements/taps.md:"), "{out}");
+    }
+}
+
 // The note of `finish`
 
 const INTENT: &str = "---\nstatus: accepted\nclass: higher-risk\n---\n# Dose\n\n## Intent\n\nThe dose is too high.\n";
