@@ -33,7 +33,7 @@ The message names the line of the head file, from 1, with the front matter count
 | A line was removed | The line that stands in its place, or the last line of the body if the head lost lines at its end. For a task that lost its last lines, the last line of the task. |
 | Only the items that a command reads differ | The first line of the first item that differs. |
 
-A blank line is no part of the body, so a change of only blank lines names the next line of the body.
+A blank line is no part of the body, so a change of only blank lines names the next line of the body. A free section (`Deviations`, `Lessons`) is no part of the body from its heading, so a lost line just before it names the next line of the body after that section, which can be some lines below the edit.
 
 ### The shown text
 
@@ -54,6 +54,7 @@ For a changed line, the message shows the part of the head line from 40 characte
 - Bad: the error breaks a branch in flight that edited an approved body. The release notes say so, with the way out.
 - Bad: a project that adds the key must merge it before the first free edit. In the same branch, the edit still gives SD943.
 - Bad: where a link destination or a title goes over more than 1 line, the reader of links gives no position, so the line is 1. 0.10.4 has the same limit.
+- Bad: a line that the head loses just before a free section is named at the next body line after the section. An editor shows the loss at the section. The line is exact for each other case.
 - Bad: the shown text of a task is the one-line form of the whole task, so for a change in a later line it starts with the text of the first line.
 
 ## Amends
