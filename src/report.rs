@@ -1118,8 +1118,11 @@ struct Bound {
     scope: Option<String>,
     note: Option<ScopeNote>,
     warnings: Vec<String>,
-    newest: Option<(String, std::time::SystemTime)>,
+    newest: Option<Newest>,
 }
+
+/// The newest file of the code tree, with its modification time.
+type Newest = (String, std::time::SystemTime);
 
 /// Binds the report `l` to the entries of the code tree: the whole tree, or the
 /// scope of the report (ADR 0060).
@@ -1129,6 +1132,7 @@ fn bind_scope(
     l: &Loaded,
     entries: &[tree::Entry],
     now: &str,
+    whole_newest: Option<&Option<Newest>>,
 ) -> Bound {
     let Some(sc) = tree::scope_of(config, &l.path) else {
         return Bound {
@@ -1136,7 +1140,7 @@ fn bind_scope(
             scope: None,
             note: None,
             warnings: Vec::new(),
-            newest: tree::newest(root, entries),
+            newest: whole_newest.and_then(Clone::clone),
         };
     };
     let matched = sc.entries(entries);
@@ -1180,7 +1184,7 @@ fn bind_scope(
             paths: matched.len(),
         }),
         warnings,
-        newest: tree::newest(root, &matched),
+        newest: whole_newest.and_then(|_| tree::newest(root, &matched)),
     }
 }
 
@@ -1292,10 +1296,11 @@ pub fn stamp(repo: &Repo, config: &Config) -> Result<Stamped, Fatal> {
     let loaded = load_reports(repo, &files, &tracked)?;
     let entries = tree::entries(repo, config).map_err(Fatal::Io)?;
     let now = tree::hash_entries(&entries);
+    let newest = tree::newest(&repo.root, &entries);
     refuse_stamp_links(repo, "evidence stamp", &loaded, "so nothing got a stamp")?;
     let mut reports = Vec::new();
     for l in &loaded {
-        let bound = bind_scope(&repo.root, config, l, &entries, &now);
+        let bound = bind_scope(&repo.root, config, l, &entries, &now, Some(&newest));
         let reused = reuse_of(&repo.root, l, &bound);
         let stamp = Stamp {
             tree: bound.tree,
@@ -1462,7 +1467,7 @@ pub fn run(repo: &Repo, config: &Config, program: &[String]) -> Result<Ran, Fata
     )?;
     let mut reports = Vec::new();
     for l in &loaded {
-        let bound = bind_scope(&repo.root, config, l, &before_entries, &before_tree);
+        let bound = bind_scope(&repo.root, config, l, &before_entries, &before_tree, None);
         let stamp = Stamp {
             tree: bound.tree,
             report: report_hash(&l.bytes),
