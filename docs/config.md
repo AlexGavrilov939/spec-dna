@@ -940,13 +940,13 @@ A role that the level does not include is an error, for example `harness.roles.i
 
 ### The entry `advisor`
 
-The role `advisor` ended in 0.11.0 ([ADR 0062](adr/0062-the-advisor-role-leaves-the-product.md)), because Claude Code turns the advisor feature off on 2027-01-05 ([changelog](https://claude.com/changelog/claude-code-advisor-turns-off-by-default)). The rules of 0.10.4 for the entry are gone, and so is the default `fable` of a table with no row. A file of 0.10.4 still parses:
+The role `advisor` ended in 0.11.0 ([ADR 0062](adr/0062-the-advisor-role-leaves-the-product.md)), because Claude Code turns the advisor feature off on 2027-01-05 ([changelog](https://claude.com/changelog/claude-code-advisor-turns-off-by-default)). The rules of 0.10.4 for the entry are gone. A file of 0.10.4 still parses, and a table with no row still means `fable` for `upgrade`, which removes `advisorModel`, and for `transcript --cost`, which prices past advisor calls:
 
-- `[harness.roles] advisor = { ... }` has the keys `claude-code`, `agent` and `effort`. Their values need no rule on the model. An unknown key, a value that is not a string, or an effort that is not valid, still gives exit code 3.
+- `[harness.roles] advisor = { ... }` has the keys `claude-code`, `agent` and `effort`. The `claude-code` and `agent` values must be a string that is not empty and has no space, and no other rule applies to the model. An unknown key, a value that is not a string, or an effort that is not valid, still gives exit code 3.
 - The key `advisor` of the entry `acceptor` must be `true` or `false`, and it sets nothing.
 - `init` and `upgrade` write nothing for these keys. `init --reconfigure` writes the new `[harness.roles]` with no entry `advisor` and no key `advisor` in the entry `acceptor`.
-- SD508 `advisor-configured` is a warning in `standard` and `strict`, and it is off in `lite` ([diagnostics.md](diagnostics.md#adapters-harness-configuration-and-evals-sd501-to-sd508)). It fires when the entry names a model: the `claude-code` value is not `none` and not `inherit`, or the entry has no `claude-code` (0.10.4 read that as `fable`). A table with no entry, and an entry with `claude-code = "none"` (the value that `init` wrote by default), give no SD508. The key `advisor` of the entry `acceptor` gives none.
-- `upgrade` leaves the entry in the file, and the warning asks the owner to remove it. The owner can remove it at any time. Run `upgrade` first: the value of `advisorModel` that `upgrade` removes comes from the entry ([harness.md](harness.md#generated-files)).
+- SD508 `advisor-configured` is a warning in `standard` and `strict`, and it is off in `lite` and at the level `none`, which writes no harness file ([diagnostics.md](diagnostics.md#adapters-harness-configuration-and-evals-sd501-to-sd508)). It fires when the entry names a model: the `claude-code` value is not `none` and not `inherit`, or the entry has no `claude-code` (0.10.4 read that as `fable`). A table with no entry, and an entry with `claude-code = "none"` (the value that `init` wrote by default), give no SD508. The key `advisor` of the entry `acceptor` gives none.
+- `upgrade` leaves the entry in the file, and the warning asks the owner to remove it after `upgrade`. Run `upgrade` first: the value of `advisorModel` that `upgrade` removes comes from the entry. If you remove the entry first, `upgrade` removes only the value `fable`, and it prints a `kept` line for another value ([harness.md](harness.md#generated-files)).
 
 ## The table `spec-dna-sha256`
 

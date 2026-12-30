@@ -52,7 +52,7 @@ Notes:
 
 The role `advisor` ended in 0.11.0 ([ADR 0062](adr/0062-the-advisor-role-leaves-the-product.md)). Claude Code turns the advisor feature off on 2027-01-05 ([changelog](https://claude.com/changelog/claude-code-advisor-turns-off-by-default)). `init` asks no question on the advisor. It writes no `advisorModel`, no `fallback-advisor.md` and no sentence on the advisor in a generated file. This holds in each profile, also in `lite`, where the other generated text stays as in 0.7.1.
 
-A `spec-dna.toml` that still names an advisor model gets the warning SD508 ([diagnostics.md](diagnostics.md#adapters-harness-configuration-and-evals-sd501-to-sd508)). `spec-dna upgrade` removes what 0.10.4 generated for the advisor ([Change, upgrade and removal](#change-upgrade-and-removal)). The entry `advisor` of `[harness.roles]` and the key `advisor` of the entry `acceptor` still parse, and they set nothing.
+A `spec-dna.toml` that still names an advisor model gets the warning SD508 ([diagnostics.md](diagnostics.md#adapters-harness-configuration-and-evals-sd501-to-sd508)). `spec-dna upgrade` removes what 0.10.4 generated for the advisor ([Change, upgrade and removal](#change-upgrade-and-removal)). The entry `advisor` of `[harness.roles]` and the key `advisor` of the entry `acceptor` still parse, and they set no file. Run `spec-dna upgrade` before you remove the entry: the value of `advisorModel` that it removes comes from the entry.
 
 ## Configuration
 
@@ -114,7 +114,7 @@ Each of the 2 additions of `upgrade` has a `note:` line that names the number of
 | `context-meter` | The context sizes, in tokens, at which the main session gets a message. `[]` disables the meter for the main session |
 | `subagent-meter` | The context size at which a subagent gets a message. `0` disables it |
 | `fanout-cap` | The largest number of agents that a workflow can start without a question to the person. `0` disables the cap |
-| `[harness.roles]` | The model (`claude-code`) and the effort of each role. `none` disables a role. `inherit` writes no model, so Claude Code uses its own default. The orchestrator also has `fallback`, the models that Claude Code tries when the main model is overloaded. The entry `advisor` is read only for SD508 ([The advisor role ended](#the-advisor-role-ended)) |
+| `[harness.roles]` | The model (`claude-code`) and the effort of each role. `none` disables a role. `inherit` writes no model, so Claude Code uses its own default. The orchestrator also has `fallback`, the models that Claude Code tries when the main model is overloaded. The entry `advisor` sets no file. `check` reads it for SD508, `upgrade` and `init` read it to find the `advisorModel` to remove, and `transcript --cost` reads it for the price of past advisor calls ([The advisor role ended](#the-advisor-role-ended)) |
 | `[harness.efforts]` | The effort of a model when a person selects it with `/model` |
 
 ### Agent files of the project
@@ -175,12 +175,13 @@ One key is different. `advisorModel` is a key that spec-dna 0.10.4 wrote. `upgra
 
 The preview of `init` names the file as `change .claude/settings.json (settings: ..., advisorModel removed)`. The output of `upgrade` lists the file as `wrote`. These rules apply:
 
-- Another value stays, because a person set it. No `kept` line names it.
+- Another value stays, because a person set it. `upgrade` and `init` print one line for it: `kept advisorModel: its value is not the one that spec-dna 0.10.4 wrote for this configuration, ...`. The line comes in each run that writes files. An `upgrade` with nothing to change prints no `kept` line, as for each other kept file.
 - An entry `advisor` with the model `none` or `inherit` removes nothing: 0.10.4 wrote no key for it.
 - A first `init` of a project, with no old configuration, removes nothing, and it does not read `advisorModel`.
 - `eval run` removes nothing.
+- The level `none` wrote no key in 0.10.4. So `upgrade` at the level `none` removes nothing, and `init --reconfigure` from the level `none` keeps the key, also if its value is `fable`. It prints the `kept` line.
 - The removal reads the value, not the history. If you set the same value by hand in a project with no entry `advisor`, the key goes too.
-- If you remove the entry `advisor` from `spec-dna.toml` before you run `upgrade`, the value of 0.10.4 is `fable` for the plan, so a key with another model stays. Run `upgrade` first, and then remove the entry.
+- If you remove the entry `advisor` from `spec-dna.toml` before you run `upgrade`, the value of 0.10.4 is `fable` for the plan, so a key with another model stays. SD508 gives the order that works: run `upgrade` first, and then remove the entry. If the removed entry named another model, set `advisorModel` by hand: `upgrade` keeps the key and prints the `kept` line.
 
 spec-dna finds its hook handlers by the command prefix `spec-dna hook <name>`. It changes or removes only these handlers.
 
@@ -690,7 +691,7 @@ An eval tests the agent setup of a project: its instruction files, skills, agent
 - The main model sets the cost of each request. `opus` at `xhigh` costs more than `sonnet` at `high`.
 - `verifier`, `acceptor`, `Explore`, `implementer` and `code-simplifier` cost nothing until the main session uses them. Their descriptions are part of each request.
 - A run of the `acceptor` is the review of a change that needs a record. A `routine` change in `standard` has none. A run on a slice of this repository took 13 to 25 minutes and about 190,000 to 250,000 tokens. The page [evals.md](evals.md#the-measured-cost-of-one-acceptance-pass) gives the measured cost of one pass and its limits.
-- The `CLAUDE.md` line is part of each request. In a `standard` project at the level `lean`, the model-team line has about 400 bytes. The line of `AGENTS.md` has 400 bytes or fewer, so it adds about 100 tokens.
+- The `CLAUDE.md` line is part of each request. In a `standard` project at the level `lean`, the model-team line has 522 bytes. The line of `AGENTS.md` has 400 bytes or fewer, so it adds about 100 tokens.
 - The descriptions of the skills are part of each request. They have 1,250 bytes or fewer for the 7 skills of the design (D2), and 1,900 bytes or fewer for the 11 skills. The body of a skill loads only when Claude Code uses the skill. `REVIEW.md` adds nothing to a request.
 - `init` prints the bytes that the harness adds to each request, with the skill descriptions in the sum.
 
@@ -712,11 +713,11 @@ These options make each request smaller. `init` does not write them, because the
 - Change: edit `[harness]`, or run `spec-dna init --reconfigure`. The preview shows each file before `init` writes it. `init --reconfigure` also offers the parts that a project does not have yet.
 - Upgrade: install the new version, and run `spec-dna upgrade`. It moves the pin. It writes the generated files that you did not edit and the settings entries that changed. It keeps a file that you edited, and `check` reports it.
 - Removal: run `spec-dna init --reconfigure` and choose `none`. `init` removes the generated agent files, skill files and `REVIEW.md` that you did not edit, the `CLAUDE.md` line and the hook handlers. It keeps the other settings keys and tells you which ones it no longer sets. With `agents-skills = true`, the level `none` keeps the copies in `.agents/skills/`.
-- Fewer skills: `spec-dna init --reconfigure` also removes an unedited skill file or `REVIEW.md` that the configuration no longer generates. It keeps an edited file and names it. Plain `init` removes no file, with 2 exceptions:
+- Fewer skills: `spec-dna init --reconfigure` also removes an unedited skill file or `REVIEW.md` that the configuration no longer generates. It keeps an edited file and names it. Plain `init` removes no file, with 3 exceptions:
   - an unedited skill file of 0.6 for a name that ended (see [Upgrade from 0.6](#upgrade-from-06));
   - each unedited copy in `.agents/skills/` when `agents-skills` is `false`;
   - an unedited `.claude/agents/fallback-advisor.md` of 0.10.4. The next point gives it.
-- The advisor: `upgrade` and plain `init` remove `fallback-advisor.md` when its marker shows no hand edit. An edited file stays, and the output says so. They also remove `advisorModel` ([Settings](#generated-files)). They write each generated block again, so it loses its advisor text. They leave the configuration of the owner: the warning SD508 asks the owner to remove the entry `advisor`.
+- The advisor: `upgrade` and plain `init` remove `fallback-advisor.md` when its marker shows no hand edit. An edited file stays, and the output says so. A file with no marker (an own file, or a symbolic link, which git holds as the path of its target) stays too, with a `kept` line. They also remove `advisorModel` ([Settings](#generated-files)). They write each generated block again, so it loses its advisor text. They leave the configuration of the owner: the warning SD508 asks the owner to remove the entry `advisor`.
 
 ### Upgrade from 0.5
 

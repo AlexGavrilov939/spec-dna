@@ -20,7 +20,7 @@ Decision: the advisor role leaves the product in 0.11.0. The owner chose this op
 
 ### What the configuration does
 
-A `spec-dna.toml` with the entry `advisor` still parses, and the rules on its model are gone. The key `advisor` of the entry `acceptor` still parses and sets nothing. A table with no entry `advisor` is no advisor.
+A `spec-dna.toml` with the entry `advisor` still parses, and the rules on its model are gone. The key `advisor` of the entry `acceptor` still parses and sets nothing. A table with no entry `advisor` gives no SD508, but `upgrade` and `transcript --cost` read it as `fable`, as 0.10.4 did.
 
 SD508 `advisor-configured` is a warning in `standard` and `strict`, and off in `lite`. It fires when the entry names a model: a `claude-code` value that is not `none` or `inherit`, or an entry with no `claude-code` (0.10.4 read it as `fable`). The message gives the date and the changelog link. SD508 is in no rule group.
 
