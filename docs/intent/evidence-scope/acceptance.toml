@@ -1,0 +1,117 @@
+format = 2
+change = "evidence-scope"
+scope = ["CHANGELOG.md", "[[evidence.scope]]", "docs/adr/0060-a-report-goes-stale-only-when-its-sources-change.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/guides/test-reports.md", "docs/test-report.md", "schema/spec-dna.schema.json"]
+paths = ["src/config.rs", "src/init.rs", "src/main.rs", "src/report.rs", "src/tree.rs", "tests/evidence_reports.rs", "tests/evidence_scope.rs"]
+tree = "201eccffb11bfce8"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "30d9afcd41f95eb7"
+session = "8917b670-fccf-46f5-8363-39a61fdaac82"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo test --test evidence_scope --test evidence_reports gives 248 passed. check --base origin/master gives 0 new errors and 0 new warnings."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Edits against a report with a scope: an edit inside, an added file, intent-to-add, git rm, a delete on disk only, a move out (git mv and plain mv), a git mv in, a rename, a rename of the case only, chmod, a file that becomes a link, a new link target and a swap of 2 contents each give SD614. An edit or a chmod outside leaves the report fresh."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Names with a space, a tab, a quote, non-ASCII letters and an NFD form, and a non-ASCII glob: an edit of each covered file gives SD614."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Untracked, ignored and Markdown files leave the report fresh, as the docs say. A plain mv into the scope shows only after git add. A change of tree-exclude that takes a file out of the scope gives SD614."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Changes of the tables: a narrower glob with the same files, a wider glob, a changed reports glob, a removed table and a second table each give SD614. A duplicate glob keeps the scope id. A report with 2 tables follows the union."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Computed the scope id and the scoped hash of 2 reports with plain Python from the text of ADR 0060, with a union and an executable file: equal to the stamps."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "40 random trees with no scope, 1057 paired runs of 0.10.4 and this build (check with 4 option sets, stats, evidence stamp): equal stamps, output and exit codes apart from the lines of the scope. A stamp of 0.10.4 stays fresh with no scope and is stale with a scope."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "check --base after a branch adds, widens, narrows or removes the table and edits a covered file: SD614 before a new stamp, and again after a later covered edit. finish --dry-run on a change stops at step 5 for a covered edit and names only the other report for an outside edit."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Reuse: R1 and R2 of SD622 fire for an edit inside and for an old file moved into the scope, and not for an edit outside. evidence run refuses when the program edits a file outside the scope."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Bad tables: a plain table, a missing or empty key, a wrong type, an unknown key, `..`, `/` and a drive letter give exit code 3 with the position. init --reconfigure keeps the tables, and upgrade --dry-run has nothing to change."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Read the sentence of docs/commands.md on a typo as a test: paths = [\"src/a/**\", \"tets/a/**\"] with tests/a/t.py in git."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Read the sentence of docs/commands.md on the exit code as a test: evidence run with a program that exits with 3 and a scope that matches no path."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "docs/commands.md"
+line = 475
+text = "The sentence `A typo in a glob gives this warning` is untrue when another glob of the scope matches a path. With paths = [\"src/a/**\", \"tets/a/**\"], evidence stamp prints `scope 1 path matched`, gives no warning and exits with 0. An edit of tests/a/t.py then leaves the report fresh. The example of the docs has 2 globs, so this is the ordinary case. The warning comes only when no glob of the scope matches a path."
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "docs/commands.md"
+line = 473
+text = "The sentence `the command still writes the stamp and exits with 0` is untrue for evidence run, which the section also describes. With a scope that matches no path and a program that exits with 3, the command prints the warning, writes the stamp and exits with 1. The warning does not change the exit code: say that."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/config.md"
+line = 1138
+text = "The docs and the CHANGELOG say that 0.10.4 reads a scoped stamp as SD615. That is true only when spec-dna.toml has no table. With the table, each command of 0.10.4 that I ran (check, evidence stamp) stops before that with exit code 3 and `unknown key evidence.scope`. The docs do not say this."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/report.rs"
+line = 1147
+text = "The warning for a scope with no path looks at the union only, so one dead glob beside a live glob is silent (also `./tests/**` and `tests/{a,b}/**`, which match nothing). A warning for each dead glob would find the typo."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/report.rs"
+line = 1166
+text = "The warning for a case outside the scope compares the text of `file` with no normal form: file=\"./src/c/x.py\" gives no warning, and file=\"src/c/x.py\" gives it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 442
+text = "The older text of evidence stamp still says that `tree` is the hash of the code tree and that R2 reads each file of the code tree. For a report with a scope, both are the scope paths. The new section below corrects the first one only."
