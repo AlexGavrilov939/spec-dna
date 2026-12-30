@@ -320,7 +320,12 @@ fn status_counts_the_covered_requirements_of_draft_documents() {
             ["drafts: 2 covered requirement(s) in draft documents"],
             "{profile}: {out}"
         );
-        assert_eq!(out.lines().last(), lines.last().copied(), "{out}");
+        // One line for each document follows it (change `draft-evidence`).
+        let all: Vec<&str> = out.lines().collect();
+        let at = all.iter().position(|l| l.starts_with("drafts:")).unwrap();
+        assert_eq!(all.len(), at + 3, "{out}");
+        assert!(all[at + 1].starts_with("draft document requirements/pumps: 1 covered"));
+        assert!(all[at + 2].starts_with("draft document requirements/valves: 1 covered"));
         let (_, out, _) = r.run(&["status", "--json"]);
         assert!(out.trim_end().ends_with(",\"draft_covered\":2}"), "{out}");
     }
