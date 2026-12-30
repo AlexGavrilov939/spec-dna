@@ -2365,6 +2365,17 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         .new
         .extend(std::iter::repeat_n(true, report.diags.len()));
     outcome.head.append(&mut report.diags);
+    // SD944 reads the binds of the reports, so it runs only with `--reports`. A
+    // record in the diff is new, so each finding is new.
+    if reads.is_some()
+        && !cfg.is_off(diag::Code::ProofDrifted)
+        && let Some(diff) = &diff
+    {
+        let found = accept::proof_drift_diags(repo, &cfg, head, life, diff)?;
+        let found = check::apply_severity(&cfg, found);
+        outcome.new.extend(std::iter::repeat_n(true, found.len()));
+        outcome.head.extend(found);
+    }
     if let (Some(life), Some(rev)) = (life, &change_base) {
         // SD645 does not report a roll-up document whose text a change that this
         // diff finished edited: the new pins are the work of `finish` (D52).
@@ -5686,6 +5697,21 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 .map_err(Fatal::Io)?
     {
         eprintln!("note: {note}");
+    }
+    // The note of the drift of the proof (SD944). It stops nothing. The binds of
+    // the reports are in `head`, so the note needs the reports.
+    if reads.is_some()
+        && !cfg.is_off(diag::Code::ProofDrifted)
+        && let Some(f) = &facts
+        && let acceptance::RecordFile::Text(text) = &f.record
+        && let Ok(rec) = record::Record::parse(text)
+        && let changes = change::collect(&head)
+        && let Some(ch) = changes.iter().find(|c| c.dir == folder)
+    {
+        let now = accept::proof_entries(&cfg, ch, &head, base.as_ref(), diff.as_ref(), &changes);
+        for (_, m) in accept::proof_drift(&rec, &now) {
+            eprintln!("note: {m}");
+        }
     }
     let accept_on = acceptance::need_on(&cfg, &repo.git, base_rev.as_deref()).map_err(Fatal::Io)?;
     // The roll-up compares with the tree before the commit that added the plan
