@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # SD943 stays on when a merge commit stops SD910: spec
 
