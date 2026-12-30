@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD943 is an error, and its message is exact: plan
 
@@ -20,9 +20,8 @@ status: approved
 - `docs/profiles.md` The row of SD943.
 - `docs/guides/approve.md` The way out of an SD943 error.
 - `docs/guides/change.md` The severity.
-- `docs/commands.md` The text of `finish` and `check` that names the severity.
 - `docs/adr/0058-sd943-is-an-error-and-its-message-is-exact.md` The decisions.
-- `docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md` The pointer to ADR 0058.
+- `docs/init.md` The list of the keys that `init --reconfigure` keeps.
 - `CHANGELOG.md` The entry of the change.
 
 ## Order
@@ -33,8 +32,8 @@ status: approved
 - [ ] t4: Make SD943 an error in `standard` and `strict`. Files: `src/config.rs`, `src/diag.rs`, `tests/approved_edit.rs`. Verify: `cargo test --test approved_edit`.
 - [ ] t5: Write the tests of the 4 rules. Files: `tests/approved_edit.rs`, `tests/change_config.rs`, `tests/init_change.rs`. Verify: `cargo test`.
 - [ ] t6: Write the reference pages. Files: `docs/config.md`, `docs/diagnostics.md`, `docs/profiles.md`. Verify: `pre-commit run --all-files`.
-- [ ] t7: Write ADR 0058, the pointer in ADR 0057, the guides and the changelog. Files: `docs/adr/0058-sd943-is-an-error-and-its-message-is-exact.md`, `docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md`, `CHANGELOG.md`. Verify: `spec-dna check --base origin/master` gives 0 new errors and 0 new warnings.
-- [ ] t8: Update the guides and the command pages that name the severity. Files: `docs/guides/approve.md`, `docs/guides/change.md`, `docs/commands.md`. Verify: `pre-commit run --all-files`.
+- [ ] t7: Write ADR 0058 and the changelog entry. Files: `docs/adr/0058-sd943-is-an-error-and-its-message-is-exact.md`, `CHANGELOG.md`. Verify: `spec-dna check --base origin/master` gives 0 new errors and 0 new warnings.
+- [ ] t8: Update the guides and the pages that name the severity or the kept keys. Files: `docs/guides/approve.md`, `docs/guides/change.md`, `docs/init.md`. Verify: `pre-commit run --all-files`.
 
 ## Risks
 
