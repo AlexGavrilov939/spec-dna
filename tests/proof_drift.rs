@@ -156,7 +156,12 @@ fn an_added_case_gives_sd944_with_both_counts() {
     );
     assert!(!d[0].contains("hash of the names differs"), "{d:?}");
     assert!(d[0].contains("The test reports hold the names"), "{d:?}");
-    assert!(d[0].contains("Run the acceptor again"), "{d:?}");
+    assert!(
+        d[0].contains(&format!(
+            "delete `{RECORD}`, commit, and run `spec-dna accept {SLUG} --brief` again; a second `accept` keeps the old proof entries"
+        )),
+        "{d:?}"
+    );
 }
 
 #[test]
@@ -311,4 +316,214 @@ fn the_archive_of_a_finished_change_gets_no_sd944() {
     r.commit("finished");
     set_cases(&r, &["test_a"], &["test_alarm"]);
     assert_eq!(drift(&r), Vec::<String>::new());
+}
+
+// What the entry counts: each bound case that passed, whatever the number of
+// cases that one tag binds, and the union of the reports that name the cases.
+
+/// A test file where one parametrized test proves `sensor-timeout`.
+fn param_tests() -> String {
+    "# covers: requirements/valves#overflow\ndef test_overflow():\n    ...\n\n\n# covers: requirements/valves#sensor-timeout\n@pytest.mark.parametrize(\"n\", [0, 1, 2])\ndef test_rows(n):\n    ...\n\n\n# covers: requirements/valves#sensor-alarm\ndef test_alarm():\n    ...\n".to_string()
+}
+
+fn junit(names: &[String]) -> String {
+    let cases: String = names
+        .iter()
+        .map(|n| format!("<testcase classname=\"tests.test_valves\" name=\"{n}\" time=\"0.01\"/>"))
+        .collect();
+    format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"0\" tests=\"{}\" time=\"0.1\">{cases}</testsuite></testsuites>",
+        names.len()
+    )
+}
+
+/// The names of the cases of the parametrized fixture with `rows` rows.
+fn row_names(rows: usize) -> Vec<String> {
+    let mut v = vec!["test_overflow".to_string(), "test_alarm".to_string()];
+    v.extend((0..rows).map(|i| format!("test_rows[{i}]")));
+    v
+}
+
+fn stamp(r: &Repo) {
+    let (code, out, err) = r.run(&["evidence", "stamp"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+/// A pull request with a parametrized test of 3 rows.
+fn parametrized(rows: usize) -> Repo {
+    let r = built("standard");
+    r.write(TEST, &param_tests());
+    r.write(REPORT, &junit(&row_names(rows)));
+    r.commit("rows");
+    stamp(&r);
+    r
+}
+
+fn entry_of(t: &str, req: &str) -> String {
+    let at = t
+        .find(&format!("requirement = \"{req}\""))
+        .expect("the entry");
+    t[at..].lines().take(4).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn a_parametrized_test_with_3_rows_gives_count_3() {
+    let r = parametrized(3);
+    let t = record(&r);
+    let e = entry_of(&t, "requirements/valves#sensor-timeout");
+    assert!(e.contains("count = 3\n"), "{e}");
+    assert_eq!(drift(&r), Vec::<String>::new());
+}
+
+#[test]
+fn an_added_or_a_removed_row_of_a_parametrized_test_gives_sd944() {
+    let r = parametrized(3);
+    record(&r);
+    r.write(REPORT, &junit(&row_names(4)));
+    r.commit("a row");
+    stamp(&r);
+    let d = drift(&r);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(
+        d[0].contains("the record has 3 bound cases that passed, and the tree binds 4 now"),
+        "{d:?}"
+    );
+    r.write(REPORT, &junit(&row_names(2)));
+    r.commit("fewer rows");
+    stamp(&r);
+    let d = drift(&r);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(
+        d[0].contains("the record has 3 bound cases that passed, and the tree binds 2 now"),
+        "{d:?}"
+    );
+}
+
+#[test]
+fn a_report_that_repeats_a_subset_or_a_duplicate_or_the_order_of_reports_changes_nothing() {
+    let r = parametrized(3);
+    record(&r);
+    // A rerun of the first row only.
+    r.write("reports/rerun.xml", &junit(&["test_rows[0]".to_string()]));
+    stamp(&r);
+    assert_eq!(drift(&r), Vec::<String>::new(), "a rerun of one row");
+    // A second report of the same cases.
+    r.write("reports/copy.xml", &junit(&row_names(3)));
+    stamp(&r);
+    assert_eq!(drift(&r), Vec::<String>::new(), "a duplicate report");
+    // The reports in another order, by their names.
+    r.write("reports/aaa.xml", &junit(&["test_rows[2]".to_string()]));
+    stamp(&r);
+    assert_eq!(drift(&r), Vec::<String>::new(), "another order");
+}
+
+#[test]
+fn the_cases_of_2_reports_count_as_their_union_whatever_the_order() {
+    // One report holds all the cases, the other 2 reports hold half each.
+    let whole = parametrized(3);
+    let t_whole = record(&whole);
+    let split = built("standard");
+    split.write(TEST, &param_tests());
+    let names = row_names(3);
+    split.write(REPORT, &junit(&names[..3]));
+    split.write("reports/second.xml", &junit(&names[3..]));
+    split.commit("2 reports");
+    stamp(&split);
+    let t_split = record(&split);
+    let of = |t: &str| entry_of(t, "requirements/valves#sensor-timeout");
+    assert_eq!(of(&t_whole), of(&t_split));
+    assert_eq!(drift(&split), Vec::<String>::new());
+    // The same reports under swapped names: the same set.
+    split.write(REPORT, &junit(&names[3..]));
+    split.write("reports/second.xml", &junit(&names[..3]));
+    stamp(&split);
+    assert_eq!(drift(&split), Vec::<String>::new());
+}
+
+#[test]
+fn the_way_out_of_the_message_clears_the_warning() {
+    let r = parametrized(3);
+    record(&r);
+    r.write(REPORT, &junit(&row_names(4)));
+    r.commit("a row");
+    stamp(&r);
+    let d = drift(&r);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(
+        d[0].contains(&format!(
+            "delete `{RECORD}`, commit, and run `spec-dna accept {SLUG} --brief` again"
+        )),
+        "{d:?}"
+    );
+    // A second accept keeps the old entries: the warning stays.
+    let (code, out, err) = r.run(&["accept", SLUG, "--session", "s2"]);
+    assert_eq!(code, 0, "{out}{err}");
+    r.commit("second acceptor");
+    assert_eq!(drift(&r).len(), 1);
+    // Delete, commit, and accept again.
+    std::fs::remove_file(r.dir.join(RECORD)).unwrap();
+    r.commit("delete the record");
+    let t = record(&r);
+    assert!(
+        entry_of(&t, "requirements/valves#sensor-timeout").contains("count = 4\n"),
+        "{t}"
+    );
+    assert_eq!(drift(&r), Vec::<String>::new());
+    let (code, out, err) = r.run(&["check", "--reports"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!format!("{out}{err}").contains("SD944"), "{out}{err}");
+}
+
+#[test]
+fn a_second_accept_prints_no_note_when_sd944_or_the_group_is_off() {
+    for rule in ["SD944 = \"off\"", "reports = \"off\""] {
+        let r = built("standard");
+        record(&r);
+        let cfg = r
+            .read("spec-dna.toml")
+            .replace("SD608 = \"off\"", &format!("SD608 = \"off\"\n{rule}"));
+        r.write("spec-dna.toml", &cfg);
+        r.commit("rule");
+        set_cases(&r, &["test_a"], &["test_alarm", "test_b"]);
+        let (code, out, err) = r.run(&["finish", SLUG, "--dry-run"]);
+        assert_eq!(code, 0, "{rule}: {out}{err}");
+        assert_eq!(notes(&err), Vec::<String>::new(), "{rule}: {err}");
+        let (code, out, err) = r.run(&["accept", SLUG, "--session", "s2"]);
+        assert_eq!(code, 0, "{rule}: {out}{err}");
+        assert_eq!(notes(&err), Vec::<String>::new(), "{rule}: {err}");
+    }
+}
+
+#[test]
+fn sd944_alone_does_not_add_the_field_binds_to_the_json_of_check() {
+    let r = built("standard");
+    record(&r);
+    let older = [
+        "SD613", "SD614", "SD615", "SD616", "SD617", "SD620", "SD621", "SD622", "SD623", "SD624",
+        "SD626",
+    ];
+    let off: String = older.iter().map(|c| format!("\n{c} = \"off\"")).collect();
+    let cfg = r
+        .read("spec-dna.toml")
+        .replace("SD608 = \"off\"", &format!("SD608 = \"off\"{off}"));
+    r.write("spec-dna.toml", &cfg);
+    r.commit("each older report code off");
+    // The base is a commit, and each commit of the test gives another one.
+    let plain = |t: String| {
+        let at = t.find("\"base\":\"").unwrap() + 8;
+        format!("{}{}", &t[..at], &t[at + 40..])
+    };
+    let (_, on, _) = r.run(&["check", "--reports", "--json"]);
+    let on = plain(on);
+    assert!(!on.contains("\"binds\""), "{on}");
+    let cfg = r
+        .read("spec-dna.toml")
+        .replace("SD608 = \"off\"", "SD608 = \"off\"\nSD944 = \"off\"");
+    r.write("spec-dna.toml", &cfg);
+    r.commit("SD944 off");
+    let (_, off, _) = r.run(&["check", "--reports", "--json"]);
+    assert_eq!(on, plain(off));
+    // With an older code on, the field is there.
+    let (_, full, _) = built("standard").run(&["check", "--reports", "--json"]);
+    assert!(full.contains("\"binds\""), "{full}");
 }

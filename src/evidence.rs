@@ -161,13 +161,15 @@ pub struct Bind {
     /// the text of the definition line (`group_head`). It is for SD623 only
     /// (design 0.8.2, D106), and no field of the JSON output.
     pub group: Option<String>,
-    /// Where the failed cases of a failed proof stand, for SD624 only.
+    /// Where the failed cases of a failed proof stand (SD624), and the names of
+    /// the bound cases that passed (SD944).
     pub places: Places,
 }
 
-/// Where the failed cases of a failed proof stand, for SD624 only (design 0.8.2,
-/// `gate-holes`). It is no part of a bind: 2 binds are equal whatever their
-/// places, because the reference binder does not compute them.
+/// Where the failed cases of a failed proof stand, for SD624 (design 0.8.2,
+/// `gate-holes`), and the names of the bound cases that passed, for SD944. It is
+/// no part of a bind: 2 binds are equal whatever their places, because the
+/// reference binder does not compute them.
 #[derive(Clone, Debug, Default)]
 pub struct Places {
     /// The `classname` and the `file` of the failed case that the message names:
@@ -189,6 +191,11 @@ pub struct Places {
     /// also beside a name that has such a twin. The cases of a summary count. A
     /// wildcard tag has no twin.
     pub clash: bool,
+    /// The different names of the bound cases that passed in at least one
+    /// report, sorted. A rerun, a second report of the same case, or the order
+    /// of the reports does not change it. The proof entry of an acceptance
+    /// record counts them (SD944).
+    pub passed: Vec<String>,
 }
 
 impl PartialEq for Places {
@@ -389,7 +396,17 @@ pub fn proof_codes_on(config: &Config) -> bool {
 /// count of covered requirements in draft documents shows only then (design
 /// 0.9.0, D129), so `lite` shows none.
 pub fn draft_count_on(config: &Config) -> bool {
-    proof_codes_on(config) || Code::REPORT_CODES.iter().any(|c| !config.is_off(*c))
+    proof_codes_on(config) || report_codes_on(config)
+}
+
+/// True if a code of the group `reports` other than SD944 is on. SD944 reads
+/// the reports only where another code of the group does, so it alone changes
+/// no output of 0.10.4 that has no record of the new form.
+pub fn report_codes_on(config: &Config) -> bool {
+    Code::REPORT_CODES
+        .iter()
+        .filter(|c| **c != Code::ProofDrifted)
+        .any(|c| !config.is_off(*c))
 }
 
 /// True if `reason` is one of `OWED_REASONS`, with this spelling.
@@ -8137,6 +8154,20 @@ impl<'a> Binder<'a> {
             worst.add(summary.worst);
         }
         bind.cases = worst.cases;
+        let mut passed: Vec<String> = set
+            .iter()
+            .map(|(_, j)| j.case)
+            .chain(
+                summaries
+                    .iter()
+                    .flat_map(|(s, _)| s.covered.iter().map(|&i| &self.cases[i as usize])),
+            )
+            .filter(|c| c.outcome == Outcome::Pass)
+            .map(|c| c.name.clone())
+            .collect();
+        passed.sort();
+        passed.dedup();
+        bind.places.passed = passed;
         let owned = |fit: Fit| set.iter().any(|(_, j)| j.own == Some(fit));
         bind.fit = Some(if owned(Fit::File) {
             Fit::File

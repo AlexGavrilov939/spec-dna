@@ -1861,12 +1861,7 @@ fn same_globs(a: &[String], b: &[String]) -> bool {
 /// `--reports` (`reports`), a key `[evidence] reports` that is not empty, and a
 /// report code that is on.
 fn reports_wanted(cfg: &config::Config, reports: bool) -> bool {
-    reports
-        && !cfg.evidence_reports.is_empty()
-        && diag::Code::REPORT_CODES
-            .iter()
-            .chain([&diag::Code::ProofNotReliable])
-            .any(|c| !cfg.is_off(*c))
+    reports && accept::reports_on(cfg)
 }
 
 /// True if a code that reads the `covers:` tags is on.
@@ -5641,12 +5636,7 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     head.covers = evidence::load(repo, &cfg, None, true)?;
     // Step 5.1: the test reports, when `[evidence] reports` is set and a report
     // code is on.
-    let reads = if !cfg.evidence_reports.is_empty()
-        && diag::Code::REPORT_CODES
-            .iter()
-            .chain([&diag::Code::ProofNotReliable])
-            .any(|c| !cfg.is_off(*c))
-    {
+    let reads = if accept::reports_on(&cfg) {
         let r = report::read(repo, &cfg)?;
         evidence::bind_covers(&repo.root, &mut head.covers, &r);
         Some(r)
@@ -5709,7 +5699,8 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         && let Some(ch) = changes.iter().find(|c| c.dir == folder)
     {
         let now = accept::proof_entries(&cfg, ch, &head, base.as_ref(), diff.as_ref(), &changes);
-        for (_, m) in accept::proof_drift(&rec, &now) {
+        let at = format!("{folder}/{}", record::FILE_NAME);
+        for (_, m) in accept::proof_drift(&rec, &now, &at) {
             eprintln!("note: {m}");
         }
     }

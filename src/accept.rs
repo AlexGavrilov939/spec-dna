@@ -570,8 +570,8 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
         }
         // A note for each requirement whose proof differs from the record (SD944).
         // It stops nothing, and it comes before the write.
-        if reports_on(&cfg) {
-            for (_, m) in proof_drift(&r, &proofs) {
+        if drift_on(&cfg) {
+            for (_, m) in proof_drift(&r, &proofs, &record_path) {
                 eprintln!("note: {m}");
             }
         }
@@ -1539,20 +1539,24 @@ fn proof_states(
 }
 
 /// True if the commands read the test reports for the proof: `[evidence] reports`
-/// has a key, and a report code is on.
+/// has a key, and a report code other than SD944 is on.
 pub fn reports_on(cfg: &Config) -> bool {
     !cfg.evidence_reports.is_empty()
-        && crate::diag::Code::REPORT_CODES
-            .iter()
-            .chain([&crate::diag::Code::ProofNotReliable])
-            .any(|c| !cfg.is_off(*c))
+        && (evidence::report_codes_on(cfg) || !cfg.is_off(crate::diag::Code::ProofNotReliable))
+}
+
+/// True if SD944 is on and the reports are read: `check`, `finish` and a second
+/// `accept` then compare the proof entries of the record.
+pub fn drift_on(cfg: &Config) -> bool {
+    reports_on(cfg) && !cfg.is_off(crate::diag::Code::ProofDrifted)
 }
 
 /// The drift of the proof (SD944): one text for each requirement whose entry in
 /// the record has another count or hash than the cases that the tree binds now
 /// (`now`, from [`proof_entries`]). The entry of the old form lists names, and
-/// it has no compare. Each text starts with the requirement.
-pub fn proof_drift(rec: &Record, now: &[ProofEntry]) -> Vec<(String, String)> {
+/// it has no compare. Each text starts with the requirement. `path` is the
+/// record that the text tells the user to delete.
+pub fn proof_drift(rec: &Record, now: &[ProofEntry], path: &str) -> Vec<(String, String)> {
     let word = |n: i64| if n == 1 { "case" } else { "cases" };
     let mut out = Vec::new();
     for p in &rec.proofs {
@@ -1577,9 +1581,10 @@ pub fn proof_drift(rec: &Record, now: &[ProofEntry]) -> Vec<(String, String)> {
         out.push((
             p.requirement.clone(),
             format!(
-                "the proof of `{}` changed since the record: the record has {count} bound {} that passed, and the tree binds {n} now{tail}. The test reports hold the names. Run the acceptor again, or ignore this if the change of the cases is meant",
+                "the proof of `{}` changed since the record: the record has {count} bound {} that passed, and the tree binds {n} now{tail}. The test reports hold the names. To record the cases of now, delete `{path}`, commit, and run `spec-dna accept {} --brief` again; a second `accept` keeps the old proof entries. Ignore this if the change of the cases is meant",
                 p.requirement,
-                word(*count)
+                word(*count),
+                rec.change
             ),
         ));
     }
@@ -1628,7 +1633,7 @@ pub fn proof_drift_diags(
             continue;
         }
         let now = proof_entries(cfg, ch, head, base, Some(diff), &changes);
-        for (requirement, message) in proof_drift(&rec, &now) {
+        for (requirement, message) in proof_drift(&rec, &now, path) {
             out.push(crate::diag::Diag {
                 path: path.clone(),
                 line: 1,
@@ -1700,12 +1705,14 @@ pub fn proof_entries(
         let (name, state, mut cases) = match found {
             Some((di, ri)) => {
                 let doc = &head.docs[di as usize];
-                let mut cases: Vec<String> = Vec::new();
-                for (_, p) in ev.proofs.get(&(di, ri)).into_iter().flatten() {
-                    if let Proof::Passed(n, _) = p {
-                        cases.push(n.clone());
-                    }
-                }
+                // Each bound case that passed in a report, of each full tag.
+                let cases: Vec<String> = ev
+                    .binds
+                    .get(&(di, ri))
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|b| b.places.passed.iter().cloned())
+                    .collect();
                 (
                     format!("{}#{key}", doc.id),
                     ev.state(di, doc, ri, runs),
@@ -1716,19 +1723,16 @@ pub fn proof_entries(
                 let want = change::same_target(head, &target);
                 let mut tagged = false;
                 let mut proofs: Vec<Proof> = Vec::new();
+                let mut cases: Vec<String> = Vec::new();
                 for cv in &head.covers {
                     if !cv.partial && change::same_target(head, &cv.target) == want {
                         tagged = true;
                         proofs.extend(cv.proof.clone());
+                        if let Some(b) = &cv.bind {
+                            cases.extend(b.places.passed.iter().cloned());
+                        }
                     }
                 }
-                let cases = proofs
-                    .iter()
-                    .filter_map(|p| match p {
-                        Proof::Passed(n, _) => Some(n.clone()),
-                        _ => None,
-                    })
-                    .collect();
                 (
                     target,
                     evidence::state_of(false, tagged, false, &proofs, runs),
