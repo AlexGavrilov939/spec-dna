@@ -10,10 +10,10 @@ The `[[proof]]` entries of an acceptance record hold, for each requirement, the 
 
 ## Why now
 
-A record of a change with 42 requirements and 1,600 bound cases has 79,056 bytes with 0.10.4, and `accept` refuses it, also with `[change] max-record-bytes = 65536`. The names of the cases are most of the bytes. A private project met this limit in a large change. The names are also in the test reports of the project.
+A record of a change with 42 requirements and 1,600 bound cases has 79,056 bytes with 0.10.4, and `accept` refuses it, also with `[change] max-record-bytes = 65536`. The names of the cases are most of the bytes. The issue of the owner says that the proof entries of a large change reach the highest limit of the record size. The names are also in the test reports of the project.
 
 ## Out of scope
 
-- A check that compares the cases of a record with the cases of the tree. 0.10.4 has no such check: no code compares the table `[[proof]]` with the tree, and `docs/diagnostics.md` says so. A new check is a new rule, and the owner has not ordered it.
+- A check that compares the hash with the cases of the tree. The word of the owner asks for a compare. 0.10.4 has none: no code compares the table `[[proof]]` with the tree, and `docs/diagnostics.md` says so. A compare is a new rule with a new code, and it stops a merge where 0.10.4 does not. This change adds none, and the owner decides whether to order it.
 - A new brief format. The fixed text of the brief keeps its hash.
 - A change of the limit `[change] max-record-bytes`.
