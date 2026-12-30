@@ -303,7 +303,7 @@ In the checkout of spec-dna itself (a tree binary), SD503 does not count a chang
 **`rules`.** The rule groups are `references`, `ids`, `budgets`, `area-budget`, `drift`, `evidence`, `reports`, `proof`, `acceptance`, `rollup`, `lint`, `layers` and `changes`. The codes of some groups are:
 
 - `evidence`: SD103, SD105 and SD608
-- `reports`: SD613 to SD617, SD621 to SD624 and SD626
+- `reports`: SD613 to SD617, SD621 to SD624, SD626 and SD944
 - `proof`: SD618 to SD620
 - `acceptance`: SD927 to SD942
 - `rollup`: SD641 to SD649

@@ -83,6 +83,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 | SD901 to SD904, SD907 | Layers | [Layers](#layers-sd901-to-sd904-and-sd907) |
 | SD905, SD906, SD910 to SD926 | Changes | [Changes](#changes-sd905-and-sd910-to-sd926) |
 | SD943 | An approved artifact that changed | [An approved artifact that changed](#an-approved-artifact-that-changed-sd943) |
+| SD944 | The proof of a record that the cases no longer match | [The drift of the proof](#the-drift-of-the-proof-sd944) |
 | SD927 to SD935, SD941 | The acceptance record | [The acceptance record](#the-acceptance-record-sd927-to-sd935) |
 | SD936 to SD940, SD942 | Invariants and deviations | [Invariants and deviations](#invariants-and-deviations-sd936-to-sd940) |
 
@@ -384,6 +385,23 @@ SD625 is new in 0.10.4. The evidence gate (SD608 and the codes of the reports) r
 - SD625 is in no rule group. It is off in `lite`, and a warning in `standard` and `strict`, because a new rule is a warning ([ADR 0003](adr/0003-distribution.md)). A rule `SD625 = "error"` makes it an error, and the error can stop `finish` at step 5 when the `ADD` lines bring the first full tag to a draft document. A rule for the group `evidence` or `reports` does not change it. It needs no key and no report.
 - It is no state code. Its fingerprint is the code, the document and the target, which is the id of the document. In the diff mode, it is new when the base has no SD625 for the document, for example in the pull request that adds the first tag, or the pull request of `finish`. A later tag in the same document is not new. A moved document is compared under its old id, the target too, so `mv` of a draft document that has the tag gives no new SD625. `check --all` shows each SD625 of the tree. With more than 10 warnings of SD625 in a run, the text output gives one count line, ``warning SD625 draft-evidence-unchecked: <n> in <m> documents (`check --json` lists them)``.
 - `finish` prints a note that names each document that got `ADD` lines and is `draft` in the result, with the count of added requirements, whatever the evidence is ([finish](commands.md#finish)). A requirement with a `verified-by` marker and no tag is in the note, but SD625 gives nothing for it, so `check` is then silent. `status` names the documents of its line `drafts:`, also when SD625 is off ([status](commands.md#status)). `check --reports` still gives its note with the count ([check](commands.md#check)).
+
+## The drift of the proof (SD944)
+
+SD944 is new in 0.11.0 ([ADR 0059](adr/0059-proof-entries-hold-a-count-and-a-hash.md)). A `[[proof]]` entry of a record of the new form holds the count of the cases that passed and one hash of their names, as `accept` bound them. SD944 says that the tree binds other cases now.
+
+| Code | Name | Severity | Meaning |
+| --- | --- | --- | --- |
+| SD944 | proof-drifted | warning | For a requirement, the count or the hash of the bound cases that passed differs from the entry of the record. The message names the requirement, the count of the record and the count now. When the counts are equal, it says that the hash of the names differs. |
+
+- It compares the same set that `accept` writes: the passed cases that the reports bind to the tags of the requirements of the change (SD916). It reads the reports, so it runs only with `check --reports`, a `[evidence] reports` key and a report code that is on. `check` without `--reports` gives nothing.
+- It reads a record of the new form only. A record of the older form lists the names, and it is read as in 0.10.4 with no compare. A requirement that is in the record and not in the set now, or in the set and not in the record, gives no SD944.
+- It reads a record in the folder of a change that the diff adds or changes, as SD928 does. The archive file of a finished change is not read, and a record that the diff does not touch is not read. A record in the diff is new, so each SD944 is new. `check --all` reads the same records.
+- The text says that the test reports hold the names, and it gives the way out: run the acceptor again, or ignore the warning when the change of the cases is meant. SD944 never stops `check`, because it is a warning.
+- It is in the group `reports`. It is off in `lite`, and a warning in `standard` and `strict`, because a new rule is a warning ([ADR 0003](adr/0003-distribution.md)). A rule `SD944 = "off"` or `reports = "off"` turns it off. A rule `SD944 = "error"` makes it an error, and then `check --reports` fails on it.
+- `finish` prints one note for each such requirement, and does not stop for it. A second `accept` on a record that exists prints one note for each such requirement before it writes. The notes need the reports too.
+- Limit: the count and the hash say that the cases changed, not which case. The names are in the test reports. A report that is stale or missing makes the tree bind no passed case, so it also gives SD944 (and the codes of the reports give their own errors).
+- Limit: 0.10.4 reads a record of the new form as not valid (SD928, unknown key `count`). A tree that pins 0.10.4 cannot read such a record: run 0.10.4 only on trees that hold records of the old form, or upgrade.
 
 ## Roll-up (SD641 to SD649)
 
@@ -728,7 +746,7 @@ Where each code is raised:
 
 - `accept` and `accept --brief` run in each profile. The codes decide only whether `finish` and `check` need a record.
 - The record proves that the work is visible and bound to the code. It does not prove that the acceptor is not the builder. `session` and `agent` are claims, and the brief is a text that anyone can compute.
-- The table `[[proof]]` of the record is a snapshot. No check compares it with the proof states at `finish`. Since 0.11.0 its entries hold the count of the bound cases and one hash of their names, so no check can show a changed case name. A record of the older form lists the names, and no check compares them either ([ADR 0059](adr/0059-proof-entries-hold-a-count-and-a-hash.md)).
+- The table `[[proof]]` of the record is a snapshot of the proof when `accept` ran. No check compares it with the proof states at `finish`. Since 0.11.0 its entries hold the count of the bound cases and one hash of their names, and SD944 compares them with the cases that the tree binds now, as a warning ([The drift of the proof](#the-drift-of-the-proof-sd944)). A record of the older form lists the names, and nothing compares them ([ADR 0059](adr/0059-proof-entries-hold-a-count-and-a-hash.md)).
 - An archive file that a person or an agent writes by hand is not compared with the brief. SD935 compares its bytes with the folder record, and SD928 compares the brief only for a record in a folder. SD928 does not read the history of such a file for the rule "a rejected record cannot become accepted". The reason is that a hand-made file can have no history. The correct way is `finish`: it checks the brief and the history before it archives the record.
 
   A plan that a pin before 0.8.0 added needs no record. Thus `finish` runs only the structural rules of SD928 for a record in the folder. `check` still compares the brief of that record, and a wrong brief gives SD928 there.

@@ -4,7 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
-- Changed: each `[[proof]]` entry of an acceptance record holds the `count` of its bound cases and one `hash` of their names, not the names. A record of a change with 42 requirements and 1,600 cases had 79,056 bytes with 0.10.4, and `accept` refused it, also with `[change] max-record-bytes = 65536`. It has 5,032 bytes now. A record of the older form stays valid and is read as before. `accept` writes the new form, and 0.10.4 reads such a record as not valid (SD928, unknown key `count`). No check compares the table `[[proof]]` with the tree, in 0.10.4 and now. [ADR 0059](docs/adr/0059-proof-entries-hold-a-count-and-a-hash.md).
+- Changed: each `[[proof]]` entry of an acceptance record holds the `count` of its bound cases and one `hash` of their names, not the names. A record of a change with 42 requirements and 1,600 cases had 79,056 bytes with 0.10.4, and `accept` refused it, also with `[change] max-record-bytes = 65536`. It has 5,032 bytes now. A record of the older form stays valid and is read as before. `accept` writes the new form. 0.10.4 reads such a record as not valid (SD928, unknown key `count`), so run the pinned 0.10.4 only on trees that hold records of the old form, or upgrade. [ADR 0059](docs/adr/0059-proof-entries-hold-a-count-and-a-hash.md).
+- Added: SD944 `proof-drifted`, a warning in `standard` and `strict`, off in `lite`, in the group `reports`. With `check --reports`, it names a requirement whose count or hash in a record of the new form differs from the cases that the tree binds now. It reads a record that the diff adds or changes, never an old-form record or an archive file. `finish` and a second `accept` print one note for each such requirement.
 
 ## [0.10.4] - 2026-12-30
 
