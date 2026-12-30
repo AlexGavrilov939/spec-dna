@@ -4,7 +4,7 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
-- Added: SD626 `tag-file-without-report`. With `[evidence] reports`, `check --reports` names a test file that has a full `covers:` tag when no case of a fresh report names the file and no tag of the file binds a case, for example a shell test that writes no report. In 0.10.3, the tag of such a file gave no finding where another tag proved the requirement. The message lists the file and its requirement ids, and the way out is a report that names the file or a `verified-by`. SD626 is a warning in `standard` and `strict` (ADR 0003), and off in `lite`. In the diff mode it is new where the diff touches the test file. `finish` prints it as a note and never stops on it.
+- Added: SD626 `tag-file-without-report`. With `[evidence] reports`, `check --reports` names a test file that has a full `covers:` tag when no case of a fresh report names the file and no tag of the file binds a case, for example a shell test that writes no report. In 0.10.3, the tag of such a file gave no finding where another tag proved the requirement. The message lists the file and its requirement ids, and the way out is a report that names the file or a `verified-by`. SD626 is a warning in `standard` and `strict` (ADR 0003), and off in `lite`. In the diff mode it is new where the diff touches the test file, or where a change of `spec-dna.toml` raises SD626 to an error or changes the reports. `finish` prints it as a note, and it stops only where a rule makes SD626 an error. The rule `reports = "error"`, which 0.10.3 accepts, now covers SD626 too, so a tree that was clean with it can get a new error in `check --reports` and in `finish`.
 
 ## [0.10.3] - 2026-12-27
 

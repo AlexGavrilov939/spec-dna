@@ -7499,6 +7499,12 @@ fn a_tag_file_that_a_report_names_gives_no_sd626() {
     let r = shell_pr_with_report("standard", "", "r.txt", lines_report);
     let (_, out) = check(&r, &["--all"]);
     assert!(!has(&out, "SD626"), "{out}");
+    // A case with a `file` of a built file and the path of the tag file as its
+    // `classname`: the `classname` names the tag file too.
+    let built = "<?xml version=\"1.0\"?><testsuites><testsuite name=\"s\" tests=\"2\"><testcase classname=\"tests.test_valves\" name=\"test_closes_on_timeout\"/><testcase classname=\"tests/valve.sh\" name=\"check\" file=\"dist/tests/valve.js\"/></testsuite></testsuites>";
+    let r = shell_pr_with_report("standard", "", "junit.xml", built);
+    let (_, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626"), "{out}");
     // A case with the base name of the file as its `classname`.
     let base = junit(
         "runner",
@@ -7681,6 +7687,11 @@ fn finish_with_tests(rules: &str, tests: &[(&str, &str)]) -> Repo {
     r.write(".gitignore", "reports/\n");
     r.write("docs/requirements/valves.md", VALVES);
     r.write("src/valves.py", "x = 1\n");
+    // A shell test of the base that the change does not touch.
+    r.write(
+        "tests/old.sh",
+        "#!/bin/sh\n# covers: requirements/valves#close\ntrue\n",
+    );
     r.write(
         &format!("{FOLDER}/intent.md"),
         "---\nstatus: accepted\nclass: higher-risk\n---\n# Dose\n\n## Intent\n\nFlush the line.\n",
@@ -7725,6 +7736,11 @@ fn a_tag_file_prints_sd626_as_a_note_at_finish_and_goes_on() {
     let all = format!("{out}{err}");
     assert!(
         all.contains("warning SD626 tag-file-without-report: tests/valve.sh:2: no case of a fresh report names the test file"),
+        "{all}"
+    );
+    // The note also names a file that the change does not touch.
+    assert!(
+        all.contains("warning SD626 tag-file-without-report: tests/old.sh:2: no case of a fresh report names the test file"),
         "{all}"
     );
 }
@@ -7803,6 +7819,84 @@ fn finish_stops_on_sd626_where_a_rule_makes_it_an_error() {
     assert_eq!(code, 1, "{out}{err}");
     assert!(format!("{out}{err}").contains("SD626"), "{out}{err}");
     assert!(r.dir.join(FOLDER).exists());
+}
+
+/// A project with the pytest file and the shell test in the base, and the
+/// configuration `base_config`. The branch `feature` starts at the base.
+fn shell_base(base_config: &str) -> Repo {
+    let r = Repo::with_config(base_config);
+    r.write(".gitignore", "reports/\n");
+    r.write("docs/requirements/valves.md", VALVES);
+    r.write("src/valves.py", "x = 1\n");
+    r.write("tests/test_valves.py", PY_PROOF);
+    r.write("tests/valve.sh", SH_TAGS);
+    r.commit_base_of_0_7_1("base");
+    origin_head(&r.dir, "main");
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r
+}
+
+#[test]
+fn a_tag_file_is_new_where_a_change_of_the_configuration_raises_it_to_an_error() {
+    // The branch edits `spec-dna.toml` only, and the shell test is untouched.
+    let r = shell_base(&config("standard", REPORTS));
+    let toml = r.read("spec-dna.toml");
+    r.write(
+        "spec-dna.toml",
+        &toml.replace("SD608 = \"off\"\n", "SD608 = \"off\"\nSD626 = \"error\"\n"),
+    );
+    r.commit("rule");
+    r.write("reports/junit.xml", &py_report());
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    let found = lines(&out, "SD626");
+    assert_eq!(found.len(), 1, "{out}");
+    assert!(found[0].contains(": error SD626 "), "{}", found[0]);
+    assert!(out.contains("1 new error"), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
+fn a_tag_file_is_not_new_where_a_change_of_the_configuration_ends_tree_exclude() {
+    // The base keeps the shell test out of the code tree. The branch removes
+    // that key only. The file gets a finding, and the finding is not new.
+    let base = config(
+        "standard",
+        &format!("{REPORTS}tree-exclude = [\"**/*.md\", \"tests/valve.sh\"]\n"),
+    );
+    let r = shell_base(&base);
+    let toml = r.read("spec-dna.toml");
+    r.write(
+        "spec-dna.toml",
+        &toml.replace("tree-exclude = [\"**/*.md\", \"tests/valve.sh\"]\n", ""),
+    );
+    r.commit("tree");
+    r.write("reports/junit.xml", &py_report());
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert!(!has(&out, "SD626"), "{out}");
+    assert!(out.contains("0 new errors and 0 new warnings"), "{out}");
+    assert_eq!(code, 0, "{out}");
+    let (_, out) = check(&r, &["--all"]);
+    assert_eq!(lines(&out, "SD626").len(), 1, "{out}");
+}
+
+#[test]
+fn a_tag_file_out_of_the_tree_gives_no_sd626_and_no_sd616_where_another_tag_proves() {
+    let evidence = format!("{REPORTS}tree-exclude = [\"**/*.md\", \"tests/valve.sh\"]\n");
+    let r = pr(
+        "standard",
+        &evidence,
+        &[
+            ("tests/test_valves.py", PY_PROOF),
+            ("tests/valve.sh", SH_TAGS),
+        ],
+    );
+    r.write("reports/junit.xml", &py_report());
+    stamp(&r);
+    let (code, out) = check(&r, &["--all"]);
+    assert!(!has(&out, "SD626") && !has(&out, "SD616"), "{out}");
+    assert_eq!(code, 0, "{out}");
 }
 
 // Draft documents and the reports (design 0.9.0, D129): the reports do not

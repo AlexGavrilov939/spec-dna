@@ -6560,9 +6560,9 @@ impl<'a> Binder<'a> {
     }
 
     /// What the cases of the reports name, for SD626: the files that a `file` or a
-    /// full locator of a case names, and the `classname` of each case, which can
-    /// be the stem or the base name of a file or the name of its folder. A case
-    /// with no `classname` names nothing.
+    /// full locator of a case names (each of them, when a case has both), and the
+    /// `classname` of each case, which can be the stem or the base name of a file
+    /// or the name of its folder.
     pub fn named_places(&self, read: Read) -> Named<'a> {
         let mut out = Named::default();
         let cases: &'a [Case] = self.cases;
@@ -6570,7 +6570,10 @@ impl<'a> Binder<'a> {
             if let Some(file) = &case.file {
                 out.files
                     .extend(self.names.files_of_path(&report_path(file)));
-            } else if let Some(cn) = case.classname.as_deref() {
+            }
+            // A `classname` names its files also when the case has a `file`: the
+            // file can be a built file (`dist/x.js`) of a source file.
+            if let Some(cn) = case.classname.as_deref() {
                 out.words.insert(cn);
                 out.files
                     .extend(self.named_files(case, read).iter().copied());
