@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A proof entry of the acceptance record holds a count and a hash: spec
 
