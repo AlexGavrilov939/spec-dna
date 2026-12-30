@@ -175,7 +175,7 @@ unpriced: <model ids, or none>
 
 ### Advisor calls by class
 
-The rule "consult the advisor only in a change of class `higher-risk`" is text. No hook and no check reads it ([harness.md](harness.md#the-advisor-of-the-team)). The report lets a person see whether it holds. It adds the advisor calls of the changes of one class. Each class has one row, in this order, and a class with no advisor call has no row:
+The rule "consult the advisor only in a change of class `higher-risk`" was text in 0.10.4 and earlier. No hook and no check read it, and the role ended in 0.11.0 ([harness.md](harness.md#the-advisor-role-ended)). The report still shows the calls of past sessions. The report lets a person see whether it holds. It adds the advisor calls of the changes of one class. Each class has one row, in this order, and a class with no advisor call has no row:
 
 | Class | The changes in it |
 | --- | --- |

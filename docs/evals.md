@@ -267,12 +267,12 @@ A run of 0.7.1 copies the harness files of the project that runs the command: `C
 | Arm | The copy |
 | --- | --- |
 | `none` | `[harness] level = "none"`. No `.claude/` folder |
-| `lean` | The level `lean` with the default roles of the code, including the advisor |
-| `lean-no-advisor` | `lean` with `advisor = { claude-code = "none" }`. This turns off the role `advisor`. It is not the key `advisor` of the entry `acceptor`. It has no `advisorModel`, no `fallback-advisor.md` and no sentence of the advisor in the line of `CLAUDE.md`. That is the only difference from `lean` |
+| `lean` | The level `lean` with the default roles of the code. Before 0.11.0 it included the advisor |
+| `lean-no-advisor` | The name stays valid. Since 0.11.0 it writes the same files as `lean`, because the role `advisor` ended ([ADR 0062](adr/0062-the-advisor-role-leaves-the-product.md)). Before, it was `lean` with `advisor = { claude-code = "none" }`: no `advisorModel`, no `fallback-advisor.md` and no sentence of the advisor in the line of `CLAUDE.md`. That is the only difference from `lean` |
 | `full` | The level `full` |
 | `project` | The harness files of the project, as in 0.7.1. In `--arms` and `--harness`, it also gets the pin and the adapter line of the binary. There, it also has `SD501` and `SD502` off. There, it gets the same `--model` and `--effort` as each other arm |
 
-The arm `lean` is not the team of a new project: from 0.8.1, `init` writes no advisor in `lite` and `standard`. In 0.8.1, the model-team line of the arm `lean` also has a new consult sentence. It asks for a consult only in a change of class `higher-risk` ([design](dev/0.8.1-a-lifecycle-and-harness.md)). Thus a run of the arm `lean` in 0.8.1 and a run in 0.8.0 do not have the same line. In an eval with no such change, the line asks for no consult.
+The arm `lean` had the advisor until 0.10.4, and it is the team of a new project since 0.11.0. From 0.8.1, `init` wrote no advisor in `lite` and `standard`. In 0.8.1, the model-team line of the arm `lean` also has a new consult sentence. It asks for a consult only in a change of class `higher-risk` ([design](dev/0.8.1-a-lifecycle-and-harness.md)). Thus a run of the arm `lean` in 0.8.1 and a run in 0.8.0 do not have the same line. In an eval with no such change, the line asks for no consult.
 
 For a built-in arm (not `project`), the runner writes the table `[harness]` of the arm into `spec-dna.toml` of the copy. If the fixture has no such file, the runner makes it, with the pin of the binary. It runs the generator of `init` on the copy. It copies no `.claude/*`, no generated line and no `REVIEW.md` from the project.
 
@@ -292,7 +292,7 @@ In `--arms` and `--harness`, the runner passes `--model` and `--effort` to each 
 
 With `--ab`, the copy gets the team of the arm. It also gets the skills that `init` proposes for the profile `standard` at that level (the default skills of [ADR 0023](adr/0023-default-skills-from-the-release-table.md)). Then the edit of `--ab` adds the measured skill to the arm `with` and removes it from the arm `without`. It does so in the files and in `[harness] skills`. A skill runs beside the other default skills, as for a user.
 
-The text of the skill files follows the key `profile` of the `spec-dna.toml` of the copy. It is the text of 0.7.1 for `lite`, else the text of this release. Then the skill `review` of the arm `with` brings the agent `acceptor`, except in `lite`. The file `acceptor.md` follows the key `advisor` of the copy, so a copy of `standard` has its line ([harness.md](harness.md#the-advisor-of-the-acceptor)). No arm starts the agent, so the line changes no run.
+The text of the skill files follows the key `profile` of the `spec-dna.toml` of the copy. It is the text of 0.7.1 for `lite`, else the text of this release. Then the skill `review` of the arm `with` brings the agent `acceptor`, except in `lite`. Until 0.10.4, the file `acceptor.md` had a line that followed the key `advisor` of the copy. The line ended with the role ([harness.md](harness.md#the-advisor-role-ended)). No arm starts the agent, so the line changed no run.
 
 `--resume` of `--ab` refuses a file that has another harness (a file of 0.7.1 has `project`). `--ab` without `--harness` keeps the copy of 0.7.1.
 
@@ -486,7 +486,7 @@ What the numbers do not prove:
 - About 4 tool calls for each pass were denied in each batch. The result file counts the denials. It does not list the denied commands, so the effect on the cost is not known.
 - One account, one model set and one version of Claude Code gave the numbers.
 - Both batches ran whole sessions of `claude -p` at the effort `xhigh`, with the main session as the agent. No run started the subagent `acceptor`.
-- Batch 2 turned off the role `advisor` for the whole session. This is the hard off of [The advisor of the acceptor](harness.md#the-advisor-of-the-acceptor). It is not the line of the key `advisor`, and no run measures that line. Thus 0.53 USD is the cost of a session with no advisor, and not the measured cost of `advisor = false`.
+- Batch 2 turned off the role `advisor` for the whole session. This is the hard off of the advisor of 0.10.4 ([harness.md](harness.md#the-advisor-role-ended)). It is not the line of the key `advisor`, and no run measures that line. Thus 0.53 USD is the cost of a session with no advisor, and not the measured cost of `advisor = false`.
 
 To repeat the measure, run this command:
 
@@ -494,7 +494,7 @@ To repeat the measure, run this command:
 spec-dna eval run --ab accept --harness lean --runs 3 --max-total-usd 60
 ```
 
-It needs `python3` with the module `tomllib` (Python 3.11 or later). It needs a binary of version 0.8.0 or later, so that the copies pin 0.8.0. The command runs 30 runs and costs about 50 USD with the advisor. Use `--harness lean-no-advisor` for about 18 USD. The estimate of the command is 75 USD, because the budget of a run is 2.5 USD. The cap of 60 USD is enough, because the real runs cost less than the budget.
+It needs `python3` with the module `tomllib` (Python 3.11 or later). It needs a binary of version 0.8.0 or later, so that the copies pin 0.8.0. The command runs 30 runs and costs about 50 USD with the advisor. Use `--harness lean-no-advisor` for about 18 USD. These costs are those of 0.10.4 and earlier. Since 0.11.0, the arm `lean` has no advisor, so it costs as `lean-no-advisor`. The estimate of the command is 75 USD, because the budget of a run is 2.5 USD. The cap of 60 USD is enough, because the real runs cost less than the budget.
 
 ### The acceptor as a subagent
 
@@ -848,13 +848,13 @@ The skill texts of the profiles `standard` and `strict` of 0.8.0 are frozen at t
 | `spec-dna-specify.md` | `fa288a78b8aa58bd` |
 | `spec-dna-finish.md` | `16570fd7da0cebad` |
 | `spec-dna-write-plan.md` | `8757f6f2dd550c22` |
-| `spec-dna-review.md` | `5e2e6537227c836b` |
-| `acceptor.md` (the agent file) with `advisor = true` and the hook `protect-approvals`: the default of `strict` | `03b9e61d64dafb51` |
+| `spec-dna-review.md` | `5e2e6537227c836b`. It is `750398b5f1583ca8` since 0.11.0 (see the 4th exception) |
+| `acceptor.md` (the agent file) with `advisor = true` and the hook `protect-approvals`: the default of `strict` | `03b9e61d64dafb51`. Since 0.11.0 the file has no advisor line, and this is its only form with the hook |
 | `acceptor.md` (the agent file) with `advisor = true` and no hook (`protect-approvals` absent or `false`) | `ce1053734e462660` |
 | `acceptor.md` (the agent file) with `advisor = false` and the hook | `0f25a7af886eba66` |
-| `acceptor.md` (the agent file) with `advisor = false` and no hook: the default of `standard` | `4fa17778e71233c7` |
+| `acceptor.md` (the agent file) with `advisor = false` and no hook: the default of `standard` | `4fa17778e71233c7`. Since 0.11.0 it is `ce1053734e462660`, the hash of the former file with `advisor = true` and no hook |
 
-The golden files `tests/golden/harness/skills/*.md`, `tests/golden/harness/acceptor.md` (`advisor = true`, with the hook) and `tests/golden/harness/acceptor-no-advisor.md` (`advisor = false`, no hook) hold the hashes of the first and the last row. The texts of the profile `lite` are the texts of 0.7.1, so they are not part of the freeze. A change of one of these texts after the reruns makes the verdicts apply to an older text. Thus the next change of one of these hashes needs a new rerun, with the 3 exceptions below.
+The golden files `tests/golden/harness/skills/*.md`, `tests/golden/harness/acceptor.md` (with the hook) and `tests/golden/harness/acceptor-no-hook.md` (no hook) hold the hashes of the first and the last row. The texts of the profile `lite` are the texts of 0.7.1, so they are not part of the freeze. A change of one of these texts after the reruns makes the verdicts apply to an older text. Thus the next change of one of these hashes needs a new rerun, with the 3 exceptions below.
 
 The exception is the line of the key `advisor` of the entry `acceptor` (design D81, 2026-11-23). The line changed the hash of the file of `standard` from `f541cad357de8926` to `ac3e6b19951dc492`. The file of `strict`, and each file with `advisor = true` and the hook, keep `f541cad357de8926`.
 
@@ -876,6 +876,8 @@ Step 7 now ends with "Never skip a hook for it. A failed hook is a stop for the 
 The 0.8.0 reruns of the skills are not affected: no skill file changed, so each hash of a skill holds. The change affects the acceptor-subagent batch of 2026-11-29 ([the section above](#the-acceptor-as-a-subagent)). That batch started `acceptor.md` as a subagent, so it measured the older text. The evals `accept-sub-1` to `accept-sub-5` list the tool `Agent`. The verdicts of that batch apply to the older text only.
 
 No eval was run for this change. The next batch of that kind must measure the new text. The text of the brief that `spec-dna accept --brief` prints keeps its wording, because a change of it needs a new `BRIEF_FORMAT`. The tables of 0.8.1 below keep the hashes of their commit.
+
+The fourth exception is the removal of the advisor role (0.11.0, [ADR 0062](adr/0062-the-advisor-role-leaves-the-product.md)). The list of the settings entries in `spec-dna-review.md` and in `REVIEW.md` no longer names `advisorModel`. The hash of `spec-dna-review.md` changed from `5e2e6537227c836b` to `750398b5f1583ca8`, and the hash of the acceptor file of `standard` changed from `4fa17778e71233c7` to `ce1053734e462660`. The acceptor file of `strict` and each other skill keep their hash. No eval ran for this change, so the verdict of the skill `review` applies to the older text, which names `advisorModel` in one list. The next batch of that skill must measure the new text.
 
 The records of the reruns are in `bench/results/evals/`. The newest batch of a skill gives its row in the table `RELEASE` of `src/verdict.rs`. `spec-dna eval verdict --release` prints the table.
 

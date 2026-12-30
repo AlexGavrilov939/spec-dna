@@ -2614,7 +2614,7 @@ The runner excludes an attempt that the API refuses (401, 403, 429, a 5xx status
 
 ### eval run --arms
 
-`eval run --arms <arm>[,<arm>[,<arm>]] [<id>...]` runs the plain evals of `[evals] dir` in 1 to 3 harness arms ([ADR 0030](adr/0030-harness-arms-time-record-and-verdict-floor.md)). With 1 arm, each wave runs each eval once in that arm, so the arms of one eval can run as separate commands. An arm is `none`, `lean`, `lean-no-advisor`, `full` or `project`. The runner writes the harness of the arm into the copy of each run.
+`eval run --arms <arm>[,<arm>[,<arm>]] [<id>...]` runs the plain evals of `[evals] dir` in 1 to 3 harness arms ([ADR 0030](adr/0030-harness-arms-time-record-and-verdict-floor.md)). With 1 arm, each wave runs each eval once in that arm, so the arms of one eval can run as separate commands. An arm is `none`, `lean`, `lean-no-advisor`, `full` or `project`. Since 0.11.0, `lean-no-advisor` writes the same files as `lean`, because no harness has an advisor. The runner writes the harness of the arm into the copy of each run.
 
 It also passes `--model` and `--effort` of the orchestrator of `lean` to each arm, also `project`. It runs in waves: wave `r` runs each eval once in each arm, and the order of the arms rotates by `(eval index + r) mod arms`. It writes `<[evals] dir>/results/arms-<time>.json`, with one side for each arm of each eval and run.
 
@@ -2946,7 +2946,7 @@ One `next:` line follows the command. SD503 does not count `spec-dna.toml` when 
 
 In that case the line says that the commit can also hold other work. The file `spec-dna.toml` can have other edits, or the project can be at 0.5 or earlier. Then the line says that the commit goes in a pull request of its own. A plan that leaves `spec-dna.toml` as it is has no `next:` line.
 
-If the plan writes a file that holds an older advisor rule, one `note:` line names the files and the new rule. The new rule is that the model-team line and the team page ask for a consult only in a change of class `higher-risk`. The plan changes no role and no key, and a second run prints no such line. The project can run the pre-commit hook `typos` with no setting for the hashes of the markers and of the acceptance records. Then a `note:` line follows ([init.md](init.md#spell-checkers)).
+The advisor role ended in 0.11.0 ([ADR 0062](adr/0062-the-advisor-role-leaves-the-product.md)). The plan writes each generated file again without its advisor text. It removes `.claude/agents/fallback-advisor.md` when its marker shows no hand edit, and it keeps an edited file with a `kept` line. It removes `advisorModel` from `.claude/settings.json` when the value is the one that 0.10.4 wrote ([harness.md](harness.md#generated-files)). It leaves `spec-dna.toml` as it is, so the warning SD508 stays until you remove the entry `advisor` ([diagnostics.md](diagnostics.md#adapters-harness-configuration-and-evals-sd501-to-sd508)). A second run changes none of these files. The project can run the pre-commit hook `typos` with no setting for the hashes of the markers and of the acceptance records. Then a `note:` line follows ([init.md](init.md#spell-checkers)).
 
 `upgrade` can print 5 more `note:` lines. Each reads the committed tree (`HEAD`), and `upgrade` edits no file for them. A second run prints only the fourth, because its plan is empty. The fourth note has no such limit.
 
