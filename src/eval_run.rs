@@ -11,7 +11,7 @@
 use crate::adapters::VERSION;
 use crate::config::{Config, Evals};
 use crate::evals::{self, Eval};
-use crate::harness::{Harness, Level, Model, Role};
+use crate::harness::{Harness, Level, Role};
 use crate::json::{self, Obj, Value};
 use crate::repo::{Fatal, Repo};
 use std::fs;
@@ -58,7 +58,7 @@ pub enum HarnessArm {
     Project,
     None,
     Lean,
-    /// `lean` with the role `advisor` set to `none`.
+    /// The same as `lean` since 0.11.0 (ADR 0062).
     LeanNoAdvisor,
     Full,
 }
@@ -101,12 +101,9 @@ impl HarnessArm {
         let mut h = match self {
             HarnessArm::Project => return None,
             HarnessArm::None => Harness::new(Level::None),
-            HarnessArm::Lean => Harness::new(Level::Lean),
-            HarnessArm::LeanNoAdvisor => {
-                let mut h = Harness::new(Level::Lean);
-                h.cfg_mut(Role::Advisor).model = Model::None;
-                h
-            }
+            // `lean-no-advisor` stays a valid name. Since 0.11.0 `lean` has no
+            // advisor, so the 2 arms write the same files (ADR 0062).
+            HarnessArm::Lean | HarnessArm::LeanNoAdvisor => Harness::new(Level::Lean),
             HarnessArm::Full => Harness::new(Level::Full),
         };
         h.skills = Vec::new();

@@ -18,11 +18,11 @@ status: approved
 
 ## Order
 
-- [ ] t1: Remove the role, the agent definition and the advisor text from the harness, and add the removal of `advisorModel` and of `fallback-advisor.md` to the plan of `upgrade` and `--reconfigure`. Files: `src/harness.rs`, `src/harness_text.rs`. Verify: `cargo test --bin spec-dna harness`.
-- [ ] t2: Remove the advisor from the questions, the presets and the answers of `init`, and refuse the word `advisor=<model>`. Files: `src/init.rs`, `src/eval_run.rs`. Verify: `cargo test --bin spec-dna init`.
-- [ ] t3: Remove the advisor rule note and the advisor edit of `upgrade`. Files: `src/upgrade.rs`, `src/upgrade_config.rs`, `src/floor.rs`. Verify: `cargo test --bin spec-dna upgrade`.
-- [ ] t4: Add the warning SD508 to the diagnostics, the configuration and `check`. Files: `src/diag.rs`, `src/config.rs`, `src/check.rs`. Verify: `cargo test --bin spec-dna check`.
-- [ ] t5: Print the warning SD508 in `check` and describe the ended entry in the schema. Files: `src/main.rs`, `schema/spec-dna.schema.json`. Verify: `cargo build`.
+- [x] t1: Remove the role, the agent definition and the advisor text from the harness, and add the removal of `advisorModel` and of `fallback-advisor.md` to the plan of `upgrade` and `--reconfigure`. Files: `src/harness.rs`, `src/harness_text.rs`. Verify: `cargo test --bin spec-dna harness`.
+- [x] t2: Remove the advisor from the questions, the presets and the answers of `init`, and refuse the word `advisor=<model>`. Files: `src/init.rs`, `src/eval_run.rs`. Verify: `cargo test --bin spec-dna init`.
+- [x] t3: Remove the advisor rule note and the advisor edit of `upgrade`. Files: `src/upgrade.rs`, `src/upgrade_config.rs`, `src/floor.rs`. Verify: `cargo test --bin spec-dna upgrade`.
+- [x] t4: Add the warning SD508 to the diagnostics, the configuration and `check`. Files: `src/diag.rs`, `src/config.rs`, `src/check.rs`. Verify: `cargo test --bin spec-dna check`.
+- [x] t5: Print the warning SD508 in `check` and describe the ended entry in the schema. Files: `src/main.rs`, `schema/spec-dna.schema.json`. Verify: `cargo build`.
 - [ ] t6: Update the tests of the harness and its golden files. Files: `tests/harness.rs`, `tests/harness_roles.rs`, `tests/harness_skills.rs`. Verify: `cargo test --test harness --test harness_roles --test harness_skills`.
 - [ ] t7: Update the tests of `init` and of the generated text. Files: `tests/init_profiles.rs`, `tests/cli.rs`, `tests/generated_lint.rs`. Verify: `cargo test --test init_profiles --test cli --test generated_lint`.
 - [ ] t8: Update the tests of the eval runner. Files: `tests/eval_ab.rs`, `tests/eval_run.rs`. Verify: `cargo test --test eval_ab --test eval_run`.
