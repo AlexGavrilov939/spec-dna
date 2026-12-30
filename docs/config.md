@@ -1129,13 +1129,13 @@ The stamp of a scoped report holds the hash of the scope paths and the id of the
 
 The scope reads the code tree as the whole-tree hash does: the files that git tracks, except the paths that `tree-exclude` matches (by default each Markdown file), the folders of the `intent` layer, `.spec-dna/`, the tool files and the reports. Thus a glob that only a Markdown file matches matches nothing, and a new file counts only after `git add`. A move with a plain `mv` shows as a removed path and a new path that git does not track, so it makes the report stale only when the old path was in the scope. Use `git mv`, or `git add`, before the stamp.
 
-`evidence stamp` and `evidence run` print the scope of each report ([evidence](commands.md#evidence)). When a scope matches no path, they print a warning, and the stamp goes stale only when a path begins to match. They also warn for a case whose `file` is a path of the code tree that the scope does not match.
+`evidence stamp` and `evidence run` print the scope of each report ([evidence](commands.md#evidence)). For each scope glob that matches no path (also next to a glob that matches), they print a warning, and that glob adds nothing to the stamp until a path begins to match. A glob that starts with `./` or has braces such as `{a,b}` never matches: the matcher reads `.` as a folder name and braces as plain characters. They also warn for a case whose `file` is a path of the code tree that the scope does not match.
 
 Limits:
 
 - spec-dna does not check that the scope holds the test files of the report. If it leaves out the test file of a case, an edit of that test leaves the report fresh, and a tag that binds to the case still proves its requirement. Put the folders of the tests in `paths`.
 - A scope is the choice of the project. A scope that is too narrow lets a report stay fresh after a change that matters.
-- A stamp of a scoped report has the line `scope`. 0.10.4 reads it as an unreadable stamp (SD615), so one tree must run one binary. A stamp of 0.10.4 for a report that has a scope now is stale: run the tests and `evidence stamp` again.
+- A tree that has the table in `spec-dna.toml` does not run with 0.10.4: each command stops with exit code 3 and `unknown key evidence.scope`. A stamp of a scoped report has the line `scope`, and 0.10.4 reads it as an unreadable stamp (SD615) when the table is not in the file. So one tree must run one binary. A stamp of 0.10.4 for a report that has a scope now is stale: run the tests and `evidence stamp` again.
 - `evidence run` still needs the whole tree to stay the same during the run, as for a report with no scope.
 - With `--base`, a change of `[[evidence.scope]]` counts as a change of `[evidence] reports`: a finding of SD626 that the change makes is new, also when the diff touches no test file.
 

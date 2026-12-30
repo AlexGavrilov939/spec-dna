@@ -35,7 +35,7 @@ Run the same 2 commands on your machine before `finish`: the tests with `spec-dn
 
 A change of code after the stamp makes the report stale (SD614). A change of Markdown does not. The hook `check --staged` needs no report.
 
-With more than one test suite, one edit makes each report stale. To limit this, give each report the paths that it depends on with a table `[[evidence.scope]]` ([The table `[[evidence.scope]]`](../config.md#the-table-evidencescope)). The stamp of such a report then goes stale only for a change in those paths, so you run one suite after an edit of its folder. Put the tests of the suite in `paths`, because spec-dna does not check that they are there. A report that no table matches keeps the whole tree.
+With more than one test suite, one edit makes each report stale. To limit this, give each report the paths that it depends on with a table `[[evidence.scope]]` ([The table `[[evidence.scope]]`](../config.md#the-table-evidencescope)). The stamp of such a report then goes stale only for a change in those paths, so you run one suite after an edit of its folder. Put the tests of the suite in `paths`, because spec-dna does not check that they are there. A report that no table matches keeps the whole tree. A glob of `paths` that matches no path gets a warning when you stamp. A glob that starts with `./` or has braces never matches.
 
 A runner with no JUnit output can write the line format. The first line is `spec-dna-report 1`. After it comes one line `pass`, `fail` or `skip`, a tab, a path or `-`, a tab and the name of the case.
 

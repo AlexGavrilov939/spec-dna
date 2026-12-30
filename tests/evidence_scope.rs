@@ -335,3 +335,61 @@ fn init_reconfigure_keeps_the_tables() {
     );
     assert!(text.find("out/a.xml").unwrap() < text.find("out/b.xml").unwrap());
 }
+
+#[test]
+fn a_glob_that_matches_nothing_warns_also_next_to_a_glob_that_matches() {
+    let typo = "\n[[evidence.scope]]\nreports = [\"out/a.xml\"]\npaths = [\"src/a/**\", \"tets/a/**\"]\n\n[[evidence.scope]]\nreports = [\"out/b.xml\"]\npaths = [\"./src/b/**\", \"src/{b,c}/**\", \"src/b/**\"]\n";
+    let r = tree(typo);
+    let (code, out, err) = r.run(&["evidence", "stamp"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        err.contains("the glob `tets/a/**` of the scope of `out/a.xml`"),
+        "{err}"
+    );
+    assert!(!err.contains("`src/a/**` of the scope"), "{err}");
+    // A glob with `./` and a glob with braces never match, so each one warns.
+    assert!(
+        err.contains("the glob `./src/b/**` of the scope of `out/b.xml`"),
+        "{err}"
+    );
+    assert!(
+        err.contains("the glob `src/{b,c}/**` of the scope of `out/b.xml`"),
+        "{err}"
+    );
+    assert!(!err.contains("`src/b/**` of the scope"), "{err}");
+    assert_eq!(err.matches("matches no path").count(), 3, "{err}");
+}
+
+#[test]
+fn a_case_file_with_a_leading_dot_slash_warns_as_the_plain_path_does() {
+    let r = tree(SCOPES);
+    r.write("out/a.xml", &case("a", "./src/c/z.py"));
+    let (code, _, err) = r.run(&["evidence", "stamp"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("`src/c/z.py`") && err.contains("does not match"),
+        "{err}"
+    );
+}
+
+#[test]
+fn evidence_run_with_a_warning_keeps_the_exit_code_of_the_program() {
+    let typo =
+        "\n[[evidence.scope]]\nreports = [\"out/a.xml\"]\npaths = [\"src/a/**\", \"tets/a/**\"]\n";
+    let r = tree(typo);
+    let script = "touch out/a.xml out/b.xml; exit 3";
+    let (code, out, err) = r.run(&["evidence", "run", "--", "sh", "-c", script]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("the glob `tets/a/**` of the scope"), "{err}");
+    assert!(r.read("out/a.xml.stamp").contains("\nscope "));
+    let (code, _, err) = r.run(&[
+        "evidence",
+        "run",
+        "--",
+        "sh",
+        "-c",
+        "touch out/a.xml out/b.xml",
+    ]);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("the glob `tets/a/**` of the scope"), "{err}");
+}

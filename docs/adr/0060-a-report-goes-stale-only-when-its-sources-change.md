@@ -58,7 +58,7 @@ The lines of the entries are the lines of the whole-tree hash, with the same mod
 
 ### The stamp
 
-A stamp of a scoped report has one more line, `scope <scope id>`, after the line `report`. Its `tree` is the scoped hash. A stamp of a report with no scope has no such line, and the stamp stays as in 0.10.4. The header stays `spec-dna-stamp 2`. 0.10.4 reads a key that it does not know as an unreadable stamp (SD615), so it cannot read a scoped stamp.
+A stamp of a scoped report has one more line, `scope <scope id>`, after the line `report`. Its `tree` is the scoped hash. A stamp of a report with no scope has no such line, and the stamp stays as in 0.10.4. The header stays `spec-dna-stamp 2`. A tree with the table does not run with 0.10.4: it stops with exit code 3 and `unknown key evidence.scope`. 0.10.4 reads a scoped stamp alone as an unreadable stamp (SD615).
 
 `check` and `finish` compare the stamp with the current scope of the report. SD614 reports a report in each of these cases:
 
@@ -76,7 +76,7 @@ The message of case 4 says `scoped tree` and names the number of scope paths and
 - `report <path>: scope <n> path(s) matched by [[evidence.scope]] #<i>[, #<j>]`, where `<n>` is the number of scope paths and `#<i>` is the position of the table in the file (the first table is #1);
 - `report <path>: whole tree`.
 
-With `--json`, each object of `reports` has a field `scope`: `null`, or an object with `tables` (the positions) and `paths` (the number). The field `tree` of the summary stays the whole-tree hash. When `<n>` is 0, the command also prints a warning on stderr, because such a stamp goes stale only when a file begins to match. The command still writes the stamp.
+With `--json`, each object of `reports` has a field `scope`: `null`, or an object with `tables` (the positions) and `paths` (the number). The field `tree` of the summary stays the whole-tree hash. The command also prints a warning on stderr for each scope glob that matches no path of the code tree, also next to a glob that matches, because such a glob adds nothing to the stamp until a path begins to match. A glob that starts with `./` or has braces never matches. The warning does not stop the command: it writes the stamp, and its exit code is the one that it has without the warning.
 
 `evidence stamp` finds evidence of reuse (SD622) for a scoped report with the scoped hash and the newest scope path. R1 applies only when the old stamp has the same scope id.
 

@@ -1146,9 +1146,13 @@ fn bind_scope(
     let matched = sc.entries(entries);
     let mut warnings = Vec::new();
     let tables = tables_text(&sc.tables);
-    if matched.is_empty() {
+    for g in sc.globs.iter().filter(|g| {
+        !entries
+            .iter()
+            .any(|e| glob::matches(g, &String::from_utf8_lossy(&e.2)))
+    }) {
         warnings.push(format!(
-            "the scope of `{}` ({tables}) matches no path of the code tree, so its stamp goes stale only when a path begins to match",
+            "the glob `{g}` of the scope of `{}` ({tables}) matches no path of the code tree, so it adds nothing to the stamp until a path begins to match",
             l.path
         ));
     }
@@ -1164,6 +1168,7 @@ fn bind_scope(
         .cases
         .iter()
         .filter_map(|c| c.file.as_deref())
+        .map(|f| f.strip_prefix("./").unwrap_or(f))
         .filter(|f| known.contains(*f) && !inside.contains(*f))
         .collect();
     if !out.is_empty() {

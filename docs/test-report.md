@@ -686,9 +686,9 @@ scope <scope id>
 
 The last line comes once for each path of the code tree that a scope glob matches, in the order of the bytes of the path. It is the line of the whole-tree hash for that path. So an edit of a scope path, a path that is added, removed, renamed or moved into or out of the scope, and a change of the globs make the report stale, and an edit outside the scope does not.
 
-SD614 compares the kind of the stamp first. A stamp with a line `scope` for a report with no scope now is stale, and so is a stamp with no such line for a report with a scope now. After that it compares the scope id, then the scoped hash. A stamp of 0.10.4 for a report that has a scope now is stale: run the tests and `spec-dna evidence stamp` again. 0.10.4 reads the line `scope` as an unknown key, so it reads a scoped stamp as unreadable (SD615).
+SD614 compares the kind of the stamp first. A stamp with a line `scope` for a report with no scope now is stale, and so is a stamp with no such line for a report with a scope now. After that it compares the scope id, then the scoped hash. A stamp of 0.10.4 for a report that has a scope now is stale: run the tests and `spec-dna evidence stamp` again. With the table in `spec-dna.toml`, 0.10.4 stops with exit code 3 and `unknown key evidence.scope`. With a scoped stamp alone, 0.10.4 reads the line `scope` as an unknown key, so it reads the stamp as unreadable (SD615).
 
-`evidence stamp` finds evidence of reuse for a scoped report with the scoped hash. R1 needs an old stamp with the same scope id, and R2 looks at the newest scope path only.
+`evidence stamp` finds evidence of reuse for a scoped report with the scoped hash. R1 needs an old stamp with the same scope id, and R2 looks at the newest scope path only. The warnings of `evidence stamp` and `evidence run` for a scope glob that matches no path are in [The scope of a report](commands.md#the-scope-of-a-report).
 
 ## A hook that runs the tests
 
