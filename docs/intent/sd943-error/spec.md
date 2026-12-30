@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD943 is an error, and its message is exact: spec
 
@@ -13,11 +13,11 @@ Rule 1: SD943 is an error in `standard` and `strict`, and a warning in `lite`. A
 
 ### The line
 
-Rule 2: the message names the line of the head file, counted from 1 as an editor shows it, with the front matter counted. A change in a line of a task, also in a line after its first, names that line. An added line names the new line. A removed line names the line that now stands in its place, or the last line of the body if the head lost lines at its end. A blank line is no part of the body, so a change of only blank lines names the next line of the body. If only the items that a command reads differ, it names the first line of the item.
+Rule 2: the message names the line of the head file, counted from 1 as an editor shows it, with the front matter counted. A change in a line of a task, also in a line after its first, names that line. An added line names the new line. A removed line names the line that now stands in its place, or the last line of the body if the head lost lines at its end. A removed line just before a section that is free names the next line of the body after that section. A blank line is no part of the body, so a change of only blank lines names the next line of the body. If only the items that a command reads differ, it names the first line of the item.
 
 ### The shown text
 
-Rule 3: for a changed line, the message shows the part of the head line that differs from the approved line, with 40 characters before and 40 characters after it, cut at a character boundary, and `...` where the line is cut. The differing part has at most 200 characters. A line that is shorter than the window is shown whole. An added line shows its first 200 characters. A removed line shows the approved line after `(a line of the approved text is gone)`. The count of the lines that differ stays.
+Rule 3: for a changed line, the message shows the part of the head line that differs from the approved line, with 40 characters before and 40 characters after it, cut at a character boundary, and `...` where the line is cut. The differing part has at most 200 characters. A line that is shorter than the window is shown whole. An added line shows its first 200 characters. A removed line shows the approved line after `(a line of the approved text is gone)` when the rest of the body is the same; when the body has a later edit too, the message shows the head line that stands in its place, with no mark (0.10.4 does the same). The count of the lines that differ stays.
 
 ### The free task fields
 
