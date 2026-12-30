@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # SD943 is an error, and its message is exact: plan
 
