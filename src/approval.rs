@@ -279,11 +279,12 @@ impl Branch {
         b.commits = walk.commits.iter().map(|c| c.commit.clone()).collect();
         if let Some(f) = walk_stop(git, base_rev, &walk) {
             if f.reason == Reason::Merge {
-                b.first_parent = first_parent_line(&walk).and_then(|line| {
+                let tip = git.branch_tip(base_rev);
+                b.first_parent = first_parent_line(&walk, &tip).and_then(|line| {
                     let mut fp = Branch::empty(base, head);
                     fp.n = line.len();
                     fp.commits = line.iter().map(|c| c.commit.clone()).collect();
-                    fp.fill(config, git, &line, head);
+                    fp.fill(config, git, &line, head, true);
                     fp.stop.is_none().then(|| Box::new(fp))
                 });
             }
@@ -291,7 +292,7 @@ impl Branch {
             return b;
         }
         let line: Vec<&BranchCommit> = walk.commits.iter().collect();
-        b.fill(config, git, &line, head);
+        b.fill(config, git, &line, head, false);
         b
     }
 
@@ -311,8 +312,17 @@ impl Branch {
     }
 
     /// Reads the commits of the list `commits`, the oldest first, into the
-    /// entries and the touches. The working tree is one more commit.
-    fn fill(&mut self, config: &Config, git: &Git, commits: &[&BranchCommit], head: &Corpus) {
+    /// entries and the touches. The working tree is one more commit. With
+    /// `merges`, a merge commit gives the status of each artifact too (a merge can
+    /// bring a step back to `draft`): this is the first-parent line of SD943.
+    fn fill(
+        &mut self,
+        config: &Config,
+        git: &Git,
+        commits: &[&BranchCommit],
+        head: &Corpus,
+        merges: bool,
+    ) {
         let b = self;
         let dirs = intent_dirs(config);
         let approvers: HashSet<String> = config
@@ -350,6 +360,26 @@ impl Branch {
             b.stop = Some(Fail::new(Reason::Shallow));
             return;
         }
+        // The status of each artifact at each merge commit of the line.
+        let mut paths: Vec<String> = b.head.keys().cloned().collect();
+        paths.sort();
+        let merge_specs: Vec<(String, String)> = commits
+            .iter()
+            .filter(|c| merges && c.parents.len() > 1)
+            .flat_map(|c| paths.iter().map(|p| (c.commit.clone(), p.clone())))
+            .collect();
+        let Ok(merge_texts) = git.read_at(&merge_specs) else {
+            b.stop = Some(Fail::new(Reason::Shallow));
+            return;
+        };
+        let merge_status: HashMap<(&str, &str), String> = merge_specs
+            .iter()
+            .zip(&merge_texts)
+            .filter_map(|((c, p), t)| {
+                let status = status_of(&String::from_utf8_lossy(t.as_ref()?))?;
+                Some(((c.as_str(), p.as_str()), status))
+            })
+            .collect();
         let text_at: HashMap<(&str, &str), &Vec<u8>> = specs
             .iter()
             .zip(&texts)
@@ -364,6 +394,27 @@ impl Branch {
             if c.parents.len() > 1 {
                 for (p, _) in &c.paths {
                     b.touches.entry(p.clone()).or_default().push(i);
+                }
+                for p in &paths {
+                    let key = (c.commit.as_str(), p.as_str());
+                    let (Some(status), Some(kind)) = (merge_status.get(&key), kind_of(&dirs, p))
+                    else {
+                        continue;
+                    };
+                    if b.status_of(p, i) == Some(status.as_str()) {
+                        continue;
+                    }
+                    // No approval commit: a merge sets no approval.
+                    let how = if status != kind.wanted() {
+                        b.step_back(p, i, Some(c.commit.as_str()), status)
+                    } else {
+                        How::Unapproved(Fail::new(Reason::NoCommit))
+                    };
+                    b.entries.entry(p.clone()).or_default().push(Entry {
+                        idx: i,
+                        status: status.clone(),
+                        how,
+                    });
                 }
                 continue;
             }
@@ -704,17 +755,18 @@ impl Branch {
 }
 
 /// The commits of the first-parent line of the branch, the oldest first: the
-/// tip of the walk, its first parent, and so on, to the last commit that the
+/// tip of the branch (`tip`, the id that [`Git::branch_tip`] gives, or else the
+/// last commit of the walk), its first parent, and so on, to the last commit that the
 /// walk lists. A commit that only a merged branch brings is not in the line. It
 /// is `None` for an empty walk.
-fn first_parent_line(walk: &BranchWalk) -> Option<Vec<&BranchCommit>> {
+fn first_parent_line<'a>(walk: &'a BranchWalk, tip: &str) -> Option<Vec<&'a BranchCommit>> {
     let by_id: HashMap<&str, &BranchCommit> = walk
         .commits
         .iter()
         .map(|c| (c.commit.as_str(), c))
         .collect();
     let mut line = Vec::new();
-    let mut next = walk.commits.last();
+    let mut next = by_id.get(tip).copied().or(walk.commits.last());
     while let Some(c) = next {
         line.push(c);
         next = c
@@ -1470,7 +1522,7 @@ mod tests {
             merge_base: Some("base".to_string()),
             shallow: false,
         };
-        let line: Vec<&str> = first_parent_line(&walk)
+        let line: Vec<&str> = first_parent_line(&walk, "HEAD")
             .unwrap()
             .iter()
             .map(|c| c.commit.as_str())
@@ -1481,7 +1533,16 @@ mod tests {
             merge_base: None,
             shallow: false,
         };
-        assert!(first_parent_line(&empty).is_none());
+        assert!(first_parent_line(&empty, "HEAD").is_none());
+        // The test merge of a code host: the base is its first parent, so the line
+        // starts at its second parent.
+        let test_merge = BranchWalk {
+            commits: vec![commit("a", &["base"]), commit("t", &["base", "a"])],
+            merge_base: Some("base".to_string()),
+            shallow: false,
+        };
+        let line = first_parent_line(&test_merge, "a").unwrap();
+        assert_eq!(line.len(), 1);
     }
 
     #[test]
