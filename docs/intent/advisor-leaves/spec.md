@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The advisor role leaves the product
 
@@ -13,7 +13,7 @@ None.
 
 ## Decisions
 
-- none. [ADR 0062](../../adr/0062-the-advisor-role-leaves-the-product.md) records the choice. It is `proposed` until the owner accepts it.
+- none. [ADR 0062](../../adr/0062-the-advisor-role-leaves-the-product.md) records the choice. It is accepted.
 
 ## Concerns
 
