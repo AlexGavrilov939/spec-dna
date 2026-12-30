@@ -1500,8 +1500,11 @@ fn a_skip_label_in_an_approved_plan_gives_no_sd910() {
     assert_ne!(edited, plan("approved", &FILES));
     step(&r, AGENT, "skip the task", &[(PLAN, &edited)]);
     let (code, out, found) = check(&r);
+    // SD910 gives nothing. `Hours:` is no free label, so SD943 reports the edit,
+    // and it is an error in `standard` (ADR 0058).
     assert_eq!(found, want(&[]), "{out}");
-    assert_eq!(code, 0, "{out}");
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("error SD943"), "{out}");
 }
 
 // SD926 approver-agent (owner review of 0.7.0, item 1): an item of
@@ -1688,7 +1691,7 @@ fn up_to_the_plan_with_a_spike(r: &Repo) {
 }
 
 #[test]
-fn a_delta_edit_after_the_approval_commit_needs_no_new_approval() {
+fn a_delta_edit_after_the_approval_commit_gives_no_sd910_and_sd943_reports_it() {
     let r = start_branch();
     up_to_the_plan_with_a_spike(&r);
     step(&r, AGENT, "spike", &[(SPIKE, "print(30)\n")]);
@@ -1697,8 +1700,11 @@ fn a_delta_edit_after_the_approval_commit_needs_no_new_approval() {
     step(&r, AGENT, "delta after the spike", &[(SPEC, &edited)]);
     step_code(&r);
     let (code, out, found) = check(&r);
+    // SD910 asks for no new approval. SD943 reports the edit of the approved
+    // spec, and it is an error in `standard` (ADR 0058).
     assert_eq!(found, want(&[]), "{out}");
-    assert_eq!(code, 0, "{out}");
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("error SD943"), "{out}");
 }
 
 // The next test follows the rule of SD910 for a plan that the branch sets back

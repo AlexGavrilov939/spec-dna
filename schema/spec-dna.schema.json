@@ -86,6 +86,15 @@
           },
           "uniqueItems": true
         },
+        "free-task-fields": {
+          "description": "Labels of task fields, such as `State:`, whose edit SD943 does not report in an approved plan, as for `Actual:` and `Skip:`. A label has no white space and ends with `:`. A label counts only if the base tree lists it too. `Files:`, `Verify:`, `Hours:` and `By:` are not allowed. Default: none.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\s]+:$"
+          },
+          "uniqueItems": true
+        },
         "large-change": {
           "description": "The size of a diff above which the class floor is `higher-risk` (the row `size`). The row applies when the diff of a change has more files or more lines than the table says. Both keys are necessary, and each value is an integer from 1 to 1000000. Without the key, the row never applies.",
           "type": "object",

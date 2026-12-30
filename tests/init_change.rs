@@ -997,6 +997,34 @@ fn reconfigure_keeps_max_task_files() {
     assert_eq!(code, 0, "{out}{err}");
 }
 
+#[test]
+fn reconfigure_keeps_free_task_fields() {
+    let r = Repo::empty();
+    let (code, out, err) = r.init_with("graph = \"default\"\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    // A new `init` never proposes the key.
+    assert!(r.change().unwrap().get("free-task-fields").is_none());
+    let cfg = r.read("spec-dna.toml").replace(
+        "\nmax-fanout = 8",
+        "\nfree-task-fields = [\"State:\", \"Owner:\"]\nmax-fanout = 8",
+    );
+    assert!(cfg.contains("free-task-fields"), "{cfg}");
+    r.write("spec-dna.toml", &cfg);
+    r.commit("adopt and edit");
+    let (code, out, err) = r.run(&["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let kept: Vec<String> = r.change().unwrap()["free-task-fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(kept, ["State:", "Owner:"]);
+    r.commit("reconfigure");
+    let (code, out, err) = r.run(&["check", "--all"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
 // The approvers (owner review of 0.7.0, item 1): `init` never writes the
 // address of an agent or a bot as an approver.
 

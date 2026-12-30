@@ -775,21 +775,29 @@ enum Label {
     Actual,
     Skip,
     By,
+    /// A field of `[change] free-task-fields`. Only [`without_work_labels`]
+    /// reads it.
+    Free,
 }
 
 /// The labels outside code spans of the text of a task, in the order of the
-/// text: where each starts, where it ends and which it is.
-fn task_labels(text: &str) -> Vec<(usize, usize, Label)> {
+/// text: where each starts, where it ends and which it is. `free` lists the
+/// labels of `[change] free-task-fields`.
+fn task_labels(text: &str, free: &[String]) -> Vec<(usize, usize, Label)> {
     let mut labels: Vec<(usize, usize, Label)> = Vec::new();
     for (start, end) in plain_pieces(text) {
-        for (label, kind) in [
+        let known = [
             ("Files:", Label::Files),
             ("Verify:", Label::Verify),
             ("Hours:", Label::Hours),
             ("Actual:", Label::Actual),
             ("Skip:", Label::Skip),
             ("By:", Label::By),
-        ] {
+        ];
+        for (label, kind) in known
+            .into_iter()
+            .chain(free.iter().map(|f| (f.as_str(), Label::Free)))
+        {
             let mut from = start;
             while let Some(i) = text[from..end].find(label) {
                 let pos = from + i;
@@ -805,14 +813,15 @@ fn task_labels(text: &str) -> Vec<(usize, usize, Label)> {
 }
 
 /// The text of a task without the labels that doing the work writes: `Skip:`
-/// and `Actual:` with their values (ADR 0057). The reader of the labels is the
-/// one of [`parse_task`].
-pub fn without_work_labels(text: &str) -> String {
-    let labels = task_labels(text);
+/// and `Actual:` with their values (ADR 0057), and the fields of `free`, the
+/// labels of `[change] free-task-fields` (ADR 0058). The reader of the labels
+/// is the one of [`parse_task`]; a free field also ends the value before it.
+pub fn without_work_labels(text: &str, free: &[String]) -> String {
+    let labels = task_labels(text, free);
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
     for (n, &(start, _, kind)) in labels.iter().enumerate() {
-        if matches!(kind, Label::Actual | Label::Skip) {
+        if matches!(kind, Label::Actual | Label::Skip | Label::Free) {
             out.push_str(&text[at..start]);
             at = labels.get(n + 1).map_or(text.len(), |l| l.0);
         }
@@ -830,7 +839,7 @@ pub fn without_work_labels(text: &str) -> String {
 pub fn parse_task(item: &ListItem) -> Option<PlanTask> {
     let done = item.task?;
     let text = item.text.as_str();
-    let labels = task_labels(text);
+    let labels = task_labels(text, &[]);
     let head_end = labels.first().map_or(text.len(), |l| l.0);
     let head = text[..head_end].trim_start();
     let id_len = head

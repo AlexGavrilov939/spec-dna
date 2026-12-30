@@ -82,6 +82,12 @@ fn start(base: impl Fn(&Repo)) -> Repo {
     start_with("standard", "gate = \"block\"\n", base)
 }
 
+/// The same, with SD943 off. A test of SD913 edits an approved artifact, and
+/// SD943 reports that edit (an error in `standard`, ADR 0058).
+fn start_no_sd943(base: impl Fn(&Repo)) -> Repo {
+    start_rules("standard", "gate = \"block\"\n", "SD943 = \"off\"\n", base)
+}
+
 fn nothing(_: &Repo) {}
 
 /// `check`: the exit code and the text.
@@ -456,7 +462,7 @@ fn tick_plan(r: &Repo) {
 
 #[test]
 fn a_path_that_no_files_item_matches_gives_sd913() {
-    let r = start(|r| approved_change(r, &["src/dose.py", "docs/requirements/"]));
+    let r = start_no_sd943(|r| approved_change(r, &["src/dose.py", "docs/requirements/"]));
     r.write("src/dose.py", "x = 2\n");
     r.write("src/other.py", "y = 2\n");
     r.write(
@@ -590,7 +596,7 @@ fn sd913_reads_each_path_once_a_draft_plan_exists() {
 
 #[test]
 fn a_change_with_no_plan_beside_a_change_with_a_plan_keeps_sd913() {
-    let r = start(|r| approved_change(r, &["src/dose.py"]));
+    let r = start_no_sd943(|r| approved_change(r, &["src/dose.py"]));
     r.write("src/dose.py", "x = 2\n");
     tick_plan(&r);
     r.write("docs/intent/flow/intent.md", &intent("draft", "routine"));
@@ -621,7 +627,7 @@ fn a_change_that_only_files_match_gives_sd913_only_once_its_folder_is_touched() 
     // The folder is not in the diff. The code matches `Files`, so the change is
     // a change of the diff for the scope (SD910), but it starts no SD913: a small
     // fix that edits a file of an open change needs no change of its own (D92).
-    let r = start(|r| approved_change(r, &["src/dose.py"]));
+    let r = start_no_sd943(|r| approved_change(r, &["src/dose.py"]));
     r.write("src/dose.py", "x = 2\n");
     r.write("README.md", "Read me.\n");
     let (code, out) = check(&r);

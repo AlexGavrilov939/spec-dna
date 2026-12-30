@@ -2757,6 +2757,28 @@ fn approval_missing(
     (out, used)
 }
 
+/// The labels of `[change] free-task-fields` that the head and the base tree
+/// both list (ADR 0058), so a branch cannot free its own edit by a change of the
+/// configuration. A base with no configuration that reads frees none. The base
+/// file is read only if the head lists a label.
+fn free_task_fields(ctx: &Ctx) -> Vec<String> {
+    let head = &ctx.config.free_task_fields;
+    if head.is_empty() || ctx.base_rev.is_empty() {
+        return Vec::new();
+    }
+    let spec = [(ctx.base_rev.to_string(), config::FILE_NAME.to_string())];
+    let base = ctx
+        .git
+        .read_at(&spec)
+        .ok()
+        .and_then(|v| v.into_iter().next().flatten())
+        .and_then(|b| Config::parse(&String::from_utf8_lossy(&b)).ok());
+    base.map_or_else(Vec::new, |c| {
+        let listed = |f: &&String| c.free_task_fields.contains(f);
+        head.iter().filter(listed).cloned().collect()
+    })
+}
+
 /// SD943: the body of an `accepted` intent, or of an `approved` spec or plan,
 /// that the diff adds or changes differs from the text that its approval
 /// approved (ADR 0057). The approved text is the text at the newest approval
@@ -2835,6 +2857,7 @@ fn approved_edited(ctx: &Ctx, changes: &[DiffChange], branch: Option<&Branch>) -
         return Vec::new();
     };
     let heads = texts.split_off(items.len());
+    let free = free_task_fields(ctx);
     let mut out = Vec::new();
     for (n, ((d, name, status, place), old)) in items.iter().zip(texts).enumerate() {
         let new = match &head_rev {
@@ -2845,7 +2868,7 @@ fn approved_edited(ctx: &Ctx, changes: &[DiffChange], branch: Option<&Branch>) -
             continue;
         };
         let (old, new) = (String::from_utf8_lossy(&old), String::from_utf8_lossy(&new));
-        let (old_body, new_body) = (approved::body(&old), approved::body(&new));
+        let (old_body, new_body) = (approved::body(&old, &free), approved::body(&new, &free));
         let Some((line, text)) = approved::first_change(&old_body, &new_body) else {
             continue;
         };
@@ -2859,19 +2882,13 @@ fn approved_edited(ctx: &Ctx, changes: &[DiffChange], branch: Option<&Branch>) -
             Some(sha) => format!("the approval commit {}", &sha[..sha.len().min(12)]),
             None => "the base tree".to_string(),
         };
-        let shown: String = text.chars().take(approved::SHOWN).collect();
-        let cut = if text.chars().count() > approved::SHOWN {
-            "..."
-        } else {
-            ""
-        };
         out.push(crate::check::diag(
             d,
             line,
             Code::ApprovedEdited,
             "body",
             format!(
-                "`{name}` has the status `{status}`, and its text differs from the text that {who} approved; the first change is `{shown}{cut}`; {changed}; {}",
+                "`{name}` has the status `{status}`, and its text differs from the text that {who} approved; the first change is `{text}`; {changed}; {}",
                 approved::way_out_for(walk.is_some())
             ),
         ));

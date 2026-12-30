@@ -1605,7 +1605,10 @@ fn the_fixtures_of_the_rows_of_0_8_2_give_sd917_in_check() {
         ("path", "of `high-risk-paths`"),
     ] {
         let (code, out, err) = golden_case(case).run(&["check"]);
-        assert_eq!(code, 0, "{case}: {out}{err}");
+        // The fixture `layer-delta` edits an accepted intent, so SD943 is an
+        // error there (ADR 0058).
+        let want = if case == "layer-delta" { 1 } else { 0 };
+        assert_eq!(code, want, "{case}: {out}{err}");
         let line = out
             .lines()
             .find(|l| l.contains(": warning SD917 "))

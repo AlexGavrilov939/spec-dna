@@ -306,6 +306,9 @@ pub struct Plan {
     /// keeps the value if the current file sets the key. `None`: no key, and the
     /// profile `strict` writes 2.
     pub higher_risk_acceptors: Option<u32>,
+    /// `[change] free-task-fields` (ADR 0058). No question asks for it.
+    /// `--reconfigure` keeps the labels. No label: no key.
+    pub free_task_fields: Vec<String>,
     /// `[change] max-record-bytes` (ADR 0054). No question asks for it.
     /// `--reconfigure` keeps the value if the current file sets the key. `None`:
     /// no key.
@@ -673,6 +676,12 @@ impl Plan {
         if let Some(n) = self.max_task_files {
             out.push_str(&format!(
                 "max-task-files = {n}  # tasks of an approved plan: paths in `Files:` before SD924\n"
+            ));
+        }
+        if !self.free_task_fields.is_empty() {
+            out.push_str(&format!(
+                "free-task-fields = {}  # task fields that SD943 does not compare\n",
+                toml_list(&self.free_task_fields)
             ));
         }
         // Which changes need an acceptance record (design 0.8.0, D70): `init`
@@ -1187,6 +1196,7 @@ fn defaults(facts: &Facts, root: Option<&str>) -> Plan {
         high_risk_layers: None,
         high_risk_paths: Vec::new(),
         shared_paths: None,
+        free_task_fields: Vec::new(),
         detected_shared: facts.shared.clone(),
         large_change: None,
         watch_paths: None,
@@ -1305,6 +1315,7 @@ fn current(cfg: &Config, text: &str, facts: &Facts) -> Plan {
     .then(|| cfg.high_risk_layers.clone());
     p.high_risk_paths = cfg.high_risk_paths.clone();
     p.shared_paths = Some(cfg.shared_paths.clone());
+    p.free_task_fields = cfg.free_task_fields.clone();
     p.max_fanout = cfg.max_fanout;
     // The 2 keys of the class floor stay as the file has them, and
     // `--reconfigure` adds none (ADR 0040, rule 20).

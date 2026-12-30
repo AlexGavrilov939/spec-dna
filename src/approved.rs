@@ -29,9 +29,13 @@ pub fn way_out(config: &crate::config::Config) -> &'static str {
     way_out_for(config.change_approval == crate::config::Approval::Branch)
 }
 
-/// The most characters of the first changed line that the message of SD943
-/// shows.
+/// The most characters of the differing part of a line that the message of
+/// SD943 shows (ADR 0058).
 pub const SHOWN: usize = 200;
+
+/// The characters of a changed line that the message shows before the first
+/// character that differs, and after the last one (ADR 0058).
+const CONTEXT: usize = 40;
 
 /// The lines of a body, each with its line in the file (from 1).
 #[derive(Debug, PartialEq, Eq)]
@@ -43,6 +47,12 @@ pub struct Body {
     /// blank line or a line break changes no line of `lines`, but it can change
     /// what the parser reads, and so it changes this list.
     pub read: Vec<(u32, String)>,
+    /// Each task of `lines`: its first line, the item as it is in the file, from
+    /// the start of its first line, and the text that the parser gives for it.
+    /// `first_change` reads them to name the line of a task that changed.
+    tasks: Vec<(u32, String, String)>,
+    /// The labels of `[change] free-task-fields`.
+    free: Vec<String>,
 }
 
 /// The body of `text` in the form that SD943 compares:
@@ -50,12 +60,13 @@ pub struct Body {
 /// - no front matter, so a field is no text, but the `class`, which the gate reads;
 /// - no end of line, no space at the end of a line and no blank line;
 /// - the task box of an item of `Order` is never ticked, and the labels `Skip:`
-///   and `Actual:` of a task are cut with their values;
+///   and `Actual:` of a task, and the labels of `fields` (`[change]
+///   free-task-fields`), are cut with their values;
 /// - no prose of a section `Deviations` or `Lessons`, up to the next heading of
 ///   level 1 or 2, and no deviation; a list that a command reads (`Delta`,
 ///   `Files` and the others), wherever it stands, stays;
 /// - no destination of a link, as `spec-dna mv` rewrites it.
-pub fn body(text: &str) -> Body {
+pub fn body(text: &str, fields: &[String]) -> Body {
     let start = frontmatter::split(text).map_or(0, |(_, off)| off);
     let parsed = parse::parse(text);
     let mut tasks: Vec<_> = parsed
@@ -122,6 +133,7 @@ pub fn body(text: &str) -> Body {
     let mut offset = start;
     let first = 1 + text[..start].matches('\n').count() as u32;
     let mut skip_to = 0;
+    let mut task_src = Vec::new();
     for (n, raw) in (first..).zip(text[start..].split_inclusive('\n')) {
         let from = offset;
         offset += raw.len();
@@ -135,7 +147,8 @@ pub fn body(text: &str) -> Body {
             .find(|i| (from..offset).contains(&(i.range.start as usize)))
         {
             skip_to = item.range.end as usize;
-            lines.push((n, task_form(&text[from..skip_to], &item.text)));
+            lines.push((n, task_form(&text[from..skip_to], &item.text, fields)));
+            task_src.push((n, text[from..skip_to].to_string(), item.text.clone()));
             continue;
         }
         lines.push((n, raw.trim_end().to_string()));
@@ -155,9 +168,14 @@ pub fn body(text: &str) -> Body {
         .filter(|i| i.section != ItemSection::Deviations)
         .collect();
     items.sort_by_key(|i| i.range.start);
-    let read = items.into_iter().map(|i| (i.line, item_form(i))).collect();
+    let read = items
+        .into_iter()
+        .map(|i| (i.line, item_form(i, fields)))
+        .collect();
     Body {
         read,
+        tasks: task_src,
+        free: fields.to_vec(),
         lines: cut
             .into_iter()
             .enumerate()
@@ -169,7 +187,7 @@ pub fn body(text: &str) -> Body {
 }
 
 /// The form of an item that a command reads (see [`Body::read`]).
-fn item_form(item: &parse::ListItem) -> String {
+fn item_form(item: &parse::ListItem, free: &[String]) -> String {
     let one_line = |t: &str| {
         parse::strip_link_destinations(t)
             .split_whitespace()
@@ -177,6 +195,18 @@ fn item_form(item: &parse::ListItem) -> String {
             .join(" ")
     };
     let mut form = format!("{} ", item.section as u8);
+    // A free field also ends the value before it, so the reader of the task
+    // gets the text without the field.
+    let cut;
+    let item = if free.is_empty() {
+        item
+    } else {
+        cut = parse::ListItem {
+            text: change::without_work_labels(&item.text, free),
+            ..item.clone()
+        };
+        &cut
+    };
     let task = (item.section == ItemSection::Order && item.task.is_some())
         .then(|| change::parse_task(item))
         .flatten();
@@ -184,7 +214,7 @@ fn item_form(item: &parse::ListItem) -> String {
         Some(t) => {
             // The labels come from the text of the file, before the cut of the
             // links, as the reader of tasks takes them.
-            form.push_str(&one_line(&change::without_work_labels(&item.text)));
+            form.push_str(&one_line(&change::without_work_labels(&item.text, free)));
             // A link in `Files:` or `Verify:` has the destination that `mv`
             // rewrites, so the cut applies to the values too.
             let cut = |v: &Option<String>| v.as_deref().map(one_line);
@@ -217,7 +247,7 @@ fn item_form(item: &parse::ListItem) -> String {
 /// The form of a task: the box is open, the work labels are cut, and the
 /// spaces are single. `whole` is the item as it is in the file, from the start
 /// of its first line, and `text` is the text that the parser gives for it.
-fn task_form(whole: &str, text: &str) -> String {
+fn task_form(whole: &str, text: &str, free: &[String]) -> String {
     let (before, after) = match whole.find(text).filter(|_| !text.is_empty()) {
         Some(i) => (&whole[..i], &whole[i + text.len()..]),
         None => (whole, ""),
@@ -229,52 +259,152 @@ fn task_form(whole: &str, text: &str) -> String {
         .map(str::to_string)
         .unwrap_or_default();
     let indent = &before[..before.len() - before.trim_start().len()];
-    let cut = change::without_work_labels(text);
+    let cut = change::without_work_labels(text, free);
     let joined = format!("{cut} {after}");
     let words: Vec<&str> = joined.split_whitespace().collect();
     format!("{indent}{marker} [ ] {}", words.join(" "))
 }
 
 /// The first place where `head` differs from `approved`: the line of `head`
-/// (or of the last line, if the head lost lines) and the text of the line that
-/// changed. The text is the line of the head that is new, or the line of the
-/// approved text that the head lost. `None` if the bodies are the same.
+/// and the text that the message shows (ADR 0058). `None` if the bodies are the
+/// same.
+///
+/// - A line that changed: the line of the head, and the part of it that
+///   differs from the approved line ([`window`]). A task is one line of the
+///   body, so for a task the line is the first one of its text that differs.
+/// - A line that the head added: the line, and its first characters.
+/// - A line that the head lost: the line that stands in its place, or the last
+///   one of the head, and the approved line.
 pub fn first_change(approved: &Body, head: &Body) -> Option<(u32, String)> {
-    let mut i = 0;
-    while i < approved.lines.len() && i < head.lines.len() && approved.lines[i].1 == head.lines[i].1
-    {
-        i += 1;
-    }
-    if i == approved.lines.len() && i == head.lines.len() {
+    let (a, h) = (&approved.lines, &head.lines);
+    let i = a.iter().zip(h).take_while(|(x, y)| x.1 == y.1).count();
+    if i == a.len() && i == h.len() {
         // The same lines: the parser can still read other items from them.
         let k = (0..approved.read.len().max(head.read.len()))
             .find(|&k| approved.read.get(k).map(|r| &r.1) != head.read.get(k).map(|r| &r.1))?;
         return Some(match head.read.get(k) {
             Some((n, f)) => (
                 *n,
-                format!("(what a command reads from this line changed) {f}"),
+                format!("(what a command reads from this line changed) {}", clip(f)),
             ),
             None => (
                 head.read.last().map_or(1, |r| r.0),
                 format!(
                     "(an item that a command reads is gone) {}",
-                    approved.read[k].1
+                    clip(&approved.read[k].1)
                 ),
             ),
         });
     }
-    match head.lines.get(i) {
-        // A line that the head has and the approved text does not.
-        Some((n, l)) => Some((*n, l.clone())),
-        // The head ends: it lost the line of the approved text.
-        None => Some((
-            head.lines.last().map_or(1, |l| l.0),
-            format!(
-                "(a line of the approved text is gone) {}",
-                approved.lines[i].1
-            ),
-        )),
+    let same = |x: &[(u32, String)], y: &[(u32, String)]| {
+        x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.1 == q.1)
+    };
+    // The line where a lost line stood: the line that took its place.
+    let gone = |l: &str| {
+        let line = h.get(i).map_or_else(|| last_line(head), |x| x.0);
+        (
+            line,
+            format!("(a line of the approved text is gone) {}", clip(l)),
+        )
+    };
+    // A block of lines that the head adds or loses: the rest of the body is the
+    // same.
+    if h.len() > a.len() && same(&h[h.len() - (a.len() - i)..], &a[i..]) {
+        return Some((h[i].0, clip(&h[i].1)));
     }
+    if a.len() > h.len() && same(&a[a.len() - (h.len() - i)..], &h[i..]) {
+        return Some(gone(&a[i].1));
+    }
+    // The lines at `i` both exist here: the cases above take a block at the end.
+    let (Some(x), Some(y)) = (a.get(i), h.get(i)) else {
+        return None;
+    };
+    let line = match (
+        approved.tasks.iter().find(|t| t.0 == x.0),
+        head.tasks.iter().find(|t| t.0 == y.0),
+    ) {
+        (Some(old), Some(new)) => task_line(old, new, &head.free),
+        _ => y.0,
+    };
+    Some((line, window(&x.1, &y.1)))
+}
+
+/// The last line of the body of `head`: for a task, its last line of the file.
+fn last_line(head: &Body) -> u32 {
+    let Some(&(n, _)) = head.lines.last() else {
+        return 1;
+    };
+    match head.tasks.iter().find(|t| t.0 == n) {
+        Some((_, whole, _)) => n + whole.trim_end().matches('\n').count() as u32,
+        None => n,
+    }
+}
+
+/// The first line of the task `new` whose text, up to it, is not the start of the
+/// form of the task `old`. If the text of `new` is only a start of `old`, the
+/// last line of `new`. A free edit before it does not count, as the forms cut it.
+fn task_line(old: &(u32, String, String), new: &(u32, String, String), free: &[String]) -> u32 {
+    let form =
+        |whole: &str, text: &str| parse::strip_link_destinations(&task_form(whole, text, free));
+    let target = form(&old.1, &old.2);
+    // The first byte of the text in the item, so that a start of the item keeps
+    // the text up to the end of the line.
+    let whole = new.1.trim_end();
+    let at = whole.find(&new.2).filter(|_| !new.2.is_empty());
+    let ends: Vec<usize> = whole
+        .match_indices('\n')
+        .map(|(k, _)| k + 1)
+        .chain(Some(whole.len()))
+        .collect();
+    for (j, &end) in ends.iter().enumerate() {
+        let part = match at {
+            Some(k) => &whole[k..end.max(k).min(k + new.2.len())],
+            None => "",
+        };
+        let f = form(&whole[..end], part);
+        let is_start =
+            target.starts_with(&f) && target[f.len()..].chars().next().is_none_or(|c| c == ' ');
+        if !is_start {
+            return new.0 + j as u32;
+        }
+    }
+    new.0 + ends.len().saturating_sub(1) as u32
+}
+
+/// The first `SHOWN` characters of `text`, with `...` if it is longer.
+fn clip(text: &str) -> String {
+    let mut chars = text.chars();
+    let shown: String = chars.by_ref().take(SHOWN).collect();
+    if chars.next().is_some() {
+        format!("{shown}...")
+    } else {
+        shown
+    }
+}
+
+/// The part of `head` that differs from `approved`, with `CONTEXT` characters
+/// before it and after it. The cut is at a character, and `...` marks it. A
+/// differing part of more than `SHOWN` characters is cut, and no context follows.
+fn window(approved: &str, head: &str) -> String {
+    let (a, h): (Vec<char>, Vec<char>) = (approved.chars().collect(), head.chars().collect());
+    let start = a.iter().zip(&h).take_while(|(x, y)| x == y).count();
+    let tail = a[start..]
+        .iter()
+        .rev()
+        .zip(h[start..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let from = start.saturating_sub(CONTEXT);
+    let stop = h.len() - tail;
+    let (end, cut) = if stop - start > SHOWN {
+        (start + SHOWN, true)
+    } else {
+        ((stop + CONTEXT).min(h.len()), false)
+    };
+    let part: String = h[from..end].iter().collect();
+    let before = if from > 0 { "..." } else { "" };
+    let after = if cut || end < h.len() { "..." } else { "" };
+    format!("{before}{part}{after}")
 }
 
 /// The count of the lines that differ between `approved` and `head`. A line
@@ -316,6 +446,11 @@ pub fn changed_count(approved: &Body, head: &Body) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The body with no free field of `[change] free-task-fields`.
+    fn body(text: &str) -> Body {
+        super::body(text, &[])
+    }
 
     #[test]
     fn the_count_of_changed_lines_counts_a_replaced_line_once() {
@@ -689,5 +824,38 @@ mod tests {
         let (n, line) = first_change(&a, &b).unwrap();
         assert_eq!(line, "- None. A risk.");
         assert_eq!(n, 19);
+    }
+
+    #[test]
+    fn the_window_keeps_40_characters_of_context_and_cuts_at_characters() {
+        // The part that differs: the 1 character `B`.
+        let line = |mid: &str| format!("{}{mid}{}", "\u{e9}".repeat(50), "\u{fc}".repeat(50));
+        let shown = window(&line("A"), &line("B"));
+        assert_eq!(
+            shown,
+            format!("...{}B{}...", "\u{e9}".repeat(40), "\u{fc}".repeat(40))
+        );
+        // A line that fits in the window has no mark.
+        assert_eq!(window("one two", "one 2 two"), "one 2 two");
+        // A part of more than 200 characters is cut, with no context after it.
+        let long = "z".repeat(300);
+        assert_eq!(window("x", &long), format!("{}...", "z".repeat(200)));
+        // A line that lost its end: the context before the cut.
+        assert_eq!(window("ab cd", "ab"), "ab");
+    }
+
+    #[test]
+    fn a_line_in_the_middle_of_a_task_is_named() {
+        let plan = |mid: &str| {
+            format!(
+                "---\nstatus: approved\n---\n# T\n\n## Order\n\n- [ ] t1: Do it.\n  Files: `a.rs`.\n  Verify: {mid}.\n- [ ] t2: Next. Files: `a.rs`. Verify: ok.\n"
+            )
+        };
+        let (n, _) = first_change(&body(&plan("it works")), &body(&plan("it fails"))).unwrap();
+        assert_eq!(n, 10);
+        // A tick on the first line is free, and does not move the line.
+        let ticked = plan("it fails").replace("- [ ] t1", "- [x] t1");
+        let (n, _) = first_change(&body(&plan("it works")), &body(&ticked)).unwrap();
+        assert_eq!(n, 10);
     }
 }

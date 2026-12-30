@@ -149,7 +149,7 @@ fn a_line_added_to_an_approved_spec_is_a_finding() {
     });
     let line = one(&r);
     assert!(line.starts_with(&format!("{SPEC}:")), "{line}");
-    assert!(line.contains("warning SD943 approved-edited"), "{line}");
+    assert!(line.contains("error SD943 approved-edited"), "{line}");
 }
 
 #[test]
@@ -373,10 +373,10 @@ fn a_draft_and_a_change_that_has_no_approval_get_no_finding() {
     none(&r);
 }
 
-// Rule 6: the severity.
+// Rule 6: the severity (ADR 0058).
 
 #[test]
-fn the_finding_is_a_warning_in_each_profile_and_a_key_makes_it_an_error() {
+fn the_finding_is_an_error_in_standard_and_strict_and_a_warning_in_lite() {
     let edit_spec = |r: &Repo| {
         edit(r, SPEC, |t| {
             format!("{t}\nRule 2: a rule that nobody approved.\n")
@@ -384,7 +384,11 @@ fn the_finding_is_a_warning_in_each_profile_and_a_key_makes_it_an_error() {
     };
     // `strict` reads the approvals of the base only, so its fixture has the
     // approval in the base commit.
-    for profile in ["lite", "standard", "strict"] {
+    for (profile, severity, exit) in [
+        ("lite", "warning", 0),
+        ("standard", "error", 1),
+        ("strict", "error", 1),
+    ] {
         let r = if profile == "strict" {
             based(&config(profile, "approval = \"base\"\n", ""))
         } else {
@@ -394,10 +398,28 @@ fn the_finding_is_a_warning_in_each_profile_and_a_key_makes_it_an_error() {
         };
         edit_spec(&r);
         let (code, lines, out) = found(&r);
-        assert_eq!(code, 0, "{profile}: {out}");
-        assert!(lines[0].contains("warning SD943"), "{profile}: {out}");
+        assert_eq!(code, exit, "{profile}: {out}");
+        assert!(
+            lines[0].contains(&format!("{severity} SD943")),
+            "{profile}: {out}"
+        );
     }
-    let r = start(&config("standard", BRANCH, "SD943 = \"error\""));
+}
+
+#[test]
+fn a_key_of_rules_sets_the_severity_of_the_finding() {
+    let edit_spec = |r: &Repo| {
+        edit(r, SPEC, |t| {
+            format!("{t}\nRule 2: a rule that nobody approved.\n")
+        });
+    };
+    let r = start(&config("standard", BRANCH, "SD943 = \"warning\""));
+    approved_flow(&r);
+    edit_spec(&r);
+    let (code, lines, out) = found(&r);
+    assert_eq!(code, 0, "{out}");
+    assert!(lines[0].contains("warning SD943"), "{out}");
+    let r = start(&config("lite", BRANCH, "SD943 = \"error\""));
     approved_flow(&r);
     edit_spec(&r);
     let (code, lines, out) = found(&r);
@@ -958,7 +980,7 @@ fn a_merge_of_the_base_keeps_the_finding() {
     r.git(&["merge", "-q", "--no-ff", "-m", "merge main", "main"]);
     edit(&r, SPEC, spec_rule);
     let (code, lines, out) = found(&r);
-    assert_eq!(code, 0, "{out}");
+    assert_eq!(code, 1, "{out}");
     assert_eq!(lines.len(), 1, "{out}");
 }
 
@@ -1047,4 +1069,423 @@ fn the_test_merge_of_a_code_host_does_not_hide_an_edit() {
         "feature",
     ]);
     assert!(lines[0].contains(&sha[..7]), "{}", lines[0]);
+}
+
+// ADR 0058: the line, the shown text and the free task fields.
+
+/// The number of the line of `needle` in the file at `path`, from 1.
+fn line_of(r: &Repo, path: &str, needle: &str) -> usize {
+    r.read(path)
+        .lines()
+        .position(|l| l.contains(needle))
+        .unwrap_or_else(|| panic!("no line with `{needle}`"))
+        + 1
+}
+
+/// The line that the finding names.
+fn named(line: &str, path: &str) -> usize {
+    line.strip_prefix(&format!("{path}:"))
+        .and_then(|rest| rest.split(':').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("no line number: {line}"))
+}
+
+/// The text after `the first change is `, up to the closing mark.
+fn first_change(line: &str) -> &str {
+    let rest = line
+        .split("the first change is `")
+        .nth(1)
+        .expect("a change");
+    rest.split("`; ").next().expect("an end")
+}
+
+/// A plan with a task of 3 lines: its first line is the line `t1`.
+fn long_plan(text: &str) -> String {
+    format!(
+        "---\nstatus: approved\n---\n# Valve timeout\n\n## Files\n\n- `src/valves.py` The valves.\n\n## Order\n\n- [ ] t1: Close the valve.\n  Files: `src/valves.py`.\n  Verify: {text}.\n- [ ] t2: Check it. Files: `src/valves.py`. Verify: the check passes.\n\n## Risks\n\n- A slow sensor.\n"
+    )
+}
+
+fn plan_flow(plan_text: &dyn Fn(&str) -> String) -> Repo {
+    let r = start(&config("standard", BRANCH, ""));
+    step(&r, AGENT, "intent draft", &[(INTENT, &intent("draft"))]);
+    step(
+        &r,
+        APPROVER,
+        "approve intent",
+        &[(INTENT, &intent("accepted"))],
+    );
+    step(&r, AGENT, "spec draft", &[(SPEC, &spec("draft"))]);
+    step(&r, APPROVER, "approve spec", &[(SPEC, &spec("approved"))]);
+    step(&r, AGENT, "plan draft", &[(PLAN, &plan_text("draft"))]);
+    step(
+        &r,
+        APPROVER,
+        "approve plan",
+        &[(PLAN, &plan_text("approved"))],
+    );
+    r
+}
+
+#[test]
+fn a_change_in_a_later_line_of_a_task_names_that_line() {
+    let r = plan_flow(&|status| long_plan("the test passes").replace("approved", status));
+    let t1 = line_of(&r, PLAN, "t1: Close");
+    // The change is in the 3rd line of the task, and a tick is on its 1st line.
+    edit(&r, PLAN, |t| {
+        t.replace("- [ ] t1", "- [x] t1")
+            .replace("the test passes.", "the test passes and more.")
+    });
+    let line = one(&r);
+    assert_eq!(named(&line, PLAN), t1 + 2, "{line}");
+    assert!(line.contains("the test passes and more."), "{line}");
+    // The change is in the 2nd line.
+    let r = plan_flow(&|status| long_plan("the test passes").replace("approved", status));
+    edit(&r, PLAN, |t| {
+        t.replace("Files: `src/valves.py`.\n", "Files: `src/other.py`.\n")
+    });
+    assert_eq!(named(&one(&r), PLAN), t1 + 1);
+    // The change is in the 1st line.
+    let r = plan_flow(&|status| long_plan("the test passes").replace("approved", status));
+    edit(&r, PLAN, |t| {
+        t.replace("Close the valve.", "Open the valve.")
+    });
+    assert_eq!(named(&one(&r), PLAN), t1);
+}
+
+#[test]
+fn a_free_edit_before_the_change_in_a_task_does_not_move_the_line() {
+    let r = plan_flow(&|status| long_plan("the test passes").replace("approved", status));
+    let t1 = line_of(&r, PLAN, "t1: Close");
+    edit(&r, PLAN, |t| {
+        t.replace(
+            "  Files: `src/valves.py`.\n",
+            "  Actual: 2.5. Files: `src/valves.py`.\n",
+        )
+        .replace("the test passes.", "the test fails.")
+    });
+    assert_eq!(named(&one(&r), PLAN), t1 + 2);
+}
+
+#[test]
+fn a_task_that_lost_its_last_line_names_its_last_line() {
+    let r = plan_flow(&|status| long_plan("the test passes").replace("approved", status));
+    let t1 = line_of(&r, PLAN, "t1: Close");
+    edit(&r, PLAN, |t| t.replace("\n  Verify: the test passes.", ""));
+    assert_eq!(named(&one(&r), PLAN), t1 + 1);
+}
+
+/// A spec of 70 lines: line `n` is `Rule n`.
+fn long_spec(status: &str) -> String {
+    let mut t = format!(
+        "---\nstatus: {status}\n---\n# Valve timeout\n\n## Delta\n\nNone. The rule is in this file.\n\n"
+    );
+    for n in 1..=60 {
+        t.push_str(&format!(
+            "Rule {n}: the controller closes the valve of bed {n}.\n"
+        ));
+    }
+    t
+}
+
+fn spec_flow(crlf: bool) -> Repo {
+    let text = |status: &str| {
+        let t = long_spec(status);
+        if crlf { t.replace('\n', "\r\n") } else { t }
+    };
+    let r = start(&config("standard", BRANCH, ""));
+    step(&r, AGENT, "intent draft", &[(INTENT, &intent("draft"))]);
+    step(
+        &r,
+        APPROVER,
+        "approve intent",
+        &[(INTENT, &intent("accepted"))],
+    );
+    step(&r, AGENT, "spec draft", &[(SPEC, &text("draft"))]);
+    step(&r, APPROVER, "approve spec", &[(SPEC, &text("approved"))]);
+    r
+}
+
+/// A named edit of the text, and the line that the finding must name.
+type Case = (&'static str, Box<dyn Fn(&str) -> String>, usize);
+
+#[test]
+fn the_line_is_the_line_of_the_file_as_an_editor_shows_it() {
+    for crlf in [false, true] {
+        let eol = if crlf { "\r\n" } else { "\n" };
+        let cases: [Case; 6] = [
+            (
+                "the first line of the body",
+                Box::new(|t| t.replace("# Valve timeout", "# Valve timeouts")),
+                4,
+            ),
+            (
+                "a line in the middle",
+                Box::new(|t| {
+                    t.replace("closes the valve of bed 30.", "closes the valve of bed 31.")
+                }),
+                9 + 30,
+            ),
+            (
+                "the last line",
+                Box::new(|t| t.replace("of bed 60.", "of bed 61.")),
+                9 + 60,
+            ),
+            (
+                "a line that is added",
+                Box::new(|t| t.replace("Rule 40: ", "Rule 39b: new.\nRule 40: ")),
+                9 + 40,
+            ),
+            (
+                "a line that is removed",
+                Box::new(|t| {
+                    t.replace("Rule 40: the controller closes the valve of bed 40.\n", "")
+                }),
+                9 + 40,
+            ),
+            (
+                "a line that is added at the end",
+                Box::new(|t| format!("{t}Rule 61: the last.\n")),
+                9 + 61,
+            ),
+        ];
+        for (what, f, want) in cases {
+            let r = spec_flow(crlf);
+            edit(&r, SPEC, |t| {
+                let lf = t.replace("\r\n", "\n");
+                let out = f(&lf);
+                if crlf { out.replace('\n', "\r\n") } else { out }
+            });
+            let line = one(&r);
+            assert_eq!(
+                named(&line, SPEC),
+                want,
+                "{what} (crlf {crlf}, {eol:?}): {line}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_change_of_blank_lines_only_names_the_next_line_of_the_body() {
+    let r = spec_flow(false);
+    // 2 blank lines come before the rule, so a line that the body has does not move.
+    edit(&r, SPEC, |t| t.replace("Rule 10: ", "\n\nRule 10: new. "));
+    let line = one(&r);
+    assert_eq!(named(&line, SPEC), 9 + 10 + 2, "{line}");
+}
+
+/// The finding for a spec that has `old` as its last line, when `f` edits the
+/// file.
+fn edited_last_line(old: &str, f: impl Fn(&str) -> String) -> String {
+    let r = start(&config("standard", BRANCH, ""));
+    let text = |status: &str| format!("{}{old}\n", long_spec(status));
+    step(&r, AGENT, "intent draft", &[(INTENT, &intent("draft"))]);
+    step(
+        &r,
+        APPROVER,
+        "approve intent",
+        &[(INTENT, &intent("accepted"))],
+    );
+    step(&r, AGENT, "spec draft", &[(SPEC, &text("draft"))]);
+    step(&r, APPROVER, "approve spec", &[(SPEC, &text("approved"))]);
+    edit(&r, SPEC, f);
+    one(&r)
+}
+
+#[test]
+fn a_change_at_the_end_of_a_long_line_shows_the_end_with_40_characters_before_it() {
+    let old = format!("Rule 61: {}END", "a".repeat(100));
+    let msg = edited_last_line(&old, |t| t.replace(&old, &format!("{old} Tail.")));
+    let want = format!("...{}END Tail.", "a".repeat(37));
+    assert_eq!(first_change(&msg), want, "{msg}");
+    assert_eq!(named(&msg, SPEC), 9 + 61, "{msg}");
+}
+
+#[test]
+fn a_change_in_the_middle_shows_40_characters_on_each_side() {
+    let (x, y) = ("x".repeat(100), "y".repeat(100));
+    let old = format!("Rule 61: {x}MID{y}");
+    let msg = edited_last_line(&old, |t| t.replace("MID", "MIDDLE"));
+    let want = format!("...{}MIDDLE{}...", "x".repeat(37), "y".repeat(40));
+    // The part that differs is `DLE`: the 40 characters before it end with `MID`.
+    assert_eq!(first_change(&msg), want, "{msg}");
+}
+
+#[test]
+fn the_window_cuts_at_a_character_and_not_at_a_byte() {
+    let old = format!(
+        "Rule 61: {}A{}",
+        "\u{e9}".repeat(60),
+        "\u{fc}\u{1f600}".repeat(30)
+    );
+    let msg = edited_last_line(&old, |t| t.replace('A', "B"));
+    let want = format!(
+        "...{}B{}...",
+        "\u{e9}".repeat(40),
+        "\u{fc}\u{1f600}".repeat(20)
+    );
+    assert_eq!(first_change(&msg), want, "{msg}");
+}
+
+#[test]
+fn a_line_that_is_shorter_than_the_window_is_shown_whole() {
+    let msg = edited_last_line("Rule 61: short.", |t| t.replace("short.", "short!"));
+    assert_eq!(first_change(&msg), "Rule 61: short!", "{msg}");
+}
+
+#[test]
+fn a_part_that_differs_and_is_longer_than_200_characters_is_cut() {
+    let msg = edited_last_line("Rule 61: a.", |t| {
+        t.replace("Rule 61: a.", &format!("Rule 61: {}", "z".repeat(300)))
+    });
+    assert_eq!(
+        first_change(&msg),
+        format!("Rule 61: {}...", "z".repeat(200)),
+        "{msg}"
+    );
+}
+
+#[test]
+fn an_added_line_shows_its_first_200_characters_and_a_lost_line_shows_the_approved_line() {
+    let r = spec_flow(false);
+    let added = format!("Rule 41: {}", "q".repeat(300));
+    edit(&r, SPEC, |t| {
+        t.replace("Rule 41: ", &format!("{added}\nRule 41: "))
+    });
+    let msg = one(&r);
+    assert_eq!(first_change(&msg), format!("{}...", &added[..200]), "{msg}");
+    assert_eq!(named(&msg, SPEC), 9 + 41, "{msg}");
+    let r = spec_flow(false);
+    edit(&r, SPEC, |t| {
+        t.replace("Rule 41: the controller closes the valve of bed 41.\n", "")
+    });
+    let msg = one(&r);
+    assert_eq!(
+        first_change(&msg),
+        "(a line of the approved text is gone) Rule 41: the controller closes the valve of bed 41.",
+        "{msg}"
+    );
+    assert_eq!(named(&msg, SPEC), 9 + 41, "{msg}");
+}
+
+#[test]
+fn a_block_of_added_or_lost_lines_names_its_first_line() {
+    let r = spec_flow(false);
+    edit(&r, SPEC, |t| {
+        t.replace(
+            "Rule 41: ",
+            "Rule 40b: first.\nRule 40c: second.\nRule 41: ",
+        )
+    });
+    let msg = one(&r);
+    assert_eq!(first_change(&msg), "Rule 40b: first.", "{msg}");
+    assert_eq!(named(&msg, SPEC), 9 + 41, "{msg}");
+    assert!(msg.contains("2 lines differ"), "{msg}");
+    let r = spec_flow(false);
+    edit(&r, SPEC, |t| {
+        t.replace("Rule 41: the controller closes the valve of bed 41.\n", "")
+            .replace("Rule 42: the controller closes the valve of bed 42.\n", "")
+    });
+    let msg = one(&r);
+    assert_eq!(
+        first_change(&msg),
+        "(a line of the approved text is gone) Rule 41: the controller closes the valve of bed 41.",
+        "{msg}"
+    );
+    assert_eq!(named(&msg, SPEC), 9 + 41, "{msg}");
+}
+
+/// A plan whose task has a field `Notes:` and, at its end, a field `State:`.
+/// `Notes:` is no label of a task, so its text is part of the value of `Verify:`.
+fn state_plan(status: &str, state: &str, notes: &str) -> String {
+    format!(
+        "---\nstatus: {status}\n---\n# Valve timeout\n\n## Files\n\n- `src/valves.py` The valves.\n\n## Order\n\n- [ ] t1: Close the valve. Files: `src/valves.py`. Verify: the test passes. Notes: {notes}. State: {state}.\n\n## Risks\n\n- A slow sensor.\n"
+    )
+}
+
+fn state_flow(keys: &str) -> Repo {
+    let r = start(&config("standard", &format!("{BRANCH}{keys}"), ""));
+    step(&r, AGENT, "intent draft", &[(INTENT, &intent("draft"))]);
+    step(
+        &r,
+        APPROVER,
+        "approve intent",
+        &[(INTENT, &intent("accepted"))],
+    );
+    step(&r, AGENT, "spec draft", &[(SPEC, &spec("draft"))]);
+    step(&r, APPROVER, "approve spec", &[(SPEC, &spec("approved"))]);
+    step(
+        &r,
+        AGENT,
+        "plan draft",
+        &[(PLAN, &state_plan("draft", "todo", "a"))],
+    );
+    step(
+        &r,
+        APPROVER,
+        "approve plan",
+        &[(PLAN, &state_plan("approved", "todo", "a"))],
+    );
+    r
+}
+
+#[test]
+fn an_edit_of_a_state_field_is_a_finding_by_default() {
+    let r = state_flow("");
+    edit(&r, PLAN, |t| t.replace("State: todo", "State: doing"));
+    let line = one(&r);
+    assert_eq!(named(&line, PLAN), 12, "{line}");
+}
+
+#[test]
+fn a_listed_field_is_free_when_the_base_lists_it_too() {
+    let r = state_flow("free-task-fields = [\"State:\"]\n");
+    edit(&r, PLAN, |t| t.replace("State: todo", "State: doing"));
+    none(&r);
+    // Another field is still compared.
+    edit(&r, PLAN, |t| t.replace("Notes: a.", "Notes: b."));
+    let line = one(&r);
+    assert_eq!(named(&line, PLAN), 12, "{line}");
+}
+
+#[test]
+fn a_field_in_the_middle_of_a_task_ends_at_the_next_label() {
+    let r = state_flow("free-task-fields = [\"State:\"]\n");
+    // The text after the field and before `Verify:` is no part of the field.
+    edit(&r, PLAN, |t| {
+        t.replace(
+            "Files: `src/valves.py`. Verify:",
+            "State: later. Files: `src/valves.py`. Verify:",
+        )
+    });
+    none(&r);
+    edit(&r, PLAN, |t| {
+        t.replace("the test passes.", "the test fails.")
+    });
+    assert_eq!(named(&one(&r), PLAN), 12);
+}
+
+#[test]
+fn a_key_that_only_the_head_has_frees_nothing() {
+    let r = state_flow("");
+    let cfg = r.read("spec-dna.toml");
+    let with_key = cfg.replace(
+        "gate = \"block\"\n",
+        "gate = \"block\"\nfree-task-fields = [\"State:\"]\n",
+    );
+    assert_ne!(cfg, with_key);
+    step(&r, AGENT, "key", &[("spec-dna.toml", &with_key)]);
+    edit(&r, PLAN, |t| t.replace("State: todo", "State: doing"));
+    let line = one(&r);
+    assert_eq!(named(&line, PLAN), 12, "{line}");
+}
+
+#[test]
+fn the_list_does_not_free_a_label_in_a_code_span_or_in_the_middle_of_a_word() {
+    let r = state_flow("free-task-fields = [\"State:\"]\n");
+    edit(&r, PLAN, |t| {
+        t.replace("Notes: a.", "Notes: a. `State: x` and XState: y")
+    });
+    one(&r);
 }
