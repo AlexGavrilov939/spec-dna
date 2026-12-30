@@ -845,7 +845,9 @@ fn an_edit_before_the_merge_is_a_finding_and_a_merge_alone_is_none() {
     merge_side(&r);
     none(&r);
     let r = flow();
-    edit(&r, PLAN, |t| format!("{t}\n- A risk that nobody approved.\n"));
+    edit(&r, PLAN, |t| {
+        format!("{t}\n- A risk that nobody approved.\n")
+    });
     merge_side(&r);
     assert!(one(&r).starts_with(&format!("{PLAN}:")));
 }
