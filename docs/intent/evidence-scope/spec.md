@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A report goes stale only when its own sources change: spec
 
@@ -15,7 +15,7 @@ Rule 3 (the scoped hash): the hash covers the scope globs (sorted, with no dupli
 
 Rule 4 (the stamp): a stamp of a scoped report has the line `scope <id>`, and its `tree` is the scoped hash. A stamp of a report with no scope has no such line. SD614 reports a stamp of the wrong kind in both directions, a changed scope id, and a changed scoped hash.
 
-Rule 5 (the output): `evidence stamp` and `evidence run` print one line for each stamped report: `scope <n> path(s) matched by [[evidence.scope]] #<i>` or `whole tree`. With `--json`, each report has the field `scope`. A scope that matches 0 paths gives a warning on stderr.
+Rule 5 (the output): `evidence stamp` and `evidence run` print one line for each stamped report: `scope <n> path(s) matched by [[evidence.scope]] #<i>` or `whole tree`. With `--json`, each report has the field `scope`. A scope glob that matches no path gives a warning on stderr, also next to a glob that matches. The warning does not change the exit code.
 
 Rule 6 (the reuse): for a scoped report, `evidence stamp` finds evidence of reuse (SD622) with the scoped hash and the newest scope path. R1 needs the same scope id in the old stamp.
 
@@ -35,8 +35,8 @@ Rule 8 (the config change): a change of `[[evidence.scope]]` counts as a change 
 ## Concerns
 
 - [x] A scope that leaves out the test file of a case makes the report fresh after an edit of that test. Resolved: the docs name it as a limit, and the commands warn for a case with a `file`.
-- [x] A scope that matches no path never goes stale by an edit. Resolved: a warning on stderr names it.
-- [x] 0.10.4 cannot read a scoped stamp (SD615). Resolved: the docs say so.
+- [x] A scope glob that matches no path adds nothing to the stamp. Resolved: a warning on stderr names each such glob. The glob `./src/**` and a glob with braces never match, and the docs say so.
+- [x] 0.10.4 does not run on a tree with the table (exit code 3, unknown key), and reads a scoped stamp alone as unreadable (SD615). Resolved: the docs say so.
 - [x] A path that git does not track does not count, so a plain move into a scope shows only after `git add`. Resolved: the same rule holds for the whole tree, and the docs say so.
 
 ## Open questions
