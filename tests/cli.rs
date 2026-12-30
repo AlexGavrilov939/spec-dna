@@ -5271,7 +5271,7 @@ fn init_asks_on_a_terminal() {
         "11. CI step (github, gitlab, none), hook (pre-commit, husky, lefthook, none) and base branch [github, pre-commit, main]: ",
         "12. Agent harness (none, lean, full) [lean]: ",
         "12. Harness parts (skills=<names or none> review-md=<true or false> protect-tests=<fix-branches, always or off>) [skills=brainstorm,specify,clarify,write-plan,execute,tdd,review,verify,finish,debug,post-mortem review-md=true protect-tests=fix-branches]: ",
-        "13. Models (role=model[:effort] ...) [orchestrator=opus:xhigh advisor=fable verifier=opus:high acceptor=opus:high researcher=haiku:high helper=haiku implementer=sonnet:high code-simplifier=sonnet:high]: ",
+        "13. Models (role=model[:effort] ...) [orchestrator=opus:xhigh verifier=opus:high acceptor=opus:high researcher=haiku:high helper=haiku implementer=sonnet:high code-simplifier=sonnet:high]: ",
         "14. Evals (none, skeleton) [skeleton]: ",
         "Agent harness: full (for Claude Code)",
         "  create .claude/agents/verifier.md (agent verifier: sonnet, medium)",
@@ -6042,7 +6042,7 @@ fn init_preview_shows_how_each_answer_was_applied() {
         "  10. agent adapters: skill (changed from agents-md, claude-md, skill) -> .claude/skills/spec-dna/SKILL.md",
         "  11. CI step, hook and base branch: none, none, main (default, writes nothing)",
         "  12. agent harness: lean (default) -> [harness] level = \"lean\", ",
-        "  13. harness models: orchestrator=opus:xhigh advisor=fable ",
+        "  13. harness models: orchestrator=opus:xhigh verifier=opus:high ",
     ] {
         assert!(shown.contains(want), "{want}:\n{shown}");
     }

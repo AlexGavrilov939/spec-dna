@@ -303,7 +303,9 @@ fn upgrade_writes_the_new_skills_and_changes_no_other_key() {
         if case.profile != "lite" {
             new.insert(".claude/agents/acceptor.md".to_string());
         }
-        let removed: BTreeSet<String> = OLD_SKILL_FILES.iter().map(|p| p.to_string()).collect();
+        // The file of the advisor goes too, because its role ended (ADR 0062).
+        let mut removed: BTreeSet<String> = OLD_SKILL_FILES.iter().map(|p| p.to_string()).collect();
+        removed.insert(".claude/agents/fallback-advisor.md".to_string());
         assert_eq!(
             kinds.get("A").cloned().unwrap_or_default(),
             new,
@@ -317,13 +319,13 @@ fn upgrade_writes_the_new_skills_and_changes_no_other_key() {
             case.name
         );
         // The version mark of each generated file moves from 0.6.1 to the
-        // version of the binary, so `Explore.md`, `fallback-advisor.md`,
-        // `verifier.md` and `REVIEW.md` change by their mark only.
+        // version of the binary, so `Explore.md`, `verifier.md` and `REVIEW.md`
+        // change by their mark only. `.claude/settings.json` loses `advisorModel`.
         let modified: BTreeSet<String> = [
             ".claude/agents/Explore.md",
-            ".claude/agents/fallback-advisor.md",
             ".claude/agents/model-team.md",
             ".claude/agents/verifier.md",
+            ".claude/settings.json",
             ".claude/skills/spec-dna-review/SKILL.md",
             ".claude/skills/spec-dna/SKILL.md",
             "AGENTS.md",

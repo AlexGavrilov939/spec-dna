@@ -1826,6 +1826,18 @@ fn skills_line(repo: &Repo) -> u32 {
         .map_or(1, |i| i as u32 + 1)
 }
 
+/// The line of the entry `advisor` of `[harness.roles]` in the text of
+/// `spec-dna.toml`, or 1.
+fn advisor_line(repo: &Repo) -> u32 {
+    std::fs::read_to_string(repo.config_path())
+        .ok()
+        .and_then(|t| {
+            t.lines()
+                .position(|l| l.trim_start().starts_with("advisor") && l.contains('='))
+        })
+        .map_or(1, |i| i as u32 + 1)
+}
+
 /// The objects of the field `binds` of `check --reports --json`: one for each
 /// full tag that names a requirement, in the order of the tags. The field
 /// `requirement` is first (design 0.8.1, D82, "Formats").
@@ -2538,6 +2550,27 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         };
         for d in head_su {
             let is_new = !base_has(&base_su, &d);
+            outcome.head.push(d);
+            outcome.new.push(is_new);
+        }
+    }
+    // SD508: the entry `advisor` of `[harness.roles]` names a model (ADR 0062).
+    // It reads the configuration only, so the base findings use the base one.
+    if let Some(h) = cfg
+        .harness
+        .as_ref()
+        .filter(|_| !cfg.is_off(diag::Code::AdvisorConfigured))
+    {
+        let line = advisor_line(repo);
+        let head_ad = check::apply_severity(&cfg, check::advisor_configured(h, line));
+        let base_ad: Vec<_> = match base_harness(repo, &base_snap)? {
+            Some(bh) if use_base => {
+                check::apply_severity(base_cfg, check::advisor_configured(&bh, line))
+            }
+            _ => Vec::new(),
+        };
+        for d in head_ad {
+            let is_new = !base_has(&base_ad, &d);
             outcome.head.push(d);
             outcome.new.push(is_new);
         }
@@ -6457,14 +6490,11 @@ fn change_facts(
     Ok(())
 }
 
-/// The model id of the role `advisor`, if the harness has the role on.
+/// The model id of the entry `advisor` of `[harness.roles]`, if it names one. A
+/// past session can hold advisor calls, and the model prices them (ADR 0062).
 fn advisor_model(cfg: &config::Config) -> Option<String> {
-    let role = harness::Role::Advisor;
-    let h = cfg.harness.as_ref().filter(|h| h.on(role))?;
-    match &h.cfg(role).model {
-        harness::Model::Id(model) => harness::model_id(model),
-        _ => None,
-    }
+    let h = cfg.harness.as_ref()?;
+    harness::model_id(h.named_advisor()?)
 }
 
 #[cfg(test)]

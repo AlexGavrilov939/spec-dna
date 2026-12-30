@@ -2437,22 +2437,15 @@ fn a_second_upgrade_of_the_fixture_of_0_7_1_changes_nothing_in_each_profile() {
         }
         let (code, out, err) = repo.run(&["check", "--all"]);
         assert_eq!(code, 0, "{profile}: {out}{err}");
-        assert!(out.contains("0 errors and 0 warnings"), "{profile}: {out}");
+        // The fixture names an advisor model. `lite` has SD508 off, and the
+        // other profiles keep the warning until the owner removes the entry
+        // (ADR 0062). No other finding shows.
+        let warnings = out.lines().filter(|l| l.contains(": warning ")).count();
+        let sd508 = out.lines().filter(|l| l.contains("warning SD508")).count();
+        assert_eq!(warnings, sd508, "{profile}: {out}");
+        assert_eq!(sd508, usize::from(profile != "lite"), "{profile}: {out}");
+        assert!(out.contains("0 errors"), "{profile}: {out}");
     }
-}
-
-/// The consult sentence of the model-team line of 0.7.1, and the sentence of
-/// design 0.8.1, D98. This is the one change of text of a generated file of
-/// `lite`.
-const CONSULT_0_7_1: &str = "Consult the advisor before you choose an approach, before you say that a task is done, and when the same error occurs twice. ";
-const CONSULT_D98: &str = "Consult the advisor only in a change of class `higher-risk` (the `class` of its `intent.md`): before you choose an approach, before you say that a task is done, and when the same error occurs twice. In other work, do not consult it. This rule is text: no gate checks it. ";
-
-/// A marker line without the 16 digits of its hash.
-fn without_marker_hash(line: &str) -> String {
-    let (head, tail) = line.rsplit_once(" h:").expect("a marker has a hash");
-    let digits = tail.chars().take_while(char::is_ascii_hexdigit).count();
-    assert_eq!(digits, 16, "{line}");
-    format!("{head} h:{}", &tail[digits..])
 }
 
 /// What the first `upgrade` of each fixture of 0.7.1 writes. `upgrade` sets no
@@ -2480,8 +2473,29 @@ fn the_first_upgrade_of_the_fixture_of_0_7_1_writes_the_files_of_its_profile() {
             .collect();
         if profile == "lite" {
             assert!(new_files.is_empty(), "{profile}: {new_files:?}");
-            // Each changed line differs from its old line in the version only.
-            let diff = repo.git_out(&["diff", "-U0", "--", "."]);
+            // The advisor role ended (ADR 0062): the agent file of the advisor
+            // goes, `settings.json` loses `advisorModel`, and the team page and the
+            // model-team line lose their advisor text. Each other changed line
+            // differs from its old line in the version only.
+            let status = status(&repo);
+            assert!(
+                status.contains(" D .claude/agents/fallback-advisor.md"),
+                "{status}"
+            );
+            assert!(status.contains(" M .claude/settings.json"), "{status}");
+            let settings = repo.read(".claude/settings.json");
+            assert!(!settings.contains("advisor"), "{settings}");
+            let page = repo.read(".claude/agents/model-team.md");
+            assert!(!page.to_lowercase().contains("advisor"), "{page}");
+            let diff = repo.git_out(&[
+                "diff",
+                "-U0",
+                "--",
+                ".",
+                ":!.claude/agents/fallback-advisor.md",
+                ":!.claude/settings.json",
+                ":!.claude/agents/model-team.md",
+            ]);
             let old_lines: Vec<&str> = diff
                 .lines()
                 .filter(|l| l.starts_with('-') && !l.starts_with("---"))
@@ -2498,15 +2512,10 @@ fn the_first_upgrade_of_the_fixture_of_0_7_1_writes_the_files_of_its_profile() {
                     continue;
                 }
                 let want = o[1..].replace("v0.7.1", &format!("v{VERSION}"));
-                // D98: the sentence changes, so the hash of the marker changes too.
                 if want.starts_with("Model team: ") {
                     team_lines += 1;
-                    assert_eq!(want.matches(CONSULT_0_7_1).count(), 1, "{want}");
-                    assert_eq!(
-                        without_marker_hash(&want.replace(CONSULT_0_7_1, CONSULT_D98)),
-                        without_marker_hash(&n[1..]),
-                        "{profile}: the model-team line changes in the consult sentence only"
-                    );
+                    assert!(want.to_lowercase().contains("advisor"), "{want}");
+                    assert!(!n.to_lowercase().contains("advisor"), "{n}");
                     continue;
                 }
                 assert_eq!(
@@ -2523,7 +2532,7 @@ fn the_first_upgrade_of_the_fixture_of_0_7_1_writes_the_files_of_its_profile() {
             // D81 item 9: the new agent follows the default of the profile.
             // `standard` gets the line, and `strict` gets the frozen file.
             let golden = match profile {
-                "standard" => "acceptor-no-advisor.md",
+                "standard" => "acceptor-no-hook.md",
                 _ => "acceptor.md",
             };
             let path = format!(

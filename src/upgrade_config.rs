@@ -1473,9 +1473,6 @@ fn edit_harness(text: &str, old: &OldConfig, facts: &Facts) -> Result<String, Fa
         }
         if facts.unmarked_roles.contains(key) {
             match role {
-                Role::Advisor => {
-                    tbl.insert("agent".into(), Value::String("none".into()));
-                }
                 Role::Orchestrator | Role::Helper => {}
                 _ => {
                     tbl.insert("claude-code".into(), Value::String("none".into()));
@@ -2560,9 +2557,8 @@ mod tests {
         assert!(!h.on(Role::Implementer));
         assert!(!h.on(Role::Researcher));
         assert!(!h.on(Role::Verifier));
-        // The advisor keeps its model, and its agent file is off.
-        assert!(h.on(Role::Advisor));
-        assert_eq!(h.cfg(Role::Advisor).agent.name(), "none");
+        // The entry `advisor` stays in the file, and it sets nothing (ADR 0062).
+        assert_eq!(h.named_advisor(), Some("fable"));
         // The role keeps its effort.
         assert_eq!(h.cfg(Role::Implementer).effort.name(), "high");
         // A role that the level does not include gets no entry.
