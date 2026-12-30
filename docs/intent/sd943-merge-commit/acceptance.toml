@@ -1,0 +1,64 @@
+format = 2
+change = "sd943-merge-commit"
+scope = ["CHANGELOG.md", "docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md", "docs/diagnostics.md", "docs/guides/approve.md"]
+paths = ["src/approval.rs", "src/lifecycle.rs", "tests/approved_edit.rs"]
+tree = "108602edd0f88bcc"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "0f77145d6bb48d13"
+session = "ade851e8-13b0-462f-88f9-89b9adcad69f"
+agent = "acceptor"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Pass 1, blocker 1: the line approves the spec, a side branch sets it to `draft` and edits it, the branch merges it, and an approver approves it again on the line. No SD943. A later edit gives SD943 with the new approval commit. The same holds when the merge commit itself brings the `draft`, when the merge deletes the spec and the line adds it again as a draft, and when the base tree approved the spec."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Pass 1, blocker 2: the test merge of a code host (`git merge --no-ff` of the branch into the base, detached HEAD). SD943 names the approval commit of the branch. It also holds when the base moved before or after the merge, when the branch merged the base too, and with a merged draft that the line approved again (no SD943)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The synthetic tree of `Proof`: 0.10.3 gives 2 SD910 and no SD943. The new build gives the same 2 SD910 and one SD943, with exit code 1 in both. `finish --dry-run` is the same. It also holds with an uncommitted edit, `--staged`, an octopus merge, an edit in the merge commit, a newer main than `--base` names, the profile `lite`, and `SD943` as `error` and `off`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "False findings after a merge: no edit, a ticked task box, `Skip:`, `Actual:`, an item of `Deviations`, a text that is put back, and a step back to `draft` that is not committed give no SD943."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A merge of the base alone and `approval = \"base\"`: the same findings as 0.10.3. The only difference is the count of the lines in the message of SD943, which is on the base already. A shallow clone (reason 5) and a finished change (reason 7) stay silent, as the texts say."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "390 random trees with merges of other branches, drafts, approvals, self approvals, deletions by conflict, merges of a moving base, test merges and uncommitted edits, against 0.10.3 and an oracle written from rules 2 to 4 of the spec. SD943 and the approval commit that it names agree in each tree. 0 other lines differ, and 0 differences of `finish --dry-run`. In 9 trees 0.10.3 had a SD943 that is gone: a later approval commit of the line covers the edit (rule 7)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `approved_edit` and `branch_approval` 192 passed. fmt, clippy, `pre-commit run --all-files` pass. `check --base origin/master` gives 0 new errors and 0 new warnings. Full `cargo test --no-fail-fast`: 4 tests failed, because the scratch folder is inside a git repository and they need a folder outside one. 2 of them pass with GIT_CEILING_DIRECTORIES. The other 2 (`no_path_gives_2_and_a_folder_outside_git_gives_3`, `a_missing_repository_or_configuration_gives_exit_code_3`) were not seen to pass here. This change does not touch their code."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/diagnostics.md"
+line = 518
+text = "The page and the CHANGELOG say that on the test merge of a code host the line starts at the second parent. This is so when the lifecycle base is the first parent of the test merge, as rule 2 of the spec says and as the default `--base origin/<main>` gives. With a `--base` that is an older commit than that first parent, the line starts at the test merge, and SD943 is silent, as in 0.10.3. The texts can name this condition."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0057-an-approved-artifact-does-not-change-in-silence.md"
+line = 68
+text = "The amendment is one line with no date, and rule 1 above it still says that a merge of another branch makes the base tree the approved text. A reader must join the 2 sentences. The amendment is true, but it does not name the first-parent line, and only `docs/diagnostics.md` gives it."
