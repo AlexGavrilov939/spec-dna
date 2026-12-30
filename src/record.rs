@@ -507,6 +507,10 @@ impl Record {
                 },
                 &at,
             )?;
+            // The order of the reads is the order of 0.10.4, so an old entry gives the
+            // same first message.
+            let requirement = text_of(t, "requirement", &at)?;
+            let state = text_of(t, "state", &at)?;
             let cases = if digest {
                 if !(t.contains_key("count") && t.contains_key("hash")) {
                     return Err(format!("{at} must have `count` and `hash` together"));
@@ -519,8 +523,8 @@ impl Record {
                 ProofCases::Names(list_of(t, "cases", &at)?)
             };
             r.proofs.push(ProofEntry {
-                requirement: text_of(t, "requirement", &at)?,
-                state: text_of(t, "state", &at)?,
+                requirement,
+                state,
                 cases,
             });
         }
@@ -2821,6 +2825,44 @@ mod tests {
             Record::parse(&none).unwrap().proofs[0].cases,
             ProofCases::Names(vec![])
         );
+    }
+
+    #[test]
+    fn the_2_forms_can_stand_in_2_entries_of_one_record() {
+        let text = format!(
+            "{}\n[[proof]]\nrequirement = \"requirements/a#k2\"\nstate = \"tagged\"\ncount = 0\nhash = \"6394ce7293274888\"\n",
+            valid_text()
+        );
+        assert_eq!(problems_of(&text), Vec::<String>::new());
+        let r = Record::parse(&text).unwrap();
+        assert_eq!(r.proofs.len(), 2);
+        assert_eq!(r.proofs[0].cases, ProofCases::Names(names(&["t::one"])));
+        assert_eq!(r.proofs[1].cases, ProofCases::digest_of(&[]));
+    }
+
+    #[test]
+    fn an_old_proof_entry_gives_the_first_message_of_0_10_4() {
+        // 0.10.4 read `requirement`, `state` and `cases` in this order, after the
+        // check of the keys.
+        let two = |from: &str, to: &str| edit(from, to);
+        let both_bad = two(
+            "requirement = \"requirements/a#k\"\nstate = \"passed-once\"\ncases = [\"t::one\"]\n",
+            "state = 5\ncases = \"x\"\n",
+        );
+        let e = Record::parse(&both_bad).unwrap_err();
+        assert_eq!(e, "`[[proof]]` entry 1 has no `requirement`");
+        let state_bad = edit("state = \"passed-once\"\n", "state = 5\ncases = \"x\"\n");
+        let e = Record::parse(&state_bad.replacen("cases = [\"t::one\"]\n", "", 1)).unwrap_err();
+        assert_eq!(e, "`state` of `[[proof]]` entry 1 must be a string");
+        let cases_bad = edit("cases = [\"t::one\"]\n", "cases = \"x\"\n");
+        let e = Record::parse(&cases_bad).unwrap_err();
+        assert_eq!(
+            e,
+            "`cases` of `[[proof]]` entry 1 must be a list of strings"
+        );
+        let unknown = edit("cases = [\"t::one\"]\n", "cases = []\nfoo = 1\n");
+        let e = Record::parse(&unknown).unwrap_err();
+        assert_eq!(e, "`[[proof]]` entry 1 has the unknown key `foo`");
     }
 
     #[test]
