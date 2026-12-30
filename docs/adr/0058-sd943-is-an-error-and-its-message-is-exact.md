@@ -10,9 +10,9 @@ Status: accepted under the owner's word of 2026-12-30.
 
 [ADR 0057](0057-an-approved-artifact-does-not-change-in-silence.md) made SD943 a warning in 0.10.3, and [ADR 0003](0003-distribution.md), amendment of 2026-12-27, makes it an error in `standard` and `strict` in 0.11.0. Two private projects that ran 0.10.3 and 0.10.4 found 3 more gaps:
 
-- A message named line 58 for a change on line 59. The first line of a task is the line of the whole task, so a change in a later line of the task named the first one.
+- A message named line 58 for a change on line 59. A task is one unit of the comparison and the message named its first line, so a change in a later line of the task named the first one.
 - The message showed the first 200 characters of the line. On a long line, the part that changed was often after them.
-- A project writes a field `State:` in its tasks, and each edit of it gives SD943. Only `Actual:` and `Skip:` are free.
+- A project writes a field of its own in each task, and each edit of it gives SD943. Only `Actual:` and `Skip:` are free.
 
 ## Decision Outcome
 
@@ -20,7 +20,7 @@ Decision: SD943 is an error in `standard` and `strict` and a warning in `lite`. 
 
 ### Severity
 
-`standard` and `strict` give an error, `lite` a warning. A key `SD943 = "warning"` or `"off"` in `[rules]` sets it as for each code. `finish` keeps its rule: it refuses a delta line that differs in every profile. A branch that edited an approved body before the upgrade gets the error. The way out is a new approval, or the key below.
+`standard` and `strict` give an error, `lite` a warning. A key `SD943 = "warning"` or `"off"` in `[rules]` sets it as for each code. `finish` keeps its rule: it refuses a delta line that differs in every profile. A branch that edited an approved body before the upgrade gets the error. The way out is a new approval, or putting the text back. The key below helps the next branch, not this one.
 
 ### The line
 
@@ -29,15 +29,15 @@ The message names the line of the head file, from 1, with the front matter count
 | Case | The line |
 | --- | --- |
 | A line changed | The first line of the head that differs. For a task, the line inside the task. |
-| A line was added | The new line. |
-| A line was removed | The line that stands in its place, or the last line of the body if the head lost lines at its end. |
+| A line was added | The first new line. |
+| A line was removed | The line that stands in its place, or the last line of the body if the head lost lines at its end. For a task that lost its last lines, the last line of the task. |
 | Only the items that a command reads differ | The first line of the first item that differs. |
 
 A blank line is no part of the body, so a change of only blank lines names the next line of the body.
 
 ### The shown text
 
-For a changed line, the message shows the part of the head line from 40 characters before the first character that differs to 40 characters after the last one. The cut is at a character boundary, and `...` marks each cut. A line that is shorter than the window is shown whole. A differing part of more than 200 characters is cut after 200, and the text after it is not shown. An added line shows its first 200 characters. A removed line shows the approved line after `(a line of the approved text is gone)`. The count `1 line differs` or `N lines differ` does not change.
+For a changed line, the message shows the part of the head line from 40 characters before the first character that differs to 40 characters after the last one. The cut is at a character boundary, and `...` marks each cut. A line that is shorter than the window is shown whole. A differing part of more than 200 characters is cut after 200, and the text after it is not shown. A block of added lines shows the first added line, up to 200 characters. A block of removed lines shows the first removed approved line after `(a line of the approved text is gone)`. The count `1 line differs` or `N lines differ` does not change.
 
 ### The key `free-task-fields`
 
@@ -53,5 +53,9 @@ For a changed line, the message shows the part of the head line from 40 characte
 - Good: the line and the text are those that the author edited.
 - Bad: the error breaks a branch in flight that edited an approved body. The release notes say so, with the way out.
 - Bad: a project that adds the key must merge it before the first free edit. In the same branch, the edit still gives SD943.
-- Bad: where a link destination or a title goes over more than 1 line, the reader of links gives no position, so the line is the first line of the body. 0.10.4 has the same limit.
-- Bad: for an edit before a free field in the same task, the second step reads the whole task, so it names the right line. A free field that splits a code span of the task is text.
+- Bad: where a link destination or a title goes over more than 1 line, the reader of links gives no position, so the line is 1. 0.10.4 has the same limit.
+- Bad: the shown text of a task is the one-line form of the whole task, so for a change in a later line it starts with the text of the first line.
+
+## Amends
+
+[ADR 0057](0057-an-approved-artifact-does-not-change-in-silence.md) is accepted. This ADR amends its section "Severity": SD943 is an error in `standard` and `strict` from 0.11.0, as that section said. It also adds the line, the shown text and the key. ADR 0057 has no room in its soft budget of 7,000 characters: it has 6,994, and an amendment there gives SD701 and SD703. So this ADR holds the pointer.

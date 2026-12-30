@@ -4,6 +4,10 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Changed: SD943 is an error in `standard` and `strict`, and it stays a warning in `lite`, as the release page of 0.10.3 said. In 0.10.3 and 0.10.4 it was a warning in every profile. This can break a branch on upgrade: a branch that edited an approved body now gets the error. Set the artifact to `draft` and approve it again, or put the text back. A rule `SD943 = "warning"` or `"off"` in `[rules]` sets the severity for the project. `finish` does not change.
+- Added: the key `[change] free-task-fields`, a list of task labels such as `State:`. SD943 does not compare an edit of such a field, as for `Actual:` and `Skip:`. The default is the empty list. A label counts only if the base tree lists it too, so merge the key before the first free edit; `Files:`, `Verify:`, `Hours:` and `By:` are an error.
+- Fixed: the message of SD943 names the line that changed, also when it is a later line of a task (a change in the 2nd line of a task named the 1st line), and it shows the part of the line that differs with 40 characters before and after it, not the first 200 characters. A line that the head lost shows the approved line. For a task, the text is the form of the whole task.
+
 ## [0.10.4] - 2026-12-30
 
 0.10.4 closes 4 gaps that 2 private projects found in 0.10.3: 2 new warnings for evidence that no gate checks, an SD943 that a merge commit hid, and a longer SD943 message. It adds 2 diagnostics, SD625 and SD626, and no command and no key. [Full notes](docs/releases/0.10.4.md).
