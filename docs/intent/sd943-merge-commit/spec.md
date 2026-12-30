@@ -5,7 +5,7 @@ status: draft
 
 ## Delta
 
-None. This repository has no layer of requirements. The change sets these rules. [ADR 0057](../../adr/0057-an-approved-artifact-does-not-change-in-silence.md) gives the rule of SD943, and its amendment gives the reasons of this change.
+None. This repository has no layer of requirements. The change sets these rules. [ADR 0057](../../adr/0057-an-approved-artifact-does-not-change-in-silence.md) gives the rule of SD943, and `docs/diagnostics.md` gives the rule of this change.
 
 Rule 1 (the stop): a merge commit that merges another branch stops the walk of SD910 (reason 6). The stop does not stop SD943.
 
