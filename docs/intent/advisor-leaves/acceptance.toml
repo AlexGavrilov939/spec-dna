@@ -1,0 +1,119 @@
+format = 2
+change = "advisor-leaves"
+scope = ["CHANGELOG.md", "REVIEW.md", "docs/**", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/evals.md", "docs/glossary.md", "docs/harness.md", "docs/init.md", "docs/profiles.md", "docs/transcript.md", "fallback-advisor.md", "schema/spec-dna.schema.json", "tests/**", "tests/golden/**"]
+paths = ["src/check.rs", "src/config.rs", "src/diag.rs", "src/eval_run.rs", "src/floor.rs", "src/harness.rs", "src/harness_text.rs", "src/init.rs", "src/main.rs", "src/upgrade.rs", "src/upgrade_config.rs", "tests/cli.rs", "tests/eval_ab.rs", "tests/eval_run.rs", "tests/fixtures/upgrade/make.sh", "tests/fixtures/upgrade/v0104-advisor/.claude/settings.json", "tests/fixtures/upgrade/v0104-advisor/.pre-commit-config.yaml", "tests/fixtures/upgrade/v0104-advisor/src/schedule.sh", "tests/fixtures/upgrade/v0104-advisor/tests/schedule_test.sh", "tests/fixtures/upgrade/v0104-strict/.claude/settings.json", "tests/fixtures/upgrade/v0104-strict/.pre-commit-config.yaml", "tests/fixtures/upgrade/v0104-strict/src/schedule.sh", "tests/fixtures/upgrade/v0104-strict/tests/schedule_test.sh", "tests/fixtures/upgrade/v0104/.claude/settings.json", "tests/fixtures/upgrade/v0104/.pre-commit-config.yaml", "tests/fixtures/upgrade/v0104/src/schedule.sh", "tests/fixtures/upgrade/v0104/tests/schedule_test.sh", "tests/generated_lint.rs", "tests/golden/agents-skills/lite/init-config.toml", "tests/golden/agents-skills/lite/upgrade.txt", "tests/golden/classify/lite/init-config.toml", "tests/golden/harness/settings-additions.json", "tests/golden/harness/settings-lean.json", "tests/golden/harness/settings-strict.json", "tests/harness.rs", "tests/harness_roles.rs", "tests/harness_skills.rs", "tests/init_profiles.rs", "tests/upgrade_0100.rs", "tests/upgrade_0110.rs", "tests/upgrade_cli.rs", "tests/upgrade_v061.rs", "tests/upgrade_v070.rs"]
+tree = "5aa368c413ee1db5"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "7c46778122389589"
+session = "9d000d68-6261-46cb-8e57-20b8ee2553e4"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Tests on the head: the unit tests of the binary and the 14 test files of the plan: 0 failed. `check --base origin/master`: 0 new errors and 0 new warnings."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: adv5-rand.py with the new seed 993101: 300 upgrade trees and 60 fresh trees, 0 failures. Trees of the real 0.10.4 (default, with an advisor model, with a hand-edited agent file) upgrade as planned."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Fresh `init` of 0.10.4 against the head for lite, standard and strict at lean, full and none: only advisor parts differ, and no generated file names the advisor. `check --all`: no error; strict at full has 3 SD507 warnings."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`upgrade` of those 9 trees of 0.10.4 and of 14 fixture trees (0.4 to 0.10.4): exit 0, no advisor text left outside spec-dna.toml, a second run changes nothing, no new error."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`fallback-advisor.md` edited, with text after the marker, with no marker, a folder, a link, a dangling link, deleted, or in a linked folder: `upgrade`, `init` and `init --reconfigure` delete and change none of them, and write nothing outside the repository. A dirty tree or a linked settings.json: exit 1, no change."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Hand edits: an edited model-team line and an edited acceptor.md stay with a `kept` line. Own lines around the generated lines of CLAUDE.md and AGENTS.md (also CRLF) and the comments of spec-dna.toml stay."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "settings.json: another model, an object or null as `advisorModel`, a nested `advisorModel`, own keys, their order and an own hook stay. A BOM or a comment gives exit 1 with no change."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD508 fires for a model, `{}` and a quoted key, and for an entry that a head adds. It is silent for none, inherit, no entry, lite, the level none and `off`; `error` gives an error. `false`, a string, an empty model and a number give exit 3, as in 0.10.4."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`upgrade` and plain `init` on one tree of 0.10.4 give equal files. `init --reconfigure` differs only in spec-dna.toml, which it writes again. `upgrade --dry-run` names the same files as the real run."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Answer words: `advisor=none` with or without a suffix has no effect; `advisor=fable` and `advisor=` give exit 2. `transcript --cost` equals 0.10.4 for the entry removed, `fable`, `none` and the level none."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A person sets `advisorModel` to `fable` where spec-dna.toml has no entry `advisor`: a new project of the head, a repository that had the key before its first `init`, or a default 0.10.4 tree after `init --reconfigure`. The next `upgrade` or `init` removes the key. 0.10.4 keeps it."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/harness.rs"
+line = 2581
+text = "Limit, judged by the bar and no blocker: `remove_advisor_model` takes a person's `advisorModel` = `fable` when the file has no entry `advisor`. The accepted ADR 0062 names this loss, the docs state it, git holds the old line, and Claude Code turns the feature off on 2027-01-05. It is wider than the case of `--reconfigure`: a project that only 0.11.0 set up loses the key too, though spec-dna never wrote it there. A check of the version pin or of a file of 0.10.4 before the removal would close it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/harness.rs"
+line = 3255
+text = "In that case the output is weak: `upgrade` prints only `wrote .claude/settings.json`, with no word on the removed key (the `--dry-run` diff shows it). The earlier line `kept advisorModel: ... remove it by hand if you do not want it` suggests that the key stays, and it holds for one run."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0062-the-advisor-role-leaves-the-product.md"
+line = 19
+text = "text: \"`init` with an existing configuration reads it: it removes the key when its value is the one that 0.10.4 wrote, and else it prints that it kept the key.\" Untrue at the level `none`: plain `init` prints `everything is up to date`, keeps the key and prints no `kept` line. Untrue also for a configuration with no `[harness]` table: `init --reconfigure` to `lean` keeps the key with no line."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/init.md"
+line = 597
+text = "text: \"Another value stays, with one `kept` line, and so does each value when the old level is `none`.\" True for `init --reconfigure` from a table with the level `none`. Untrue for plain `init` at the level `none` and for `--reconfigure` with no `[harness]` table: the key stays, and no `kept` line comes."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/harness.rs"
+line = 3075
+text = "`init --reconfigure` prints no line for an own `fallback-advisor.md` with no marker. `upgrade` and plain `init` print one. The file stays in each case."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/harness.rs"
+line = 2581
+text = "A settings.json with the key `advisorModel` 2 times (`fable`, then another value) loses both. Such a file is not normal JSON use, and the diff shows it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/harness.rs"
+line = 3249
+text = "The removal writes settings.json again with a 2-space indent and LF, so a file with tabs or CRLF changes in each line, and `1.0` becomes `1`. The docs state the indent and the numbers. 0.10.4 has the same rule for each change of the file."
