@@ -1,0 +1,121 @@
+format = 2
+change = "evidence-scope"
+scope = ["CHANGELOG.md", "[[evidence.scope]]", "docs/adr/0060-a-report-goes-stale-only-when-its-sources-change.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/guides/test-reports.md", "docs/test-report.md", "schema/spec-dna.schema.json"]
+paths = ["src/config.rs", "src/init.rs", "src/main.rs", "src/report.rs", "src/tree.rs", "tests/evidence_reports.rs", "tests/evidence_scope.rs"]
+tree = "f9db749daf62e6bd"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "814aa72c00636261"
+session = "cd636b91-e7ee-40b3-a6dd-3e77db1afbc0"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo test --test evidence_scope --test evidence_reports passes (evidence_scope: 16 passed). The unit tests of tree, config and report pass (180), and so do init_profiles and docs_links. check --base origin/master gives 0 new errors and 0 new warnings. No file under src/ changed since the record e55fb881."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "40 single changes after a stamp: edit, add, remove, git mv and plain mv in and out, rename, a rename of the case only, swap, chmod, file or folder to link, git add -N, untracked, ignored and Markdown files, tree-exclude, names with a space, a line feed and non-ASCII letters, changes of the paths globs, the reports globs and the tables, and a stamp copied from another report. No change of a scope path that git sees leaves the report fresh."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "150 random trees with random tables, evidence stamp and evidence run, against my own oracle in Python that computes the scope id and the hash from the text of ADR 0060: 1500 verdicts (847 stale) and 236 warnings, 0 differences."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "40 random trees with no scope: 1600 paired runs of 0.10.4 and this build (check with 4 option sets, stats --sdlc, evidence stamp and evidence run, also with --json) give equal stamps, output and exit codes, apart from the new line and field and the cache counters. A stamp of 0.10.4 stays fresh."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "check --base --reports on a branch that adds the table: the old stamps give SD614 as a new error, also after a covered edit, after a narrower table, and back on the base branch. finish --dry-run passes after an edit outside and stops at step 5 after an edit inside."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "28 configurations with bad or odd tables: a missing or empty key, a wrong type, an unknown key, an absolute path, `..`, a control character. Each error gives exit code 3 with the position of the table. Changed stamps (scope twice, short, empty, in version 1, line removed) give SD615 or SD614."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD622: an edit outside the scope gives no reuse, an edit inside does, and another scope id gives no R1. evidence run refuses a program that edits a file outside the scope, and it keeps its exit codes 0 and 1 next to the warnings."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "init --reconfigure keeps 3 tables with quotes, a backslash and non-ASCII letters, and the stamps stay fresh. upgrade from the pin 0.10.3 keeps the tables. A tree with 3000 files and globs with 4 `**` stamps in 0.13 seconds."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "0.10.4 on a tree with the table: check, status, show, context, skill list, evidence stamp and upgrade stop with exit code 3 and the unknown key; the hook commands exit with 0; a scoped stamp alone gives SD615. The docs say this."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Read each sentence that the change adds, and the sentences next to them, as a test. The findings that start with `text:` list the ones that a run shows to be untrue."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/config.md"
+line = 1115
+text = "text: `Each key needs at least 1 glob. ... a bad glob (also an empty glob \"\" or \"/\") ... are an error (exit code 3)` is untrue for `reports`. With reports = [\"\"] and paths = [\"src/**\"], evidence stamp exits with 0, gives `whole tree` for each report and prints no warning. `paths = [\"\"]` and \"/\" in both keys do give exit code 3. Rule 1 of docs/intent/evidence-scope/spec.md has the same sentence. `[evidence] reports = [\"\"]` is accepted in 0.10.4 too, so the code follows its rule."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/diagnostics.md"
+line = 45
+text = "text: `SD626 is new only where the diff touches its test file, or where a change of spec-dna.toml ... changes [evidence] reports or [evidence] tests` is now untrue. A branch that only changes the paths of [[evidence.scope]] gives a new SD626 for tests/valve.sh in check --base --reports, and the same branch with no change of the scope gives none. Line 320 has the same list. docs/config.md says it correctly."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/evidence-scope/plan.md"
+line = 26
+text = "text: `cargo test --lib tree config passes` (task t1) cannot run. cargo stops with `unexpected argument config found`, and the package has no library target. `cargo test --bins -- tree:: config::` runs these tests, and they pass."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0060-a-report-goes-stale-only-when-its-sources-change.md"
+line = 87
+text = "text: `print a warning for a case whose file names a path of the code tree outside the scope` is too wide. With file = \"src/c/c.py\" or \"./src/c/c.py\" the warning comes. With the absolute path of that file, or with src/a/../c/c.py, no warning comes. docs/commands.md says that only a leading ./ is cut, which is true."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/report.rs"
+line = 1171
+text = "The warning for a case outside the scope reads the attribute `file` as text. A runner that writes absolute paths gets no warning, although docs/diagnostics.md says that the binder resolves such a path to a file of the tree. The warning is only advice: no stamp and no verdict depends on it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 2190
+text = "The comparison of the tables depends on their order. A branch that only swaps 2 tables keeps each report fresh, but it makes the SD626 of the tree new. This is stricter, never weaker."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/tree.rs"
+line = 147
+text = "Limit: a link in the scope counts with the text of its target, not with the content of the target. An edit of a target outside the scope leaves the report fresh. This agrees with the rule of the paths, but the docs do not name it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/tree.rs"
+line = 191
+text = "Limit that 0.10.4 shares: a file with the git flag assume-unchanged or skip-worktree can change with no SD614, with a scope and with the whole tree."
