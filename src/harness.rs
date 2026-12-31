@@ -482,9 +482,10 @@ const LEGACY_ADVISOR_MODEL: &str = "fable";
 /// file, and `upgrade` removes an unedited one (ADR 0062).
 pub const LEGACY_ADVISOR_AGENT: &str = ".claude/agents/fallback-advisor.md";
 
-/// The entry `advisor` of `[harness.roles]`. spec-dna reads it for 2 reasons:
-/// SD508 names a model in it, and `upgrade` must know the value that 0.10.4
-/// wrote into `advisorModel`.
+/// The entry `advisor` of `[harness.roles]`. spec-dna reads it for 3 reasons:
+/// SD508 names a model in it, `upgrade` must know the value that 0.10.4 wrote
+/// into `advisorModel`, and `transcript --cost` prices the advisor calls of a
+/// past session with it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AdvisorEntry {
     /// True if the file has the entry.
