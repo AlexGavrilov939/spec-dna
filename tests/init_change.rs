@@ -664,8 +664,8 @@ fn question_5_is_asked_unless_the_policy_is_none() {
     assert!(out.contains("13. Models"), "{out}");
     assert_eq!(text(&r.change().unwrap(), "policy"), "none");
     assert!(out.contains("14. Evals"), "{out}");
-    // The other policies ask question 5 (the gate and the approvers): 16
-    // answers and the confirmation.
+    // The other policies ask question 5 (the gate and the approvers), and the
+    // prompt of the system model: 17 answers and the confirmation.
     let r = Repo::empty();
     let two = [
         "",
@@ -673,6 +673,7 @@ fn question_5_is_asked_unless_the_policy_is_none() {
         "",
         "two-class",
         "warn",
+        "",
         "",
         "",
         "",
@@ -1240,7 +1241,7 @@ fn question_5_asks_the_approvers_and_the_git_email_of_a_person_is_the_default() 
         "warn",
         "one@example.test two@example.test",
     ];
-    a.extend(std::iter::repeat_n("", 10));
+    a.extend(std::iter::repeat_n("", 11));
     a.push("y");
     let (code, out) = on_terminal(&r.dir, &["init"], &a);
     assert_eq!(code, 0, "{out}");
@@ -1257,7 +1258,7 @@ fn question_5_asks_the_approvers_and_the_git_email_of_a_person_is_the_default() 
     // A person e-mail in git is the default of the prompt.
     let r = repo_with_email("person@example.test");
     let mut a = vec!["", "", "", "two-class", "warn", ""];
-    a.extend(std::iter::repeat_n("", 10));
+    a.extend(std::iter::repeat_n("", 11));
     a.push("y");
     let (code, out) = on_terminal(&r.dir, &["init"], &a);
     assert_eq!(code, 0, "{out}");

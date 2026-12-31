@@ -842,7 +842,8 @@ mod terminal {
         let r = Repo::new();
         // 1 profile, 2 graph, 3 areas, 4 policy, 5 gate, 5 approvers, 6 evidence, 7
         // language, 8 mapping (1 root), 9 budgets, 10 adapters, 11 CI, 12
-        // level, 12 parts, 13 models, 14 evals, then the confirmation.
+        // level, 12 parts, 13 models, 14 evals, the prompt of the system model, then
+        // the confirmation.
         let answers = [
             "",
             "",
@@ -860,6 +861,7 @@ mod terminal {
             "skills=specify,write-plan review-md=false protect-tests=always",
             "",
             "none",
+            "",
             "y",
         ];
         let (code, out) = on_terminal(&r.dir, &answers);
@@ -904,6 +906,7 @@ mod terminal {
             "",
             "none, none, main",
             "none",
+            "",
             "y",
         ];
         let (code, out) = on_terminal(&r.dir, &answers);

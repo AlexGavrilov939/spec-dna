@@ -5304,8 +5304,9 @@ fn init_asks_on_a_terminal() {
     // The numbers are the numbers of the design: 1 profile, 2 graph, 3 areas,
     // 4 change policy, 5 gate, 6 evidence, 7 language, 8 mapping (4 roots), 9
     // budgets, 10 adapters, 11 CI, hook and base, 12 harness and its parts, 13
-    // models, 14 evals, then the confirmation.
-    let answers = "strict\ndefault\n\ntwo-class\nwarn\nerror, covers\n\n\ndrop\n\ntype=requirements\n\noff\nclaude-md, skill\nnone, none, main\nfull\n\nverifier=sonnet:medium implementer=none\n\ny\n";
+    // models, 14 evals, then the prompt of the system model (no number), then
+    // the confirmation.
+    let answers = "strict\ndefault\n\ntwo-class\nwarn\nerror, covers\n\n\ndrop\n\ntype=requirements\n\noff\nclaude-md, skill\nnone, none, main\nfull\n\nverifier=sonnet:medium implementer=none\n\n\ny\n";
     let (code, out) = on_terminal(&r.dir, &["init"], answers);
     assert_eq!(code, 0, "{out}");
     for want in [
@@ -5326,6 +5327,7 @@ fn init_asks_on_a_terminal() {
         "12. Harness parts (skills=<names or none> review-md=<true or false> protect-tests=<fix-branches, always or off>) [skills=brainstorm,specify,clarify,write-plan,execute,tdd,review,verify,finish,debug,post-mortem review-md=true protect-tests=fix-branches]: ",
         "13. Models (role=model[:effort] ...) [orchestrator=opus:xhigh verifier=opus:high acceptor=opus:high researcher=haiku:high helper=haiku implementer=sonnet:high code-simplifier=sonnet:high]: ",
         "14. Evals (none, skeleton) [skeleton]: ",
+        "Does the project want a system model (LikeC4)? (yes, no) [no]: ",
         "Agent harness: full (for Claude Code)",
         "  create .claude/agents/verifier.md (agent verifier: sonnet, medium)",
         "Each teammate needs spec-dna 0.8.2 or later on PATH for the hooks.",
@@ -5378,7 +5380,7 @@ fn init_asks_on_a_terminal() {
 
     // A "no" at the confirmation writes nothing.
     let r = Repo::empty();
-    let (code, out) = on_terminal(&r.dir, &["init"], "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nn\n");
+    let (code, out) = on_terminal(&r.dir, &["init"], "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nn\n");
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("nothing written"), "{out}");
     assert!(!r.dir.join("spec-dna.toml").exists());
