@@ -807,6 +807,7 @@ fn after(tree: &Tree, plan: &Plan) -> Result<After, Fatal> {
             &ad,
             &adapters::project_types(&fin.layers, &fin.types),
             fin.profile,
+            adapters::system_model(fin),
         ),
     ));
     if let Some(h) = fin.harness.as_ref().filter(|h| runs(h)) {
@@ -819,6 +820,7 @@ fn after(tree: &Tree, plan: &Plan) -> Result<After, Fatal> {
                     &[(adapters::SKILL_COPY, t.clone())],
                     &adapters::project_types(&fin.layers, &fin.types),
                     fin.profile,
+                    adapters::system_model(fin),
                 ),
             ));
         }
@@ -2324,9 +2326,14 @@ mod tests {
             .collect();
         let types = adapters::project_types(&fin.layers, &fin.types);
         out.extend(
-            adapters::check_for(&adapter_files, &types, fin.profile)
-                .into_iter()
-                .map(|d| (d.code, d.path)),
+            adapters::check_for(
+                &adapter_files,
+                &types,
+                fin.profile,
+                adapters::system_model(fin),
+            )
+            .into_iter()
+            .map(|d| (d.code, d.path)),
         );
         out.sort_by(|a, b| a.1.cmp(&b.1));
         out
@@ -2606,7 +2613,10 @@ mod tests {
         assert!(p.writes["CLAUDE.md"].contains(&line));
         let skill = &p.writes[".claude/skills/spec-dna/SKILL.md"];
         let types = adapters::project_types(&c.fin.layers, &c.fin.types);
-        assert_eq!(*skill, adapters::skill_file_for(&types, c.fin.profile));
+        assert_eq!(
+            *skill,
+            adapters::skill_file_for(&types, c.fin.profile, None)
+        );
         assert_eq!(findings(&applied(&c, &p), &c.fin), []);
     }
 

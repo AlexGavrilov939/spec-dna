@@ -83,6 +83,7 @@ mod split;
 mod stage;
 mod system;
 mod system_check;
+mod system_context;
 mod templates;
 mod transcript;
 mod tree;
@@ -1708,6 +1709,7 @@ fn copy_adapter_diags(
             &[(adapters::SKILL_COPY, text.clone())],
             &adapters::project_types(&cfg.layers, &cfg.types),
             cfg.profile,
+            adapters::system_model(cfg),
         ),
     )
 }
@@ -2474,6 +2476,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             &adapter_texts(repo, &head_snap)?,
             &adapters::project_types(&cfg.layers, &cfg.types),
             cfg.profile,
+            adapters::system_model(&cfg),
         ),
     );
     let base_ad: Vec<_> = if use_base {
@@ -2483,6 +2486,7 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 &adapter_texts(repo, &base_snap)?,
                 &adapters::project_types(&base_cfg.layers, &base_cfg.types),
                 base_cfg.profile,
+                adapters::system_model(base_cfg),
             ),
         )
     } else {
@@ -3492,7 +3496,7 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             places.ranks(),
         )
     };
-    let asm = context::assemble(
+    let mut asm = context::assemble(
         &c,
         &targets,
         &paths,
@@ -3504,6 +3508,7 @@ fn context(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         &places,
         &context::reader(&c, &repo.root),
     );
+    asm.system = system_context::entries(repo, &cfg, &paths);
     print!("{}", context::render(&c, &repo.root, &asm, a.json));
     Ok(0)
 }
@@ -4053,12 +4058,20 @@ fn layer_add(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     if adapters::project_types(&cfg.layers, &cfg.types) != new_types && skill_path.is_file() {
         let generated = std::fs::read_to_string(&skill_path).ok().filter(|t| {
             t.contains("<!-- spec-dna:begin skill ")
-                && !adapters::check_for(&[(adapters::SKILL, t.clone())], &new_types, read.profile)
-                    .iter()
-                    .any(|d| d.code == diag::Code::AdapterModified)
+                && !adapters::check_for(
+                    &[(adapters::SKILL, t.clone())],
+                    &new_types,
+                    read.profile,
+                    adapters::system_model(&read),
+                )
+                .iter()
+                .any(|d| d.code == diag::Code::AdapterModified)
         });
         if let Some(old) = generated {
-            skill_write = Some((old, adapters::skill_file_for(&new_types, read.profile)));
+            skill_write = Some((
+                old,
+                adapters::skill_file_for(&new_types, read.profile, adapters::system_model(&read)),
+            ));
             skill_updated = true;
         } else {
             skill_stays = true;
