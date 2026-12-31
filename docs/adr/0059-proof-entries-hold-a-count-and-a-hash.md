@@ -10,16 +10,14 @@ Status: accepted under the owner's word of 2026-12-30.
 
 The `[[proof]]` entries of an acceptance record list the names of the passed cases of each requirement ([ADR 0025](0025-independent-acceptance.md)). The names grow with the tests, and a record has at most 65,536 bytes ([ADR 0054](0054-a-record-for-a-large-change.md)). A large change reaches that limit.
 
-The measure: a synthetic change of 42 requirements, case names of 43 bytes, release builds.
+Measure: a synthetic change of 42 requirements, case names of 43 bytes, release builds.
 
 | Cases | 0.10.4 | This change |
 | --- | --- | --- |
 | 1,000 | 50,856 bytes, with `max-record-bytes = 65536` | 5,032 bytes |
-| 1,600 | `accept` refuses: the record would have 79,056 bytes, and the limit is 65,536 | 5,032 bytes |
+| 1,600 | `accept` refuses: 79,056 bytes, the limit is 65,536 | 5,032 bytes |
 
-The word of the owner is that `accept`, `check` and `finish` compare the hash. 0.10.4 has no such compare, so it is a new rule: no code compares the table `[[proof]]` with the tree. A run of 0.10.4 shows it: a renamed and a deleted case, with `paths` unchanged, changed no diagnostic.
-
-How does the entry stay small, how does a record of 0.10.4 stay valid, and what is the smallest compare that is true to the word of the owner?
+The word of the owner is that `accept`, `check` and `finish` compare the hash. 0.10.4 has no such compare, so it is a new rule: no code compares the table `[[proof]]` with the tree. A run of 0.10.4 shows it: a renamed and a deleted case changed no diagnostic.
 
 ## Considered Options
 
@@ -57,21 +55,22 @@ Options 1 and 6. The owner chose the count and the hash, and a compare of the ha
 ### The limits
 
 - The fixed text of the brief says: "`[[proof]]`: `requirement`, `state` and `cases`. Do not change it." It keeps its hash, so it is not edited, and it does not name `count` and `hash`.
-- 0.10.4 reads a record of the new form as not valid: SD928 says "`[[proof]]` entry 1 has the unknown key `count`". A tree that pins 0.10.4 cannot read it.
+- 0.10.4 reads a record of the new form as not valid: SD928 says "`[[proof]]` entry 1 has the unknown key `count`".
+- A tag keeps at least 4 bytes for each bound case of its own set that passed. The tags that read one summary share a list, so the bench load L10 costs what it cost in 0.10.4 (214 and 215 MB, 2,000 tags). 500 tags with `case:"W*"` over 100,000 cases took 729 MB with this version and 68 MB with 0.10.4, with the same CPU time (10 s). ([test-report.md](../test-report.md))
 - The limit `[change] max-record-bytes` and the warning of `accept --brief` ([ADR 0056](0056-a-warning-when-a-record-has-little-room.md)) count bytes and do not change. An entry for `requirements/valves#req-000` with the state `passed-once` and a count of 2 digits has 114 bytes with its blank line. Each digit more adds 1 byte.
 
 ### Rejected
 
 - Options 2 and 3: the owner's word names the count and the hash.
 - Option 4: a new number gives no gain. The reader must accept the old form, and 0.10.4 rejects a `format` that is not 2 as it rejects `count`.
-- Option 5: an error would stop a merge where 0.10.4 does not (ADR 0003).
+- Option 5: an error would stop a merge that 0.10.4 does not (ADR 0003).
 
 ### Consequences
 
-- Good: the proof entries do not grow with the cases. A synthetic change of 42 requirements and 1,600 cases fits in 5,032 bytes.
-- Good: a record of the older form stays valid, is read as before, and its archive file keeps its bytes.
-- Bad: a person cannot read the names in the record. They stay in the test reports.
-- Bad: a project that pins 0.10.4 cannot read a record of this version (SD928, unknown key `count`). The way out: run the pinned 0.10.4 only on trees that hold records of the old form, or upgrade.
+- Good: a change of 42 requirements and 1,600 cases fits in 5,032 bytes.
+- Good: a record of the older form stays valid and is read as before.
+- Bad: a person cannot read the names in the record.
+- Bad: a project that pins 0.10.4 cannot read a record of this version (SD928). Run the pinned 0.10.4 only on trees with old records, or upgrade.
 - Bad: SD944 says that the cases changed, not which case. A stale or missing report gives it too, because the tree then binds no passed case. A `hash` that a person edited to upper case passes SD928 and gives SD944, because `accept` writes lower case.
 - Bad: the hash of 64 bits is no proof against a forged set.
 

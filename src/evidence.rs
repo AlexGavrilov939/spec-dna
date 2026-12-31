@@ -161,14 +161,14 @@ pub struct Bind {
     /// the text of the definition line (`group_head`). It is for SD623 only
     /// (design 0.8.2, D106), and no field of the JSON output.
     pub group: Option<String>,
-    /// Where the failed cases of a failed proof stand (SD624), and the names of
-    /// the bound cases that passed (SD944).
+    /// Where the failed cases of a failed proof stand (SD624), and the indices
+    /// of the bound cases that passed (SD944).
     pub places: Places,
 }
 
 /// Where the failed cases of a failed proof stand, for SD624 (design 0.8.2,
-/// `gate-holes`), and the names of the bound cases that passed, for SD944. It is
-/// no part of a bind: 2 binds are equal whatever their places, because the
+/// `gate-holes`), and the indices of the bound cases that passed, for SD944. It
+/// is no part of a bind: 2 binds are equal whatever their places, because the
 /// reference binder does not compute them.
 #[derive(Clone, Debug, Default)]
 pub struct Places {
