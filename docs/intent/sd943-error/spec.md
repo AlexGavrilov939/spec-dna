@@ -1,11 +1,11 @@
 ---
-status: approved
+status: draft
 ---
 # SD943 is an error, and its message is exact: spec
 
 ## Delta
 
-None. This repository has no layer of requirements. The change sets the rules below. [ADR 0058](../../adr/0058-sd943-is-an-error-and-its-message-is-exact.md) holds the detail. If a rule here and the ADR differ, the ADR is correct.
+None. This repository has no layer of requirements. The change sets the rules below. [ADR 0058](../../adr/0058-sd943-is-an-error-and-its-message-is-exact.md) holds the detail and the limits of these rules. If a rule here and the ADR differ, the ADR is correct.
 
 ### Severity
 
@@ -17,7 +17,7 @@ Rule 2: the message names the line of the head file, counted from 1 as an editor
 
 ### The shown text
 
-Rule 3: for a changed line, the message shows the part of the head line that differs from the approved line, with 40 characters before and 40 characters after it, cut at a character boundary, and `...` where the line is cut. The differing part has at most 200 characters. A line that is shorter than the window is shown whole. An added line shows its first 200 characters. A removed line shows the approved line after `(a line of the approved text is gone)` when the rest of the body is the same; when the body has a later edit too, the message shows the head line that stands in its place, with no mark (0.10.4 does the same). The count of the lines that differ stays.
+Rule 3: for a changed line, the message shows the part of the head line that differs from the approved line, with 40 characters before and 40 characters after it, cut at a character boundary, and `...` where the line is cut. The differing part has at most 200 characters. A line that is shorter than the window is shown whole. An added line shows its first 200 characters. A removed line shows the approved line after `(a line of the approved text is gone)` when the rest of the body is the same and the line is not in a task; a line lost inside a task has no mark. When the body has a later edit too, the message shows the head line that stands in its place, with no mark (0.10.4 does the same). The count of the lines that differ stays.
 
 ### The free task fields
 

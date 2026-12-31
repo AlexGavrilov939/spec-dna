@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD943 is an error, and its message is exact: plan
 
@@ -35,7 +35,7 @@ status: approved
 - [x] t2: Make the body of SD943 cut the free fields, and read only the fields that the base tree lists too. Files: `src/change.rs`, `src/approved.rs`, `src/lifecycle.rs`. Verify: `cargo test --test approved_edit`.
 - [x] t3: Name the right line and show the part that differs. Files: `src/approved.rs`, `src/lifecycle.rs`. Verify: `cargo test --test approved_edit`.
 - [x] t4: Make SD943 an error in `standard` and `strict`. Files: `src/config.rs`, `src/diag.rs`, `tests/approved_edit.rs`. Verify: `cargo test --test approved_edit`.
-- [x] t5: Write the tests of the 4 rules. Files: `tests/approved_edit.rs`, `tests/change_config.rs`, `tests/init_change.rs`. Verify: `cargo test`.
+- [x] t5: Write the tests of the rules of the spec. Files: `tests/approved_edit.rs`, `tests/change_config.rs`, `tests/init_change.rs`. Verify: `cargo test`.
 - [x] t6: Write the reference pages. Files: `docs/config.md`, `docs/diagnostics.md`, `docs/profiles.md`. Verify: `pre-commit run --all-files`.
 - [x] t7: Write ADR 0058 and the changelog entry. Files: `docs/adr/0058-sd943-is-an-error-and-its-message-is-exact.md`, `CHANGELOG.md`. Verify: `spec-dna check --base origin/master` gives 0 new errors and 0 new warnings.
 - [x] t8: Update the guides and the pages that name the severity or the kept keys. Files: `docs/guides/approve.md`, `docs/guides/change.md`, `docs/init.md`. Verify: `pre-commit run --all-files`.
@@ -44,10 +44,10 @@ status: approved
 
 ## Risks
 
-- A branch in flight with an edit of an approved body gets an error on upgrade. The way out is a new approval, or the key.
-- A free field hides an edit. The base tree must list the field too, and the labels that the gate reads are not allowed.
-- The line of a change in a text that the reader of links changes can be wrong. The docs state it.
+- A branch in flight with an edit of an approved body gets an error on upgrade. The way out is a new approval, or putting the text back. The key helps only the next branch.
+- A free field hides an edit. The base tree must list the field too, and the labels that the gate reads are not allowed. A field right after `Files:` is read by the gate as part of that field.
+- The line of a finding can be wrong in a file with a link definition over more than 1 line, and next to a free field. The docs state it.
 
 ## Proof
 
-`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass. `pre-commit run --all-files` passes. 300 random trees give the same set of SD943 lines in 0.10.4 and in this build, and the line and the text agree with a separate oracle. `spec-dna check --base origin/master` gives 0 new errors and 0 new warnings.
+`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass. `pre-commit run --all-files` passes. 300 random trees give SD943 for the same artifacts in 0.10.4 and in this build, and the severity, the exit code, the line and the text agree with a separate oracle, except for the limits of the docs. `spec-dna check --base origin/master` gives 0 new errors and 0 new warnings.
