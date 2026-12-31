@@ -28,7 +28,7 @@ use crate::json::{self, Obj};
 use crate::layer::{self, Graph};
 use crate::model::DocType;
 use crate::repo::{Fatal, Repo, Snapshot};
-use crate::{adopt, evals, harness_text, skeleton};
+use crate::{adopt, evals, harness_text, skeleton, system_init};
 use std::io::{BufRead, IsTerminal, Write};
 
 /// The options of `init`.
@@ -405,6 +405,12 @@ pub struct Plan {
     pub evals_table: config::Evals,
     /// True if the current file has the table `[evals]`.
     pub evals_current: bool,
+    /// The candidates of the system model, or `None` if the file has the table
+    /// `[system]` (ADR 0063). The prompt needs them.
+    pub system_found: Option<Vec<system_init::Candidate>>,
+    /// The answer to the prompt of the system model: the kept candidates, or
+    /// `None` for no.
+    pub system: Option<Vec<system_init::Candidate>>,
 }
 
 impl Plan {
@@ -1228,6 +1234,8 @@ fn defaults(facts: &Facts, root: Option<&str>) -> Plan {
         evals: EvalsAnswer::Skeleton,
         evals_table: default_evals(config::DEFAULT_EVALS_DIR),
         evals_current: false,
+        system_found: None,
+        system: None,
     }
 }
 
@@ -1898,7 +1906,7 @@ pub struct Change {
 }
 
 impl Change {
-    fn verb(&self) -> &'static str {
+    pub(crate) fn verb(&self) -> &'static str {
         if self.remove {
             "remove"
         } else if self.created {
@@ -1916,7 +1924,7 @@ pub(crate) type ReadText<'a> = dyn Fn(&str) -> Option<String> + 'a;
 
 /// The reader of the work directory. A file that exists but cannot be read
 /// gives an empty text, as before.
-fn disk(repo: &Repo) -> impl Fn(&str) -> Option<String> + '_ {
+pub(crate) fn disk(repo: &Repo) -> impl Fn(&str) -> Option<String> + '_ {
     move |p| {
         let path = repo.root.join(p);
         if harness::is_copy_path(p) {
@@ -4386,6 +4394,35 @@ fn ask(plan: &mut Plan, facts: &Facts, io: &mut Ask) -> Result<(), String> {
             EvalsAnswer::from_name(&a).ok_or(format!("evals `{a}`: use none or skeleton"))?;
     }
     validate_harness(&plan.harness)?;
+    ask_system(plan, io)
+}
+
+/// The prompt of the system model (ADR 0063). It has no number, so `init` still
+/// asks 14 numbered questions. `lite`, the policy `none` and a file with the
+/// table `[system]` get no prompt.
+fn ask_system(plan: &mut Plan, io: &mut Ask) -> Result<(), String> {
+    let Some(found) = plan.system_found.clone() else {
+        return Ok(());
+    };
+    if plan.profile == Profile::Lite || plan.change_policy == ChangePolicy::None {
+        return Ok(());
+    }
+    let a = io.line(
+        "Does the project want a system model (LikeC4)? (yes, no)",
+        "no",
+    );
+    match a.as_str() {
+        "yes" | "y" => {}
+        "no" | "n" => return Ok(()),
+        other => return Err(format!("system model `{other}`: use yes or no")),
+    }
+    io.say(&format!(
+        "    Candidates: {}. A candidate is a directory with a package manifest or a Dockerfile, or a service of a compose file.",
+        system_init::listing(&found)
+    ));
+    let a = io.line("Candidates to model (names, or none)", "all");
+    let names = if a == "all" { Vec::new() } else { words(&a) };
+    plan.system = Some(system_init::pick(&names, &found)?);
     Ok(())
 }
 
@@ -4412,7 +4449,7 @@ fn apply_answers(plan: &mut Plan, text: &str) -> Result<bool, String> {
             Some(_) => Err(format!("answers: `{k}` must be an array of strings")),
         }
     };
-    const KEYS: [&str; 29] = [
+    const KEYS: [&str; 31] = [
         "profile",
         "graph",
         "areas",
@@ -4441,6 +4478,8 @@ fn apply_answers(plan: &mut Plan, text: &str) -> Result<bool, String> {
         "harness-review-md",
         "harness-protect-tests",
         "evals",
+        "system",
+        "system-candidates",
         "write",
     ];
     if t.contains_key("types") {
@@ -4614,11 +4653,45 @@ fn apply_answers(plan: &mut Plan, text: &str) -> Result<bool, String> {
         }
     }
     validate_harness(&plan.harness).map_err(|e| format!("answers: {e}"))?;
+    system_answers(plan, &t, l("system-candidates")?)?;
     match t.get("write") {
         None => Ok(true),
         Some(toml::Value::Boolean(b)) => Ok(*b),
         Some(_) => Err("answers: `write` must be true or false".into()),
     }
+}
+
+/// The keys `system` and `system-candidates` of an answers file (ADR 0063).
+fn system_answers(
+    plan: &mut Plan,
+    t: &toml::Table,
+    names: Option<Vec<String>>,
+) -> Result<(), String> {
+    let yes = match t.get("system") {
+        None => false,
+        Some(toml::Value::Boolean(b)) => *b,
+        Some(_) => return Err("answers: `system` must be true or false".into()),
+    };
+    if !yes {
+        return names.map_or(Ok(()), |_| {
+            Err("answers: `system-candidates` needs `system = true`".into())
+        });
+    }
+    if plan.profile == Profile::Lite || plan.change_policy == ChangePolicy::None {
+        return Err("answers: `system` needs the profile standard or strict and a change policy other than none".into());
+    }
+    let Some(found) = plan.system_found.clone() else {
+        plan.notes
+            .push("kept the table [system]: it exists, so init writes no model".into());
+        return Ok(());
+    };
+    let words = match names {
+        None => Vec::new(),
+        Some(v) if v.is_empty() => vec!["none".to_string()],
+        Some(v) => v,
+    };
+    plan.system = Some(system_init::pick(&words, &found).map_err(|e| format!("answers: {e}"))?);
+    Ok(())
 }
 
 /// The note of an answers file that has a key of the class floor in `lite`.
@@ -4729,6 +4802,9 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         });
         plan
     };
+    plan.system_found = model
+        .is_none()
+        .then(|| system_init::find(&files, &|p| std::fs::read_to_string(repo.root.join(p)).ok()));
     let existing = harness_existing(repo);
     // The agent files of the project, on the disk: also a file that git does not
     // track yet (design 0.8.2, D105).
@@ -4825,11 +4901,27 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     settle_evals(&mut offered);
     settle_approvals_hook(&mut offered);
     settle_report_hooks(&mut offered, !exists, own_agents);
+    // The answer yes of the prompt writes the table `[system]` and the glob of the model.
+    let model = model.or_else(|| {
+        plan.system.as_ref().map(|_| {
+            plan.kept.push("\n[system]".into());
+            plan.kept
+                .push(format!("likec4 = {}", toml_str(system_init::PIN)));
+            system_init::DEFAULT_MODEL.to_string()
+        })
+    });
     if let Some(m) = model.as_deref()
         && plan.profile != Profile::Lite
         && plan.change_policy != ChangePolicy::None
     {
-        let globs = plan.watch_paths.clone().unwrap_or_default();
+        // A new project keeps its detected globs.
+        let globs = plan.watch_paths.clone().unwrap_or_else(|| {
+            if plan.kind == "reconfigure" {
+                Vec::new()
+            } else {
+                plan.detected_watch.clone()
+            }
+        });
         plan.watch_paths = Some(crate::system::watch_with_model(&globs, m));
     }
     let text = render(&plan);
@@ -4883,6 +4975,18 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     )?;
     let (skeleton, skeleton_notes) = skeleton_changes(repo, &plan, &parsed.evidence_tests);
     changes.extend(skeleton);
+    if let (Some(kept), Some(m)) = (&plan.system, model.as_deref()) {
+        let root = repo
+            .root
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let (files, notes) = system_init::files(&root, m, kept, &disk(repo));
+        changes.extend(files);
+        plan.notes.extend(notes);
+        if exists {
+            plan.notes.push(system_init::SD503_NOTE.to_string());
+        }
+    }
     // The check of the links comes before the preview, also with `--dry-run`:
     // a preview must not show a write that the run refuses.
     refuse_change_links(repo, &changes)?;
@@ -5137,7 +5241,7 @@ fn names_agents_file(repo: &Repo, at: &str, to: &str) -> bool {
 /// the file with the import: with that file, `init` writes its line in
 /// `AGENTS.md` only. `init` runs this check before the preview, also with
 /// `--dry-run`, and `apply` runs it again before the first write.
-fn refuse_change_links(repo: &Repo, changes: &[Change]) -> Result<(), Fatal> {
+pub(crate) fn refuse_change_links(repo: &Repo, changes: &[Change]) -> Result<(), Fatal> {
     let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
     refuse_path_links(repo, &paths)
 }
@@ -5271,7 +5375,7 @@ fn refuse_path_links(repo: &Repo, paths: &[&str]) -> Result<(), Fatal> {
 }
 
 /// Writes the changes. Returns the paths.
-fn apply(repo: &Repo, changes: &[Change]) -> Result<Vec<String>, Fatal> {
+pub(crate) fn apply(repo: &Repo, changes: &[Change]) -> Result<Vec<String>, Fatal> {
     // A link in the path of a change is a refusal. The check comes before the
     // first change, so a refusal changes nothing.
     refuse_change_links(repo, changes)?;
@@ -5292,6 +5396,9 @@ fn apply(repo: &Repo, changes: &[Change]) -> Result<Vec<String>, Fatal> {
             std::fs::create_dir_all(d).map_err(|e| Fatal::Io(e.to_string()))?;
         }
         crate::mv::write(&p, &c.text)?;
+        if c.path == system_init::SCRIPT {
+            system_init::make_executable(&p)?;
+        }
         written.push(c.path.clone());
     }
     Ok(written)
@@ -5734,7 +5841,7 @@ fn files_json(repo: &Repo, changes: &[Change]) -> String {
 
 /// The diff of one change against the file on disk. A removal is a diff to
 /// `/dev/null`.
-fn change_diff(repo: &Repo, c: &Change) -> String {
+pub(crate) fn change_diff(repo: &Repo, c: &Change) -> String {
     let old = std::fs::read_to_string(repo.root.join(&c.path)).ok();
     let new = if c.remove { "" } else { &c.text };
     unified_diff(&c.path, old.as_deref(), new, c.remove)
@@ -5956,6 +6063,52 @@ mod tests {
             ask_approvers(&mut plan, &mut io).unwrap();
         }
         (String::from_utf8(out).unwrap(), plan)
+    }
+
+    #[test]
+    fn the_system_prompt_has_no_number_and_asks_only_in_standard_and_strict() {
+        let found = vec![system_init::Candidate {
+            id: "api".into(),
+            dir: true,
+        }];
+        let mut plan = plan_of_empty_repo();
+        plan.system_found = Some(found.clone());
+        let run = |plan: &mut Plan, profile, policy, input: &str| {
+            (plan.profile, plan.change_policy) = (profile, policy);
+            let mut input = std::io::Cursor::new(input.as_bytes().to_vec());
+            let mut out = Vec::new();
+            let mut io = Ask {
+                input: &mut input,
+                out: &mut out,
+            };
+            ask_system(plan, &mut io).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let q = "Does the project want a system model (LikeC4)? (yes, no) [no]: ";
+        assert_eq!(
+            run(&mut plan, Profile::Standard, ChangePolicy::ThreeClass, "\n"),
+            q
+        );
+        assert!(plan.system.is_none());
+        let out = run(
+            &mut plan,
+            Profile::Strict,
+            ChangePolicy::TwoClass,
+            "yes\n\n",
+        );
+        assert!(
+            out.starts_with(q) && out.contains("Candidates: api."),
+            "{out}"
+        );
+        assert_eq!(plan.system, Some(found));
+        for (profile, policy) in [
+            (Profile::Lite, ChangePolicy::ThreeClass),
+            (Profile::Standard, ChangePolicy::None),
+        ] {
+            plan.system = None;
+            assert_eq!(run(&mut plan, profile, policy, "yes\n"), "");
+            assert!(plan.system.is_none());
+        }
     }
 
     #[test]

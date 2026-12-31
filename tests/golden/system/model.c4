@@ -6,6 +6,9 @@ specification {
 
 model {
   {NAME} = system '{NAME}' {
+    metadata {
+      paths 'scripts/system-build.sh'
+    }
     api = container 'api' {
       metadata {
         paths 'api/**'

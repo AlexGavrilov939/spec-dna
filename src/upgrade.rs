@@ -2122,6 +2122,10 @@ pub fn run(repo: &Repo, o: &RunOpts) -> Result<u8, Fatal> {
                 .notes
                 .extend(evidence_calls_note(&repo.git, &plan.fin)?);
         }
+        // The last note: a tree with no table `[system]` gets this one line (ADR 0063).
+        report
+            .notes
+            .extend(crate::system_init::upgrade_note(&plan.fin));
         let files = if plan.is_empty() {
             Vec::new()
         } else {

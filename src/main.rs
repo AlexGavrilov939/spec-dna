@@ -84,6 +84,7 @@ mod stage;
 mod system;
 mod system_check;
 mod system_context;
+mod system_init;
 mod templates;
 mod transcript;
 mod tree;
@@ -143,7 +144,7 @@ change, 1 a tree that is not clean, a stop of a move or a failed proof, 2 usage,
     ),
     (
         "adopt",
-        "adopt [--dry-run] [--answers <file>] [--json]",
+        "adopt [--dry-run] [--answers <file>] [--json] | adopt --system [--dry-run]",
         "Puts the binding rules of a project into the layers that context serves to
 each target, and holds the budget debt. Run it after init, on a tree that is
 clean (also with --dry-run).
@@ -167,7 +168,11 @@ each target as short entries. --json prints one object in place of the text. Wit
 with --json, it needs --answers or --dry-run. Exit codes: 0 done or nothing to
 change, 1 a tree that is not clean, a change that cannot be made or a path
 that adopt does not write, 2 usage, 3 configuration, pin or no project, 4 git
-or write error.",
+or write error. adopt --system runs on its own, with no other option except
+--dry-run. For a project with no table [system], it lists the candidates of a
+LikeC4 model, asks which to keep (a line of the standard input), shows the
+files of init for the model, and writes them after a yes: the first source, the
+table [system], the build line, the .gitignore line, .mcp.json and the skill.",
     ),
     (
         "import",
@@ -824,6 +829,8 @@ struct Args {
     dry_run: bool,
     layout: bool,
     skip_open: bool,
+    /// `--system` of `adopt` (ADR 0063).
+    system: bool,
     pin_file: Option<String>,
     areas: Option<String>,
     ty: Option<String>,
@@ -942,6 +949,7 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
         dry_run: false,
         layout: false,
         skip_open: false,
+        system: false,
         pin_file: None,
         areas: None,
         ty: None,
@@ -1032,6 +1040,7 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
             "--dry-run" => a.dry_run = true,
             "--layout" => a.layout = true,
             "--skip-open" => a.skip_open = true,
+            "--system" => a.system = true,
             "--pin-file" => a.pin_file = Some(value("--pin-file")?),
             "--areas" => a.areas = Some(value("--areas")?),
             "--stub" => a.stub = true,
@@ -1252,6 +1261,9 @@ fn run(a: Args) -> Result<u8, Fatal> {
         return Err(Fatal::Usage(
             "--holds is an option of `refresh` and `finish`".into(),
         ));
+    }
+    if a.system && a.command != "adopt" {
+        return Err(Fatal::Usage("--system is an option of `adopt`".into()));
     }
     if a.skip_open && a.command != "import" {
         return Err(Fatal::Usage("--skip-open is an option of `import`".into()));
@@ -1501,6 +1513,11 @@ fn init(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
 /// `adopt [--dry-run] [--answers <file>] [--json]` (ADR 0045).
 fn adopt_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     expect_args(a, 0, 0)?;
+    if a.system && (a.answers.is_some() || a.json) {
+        return Err(Fatal::Usage(
+            "`adopt --system` runs on its own: it takes no --answers and no --json".into(),
+        ));
+    }
     if a.json && !a.dry_run && a.answers.is_none() {
         return Err(Fatal::Usage(
             "`adopt --json` asks no question, so it needs --answers <file> or --dry-run".into(),
@@ -1518,6 +1535,9 @@ fn adopt_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let cfg = repo.load_config()?;
     if cfg.pin != VERSION {
         return Err(pin_mismatch(&cfg));
+    }
+    if a.system {
+        return system_init::adopt(repo, &cfg, a.dry_run);
     }
     adopt::run(
         repo,

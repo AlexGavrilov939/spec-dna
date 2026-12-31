@@ -131,16 +131,6 @@ impl Proj {
             String::from_utf8_lossy(&out.stderr).into_owned(),
         )
     }
-
-    /// The root folder name, as the element name that `init` gives it.
-    fn name(&self) -> String {
-        self.repo
-            .dir
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned()
-    }
 }
 
 /// The layout "one root folder with two candidates".
@@ -373,8 +363,10 @@ fn rule_2_a_dockerfile_of_the_root_has_no_paths() {
     p.commit();
     p.init_yes();
     let text = model_of(&p);
-    assert_eq!(elements(&text), ["system shop", "container dockerfile"]);
-    assert!(!text.contains("paths"), "{text}");
+    assert_eq!(elements(&text), ["system shop", "container Dockerfile"]);
+    // Only the system element has paths: the script of the build line.
+    assert_eq!(text.matches("paths").count(), 1, "{text}");
+    assert!(text.contains("paths 'scripts/system-build.sh'"), "{text}");
 }
 
 #[test]
@@ -489,7 +481,7 @@ fn rule_4_a_new_project_gets_the_table_and_the_glob() {
     p.init_yes();
     let toml = p.r("spec-dna.toml");
     assert_eq!(toml.matches("[system]").count(), 1, "{toml}");
-    assert!(toml.ends_with(&format!("\n{TABLE}")), "{toml}");
+    assert!(toml.contains(&format!("\n{TABLE}")), "{toml}");
     assert!(toml.contains("\"docs/system/**\""), "{toml}");
 }
 
@@ -769,9 +761,14 @@ fn rule_8_a_second_run_changes_nothing() {
     let (code, out, err) = p.run(&["init"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(p.clean(), "{}", p.repo.git_out(&["status", "--porcelain"]));
+    // A reconfigure writes the file in its own form, and a second one keeps it.
+    let (code, out, err) = p.init("system = true\n", &["--reconfigure"]);
+    assert_eq!(code, 0, "{out}{err}");
+    p.commit();
     let (code, out, err) = p.init("system = true\n", &["--reconfigure"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(p.clean(), "{}", p.repo.git_out(&["status", "--porcelain"]));
+    assert!(out.contains("everything is up to date"), "{out}");
 }
 
 #[test]
@@ -956,6 +953,9 @@ fn rule_9_adopt_updates_the_skill_so_that_check_stays_quiet() {
         p.r(".claude/skills/spec-dna/SKILL.md")
             .contains("LikeC4 model in `docs/system`")
     );
+    // SD503 reports the edit of `spec-dna.toml` with the other files (rule 8).
+    assert!(codes(&p).contains(&"SD503".to_string()));
+    p.commit();
     let after = codes(&p);
     assert!(!after.contains(&"SD502".to_string()), "{after:?}");
     assert!(
@@ -1042,7 +1042,7 @@ fn body(root: &str) -> String {
     let meta = |g: &str| format!(",\"metadata\":{{\"paths\":\"{g}\"}}");
     format!(
         "{{\"projectId\":\"default\",\"elements\":{{{},{},{}}},\"relations\":{{}}}}",
-        el(root, "system", ""),
+        el(root, "system", &meta("scripts/system-build.sh")),
         el(&format!("{root}.api"), "container", &meta("api/**")),
         el(&format!("{root}.worker"), "container", &meta("worker/**")),
     )
