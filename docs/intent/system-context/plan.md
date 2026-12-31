@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # The gate, the context and the agent text of the system model: plan
 
