@@ -14,6 +14,14 @@ agent = "claude-code"
 model = "claude-opus-5-6"
 result = "accepted"
 
+[[acceptor]]
+roles = ["acceptor"]
+brief = "5b78e64e3e329911"
+session = "19c7d0c9-89ef-4dc0-aba4-50e92945e685"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "accepted"
+
 [[attempt]]
 acceptor = 1
 text = "This record is a new stamp of the pass in commit 091a1d75, not a new full pass. Read the full diff from 091a1d75 to f3bdecfa: src/, schema/, Cargo.toml and Cargo.lock have no change. The diff has only ADR 0060, docs/config.md, docs/diagnostics.md, the spec, the plan and 1 new test in tests/evidence_reports.rs. The wide tries (random trees, the comparison with 0.10.4) are in the record of 091a1d75 and were not run again."
@@ -37,6 +45,21 @@ outcome = "held"
 [[attempt]]
 acceptor = 1
 text = "A link in the scope: an edit of its target outside the scope gives no SD614, and a new link text gives SD614. A file with assume-unchanged or skip-worktree changes with no SD614, and the same edit with no flag gives SD614. The docs now say this."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "This entry is a new stamp, not a full pass. Read the full diff from 2e99b60b to 92dc3f91: 1 line of docs/config.md changed. src/, tests/ and schema/ have no change. The record was still fresh (docs/config.md is not in `paths`, and finish --dry-run gives exit code 0), so it was not deleted and this entry was added to it. The random trees and the comparison with 0.10.4 were not run again."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "Proof: cargo test --test evidence_scope --test evidence_reports passes on 92dc3f91 (16 and 237 passed)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "The new sentences of docs/config.md line 1115, run on scratch trees. A glob of 2 spaces in `reports` gives exit code 0, `whole tree` and no warning, and an edit outside the paths gives SD614. With a second table that matches, the report gets the scope of that table. A glob of 2 spaces in `paths` gives exit code 0 and the warning. An empty `paths` glob gives exit code 3 and names evidence.scope[2].paths. The first text finding of acceptor 1 is thus fixed."
 outcome = "held"
 
 [[finding]]
