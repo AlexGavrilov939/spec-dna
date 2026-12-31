@@ -13,7 +13,7 @@ model {
       description 'Parses the arguments, runs one command and prints text or JSON.'
       technology 'Rust'
       metadata {
-        paths ['src/main.rs', 'src/out.rs', 'src/json.rs', 'src/report.rs', 'src/hook.rs']
+        paths ['src/main.rs', 'src/out.rs', 'src/json.rs', 'src/hook.rs']
       }
     }
     core = container 'Core' {
@@ -30,10 +30,10 @@ model {
       }
     }
     check = container 'Check' {
-      description 'The diagnostics SD001 and up, the gate against a base and the evidence.'
+      description 'The diagnostics SD101 and up, the gate against a base and the evidence.'
       technology 'Rust'
       metadata {
-        paths ['src/check.rs', 'src/diag.rs', 'src/drift.rs', 'src/floor.rs', 'src/evidence.rs', 'src/verdict.rs']
+        paths ['src/check.rs', 'src/diag.rs', 'src/drift.rs', 'src/floor.rs', 'src/evidence.rs', 'src/report.rs']
       }
     }
     context = container 'Context' {
@@ -64,7 +64,7 @@ model {
       description 'The agent harness, the evals and the analysis of agent transcripts.'
       technology 'Rust'
       metadata {
-        paths ['src/harness*.rs', 'src/eval*.rs', 'src/transcript.rs', 'src/prices.rs']
+        paths ['src/harness*.rs', 'src/eval*.rs', 'src/transcript.rs', 'src/prices.rs', 'src/verdict.rs']
       }
     }
     hygiene = container 'Hygiene' {

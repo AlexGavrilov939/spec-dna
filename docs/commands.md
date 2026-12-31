@@ -501,7 +501,7 @@ The command does these steps, and stops at the first that fails:
 
 A step that fails leaves the old export and the old stamp as they were, also a failed write of the stamp. The output of LikeC4 never goes to the standard output of spec-dna. If LikeC4 fails, spec-dna prints it to the standard error.
 
-The command of LikeC4 is `npx --yes likec4@<version>`. It needs Node 22.24.0 or later, and the network, unless LikeC4 is installed. The environment variable `SPEC_DNA_LIKEC4` replaces the whole command with the path of one executable that takes the same arguments. A command that cannot start gives exit code 4.
+The command of LikeC4 is `npx --yes likec4@<version>`. It needs Node 22.24.0 or later. It needs the network, unless LikeC4 is installed. The environment variable `SPEC_DNA_LIKEC4` replaces the whole command with the path of one executable that takes the same arguments. A command that cannot start gives exit code 4.
 
 The stamp is the file `<export>.stamp`:
 

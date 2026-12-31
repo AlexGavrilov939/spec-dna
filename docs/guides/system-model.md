@@ -116,7 +116,7 @@ A document of type `system` ([types](../types.md)) keeps the prose: why the part
 
 ## Limits
 
-- Node 22.24.0 or later and the network (for `npx`) are needed to run `system build`, unless LikeC4 is installed and `SPEC_DNA_LIKEC4` names it.
+- `system build` needs Node 22.24.0 or later. It needs the network (for `npx`), unless LikeC4 is installed and `SPEC_DNA_LIKEC4` names it.
 - A relation id of LikeC4 changes when the folder changes, so spec-dna never uses it. It reads the source, the target and the title.
 - After an edit of a source, SD651 warns until `system build` runs. A source is code to a test report with no scope, so an edit of it can make that report stale (SD614).
 - spec-dna 0.11.0 and older stop with exit code 3 on a `spec-dna.toml` that has the table `[system]`. Pin the version that you run.
