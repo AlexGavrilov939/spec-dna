@@ -1,0 +1,91 @@
+format = 2
+change = "proof-hash"
+scope = ["CHANGELOG.md", "docs/adr/0056-a-warning-when-a-record-has-little-room.md", "docs/adr/0059-proof-entries-hold-a-count-and-a-hash.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/guides/change.md", "docs/profiles.md"]
+paths = ["src/accept.rs", "src/config.rs", "src/diag.rs", "src/evidence.rs", "src/main.rs", "src/record.rs", "tests/accept_cmd.rs", "tests/acceptance_checks.rs", "tests/proof_drift.rs"]
+tree = "8b9044d29bcd1480"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "043ecc9f104fc9e4"
+session = "7d0b838b-d6e4-4e85-8bed-6fe13844b70a"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Ran the test files proof_drift (20), accept_cmd (62), acceptance_checks (114) and reference (3): 199 passed, 0 failed. tests/bind_fixes.rs does not exist. This pass did not run the full `cargo test` of `Proof` or the unit tests: the prompt of the pass limits it to these files and reports a full run on the tag v0.11.0. src/ and tests/ do not differ from that tag."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Old form: a record that 0.10.4 wrote, in twin scratch repositories that differ in the pin. check, check --reports (also --json and --all), next, finish --dry-run, accept --brief and a second accept give the same exit code and text in 0.10.4 and 0.11.0, before and after a drift of the cases. For 5 damaged old entries, check --reports, next, finish --dry-run and accept --brief are also equal. Hashes and version numbers were masked."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "New form with 0.10.4: check --reports and finish --dry-run exit 1 with SD928, unknown key `count`, as rule 6 says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Odd entries, 23 variants: cases with count or hash, one key alone, count as a string, float, boolean, negative or over 64 bits, hash of 15 or 17 digits, not hexadecimal, multibyte, empty or an integer, an unknown key, a repeated key. Each of these gives SD928 with a message. No key of the cases reads as the old form, 0x1 reads as 1, and the highest integer and an upper-case hash are valid and give SD944. No variant gives a panic in check, finish, accept or next."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD944 in 14 configurations, with and without drift. lite: silent. standard and strict: 1 warning, exit 0. SD944 or reports as error: exit 1, and finish still exits 0 with its note. Off: silent. Off or lite in the root only: check is silent and the notes stay. SD944 as the one report code: silent. With SD620 on too: it fires. Plain check never fires."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Requirement sets: an entry that only the tree or only the record has gives nothing. A CHANGE of a requirement in the tree with 2 full tags and a `covers: partial` tag counts 2. A case that now fails, a stale report and a missing report give SD944. The real finish prints the note, archives the record byte for byte, and the archive gets no SD944."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "300 random trees of the new form with 2 reports, parametrized rows, failed rows and names that are not ASCII: an independent script agrees with each count and hash of the record and with each place where SD944 fires. Names with a line end, a colon and quotes also agree. The old form was not in this random run."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Size: 42 requirements, max-record-bytes = 65536. 0.10.4: 50,855 bytes at 1,000 cases, and accept refuses 79,055 bytes at 1,600 cases. 0.11.0: 5,031 bytes at both. The pages give 1 byte more for each; the session id of the test can explain it."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Load of the release builds, check --reports and accept, 0.10.4 against 0.11.0. 500 tags with own rows over 50,000 cases: 34 and 35 MB, 0.21 s each. 200 tags over 200,000 cases of a summary: 82 MB each in check, 0.36 and 0.33 s. 2,000 tags over 10,000 cases: 19 and 20 MB. The cost of the earlier pass did not come back."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "With the 3 other changes: [[evidence.scope]] with an edit outside the scope gives no SD944, and one stale scoped report of 2 gives SD614 and a drift of its cases only. SD508 with SD944, and the SD943 error with SD944, show together. upgrade of a tree of 0.10.4 keeps an old record byte for byte, and check exits 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Review for security and compliance: the diff adds no write, no process and no network access. index_of gives the correct place for each case in the 300 trees. The prose of the ADR, the commands page, the diagnostics page, the changelog and the release page agrees with the runs. spec-dna check --base origin/master has 0 new errors and 0 new warnings, and next lists no stale summary."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/evidence.rs"
+line = 8214
+text = "Known limit, stated in the docs: a tag keeps an index for each passed case of its own set. 500 tags with case:W* over 100,000 cases: check --reports took 325 MB and accept 522 MB with 0.11.0, against 59 to 65 MB with 0.10.4. User time: 9.9 s and 9.8 s for the median of 3 checks. A first single run gave 12.4 s against 9.9 s, and the repeat did not show it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 2395
+text = "A record with a count or a hash that SD928 refuses also gets SD944, for example with the text `the record has -1 bound cases that passed`. The SD928 error stands beside it, so only the text is odd."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/record.rs"
+line = 491
+text = "Limit that 0.10.4 shares (it accepts such a record too): 2 [[proof]] entries of one requirement are valid. SD944 then compares each entry, and the wrong one gives the warning."
