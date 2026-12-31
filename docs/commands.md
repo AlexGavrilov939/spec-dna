@@ -487,7 +487,7 @@ Two warnings go to stderr. They do not stop the command, and the stamp is writte
 spec-dna system build [--json]
 ```
 
-`system build` makes the JSON export of the LikeC4 model of the project, and writes its stamp ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md), [The table `system`](config.md#the-table-system)). `check` never starts LikeC4. A later release reads the export and the stamp.
+`system build` makes the JSON export of the LikeC4 model of the project, and writes its stamp ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md), [The table `system`](config.md#the-table-system)). `check` never starts LikeC4. With the table `[system]`, `check` reads the export and the stamp, and gives SD651 to SD655 ([The system model](diagnostics.md#the-system-model-sd651-to-sd655)). CI must run `spec-dna system build` before `check`.
 
 The command does these steps, and stops at the first that fails:
 

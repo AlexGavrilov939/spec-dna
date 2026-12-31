@@ -24,10 +24,10 @@ status: approved
 
 ## Order
 
-- [ ] t1: Write the tests of the 5 codes and of the group, with a fake LikeC4. Files: `tests/system_checks.rs`. Verify: `cargo test --test system_checks` fails before t3.
-- [ ] t2: Add the 5 codes, the profile rows and the group `system`. Files: `src/diag.rs`, `src/config.rs`, `schema/spec-dna.schema.json`. Verify: `cargo test --lib config` and `cargo test --test reference` pass for the rows of the codes.
-- [ ] t3: Add the loader, the model, the checks and the call in `check`. Files: `src/system.rs`, `src/system_check.rs`, `src/main.rs`. Verify: `cargo test --test system_checks` passes.
-- [ ] t4: Write the pages, the line of the changelog and the row of the owner. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/config.md`, `docs/commands.md`, `CHANGELOG.md`, `.claude/agents/ownership.md`. Verify: `cargo test --test reference --test docs_links --test changelog --test readme` passes.
+- [x] t1: Write the tests of the 5 codes and of the group, with a fake LikeC4. Files: `tests/system_checks.rs`. Verify: `cargo test --test system_checks` fails before t3.
+- [x] t2: Add the 5 codes, the profile rows and the group `system`. Files: `src/diag.rs`, `src/config.rs`, `schema/spec-dna.schema.json`. Verify: `cargo test --lib config` and `cargo test --test reference` pass for the rows of the codes.
+- [x] t3: Add the loader, the model, the checks and the call in `check`. Files: `src/system.rs`, `src/system_check.rs`, `src/main.rs`. Verify: `cargo test --test system_checks` passes.
+- [x] t4: Write the pages, the line of the changelog and the row of the owner. Files: `docs/diagnostics.md`, `docs/profiles.md`, `docs/config.md`, `docs/commands.md`, `CHANGELOG.md`, `.claude/agents/ownership.md`. Verify: `cargo test --test reference --test docs_links --test changelog --test readme` passes.
 - [ ] t5: Run the acceptance pass: `spec-dna next system-checks` prints the prompt of `spec-dna accept system-checks`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 
 ## Risks

@@ -1,0 +1,926 @@
+//! Integration tests of the checks SD651 to SD655 (ADR 0063, change 2). The
+//! spec of the change is the list of rules: each test names its rule. A fake
+//! LikeC4 (a shell script) writes the export of a synthetic model, so no test
+//! needs Node.
+
+#![cfg(unix)]
+
+mod common;
+
+use common::*;
+use std::path::PathBuf;
+
+const TABLE: &str = "[system]\nlikec4 = \"1.62.0\"\n";
+const MODEL: &str = "model {\n  shop = system 'Shop'\n}\n";
+
+/// The fake LikeC4: `validate` exits with 0, and `export json ... -o <file>
+/// <model>` copies `body.json` to `<file>`.
+const FAKE: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+case "$1" in
+    validate) exit 0 ;;
+    export) cat "$here/body.json" > "$5"; exit 0 ;;
+esac
+exit 9
+"#;
+
+/// An element of the export. `paths` is the JSON text of the value of the
+/// metadata `paths`, or `None` for an element with no metadata.
+fn el(id: &str, paths: Option<&str>) -> String {
+    let meta = match paths {
+        Some(p) => format!(",\"metadata\":{{\"paths\":{p},\"owner\":\"team\"}}"),
+        None => String::new(),
+    };
+    format!("\"{id}\":{{\"id\":\"{id}\",\"kind\":\"container\",\"title\":\"T {id}\"{meta}}}")
+}
+
+fn body(elements: &[String]) -> String {
+    let rel = "\"r1\":{\"id\":\"r1\",\"source\":{\"model\":\"shop.api\"},\"target\":{\"model\":\"shop.web\"},\"title\":\"calls\"}";
+    format!(
+        "{{\"projectId\":\"default\",\"elements\":{{{}}},\"relations\":{{{rel}}}}}",
+        elements.join(",")
+    )
+}
+
+/// The model of most tests. `tools` is a top element, like `shop`.
+fn model() -> String {
+    body(&[
+        el("shop", None),
+        el("shop.api", Some("[\"src/api/**\"]")),
+        el("shop.web", Some("\"src/web\"")),
+        el("shop.core", Some("[\"src/core\"]")),
+        el("tools", Some("[\"tools/**\",\"build.rs\"]")),
+    ])
+}
+
+struct Tree {
+    repo: Repo,
+    fake: PathBuf,
+}
+
+fn config(profile: &str, system: &str) -> String {
+    format!("profile = \"{profile}\"\n\n{system}\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n")
+}
+
+/// A committed tree of code files and one source of the model, with the fake
+/// LikeC4 (not committed). It has no export yet.
+fn bare(profile: &str, system: &str, body: &str) -> Tree {
+    let repo = Repo::with_config(&config(profile, system));
+    repo.write("docs/system/model.c4", MODEL);
+    for p in [
+        "src/api/a.rs",
+        "src/api/b.rs",
+        "src/web/w.ts",
+        "src/core/c.go",
+        "tools/t.py",
+        "build.rs",
+    ] {
+        repo.write(p, "x\n");
+    }
+    repo.write("README.md", "# Read me\n");
+    repo.write(".gitignore", "/.spec-dna/system.json*\n/fake/\n");
+    repo.commit("base");
+    repo.write("fake/body.json", body);
+    let fake = stub_bin(&repo.dir.join("fake"), "likec4", FAKE);
+    Tree { repo, fake }
+}
+
+/// Like `bare`, then `system build`.
+fn built(profile: &str, system: &str, body: &str) -> Tree {
+    let t = bare(profile, system, body);
+    t.build();
+    t
+}
+
+fn std_tree() -> Tree {
+    built("standard", TABLE, &model())
+}
+
+impl Tree {
+    fn build(&self) {
+        let env = [("SPEC_DNA_LIKEC4", self.fake.to_str().unwrap())];
+        let (code, out, err) = self.repo.run_env(&["system", "build"], &env, &[]);
+        assert_eq!(code, 0, "{out}{err}");
+    }
+
+    /// Runs `check` with `args`: the exit code and the text of both streams.
+    fn check(&self, args: &[&str]) -> (i32, String) {
+        let mut all = vec!["check"];
+        all.extend(args);
+        let (code, out, err) = self.repo.run(&all);
+        (code, format!("{out}{err}"))
+    }
+
+    /// The lines of a `check` run that give a code of the system model.
+    fn lines(&self, args: &[&str]) -> Vec<String> {
+        let (_, out) = self.check(args);
+        out.lines()
+            .filter(|l| l.contains(" SD65"))
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn lines_of(&self, code: &str) -> Vec<String> {
+        let mark = format!(" {code} ");
+        self.lines(&[])
+            .into_iter()
+            .filter(|l| l.contains(&mark))
+            .collect()
+    }
+
+    /// The codes of the lines of a run, in the order of the output.
+    fn codes(&self) -> Vec<String> {
+        let code = |l: &String| l.split_whitespace().nth(2).unwrap_or("").to_string();
+        self.lines(&[]).iter().map(code).collect()
+    }
+
+    /// Adds a code file that no element owns, and builds again.
+    fn add_unowned(&self) {
+        self.repo.write("lib/x.go", "x\n");
+        self.repo.commit("unowned");
+        self.build();
+    }
+
+    fn export_path(&self) -> PathBuf {
+        self.repo.dir.join(".spec-dna/system.json")
+    }
+}
+
+/// The text of the field `key` of one finding of `check --json`.
+fn field(obj: &str, key: &str) -> String {
+    let at = obj
+        .find(&format!("\"{key}\":\""))
+        .unwrap_or_else(|| panic!("{key} in {obj}"));
+    let rest = &obj[at + key.len() + 4..];
+    rest[..rest.find('"').unwrap()].to_string()
+}
+
+/// The objects of the codes of the system model in the text of `check --json`.
+fn json_findings(out: &str) -> Vec<String> {
+    out.split("{\"code\":\"SD65")
+        .skip(1)
+        .map(|p| format!("{{\"code\":\"SD65{}", &p[..p.find("\"fix\":").unwrap()]))
+        .collect()
+}
+
+// Rule 1: they run only with the table.
+
+#[test]
+fn rule_1_a_tree_with_no_table_gives_no_code_of_the_system_model() {
+    let t = bare("standard", "", &model());
+    let (code, out) = t.check(&[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("SD65"), "{out}");
+    let (code, all) = t.check(&["--all"]);
+    assert_eq!(code, 0, "{all}");
+    assert!(!all.contains("SD65"), "{all}");
+}
+
+#[test]
+fn rule_1_a_tree_with_the_table_and_no_export_gives_sd651() {
+    let t = bare("standard", TABLE, &model());
+    let lines = t.lines(&[]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("warning SD651 system-export-stale"),
+        "{lines:?}"
+    );
+    assert!(
+        lines[0].contains("`.spec-dna/system.json` is missing"),
+        "{lines:?}"
+    );
+    assert!(lines[0].contains("spec-dna system build"), "{lines:?}");
+}
+
+#[test]
+fn rule_1_the_checks_run_without_an_option_and_never_start_likec4() {
+    let t = std_tree();
+    // A fake that cannot run: `check` must not start it.
+    t.repo.write("fake/likec4", "#!/bin/sh\nexit 9\n");
+    let env = [("SPEC_DNA_LIKEC4", t.fake.to_str().unwrap())];
+    let (code, out, _) = t.repo.run_env(&["check"], &env, &[]);
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn rule_1_a_table_with_all_codes_off_gives_nothing_and_reads_nothing() {
+    let t = bare(
+        "standard",
+        &format!("{TABLE}\n[rules]\nsystem = \"off\"\n"),
+        &model(),
+    );
+    assert!(t.lines(&[]).is_empty());
+}
+
+// Rule 2: the severity, the profiles and the rules.
+
+#[test]
+fn rule_2_each_code_is_a_warning_in_standard_and_strict_and_off_in_lite() {
+    for (profile, want) in [("standard", true), ("strict", true), ("lite", false)] {
+        let t = bare(profile, TABLE, &model());
+        let lines = t.lines(&[]);
+        assert_eq!(lines.len(), usize::from(want), "{profile}: {lines:?}");
+        if want {
+            assert!(lines[0].contains("warning SD651"), "{profile}: {lines:?}");
+        }
+        let t = built(profile, TABLE, &model());
+        t.add_unowned();
+        let lines = t.lines(&[]);
+        assert_eq!(lines.len(), usize::from(want), "{profile}: {lines:?}");
+        if want {
+            assert!(lines[0].contains("warning SD653"), "{profile}: {lines:?}");
+        }
+    }
+}
+
+#[test]
+fn rule_2_the_group_rule_turns_the_codes_on_in_lite() {
+    let table = format!("{TABLE}\n[rules]\nsystem = \"warning\"\n");
+    let t = bare("lite", &table, &model());
+    assert_eq!(t.codes(), ["SD651"]);
+    t.build();
+    t.add_unowned();
+    assert_eq!(t.codes(), ["SD653"]);
+}
+
+#[test]
+fn rule_2_a_rule_that_makes_a_code_an_error_makes_check_exit_with_1() {
+    for rule in ["SD651 = \"error\"", "system = \"error\""] {
+        let t = bare("standard", &format!("{TABLE}\n[rules]\n{rule}\n"), &model());
+        let (code, out) = t.check(&[]);
+        assert_eq!(code, 1, "{rule}: {out}");
+        assert!(
+            out.contains("error SD651 system-export-stale"),
+            "{rule}: {out}"
+        );
+    }
+    let table = format!("{TABLE}\n[rules]\nSD653 = \"error\"\n");
+    let t = built("standard", &table, &model());
+    t.add_unowned();
+    let (code, out) = t.check(&[]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("error SD653 system-unowned-code"), "{out}");
+}
+
+#[test]
+fn rule_2_a_rule_for_one_code_turns_off_only_that_code() {
+    let table = format!("{TABLE}\n[rules]\nSD653 = \"off\"\n");
+    let t = built("standard", &table, &model());
+    t.add_unowned();
+    assert!(t.lines(&[]).is_empty(), "{:?}", t.lines(&[]));
+    let t = bare("standard", &table, &model());
+    assert_eq!(t.codes(), ["SD651"]);
+}
+
+#[test]
+fn rule_2_a_bad_rule_key_names_the_group_system() {
+    let t = bare(
+        "standard",
+        &format!("{TABLE}\n[rules]\nsystm = \"off\"\n"),
+        &model(),
+    );
+    let (code, out) = t.check(&[]);
+    assert_eq!(code, 3, "{out}");
+    assert!(out.contains("changes, system)"), "{out}");
+}
+
+// Rule 3: always new.
+
+#[test]
+fn rule_3_each_finding_is_new_with_a_base_and_with_none() {
+    let t = bare("standard", TABLE, &model());
+    t.repo.git(&["branch", "base"]);
+    for args in [&["--base", "base"][..], &[][..]] {
+        let (code, out) = t.check(args);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("SD651"), "{args:?}: {out}");
+        assert!(out.contains("1 new warning "), "{args:?}: {out}");
+    }
+    t.add_unowned();
+    let (_, out) = t.check(&["--base", "base"]);
+    assert!(out.contains("SD653"), "{out}");
+    assert!(out.contains("1 new warning "), "{out}");
+    let (_, json) = t.check(&["--base", "base", "--json"]);
+    assert!(
+        json.contains("\"code\":\"SD653\"") && json.contains("\"new\":true"),
+        "{json}"
+    );
+}
+
+#[test]
+fn rule_3_an_error_is_new_against_a_base_that_has_the_same_finding() {
+    let table = format!("{TABLE}\n[rules]\nsystem = \"error\"\n");
+    let t = bare("standard", &table, &model());
+    t.repo.git(&["branch", "base"]);
+    let (code, out) = t.check(&["--base", "base"]);
+    assert_eq!(code, 1, "{out}");
+}
+
+// Rule 4: the causes of SD651 and SD652.
+
+#[test]
+fn rule_4_a_fresh_export_gives_neither_sd651_nor_sd652() {
+    let t = std_tree();
+    let codes = t.codes();
+    assert!(
+        !codes.iter().any(|c| c == "SD651" || c == "SD652"),
+        "{codes:?}"
+    );
+}
+
+#[test]
+fn rule_4_a_missing_stamp_gives_sd651() {
+    let t = std_tree();
+    std::fs::remove_file(t.repo.dir.join(".spec-dna/system.json.stamp")).unwrap();
+    let lines = t.lines(&[]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("SD651") && lines[0].contains("has no stamp"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_4_a_deleted_export_gives_sd651_and_nothing_else() {
+    let t = std_tree();
+    std::fs::remove_file(t.export_path()).unwrap();
+    let lines = t.lines(&[]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("SD651") && lines[0].contains("is missing"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_4_a_bad_stamp_gives_sd652_on_the_stamp_and_no_sd651() {
+    let t = std_tree();
+    t.repo.write(".spec-dna/system.json.stamp", "not a stamp\n");
+    let lines = t.lines(&[]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with(".spec-dna/system.json.stamp:1: warning SD652"),
+        "{lines:?}"
+    );
+    assert!(lines[0].contains("the stamp"), "{lines:?}");
+}
+
+#[test]
+fn rule_4_an_export_edited_by_hand_gives_one_finding() {
+    let t = std_tree();
+    // Valid JSON with other bytes: SD651.
+    let edited = format!("{}\n", t.repo.read(".spec-dna/system.json"));
+    t.repo.write(".spec-dna/system.json", &edited);
+    let lines = t.lines(&[]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("SD651") && lines[0].contains("bytes of the export"),
+        "{lines:?}"
+    );
+    // Not JSON, and other bytes than the stamp says: SD652 only.
+    t.repo.write(".spec-dna/system.json", "{ not json");
+    let lines = t.lines(&[]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("warning SD652 system-export-unreadable"),
+        "{lines:?}"
+    );
+    assert!(
+        lines[0].starts_with(".spec-dna/system.json:1:"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_4_an_export_with_no_elements_object_gives_sd652() {
+    let t = std_tree();
+    for text in ["{\"projectId\":\"x\"}", "{\"elements\":[]}", "[1]", ""] {
+        t.repo.write(".spec-dna/system.json", text);
+        let lines = t.lines(&[]);
+        assert_eq!(lines.len(), 1, "{text}: {lines:?}");
+        assert!(lines[0].contains("SD652"), "{text}: {lines:?}");
+    }
+}
+
+#[test]
+fn rule_4_an_element_with_no_string_id_or_kind_gives_sd652() {
+    let bad = [
+        "\"a\":{\"kind\":\"system\"}",
+        "\"a\":{\"id\":\"a\"}",
+        "\"a\":{\"id\":5,\"kind\":\"system\"}",
+        "\"a\":{\"id\":\"a\",\"kind\":null}",
+        "\"a\":7",
+    ];
+    for e in bad {
+        let t = built("standard", TABLE, &body(&[e.to_string()]));
+        let lines = t.lines(&[]);
+        assert_eq!(lines.len(), 1, "{e}: {lines:?}");
+        assert!(
+            lines[0].contains("SD652") && lines[0].contains("element `a`"),
+            "{e}: {lines:?}"
+        );
+    }
+}
+
+#[test]
+fn rule_4_a_stamp_for_another_pin_gives_sd651() {
+    let t = std_tree();
+    t.repo.write(
+        "spec-dna.toml",
+        &format!(
+            "spec-dna = \"{VERSION}\"\n{}",
+            config("standard", "[system]\nlikec4 = \"1.63.0\"\n")
+        ),
+    );
+    let lines = t.lines(&[]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("SD651"), "{lines:?}");
+    assert!(
+        lines[0].contains("1.62.0") && lines[0].contains("1.63.0"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_4_with_no_pin_the_version_is_not_compared() {
+    let t = std_tree();
+    t.add_unowned();
+    t.repo.write(
+        "spec-dna.toml",
+        &format!(
+            "spec-dna = \"{VERSION}\"\n{}",
+            config("standard", "[system]\n")
+        ),
+    );
+    assert_eq!(t.codes(), ["SD653"]);
+}
+
+#[test]
+fn rule_4_a_source_edited_after_the_build_gives_sd651() {
+    let t = std_tree();
+    t.add_unowned();
+    t.repo
+        .write("docs/system/model.c4", &format!("{MODEL}// edit\n"));
+    let lines = t.lines(&[]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("SD651") && lines[0].contains("a source of `docs/system`"),
+        "{lines:?}"
+    );
+    t.build();
+    assert_eq!(t.codes(), ["SD653"]);
+    // A file that is no source does not make the export stale.
+    t.repo.write("docs/system/notes.txt", "x\n");
+    assert_eq!(t.codes(), ["SD653"]);
+}
+
+#[test]
+fn rule_4_an_export_that_is_a_folder_or_a_link_gives_sd652() {
+    let t = std_tree();
+    std::fs::remove_file(t.export_path()).unwrap();
+    std::fs::create_dir(t.export_path()).unwrap();
+    let lines = t.lines(&[]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("SD652") && lines[0].contains("not a regular file"),
+        "{lines:?}"
+    );
+    std::fs::remove_dir(t.export_path()).unwrap();
+    std::os::unix::fs::symlink("../fake/body.json", t.export_path()).unwrap();
+    let lines = t.lines(&[]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("SD652") && lines[0].contains("not a regular file"),
+        "{lines:?}"
+    );
+}
+
+// Rule 5: SD653 to SD655 need a fresh export.
+
+#[test]
+fn rule_5_a_stale_export_gives_no_sd653_sd654_or_sd655() {
+    let both = body(&[
+        el("a", Some("[\"src/api\"]")),
+        el("b", Some("[\"src/api\"]")),
+        el("c", Some("[\"nothing/**\"]")),
+    ]);
+    let t = built("standard", TABLE, &both);
+    let codes = t.codes();
+    assert!(
+        codes.contains(&"SD654".to_string()) && codes.contains(&"SD655".to_string()),
+        "{codes:?}"
+    );
+    t.repo
+        .write("docs/system/model.c4", &format!("{MODEL}// edit\n"));
+    assert_eq!(t.codes(), ["SD651"]);
+    t.repo.write(".spec-dna/system.json.stamp", "bad\n");
+    assert_eq!(t.codes(), ["SD652"]);
+}
+
+// Rule 6: the owner of a path.
+
+#[test]
+fn rule_6_the_model_of_the_tests_leaves_no_code_file_unowned() {
+    let t = std_tree();
+    assert!(t.lines(&[]).is_empty(), "{:?}", t.lines(&[]));
+}
+
+#[test]
+fn rule_6_a_value_of_another_type_is_ignored() {
+    let b = body(&[
+        el("shop", Some("5")),
+        el("shop.api", Some("[1,\"src/api/**\",true,null]")),
+        el("shop.web", Some("true")),
+        el("shop.core", Some("{\"x\":1}")),
+        el("tools", Some("\"tools\"")),
+    ]);
+    let t = built("standard", TABLE, &b);
+    let lines = t.lines(&[]);
+    // `src/web`, `src/core` and `build.rs` have no owner. No element with a value
+    // of another type is reported as an element with a glob that matches nothing.
+    assert!(!lines.iter().any(|l| l.contains("SD655")), "{lines:?}");
+    let src = lines
+        .iter()
+        .find(|l| l.contains("SD653") && l.contains("`src`"))
+        .unwrap();
+    assert!(
+        src.contains("2 code files") && src.contains("src/core/c.go"),
+        "{src}"
+    );
+    assert!(
+        src.contains("src/web/w.ts") && !src.contains("src/api"),
+        "{src}"
+    );
+}
+
+#[test]
+fn rule_6_a_leading_dot_slash_is_not_special() {
+    let b = body(&[
+        el("shop", Some("[\"./src/**\"]")),
+        el("tools", Some("[\"/tools/**\",\"\",\"src/../src\"]")),
+    ]);
+    let t = built("standard", TABLE, &b);
+    let lines = t.lines(&[]);
+    assert_eq!(
+        lines.iter().filter(|l| l.contains("SD655")).count(),
+        2,
+        "{lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("SD653") && l.contains("`src`")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_6_the_name_of_a_folder_owns_each_file_below_it() {
+    let b = body(&[el("shop", Some("[\"src\",\"tools\",\"build.rs\"]"))]);
+    let t = built("standard", TABLE, &b);
+    assert!(t.lines(&[]).is_empty(), "{:?}", t.lines(&[]));
+}
+
+// Rule 7: SD653.
+
+#[test]
+fn rule_7_one_finding_for_each_top_directory_with_the_count_and_3_paths() {
+    let t = std_tree();
+    for n in ["e", "c", "a", "d", "b"] {
+        t.repo.write(&format!("lib/{n}.go"), "x\n");
+    }
+    t.repo.write("lib/deep/z.rs", "x\n");
+    t.repo.write("main.go", "x\n");
+    t.repo.write("util.py", "x\n");
+    t.repo.write("lib/data.json", "x\n");
+    t.repo.git(&["add", "-A"]);
+    t.repo.commit("more");
+    t.build();
+    let lines = t.lines_of("SD653");
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let all = lines.join("\n");
+    assert!(
+        all.contains("spec-dna.toml:1: warning SD653 system-unowned-code"),
+        "{all}"
+    );
+    let lib = lines.iter().find(|l| l.contains("`lib`")).unwrap();
+    assert!(lib.contains("6 code files"), "{lib}");
+    assert!(
+        lib.contains("`lib/a.go`, `lib/b.go`, `lib/c.go`") && lib.contains("3 more"),
+        "{lib}"
+    );
+    assert!(
+        !lib.contains("lib/d.go") && !lib.contains("data.json"),
+        "{lib}"
+    );
+    let root = lines.iter().find(|l| !l.contains("`lib`")).unwrap();
+    assert!(
+        root.contains("2 code files") && root.contains("root of the repository"),
+        "{root}"
+    );
+    assert!(
+        root.contains("`main.go`, `util.py`") && !root.contains("more"),
+        "{root}"
+    );
+}
+
+#[test]
+fn rule_7_a_file_that_is_no_code_file_is_not_counted() {
+    let t = std_tree();
+    for p in [
+        "docs/a.md",
+        "data.json",
+        "Makefile",
+        "x.txt",
+        "a.rs.bak",
+        ".rs",
+        "lib/README",
+    ] {
+        t.repo.write(p, "x\n");
+    }
+    t.repo.git(&["add", "-A"]);
+    t.repo.commit("more");
+    t.build();
+    assert!(t.lines(&[]).is_empty(), "{:?}", t.lines(&[]));
+}
+
+#[test]
+fn rule_7_the_extension_list_is_fixed_and_not_case_sensitive() {
+    let t = std_tree();
+    let ext = "rs go py js mjs cjs ts tsx jsx java kt kts swift c cc cpp cxx h hpp cs rb php scala ex exs erl hrl clj hs ml mli lua sh bash zsh sql proto vue svelte dart zig nim";
+    let mut n = 0;
+    for e in ext.split(' ') {
+        t.repo.write(&format!("lib/f{n}.{e}"), "x\n");
+        n += 1;
+    }
+    t.repo.write("lib/upper.RS", "x\n");
+    t.repo.git(&["add", "-A"]);
+    t.repo.commit("more");
+    t.build();
+    let lines = t.lines_of("SD653");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains(&format!("{} code files", n + 1)),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_7_the_ignore_globs_skip_a_code_file() {
+    for (ignore, left) in [
+        ("[\"lib/**\"]", None),
+        ("[\"lib\"]", None),
+        ("[\"./lib\", \"vendor/**\"]", None),
+        ("[\"lib/*.go\"]", Some("1 code file in `lib`: `lib/b.rs`;")),
+        ("[\"other/**\"]", Some("2 code files in `lib`")),
+    ] {
+        let table = format!("[system]\nlikec4 = \"1.62.0\"\nignore = {ignore}\n");
+        let t = bare("standard", &table, &model());
+        t.repo.write("lib/a.go", "x\n");
+        t.repo.write("lib/b.rs", "x\n");
+        t.repo.git(&["add", "-A"]);
+        t.repo.commit("more");
+        t.build();
+        let lines = t.lines_of("SD653");
+        assert_eq!(
+            lines.len(),
+            usize::from(left.is_some()),
+            "{ignore}: {lines:?}"
+        );
+        if let Some(text) = left {
+            assert!(lines[0].contains(text), "{ignore}: {lines:?}");
+        }
+    }
+}
+
+#[test]
+fn rule_7_a_file_at_the_root_forms_the_group_dot() {
+    let t = std_tree();
+    t.repo.write("main.go", "x\n");
+    t.repo.git(&["add", "-A"]);
+    t.repo.commit("more");
+    t.build();
+    let (_, json) = t.check(&["--json"]);
+    let found = json_findings(&json);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(field(&found[0], "target"), ".");
+    assert_eq!(field(&found[0], "path"), "spec-dna.toml");
+    assert!(found[0].contains("\"line\":1"), "{}", found[0]);
+    assert!(
+        found[0].contains("1 code file ") && !found[0].contains("1 code files"),
+        "{}",
+        found[0]
+    );
+}
+
+#[test]
+fn rule_7_a_file_that_git_does_not_track_is_not_counted() {
+    let t = std_tree();
+    t.repo.write("lib/untracked.go", "x\n");
+    assert!(t.lines(&[]).is_empty(), "{:?}", t.lines(&[]));
+}
+
+// Rule 8: SD654.
+
+fn shared(els: &[String]) -> Vec<String> {
+    built("standard", TABLE, &body(els)).lines_of("SD654")
+}
+
+#[test]
+fn rule_8_2_siblings_that_own_the_same_files_give_one_finding_for_the_pair() {
+    let els = [
+        el("shop", Some("[\"src\",\"tools\",\"build.rs\"]")),
+        el("shop.api", Some("[\"src/api/**\"]")),
+        el("shop.web", Some("[\"src/api/**\",\"src/web\"]")),
+    ];
+    let lines = shared(&els);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let l = &lines[0];
+    assert!(l.contains("warning SD654 system-path-shared"), "{l}");
+    assert!(
+        l.contains("`shop.api`") && l.contains("`shop.web`") && l.contains("the parent `shop`"),
+        "{l}"
+    );
+    assert!(
+        l.contains("own 2 files;") && l.contains("first is `src/api/a.rs`"),
+        "{l}"
+    );
+}
+
+#[test]
+fn rule_8_a_parent_and_its_child_never_conflict() {
+    let els = [
+        el("shop", Some("[\"src\",\"tools\",\"build.rs\"]")),
+        el("shop.api", Some("[\"src/api\"]")),
+        el("shop.api.h", Some("[\"src/api/a.rs\"]")),
+    ];
+    assert!(shared(&els).is_empty());
+}
+
+#[test]
+fn rule_8_elements_with_other_parents_never_conflict() {
+    let els = [
+        el("shop", Some("[\"src\",\"tools\",\"build.rs\"]")),
+        el("shop.api", Some("[\"src/api\"]")),
+        el("shop.api.h", Some("[\"src/api/a.rs\"]")),
+        el("other.deep", Some("[\"src/api/b.rs\"]")),
+        el("third.deep", Some("[\"src/api/b.rs\"]")),
+    ];
+    // The parents are none, `shop`, `shop.api`, `other` and `third`.
+    assert!(shared(&els).is_empty(), "{:?}", shared(&els));
+}
+
+#[test]
+fn rule_8_2_top_elements_have_the_parent_none() {
+    let els = [
+        el("a", Some("[\"src\",\"build.rs\"]")),
+        el("b", Some("[\"src/web\"]")),
+        el("c", Some("[\"tools\"]")),
+    ];
+    let lines = shared(&els);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("`a`") && lines[0].contains("`b`") && lines[0].contains("no parent"),
+        "{lines:?}"
+    );
+    assert!(
+        lines[0].contains("own 1 file;") && lines[0].contains("`src/web/w.ts`"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_8_3_siblings_give_3_pairs_in_the_order_of_the_ids() {
+    let els = [
+        el("s", None),
+        el("s.c", Some("[\"src\",\"tools\",\"build.rs\"]")),
+        el("s.a", Some("[\"src/web\"]")),
+        el("s.b", Some("[\"src/web\"]")),
+    ];
+    let t = built("standard", TABLE, &body(&els));
+    let (_, json) = t.check(&["--json"]);
+    let found: Vec<String> = json_findings(&json)
+        .into_iter()
+        .filter(|f| f.contains("SD654"))
+        .collect();
+    let pairs: Vec<(String, String)> = found
+        .iter()
+        .map(|f| (field(f, "doc"), field(f, "target")))
+        .collect();
+    let want = [("s.a", "s.b"), ("s.a", "s.c"), ("s.b", "s.c")];
+    let mut got = pairs.clone();
+    got.sort();
+    let want: Vec<(String, String)> = want
+        .iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect();
+    assert_eq!(got, want, "{pairs:?}");
+}
+
+// Rule 9: SD655.
+
+#[test]
+fn rule_9_a_glob_that_matches_no_tracked_file_gives_sd655() {
+    let els = [
+        el("shop", Some("[\"src\",\"tools\",\"build.rs\"]")),
+        el("shop.nothing", Some("[\"nothing/**\",\"nope.rs\"]")),
+        el("shop.empty", Some("[]")),
+        el("shop.none", None),
+        el("shop.ok", Some("[\"nothing/**\",\"src/web/*.ts\"]")),
+    ];
+    let t = built("standard", TABLE, &body(&els));
+    t.repo.write("nothing/x.rs", "x\n");
+    let lines = t.lines_of("SD655");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with(".spec-dna/system.json:1: warning SD655 system-glob-empty"),
+        "{lines:?}"
+    );
+    assert!(
+        lines[0].contains("`shop.nothing`") && lines[0].contains("`nothing/**`"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_9_all_tracked_files_count_not_only_code_files() {
+    let els = [
+        el("shop", Some("[\"src\",\"tools\",\"build.rs\"]")),
+        el("shop.docs", Some("[\"README.md\"]")),
+    ];
+    let t = built("standard", TABLE, &body(&els));
+    assert!(t.lines(&[]).is_empty(), "{:?}", t.lines(&[]));
+}
+
+// Rule 10: the output.
+
+#[test]
+fn rule_10_json_gives_the_fields_of_each_finding() {
+    let els = [
+        el("a", Some("[\"src\",\"tools\",\"build.rs\"]")),
+        el("b", Some("[\"src/web\"]")),
+        el("c", Some("[\"nothing\"]")),
+    ];
+    let t = built("standard", TABLE, &body(&els));
+    t.add_unowned();
+    let (code, json) = t.check(&["--json"]);
+    assert_eq!(code, 0, "{json}");
+    assert_eq!(json.matches("\"fix\":\"").count(), 3, "{json}");
+    let found = json_findings(&json);
+    let codes: Vec<String> = found.iter().map(|f| field(f, "code")).collect();
+    assert_eq!(codes.len(), 3, "{found:?}");
+    for f in &found {
+        assert_eq!(field(f, "severity"), "warning");
+        assert!(f.contains("\"new\":true"), "{f}");
+    }
+    let by = |c: &str| {
+        found
+            .iter()
+            .find(|f| field(f, "code") == c)
+            .unwrap()
+            .clone()
+    };
+    let (s653, s654, s655) = (by("SD653"), by("SD654"), by("SD655"));
+    assert_eq!(field(&s653, "name"), "system-unowned-code");
+    assert_eq!(
+        (field(&s653, "path"), field(&s653, "target")),
+        ("spec-dna.toml".into(), "lib".into())
+    );
+    assert_eq!(field(&s654, "name"), "system-path-shared");
+    assert_eq!(
+        (field(&s654, "doc"), field(&s654, "target")),
+        ("a".into(), "b".into())
+    );
+    assert_eq!(field(&s655, "name"), "system-glob-empty");
+    assert_eq!(
+        (field(&s655, "doc"), field(&s655, "path")),
+        ("c".into(), ".spec-dna/system.json".into())
+    );
+    let (_, json) = bare("standard", TABLE, &model()).check(&["--json"]);
+    let stale = json_findings(&json);
+    assert_eq!(field(&stale[0], "name"), "system-export-stale");
+    assert!(
+        field(&stale[0], "path") == ".spec-dna/system.json",
+        "{stale:?}"
+    );
+}
+
+#[test]
+fn rule_10_the_text_of_the_fix_says_what_to_run() {
+    let (_, json) = bare("standard", TABLE, &model()).check(&["--json"]);
+    assert!(json.contains("spec-dna system build"), "{json}");
+}
+
+#[test]
+fn rule_10_a_run_is_the_same_each_time() {
+    let els = [
+        el("a", Some("[\"src\",\"build.rs\"]")),
+        el("b", Some("[\"src\"]")),
+        el("c", Some("[\"x\"]")),
+    ];
+    let t = built("standard", TABLE, &body(&els));
+    let first = t.check(&["--all"]);
+    for _ in 0..3 {
+        assert_eq!(t.check(&["--all"]), first);
+    }
+}

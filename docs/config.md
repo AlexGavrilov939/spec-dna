@@ -278,7 +278,7 @@ sonnet = "high"
 | `system.model` | string | `docs/system` | The folder of the LikeC4 sources, relative to the repository root. The rules are those of `templates.dir`. |
 | `system.likec4` | string | none | The pinned version of LikeC4, such as `1.62.0`. It starts with a digit and has only letters, digits, `.`, `+` and `-`. Without it, `system build` stops with exit code 3. `init` writes no key. |
 | `system.export` | string | `.spec-dna/system.json` | The path of the JSON export, relative to the repository root. The stamp is `<export>.stamp`. The rules of the path are those of `templates.dir`. Git must not track the export or the stamp. |
-| `system.ignore` | list of globs | `[]` | Globs from the repository root, in the form of `change.high-risk-paths`. In this release, a command only reads and checks them. |
+| `system.ignore` | list of globs | `[]` | Globs from the repository root, in the form of `change.high-risk-paths`. SD653 skips each code file that a glob matches. A name of a folder matches each file below it. |
 | `conventions` | table | `{}` | For each type, pointers to the sections of project documents that state the conventions for documents of that type. See [Conventions](#conventions). |
 | `harness` | table | none | The agent harness. No table is the same as level `none`. See [The table `harness`](#the-table-harness). |
 | `harness.level` | string | required in the table | `none` installs nothing. `lean` installs the orchestrator, the verifier, the researcher and the helper. It installs the acceptor when `skills` has `review`, but the profile `lite` has no acceptor. `full` also installs the implementer and the code-simplifier. With `none`, spec-dna reads the other keys and ignores them. |
@@ -312,7 +312,7 @@ Each command but `upgrade`, `hook`, `outline`, `skill show`, `eval records` and 
 
 In the checkout of spec-dna itself (a tree binary), SD503 does not count a change of the pin line. See [the tree binary](diagnostics.md#files-that-sd503-counts).
 
-**`rules`.** The rule groups are `references`, `ids`, `budgets`, `area-budget`, `drift`, `evidence`, `reports`, `proof`, `acceptance`, `rollup`, `lint`, `layers` and `changes`. The codes of some groups are:
+**`rules`.** The rule groups are `references`, `ids`, `budgets`, `area-budget`, `drift`, `evidence`, `reports`, `proof`, `acceptance`, `rollup`, `lint`, `layers`, `changes` and `system`. The codes of some groups are:
 
 - `evidence`: SD103, SD105 and SD608
 - `reports`: SD613 to SD617, SD621 to SD624, SD626 and SD944
@@ -322,6 +322,7 @@ In the checkout of spec-dna itself (a tree binary), SD503 does not count a chang
 - `area-budget`: SD705 to SD707
 - `layers`: SD901 to SD904 and SD907
 - `changes`: SD905 and SD910 to SD926
+- `system`: SD651 to SD655
 
 Some rules do not change other groups:
 
@@ -857,6 +858,7 @@ The table names the LikeC4 model of the architecture ([ADR 0063](adr/0063-the-sy
 - `model` and `export` are paths relative to the repository root. spec-dna drops a leading `./` and a final `/`. An absolute path, a `..` or `.` segment, a `\` and a `:` are errors (exit code 3).
 - `likec4` is a version. `system build` runs `npx --yes likec4@<version>`. A value that does not start with a digit, or that has another character than letters, digits, `.`, `+` and `-`, is an error (exit code 3).
 - `ignore` has the form of `change.high-risk-paths`: a glob is not empty, is not absolute, has no `.` or `..` segment and is listed once.
+- With the table, `check` reads the export and its stamp (SD651 and SD652), and compares the code files with the `paths` of the elements (SD653 to SD655). [diagnostics.md](diagnostics.md#the-system-model-sd651-to-sd655) gives the rules. Without `likec4`, `check` does not compare the version of the stamp. A tree with no table gives none of these codes.
 - Git does not track the export or the stamp. Add the line `/.spec-dna/system.json*` to `.gitignore`. `system build` warns if git does not ignore them, and it never edits `.gitignore`.
 - An unknown key or a value of the wrong type is an error (exit code 3).
 - `export` is not a file that git tracks, and it is not inside `.git`: both are errors (exit code 3). The check compares the names as written. On a file system that ignores letter case, `.GIT` and a path with other letters than the tracked file pass the check, so write the names with the case that the file system shows. The same holds for `model`: a path with other letters than the folder builds, and the hash then covers no source.

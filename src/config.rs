@@ -217,8 +217,7 @@ pub struct System {
     pub likec4: Option<String>,
     /// The path of the JSON export. The stamp is `<export>.stamp`.
     pub export: String,
-    /// Globs of the code that the checks of the next change skip.
-    #[allow(dead_code)] // Read by the checks of the next change.
+    /// Globs of the code that SD653 skips.
     pub ignore: Vec<String>,
 }
 
@@ -1561,6 +1560,9 @@ impl Profile {
             // The proof of a record that the cases of the tree no longer match
             // (0.11.0). It reads the reports. A new rule is a warning (ADR 0003).
             "SD944" => (None, Some(W), Some(W)),
+            // The system model (ADR 0063). A new rule is a warning (ADR 0003).
+            // Off in `lite`. The codes run only with the table `[system]`.
+            "SD651" | "SD652" | "SD653" | "SD654" | "SD655" => (None, Some(W), Some(W)),
             // The proof levels and the proof debt (design 0.8.0, D2). Off in
             // `lite`. SD618 and SD619 run on a marker, and SD620 on the key
             // `reliable-for`.
@@ -1615,7 +1617,7 @@ impl Profile {
 pub type Rules = Vec<(String, Option<Severity>)>;
 
 /// The rule groups. A rule with a group name sets every code of the group.
-pub const GROUPS: [(&str, &[&str]); 13] = [
+pub const GROUPS: [(&str, &[&str]); 14] = [
     ("references", &["SD101", "SD102", "SD104", "SD106"]),
     ("ids", &["SD201", "SD202", "SD203", "SD204", "SD205"]),
     ("budgets", &["SD701", "SD702", "SD703", "SD704"]),
@@ -1653,6 +1655,7 @@ pub const GROUPS: [(&str, &[&str]); 13] = [
             "SD926",
         ],
     ),
+    ("system", &["SD651", "SD652", "SD653", "SD654", "SD655"]),
 ];
 
 /// True for a code of the group `changes`: SD905, SD906 and SD910 to SD926.

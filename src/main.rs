@@ -82,6 +82,7 @@ mod skeleton;
 mod split;
 mod stage;
 mod system;
+mod system_check;
 mod templates;
 mod transcript;
 mod tree;
@@ -2648,6 +2649,12 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             outcome.head.push(d);
             outcome.new.push(true);
         }
+    }
+    // SD651 to SD655: the export of the system model on the disk. The base has no
+    // export, so each finding is new.
+    for d in system_check::diags(repo, &cfg)? {
+        outcome.head.push(d);
+        outcome.new.push(true);
     }
     // SD624 is no state code, and the base has no report, so the gate calls each
     // finding new. In the diff mode it is new only where the diff touches the

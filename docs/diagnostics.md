@@ -42,6 +42,8 @@ SD205 also reads the base with the configuration of the base, when `spec-dna.tom
 
 SD613, SD614, SD615, SD617, SD622 and SD623 are always new, because the base has no report.
 
+SD651 to SD655 are always new, as SD614 is: the export of the system model is not in the base, so no base comparison is possible ([The system model](#the-system-model-sd651-to-sd655)).
+
 SD626 is new only where the diff touches its test file, or where a change of `spec-dna.toml` raises SD626 to an error, turns the reports on, or changes `[evidence] reports`, `[evidence] tests` or `[[evidence.scope]]`. A change of `tree-exclude` alone does not make it new. [Test reports](#test-reports-sd613-to-sd617-and-sd621-to-sd624) gives the rule.
 
 SD624 is new in the same way. But in the diff mode, it is new only in these cases:
@@ -76,6 +78,7 @@ Without `--base`, the change codes that need a base use the merge base of `origi
 | SD613 to SD617, SD621 to SD624 and SD626 | Test reports | [Test reports](#test-reports-sd613-to-sd617-and-sd621-to-sd624) |
 | SD618 to SD620 | Proof levels and the proof debt | [Proof levels and the proof debt](#proof-levels-and-the-proof-debt-sd618-to-sd620) |
 | SD625 | A `covers:` tag in a `draft` document | [A tag in a draft document](#a-tag-in-a-draft-document-sd625) |
+| SD651 to SD655 | The system model: the export of the LikeC4 model and the code that its elements own | [The system model](#the-system-model-sd651-to-sd655) |
 | SD641 to SD649 | The roll-up: summaries and pins | [Roll-up](#roll-up-sd641-to-sd649) |
 | SD701 to SD704 | Budgets | [Budgets](#budgets-sd701-to-sd704) |
 | SD705 to SD707 | Area budgets | [Area budgets](#area-budgets-sd705-to-sd707) |
@@ -404,6 +407,33 @@ SD944 is new in 0.11.0 ([ADR 0059](adr/0059-proof-entries-hold-a-count-and-a-has
 - Limit: the count and the hash say that the cases changed, not which case. The names are in the test reports. A report that is stale or missing makes the tree bind no passed case, so it also gives SD944 (and the codes of the reports give their own errors).
 - Limit: `accept` writes `hash` in lower case. SD928 accepts a `hash` that a person edited to upper case, and SD944 then reports the entry, also when the cases did not change.
 - Limit: 0.10.4 reads a record of the new form as not valid (SD928, unknown key `count`). A tree that pins 0.10.4 cannot read such a record: run 0.10.4 only on trees that hold records of the old form, or upgrade.
+
+## The system model (SD651 to SD655)
+
+SD651 to SD655 are new in 0.12.0 ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md)). They run only when `spec-dna.toml` has the table `[system]` ([config.md](config.md#the-table-system)), and only when at least 1 of them is on. With no table, `check` does no work for them, so a tree gives the output, the exit code and the timing of 0.11.0. They need no option. They read the export and its stamp from the disk, and the tracked files from the git index, as the codes of the test reports read the disk. `check` never starts LikeC4 or Node. CI must run `spec-dna system build` before `check`.
+
+They are in the rule group `system`. Each is a warning in `standard` and `strict`, because a new rule is a warning ([ADR 0003](adr/0003-distribution.md)). Each is off in `lite`. A rule for the group `system` or for a code in `[rules]` sets them, also in `lite`. A rule that makes a code an error makes `check` exit with 1 when it finds the code. A rule key is a group or a code: no key takes the name of a code.
+
+| Code | Name | Severity | Meaning |
+| --- | --- | --- | --- |
+| SD651 | system-export-stale | warning | The export or its stamp is missing. Or the stamp names other sources than the sources of `[system] model` now, or another LikeC4 version than `[system] likec4`, or other bytes than the export has. Run `spec-dna system build`. |
+| SD652 | system-export-unreadable | warning | The export is not valid JSON, or it has no object `elements`, or an element has no string `id` or no string `kind`. Or the stamp is not in the form that `system build` writes. Or a file is not a regular file (a link or a folder), or it is above 64 MiB, or it cannot be read. |
+| SD653 | system-unowned-code | warning | A tracked code file is owned by no element, and no glob of `[system] ignore` matches it. There is 1 finding for each top directory. |
+| SD654 | system-path-shared | warning | 2 elements with the same parent own the same tracked file. There is 1 finding for each pair. |
+| SD655 | system-glob-empty | warning | An element has `paths`, and its globs match no tracked file. |
+
+- SD651 and SD652 give at most 1 finding for a run. The first cause of this list wins. (1) The export is absent: SD651. (2) The stamp is absent: SD651. (3) The export or the stamp is no regular file, is above 64 MiB, or cannot be read: SD652. (4) The stamp is not in the form that `read_stamp` reads: SD652, on the stamp. (5) The export is not valid JSON, has no object `elements`, or has an element with no string `id` or `kind`: SD652. (6) The stamp `likec4` differs from `[system] likec4`: SD651. With no key `likec4`, `check` skips this step. (7) The stamp `export` differs from the hash of the bytes of the export, for example after an edit by hand: SD651. (8) The stamp `sources` differs from the hash of the sources now: SD651. A hand edit that breaks the JSON gives SD652 and not SD651. The message of SD651 names the cause and says `run spec-dna system build`.
+- SD653, SD654 and SD655 run only when steps (1) to (8) give no finding: the export is fresh and readable.
+- All 5 codes are always new, as SD614 is: the base has no export, so the gate calls each finding new, with a base and with none. No code of the group is a state code. The fingerprint is the code, the document and the target.
+- The path of SD651 and SD652 is the export, or the stamp for step (4). The path of SD654 and SD655 is the export. The path of SD653 is `spec-dna.toml`. Each finding is on line 1.
+- An element owns the paths that its metadata `paths` names: a string or an array of strings. A glob is from the root of the repository, and the name of a folder owns each file below it. A leading `./` is not special, as in `[[evidence.scope]]`: `./src/**` matches no path, so the element gets SD655. A glob that is no path from the root (empty, with a leading `/`, with a `\` or with a `..` segment) matches no path. An item of an array that is no string is ignored. A value of another type (a number, a boolean or an object) is ignored, and the element then has no `paths`. A relation that has no string `source.model` or `target.model` is ignored too.
+- A code file is a tracked file with one of these extensions, in any letter case: rs, go, py, js, mjs, cjs, ts, tsx, jsx, java, kt, kts, swift, c, cc, cpp, cxx, h, hpp, cs, rb, php, scala, ex, exs, erl, hrl, clj, hs, ml, mli, lua, sh, bash, zsh, sql, proto, vue, svelte, dart, zig and nim. A file whose name is only a dot and an extension, such as `.rs`, is no code file. A tracked file is a file in the git index: a file that git does not track yet is not one, and a tracked file that is deleted in the working tree still is. A submodule is no file.
+- SD653 has 1 finding for each top directory (the first segment of the path, or `.` for a file at the root). The message gives the count and the first 3 paths in sorted order. The target is the top directory. The globs of `[system] ignore` match with the rule of a folder name: `lib` skips each file below `lib`. A leading `./` of such a glob is removed.
+- SD654 compares the parents. The parent of an element is its id without the last dotted segment, so `shop.api` has the parent `shop`. An element with no dot has no parent, so 2 top elements that own the same file conflict. A parent and its child never conflict, and elements with different parents never conflict. There is 1 finding for each pair, not for each file. The message gives the count of the shared files and the first path. The document of the finding is the first id, and the target is the second id. 3 siblings that share a file give 3 findings.
+- SD655 reads all tracked files, not only the code files. An element with no `paths`, or with an empty array, gets no finding.
+- The findings come in the order of the code, then the id of the element, then the path. `check` prints them in its usual order.
+- One pass reads the tracked files once. A tree of 20,000 files and 200 elements takes less than 2 times the time of `check` with no table `[system]`.
+- Limit: `check --staged` reads the export and the sources from the working tree, not from the index. Limit: the checks compare the files, not the meaning of the model. The glob of an element can match a file that the element does not use.
 
 ## Roll-up (SD641 to SD649)
 
