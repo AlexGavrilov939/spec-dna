@@ -130,6 +130,9 @@ pub struct Config {
     /// `[change] shared-paths`: globs from the repository root. SD913 does not
     /// report a path that one of them matches. The default is none.
     pub shared_paths: Vec<String>,
+    /// `[change] free-task-fields`: labels of task fields, such as `State:`,
+    /// whose edit SD943 does not report (ADR 0058). The default is none.
+    pub free_task_fields: Vec<String>,
     /// `[change] max-fanout`: the most requirement documents that one change
     /// can touch before SD905. The default is `DEFAULT_MAX_FANOUT`.
     pub max_fanout: u32,
@@ -454,6 +457,7 @@ struct ChangeTable {
     large_change: Option<LargeChange>,
     watch_paths: Vec<String>,
     shared_paths: Vec<String>,
+    free_task_fields: Vec<String>,
     max_fanout: u32,
     max_task_files: u32,
     higher_risk_acceptors: u32,
@@ -476,6 +480,7 @@ impl ChangeTable {
             large_change: None,
             watch_paths: Vec::new(),
             shared_paths: Vec::new(),
+            free_task_fields: Vec::new(),
             max_fanout: DEFAULT_MAX_FANOUT,
             max_task_files: DEFAULT_MAX_TASK_FILES,
             higher_risk_acceptors: DEFAULT_HIGHER_RISK_ACCEPTORS,
@@ -540,6 +545,7 @@ impl ChangeTable {
         let large_change = f.take("large-change").map(large_change_value).transpose()?;
         let watch_paths = globs_value("watch-paths", &f.opt_strs("watch-paths")?)?;
         let shared_paths = globs_value("shared-paths", &f.opt_strs("shared-paths")?)?;
+        let free_task_fields = free_fields_value(&f.opt_strs("free-task-fields")?)?;
         let max_fanout = f.opt_u32("max-fanout")?.unwrap_or(DEFAULT_MAX_FANOUT);
         let max_task_files = match f.take("max-task-files") {
             None => DEFAULT_MAX_TASK_FILES,
@@ -630,6 +636,7 @@ impl ChangeTable {
             large_change,
             watch_paths,
             shared_paths,
+            free_task_fields,
             max_fanout,
             max_task_files,
             higher_risk_acceptors,
@@ -703,6 +710,34 @@ fn globs_value(key: &str, globs: &[String]) -> Result<Vec<String>, String> {
             return bad("is listed more than once");
         }
         out.push(v.to_string());
+    }
+    Ok(out)
+}
+
+/// The task labels that the gate reads. A free edit of one is a way past it.
+const GATE_LABELS: [&str; 4] = ["Files:", "Verify:", "Hours:", "By:"];
+
+/// Checks `[change] free-task-fields` (ADR 0058): labels with no white space
+/// that end with `:`, each listed once. The labels that the gate reads are not
+/// allowed.
+fn free_fields_value(fields: &[String]) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for f in fields {
+        let bad = |why: &str| {
+            Err(format!(
+                "`change.free-task-fields`: `{f}` {why}; write a label such as `State:`"
+            ))
+        };
+        if f.len() < 2 || !f.ends_with(':') || f.contains(char::is_whitespace) {
+            return bad("is not a label with no white space that ends with `:`");
+        }
+        if GATE_LABELS.contains(&f.as_str()) {
+            return bad("is read by the gate, so its edit is never free");
+        }
+        if out.contains(f) {
+            return bad("is listed more than once");
+        }
+        out.push(f.clone());
     }
     Ok(out)
 }
@@ -1422,9 +1457,10 @@ impl Profile {
             "SD912" => (None, Some(W), Some(E)),
             "SD917" | "SD921" | "SD923" | "SD924" | "SD925" => (None, Some(W), Some(E)),
             "SD918" => (None, Some(W), Some(W)),
-            // An edit of an approved body (ADR 0057). A new rule is a warning
-            // (ADR 0003), also in `lite`: the gate of the approval is on there.
-            "SD943" => (Some(W), Some(W), Some(W)),
+            // An edit of an approved body (ADR 0057). A warning in 0.10.3, an
+            // error in `standard` and `strict` from 0.11.0 (ADR 0003, amendment of
+            // 2026-12-27; ADR 0058). `lite` keeps the warning.
+            "SD943" => (Some(W), Some(E), Some(E)),
             "SD507" => (None, None, Some(W)),
             // An advisor model in `[harness.roles]` (ADR 0062). A new rule is a
             // warning (ADR 0003). Off in `lite`.
@@ -2317,6 +2353,7 @@ impl Config {
             large_change: change.large_change,
             watch_paths: change.watch_paths,
             shared_paths: change.shared_paths,
+            free_task_fields: change.free_task_fields,
             max_fanout: change.max_fanout,
             max_task_files: change.max_task_files,
             higher_risk_acceptors: change.higher_risk_acceptors,
@@ -6180,6 +6217,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
                 "approval",
                 "approvers",
                 "base",
+                "free-task-fields",
                 "gate",
                 "high-risk-layers",
                 "high-risk-paths",
@@ -6199,6 +6237,7 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
             ("approval", "1"),
             ("approvers", "1"),
             ("base", "1"),
+            ("free-task-fields", "1"),
             ("gate", "1"),
             ("high-risk-layers", "1"),
             ("high-risk-paths", "1"),

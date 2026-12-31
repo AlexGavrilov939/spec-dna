@@ -126,6 +126,14 @@ struct Config {
 }
 
 impl Config {
+    /// The same, with SD943 off. A test of the gate of SD202 and SD205 edits
+    /// an approved intent so that SD921 stays silent, and SD943 reports that edit
+    /// (an error in `standard`, ADR 0058).
+    fn without_sd943(mut self) -> Config {
+        self.rules.push_str("SD943 = \"off\"\n");
+        self
+    }
+
     fn new(profile: &'static str) -> Config {
         Config {
             profile,
@@ -1095,7 +1103,7 @@ fn guard_row_24_finish_with_remove_then_retired_passes() {
 fn guard_a_remove_line_of_an_approved_spec_passes() {
     let mut f = Failures::default();
     for profile in PROFILES {
-        let c = Config::new(profile);
+        let c = Config::new(profile).without_sd943();
         let h = hash(&project(&c), "requirements/pump#stop");
         // The base has the approvals, so the pull request needs no other one.
         let mut files = files_of(&ALL);
@@ -1477,7 +1485,7 @@ fn guard_a_spec_that_is_approved_in_the_base_passes() {
     for branch in [false, true] {
         for ends in [Ends::Retired, Ends::OneRequirement] {
             for &profile in profiles(branch) {
-                let mut c = Config::new(profile);
+                let mut c = Config::new(profile).without_sd943();
                 c.branch = branch;
                 let r = project_with_a_change(&c, ends, "approved");
                 ends.write(&r);
@@ -1772,7 +1780,7 @@ fn late_line(branch: bool, in_the_text: bool) -> Failures {
     let mut f = Failures::default();
     for ends in [Ends::Retired, Ends::OneRequirement] {
         for &profile in profiles(branch) {
-            let mut c = Config::new(profile);
+            let mut c = Config::new(profile).without_sd943();
             c.branch = branch;
             let spec = if branch { "draft" } else { "approved" };
             let r = project_with_a_spec(&c, ends, spec, in_the_text);
@@ -2249,7 +2257,7 @@ fn a_line_that_names_another_requirement_does_not_clear_the_lost_one() {
 fn a_rework_with_2_approval_commits_passes() {
     let mut f = Failures::default();
     for profile in BRANCH_PROFILES {
-        let mut c = Config::new(profile);
+        let mut c = Config::new(profile).without_sd943();
         c.branch = true;
         let r = project_with_a_spec_for(&c, "requirements/tank#fill");
         let drain = hash(&r, "requirements/tank#drain");
@@ -2590,7 +2598,7 @@ fn guard_a_remove_line_with_the_hash_of_the_base_clears_sd205() {
     let mut f = Failures::default();
     for profile in PROFILES {
         let r = project_with_a_hash(
-            &Config::new(profile),
+            &Config::new(profile).without_sd943(),
             "requirements/pump#stop",
             "requirements/pump#stop",
         );

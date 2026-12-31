@@ -511,3 +511,27 @@ fn the_keys_of_the_class_floor_are_valid_with_the_other_keys() {
         "gate = \"warn\"\nlarge-change = { files = 100, lines = 10000 }\nwatch-paths = [\"AGENTS.md\"]\nhigh-risk-paths = [\"src/api/**\"]",
     ));
 }
+
+#[test]
+fn free_task_fields_take_labels_that_the_gate_does_not_read() {
+    accepts(&table("free-task-fields = []"));
+    accepts(&table("free-task-fields = [\"State:\", \"Owner:\"]"));
+    for (bad, want) in [
+        ("[\"\"]", "is not a label"),
+        ("[\"State\"]", "is not a label"),
+        ("[\":\"]", "is not a label"),
+        ("[\"My State:\"]", "is not a label"),
+        ("[\"Files:\"]", "read by the gate"),
+        ("[\"Verify:\"]", "read by the gate"),
+        ("[\"Hours:\"]", "read by the gate"),
+        ("[\"By:\"]", "read by the gate"),
+        ("[\"State:\", \"State:\"]", "more than once"),
+        ("[3]", "must hold strings"),
+        ("\"State:\"", "must be an array of strings"),
+    ] {
+        rejects(
+            &table(&format!("free-task-fields = {bad}")),
+            &["`change.free-task-fields`", want],
+        );
+    }
+}

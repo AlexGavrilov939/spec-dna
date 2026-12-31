@@ -51,7 +51,7 @@ An error fails `check` when the error is new against the base. A warning never f
 | `changes` | SD926 (an agent or bot address in `approvers`) | warning | warning | warning |
 | `changes` | SD910 (gate approval missing), SD914 (delta invalid), SD915 (finish incomplete), SD916 (delta evidence missing), SD919 (concern open), SD920 (decision needed, not accepted), SD922 (question open) | warning | error | error |
 | no group | SD508 (the entry `advisor` of `[harness.roles]` names a model) | off | warning | warning |
-| no group | SD943 (an approved artifact that changed; a rule `SD943 = "error"` makes it an error) | warning | warning | warning |
+| no group | SD943 (an approved artifact that changed; a rule `SD943 = "warning"` or `"off"` sets it) | warning | error | error |
 | no group | SD625 (a `draft` document holds a requirement with a full `covers:` tag, so its evidence is not checked) | off | warning | warning |
 
 The other codes keep the severity of [docs/diagnostics.md](diagnostics.md) in every profile. For example, SD405 (the locked text of an accepted decision changed) is always an error. SD506 (an eval file that is not valid, or an absent `check.sh`) is in no group, so it is an error in every profile. SD507 (a skill in `skills` that is off by default, see [ADR 0023](adr/0023-default-skills-from-the-release-table.md)) is in no group too. It is off in `lite` and `standard`, and a warning in `strict`. Only a rule for SD506 or SD507 in `[rules]` can change them. SD612 (a link into the folder of a change) is also in no group: it is a warning in each profile, and a rule for SD612 changes it.

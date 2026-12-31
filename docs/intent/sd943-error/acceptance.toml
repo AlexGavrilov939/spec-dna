@@ -1,0 +1,66 @@
+format = 2
+change = "sd943-error"
+scope = ["CHANGELOG.md", "docs/adr/0058-sd943-is-an-error-and-its-message-is-exact.md", "docs/config.md", "docs/diagnostics.md", "docs/guides/approve.md", "docs/guides/change.md", "docs/init.md", "docs/profiles.md", "schema/spec-dna.schema.json"]
+paths = ["src/approved.rs", "src/change.rs", "src/config.rs", "src/diag.rs", "src/init.rs", "src/lifecycle.rs", "tests/acceptance_checks.rs", "tests/approved_edit.rs", "tests/branch_approval.rs", "tests/change_config.rs", "tests/classify_cmd.rs", "tests/in_force.rs", "tests/init_change.rs", "tests/lifecycle_base.rs"]
+tree = "80592a2d0485616c"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "6b5fbe88a7541e35"
+session = "79f36f76-bc8b-4fa9-ab47-4be1f9fa0f54"
+agent = "unknown"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Re-stamp of the record 861b0939. src/approved.rs, src/change.rs and src/lifecycle.rs did not change since it. The lines that this change adds to src/config.rs, src/diag.rs and src/init.rs, against master, are the same as at the merge fe6b7ce9 that the old record names. All other changes in src come from the merged changes of master."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof on e2b31a4f: cargo fmt --check, clippy -D warnings and pre-commit --all-files pass. approved_edit and change_config: 86 passed. 8 more test files (init_change, acceptance_checks, branch_approval, classify_cmd, in_force, lifecycle_base, proof_drift, evidence_scope): 572 passed. Unit tests by name filter: 386 passed. The full cargo test was not run in this pass: the session of the owner runs it."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A change with a record with proof entries (count and hash), in standard and strict, with and without a scoped report: tick and Actual, the skeleton and the full record of accept, drift of the cases (SD944), mv of a document that the plan and the spec link to, finish --dry-run, finish. No SD943 in any step. A real edit of the plan in the same tree gives SD943 as an error and exit code 1."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A tree of init 0.10.4 with an advisor entry and approved artifacts, in lite, standard and strict: upgrade, init --reconfigure with an answers file, then upgrade. No SD943, and no file of docs/intent changed. An edit of the plan after upgrade gives a warning in lite and an error in standard and strict."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "150 random plans with 1 or 2 edits in 0.10.4 and in the head (seeds 611 and 712). The set of plans with SD943 is the same: 91, each with exit code 1, no panic. The line agrees with the oracle in 89. The other 2 are tasks that lost their last line, as the pages say."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The new sentences as runs: blank lines (8 forms), an added Actual, Skip or listed label (4 forms), a removed or renamed label, a link definition over 2 lines, a lost line with a later edit. All agree but the 2 text findings below."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/diagnostics.md"
+line = 538
+text = "text: `a blank line that splits or joins an item that a command reads, which gives the first line of that item` is not true for a removed blank line that joins a line to a task. The task is at line 12 and the joined line at 13, and SD943 names 13. ADR 0058 line 36 and rule 2 of the spec say the same. 0.10.4 names 12. The other forms agree."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "CHANGELOG.md"
+line = 9
+text = "text: `an Actual:, Skip: or listed label added to a task with more lines after it names the last line of the task` is too wide. If the next line starts with a label, such as `Files:`, the added field ends there and gives no SD943 (run: `Skip: no.` before a `Files:` line). ADR 0058 has the same sentence. docs/diagnostics.md is narrower: a continuation line, a later paragraph or a code block."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "spec-dna.toml"
+line = 26
+text = "`spec-dna check --base origin/master` gives 0 new errors and 1 new warning: SD912, 4 accepted intents and max-started = 3. The Proof says 0 new warnings. The cause is the 3 merged changes on master that are not finished, not the code of this change. The count falls when a change is finished."

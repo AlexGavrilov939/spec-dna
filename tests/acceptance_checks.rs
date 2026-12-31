@@ -132,6 +132,17 @@ fn base_flow() -> Repo {
     on_base("0.8.0", &config("standard", ""), INTENT_TEXT)
 }
 
+/// The same, with SD943 off. A test that edits the approved plan after the
+/// record is about SD928, and SD943 (an error in `standard`, ADR 0058) reports
+/// that edit.
+fn base_flow_sd943_off() -> Repo {
+    on_base(
+        "0.8.0",
+        &config_with("standard", "", "SD943 = \"off\"\n"),
+        INTENT_TEXT,
+    )
+}
+
 fn run(r: &Repo, args: &[&str]) -> (i32, String, String) {
     r.run(args)
 }
@@ -741,7 +752,7 @@ fn check_reports_sd928_for_a_broken_rule_a_wrong_hash_and_a_pending_hash() {
 fn a_later_edit_of_the_plan_after_the_record_commit_gives_no_sd928() {
     // The compare reads the tree of the adding commit, so a later tick of a box
     // changes nothing.
-    let r = base_flow();
+    let r = base_flow_sd943_off();
     commit_record(&r, &["acceptor"], "accepted");
     r.write(
         PLAN,
@@ -779,7 +790,7 @@ fn a_rejected_record_then_a_code_fix_and_a_new_acceptor_compare_with_their_own_c
     // The first record (role acceptor, session s1, hash H1) says `rejected`. The
     // builder fixes the code and edits the plan, and a commit deletes the
     // record. A new acceptor of the same session accepts from a new brief H2.
-    let r = base_flow();
+    let r = base_flow_sd943_off();
     commit_record(&r, &["acceptor"], "rejected");
     let h1 = brief_hash(&r, "acceptor");
     r.write(CODE, &format!("{CODE_NEW}\n\ndef fixed():\n    pass\n"));
@@ -809,7 +820,7 @@ fn a_rejected_record_then_a_code_fix_and_a_new_acceptor_compare_with_their_own_c
 
 #[test]
 fn a_later_commit_that_edits_the_findings_does_not_move_the_adding_commit() {
-    let r = base_flow();
+    let r = base_flow_sd943_off();
     commit_record(&r, &["acceptor"], "accepted");
     r.write(
         PLAN,

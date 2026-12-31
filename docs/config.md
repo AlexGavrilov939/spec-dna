@@ -194,6 +194,7 @@ sonnet = "high"
 | `change.high-risk-layers` | array of strings | `["interfaces", "rules"]`, without the names that the graph does not have | The layers whose documents make a change higher-risk. Each name must be a layer of the graph, or the exit code is 3. |
 | `change.high-risk-paths` | array of strings | `[]` | Globs from the repository root. A path that matches one of them makes a change higher-risk. A glob is not empty, is not absolute, and has no `.` or `..` segment. |
 | `change.shared-paths` | array of strings | `[]` | Globs from the repository root, in the form of `high-risk-paths`. They name the documents that each change can edit, such as a roadmap or a list of open questions. SD913 does not report a path that matches one of them. The item `shared-paths` under "The table `change`" gives more rules. |
+| `change.free-task-fields` | array of strings | `[]` | Labels of task fields, such as `State:`, whose edit SD943 does not report in an approved plan, as for `Actual:` and `Skip:`. A label has no white space and ends with `:`. A label counts only if the base tree lists it too. `Files:`, `Verify:`, `Hours:` and `By:` are an error (exit code 3). The item `free-task-fields` under "The table `change`" gives more rules. |
 | `change.large-change` | table | none | A change with a diff above this size gets the proposal `higher-risk` (the row `size`). The form is `{ files = <n>, lines = <n> }`. Both keys are necessary, and each value is an integer from 1 to 1000000, or the exit code is 3. With no key, the row never applies. See [The class floor](#the-class-floor). |
 | `change.watch-paths` | array of strings | `[]` | Globs from the repository root, in the form of `high-risk-paths`. A match in the diff of a change of the branch gives the proposal `higher-risk` (the row `watch`). At the moment `plan`, an item of `Files` that matches also gives it. With no key, the row never applies. See [The class floor](#the-class-floor). |
 | `change.max-fanout` | integer | `8` | The most requirement documents that one change can touch before SD905. |
@@ -536,6 +537,7 @@ large-change = { files = 100, lines = 10000 }
 # a change that edits a match gets a higher-risk proposal
 watch-paths = ["CONTRIBUTING.md"]
 shared-paths = ["docs/roadmap.md"]          # documents that each change can edit (SD913)
+free-task-fields = ["State:"]               # task fields that SD943 does not compare
 # documents that one change can touch before SD905
 max-fanout = 8
 # paths that one task of an approved plan lists before SD924 (1 to 20)
@@ -590,8 +592,11 @@ The keys have these effects:
 - `high-risk-layers` and `high-risk-paths` set the minimum class of a change. SD917 reads them.
 - `large-change` and `watch-paths` set the proposal of the class, and SD917 reads them too ([The class floor](#the-class-floor)).
 - `shared-paths` lists the documents that SD913 does not report. A path that no change owns, such as a roadmap, is not outside the plan of a change.
+- `free-task-fields` lists task fields that a project writes while it works, so that SD943 does not report their edit (see below).
 - `max-fanout` is the limit of SD905.
 - `max-task-files` is the limit of SD924, and it is the size of a task that a person can review. `init` does not write it, and `init --reconfigure` keeps the value that the file has. An absent key means 3.
+
+**`free-task-fields`.** A task of the `Order` section of a plan has fields: the labels `Files:`, `Verify:`, `Hours:`, `Actual:`, `Skip:` and `By:`. SD943 does not compare `Actual:` and `Skip:`. This key adds labels to that list, for a field that a project writes after the approval, such as `State:`. A label is exact and case-sensitive. It follows white space or the start of the task, and it is not in a code span. The field ends at the next label of the task, at the next label of the list, or at the end of the task. The labels `Files:`, `Verify:`, `Hours:` and `By:` are an error, because the gate reads them. The key frees only the fields that the base tree lists too, so a branch cannot free its own edit with a change of `spec-dna.toml`: merge the key before the first free edit. The key changes SD943 only. The gate does not know the labels of the key. A label right after the text of `Files:`, with no other label of a task (`Verify:`, `Hours:`, `Actual:`, `Skip:` or `By:`) between, is part of the `Files:` field for the gate, so a path in its text counts as a path of the task: SD943 does not report the edit, and SD913 does not report that file. Write such a field after another label of the task, such as `Verify:`. `init --reconfigure` keeps it.
 
 **`shared-paths`.** `spec-dna accept` also adds each glob to `scope` of the acceptance record. Thus a code file that a glob matches is in `paths` ([accept](commands.md#accept)). Use the key for a root file that has no `/`, no `.` and no `*` in its name, such as `Makefile`. The plan cannot put such a name in `scope`. No other check reads the key. An empty glob is an error (exit code 3).
 
