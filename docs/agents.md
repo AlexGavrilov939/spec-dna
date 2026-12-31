@@ -47,6 +47,8 @@ The profile gives the text of the line. It names these items:
 
 The line never imports another file.
 
+A project with the table `[system]` ([config.md](config.md#the-table-system)) has 1 more paragraph, at the end of the adapter skill `.claude/skills/spec-dna/SKILL.md` and of its copy in `.agents/skills/`: "The architecture is in the LikeC4 model in `<model>`: read it through `spec-dna context` or the LikeC4 MCP server, and change it only inside a change." The line of the instruction files does not get it, because it has 400 bytes or fewer. `init` and `upgrade` write the paragraph, and `check` gives SD502 for a skill that lacks it. A project with no table has the skill of 0.11.0, byte for byte.
+
 ## Adapters
 
 An adapter is a part of spec-dna for one agent. Each agent gets the adapter of its instruction file: `agents-md` or `claude-md`. Claude Code also gets the `skill` adapter and the `claude-code` adapter of the harness, the evals and the transcripts. Another agent gets the skills only with the key `agents-skills`.
