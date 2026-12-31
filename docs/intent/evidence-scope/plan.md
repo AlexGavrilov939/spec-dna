@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A report goes stale only when its own sources change: plan
 
@@ -23,7 +23,7 @@ status: approved
 
 ## Order
 
-- [x] t1: Write the table and its validation in the configuration, and the scope and the scoped hash in the code tree. Files: `src/config.rs`, `src/tree.rs`. Verify: `cargo test --lib tree config` passes.
+- [x] t1: Write the table and its validation in the configuration, and the scope and the scoped hash in the code tree. Files: `src/config.rs`, `src/tree.rs`. Verify: `cargo test --bins -- tree:: config::` passes.
 - [x] t2: Write the stamp key, the check of freshness, the reuse rule, and the output of `evidence stamp` and `evidence run`. Files: `src/report.rs`, `src/main.rs`. Verify: `cargo test --test evidence_reports --test evidence_scope` passes.
 - [x] t3: Write `init --reconfigure` and the schema. Files: `src/init.rs`, `schema/spec-dna.schema.json`. Verify: `cargo test --test init_profiles` passes.
 - [x] t4: Write the tests of rules 1 to 8, and the random trees with an oracle that shares no code with the binary. Files: `tests/evidence_scope.rs`, `tests/evidence_reports.rs`. Verify: `cargo test --test evidence_scope --test evidence_reports` passes, and the random trees agree with the oracle.
