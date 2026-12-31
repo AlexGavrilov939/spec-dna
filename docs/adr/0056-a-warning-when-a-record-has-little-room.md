@@ -48,4 +48,4 @@ Decision: `--brief` reads the test reports as `accept` does, and the warning cou
 
 ### 2026-12-30: the proof entries hold a count and a hash
 
-[ADR 0059](0059-proof-entries-hold-a-count-and-a-hash.md) changes the form of the `[[proof]]` entries: `count` and `hash` in place of the names of the cases. The warning counts the entries that `accept` writes, so it counts the new form, and the entries no longer grow with the cases.
+[ADR 0059](0059-proof-entries-hold-a-count-and-a-hash.md) changes the form of the `[[proof]]` entries: `count` and `hash` in place of the names of the cases. The warning counts the entries that `accept` writes, so it counts the new form, and the entries do not list the names, so they grow only with the digits of the count.
