@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The table system and the command system build: plan
 
