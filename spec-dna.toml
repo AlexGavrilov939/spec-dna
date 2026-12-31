@@ -34,3 +34,6 @@ approvers = ["alexgavrilov939@gmail.com", "5443983+AlexGavrilov939@users.noreply
 
 [evidence]
 tests = []  # the tests hold `covers:` tags as test data, and no document has requirements
+
+[system]
+likec4 = "1.62.0"
