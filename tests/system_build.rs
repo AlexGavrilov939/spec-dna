@@ -577,3 +577,51 @@ fn rule_4_the_real_likec4_builds_a_model_of_4_elements() {
     assert_eq!(code, 1, "{err}");
     assert_eq!(repo.read(".spec-dna/system.json"), before);
 }
+
+const BLOCK: &str = "# The model of the architecture.\n[system]  # LikeC4\nmodel = \"docs/system\"  # the folder\nlikec4 = \"1.62.0\"\n# no check reads it yet\nignore = [\"a/**\"]";
+
+#[test]
+fn the_table_survives_init_reconfigure() {
+    let t = tree(BLOCK);
+    t.repo.commit("with the table");
+    let (code, out, err) = t.repo.run(&["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let text = t.repo.read("spec-dna.toml");
+    assert_eq!(text.matches(BLOCK).count(), 1, "{text}");
+    assert_eq!(text.matches("[system]").count(), 1, "{text}");
+    // The file loads, and a second run changes nothing.
+    assert_eq!(t.repo.run(&["check"]).0, 0);
+    let (code, out, err) = t.repo.run(&["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(t.repo.read("spec-dna.toml"), text);
+    // A file with no table gets none.
+    let t = tree("");
+    t.repo.run(&["init", "--reconfigure", "--non-interactive"]);
+    assert!(!t.repo.read("spec-dna.toml").contains("[system]"));
+}
+
+#[test]
+fn the_table_survives_init_on_a_file_that_exists() {
+    let t = tree(BLOCK);
+    t.repo.commit("with the table");
+    let before = t.repo.read("spec-dna.toml");
+    let (code, out, err) = t.repo.run(&["init", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(t.repo.read("spec-dna.toml"), before);
+}
+
+#[test]
+fn the_table_survives_upgrade() {
+    let r = Repo::from_fixture("v0104", &[]);
+    let old = r.read("spec-dna.toml");
+    r.write("spec-dna.toml", &format!("{old}\n{BLOCK}\n"));
+    r.commit("with the table");
+    let (code, out, err) = r.run(&["upgrade"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let text = r.read("spec-dna.toml");
+    assert!(
+        text.contains(&format!("spec-dna = \"{VERSION}\"")),
+        "{text}"
+    );
+    assert_eq!(text.matches(BLOCK).count(), 1, "{text}");
+}
