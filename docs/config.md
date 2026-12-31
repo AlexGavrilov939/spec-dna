@@ -859,6 +859,8 @@ The table names the LikeC4 model of the architecture ([ADR 0063](adr/0063-the-sy
 - `ignore` has the form of `change.high-risk-paths`: a glob is not empty, is not absolute, has no `.` or `..` segment and is listed once.
 - Git does not track the export or the stamp. Add the line `/.spec-dna/system.json*` to `.gitignore`. `system build` warns if git does not ignore them, and it never edits `.gitignore`.
 - An unknown key or a value of the wrong type is an error (exit code 3).
+- `export` is not a file that git tracks, and it is not inside `.git`: both are errors (exit code 3).
+- A binary of 0.11.0 or older stops with exit code 3 on a tree that has the table `[system]`, with the message ``unknown key `system` ``. `check`, `status`, `show`, `context` and `evidence stamp` do so. Pin 0.12.0 before you add the table.
 
 ## The table `harness`
 

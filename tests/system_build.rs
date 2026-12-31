@@ -399,7 +399,7 @@ fn rule_5_the_hash_of_the_sources_follows_the_sources_only() {
     }
     // A commit of the same sources leaves the hash as it was.
     let h = seen.last().unwrap().clone();
-    t.repo.git(&["add", "-A", "docs"]);
+    t.repo.write(".gitignore", "/.spec-dna/system.json*\n");
     t.repo.commit("sources");
     t.ok();
     assert_eq!(t.stamp("sources"), h);
@@ -580,20 +580,43 @@ fn rule_4_the_real_likec4_builds_a_model_of_4_elements() {
 
 const BLOCK: &str = "# The model of the architecture.\n[system]  # LikeC4\nmodel = \"docs/system\"  # the folder\nlikec4 = \"1.62.0\"\n# no check reads it yet\nignore = [\"a/**\"]";
 
+/// The 5 spellings of one table, as TOML allows them.
+const SPELLINGS: [&str; 5] = [
+    "[system]\nmodel = \"arch\"\nlikec4 = \"1.62.0\"\nexport = \"out/m.json\"\nignore = [\"a/**\"]\n",
+    "[ system ]\nmodel = \"arch\"\nlikec4 = \"1.62.0\"\nexport = \"out/m.json\"\nignore = [\"a/**\"]\n",
+    "[\"system\"]\nmodel = \"arch\"\nlikec4 = \"1.62.0\"\nexport = \"out/m.json\"\nignore = [\"a/**\"]\n",
+    "system = { model = \"arch\", likec4 = \"1.62.0\", export = \"out/m.json\", ignore = [\"a/**\"] }\n",
+    "system.model = \"arch\"\nsystem.likec4 = \"1.62.0\"\nsystem.export = \"out/m.json\"\nsystem.ignore = [\"a/**\"]\n",
+];
+
 #[test]
-fn the_table_survives_init_reconfigure() {
-    let t = tree(BLOCK);
-    t.repo.commit("with the table");
-    let (code, out, err) = t.repo.run(&["init", "--reconfigure", "--non-interactive"]);
-    assert_eq!(code, 0, "{out}{err}");
-    let text = t.repo.read("spec-dna.toml");
-    assert_eq!(text.matches(BLOCK).count(), 1, "{text}");
-    assert_eq!(text.matches("[system]").count(), 1, "{text}");
-    // The file loads, and a second run changes nothing.
-    assert_eq!(t.repo.run(&["check"]).0, 0);
-    let (code, out, err) = t.repo.run(&["init", "--reconfigure", "--non-interactive"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(t.repo.read("spec-dna.toml"), text);
+fn the_table_survives_init_reconfigure_in_each_spelling() {
+    for spelling in SPELLINGS {
+        let t = tree(spelling);
+        t.repo.write("arch/x.c4", MODEL);
+        t.repo.commit("with the table");
+        let (code, out, err) = t.repo.run(&["init", "--reconfigure", "--non-interactive"]);
+        assert_eq!(code, 0, "{spelling}: {out}{err}");
+        let text = t.repo.read("spec-dna.toml");
+        assert_eq!(text.matches("[system]").count(), 1, "{spelling}: {text}");
+        for line in [
+            "model = \"arch\"",
+            "likec4 = \"1.62.0\"",
+            "export = \"out/m.json\"",
+            "ignore = [\"a/**\"]",
+        ] {
+            assert!(text.contains(line), "{spelling}: {line}: {text}");
+        }
+        // The table works: the build reads its values.
+        let (code, out, err) = t.build(&[], &[]);
+        assert_eq!(code, 0, "{spelling}: {out}{err}");
+        assert_eq!(t.log()[0], "validate arch", "{spelling}");
+        assert!(t.repo.dir.join("out/m.json.stamp").exists(), "{spelling}");
+        // A second run changes nothing.
+        let (code, out, err) = t.repo.run(&["init", "--reconfigure", "--non-interactive"]);
+        assert_eq!(code, 0, "{spelling}: {out}{err}");
+        assert_eq!(t.repo.read("spec-dna.toml"), text, "{spelling}");
+    }
     // A file with no table gets none.
     let t = tree("");
     t.repo.run(&["init", "--reconfigure", "--non-interactive"]);
@@ -624,4 +647,68 @@ fn the_table_survives_upgrade() {
         "{text}"
     );
     assert_eq!(text.matches(BLOCK).count(), 1, "{text}");
+}
+
+#[test]
+fn a_failed_write_of_the_stamp_leaves_the_old_pair() {
+    let t = tree(TABLE);
+    t.repo.write(".spec-dna/system.json", "old export");
+    // A folder at the stamp path: the write of the stamp fails.
+    t.repo.write(".spec-dna/system.json.stamp/keep", "x");
+    let (code, out, err) = t.build(&[], &[]);
+    assert_eq!(code, 4, "{out}{err}");
+    assert_eq!(t.repo.read(".spec-dna/system.json"), "old export");
+    assert_eq!(t.repo.read(".spec-dna/system.json.stamp/keep"), "x");
+    assert_eq!(t.temps(), Vec::<String>::new());
+    // With no old export, the new one is removed.
+    let t = tree(TABLE);
+    t.repo.write(".spec-dna/system.json.stamp/keep", "x");
+    assert_eq!(t.build(&[], &[]).0, 4);
+    assert!(!t.repo.dir.join(".spec-dna/system.json").exists());
+    assert_eq!(t.temps(), Vec::<String>::new());
+}
+
+#[test]
+fn an_export_that_git_tracks_or_that_is_inside_git_is_refused_with_exit_code_3() {
+    for export in [
+        "docs/system/model.c4",
+        "src/a.rs",
+        ".git/config",
+        ".git/x/y.json",
+    ] {
+        let t = tree(&format!(
+            "[system]\nlikec4 = \"1.62.0\"\nexport = \"{export}\"\n"
+        ));
+        let read = |t: &Tree| std::fs::read_to_string(t.repo.dir.join(export)).unwrap_or_default();
+        let before = read(&t);
+        let (code, out, err) = t.build(&[], &[]);
+        assert_eq!((code, out.as_str()), (3, ""), "{export}: {err}");
+        assert!(t.log().is_empty(), "{export}");
+        assert_eq!(read(&t), before, "{export}");
+    }
+    // A tracked stamp is refused too.
+    let t = tree(TABLE);
+    t.repo.write(".spec-dna/system.json.stamp", "tracked");
+    t.repo.git(&["add", "-f", ".spec-dna/system.json.stamp"]);
+    t.repo.commit("tracked stamp");
+    let (code, _, err) = t.build(&[], &[]);
+    assert_eq!(code, 3, "{err}");
+    assert!(err.contains("git tracks"), "{err}");
+    assert!(t.log().is_empty());
+}
+
+#[test]
+fn a_model_that_is_a_link_or_goes_through_one_is_refused() {
+    for (model, link) in [("arch", "arch"), ("via/sub", "via")] {
+        let t = tree(&format!(
+            "[system]\nlikec4 = \"1.62.0\"\nmodel = \"{model}\"\n"
+        ));
+        std::fs::create_dir_all(t.repo.dir.join("docs/system/sub")).unwrap();
+        std::os::unix::fs::symlink(t.repo.dir.join("docs/system"), t.repo.dir.join(link)).unwrap();
+        let (code, out, err) = t.build(&[], &[]);
+        assert_eq!(code, 1, "{model}: {out}{err}");
+        assert!(err.contains("symbolic link"), "{model}: {err}");
+        assert!(t.log().is_empty(), "{model}");
+        assert!(!t.repo.dir.join(".spec-dna/system.json").exists());
+    }
 }

@@ -152,7 +152,18 @@ pub fn build(repo: &Repo, config: &Config) -> Result<Built, Fatal> {
         ));
     };
     let stamp_rel = format!("{}.stamp", sys.export);
-    crate::mv::refuse_links(repo, "system build", [sys.export.as_str(), &stamp_rel])?;
+    // The build writes the export and the stamp, so git must not track them.
+    let tracked = repo.git.ls_files().map_err(Fatal::Io)?;
+    for path in [sys.export.as_str(), stamp_rel.as_str()] {
+        if tracked.iter().any(|t| t.0 == path) {
+            return Err(Fatal::Config(format!(
+                "`{path}` is a file that git tracks, and `system build` would replace it; set `[system] export` to a path that git does not track, such as `.spec-dna/system.json`"
+            )));
+        }
+    }
+    // The model is read, so a link in its path is refused too.
+    let paths = [sys.export.as_str(), stamp_rel.as_str(), sys.model.as_str()];
+    crate::mv::refuse_links(repo, "system build", paths)?;
     // The hash comes before the run, so a source that changes during the run
     // makes the stamp stale, not false.
     let sources = sources_hash(repo, &sys.model).map_err(Fatal::Io)?;
@@ -183,13 +194,28 @@ pub fn build(repo: &Repo, config: &Config) -> Result<Built, Fatal> {
         crate::mv::write_file(path, text)
             .map_err(|e| Fatal::Io(format!("cannot write `{}`: {e}", path.display())))
     };
+    // A failed write of the stamp puts the old export back (or removes the new
+    // one), so a failed build leaves the old pair.
+    let old = std::fs::read(&full).ok();
     write(&full, &text)?;
     let stamp = Stamp {
         sources: sources.clone(),
         likec4: version.clone(),
         export: hex(&bytes),
     };
-    write(&repo.root.join(&stamp_rel), &stamp.render())?;
+    if let Err(e) = write(&repo.root.join(&stamp_rel), &stamp.render()) {
+        match old.map(|b| crate::mv::write_temp(dir, &b)) {
+            Some(Ok(tmp)) => {
+                let _ = std::fs::rename(&tmp, &full).inspect_err(|_| {
+                    let _ = std::fs::remove_file(&tmp);
+                });
+            }
+            _ => {
+                let _ = std::fs::remove_file(&full);
+            }
+        }
+        return Err(e);
+    }
     warn_unignored(repo, &[&sys.export, &stamp_rel]);
     Ok(Built {
         export: sys.export,

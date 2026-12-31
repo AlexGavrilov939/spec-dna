@@ -492,14 +492,14 @@ spec-dna system build [--json]
 The command does these steps, and stops at the first that fails:
 
 1. It stops with exit code 3 if `[system] likec4` is absent.
-2. It stops with exit code 1 if the export path or the stamp path is a symbolic link, or goes through one.
+2. It stops with exit code 3 if git tracks the export or the stamp. It stops with exit code 1 if the export path, the stamp path or `[system] model` is a symbolic link, or goes through one.
 3. It hashes the sources.
 4. It runs `likec4 validate <model>`. An exit code other than 0 stops the command with exit code 1. The export alone does not show a broken model.
 5. It runs `likec4 export json --skip-layout -o <temporary file> <model>`. The temporary file is in the folder of the export, and its name ends with `.json`, because LikeC4 adds that suffix to another name. The command removes it at the end.
 6. It reads the temporary file. If it is not JSON, or it has no object `elements`, the command stops with exit code 1.
-7. It writes the export, and then the stamp.
+7. It writes the export, and then the stamp. If the write of the stamp fails, the command puts the old export back (or removes the new export, if there was none) and exits with code 4.
 
-A step that fails leaves the old export and the old stamp as they were. The output of LikeC4 never goes to the standard output of spec-dna. If LikeC4 fails, spec-dna prints it to the standard error.
+A step that fails leaves the old export and the old stamp as they were, also a failed write of the stamp. The output of LikeC4 never goes to the standard output of spec-dna. If LikeC4 fails, spec-dna prints it to the standard error.
 
 The command of LikeC4 is `npx --yes likec4@<version>`. It needs Node 22.24.0 or later, and the network, unless LikeC4 is installed. The environment variable `SPEC_DNA_LIKEC4` replaces the whole command with the path of one executable that takes the same arguments. A command that cannot start gives exit code 4.
 
@@ -523,7 +523,7 @@ The exit codes are:
 - 0: built.
 - 1: a run of LikeC4 failed, the export is not valid, or a path is a link (nothing changed).
 - 2: usage (no `build`, or an unknown option).
-- 3: configuration (no `[system] likec4`, a bad value, or a different pin).
+- 3: configuration (no `[system] likec4`, a bad value, an export that git tracks or that is inside `.git`, or a different pin).
 - 4: a file or git error, or a command that cannot start.
 
 ## context

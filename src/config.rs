@@ -247,6 +247,11 @@ impl System {
                 .map_err(|m| m.replace("write a folder", "write a file"))?,
             None => d.export,
         };
+        if export == ".git" || export.starts_with(".git/") {
+            return Err(format!(
+                "`system.export`: `{export}` is inside `.git`; write a path of the working tree, such as `.spec-dna/system.json`"
+            ));
+        }
         let likec4 = f.opt_str("likec4")?;
         if let Some(l) = &likec4
             && (!l.starts_with(|c: char| c.is_ascii_digit())
