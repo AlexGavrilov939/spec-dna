@@ -37,7 +37,7 @@ A blank line is no part of the body, so a change of only blank lines names the n
 
 ### The shown text
 
-For a changed line, the message shows the part of the head line from 40 characters before the first character that differs to 40 characters after the last one. The cut is at a character boundary, and `...` marks each cut. A line that is shorter than the window is shown whole. A differing part of more than 200 characters is cut after 200, and the text after it is not shown. A block of added lines shows the first added line, up to 200 characters. A block of removed lines, with the rest of the body the same, shows the first removed approved line after `(a line of the approved text is gone)`. The count `1 line differs` or `N lines differ` does not change.
+For a changed line, the message shows the part of the head line from 40 characters before the first character that differs to 40 characters after the last one. The cut is at a character boundary, and `...` marks each cut. A line that is shorter than the window is shown whole. A differing part of more than 200 characters is cut after 200, and the text after it is not shown. A block of added lines shows the first added line, up to 200 characters. A block of removed lines, with the rest of the body the same, shows the first removed approved line after `(a line of the approved text is gone)`. A line lost inside a task, or at its end, has no mark: the message shows the part of the form of the task that differs. The count `1 line differs` or `N lines differ` does not change.
 
 ### The key `free-task-fields`
 
@@ -53,11 +53,12 @@ For a changed line, the message shows the part of the head line from 40 characte
 - Good: for a changed line, the line and the shown text are those that the author edited. The limits are in the next bullets.
 - Bad: the error breaks a branch in flight that edited an approved body. The release notes say so, with the way out.
 - Bad: a project that adds the key must merge it before the first free edit. In the same branch, the edit still gives SD943.
-- Bad: where a link destination or a title goes over more than 1 line, the reader of links gives no position, so the line of each finding in the file is 1, also for a change before or after the definition. 0.10.4 has the same limit.
+- Bad: if the head file has a link definition whose destination or title goes over more than 1 line, outside the sections `Deviations` and `Lessons`, the cut of the link joins lines and the lines of the file are no more known, so the line of each finding in the file is 1, also for an edit before or after the definition. A finding where only what a command reads differs keeps the line of its first item. 0.10.4 has the same limit.
+- Bad: a free field (`Actual:`, `Skip:` or a label of the key) ends at the next label. If an edit removes or renames the label that ends it (the label of the next line), and that line is not the last line of the task, the field takes the line, and the message names the line after the edited one. 0.10.4 names the first line of the task.
 - Bad: a line that the head loses just before a free section is named at the next body line after the section. An editor shows the loss at the section.
 - Bad: when a line is lost and a later line also changes, the shown text is the head line that took the place of the lost line, with no mark. The line number is that line. 0.10.4 has the same limit.
 - Bad: the shown text of a task is the one-line form of the whole task, so for a change in a later line the window can hold the earlier lines of the task.
-- Bad: the gate does not know the labels of the key. A label right after `Files:` is part of that field for the gate, so a path in its text counts as a path of the task, SD943 does not report its edit, and SD913 does not report that file. A label after `Verify:` has no such effect. The docs say it.
+- Bad: the gate does not know the labels of the key. A label right after `Files:`, with no other label of a task between, is part of that field for the gate, so a path in its text counts as a path of the task, SD943 does not report its edit, and SD913 does not report that file. A label after another label of a task (`Verify:`, `Hours:`, `Actual:`, `Skip:` or `By:`) has no such effect. The docs say it.
 
 ## Amends
 
