@@ -3090,7 +3090,7 @@ The report lists these items:
 - a note for a project of `standard` or `strict` that has a `[harness]` table and no key `agents-skills`. It shows when the plan of `upgrade` is not empty. It adds no key ([init.md](init.md#upgrade));
 - the note on the files that call `evidence` while `[evidence] reports` is empty (the fifth note above), when the plan of `upgrade` is not empty;
 - the changes of behavior in the list below, for a project of 0.5 or earlier only;
-- the count of each error code of `check --all` on the new tree, without SD506. The check uses the new tree as its own base, as `check --all` does after the commit of the upgrade. Thus an old excess of a budget (SD702) is not an error. The check of a pull request compares with the merge base, so it can report other new findings.
+- the count of each error code of `check --all` on the new tree, without SD506. The check uses the new tree as its own base, as `check --all` does after the commit of the upgrade. Thus an old excess of a budget (SD702) is not an error, and an advisor entry that the tree already had gives no SD508 here, also when a rule makes SD508 an error. `check --all` on the same tree reports that SD508. The check of a pull request compares with the merge base, so it can report other new findings.
 
 For a project of 0.5 or earlier, `upgrade` reports these changes of behavior, and the [release page of 0.6.0](releases/0.6.0.md) records them. The report of a 0.6 project does not list them. The field `behavior` of `--json` is the same for each source:
 

@@ -52,7 +52,7 @@ Notes:
 
 The role `advisor` ended in 0.11.0 ([ADR 0062](adr/0062-the-advisor-role-leaves-the-product.md)). Claude Code turns the advisor feature off on 2027-01-05 ([changelog](https://claude.com/changelog/claude-code-advisor-turns-off-by-default)). `init` asks no question on the advisor. It writes no `advisorModel`, no `fallback-advisor.md` and no sentence on the advisor in a generated file. This holds in each profile, also in `lite`, where the other generated text stays as in 0.7.1.
 
-A `spec-dna.toml` that still names an advisor model gets the warning SD508 ([diagnostics.md](diagnostics.md#adapters-harness-configuration-and-evals-sd501-to-sd508)). `spec-dna upgrade` removes what 0.10.4 generated for the advisor ([Change, upgrade and removal](#change-upgrade-and-removal)). The entry `advisor` of `[harness.roles]` and the key `advisor` of the entry `acceptor` still parse, and they set no file. Run `spec-dna upgrade` before you remove the entry: the value of `advisorModel` that it removes comes from the entry.
+In `standard` and `strict`, and at a harness level other than `none`, a `spec-dna.toml` that still names an advisor model gets the warning SD508 ([diagnostics.md](diagnostics.md#adapters-harness-configuration-and-evals-sd501-to-sd508)). `spec-dna upgrade` removes what 0.10.4 generated for the advisor ([Change, upgrade and removal](#change-upgrade-and-removal)). The entry `advisor` of `[harness.roles]` and the key `advisor` of the entry `acceptor` still parse, and they set no file. Run `spec-dna upgrade` before you remove the entry: the value of `advisorModel` that it removes comes from the entry.
 
 ## Configuration
 
