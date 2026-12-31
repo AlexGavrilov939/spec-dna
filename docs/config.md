@@ -1112,7 +1112,7 @@ paths = ["src/engine/**", "tests/engine/**"]
 
 - `reports`: globs of report paths, as `[evidence] reports`. Each report that a glob matches has this scope. A report that no table matches has no scope: its stamp is the stamp of 0.10.4, byte for byte.
 - `paths`: globs of repository paths that those reports depend on. A glob matches as the other globs of `[evidence]` do: `**` matches any number of folders, `*` any run of characters in one name, `?` one character. A plain name matches that path only, so write `src/engine/**` for a folder. A glob is not absolute, has no `..` segment and has no control character.
-- Each key needs at least 1 glob. A missing or empty key, a value of another type, a bad glob (also an empty glob `""` or `"/"`) and an unknown key are an error (exit code 3). A glob of spaces only is no error: it keeps its spaces, matches no path, and gets the warning below. The message names the table by its position, for example `evidence.scope[2].paths`.
+- Each key needs at least 1 glob. A missing or empty key, a value of another type, a bad glob (also an empty `paths` glob, `""` or `"/"`) and an unknown key are an error (exit code 3). An empty glob in `reports` is no error: it matches no report. A glob of spaces only is no error: it keeps its spaces, matches no path, and gets the warning below. The message names the table by its position, for example `evidence.scope[2].paths`.
 - A report that more than 1 table matches has the union of their `paths`.
 - A table has no effect while `[evidence] reports` is empty, or when no report matches it.
 
@@ -1137,6 +1137,10 @@ Limits:
 - A scope is the choice of the project. A scope that is too narrow lets a report stay fresh after a change that matters.
 - A tree that has the table in `spec-dna.toml` does not run with 0.10.4: the commands that read the configuration (for example `check`, `status`, `show`, `context`, `skill list` and `evidence stamp`) stop with exit code 3 and `unknown key evidence.scope`. The `hook` commands read no configuration, so `hook subagent-card` and `hook pre-commit` exit with 0. A stamp of a scoped report has the line `scope`, and 0.10.4 reads it as an unreadable stamp (SD615) when the table is not in the file. So one tree must run one binary. A stamp of 0.10.4 for a report that has a scope now is stale: run the tests and `evidence stamp` again.
 - `evidence run` still needs the whole tree to stay the same during the run, as for a report with no scope.
+- The warning for a case reads the `file` of the case as a path of the code tree, with a leading `./` cut. An absolute path, a path with `..` and a case with no `file` give no warning.
+- A symbolic link in a scope counts by the path that it names, not by the content of its target. An edit of the target outside the scope leaves the report fresh, and a new link text makes it stale.
+- A file that git marks `assume-unchanged` or `skip-worktree` can change with no SD614, as in 0.10.4.
+- With `--base`, swapping 2 tables of `[[evidence.scope]]` makes a finding of SD626 new, also when no report gets another scope.
 - With `--base`, a change of `[[evidence.scope]]` counts as a change of `[evidence] reports`: a finding of SD626 that the change makes is new, also when the diff touches no test file.
 
 ### Proof levels and the proof debt

@@ -84,13 +84,14 @@ With `--json`, each object of `reports` has a field `scope`: `null`, or an objec
 
 ### The limit of the test files
 
-A tag proves a requirement through a case of a fresh report. The scope is the choice of the project: if it leaves out the test file of a case, an edit of that file leaves the report fresh. spec-dna does not check that the scope holds the test files of the report. The docs say so, and `evidence stamp` and `evidence run` print a warning for a case whose `file` names a path of the code tree outside the scope.
+A tag proves a requirement through a case of a fresh report. The scope is the choice of the project: if it leaves out the test file of a case, an edit of that file leaves the report fresh. spec-dna does not check that the scope holds the test files of the report. The docs say so. `evidence stamp` and `evidence run` warn for a case whose `file` is a path of the code tree outside the scope. A `file` that is absolute or has `..`, and a case with no `file`, give no warning.
 
 ### Consequences
 
 - Good: a report goes stale only for the paths of its scope, and a project can run only the suites whose paths changed.
 - Good: a tree with no `[[evidence.scope]]` has the same stamps, the same output of `check` and the same exit codes. The only new output is the line of each report in `evidence stamp` and `evidence run`, and the field `scope` of their `--json`.
 - Bad: a wrong scope makes a report fresh when it should be stale. This is a choice of the project, as `tree-exclude` is.
+- Bad: a symbolic link in a scope counts by its text, not by its target. A file that git marks `assume-unchanged` or `skip-worktree` can change with no SD614, as in 0.10.4. Swapping 2 tables makes SD626 new.
 - Bad: 0.10.4 does not run with the table (exit code 3), and it reads a scoped stamp alone as unreadable (SD615).
 
 ## Considered options

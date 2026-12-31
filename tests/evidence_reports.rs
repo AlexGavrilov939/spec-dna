@@ -8152,3 +8152,24 @@ fn a_tag_file_is_new_where_a_change_of_the_scope_changes_what_the_reports_read()
     let (_, out) = check(&same, &[]);
     assert_eq!(lines(&out, "SD626").len(), 0, "{out}");
 }
+
+#[test]
+fn a_tag_file_is_new_where_the_branch_swaps_2_scope_tables() {
+    // The tables stay the same and only their order changes, so no report gets
+    // another scope. The compare reads the list, so the finding is new (a limit).
+    let one = "[[evidence.scope]]\nreports = [\"reports/*\"]\npaths = [\"src/**\", \"tests/**\"]\n";
+    let two = "[[evidence.scope]]\nreports = [\"other/*\"]\npaths = [\"lib/**\"]\n";
+    let r = shell_base(&config("standard", &format!("{REPORTS}\n{one}\n{two}")));
+    let toml = r.read("spec-dna.toml");
+    assert!(toml.contains(&format!("{one}\n{two}")), "{toml}");
+    r.write(
+        "spec-dna.toml",
+        &toml.replace(&format!("{one}\n{two}"), &format!("{two}\n{one}")),
+    );
+    r.commit("swap");
+    r.write("reports/junit.xml", &py_report());
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD626").len(), 1, "{out}");
+    assert_eq!(code, 0, "{out}");
+}
