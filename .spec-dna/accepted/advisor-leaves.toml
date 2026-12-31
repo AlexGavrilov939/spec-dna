@@ -1,0 +1,107 @@
+format = 2
+change = "advisor-leaves"
+scope = ["CHANGELOG.md", "REVIEW.md", "docs/**", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/evals.md", "docs/glossary.md", "docs/harness.md", "docs/init.md", "docs/profiles.md", "docs/transcript.md", "fallback-advisor.md", "schema/spec-dna.schema.json", "tests/**", "tests/golden/**"]
+paths = ["src/check.rs", "src/config.rs", "src/diag.rs", "src/eval_run.rs", "src/floor.rs", "src/harness.rs", "src/harness_text.rs", "src/init.rs", "src/main.rs", "src/upgrade.rs", "src/upgrade_config.rs", "tests/accept_cmd.rs", "tests/acceptance_checks.rs", "tests/approved_edit.rs", "tests/branch_approval.rs", "tests/change_config.rs", "tests/classify_cmd.rs", "tests/cli.rs", "tests/eval_ab.rs", "tests/eval_run.rs", "tests/evidence_reports.rs", "tests/evidence_scope.rs", "tests/fixtures/upgrade/make.sh", "tests/fixtures/upgrade/v0104-advisor/.claude/settings.json", "tests/fixtures/upgrade/v0104-advisor/.pre-commit-config.yaml", "tests/fixtures/upgrade/v0104-advisor/src/schedule.sh", "tests/fixtures/upgrade/v0104-advisor/tests/schedule_test.sh", "tests/fixtures/upgrade/v0104-strict/.claude/settings.json", "tests/fixtures/upgrade/v0104-strict/.pre-commit-config.yaml", "tests/fixtures/upgrade/v0104-strict/src/schedule.sh", "tests/fixtures/upgrade/v0104-strict/tests/schedule_test.sh", "tests/fixtures/upgrade/v0104/.claude/settings.json", "tests/fixtures/upgrade/v0104/.pre-commit-config.yaml", "tests/fixtures/upgrade/v0104/src/schedule.sh", "tests/fixtures/upgrade/v0104/tests/schedule_test.sh", "tests/generated_lint.rs", "tests/golden/agents-skills/lite/init-config.toml", "tests/golden/agents-skills/lite/upgrade.txt", "tests/golden/classify/lite/init-config.toml", "tests/golden/harness/settings-additions.json", "tests/golden/harness/settings-lean.json", "tests/golden/harness/settings-strict.json", "tests/harness.rs", "tests/harness_roles.rs", "tests/harness_skills.rs", "tests/in_force.rs", "tests/init_change.rs", "tests/init_profiles.rs", "tests/lifecycle_base.rs", "tests/proof_drift.rs", "tests/upgrade_0100.rs", "tests/upgrade_0110.rs", "tests/upgrade_cli.rs", "tests/upgrade_v061.rs", "tests/upgrade_v070.rs"]
+tree = "a72e2813e1ecbf3c"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "d6f74ae94292a7f8"
+session = "cb8030e5-1d4a-49c0-8b31-4e75514ca8c3"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Test files on this tree: init_profiles 72, upgrade_0100 9, upgrade_0110 17, upgrade_fixtures 8, and the `transcript` (52) and `cost` (45) cases of tests/cli.rs: all passed, 0 failed. The other test files did not run again in this pass; the full suite on the tag ran before it."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: the oracle of adv5-rand.py against the released 0.11.0, seeds 550121 to 550125: 300 upgrade trees and 60 fresh trees, 0 failures, after an edit of a scratch copy that accepts the new version (see the note on the plan). At the level `none`, the only edits are the pin and the version markers of 3 files, and `advisorModel` stays."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Fixtures v0104, v0104-advisor and v0104-strict in scratch repositories: `upgrade` changes 17, 19 and 19 paths, removes the generated advisor parts, edits only the pin of spec-dna.toml, and a second run changes nothing. `check --all`: 0 errors before with 0.10.4 and after with 0.11.0. The 12 older fixtures (0.4 to 0.9.3) also upgrade with exit 0 and an unchanged second run."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Hand edits: an edited `fallback-advisor.md` stays with a `kept` line. In settings.json, own keys, their order, a nested `advisorModel` and non-ASCII text stay. Another value of `advisorModel` stays with a `kept` line."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Advisor entry with only `agent`, with `none`, removed, with `haiku`: as the docs say. An entry with an unknown key such as `codex`, a value that is no table, a number or an empty model: exit 3 and no change, as in 0.10.4."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`init` and `init --reconfigure` on the 0.10.4 tree remove the key and the agent file; both dry runs write nothing. `--reconfigure` drops the entry `advisor`. Answers: `advisor=none` with or without a suffix has no effect, `fable`, `opus/none` and an empty model give exit 2."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`transcript --cost`, text and JSON, on a call with and without an advisor entry, for 6 forms of the configuration: 24 outputs equal those of 0.10.4 except the version and the pin warning. After `upgrade` the price is the same."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A branch of 0.10.4 that brings the agent file and the key back after the upgrade: SD502 names `upgrade`, and `upgrade` removes both. `upgrade` from a subfolder works. A dirty tree, a linked settings.json and a linked agents folder: exit 1, and nothing changes in or outside the repository. A read-only folder: exit 4 and a clean tree."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "With the 3 other changes: reports that 0.10.4 stamped stay fresh over `upgrade`; `[[evidence.scope]]` and `free-task-fields` stay over the removal of the entry and `--reconfigure`; an edit of an approved plan gives the SD943 error beside SD508; `accept` writes its skeleton; `check --base` of the upgrade branch gives 0 new findings."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "`SD508 = \"error\"` in `[rules]`, then `upgrade` of a tree with an advisor model: the report says `errors of check --all on the new tree: none`, and `check --all` then gives 1 error SD508."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 3031
+text = "text: \"the count of each error code of `check --all` on the new tree, without SD506\". Not true for SD508 with the entry `SD508 = \"error\"`: `upgrade` prints `none`, and `check --all` gives 1 error. SD508 comes from src/main.rs, which the report of `upgrade` does not read. It needs an own rule entry that 0.10.4 refuses, so it is rare. Nothing is lost."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/harness.md"
+line = 55
+text = "text: \"A `spec-dna.toml` that still names an advisor model gets the warning SD508\". Not true in `lite` and at the level `none`: a `lite` tree with the model `fable` gives no SD508. docs/config.md line 954 and docs/diagnostics.md state the limit."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/advisor-leaves/spec.md"
+line = 26
+text = "text: the answer `no` to \"does an entry with no model give SD508?\" is not true as it stands: `advisor = { agent = \"opus\" }` gives SD508. The next sentence of the same answer says so (an entry with no `claude-code`)."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/harness.rs"
+line = 485
+text = "text: the comment says \"spec-dna reads it for 2 reasons\". There is a third: `transcript --cost` prices past advisor calls from it (src/main.rs line 6580)."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/advisor-leaves/plan.md"
+line = 44
+text = "The script of `Proof` does not run as it is: it names a debug build that is gone, and its oracle expects a build with the version 0.10.4. This pass ran a scratch copy with the path of 0.11.0, the pin set for the `check` before `upgrade`, and the pin and version markers accepted as changes. Unedited, the oracle reports only these version differences."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/harness.rs"
+line = 2581
+text = "Limit that the docs, ADR 0062 and the release page state: an `advisorModel` of `fable` that a person set goes when spec-dna.toml has no entry `advisor`. The earlier passes judged it as no blocker, and nothing in it changed."

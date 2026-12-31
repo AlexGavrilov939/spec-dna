@@ -1,0 +1,93 @@
+format = 2
+change = "evidence-scope"
+scope = ["CHANGELOG.md", "[[evidence.scope]]", "docs/adr/0060-a-report-goes-stale-only-when-its-sources-change.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/guides/test-reports.md", "docs/test-report.md", "schema/spec-dna.schema.json"]
+paths = ["src/config.rs", "src/init.rs", "src/main.rs", "src/report.rs", "src/tree.rs", "tests/evidence_reports.rs", "tests/evidence_scope.rs"]
+tree = "d1b6f1307f691a16"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "ad04815a7cc7bccd"
+session = "f2d58639-8488-468c-89df-ea02392c23ab"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, on this head (src/, tests/ and schema/ equal the tag v0.11.0): cargo test --test evidence_scope --test evidence_reports gives 253 passed, 0 failed (16 and 237). cargo test --test cli gives 203 passed, 0 failed. This pass did not run the full suite."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Synthetic tree with 2 reports and 2 scopes, binary of 0.11.0. Stale only for the report of the scope: an edit inside, a file added with git add or git add -N, a file removed, a move out or in, a rename inside, chmod, a file that becomes a link, a folder that becomes a file, a narrower paths glob, a reports glob dropped or widened. Fresh: an edit outside, an untracked or ignored file, a Markdown file, and 2 tables swapped with the same scopes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Glob forms: 2 tables that match one report give the union; `**`, `**/*.py`, `?` and a trailing slash work. Names with a space, a quote, a tab and non-ASCII letters go stale on an edit and on a removal. A glob with a leading ./ matches nothing and warns. A scope with 0 paths stamps, warns, and goes stale when a tracked path begins to match. A tree-exclude that drops a scope file makes the report stale."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Forged stamps: a removed line `scope` and a stamp copied from the other report give SD614. A scope id of 17 digits gives SD615."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "60 random trees with 0 to 3 tables and 8 steps each (edit, add, untracked, delete, move, chmod, link, new tables, stamp, checkout, commit) against an oracle in Python that computes the object ids, the globs, the scope id and the scoped hash on its own: 1440 verdicts, 1003 stale, no mismatch in a verdict or a scoped stamp."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "No table, against the binary of 0.10.4: 72 paired runs on 12 random trees with 3 reports. The stamps are equal byte for byte, the stamps that 0.10.4 wrote stay fresh in 0.11.0, and check --reports --all gives equal output and exit codes when the version number is masked."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "20 forms of a table. A missing, empty or wrong-type key, an unknown key, a plain table, an absolute, empty or `..` glob and a control character give exit code 3 with the position of the table. An empty reports glob and a glob of spaces give no error. 0.10.4 stops with exit code 3 on the table in check, status, show, context, skill list and evidence stamp, its 2 hook commands give 0, and it reads a scoped stamp as SD615."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "check --base with a base that has no table and a head that adds one: whole-tree stamps give SD614 for each scoped report, and finish --dry-run stops at step 5. A new stamp clears it. SD626 is new when a table is added, removed or swapped, and not when the tables are equal."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "evidence run stamps with the scope, keeps the file that the run did not write, stamps when the program exits with 3, and refuses when the program edits a file outside the scope. --json has the field scope as an object or null. Reuse: an edit outside gives no warning, an edit inside gives R1, and a new glob gives R2 and not R1. An unreadable report stops the stamp of all reports."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "With proof-hash: an edit inside one scope gives SD614 for that report and SD944 for its requirement only, and finish --dry-run stops. An edit outside gives neither, and finish --dry-run gives 0. An added case gives SD944 with a fresh stamp."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "With sd943-error and advisor-leaves, on a tree with the tables: an edit of an approved plan gives the SD943 error, a label of free-task-fields in the base clears it, and SD508 comes for an advisor model. The scoped reports stay fresh in each case."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "upgrade --dry-run writes nothing on the fixtures v0104, v0104-strict and v0104-advisor with 2 tables (also a glob with a quote and a backslash). upgrade and init --reconfigure --non-interactive keep the reports and the tables, the stamps stay fresh, and a second reconfigure changes nothing."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/tree.rs"
+text = "Limit that 0.10.4 shares and that the docs name: a file with the git flag assume-unchanged can change with no SD614. Run with both binaries."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/tree.rs"
+text = "Limit of the shared reader of the code tree, which this change does not edit: a submodule in a scope counts by its entry in the git index. A submodule that moves to another commit leaves the report fresh until git add. Run with 0.11.0 only; the comment at the top of the file states the rule."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+text = "Limit that ADR 0060 and docs/config.md name: with --base, a swap of 2 tables makes a finding of SD626 new, also when no report gets another scope."
