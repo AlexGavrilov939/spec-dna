@@ -24,14 +24,14 @@ status: approved
 
 ## Order
 
-- [ ] t1: Write the tests of the rules, and the golden file. Files: `tests/system_context.rs`, `tests/golden/harness/skill-system.md`. Verify: `cargo test --test system_context` fails before t2.
-- [ ] t2: Add the line and the field of `context`. Files: `src/system_context.rs`, `src/system.rs`, `src/context.rs`. Verify: `cargo build` passes.
-- [ ] t3: Call it in `context`. Files: `src/main.rs`. Verify: the tests of rules 1 to 4 pass.
-- [ ] t4: Add the paragraph and the parameter `system` of the skill and of the check. Files: `src/adapters.rs`, `src/upgrade.rs`, `src/harness.rs`. Verify: `cargo test --lib adapters` passes.
-- [ ] t5: Use the parameter in `init`, `check` and `skill write`, and add the glob. Files: `src/init.rs`, `src/main.rs`, `src/system.rs`. Verify: `cargo test --test system_context` passes.
-- [ ] t6: Write the pages. Files: `docs/commands.md`, `docs/config.md`, `docs/init.md`. Verify: `cargo test --test reference --test docs_links` passes.
-- [ ] t7: Write the page of the agents, the line of the changelog and the row of the owner. Files: `docs/agents.md`, `CHANGELOG.md`, `.claude/agents/ownership.md`. Verify: `cargo test --test changelog --test readme` passes.
-- [ ] t8: Run the acceptance pass: `spec-dna next system-context` prints the prompt of `spec-dna accept system-context`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
+- [x] t1: Write the tests of the rules, and the golden file. Files: `tests/system_context.rs`, `tests/golden/harness/skill-system.md`. Verify: `cargo test --test system_context` fails before t2.
+- [x] t2: Add the line and the field of `context`. Files: `src/system_context.rs`, `src/system.rs`, `src/context.rs`. Verify: `cargo build` passes.
+- [x] t3: Call it in `context`. Files: `src/main.rs`. Verify: the tests of rules 1 to 4 pass.
+- [x] t4: Add the paragraph and the parameter `system` of the skill and of the check. Files: `src/adapters.rs`, `src/upgrade.rs`, `src/harness.rs`. Verify: `cargo test --lib adapters` passes.
+- [x] t5: Use the parameter in `init`, `check` and `skill write`, and add the glob. Files: `src/init.rs`, `src/main.rs`, `src/system.rs`. Verify: `cargo test --test system_context` passes.
+- [x] t6: Write the pages. Files: `docs/commands.md`, `docs/config.md`, `docs/init.md`. Verify: `cargo test --test reference --test docs_links` passes.
+- [x] t7: Write the page of the agents, the line of the changelog and the row of the owner. Files: `docs/agents.md`, `CHANGELOG.md`, `.claude/agents/ownership.md`. Verify: `cargo test --test changelog --test readme` passes.
+- [x] t8: Run the acceptance pass: `spec-dna next system-context` prints the prompt of `spec-dna accept system-context`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 
 ## Risks
 
