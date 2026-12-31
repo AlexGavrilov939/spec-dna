@@ -168,13 +168,12 @@ card-agents = ["spec-dna"]      # the agents that get the card; no key = ["*"] (
 
 [harness.roles]                 # a role that is not here takes its default
 orchestrator = { claude-code = "opus", effort = "xhigh", fallback = ["opus", "sonnet"] }
-# init writes "none" in a new project of `lite` and `standard`
-advisor = { claude-code = "fable", agent = "opus", effort = "xhigh" }
 verifier = { claude-code = "opus", effort = "high" }
 # only with the skill `review`; no role in `lite`
-acceptor = { claude-code = "opus", effort = "high", advisor = false }
+acceptor = { claude-code = "opus", effort = "high" }
 researcher = { claude-code = "haiku", effort = "high" }
 helper = { claude-code = "haiku" }
+# The entry `advisor` ended in 0.11.0. A file that has it gets SD508 only if it names a model. See below.
 
 [harness.efforts]               # the effort for each model, after a /model selection
 sonnet = "high"
@@ -269,7 +268,7 @@ sonnet = "high"
 | `evals.min-free-mib` | integer | `2048` | The free space, in MiB, that each run of `eval run` needs. An integer of 0 or more. `0` turns the check off. `init` does not write the key for a new project. `init --reconfigure` keeps a value that is not the default. See [evals.md](evals.md#free-space). |
 | `conventions` | table | `{}` | For each type, pointers to the sections of project documents that state the conventions for documents of that type. See [Conventions](#conventions). |
 | `harness` | table | none | The agent harness. No table is the same as level `none`. See [The table `harness`](#the-table-harness). |
-| `harness.level` | string | required in the table | `none` installs nothing. `lean` installs the orchestrator, the verifier, the researcher and the helper. It also installs the advisor, unless its role is `none`. It installs the acceptor when `skills` has `review`, but the profile `lite` has no acceptor. `full` also installs the implementer and the code-simplifier. With `none`, spec-dna reads the other keys and ignores them. |
+| `harness.level` | string | required in the table | `none` installs nothing. `lean` installs the orchestrator, the verifier, the researcher and the helper. It installs the acceptor when `skills` has `review`, but the profile `lite` has no acceptor. `full` also installs the implementer and the code-simplifier. With `none`, spec-dna reads the other keys and ignores them. |
 | `harness.deny` | list of strings | `[]` | Claude Code adapter. Tool names. spec-dna removes each one from the `tools` list of every generated agent, and adds it to `permissions.deny` of `.claude/settings.json`. A rule for the whole tool, `<Tool>(*)` or `<Tool>(**)`, counts as the tool name. A list that removes each tool of a generated agent is an error that names the agent. |
 | `harness.context-meter` | list of integers | `[300000, 600000]` | The context sizes, in tokens, at which the hook `context-meter` tells the main session its size. The values are greater than 0 and in ascending order. `[]` disables the main-session meter. |
 | `harness.subagent-meter` | integer | `250000` | The context size of a subagent, in tokens, for the same hook. `0` disables it. |
@@ -283,7 +282,7 @@ sonnet = "high"
 | `harness.card-agents` | array of strings | none | The agents that get the card of `subagent-card` and the check of `return-state`. A file with no key has the effect of `["*"]`. The item `harness.card-agents` under "The table `harness`" gives the entries. |
 | `harness.return-states` | array of strings | none | The 4 lines of the [return states](harness.md#return-states), in the order of their meanings: complete, complete with concerns, needs context, blocked. A file with no key has the 4 lines of 0.8.1. The item `harness.return-states` under "The table `harness`" gives the rules. |
 | `harness.fix-limit` | integer | none | A number above `0` writes the hook [`fix-limit`](harness.md#spec-dna-hook-fix-limit): after that number of failed fixes of one shell command, the hook tells the agent to stop. `0` writes no hook. A file with no key has the effect of `0`. With `none`, spec-dna reads the key and ignores it. The item `harness.fix-limit` under "The table `harness`" says what `init` writes. |
-| `harness.roles.<role>` | table | the default of the role | The model and the effort of a role. The role `acceptor` also has the key `advisor`. See [The table `harness`](#the-table-harness). |
+| `harness.roles.<role>` | table | the default of the role | The model and the effort of a role. See [The table `harness`](#the-table-harness). |
 | `harness.efforts` | table | `{ sonnet = "high" }` | Claude Code adapter. The effort for each model alias or model id. Claude Code uses it when the person selects another model with `/model`. A value is `low`, `medium`, `high`, `xhigh` or `inherit`. A table in the file replaces the default. The effort of the orchestrator applies to its own model, so an entry for the main model has no effect, and `init` prints a warning. |
 
 ## Details of keys
@@ -618,7 +617,7 @@ The rows `watch` and `size` skip the files that the tool writes, because a perso
 - A path that `init` writes whole never counts. These paths are:
   - `spec-dna.toml`
   - the skill `.claude/skills/spec-dna/SKILL.md`
-  - the 6 agent files of the harness in `.claude/agents/` (`fallback-advisor.md`, `verifier.md`, `acceptor.md`, `Explore.md`, `implementer.md` and `code-simplifier.md`)
+  - the 5 agent files of the harness in `.claude/agents/` (`verifier.md`, `acceptor.md`, `Explore.md`, `implementer.md` and `code-simplifier.md`)
   - `.claude/agents/model-team.md`
   - the 11 files `.claude/skills/spec-dna-<skill>/SKILL.md`
   - the 12 paths of the copies in `.agents/skills/`, when the configuration of the head or of the base sets `agents-skills = true`. These are the adapter copy `.agents/skills/spec-dna/SKILL.md` and the 11 files `.agents/skills/spec-dna-<skill>/SKILL.md`
@@ -909,22 +908,20 @@ These keys select the parts of the harness that `init` writes besides the agents
 
 ### Roles
 
-`[harness.roles.<role>]` has these keys. The roles are `orchestrator`, `advisor`, `verifier`, `acceptor`, `researcher`, `implementer`, `code-simplifier` and `helper`. The keys `reviewer` and `spec-writer` of spec-dna 0.5 give exit code 3. The role `reviewer` is now `verifier`. The role `spec-writer` ended.
+`[harness.roles.<role>]` has these keys. The roles are `orchestrator`, `verifier`, `acceptor`, `researcher`, `implementer`, `code-simplifier` and `helper`. The entry `advisor` of 0.10.4 still parses ([The entry `advisor`](#the-entry-advisor)). The keys `reviewer` and `spec-writer` of spec-dna 0.5 give exit code 3. The role `reviewer` is now `verifier`. The role `spec-writer` ended.
 
 | Key | Roles | Meaning |
 | --- | --- | --- |
 | `claude-code` | all | The model for Claude Code: an alias (`opus`, `sonnet`, `haiku`, `fable`), a model id, `inherit` or `none`. `none` disables the role. `inherit` gives the agent file `model: inherit`; for the orchestrator and the helper it writes no key. A later adapter adds its own key, for example `codex`. |
-| `effort` | all but `helper` | `low`, `medium`, `high`, `xhigh`, `max` or `inherit` (no effort is written). For the advisor, it is the effort of the `fallback-advisor` agent. |
-| `agent` | `advisor` | The model of the `fallback-advisor` agent: a model or `none` (no agent file). Default `opus`. |
+| `effort` | all but `helper` | `low`, `medium`, `high`, `xhigh`, `max` or `inherit` (no effort is written). |
 | `fallback` | `orchestrator` | The models of `fallbackModel` in `.claude/settings.json`, in order. Default `["opus", "sonnet"]`. `[]` writes no `fallbackModel`. |
-| `advisor` | `acceptor` | `true` or `false`. `false` adds to `acceptor.md` a line that asks the agent not to consult the advisor. The default is `false` in `standard` and `true` in `strict`. See [The key `advisor` of the entry `acceptor`](#the-key-advisor-of-the-entry-acceptor). |
+| `advisor` | `acceptor` | Ended in 0.11.0. The key parses, and it sets nothing ([The entry `advisor`](#the-entry-advisor)). |
 
 The defaults:
 
 | Role | Model | Effort | Levels |
 | --- | --- | --- | --- |
 | `orchestrator` | `opus` | `xhigh` | `lean`, `full` |
-| `advisor` | `fable` (agent: `opus`) | `xhigh` (agent) | `lean`, `full` |
 | `verifier` | `opus` | `high` | `lean`, `full` |
 | `acceptor` | `opus` | `high` | `lean`, `full`, only with the skill `review`, and never in the profile `lite` |
 | `researcher` | `haiku` | `high` | `lean`, `full` |
@@ -932,39 +929,24 @@ The defaults:
 | `code-simplifier` | `sonnet` | `high` | `full` |
 | `helper` | `haiku` | none | `lean`, `full` |
 
-The table gives the defaults of the binary: a role that the file does not set takes them. Thus a table with no row `advisor` reads as `fable`. `init` writes another default for this role into a new configuration: `none` in `lite` and `standard`, and `fable` in `strict`, with `agent = "opus"` and `effort = "xhigh"` ([init.md](init.md#the-preset-of-a-profile)). `upgrade` applies no preset, so it changes the role of no project.
+The table gives the defaults of the binary: a role that the file does not set takes them.
 
-A role that the level does not include is an error, for example `harness.roles.implementer`: the role is in the level `full`. The role `acceptor` is in each level, but a configuration has it only with the skill `review`, and the profile `lite` has it never. A configuration that has no such role (no skill `review`, or the profile `lite`) writes no agent file. It keeps the entry of `acceptor` only when `claude-code` or `effort` is not the default, and a new project writes no entry for it. The key `advisor` alone never keeps the entry. These rules apply to the values:
+A role that the level does not include is an error, for example `harness.roles.implementer`: the role is in the level `full`. The role `acceptor` is in each level, but a configuration has it only with the skill `review`, and the profile `lite` has it never. A configuration that has no such role (no skill `review`, or the profile `lite`) writes no agent file. It keeps the entry of `acceptor` only when `claude-code` or `effort` is not the default, and a new project writes no entry for it. These rules apply to the values:
 
 - A model is a string that is not empty and has no spaces.
-- The orchestrator cannot be `none`, and its effort cannot be `max`. The advisor model cannot be `inherit`, and cannot be `haiku` in any letter case.
+- The orchestrator cannot be `none`, and its effort cannot be `max`.
 - A value in `[harness.efforts]` cannot be `max`.
 - For `modelSettings`, spec-dna maps an alias to a model id. A value with a context suffix, such as `opus[1m]`, and the values `opusplan`, `default` and `best` have no id. For such a main model, spec-dna writes no effort, and `init` reports it.
-- The advisor should not be a weaker model than the orchestrator. If it is weaker, the configuration is still valid, and `init` prints a warning. The rank of the known aliases, from strong to weak, is `fable`, `opus`, `sonnet`, `haiku`.
-- The advisor can be on while `[change] policy` is `none`. Then `init` prints a warning, because the model-team line asks for a consult only in a change of class `higher-risk` ([init.md](init.md#the-preset-of-a-profile)).
 
-### The key `advisor` of the entry `acceptor`
+### The entry `advisor`
 
-`advisor` is a boolean key of the entry `acceptor`. No other role has it, so the key in another entry gives exit code 3 (``unknown key `harness.roles.verifier.advisor` ``). A value that is not `true` or `false` also gives exit code 3 (`` `harness.roles.acceptor.advisor` must be true or false ``).
+The role `advisor` ended in 0.11.0 ([ADR 0062](adr/0062-the-advisor-role-leaves-the-product.md)), because Claude Code turns the advisor feature off on 2027-01-05 ([changelog](https://claude.com/changelog/claude-code-advisor-turns-off-by-default)). The rules of 0.10.4 for the entry are gone. A file of 0.10.4 still parses, and a table with no row still means `fable` for `upgrade`, which removes `advisorModel`, and for `transcript --cost`, which prices past advisor calls:
 
-`false` adds one line to `.claude/agents/acceptor.md`: the agent must not consult the advisor. `true` adds no line, so the acceptor follows the instructions of the project. [harness.md](harness.md#the-advisor-of-the-acceptor) gives the line.
-
-A key that the file does not have gets the default of the profile. The key has an effect only where the role `acceptor` is on. This needs the skill `review`, a level other than `none`, and a `claude-code` value other than `none`.
-
-| Profile | Value with no key | What `init` writes for a new project |
-| --- | --- | --- |
-| `lite` | none: the role does not exist | no entry `acceptor` |
-| `standard` | `false` | `acceptor = { claude-code = "opus", effort = "high", advisor = false }` |
-| `strict` | `true` | `acceptor = { claude-code = "opus", effort = "high", advisor = true }` |
-
-- A new project: `init` writes the default of the profile where the role is on. With the answer `acceptor=none` to question 13, it writes the entry with no key, and it writes the default when the model returns. The answer `acceptor=<model>[:effort]` changes the model and the effort, and it keeps `advisor`. No question asks for the key.
-- `init --reconfigure` keeps the value of the file. An entry with no key gets the default of the profile.
-- A new answer to question 1 moves a value that equals the default of the old profile to the default of the new profile. `standard` to `strict` turns `false` into `true`, and `strict` to `standard` turns `true` into `false`. Another value stays. The move reads the value only, so it also moves a value that a person set to the old default.
-- A change of `profile` by hand, with no `init`, moves no value.
-- `upgrade` writes no key. From 0.7.1, it adds `acceptor.md` where the role exists: the file has the line in `standard` and no line in `strict`.
-- A change of the key with no `init` gives SD502 for `acceptor.md`. A hand edit of the line gives SD501.
-
-The line is a soft rule: the agent can still consult the advisor. For the tests and the way to disable the advisor for a session, see [harness.md](harness.md#the-advisor-of-the-acceptor). For the cost of a pass with and with no advisor, and the limits of that measure, see [evals.md](evals.md#the-measured-cost-of-one-acceptance-pass).
+- `[harness.roles] advisor = { ... }` has the keys `claude-code`, `agent` and `effort`. The `claude-code` and `agent` values must be a string that is not empty and has no space, and no other rule applies to the model. An unknown key, a value that is not a string, or an effort that is not valid, still gives exit code 3.
+- The key `advisor` of the entry `acceptor` must be `true` or `false`, and it sets nothing.
+- `init` and `upgrade` write nothing for these keys. `init --reconfigure` writes the new `[harness.roles]` with no entry `advisor` and no key `advisor` in the entry `acceptor`.
+- SD508 `advisor-configured` is a warning in `standard` and `strict`, and it is off in `lite` and at the level `none`, which writes no harness file ([diagnostics.md](diagnostics.md#adapters-harness-configuration-and-evals-sd501-to-sd508)). It fires when the entry names a model: the `claude-code` value is not `none` and not `inherit`, or the entry has no `claude-code` (0.10.4 read that as `fable`). A table with no entry, and an entry with `claude-code = "none"` (the value that `init` wrote by default), give no SD508. The key `advisor` of the entry `acceptor` gives none.
+- `upgrade` leaves the entry in the file, and the warning asks the owner to remove it after `upgrade`. Run `upgrade` first: the value of `advisorModel` that `upgrade` removes comes from the entry. If you remove the entry first, `upgrade` removes only the value `fable`, and it prints a `kept` line for another value ([harness.md](harness.md#generated-files)).
 
 ## The table `spec-dna-sha256`
 

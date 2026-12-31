@@ -1137,10 +1137,10 @@ fn the_agent_acceptor_comes_with_review_in_standard_and_strict_and_never_in_lite
             r.dir.join(".claude/agents/acceptor.md").exists(),
             "{profile}: {out}"
         );
-        // D81: `standard` gets the line of `advisor = false`, and `strict` gets
-        // the file of the freeze, with the hash `03b9e61d64dafb51`.
+        // `standard` has no hook `protect-approvals`, and `strict` gets the file
+        // of the freeze, with the hash `03b9e61d64dafb51`.
         let want = if profile == "standard" {
-            "acceptor-no-advisor.md"
+            "acceptor-no-hook.md"
         } else {
             "acceptor.md"
         };
@@ -1386,10 +1386,10 @@ fn lite_writes_the_team_page_of_0_7_1() {
     );
 }
 
-/// A new `lite` project has no advisor, so its team page names no step on it
-/// (ADR 0032). With the advisor on, the page has the steps again.
+/// The team page of a `lite` project names no step on the advisor, also after a
+/// reconfigure (ADR 0062).
 #[test]
-fn a_new_lite_project_with_no_advisor_has_no_step_on_it_in_the_team_page() {
+fn a_new_lite_project_has_no_step_on_the_advisor_in_the_team_page() {
     let r = Repo::new();
     r.write("docs/a.md", "# A\n\nText.\n");
     r.commit("start");
@@ -1407,15 +1407,11 @@ fn a_new_lite_project_with_no_advisor_has_no_step_on_it_in_the_team_page() {
         "{page}"
     );
     r.commit("adopt spec-dna");
-    let (code, out, err) = init_with(
-        &r,
-        "harness-models = [\"advisor=fable\"]\n",
-        &["--reconfigure"],
-    );
+    let (code, out, err) = init_with(&r, "", &["--reconfigure"]);
     assert_eq!(code, 0, "{out}{err}");
     let page = r.read(".claude/agents/model-team.md");
-    for back in ["2. Run `/advisor`.", "an `Advising` line shows"] {
-        assert!(page.contains(back), "{back}: {page}");
+    for gone in ["/advisor", "Advising", "advisor"] {
+        assert!(!page.contains(gone), "{gone}: {page}");
     }
 }
 

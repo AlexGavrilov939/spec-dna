@@ -120,7 +120,6 @@ fn check_reports_each_missing_harness_file() {
     let (code, out) = r.run(&["check"]);
     assert_eq!(code, 1, "{out}");
     for file in [
-        ".claude/agents/fallback-advisor.md",
         ".claude/agents/verifier.md",
         ".claude/agents/Explore.md",
         ".claude/agents/model-team.md",
@@ -181,7 +180,7 @@ fn check_reports_a_settings_file_that_is_not_json() {
     r.write(".claude/settings.json", "{}");
     let (_, out) = r.run(&["check", "--json"]);
     assert!(!out.contains("SD505"), "{out}");
-    assert!(out.contains("\"target\":\"advisorModel\""), "{out}");
+    assert!(out.contains("\"target\":\"model\""), "{out}");
 }
 
 #[test]
@@ -207,8 +206,7 @@ fn harness_files_do_not_make_a_configuration_change_impure() {
     );
 }
 
-const LEAN_FILES: [&str; 4] = [
-    ".claude/agents/fallback-advisor.md",
+const LEAN_FILES: [&str; 3] = [
     ".claude/agents/verifier.md",
     ".claude/agents/Explore.md",
     ".claude/agents/model-team.md",
@@ -222,25 +220,8 @@ fn lean_repo() -> Repo {
     r
 }
 
-/// The answer of question 13 of a test that reads the files of the advisor. A
-/// new project of `standard` has no advisor (D97).
-const ADVISOR: &str = "harness-models = [\"advisor=fable\"]\n";
-
-/// The file that only a project with the advisor has.
+/// The file that 0.10.4 wrote for the advisor. The advisor role ended in 0.11.0.
 const FALLBACK: &str = ".claude/agents/fallback-advisor.md";
-
-/// `lean_repo` with the advisor.
-fn advisor_repo() -> Repo {
-    let r = Repo::empty();
-    let (code, out, err) = r.init_with(ADVISOR, &[]);
-    assert_eq!(code, 0, "{out}{err}");
-    r
-}
-
-/// The files of the team of a new project of `standard`.
-fn new_team_files() -> impl Iterator<Item = &'static str> {
-    LEAN_FILES.into_iter().filter(|f| *f != FALLBACK)
-}
 
 /// Replaces the version of the marker of a generated file with an old one. The
 /// hash covers the text above the marker, so it stays valid.
@@ -253,7 +234,7 @@ fn init_writes_the_lean_harness_and_check_is_clean() {
     let r = Repo::empty();
     let (code, out, err) = r.run3(&["init", "--non-interactive"]);
     assert_eq!(code, 0, "{out}{err}");
-    for f in new_team_files() {
+    for f in LEAN_FILES {
         assert!(r.exists(f), "{f}");
         assert!(out.contains(&format!("wrote {f}\n")), "{out}");
     }
@@ -340,7 +321,7 @@ fn a_dry_run_shows_the_harness_and_writes_nothing() {
 fn an_answers_file_writes_the_full_harness_with_the_chosen_models() {
     let r = Repo::empty();
     let (code, out, err) = r.init_with(
-        "harness = \"full\"\nharness-models = [\"orchestrator=sonnet:high\", \"advisor=opus/none\"]\nharness-deny = []\n",
+        "harness = \"full\"\nharness-models = [\"orchestrator=sonnet:high\"]\nharness-deny = []\n",
         &[],
     );
     assert_eq!(code, 0, "{out}{err}");
@@ -358,17 +339,14 @@ fn an_answers_file_writes_the_full_harness_with_the_chosen_models() {
     for want in [
         "level = \"full\"\ndeny = []\n",
         "orchestrator = { claude-code = \"sonnet\", effort = \"high\"",
-        "advisor = { claude-code = \"opus\", agent = \"none\"",
         "implementer = { claude-code = \"sonnet\", effort = \"high\" }",
     ] {
         assert!(cfg.contains(want), "{want}\n{cfg}");
     }
     let settings = r.read(".claude/settings.json");
     assert!(settings.contains("\"model\": \"sonnet\""), "{settings}");
-    assert!(
-        settings.contains("\"advisorModel\": \"opus\""),
-        "{settings}"
-    );
+    assert!(!settings.contains("advisorModel"), "{settings}");
+    assert!(!r.read("spec-dna.toml").contains("advisor"));
     assert!(!settings.contains("NotebookEdit"), "{settings}");
     let claude = r.read("CLAUDE.md");
     assert!(claude.contains("Model team: sonnet builds."), "{claude}");
@@ -387,6 +365,7 @@ fn an_answers_file_writes_the_full_harness_with_the_chosen_models() {
         "harness-models = [\"judge=opus\"]\n",
         "harness-models = [\"implementer=opus\"]\n",
         "harness-models = [\"advisor=haiku\"]\n",
+        "harness-models = [\"advisor=fable/opus\"]\n",
         "harness-models = [\"orchestrator=none\"]\n",
         "harness-models = [\"helper=haiku:high\"]\n",
     ] {
@@ -398,7 +377,7 @@ fn an_answers_file_writes_the_full_harness_with_the_chosen_models() {
 
 #[test]
 fn reconfigure_moves_between_the_levels_and_removes_what_it_wrote() {
-    let r = advisor_repo();
+    let r = lean_repo();
     r.commit("init");
     let (code, out, err) = r.init_with("harness = \"full\"\n", &["--reconfigure"]);
     assert_eq!(code, 0, "{out}{err}");
@@ -433,7 +412,6 @@ fn reconfigure_moves_between_the_levels_and_removes_what_it_wrote() {
         "the adapter line stays: {claude}"
     );
     // The scalar keys stay, the hook handlers go, and `init` says what stays.
-    // The advisor goes with the level, so `advisorModel` goes too.
     let settings = r.read(".claude/settings.json");
     assert!(settings.contains("\"model\": \"opus\""), "{settings}");
     assert!(!settings.contains("advisorModel"), "{settings}");
@@ -505,20 +483,15 @@ fn a_file_of_the_project_makes_its_role_none_and_stays() {
     assert!(err.contains("holds the agent `verifier`"), "{err}");
     assert!(!r.exists("spec-dna.toml"));
     assert_eq!(r.read(".claude/agents/verifier.md"), own);
-    // An agent with the name of the advisor agent turns off only its file.
+    // A file with the name of the agent of the advisor role is a file of the
+    // project: `init` leaves it as it is and writes no `advisorModel`.
     let r = Repo::empty();
-    r.write(".claude/agents/fallback-advisor.md", "own\n");
-    let (code, out, err) = r.init_with(ADVISOR, &[]);
+    r.write(FALLBACK, "own\n");
+    let (code, out, err) = r.init_with("", &[]);
     assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(r.read(".claude/agents/fallback-advisor.md"), "own\n");
-    assert!(
-        r.read("spec-dna.toml")
-            .contains("advisor = { claude-code = \"fable\", agent = \"none\"")
-    );
-    assert!(
-        r.read(".claude/settings.json")
-            .contains("\"advisorModel\": \"fable\"")
-    );
+    assert_eq!(r.read(FALLBACK), "own\n");
+    assert!(!r.read("spec-dna.toml").contains("advisor"));
+    assert!(!r.read(".claude/settings.json").contains("advisorModel"));
 }
 
 #[test]
@@ -575,7 +548,7 @@ fn settings_that_are_not_json_refuse_the_harness() {
 
 #[test]
 fn check_reports_each_kind_of_drift_after_init() {
-    let r = advisor_repo();
+    let r = lean_repo();
     r.commit("init");
     let (code, out) = r.run(&["check"]);
     assert_eq!(code, 0, "{out}");
@@ -601,12 +574,12 @@ fn check_reports_each_kind_of_drift_after_init() {
     // SD502: a settings entry that differs.
     r.write(
         settings,
-        &settings_text.replace("\"advisorModel\": \"fable\"", "\"advisorModel\": \"opus\""),
+        &settings_text.replace("\"model\": \"opus\"", "\"model\": \"sonnet\""),
     );
     let (code, out) = r.run(&["check", "--json"]);
     assert_eq!(code, 1, "{out}");
     assert!(
-        out.contains("\"code\":\"SD502\"") && out.contains("\"target\":\"advisorModel\""),
+        out.contains("\"code\":\"SD502\"") && out.contains("\"target\":\"model\""),
         "{out}"
     );
     // `init` writes the entry again.
@@ -716,10 +689,7 @@ fn init_keeps_foreign_settings_in_order() {
 #[test]
 fn the_detected_models_and_notebooks_set_the_defaults() {
     let r = Repo::empty();
-    r.write(
-        ".claude/settings.json",
-        "{\"model\": \"sonnet\", \"advisorModel\": \"opus\"}\n",
-    );
+    r.write(".claude/settings.json", "{\"model\": \"sonnet\"}\n");
     r.write("notes/analysis.ipynb", "{}\n");
     r.commit("start");
     let (code, out, err) = r.run3(&["init", "--non-interactive"]);
@@ -730,7 +700,7 @@ fn the_detected_models_and_notebooks_set_the_defaults() {
         cfg.contains("orchestrator = { claude-code = \"sonnet\""),
         "{cfg}"
     );
-    assert!(cfg.contains("advisor = { claude-code = \"opus\""), "{cfg}");
+    assert!(!cfg.contains("advisor"), "{cfg}");
     let s = r.read(".claude/settings.json");
     assert!(s.contains("\"model\": \"sonnet\""), "{s}");
     assert!(!s.contains("NotebookEdit"), "{s}");
@@ -837,12 +807,11 @@ fn text_after_the_marker_is_a_hand_edit_for_init_and_check() {
 #[test]
 fn a_deny_rule_that_removes_each_tool_of_an_agent_is_refused() {
     let r = Repo::empty();
-    let answers = format!("harness-deny = [\"Read\", \"Bash\"]\n{ADVISOR}");
-    let (code, out, err) = r.init_with(&answers, &[]);
+    let (code, out, err) = r.init_with("harness-deny = [\"Read\", \"Bash\"]\n", &[]);
     assert_eq!(code, 2, "{out}{err}");
-    assert!(err.contains("fallback-advisor"), "{err}");
+    assert!(err.contains("verifier"), "{err}");
     assert!(!r.exists("spec-dna.toml"));
-    assert!(!r.exists(".claude/agents/fallback-advisor.md"));
+    assert!(!r.exists(".claude/agents/verifier.md"));
 }
 
 #[test]
@@ -853,9 +822,6 @@ fn a_model_word_with_an_unknown_effort_is_refused() {
         assert_eq!(code, 2, "{word}: {out}{err}");
         assert!(err.contains("unknown effort"), "{word}: {err}");
     }
-    let (code, out, err) = r.init_with("harness-models = [\"advisor=claude-haiku-4-5\"]\n", &[]);
-    assert_eq!(code, 2, "{out}{err}");
-    assert!(err.contains("cannot be haiku"), "{err}");
 }
 
 #[test]
@@ -948,7 +914,7 @@ fn a_dry_run_gives_the_diff_of_each_harness_file_in_text_and_json() {
     let r = Repo::empty();
     let (code, out, err) = r.run3(&["init", "--dry-run", "--non-interactive"]);
     assert_eq!(code, 0, "{out}{err}");
-    for f in new_team_files() {
+    for f in LEAN_FILES {
         assert!(
             out.contains(&format!("--- /dev/null\n+++ b/{f}\n")),
             "{f}: {out}"
@@ -962,7 +928,7 @@ fn a_dry_run_gives_the_diff_of_each_harness_file_in_text_and_json() {
     assert!(!r.exists(".claude"));
     let (code, json, err) = r.run3(&["init", "--dry-run", "--non-interactive", "--json"]);
     assert_eq!(code, 0, "{json}{err}");
-    for f in new_team_files().chain([".claude/settings.json"]) {
+    for f in LEAN_FILES.into_iter().chain([".claude/settings.json"]) {
         assert!(
             json.contains(&format!(
                 "{{\"path\":\"{f}\",\"action\":\"create\",\"note\":"
@@ -1050,7 +1016,7 @@ fn the_preview_has_14_answers_and_questions_13_and_14_write_nothing_without_a_ha
         "  12. agent harness: lean (default) -> [harness] level = \"lean\", ",
         ".claude/agents/verifier.md",
         ".claude/settings.json",
-        "  13. harness models: orchestrator=opus:xhigh advisor=none ",
+        "  13. harness models: orchestrator=opus:xhigh verifier=opus:high ",
         " (default) -> [harness.roles] table\n",
     ] {
         assert!(shown.contains(want), "{want}:\n{shown}");
@@ -1373,22 +1339,32 @@ fn an_effort_word_without_a_digit_must_be_an_effort_and_a_cloud_id_stays_a_model
 }
 
 #[test]
-fn the_haiku_rule_of_the_advisor_ignores_case() {
+fn the_word_advisor_of_question_13_is_refused_except_none() {
     let r = Repo::empty();
-    for word in ["advisor=HAIKU", "advisor=Claude-Haiku-4-5"] {
+    for word in ["advisor=HAIKU", "advisor=fable/opus", "advisor=opus:high"] {
         let (code, out, err) = r.init_with(&format!("harness-models = [\"{word}\"]\n"), &[]);
         assert_eq!(code, 2, "{word}: {out}{err}");
-        assert!(err.contains("cannot be haiku"), "{word}: {err}");
+        assert!(
+            err.contains("the role `advisor` ended in 0.11.0"),
+            "{word}: {err}"
+        );
+        assert!(err.contains("2027-01-05"), "{word}: {err}");
+        assert!(!r.exists("spec-dna.toml"), "{word}");
     }
+    // The word of an old answers file that turned the advisor off has no effect.
+    let (code, out, err) = r.init_with("harness-models = [\"advisor=none\"]\n", &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!r.read("spec-dna.toml").contains("advisor"));
+    assert!(!r.exists(FALLBACK));
 }
 
 #[test]
 fn a_deny_rule_for_a_whole_tool_counts_as_a_deny_of_the_tool() {
     let r = Repo::empty();
     for deny in ["[\"Read(*)\", \"Bash(*)\"]", "[\"Read(**)\", \"Bash\"]"] {
-        let (code, out, err) = r.init_with(&format!("harness-deny = {deny}\n{ADVISOR}"), &[]);
+        let (code, out, err) = r.init_with(&format!("harness-deny = {deny}\n"), &[]);
         assert_eq!(code, 2, "{deny}: {out}{err}");
-        assert!(err.contains("fallback-advisor"), "{deny}: {err}");
+        assert!(err.contains("verifier"), "{deny}: {err}");
     }
     // A rule for a part of a tool leaves the tool.
     let r = Repo::empty();

@@ -87,6 +87,13 @@
 #                             `agents-skills`, so it has the copy of the adapter
 #                             skill in `.agents/skills/`. `upgrade_0100.rs`
 #                             reads them.
+#   v0104/, v0104-advisor/,   A project of 0.10.4 with the harness `lean`. `v0104/` is the
+#   v0104-strict/             default of `standard`: no advisor. `v0104-advisor/` is
+#                             `standard` with the answer `advisor=fable/opus`, so it
+#                             has `advisorModel` and `fallback-advisor.md`.
+#                             `v0104-strict/` is the default of `strict`, which
+#                             had an advisor in 0.10.4. The hand-written files
+#                             are those of `v071/`.
 #   v093-pins/                An overlay of `v093/` for the pins that 0.9.3
 #                             wrote. It has `spec-dna.toml` with the key
 #                             `rolls-up` on the layer of the summaries, 5
@@ -112,13 +119,14 @@
 #
 # Use:
 #
-#   tests/fixtures/upgrade/make.sh [old|v061|v070|v071|v093|v093-pins]
+#   tests/fixtures/upgrade/make.sh [old|v061|v070|v071|v093|v093-pins|v0104]
 #
 # With no argument, the script makes each fixture. `old` makes the fixtures of
 # 0.4.2 and 0.5.0, `v061` makes the fixture of 0.6.1, and `v070` makes the
 # fixture of 0.7.0. `v071` makes the 3 fixtures of 0.7.1, and `v093` makes the
 # 3 fixtures of 0.9.3. `v093-pins` makes the overlay of the pins from the files
-# of `v093/` and its own documents, so it needs no run of `v093`.
+# of `v093/` and its own documents, so it needs no run of `v093`. `v0104` makes
+# the 3 fixtures of 0.10.4 that carry the advisor role (ADR 0062).
 #
 # The script needs `git`, `cargo` and `python3`. It builds the tags `v0.4.2`,
 # `v0.5.0`, `v0.6.1`, `v0.7.0`, `v0.7.1` and `v0.9.3` of this repository in a temporary `git worktree`, with
@@ -126,8 +134,8 @@
 # folders at the end. The disk needs about 1 GB. It never uses the binary of
 # `~/.cargo/bin` unless you give its path in a variable.
 # To use binaries that exist already, set `SPEC_DNA_042`, `SPEC_DNA_050`,
-# `SPEC_DNA_061`, `SPEC_DNA_070`, `SPEC_DNA_071` and `SPEC_DNA_093` to their
-# paths.
+# `SPEC_DNA_061`, `SPEC_DNA_070`, `SPEC_DNA_071`, `SPEC_DNA_093` and
+# `SPEC_DNA_0104` to their paths.
 #
 # The script changes only files in this folder. Run it twice: the second run
 # must give no diff (`git status --short tests/fixtures/upgrade`).
@@ -139,7 +147,7 @@ repo="$(cd "$here/../../.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/spec-dna-fixtures.XXXXXX")"
 
 cleanup() {
-  for tag in 0.4.2 0.5.0 0.6.1 0.7.0 0.7.1 0.9.3; do
+  for tag in 0.4.2 0.5.0 0.6.1 0.7.0 0.7.1 0.9.3 0.10.4; do
     if [ -d "$work/wt-$tag" ]; then
       git -C "$repo" worktree remove --force "$work/wt-$tag" || true
     fi
@@ -192,6 +200,9 @@ if selected v071 "$@"; then
 fi
 if selected v093 "$@" || selected v093-pins "$@"; then
   bin093="$(binary 0.9.3 SPEC_DNA_093)"
+fi
+if selected v0104 "$@"; then
+  bin0104="$(binary 0.10.4 SPEC_DNA_0104)"
 fi
 
 # No file of the person or of the machine reaches the result.
@@ -454,6 +465,41 @@ ANSWERS
     done
 }
 
+# The fixture of 0.10.4. The hand-written files are those of `v071/`. `init` of
+# 0.10.4 writes the rest. The last argument is a line of the answers file, or
+# nothing.
+make_v0104() {
+  local bin="$1" name="$2" profile="$3" extra="${4:-}"
+  local tmp="$work/gen-$2" out="$here/$2"
+  rm -rf "$tmp" "$out"
+  mkdir -p "$tmp" "$out"
+  local item
+  for item in docs src tests .pre-commit-config.yaml; do
+    cp -R "$here/v071/$item" "$out/$item"
+    cp -R "$out/$item" "$tmp/$item"
+  done
+  seed_agents "$tmp"
+  commit_tree "$tmp"
+  cat >"$work/answers-$name.toml" <<ANSWERS
+profile = "$profile"
+graph = "default"
+approvers = ["owner@example.test"]
+harness = "lean"
+ci = "none"
+evals = "none"
+hook = "none"
+ANSWERS
+  if [ -n "$extra" ]; then
+    echo "$extra" >>"$work/answers-$name.toml"
+  fi
+  (cd "$tmp" && "$bin" init --answers "$work/answers-$name.toml" >/dev/null)
+  (cd "$tmp" && git status --porcelain -uall | cut -c4- | sort) |
+    while IFS= read -r file; do
+      mkdir -p "$out/$(dirname "$file")"
+      cp "$tmp/$file" "$out/$file"
+    done
+}
+
 # The overlay `v093-pins`. The documents of the area `tank` and `system.md` stay
 # as they are, with the pins of the last run set to `[]`. The binary 0.9.3 writes
 # the pins of the summary, then the pins of `system.md`: the second pins the
@@ -541,6 +587,12 @@ if selected v093 "$@"; then
   record v093 "$bin093" v093
   record v093-lite "$bin093" v093-lite
   record v093-strict "$bin093" v093-strict
+fi
+
+if selected v0104 "$@"; then
+  make_v0104 "$bin0104" v0104 standard
+  make_v0104 "$bin0104" v0104-advisor standard 'harness-models = ["advisor=fable/opus"]'
+  make_v0104 "$bin0104" v0104-strict strict
 fi
 
 if selected v093-pins "$@"; then

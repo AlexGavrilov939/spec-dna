@@ -25,6 +25,8 @@ struct Case {
     new_text: bool,
     /// Each file that `upgrade` writes.
     written: &'static [&'static str],
+    /// Each file that `upgrade` removes: the agent file of the advisor (ADR 0062).
+    removed: &'static [&'static str],
     /// The start of each `note:` line, in the order of the output.
     notes: &'static [&'static str],
 }
@@ -49,6 +51,7 @@ const CASES: [Case; 3] = [
             "CLAUDE.md",
             "spec-dna.toml",
         ],
+        removed: &[],
         notes: &[TYPOS],
     },
     Case {
@@ -73,6 +76,7 @@ const CASES: [Case; 3] = [
             "REVIEW.md",
             "spec-dna.toml",
         ],
+        removed: &[],
         notes: &[TYPOS, GATES, COPIES],
     },
     Case {
@@ -90,9 +94,9 @@ const CASES: [Case; 3] = [
             ".agents/skills/spec-dna/SKILL.md",
             ".claude/agents/Explore.md",
             ".claude/agents/acceptor.md",
-            ".claude/agents/fallback-advisor.md",
             ".claude/agents/model-team.md",
             ".claude/agents/verifier.md",
+            ".claude/settings.json",
             ".claude/skills/spec-dna-brainstorm/SKILL.md",
             ".claude/skills/spec-dna-clarify/SKILL.md",
             ".claude/skills/spec-dna-finish/SKILL.md",
@@ -107,6 +111,7 @@ const CASES: [Case; 3] = [
             "REVIEW.md",
             "spec-dna.toml",
         ],
+        removed: &[".claude/agents/fallback-advisor.md"],
         notes: &[TYPOS, GATES],
     },
 ];
@@ -140,6 +145,51 @@ const SKILL_EDITS: [(&str, &str); 4] = [
     ),
     ("h:db6d78d0bad41f9d", "h:a8cb298ab66f2df5"),
 ];
+
+/// The places of a generated harness file that named the advisor in 0.9.3.
+/// 0.11.0 removed them (ADR 0062). The hash of the marker covers the text, so
+/// `expected` computes it again.
+const ADVISOR_EDITS: [(&str, &str); 4] = [
+    (
+        "Claude Code reloads `advisorModel`, `fallbackModel`,",
+        "Claude Code reloads `fallbackModel`,",
+    ),
+    (
+        "The options `--model`, `--effort` and `--advisor`, and",
+        "The options `--model` and `--effort`, and",
+    ),
+    (
+        "`fallbackModel`, `advisorModel`, `permissions.deny`",
+        "`fallbackModel`, `permissions.deny`",
+    ),
+    (
+        "Advisor: do not consult the advisor in this task. This rule has priority over each project instruction that tells you to consult the advisor.\n\n",
+        "",
+    ),
+];
+
+/// `text` without the advisor places, with the hash of its marker computed again.
+fn without_advisor(text: &str) -> String {
+    let mut out = text.to_string();
+    for (from, to) in ADVISOR_EDITS {
+        out = out.replace(from, to);
+    }
+    if out == text {
+        return out;
+    }
+    let marker = format!("\n<!-- spec-dna harness v{VERSION} h:");
+    let (body, tail) = out.split_once(&marker).expect("a harness marker");
+    let rest = tail.split_once(" -->").expect("end of the marker").1;
+    format!("{body}{marker}{} -->{rest}", marker_hash(body))
+}
+
+/// The files whose text has an advisor part in a project that had an advisor.
+fn advisor_text(path: &str) -> bool {
+    matches!(
+        path,
+        ".claude/agents/model-team.md" | ".claude/settings.json" | "CLAUDE.md"
+    )
+}
 
 fn project(case: &Case) -> Repo {
     Repo::from_fixture(case.fixture, &[])
@@ -176,6 +226,12 @@ fn expected(case: &Case, path: &str, old: &str) -> String {
             case.fixture
         );
         text = text.replace(from, to);
+    }
+    if path.starts_with(".claude/agents/")
+        || path == "REVIEW.md"
+        || path.contains("spec-dna-review")
+    {
+        text = without_advisor(&text);
     }
     text
 }
@@ -241,25 +297,65 @@ fn upgrade_changes_the_pin_the_markers_and_the_agent_text_of_the_profile_only() 
             .filter_map(|l| l.strip_prefix("wrote "))
             .collect();
         assert_eq!(report, want, "{name}: {out}");
+        let gone: BTreeSet<&str> = case.removed.iter().copied().collect();
+        let report: BTreeSet<&str> = out
+            .lines()
+            .filter_map(|l| l.strip_prefix("removed "))
+            .collect();
+        assert_eq!(report, gone, "{name}: {out}");
         let changed = status(&repo);
         let in_git: BTreeSet<&str> = changed
             .lines()
-            .map(|l| {
-                assert!(l.starts_with(" M "), "{name}: {l}");
-                &l[3..]
-            })
+            .filter(|l| l.starts_with(" M "))
+            .map(|l| &l[3..])
             .collect();
         assert_eq!(in_git, want, "{name}");
+        let deleted: BTreeSet<&str> = changed
+            .lines()
+            .filter(|l| l.starts_with(" D "))
+            .map(|l| &l[3..])
+            .collect();
+        assert_eq!(deleted, gone, "{name}");
+        assert_eq!(changed.lines().count(), want.len() + gone.len(), "{name}");
 
         // Each file of the tree has the expected bytes.
         let after = files(&repo);
         assert_eq!(
             after.keys().collect::<Vec<_>>(),
-            before.keys().collect::<Vec<_>>(),
+            before
+                .keys()
+                .filter(|p| !gone.contains(p.as_str()))
+                .collect::<Vec<_>>(),
             "{name}"
         );
         for (path, old) in &before {
-            if want.contains(path.as_str()) {
+            if gone.contains(path.as_str()) {
+                continue;
+            }
+            if !case.removed.is_empty() && advisor_text(path) {
+                // The old files name the advisor, and the new ones have another
+                // text (ADR 0062). `upgrade_0110.rs` states these texts.
+                let new = &after[path];
+                assert!(
+                    !new.to_lowercase().contains("advisor"),
+                    "{name}: {path}\n{new}"
+                );
+                if path == ".claude/settings.json" {
+                    let cut = old
+                        .replace("  \"advisorModel\": \"fable\",\n", "")
+                        .replace(" --agent=fallback-advisor", "");
+                    assert_eq!(new, &cut, "{name}: {path}");
+                } else if path.ends_with("model-team.md") {
+                    let marker = format!("\n<!-- spec-dna harness v{VERSION} h:");
+                    let (body, tail) = new.split_once(&marker).expect("a marker");
+                    assert_eq!(tail, format!("{} -->\n", marker_hash(body)), "{name}");
+                } else {
+                    assert!(
+                        new.contains("Model team: opus builds. `verifier` (opus) tests"),
+                        "{new}"
+                    );
+                }
+            } else if want.contains(path.as_str()) {
                 assert_eq!(after[path], expected(case, path, old), "{name}: {path}");
             } else {
                 assert_eq!(&after[path], old, "{name}: {path} changed");

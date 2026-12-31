@@ -4,6 +4,9 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Removed: the role `advisor`. Claude Code turns the advisor feature off on 2027-01-05 ([changelog of Claude Code](https://claude.com/changelog/claude-code-advisor-turns-off-by-default)), so `init` writes no `advisorModel`, no `.claude/agents/fallback-advisor.md` and no advisor text in a generated file. Question 13 has no word `advisor`: `advisor=none` of an old answers file has no effect, and another `advisor` word is a usage error. `spec-dna upgrade` removes `fallback-advisor.md` when its marker shows no hand edit, and `advisorModel` when its value is the one that 0.10.4 wrote. It keeps an edited file, a file with no marker and another value, and it prints a `kept` line for each in a run that writes files. It leaves `spec-dna.toml` as it is. The key `advisor` of the entry `acceptor` has no effect. `transcript --cost` still prices the advisor calls of past sessions, with `fable` when the table has no entry. A tree that 0.10.4 made with a level other than `none` shows SD502 until `spec-dna upgrade` runs. See [ADR 0062](docs/adr/0062-the-advisor-role-leaves-the-product.md).
+- Added: SD508 `advisor-configured` (warning in `standard` and `strict`, off in `lite`). It fires when `[harness.roles]` has an entry `advisor` that names a model. The message says that Claude Code turns the feature off on 2027-01-05, gives the link, and asks you to run `spec-dna upgrade` first and then remove the entry. The level `none` gives no SD508, because it writes no harness file.
+
 ## [0.10.4] - 2026-12-30
 
 0.10.4 closes 4 gaps that 2 private projects found in 0.10.3: 2 new warnings for evidence that no gate checks, an SD943 that a merge commit hid, and a longer SD943 message. It adds 2 diagnostics, SD625 and SD626, and no command and no key. [Full notes](docs/releases/0.10.4.md).

@@ -495,7 +495,7 @@
       ],
       "properties": {
         "level": {
-          "description": "`none` installs nothing. `lean` installs the orchestrator, the advisor, the verifier, the researcher and the helper. `full` also installs the implementer and the code-simplifier. With `none`, spec-dna reads the other keys and ignores them.",
+          "description": "`none` installs nothing. `lean` installs the orchestrator, the verifier, the researcher and the helper. `full` also installs the implementer and the code-simplifier. With `none`, spec-dna reads the other keys and ignores them.",
           "enum": [
             "none",
             "lean",
@@ -650,20 +650,14 @@
               "properties": {
                 "claude-code": {
                   "$ref": "#/$defs/harness-model",
-                  "description": "The model of the role for Claude Code: an alias (`opus`), a model id, `inherit` or `none` (the role is off). The advisor cannot be `haiku`, a model id with `haiku` in it, or `inherit`.",
-                  "not": {
-                    "enum": [
-                      "haiku",
-                      "inherit"
-                    ]
-                  }
+                  "description": "The role ended in 0.11.0, and the entry sets nothing that `init` writes. A model other than `none` and `inherit` gives the warning SD508 in `standard` and `strict`, at a level other than `none`: Claude Code turns the advisor feature off on 2027-01-05."
                 },
                 "effort": {
                   "$ref": "#/$defs/harness-effort"
                 },
                 "agent": {
                   "$ref": "#/$defs/harness-model",
-                  "description": "The model of the `fallback-advisor` agent. `none` writes no agent file. Default `opus`."
+                  "description": "Ended in 0.11.0. spec-dna 0.11.0 writes no `fallback-advisor` agent, and it removes an unedited file of 0.10.4."
                 }
               }
             },
@@ -693,7 +687,7 @@
                 },
                 "advisor": {
                   "type": "boolean",
-                  "description": "With `false`, the agent file asks the agent not to consult the advisor. This is a soft rule: no setting of an agent file removes the advisor tool. Default: `false` in the profile `standard`, `true` in the profile `strict`. `init` writes the value of the profile. It has no effect where the role does not exist."
+                  "description": "Ended in 0.11.0. The key parses, and it sets nothing."
                 }
               }
             },

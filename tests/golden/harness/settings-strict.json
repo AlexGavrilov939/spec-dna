@@ -12,7 +12,6 @@
     "opus",
     "sonnet"
   ],
-  "advisorModel": "fable",
   "env": {
     "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
   },
@@ -77,7 +76,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "spec-dna hook subagent-card --agent=fallback-advisor --agent=verifier --agent=acceptor --agent=Explore --agent=general-purpose 2>/dev/null || true"
+            "command": "spec-dna hook subagent-card --agent=verifier --agent=acceptor --agent=Explore --agent=general-purpose 2>/dev/null || true"
           }
         ]
       }
@@ -88,7 +87,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "spec-dna hook return-state --agent=fallback-advisor --agent=verifier --agent=acceptor --agent=Explore --agent=general-purpose 2>/dev/null || true"
+            "command": "spec-dna hook return-state --agent=verifier --agent=acceptor --agent=Explore --agent=general-purpose 2>/dev/null || true"
           }
         ]
       }

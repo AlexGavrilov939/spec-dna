@@ -78,7 +78,7 @@ Review the diff in 3 passes. For each finding, give the file and the line.
 ## Do not report
 
 - A finding of `spec-dna check`. CI runs it.
-- The text of a file that spec-dna generates: each file with a `spec-dna harness` marker, `.claude/skills/spec-dna/SKILL.md`, the spec-dna lines of `CLAUDE.md` and `AGENTS.md`, and the entries of `.claude/settings.json` for `model`, `modelSettings`, `fallbackModel`, `advisorModel`, `permissions.deny`, `env.CLAUDE_CODE_SUBAGENT_MODEL` and each `spec-dna hook` command.";
+- The text of a file that spec-dna generates: each file with a `spec-dna harness` marker, `.claude/skills/spec-dna/SKILL.md`, the spec-dna lines of `CLAUDE.md` and `AGENTS.md`, and the entries of `.claude/settings.json` for `model`, `modelSettings`, `fallbackModel`, `permissions.deny`, `env.CLAUDE_CODE_SUBAGENT_MODEL` and each `spec-dna hook` command.";
 
 const BRAINSTORM_PARTS: &str = r"When to use: A request starts a change.
 
@@ -597,13 +597,6 @@ const V071_CODE_SIMPLIFIER_BODY: &str = r"You simplify the code of the diff that
 5. If you find no simplification, change nothing and say so.
 
 Report: the files that you changed, the commands that you ran with their result, and each simplification that you did not make, with the reason. Do not commit.";
-
-/// The line that the agent file of the role `acceptor` has when `advisor` is
-/// `false` (design 0.8.0, D81 item 4). It asks the agent not to consult the
-/// advisor. The second sentence gives it priority over the line of `CLAUDE.md`
-/// that tells the session to consult the advisor. A change of one word changes
-/// the hash of the file, and it needs a new rerun of the evals.
-pub const ACCEPTOR_NO_ADVISOR: &str = "Advisor: do not consult the advisor in this task. This rule has priority over each project instruction that tells you to consult the advisor.";
 
 /// The card that the hook `subagent-card` adds to the context of each
 /// subagent, and that the team page prints (harness additions of 0.8.1, item

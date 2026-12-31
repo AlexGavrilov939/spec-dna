@@ -1117,11 +1117,10 @@ fn an_untracked_eval_and_an_untracked_fixture_file_are_read() {
     assert!(fx.files().contains("./extra.txt"), "{}", fx.files());
 }
 
-/// Guard (design 0.8.1, D97, item 5): the arm `lean` keeps the advisor, which
-/// a new project of `standard` no longer has. A record of the arm keeps its
-/// meaning.
+/// Since 0.11.0 the arm `lean` has no advisor, as the arm `lean-no-advisor`
+/// (ADR 0062). The record of an older run keeps its meaning.
 #[test]
-fn the_copy_of_the_arm_lean_has_the_advisor() {
+fn the_copy_of_the_arm_lean_has_no_advisor() {
     let fx = Fx::with(&[ev("example")]);
     let edit =
         "cat .claude/settings.json > \"$STUB_FILES.settings\"; echo 'status: done' > notes.txt";
@@ -1129,15 +1128,10 @@ fn the_copy_of_the_arm_lean_has_the_advisor() {
     assert_eq!(code, 0, "{out}{err}");
     assert_eq!(fx.runs().len(), 1);
     let settings = read(&fx.path("files.settings"));
-    assert!(
-        settings.contains("\"advisorModel\": \"fable\""),
-        "{settings}"
-    );
+    assert!(!settings.contains("advisorModel"), "{settings}");
     let files = fx.files();
     assert!(
-        files
-            .lines()
-            .any(|l| l == "./.claude/agents/fallback-advisor.md"),
+        !files.lines().any(|l| l.contains("fallback-advisor")),
         "{files}"
     );
 }

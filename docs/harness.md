@@ -2,7 +2,7 @@
 
 This page lets you configure and check the files that `spec-dna init` writes for Claude Code. The harness has models, the 11 skills of the workflow pack, a review policy and up to 7 hooks.
 
-One model builds. A stronger model advises. A verifier checks finished work. A small model searches. The skills of the workflow pack hold the steps of a change ([change guide](guides/change.md)). `spec-dna check` reports a generated file that differs from the configuration.
+One model builds. A verifier checks finished work. A small model searches. The skills of the workflow pack hold the steps of a change ([change guide](guides/change.md)). `spec-dna check` reports a generated file that differs from the configuration.
 
 [Agents](agents.md) describes the other agents. The decisions are [ADR 0004](adr/0004-harness.md), [ADR 0008](adr/0008-harness-and-evals.md), [ADR 0010](adr/0010-workflow-pack.md) and [ADR 0011](adr/0011-entry-points.md).
 
@@ -11,7 +11,7 @@ The harness is optional. `init` asks for a level.
 | Level | What `init` writes |
 | --- | --- |
 | `none` | Nothing |
-| `lean` | The main model and its effort, `verifier`, `Explore` and the default model of other subagents. It also writes 2 hooks, a model-team line in `CLAUDE.md` and a page for people. With [the advisor](#the-advisor-of-the-team) on, also the advisor and `fallback-advisor`. The keys `skills`, `review-md` and `protect-tests` add the skills, `REVIEW.md` and a third hook. A new configuration sets all 3 keys. The keys `subagent-card` and `fix-limit` add 3 more hooks, and a new configuration of `standard` or `strict` turns them on. It proposes the skills that are on by default (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)) |
+| `lean` | The main model and its effort, `verifier`, `Explore` and the default model of other subagents. It also writes 2 hooks, a model-team line in `CLAUDE.md` and a page for people. The keys `skills`, `review-md` and `protect-tests` add the skills, `REVIEW.md` and a third hook. A new configuration sets all 3 keys. The keys `subagent-card` and `fix-limit` add 3 more hooks, and a new configuration of `standard` or `strict` turns them on. It proposes the skills that are on by default (`spec-dna skill list`; [ADR 0023](adr/0023-default-skills-from-the-release-table.md)) |
 | `full` | `lean`, and `implementer` and `code-simplifier`. It proposes the 11 skills, also the skills that are off by default. The profile `lite` writes no agent `acceptor` at any level |
 
 A new configuration gets `lean` by default. A configuration from spec-dna 0.4 or older has no `[harness]` table, so an upgrade adds no harness. Run `spec-dna init --reconfigure` to add it.
@@ -21,8 +21,6 @@ A new configuration gets `lean` by default. A configuration from spec-dna 0.4 or
 | Role | Purpose | Default model, effort | Claude Code file | Levels |
 | --- | --- | --- | --- | --- |
 | `orchestrator` | The main session. It builds, delegates and runs checks | `opus`, `xhigh`; fallback `opus`, `sonnet` | `.claude/settings.json` | `lean`, `full` |
-| `advisor` | Advice at a decision point. It writes no code | `fable`. A new project of `lite` or `standard` has `none` ([The advisor of the team](#the-advisor-of-the-team)) | `advisorModel` in `.claude/settings.json` | `lean`, `full` |
-| | The advisor when the advisor tool is not available | `opus`, `xhigh` | `.claude/agents/fallback-advisor.md` | `lean`, `full` |
 | `verifier` | Runs the tests and checks on finished work and reports defects. It fixes nothing | `opus`, `high` | `.claude/agents/verifier.md` | `lean`, `full` |
 | `acceptor` | Tries to break a finished change from the brief of `spec-dna accept --brief`, and writes its acceptance record. It edits no code | `opus`, `high` | `.claude/agents/acceptor.md`, only with the skill `review` | `lean`, `full` |
 | `researcher` | Read-only search of the repository and the web | `haiku`, `high` | `.claude/agents/Explore.md` | `lean`, `full` |
@@ -45,52 +43,16 @@ Notes:
   - commit with the path of the record;
   - never skip a hook for that commit (a failed hook is a stop for the owner);
   - write only `acceptance.toml` and fix no defect.
-- `init` and `upgrade` write the `acceptor` file only with the skill `review`, where the acceptance is on, so the profile `lite` gets neither. Without `review` in `skills`, `[harness.roles]` has no row `acceptor`, and `init` writes none. The key `advisor` of that row sets one more rule of the file: see [The advisor of the acceptor](#the-advisor-of-the-acceptor).
+- `init` and `upgrade` write the `acceptor` file only with the skill `review`, where the acceptance is on, so the profile `lite` gets neither. Without `review` in `skills`, `[harness.roles]` has no row `acceptor`, and `init` writes none.
 - The model of a role is a default. An Agent tool call with a `model` parameter overrides it.
 - The `helper` default is `haiku`. The `CLAUDE.md` line tells the main session to give `sonnet` or `opus` to a subagent that writes code or reviews work.
 - spec-dna 0.6 renames the role `reviewer` to `verifier`, and its file `checker.md` to `verifier.md`. The role `spec-writer` ended, and `code-simplifier` is new at level `full`. [Upgrade from 0.5](#upgrade-from-05) gives the steps.
 
-### The advisor of the team
+### The advisor role ended
 
-A new project of `lite` or `standard` has no advisor. A new project of `strict` has it ([init.md](init.md#the-preset-of-a-profile)). To turn it on later, run `spec-dna init --reconfigure` and answer `advisor=fable` to question 13. A person can set `advisorModel` in the user settings. Thus a session of a project with no advisor can still have one.
+The role `advisor` ended in 0.11.0 ([ADR 0062](adr/0062-the-advisor-role-leaves-the-product.md)). Claude Code turns the advisor feature off on 2027-01-05 ([changelog](https://claude.com/changelog/claude-code-advisor-turns-off-by-default)). `init` asks no question on the advisor. It writes no `advisorModel`, no `fallback-advisor.md` and no sentence on the advisor in a generated file. This holds in each profile, also in `lite`, where the other generated text stays as in 0.7.1.
 
-If the role is on, the model-team line of `CLAUDE.md` has these sentences:
-
-```text
-Consult the advisor only in a change of class `higher-risk` (the `class` of its `intent.md`): before you choose an approach, before you say that a task is done, and when the same error occurs twice. In other work, do not consult it. This rule is text: no gate checks it. Each consult sends the whole context at the advisor price, so consult before the context grows large.
-```
-
-This is a rule of text: no hook and no check enforces it, and no check reads it. `spec-dna transcript --cost` reports the advisor calls by the class of the change, so a person can see whether the rule holds ([transcript.md](transcript.md#advisor-calls-by-class)). Claude Code 2.1.330 runs no hook on the advisor tool ([The advisor of the acceptor](#the-advisor-of-the-acceptor)). Each subagent gets the advisor of its session.
-
-In `standard` and `strict`, the section "Advisor" of `model-team.md` says the same. In `lite`, that page keeps the text of 0.7.1, and the line of `CLAUDE.md` has the sentences above. One exception: with no advisor, the section "Check after a restart" of that page has no step on the advisor, in each profile ([ADR 0032](adr/0032-acceptance-in-one-pass.md)). A project that has the older line gets SD502 until `init` or `upgrade` writes the line again.
-
-### The advisor of the acceptor
-
-The key `advisor` of the entry `acceptor` decides if `acceptor.md` has a rule on the advisor. The page [config.md](config.md#the-key-advisor-of-the-entry-acceptor) gives the key, its default for each profile and its rules.
-
-With `advisor = false`, the file has this line. It comes after "Write only `acceptance.toml`. Report each defect as a finding. Do not fix it." and before "Scratch folder:".
-
-```text
-Advisor: do not consult the advisor in this task. This rule has priority over each project instruction that tells you to consult the advisor.
-```
-
-The acceptor reads `CLAUDE.md`. With the role `advisor` on, the line of `CLAUDE.md` tells an agent to consult the advisor in a change of class `higher-risk`. The second sentence gives the line of the agent file the priority over it. With `advisor = true`, the file has no sentence on the advisor, and the acceptor follows the instructions of the project. The line depends on the key only, not on the role `advisor`.
-
-The line is a soft rule. It asks the agent not to consult the advisor, and the agent can still do it. A subagent gets the advisor of its session, and Claude Code has no switch of the advisor for one subagent. A test with Claude Code 2.1.330, in a lab folder, gave these results:
-
-- A `tools` list with no `advisor`, and `disallowedTools: advisor`, did not remove the tool.
-- A `PreToolUse` hook with the matcher `advisor` never ran, because the advisor is a tool of the server.
-- A sentence in the body of an agent file that forbids the call was obeyed in 1 run of 1. The run was a task of one line, in a folder with no `CLAUDE.md`.
-
-No run tested a real change, or a context that has the sentence of `CLAUDE.md`. Thus the line is no proof that the acceptor makes no call.
-
-Only the whole session can turn the advisor off: run `/advisor off`, or set `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`. For a pass with no advisor, run the acceptor in a session of its own, with the prompt line that `spec-dna next` prints:
-
-```sh
-CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 claude --agent acceptor '<prompt>'
-```
-
-With `--agent`, rule D of the hook sees its calls ([`protect-approvals`](#spec-dna-hook-protect-approvals)). The page [evals.md](evals.md#the-measured-cost-of-one-acceptance-pass) gives the cost of one pass with and with no advisor, and the limits of that measure.
+A `spec-dna.toml` that still names an advisor model gets the warning SD508 ([diagnostics.md](diagnostics.md#adapters-harness-configuration-and-evals-sd501-to-sd508)). `spec-dna upgrade` removes what 0.10.4 generated for the advisor ([Change, upgrade and removal](#change-upgrade-and-removal)). The entry `advisor` of `[harness.roles]` and the key `advisor` of the entry `acceptor` still parse, and they set no file. Run `spec-dna upgrade` before you remove the entry: the value of `advisorModel` that it removes comes from the entry.
 
 ## Configuration
 
@@ -113,9 +75,8 @@ fanout-cap = 10
 
 [harness.roles]
 orchestrator = { claude-code = "opus", effort = "xhigh", fallback = ["opus", "sonnet"] }
-advisor = { claude-code = "fable", agent = "opus", effort = "xhigh" }
 verifier = { claude-code = "opus", effort = "high" }
-acceptor = { claude-code = "opus", effort = "high", advisor = false }
+acceptor = { claude-code = "opus", effort = "high" }
 researcher = { claude-code = "haiku", effort = "high" }
 helper = { claude-code = "haiku" }
 
@@ -153,7 +114,7 @@ Each of the 2 additions of `upgrade` has a `note:` line that names the number of
 | `context-meter` | The context sizes, in tokens, at which the main session gets a message. `[]` disables the meter for the main session |
 | `subagent-meter` | The context size at which a subagent gets a message. `0` disables it |
 | `fanout-cap` | The largest number of agents that a workflow can start without a question to the person. `0` disables the cap |
-| `[harness.roles]` | The model (`claude-code`) and the effort of each role. `none` disables a role. `inherit` writes no model, so Claude Code uses its own default. The orchestrator also has `fallback`, the models that Claude Code tries when the main model is overloaded. The advisor also has `agent`, the model of `fallback-advisor` (`none`: no file). The acceptor also has `advisor`, a boolean ([The advisor of the acceptor](#the-advisor-of-the-acceptor)) |
+| `[harness.roles]` | The model (`claude-code`) and the effort of each role. `none` disables a role. `inherit` writes no model, so Claude Code uses its own default. The orchestrator also has `fallback`, the models that Claude Code tries when the main model is overloaded. The entry `advisor` sets no file. `check` reads it for SD508, `upgrade` and `init` read it to find the `advisorModel` to remove, and `transcript --cost` reads it for the price of past advisor calls ([The advisor role ended](#the-advisor-role-ended)) |
 | `[harness.efforts]` | The effort of a model when a person selects it with `/model` |
 
 ### Agent files of the project
@@ -168,7 +129,7 @@ A file in a subfolder of `.claude/agents/` does not count, because the harness r
 
 The card and the return states of spec-dna can disagree with the team of such a project. Its agents can have status words and commit rules of their own, and the card is the later text in their context. So `init` and `upgrade` write the keys of the table above for such a project. To use your own words there, set `return-states` to the 4 lines of your team. To use the 4 lines of 0.8.1, write them in `return-states`: with no key, the next `upgrade` adds `[]` again. To give the card to each agent, set `card-agents = ["*"]`.
 
-A model is an alias (`fable`, `opus`, `sonnet`, `haiku`) or a full model id. The advisor model cannot be haiku. The fallback agent can. Efforts are `low`, `medium`, `high`, `xhigh`, `max` and `inherit`. The main session cannot use `max`. The role table keeps the key `claude-code`, so a later adapter can add its own key.
+A model is an alias (`fable`, `opus`, `sonnet`, `haiku`) or a full model id. Efforts are `low`, `medium`, `high`, `xhigh`, `max` and `inherit`. The main session cannot use `max`. The role table keeps the key `claude-code`, so a later adapter can add its own key.
 
 `init` writes an effort as `modelSettings.<model id>.effortLevel`, so it needs the model id of each alias. Each spec-dna release has a table of the aliases and their model ids. When Anthropic changes the model of an alias, a new spec-dna release updates the table. Until you install that release, `check` passes, and the effort applies to the old id only.
 
@@ -192,7 +153,6 @@ Entries in `.claude/settings.json`:
 | `model` | The orchestrator model |
 | `modelSettings.<id>.effortLevel` | The orchestrator effort, and each entry of `[harness.efforts]` |
 | `fallbackModel` | The orchestrator `fallback` |
-| `advisorModel` | The advisor model |
 | `env.CLAUDE_CODE_SUBAGENT_MODEL` | The helper model |
 | `permissions.deny` | Each `deny` entry |
 | `hooks.PostToolUse` | `spec-dna hook context-meter ...` |
@@ -208,23 +168,30 @@ spec-dna writes the settings file again with a 2-space indent. A number form suc
 
 A key that spec-dna writes into can have a value of the wrong type, for example `permissions.deny` as a string. Then `init` refuses and names the JSON path, and `check` reports SD505. spec-dna never deletes a key or a deny entry of the owner. If a new configuration no longer sets a key, `init` reports it. Remove the key manually.
 
-One key is different. `init --reconfigure` removes `advisorModel` when both of these are true ([ADR 0032](adr/0032-acceptance-in-one-pass.md)):
+One key is different. `advisorModel` is a key that spec-dna 0.10.4 wrote. `upgrade`, `init` with an existing configuration and `init --reconfigure` remove it when its value is the one that 0.10.4 wrote ([ADR 0062](adr/0062-the-advisor-role-leaves-the-product.md)):
 
-- it turns off the role `advisor` (the model `none`, or the level `none`);
-- the value is the advisor model of the old configuration.
+- the model of the entry `advisor` of `[harness.roles]`, or
+- `fable`, where the file has no entry `advisor` (0.10.4 read that as `fable`).
 
-With the key `advisorModel`, Claude Code keeps an advisor that the configuration and the model-team line no longer name. The preview shows the removal in the diff of the file, and the note of the file has `advisorModel removed`. A key that `init` took from an existing settings file when it wrote the configuration ([init.md](init.md)) has that model, so it goes too. These rules apply:
+The dry run of `init` names the file as `would change .claude/settings.json (settings: ..., advisorModel removed)`. The output of `upgrade` lists the file as `wrote`. These rules apply:
 
-- Another value stays, with its `kept` line, because a person set it.
-- `init` with no `--reconfigure`, `upgrade` and `eval run` remove nothing.
-- If you set the role to `none` by hand before you run `init`, the key stays with no line. The reason is that `init` has no old configuration with that advisor.
-- `init` does not read `advisorModel` of the user settings.
+- Another value stays, because a person set it. `upgrade` and `init` print one line for it: `kept advisorModel: its value is not the one that spec-dna 0.10.4 wrote for this configuration, ...`. The line comes in each run that writes files. An `upgrade` with nothing to change prints no `kept` line, as for each other kept file.
+- An entry `advisor` with the model `none` or `inherit` removes nothing: 0.10.4 wrote no key for it.
+- A first `init` of a project, with no old configuration, removes nothing, and it does not read `advisorModel`.
+- `eval run` removes nothing.
+- A limit of the same kind: a tree of 0.10.4 with the entry `advisor = { claude-code = "none" }` (the default of `standard`) and an `advisorModel` of `fable` that a person set. The first `init --reconfigure` keeps the key and prints the `kept` line, and it removes the entry from `spec-dna.toml`. The next `upgrade` or `init --reconfigure` finds no entry, reads it as `fable`, and removes the key. 0.10.4 keeps the key each time.
+- The level `none` wrote no key in 0.10.4. So `upgrade` at the level `none` removes nothing, and `init --reconfigure` from the level `none` keeps the key, also if its value is `fable`. It prints the `kept` line. Plain `init` at the level `none`, and `init --reconfigure` on a file with no `[harness]` table, keep the key and print nothing.
+- The removal reads the value, not the history. If a person sets `advisorModel` to `fable` and `spec-dna.toml` has no entry `advisor`, the next `upgrade` or `init` removes the key, at a level other than `none`. This also hits a project that was set up only with 0.11.0, where spec-dna never wrote the key. `upgrade` prints only `wrote .claude/settings.json` for it.
+- If `advisorModel` is in the file twice, the first value decides. When it is the value of 0.10.4, both keys go, also if the second value is another model. When it is another value, both stay, and the `kept` line comes once.
+- `init --reconfigure` prints no line for a `fallback-advisor.md` that has no marker (an own file), and the file stays. `upgrade` and plain `init` print a `kept` line for it. For an edited file with a marker, all three print it.
+- When the removal changes `.claude/settings.json`, the command writes the whole file again in its own format: a 2-space indent and LF. A settings file with tabs or CRLF loses them. 0.10.4 does the same for a change of the level.
+- If you remove the entry `advisor` from `spec-dna.toml` before you run `upgrade`, the value of 0.10.4 is `fable` for the plan, so a key with another model stays. SD508 gives the order that works: run `upgrade` first, and then remove the entry. If the removed entry named another model, remove `advisorModel` by hand: `upgrade` keeps the key and prints the `kept` line.
 
 spec-dna finds its hook handlers by the command prefix `spec-dna hook <name>`. It changes or removes only these handlers.
 
 Each agent file ends with one shared paragraph, after its role text. It starts with `Scratch folder:` and has these rules:
 
-- The rules cover temporary files only. They never limit an edit of the repository that the task of the role needs. A temporary file in the scratchpad is the one write that a read-only role (`verifier`, `Explore`, `fallback-advisor`) may make.
+- The rules cover temporary files only. They never limit an edit of the repository that the task of the role needs. A temporary file in the scratchpad is the one write that a read-only role (`verifier` and `Explore`) may make.
 - Make your own new subfolder in the scratchpad folder that the session names. If the session names none, make a new folder with `mktemp -d`.
 - Put each temporary file in that subfolder. Put there also each screenshot and each file of a browser tool. Never write them into the repository.
 - Delete only the files that you put in the scratchpad, and the subfolder that you made. Never delete or change another file of the scratchpad. Never delete the scratchpad folder itself.
@@ -559,7 +526,7 @@ The hook cannot prove these things:
 - That the state is true. A subagent can write `COMPLETE` for work that fails. The verifier and the acceptance record stay the controls.
 - That one more request is useful. A subagent with a structured output, such as an agent of a workflow with a schema, can get it. The reason is that its last text has no state line.
 
-`Explore`, `verifier`, `fallback-advisor` and `acceptor` keep the report form of their agent files, which have priority over the card. Line 6 of the card still asks each of them for a state line. A report with no state line costs one more request over the whole context of the subagent.
+`Explore`, `verifier` and `acceptor` keep the report form of their agent files, which have priority over the card. Line 6 of the card still asks each of them for a state line. A report with no state line costs one more request over the whole context of the subagent.
 
 ### `spec-dna hook fix-limit`
 
@@ -726,10 +693,9 @@ An eval tests the agent setup of a project: its instruction files, skills, agent
 ## Cost and requirements
 
 - The main model sets the cost of each request. `opus` at `xhigh` costs more than `sonnet` at `high`.
-- With [the advisor](#the-advisor-of-the-team) on, it sends the whole context to the advisor model at each consult, at the price of that model. The advisor model `fable` is an experimental feature. It needs the Anthropic API or Claude Platform on AWS, access to Fable and, on some plans, a one-time approval of billing to usage credits. To get access, run `/model fable` and approve. Then run `/model opus` to select the main model again. Without access, Claude Code shows a notice, and the main session briefs `fallback-advisor`.
 - `verifier`, `acceptor`, `Explore`, `implementer` and `code-simplifier` cost nothing until the main session uses them. Their descriptions are part of each request.
 - A run of the `acceptor` is the review of a change that needs a record. A `routine` change in `standard` has none. A run on a slice of this repository took 13 to 25 minutes and about 190,000 to 250,000 tokens. The page [evals.md](evals.md#the-measured-cost-of-one-acceptance-pass) gives the measured cost of one pass and its limits.
-- The `CLAUDE.md` line is part of each request. In a `standard` project at the level `lean`, the model-team line has about 500 bytes with no advisor and about 1,100 bytes with it. The line of `AGENTS.md` has 400 bytes or fewer, so it adds about 100 tokens.
+- The `CLAUDE.md` line is part of each request. In a `standard` project at the level `lean`, the model-team line has 522 bytes. The line of `AGENTS.md` has 400 bytes or fewer, so it adds about 100 tokens.
 - The descriptions of the skills are part of each request. They have 1,250 bytes or fewer for the 7 skills of the design (D2), and 1,900 bytes or fewer for the 11 skills. The body of a skill loads only when Claude Code uses the skill. `REVIEW.md` adds nothing to a request.
 - `init` prints the bytes that the harness adds to each request, with the skill descriptions in the sum.
 
@@ -742,20 +708,20 @@ These options make each request smaller. `init` does not write them, because the
 
 1. Start a new session. Do not resume an old session: it keeps the model of its transcript.
 2. Read the header. It shows the main model.
-3. With the advisor on, run `/advisor`. It shows the advisor model.
-4. Type `@`. The list shows `verifier` and `Explore`, and `fallback-advisor` with the advisor on. If the configuration has skills, type `/`. The list shows the skills `spec-dna-...`.
-5. While a subagent runs, run `/tasks`. Its row shows its model.
-6. With the advisor on, an `Advising` line appears when Claude consults it. Press `Ctrl+O` to read the advice.
-7. Run `/usage` to see the cost.
+3. Type `@`. The list shows `verifier` and `Explore`. If the configuration has skills, type `/`. The list shows the skills `spec-dna-...`.
+4. While a subagent runs, run `/tasks`. Its row shows its model.
+5. Run `/usage` to see the cost.
 
 ## Change, upgrade and removal
 
 - Change: edit `[harness]`, or run `spec-dna init --reconfigure`. The preview shows each file before `init` writes it. `init --reconfigure` also offers the parts that a project does not have yet.
 - Upgrade: install the new version, and run `spec-dna upgrade`. It moves the pin. It writes the generated files that you did not edit and the settings entries that changed. It keeps a file that you edited, and `check` reports it.
 - Removal: run `spec-dna init --reconfigure` and choose `none`. `init` removes the generated agent files, skill files and `REVIEW.md` that you did not edit, the `CLAUDE.md` line and the hook handlers. It keeps the other settings keys and tells you which ones it no longer sets. With `agents-skills = true`, the level `none` keeps the copies in `.agents/skills/`.
-- Fewer skills: `spec-dna init --reconfigure` also removes an unedited skill file or `REVIEW.md` that the configuration no longer generates. It keeps an edited file and names it. Plain `init` removes no file, with 2 exceptions:
+- Fewer skills: `spec-dna init --reconfigure` also removes an unedited skill file or `REVIEW.md` that the configuration no longer generates. It keeps an edited file and names it. Plain `init` removes no file, with 3 exceptions:
   - an unedited skill file of 0.6 for a name that ended (see [Upgrade from 0.6](#upgrade-from-06));
-  - each unedited copy in `.agents/skills/` when `agents-skills` is `false`.
+  - each unedited copy in `.agents/skills/` when `agents-skills` is `false`;
+  - an unedited `.claude/agents/fallback-advisor.md` of 0.10.4. The next point gives it.
+- The advisor: `upgrade` and plain `init` remove `fallback-advisor.md` when its marker shows no hand edit. An edited file stays, and both commands print a `kept` line. A file with no marker (an own file) stays too, with a `kept` line. A symbolic link stays: `upgrade` prints a `kept` line for it (git holds the path of its target as the text), but plain `init` does not. With a link to a copy of the generated file, plain `init` stops with exit code 1 and changes nothing. With a dangling link, it prints no `kept` line. They also remove `advisorModel` ([Settings](#generated-files)). They write each generated block again, so it loses its advisor text. They leave the configuration of the owner: the warning SD508 asks the owner to remove the entry `advisor`.
 
 ### Upgrade from 0.5
 
