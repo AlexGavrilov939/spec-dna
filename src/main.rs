@@ -81,6 +81,7 @@ mod sdlc;
 mod skeleton;
 mod split;
 mod stage;
+mod system;
 mod templates;
 mod transcript;
 mod tree;
@@ -252,6 +253,25 @@ or file error. A report is JUnit XML or the line format `spec-dna-report 1`
 tests ran on this tree: it proves that the report was stamped on this tree. A
 run stamp proves that spec-dna started the program on one tree, that the tree
 was the same at the end, and that a process wrote the report during the run.",
+    ),
+    (
+        "system",
+        "system build [--json]",
+        "system build runs the pinned LikeC4 on the model of [system] model (default
+docs/system) and writes its JSON export and its stamp. It runs `likec4
+validate <model>` and then `likec4 export json --skip-layout -o <file>
+<model>`; the command is `npx --yes likec4@<version>`, and the environment
+variable SPEC_DNA_LIKEC4 replaces it with the path of one executable that
+takes the same arguments. The export (default .spec-dna/system.json) and its
+stamp <export>.stamp are written only if both runs succeed and the export is
+JSON with an object `elements`; a failed run leaves the old files. The stamp
+holds the hash of the sources (the .c4 and .likec4 files and likec4.config.json
+under the model that git tracks or does not ignore), the version of
+[system] likec4 and the hash of the export bytes. It prints the paths, the
+hashes and the count of elements, and it warns if git does not ignore the
+export. It never edits .gitignore. Exit codes: 0 built, 1 a run of LikeC4 failed
+or the export is not valid, so nothing changed, 2 usage, 3 configuration (also
+no [system] likec4), 4 a file or git error, or a command that cannot start.",
     ),
     (
         "context",
@@ -1288,6 +1308,7 @@ fn run(a: Args) -> Result<u8, Fatal> {
         "adopt" => adopt_cmd(&Repo::discover(&cwd)?, &a),
         "check" => check(&Repo::discover(&cwd)?, &a),
         "evidence" => evidence_cmd(&Repo::discover(&cwd)?, &a),
+        "system" => system_cmd(&Repo::discover(&cwd)?, &a),
         "context" => context(&Repo::discover(&cwd)?, &a),
         "show" => show(&Repo::discover(&cwd)?, &a),
         "outline" => outline_cmd(&cwd, &a),
@@ -1355,9 +1376,9 @@ fn pin_mismatch(cfg: &config::Config) -> Fatal {
 fn command_reads_pin(a: &Args) -> bool {
     let sub = a.positional.first().map(String::as_str);
     match a.command.as_str() {
-        "init" | "import" | "adopt" | "check" | "evidence" | "context" | "show" | "new"
-        | "layer" | "mv" | "refresh" | "history" | "index" | "finish" | "approve" | "accept"
-        | "next" | "status" | "classify" | "log" | "stats" | "transcript" => true,
+        "init" | "import" | "adopt" | "check" | "evidence" | "system" | "context" | "show"
+        | "new" | "layer" | "mv" | "refresh" | "history" | "index" | "finish" | "approve"
+        | "accept" | "next" | "status" | "classify" | "log" | "stats" | "transcript" => true,
         "skill" => sub == Some("list"),
         "eval" => matches!(sub, Some("run" | "pack" | "verdict")) && !a.release,
         _ => false,
@@ -2936,6 +2957,39 @@ fn evidence_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
             "`evidence` needs a subcommand: `evidence stamp` or `evidence run`".into(),
         )),
     }
+}
+
+fn system_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
+    if a.positional.first().map(String::as_str) != Some("build") {
+        return Err(Fatal::Usage(
+            "`system` needs a subcommand: `system build`".into(),
+        ));
+    }
+    expect_args(a, 1, 1)?;
+    let cfg = repo.load_config()?;
+    if cfg.pin != VERSION {
+        return Err(pin_mismatch(&cfg));
+    }
+    let b = system::build(repo, &cfg)?;
+    if a.json {
+        println!(
+            "{}",
+            Obj::new()
+                .str("export", &b.export)
+                .str("stamp", &b.stamp)
+                .str("likec4", &b.likec4)
+                .str("sources", &b.sources)
+                .str("export_hash", &b.export_hash)
+                .num("elements", b.elements)
+                .end()
+        );
+    } else {
+        println!(
+            "wrote {} ({} elements) and {}: likec4 {}, sources {}, export {}",
+            b.export, b.elements, b.stamp, b.likec4, b.sources, b.export_hash
+        );
+    }
+    Ok(0)
 }
 
 /// The JSON of one stamped report. `reused` is the field of `evidence stamp`.

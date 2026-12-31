@@ -89,6 +89,12 @@ max-total-usd = 20              # the maximum spend of `eval run`, above 0 (defa
 # the free space that each run needs, in MiB; 0 turns the check off (default 2048)
 min-free-mib = 2048
 
+[system]                        # optional: the system model as a LikeC4 export (see "The table `system`")
+model = "docs/system"           # the folder of the LikeC4 sources (default "docs/system")
+likec4 = "1.62.0"               # the pinned version of LikeC4 (no default)
+export = ".spec-dna/system.json"  # the JSON export; git must not track it (default)
+ignore = []                     # globs of the code that the checks skip (default [])
+
 [[roots]]                       # required: one table per document root
 path = "docs"
 # one type of a root (not intent, spec or plan), or "mixed" (default)
@@ -268,6 +274,11 @@ sonnet = "high"
 | `evals.runs` | integer | `3` | The runs of an eval that sets no `runs`, from 1 to 100. |
 | `evals.max-total-usd` | number | `20` | The maximum spend of `eval run`, in USD. A number above 0. |
 | `evals.min-free-mib` | integer | `2048` | The free space, in MiB, that each run of `eval run` needs. An integer of 0 or more. `0` turns the check off. `init` does not write the key for a new project. `init --reconfigure` keeps a value that is not the default. See [evals.md](evals.md#free-space). |
+| `system` | table | none | The system model as a LikeC4 export. No table means no system model. See [The table `system`](#the-table-system). |
+| `system.model` | string | `docs/system` | The folder of the LikeC4 sources, relative to the repository root. The rules are those of `templates.dir`. |
+| `system.likec4` | string | none | The pinned version of LikeC4, such as `1.62.0`. It starts with a digit and has only letters, digits, `.`, `+` and `-`. Without it, `system build` stops with exit code 3. `init` writes no key. |
+| `system.export` | string | `.spec-dna/system.json` | The path of the JSON export, relative to the repository root. The stamp is `<export>.stamp`. The rules of the path are those of `templates.dir`. Git must not track the export or the stamp. |
+| `system.ignore` | list of globs | `[]` | Globs from the repository root, in the form of `change.high-risk-paths`. In this release, a command only reads and checks them. |
 | `conventions` | table | `{}` | For each type, pointers to the sections of project documents that state the conventions for documents of that type. See [Conventions](#conventions). |
 | `harness` | table | none | The agent harness. No table is the same as level `none`. See [The table `harness`](#the-table-harness). |
 | `harness.level` | string | required in the table | `none` installs nothing. `lean` installs the orchestrator, the verifier, the researcher and the helper. It installs the acceptor when `skills` has `review`, but the profile `lite` has no acceptor. `full` also installs the implementer and the code-simplifier. With `none`, spec-dna reads the other keys and ignores them. |
@@ -291,7 +302,7 @@ sonnet = "high"
 
 This section gives the details of the keys that need more than a table cell.
 
-**`spec-dna`.** If the binary has a different version, some commands do not run. These commands are `check`, `classify`, `finish`, `accept`, `approve`, `refresh`, `evidence stamp`, `evidence run`, `eval run`, `import`, `adopt`, `init`, `status` and `next`. They print the install command and exit with code 3. The other commands print a warning.
+**`spec-dna`.** If the binary has a different version, some commands do not run. These commands are `check`, `classify`, `finish`, `accept`, `approve`, `refresh`, `evidence stamp`, `evidence run`, `system build`, `eval run`, `import`, `adopt`, `init`, `status` and `next`. They print the install command and exit with code 3. The other commands print a warning.
 
 Each command but `upgrade`, `hook`, `outline`, `skill show`, `eval records` and `eval verdict --release` runs the binary of the pin instead, when each of these is true ([Keep 2 versions](guides/upgrade.md#keep-2-versions)):
 
@@ -830,6 +841,24 @@ An eval is a task with checks that tests the agent setup of a project ([ADR 0008
 - The folder is never part of a root, also for a root `.`. `check` does not read a file there as a document, so you need no `exclude`. For the same reason, `REVIEW.md` and the skills that `[harness]` writes are never part of a root.
 - `min-pass-rate`, `runs` and `max-total-usd` are the defaults of a run. An eval file can set `runs`. The command `eval run` can replace each of them. `pass-at` is a key of an eval file only. In `[evals]` it is an unknown key.
 - `min-free-mib` is an integer of 0 or more. Another value gives exit code 3. [evals.md](evals.md#free-space) gives the check.
+
+## The table `system`
+
+```toml
+[system]
+model = "docs/system"
+likec4 = "1.62.0"
+export = ".spec-dna/system.json"
+ignore = []
+```
+
+The table names the LikeC4 model of the architecture ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md)). The table is optional: with no table, a tree behaves as before, and `spec-dna system build` stops with exit code 3. The command `spec-dna system build` validates the model with the pinned LikeC4, and writes the JSON export and its stamp. [commands.md](commands.md#system-build) gives the command.
+
+- `model` and `export` are paths relative to the repository root. spec-dna drops a leading `./` and a final `/`. An absolute path, a `..` or `.` segment, a `\` and a `:` are errors (exit code 3).
+- `likec4` is a version. `system build` runs `npx --yes likec4@<version>`. A value that does not start with a digit, or that has another character than letters, digits, `.`, `+` and `-`, is an error (exit code 3).
+- `ignore` has the form of `change.high-risk-paths`: a glob is not empty, is not absolute, has no `.` or `..` segment and is listed once.
+- Git does not track the export or the stamp. Add the line `/.spec-dna/system.json*` to `.gitignore`. `system build` warns if git does not ignore them, and it never edits `.gitignore`.
+- An unknown key or a value of the wrong type is an error (exit code 3).
 
 ## The table `harness`
 

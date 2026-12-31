@@ -18,10 +18,10 @@ status: approved
 
 ## Order
 
-- [ ] t1: Write the tests of the table and of the command, with a fake LikeC4. Files: `tests/system_build.rs`. Verify: `cargo test --test system_build` fails before t2.
-- [ ] t2: Add the table `[system]` to the configuration, the schema and the page. Files: `src/config.rs`, `schema/spec-dna.schema.json`, `docs/config.md`. Verify: `cargo test --test system_build` passes for the tests of the table.
-- [ ] t3: Add `src/system.rs` and the command. Files: `src/system.rs`, `src/main.rs`. Verify: `cargo test --test system_build` passes.
-- [ ] t4: Write the section of the command, the line of the changelog and the row of the owner. Files: `docs/commands.md`, `CHANGELOG.md`, `.claude/agents/ownership.md`. Verify: `cargo test --test reference` passes.
+- [x] t1: Write the tests of the table and of the command, with a fake LikeC4. Files: `tests/system_build.rs`. Verify: `cargo test --test system_build` fails before t2.
+- [x] t2: Add the table `[system]` to the configuration, the schema and the page. Files: `src/config.rs`, `schema/spec-dna.schema.json`, `docs/config.md`. Verify: `cargo test --test system_build` passes for the tests of the table.
+- [x] t3: Add `src/system.rs` and the command. Files: `src/system.rs`, `src/main.rs`. Verify: `cargo test --test system_build` passes.
+- [x] t4: Write the section of the command, the line of the changelog and the row of the owner. Files: `docs/commands.md`, `CHANGELOG.md`, `.claude/agents/ownership.md`. Verify: `cargo test --test reference` passes.
 - [ ] t5: Run the acceptance pass: `spec-dna next system-build` prints the prompt of `spec-dna accept system-build`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 
 ## Risks

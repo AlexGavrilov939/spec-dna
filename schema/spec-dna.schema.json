@@ -293,6 +293,34 @@
         }
       }
     },
+    "system": {
+      "description": "The system model as a LikeC4 export (ADR 0063): `spec-dna system build`. No table means no system model. See docs/config.md.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "description": "The folder of the LikeC4 sources, relative to the repository root. It follows the rules of `templates.dir`. Default: `docs/system`.",
+          "type": "string",
+          "pattern": "^[^/\\\\:][^\\\\:]*$",
+          "default": "docs/system"
+        },
+        "likec4": {
+          "description": "The pinned version of LikeC4, such as `1.62.0`. It starts with a digit and has letters, digits, `.`, `+` and `-`. `system build` runs `npx --yes likec4@<version>`. No default: with no version, `system build` stops with exit code 3.",
+          "type": "string",
+          "pattern": "^[0-9][0-9A-Za-z.+-]*$"
+        },
+        "export": {
+          "description": "The path of the JSON export, relative to the repository root. The stamp is `<export>.stamp`. Git must not track them. It follows the rules of `templates.dir`. Default: `.spec-dna/system.json`.",
+          "type": "string",
+          "pattern": "^[^/\\\\:][^\\\\:]*$",
+          "default": ".spec-dna/system.json"
+        },
+        "ignore": {
+          "description": "Globs from the repository root of the code that the checks of the system model skip. A command reads them in a later release. Default: empty.",
+          "$ref": "#/$defs/globs"
+        }
+      }
+    },
     "evidence": {
       "type": "object",
       "additionalProperties": false,

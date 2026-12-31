@@ -99,6 +99,8 @@ pub struct Config {
     pub templates_dir: String,
     /// `[evals]`. `None`: no table, so there are no evals.
     pub evals: Option<Evals>,
+    /// `[system]`. `None`: no table.
+    pub system: Option<System>,
     /// The language of the normative text: a BCP 47 tag (`language`). The
     /// default is `en`. A primary subtag other than `en` turns off the checks
     /// that read English word lists (SD801 to SD805 and SD904).
@@ -204,6 +206,68 @@ pub const DEFAULT_EVALS_MAX_TOTAL_USD: f64 = 20.0;
 /// The free space, in MiB, that `eval run` needs before each run (D100). A
 /// chosen floor, not a measurement.
 pub const DEFAULT_EVALS_MIN_FREE_MIB: u64 = 2048;
+
+/// The table `[system]` (ADR 0063). With no table, the command `system build`
+/// uses `System::default()`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct System {
+    /// The folder of the LikeC4 sources, with no `./` and no final `/`.
+    pub model: String,
+    /// The pinned version of LikeC4. `None`: the key is absent.
+    pub likec4: Option<String>,
+    /// The path of the JSON export. The stamp is `<export>.stamp`.
+    pub export: String,
+    /// Globs of the code that the checks of the next change skip.
+    #[allow(dead_code)] // Read by the checks of the next change.
+    pub ignore: Vec<String>,
+}
+
+impl Default for System {
+    fn default() -> Self {
+        System {
+            model: "docs/system".to_string(),
+            likec4: None,
+            export: ".spec-dna/system.json".to_string(),
+            ignore: Vec::new(),
+        }
+    }
+}
+
+impl System {
+    fn parse(v: &Value) -> Result<System, String> {
+        let tbl = v.as_table().ok_or("`system` must be a table")?;
+        let mut f = Fields::new(tbl, "system.");
+        let d = System::default();
+        let model = match f.opt_str("model")? {
+            Some(m) => dir_value("system.model", &m, "docs/system")?,
+            None => d.model,
+        };
+        let export = match f.opt_str("export")? {
+            Some(e) => dir_value("system.export", &e, ".spec-dna/system.json")
+                .map_err(|m| m.replace("write a folder", "write a file"))?,
+            None => d.export,
+        };
+        let likec4 = f.opt_str("likec4")?;
+        if let Some(l) = &likec4
+            && (!l.starts_with(|c: char| c.is_ascii_digit())
+                || !l
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".+-".contains(c)))
+        {
+            return Err(format!(
+                "`system.likec4`: `{l}` is no version; write a version of LikeC4, such as `1.62.0`"
+            ));
+        }
+        let ignore = globs_value("system", "ignore", &f.opt_strs("ignore")?)?;
+        f.done()?;
+        Ok(System {
+            model,
+            likec4,
+            export,
+            ignore,
+        })
+    }
+}
 
 /// The table `[evals]` (ADR 0008).
 #[derive(Clone, Debug, PartialEq)]
@@ -541,10 +605,11 @@ impl ChangeTable {
                 out
             }
         };
-        let high_risk_paths = globs_value("high-risk-paths", &f.opt_strs("high-risk-paths")?)?;
+        let high_risk_paths =
+            globs_value("change", "high-risk-paths", &f.opt_strs("high-risk-paths")?)?;
         let large_change = f.take("large-change").map(large_change_value).transpose()?;
-        let watch_paths = globs_value("watch-paths", &f.opt_strs("watch-paths")?)?;
-        let shared_paths = globs_value("shared-paths", &f.opt_strs("shared-paths")?)?;
+        let watch_paths = globs_value("change", "watch-paths", &f.opt_strs("watch-paths")?)?;
+        let shared_paths = globs_value("change", "shared-paths", &f.opt_strs("shared-paths")?)?;
         let free_task_fields = free_fields_value(&f.opt_strs("free-task-fields")?)?;
         let max_fanout = f.opt_u32("max-fanout")?.unwrap_or(DEFAULT_MAX_FANOUT);
         let max_task_files = match f.take("max-task-files") {
@@ -678,19 +743,19 @@ fn branch_name_problem(name: &str) -> Option<String> {
 
 /// True if `[change] shared-paths` and `high-risk-paths` accept `glob`.
 pub fn is_valid_glob(glob: &str) -> bool {
-    globs_value("shared-paths", &[glob.to_string()]).is_ok()
+    globs_value("change", "shared-paths", &[glob.to_string()]).is_ok()
 }
 
 /// Checks `[change] high-risk-paths` or `[change] shared-paths` (`key`):
 /// globs from the repository root. A glob is not empty, has no `\`, is not
 /// absolute, has no `.` or `..` segment, and is listed once. A leading `./` is
 /// removed.
-fn globs_value(key: &str, globs: &[String]) -> Result<Vec<String>, String> {
+fn globs_value(table: &str, key: &str, globs: &[String]) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = Vec::new();
     for g in globs {
         let bad = |why: &str| {
             Err(format!(
-                "`change.{key}`: `{g}` {why}; write a glob from the repository root, such as `src/api/**`"
+                "`{table}.{key}`: `{g}` {why}; write a glob from the repository root, such as `src/api/**`"
             ))
         };
         let mut v = g.trim();
@@ -2275,6 +2340,10 @@ impl Config {
             Some(v) => Some(Evals::parse(v, &templates_dir)?),
             None => None,
         };
+        let system = match t.take("system") {
+            Some(v) => Some(System::parse(v)?),
+            None => None,
+        };
         let language = match t.opt_str("language")? {
             None => DEFAULT_LANGUAGE.to_string(),
             Some(l) if is_language_tag(&l) => l,
@@ -2344,6 +2413,7 @@ impl Config {
             groups,
             templates_dir,
             evals,
+            system,
             language,
             history_terms,
             change_policy: change.policy,
