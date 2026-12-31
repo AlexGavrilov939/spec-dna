@@ -23,7 +23,7 @@ use crate::evidence::{self, Evidence, Proof};
 use crate::json::Obj;
 use crate::lifecycle::{self, Diff};
 use crate::model::{Corpus, Res};
-use crate::record::{self, ProofEntry, Record};
+use crate::record::{self, ProofCases, ProofEntry, Record};
 use crate::repo::{self, Fatal, Repo, Snapshot};
 use crate::tree;
 use crate::{VERSION, report};
@@ -567,6 +567,13 @@ pub fn run(repo: &Repo, slug: &str, o: &Opts) -> Result<u8, Fatal> {
             return Err(Fatal::Refused(format!(
                 "`accept` cannot add an `[[acceptor]]` entry to `{record_path}` as entry {n}; add the entry by hand after the last `[[acceptor]]` table, or delete the record and accept again"
             )));
+        }
+        // A note for each requirement whose proof differs from the record (SD944).
+        // It stops nothing, and it comes before the write.
+        if drift_on(&cfg) {
+            for (_, m) in proof_drift(&r, &proofs, &record_path) {
+                eprintln!("note: {m}");
+            }
         }
         (text, n, false)
     } else {
@@ -1524,16 +1531,128 @@ fn proof_states(
     changes: &[Change],
 ) -> Result<Vec<ProofEntry>, Fatal> {
     head.covers = evidence::load(repo, cfg, None, true)?;
-    if !cfg.evidence_reports.is_empty()
-        && crate::diag::Code::REPORT_CODES
-            .iter()
-            .chain([&crate::diag::Code::ProofNotReliable])
-            .any(|c| !cfg.is_off(*c))
-    {
+    let reads = if reports_on(cfg) {
         let reads = report::read(repo, cfg)?;
         evidence::bind_covers(&repo.root, &mut head.covers, &reads);
+        Some(reads)
+    } else {
+        None
+    };
+    let cases = reads.as_ref().map_or(&[][..], |r| &r.cases[..]);
+    Ok(proof_entries(cfg, ch, head, base, diff, changes, cases))
+}
+
+/// True if the commands read the test reports for the proof: `[evidence] reports`
+/// has a key, and a code that reads the reports is on: a code of the group
+/// `reports` other than SD944, or SD620 (group `proof`).
+pub fn reports_on(cfg: &Config) -> bool {
+    !cfg.evidence_reports.is_empty()
+        && (evidence::report_codes_on(cfg) || !cfg.is_off(crate::diag::Code::ProofNotReliable))
+}
+
+/// True if the reports are read and SD944 is on for the project or for a root:
+/// `finish` and a second `accept` then compare the proof entries of the record.
+/// `check` reads the severity of the root of the record.
+pub fn drift_on(cfg: &Config) -> bool {
+    reports_on(cfg) && !cfg.is_off(crate::diag::Code::ProofDrifted)
+}
+
+/// The drift of the proof (SD944): one text for each requirement whose entry in
+/// the record has another count or hash than the cases that the tree binds now
+/// (`now`, from [`proof_entries`]). The entry of the old form lists names, and
+/// it has no compare. Each text starts with the requirement. `path` is the
+/// record that the text tells the user to delete.
+pub fn proof_drift(rec: &Record, now: &[ProofEntry], path: &str) -> Vec<(String, String)> {
+    let word = |n: i64| if n == 1 { "case" } else { "cases" };
+    let mut out = Vec::new();
+    for p in &rec.proofs {
+        let ProofCases::Digest { count, hash } = &p.cases else {
+            continue;
+        };
+        let Some(ProofCases::Digest { count: n, hash: h }) = now
+            .iter()
+            .find(|e| e.requirement == p.requirement)
+            .map(|e| &e.cases)
+        else {
+            continue;
+        };
+        if (count, hash) == (n, h) {
+            continue;
+        }
+        let tail = if count == n {
+            "; the counts are equal, and the hash of the names differs"
+        } else {
+            ""
+        };
+        out.push((
+            p.requirement.clone(),
+            format!(
+                "the proof of `{}` changed since the record: the record has {count} bound {} that passed, and the tree binds {n} now{tail}. The test reports hold the names. To record the cases of now, delete `{path}`, commit, and run `spec-dna accept {} --brief` again; a second `accept` keeps the old proof entries. Ignore this if the change of the cases is meant",
+                p.requirement,
+                word(*count),
+                rec.change
+            ),
+        ));
     }
-    Ok(proof_entries(cfg, ch, head, base, diff, changes))
+    out
+}
+
+/// SD944 for each record of the new form that the diff adds or changes in the
+/// folder of a change. The head must have the report binds. An archive file of a
+/// finished change is no record of a folder, so it gets no finding.
+pub fn proof_drift_diags(
+    repo: &Repo,
+    cfg: &Config,
+    head: &Corpus,
+    base: Option<&Corpus>,
+    diff: &Diff,
+    cases: &[report::Case],
+) -> Result<Vec<crate::diag::Diag>, Fatal> {
+    let dirs = lifecycle::intent_dirs(cfg);
+    let changes = change::collect(head);
+    let mut out = Vec::new();
+    for (path, kind) in &diff.files {
+        let Some((dir, _)) = crate::acceptance::record_folder(path, &dirs) else {
+            continue;
+        };
+        let Some(ch) = changes.iter().find(|c| c.dir == dir) else {
+            continue;
+        };
+        if *kind == crate::git::PathChange::Deleted {
+            continue;
+        }
+        let bytes = match repo
+            .git
+            .head_file_checked(path, crate::acceptance::READ_LIMIT)
+            .map_err(Fatal::Io)?
+        {
+            crate::git::Limited::Bytes(b) => b,
+            _ => continue,
+        };
+        let Ok(rec) = Record::parse(&String::from_utf8_lossy(&bytes)) else {
+            continue;
+        };
+        if !rec
+            .proofs
+            .iter()
+            .any(|p| matches!(p.cases, ProofCases::Digest { .. }))
+        {
+            continue;
+        }
+        let now = proof_entries(cfg, ch, head, base, Some(diff), &changes, cases);
+        for (requirement, message) in proof_drift(&rec, &now, path) {
+            out.push(crate::diag::Diag {
+                path: path.clone(),
+                line: 1,
+                code: crate::diag::Code::ProofDrifted,
+                doc: path.clone(),
+                target: requirement,
+                message,
+                severity: crate::diag::Code::ProofDrifted.severity(),
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// One `[[proof]]` entry for each requirement of the set of SD916: with a delta,
@@ -1546,13 +1665,14 @@ fn proof_states(
 /// `reliable`, a tag with no proof is `tagged`, and no tag is `none`. The
 /// `verified-by` and the debt of a requirement that is not in the tree cannot be
 /// read, so they give no state.
-fn proof_entries(
+pub fn proof_entries(
     cfg: &Config,
     ch: &Change,
     head: &Corpus,
     base: Option<&Corpus>,
     diff: Option<&Diff>,
     changes: &[Change],
+    cases: &[report::Case],
 ) -> Vec<ProofEntry> {
     let runs = cfg.evidence_reliable_runs as usize;
     let (ev, _) = Evidence::build(head);
@@ -1590,51 +1710,49 @@ fn proof_entries(
             Res::Found(di, None, _) => head.docs[di as usize].req(&key).map(|ri| (di, ri)),
             _ => None,
         };
-        let (name, state, mut cases) = match found {
+        let (name, state, names) = match found {
             Some((di, ri)) => {
                 let doc = &head.docs[di as usize];
-                let mut cases: Vec<String> = Vec::new();
-                for (_, p) in ev.proofs.get(&(di, ri)).into_iter().flatten() {
-                    if let Proof::Passed(n, _) = p {
-                        cases.push(n.clone());
-                    }
+                // Each bound case that passed in a report, of each full tag.
+                let mut at = Vec::new();
+                let mut seen = HashSet::new();
+                for b in ev.binds.get(&(di, ri)).into_iter().flatten() {
+                    b.places.passed.add_to(&mut at, &mut seen);
                 }
+                let names = evidence::names_at(cases, at);
                 (
                     format!("{}#{key}", doc.id),
                     ev.state(di, doc, ri, runs),
-                    cases,
+                    names,
                 )
             }
             None => {
                 let want = change::same_target(head, &target);
                 let mut tagged = false;
                 let mut proofs: Vec<Proof> = Vec::new();
+                let mut at = Vec::new();
+                let mut seen = HashSet::new();
                 for cv in &head.covers {
                     if !cv.partial && change::same_target(head, &cv.target) == want {
                         tagged = true;
                         proofs.extend(cv.proof.clone());
+                        if let Some(b) = &cv.bind {
+                            b.places.passed.add_to(&mut at, &mut seen);
+                        }
                     }
                 }
-                let cases = proofs
-                    .iter()
-                    .filter_map(|p| match p {
-                        Proof::Passed(n, _) => Some(n.clone()),
-                        _ => None,
-                    })
-                    .collect();
+                let names = evidence::names_at(cases, at);
                 (
                     target,
                     evidence::state_of(false, tagged, false, &proofs, runs),
-                    cases,
+                    names,
                 )
             }
         };
-        cases.sort();
-        cases.dedup();
         out.push(ProofEntry {
             requirement: name,
             state: state.name().to_string(),
-            cases,
+            cases: ProofCases::digest_of(&names),
         });
     }
     out.sort_by(|a, b| a.requirement.cmp(&b.requirement));

@@ -344,8 +344,8 @@ fn the_skeleton_lists_each_requirement_with_its_proof_state_and_pending() {
     assert!(t.contains("[[acceptor]]\nroles = [\"acceptor\"]\nbrief = \"pending\"\nsession = \"6c0e2f1a\"\nagent = \"unknown\"\nresult = \"pending\"\n"), "{t}");
     // One proof for each requirement of the delta. The tag proves one of them
     // in no report, so its state is `tagged`; the other has no tag.
-    assert!(t.contains("[[proof]]\nrequirement = \"requirements/valves#sensor-alarm\"\nstate = \"none\"\ncases = []\n"), "{t}");
-    assert!(t.contains("[[proof]]\nrequirement = \"requirements/valves#sensor-timeout\"\nstate = \"tagged\"\ncases = []\n"), "{t}");
+    assert!(t.contains("[[proof]]\nrequirement = \"requirements/valves#sensor-alarm\"\nstate = \"none\"\ncount = 0\nhash = \"6394ce7293274888\"\n"), "{t}");
+    assert!(t.contains("[[proof]]\nrequirement = \"requirements/valves#sensor-timeout\"\nstate = \"tagged\"\ncount = 0\nhash = \"6394ce7293274888\"\n"), "{t}");
     assert_eq!(t.matches("[[proof]]").count(), 2);
     // The folder is the only place that changed, and nothing is committed.
     assert_eq!(
@@ -381,11 +381,22 @@ fn a_proof_with_a_fresh_report_is_passed_once_and_names_its_case() {
     let (code, out, err) = r.run(&["evidence", "stamp"]);
     assert_eq!(code, 0, "{out}{err}");
     let t = write_record(&r);
+    // The entry holds the count and the hash of the names, not the names (ADR
+    // 0059). The hash is the first 8 bytes of SHA-256 over the line
+    // `spec-dna-cases 1` and the line `<length>:<name>` of each name.
+    let hash = sha16(
+        format!(
+            "spec-dna-cases 1\n{}:test_sensor_timeout\n",
+            "test_sensor_timeout".len()
+        )
+        .as_bytes(),
+    );
     assert!(
-        t.contains("requirement = \"requirements/valves#sensor-timeout\"\nstate = \"passed-once\"\ncases = [\""),
+        t.contains(&format!("requirement = \"requirements/valves#sensor-timeout\"\nstate = \"passed-once\"\ncount = 1\nhash = \"{hash}\"\n")),
         "{t}"
     );
-    assert!(t.contains("test_sensor_timeout"), "{t}");
+    assert!(!t.contains("test_sensor_timeout"), "{t}");
+    assert!(!t.contains("cases = "), "{t}");
     // A requirement that no tag names stays `none`.
     assert!(
         t.contains("requirement = \"requirements/valves#sensor-alarm\"\nstate = \"none\""),
@@ -414,7 +425,7 @@ fn a_tag_above_an_import_line_binds_no_case_and_its_proof_is_tagged() {
     let t = write_record(&r);
     assert!(
         t.contains(
-            "requirement = \"requirements/valves#sensor-timeout\"\nstate = \"tagged\"\ncases = []\n"
+            "requirement = \"requirements/valves#sensor-timeout\"\nstate = \"tagged\"\ncount = 0\nhash = \"6394ce7293274888\"\n"
         ),
         "{t}"
     );

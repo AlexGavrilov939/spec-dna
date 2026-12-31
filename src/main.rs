@@ -1892,12 +1892,7 @@ fn same_globs(a: &[String], b: &[String]) -> bool {
 /// `--reports` (`reports`), a key `[evidence] reports` that is not empty, and a
 /// report code that is on.
 fn reports_wanted(cfg: &config::Config, reports: bool) -> bool {
-    reports
-        && !cfg.evidence_reports.is_empty()
-        && diag::Code::REPORT_CODES
-            .iter()
-            .chain([&diag::Code::ProofNotReliable])
-            .any(|c| !cfg.is_off(*c))
+    reports && accept::reports_on(cfg)
 }
 
 /// True if a code that reads the `covers:` tags is on.
@@ -2396,6 +2391,19 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         .new
         .extend(std::iter::repeat_n(true, report.diags.len()));
     outcome.head.append(&mut report.diags);
+    // SD944 reads the binds of the reports, so it runs only with `--reports`. A
+    // record in the diff is new, so each finding is new. `apply_severity` reads
+    // the severity of the root of the record.
+    if reads.is_some()
+        && !cfg.is_off(diag::Code::ProofDrifted)
+        && let Some(diff) = &diff
+    {
+        let cases = reads.as_ref().map_or(&[][..], |r| &r.cases[..]);
+        let found = accept::proof_drift_diags(repo, &cfg, head, life, diff, cases)?;
+        let found = check::apply_severity(&cfg, found);
+        outcome.new.extend(std::iter::repeat_n(true, found.len()));
+        outcome.head.extend(found);
+    }
     if let (Some(life), Some(rev)) = (life, &change_base) {
         // SD645 does not report a roll-up document whose text a change that this
         // diff finished edited: the new pins are the work of `finish` (D52).
@@ -5682,12 +5690,7 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     head.covers = evidence::load(repo, &cfg, None, true)?;
     // Step 5.1: the test reports, when `[evidence] reports` is set and a report
     // code is on.
-    let reads = if !cfg.evidence_reports.is_empty()
-        && diag::Code::REPORT_CODES
-            .iter()
-            .chain([&diag::Code::ProofNotReliable])
-            .any(|c| !cfg.is_off(*c))
-    {
+    let reads = if accept::reports_on(&cfg) {
         let r = report::read(repo, &cfg)?;
         evidence::bind_covers(&repo.root, &mut head.covers, &r);
         Some(r)
@@ -5738,6 +5741,32 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 .map_err(Fatal::Io)?
     {
         eprintln!("note: {note}");
+    }
+    // The note of the drift of the proof (SD944). It stops nothing. The binds of
+    // the reports are in `head`, so the note needs the reports. It is off only
+    // where SD944 is off for the project and for each root.
+    if reads.is_some()
+        && !cfg.is_off(diag::Code::ProofDrifted)
+        && let Some(f) = &facts
+        && let acceptance::RecordFile::Text(text) = &f.record
+        && let Ok(rec) = record::Record::parse(text)
+        && let changes = change::collect(&head)
+        && let Some(ch) = changes.iter().find(|c| c.dir == folder)
+    {
+        let cases = reads.as_ref().map_or(&[][..], |r| &r.cases[..]);
+        let now = accept::proof_entries(
+            &cfg,
+            ch,
+            &head,
+            base.as_ref(),
+            diff.as_ref(),
+            &changes,
+            cases,
+        );
+        let at = format!("{folder}/{}", record::FILE_NAME);
+        for (_, m) in accept::proof_drift(&rec, &now, &at) {
+            eprintln!("note: {m}");
+        }
     }
     let accept_on = acceptance::need_on(&cfg, &repo.git, base_rev.as_deref()).map_err(Fatal::Io)?;
     // The roll-up compares with the tree before the commit that added the plan

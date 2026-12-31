@@ -2758,3 +2758,88 @@ fn guard_a_code_path_that_the_diff_gets_after_a_record_of_documents_gives_sd929(
     assert!(has(&out, "SD929"), "{out}");
     assert!(out.contains("src/extra.py"), "{out}");
 }
+
+// The proof entries: the count and the hash of the names, or the names (ADR 0059).
+
+/// The record of `built()` after `accept` writes it: each `[[proof]]` entry has
+/// the count and the hash. `proof_form` gives the text of an entry of the other
+/// form in place of the count and the hash.
+fn record_with_proof(r: &Repo, proof_form: Option<&str>) -> String {
+    let t = record_text(r, &["acceptor"], "accepted");
+    assert!(
+        t.contains("count = 0\nhash = \"6394ce7293274888\"\n"),
+        "the skeleton writes the count and the hash: {t}"
+    );
+    match proof_form {
+        Some(form) => t.replace("count = 0\nhash = \"6394ce7293274888\"\n", form),
+        None => t,
+    }
+}
+
+#[test]
+fn a_record_with_the_count_and_the_hash_passes_check_and_finish_and_the_archive_keeps_it() {
+    let r = built();
+    let t = record_with_proof(&r, None);
+    r.write(RECORD, &t);
+    r.commit("record");
+    let (code, out, err) = run(&r, &["check", "--all"]);
+    assert!(!has(&out, "SD928"), "{out}{err}");
+    let (code2, out2, err2) = run(&r, &["finish", SLUG]);
+    assert_eq!(code2, 0, "{out2}{err2} (check {code}: {out})");
+    assert_eq!(
+        r.read(ARCHIVE),
+        t,
+        "the archive has the bytes of the record"
+    );
+}
+
+#[test]
+fn a_record_of_0_10_4_with_the_names_stays_valid_and_the_archive_keeps_its_bytes() {
+    let r = built();
+    // The entries of 0.10.4 list the names, or no name.
+    let t = record_with_proof(&r, Some("cases = [\"test_a\", \"test_b\"]\n"));
+    assert!(!t.contains("count = "), "{t}");
+    r.write(RECORD, &t);
+    r.commit("record");
+    let (_, out, err) = run(&r, &["check", "--all"]);
+    assert!(!has(&out, "SD928"), "{out}{err}");
+    let (code, out, err) = run(&r, &["finish", "--dry-run", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out, err) = run(&r, &["finish", SLUG]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(
+        r.read(ARCHIVE),
+        t,
+        "the archive has the bytes of the record"
+    );
+    assert!(
+        r.read(ARCHIVE)
+            .contains("cases = [\"test_a\", \"test_b\"]\n")
+    );
+}
+
+#[test]
+fn a_proof_entry_with_the_names_and_the_hash_is_sd928_and_no_panic() {
+    for (form, message) in [
+        (
+            "cases = [\"test_a\"]\ncount = 1\nhash = \"a738d7dec82c9bc0\"\n",
+            "has `cases` and also `count` or `hash`",
+        ),
+        ("count = 1\n", "must have `count` and `hash` together"),
+        (
+            "count = 1\nhash = \"not-a-hash\"\n",
+            "`hash` must be 16 hexadecimal digits",
+        ),
+    ] {
+        let r = built();
+        let t = record_with_proof(&r, Some(form));
+        r.write(RECORD, &t);
+        r.commit("record");
+        let (code, out, err) = run(&r, &["finish", SLUG]);
+        assert_eq!(code, 1, "{out}{err}");
+        assert!(has(&out, "SD928"), "{out}");
+        assert!(out.contains(message), "{message}: {out}");
+        assert!(!err.contains("panicked"), "{err}");
+        assert!(r.dir.join(FOLDER).is_dir(), "nothing changed");
+    }
+}
