@@ -1421,6 +1421,8 @@ fn current(cfg: &Config, text: &str, facts: &Facts) -> Plan {
         "spec-dna-sha256",
         // The table `[owners]` is a gate that no question asks for (design 0.8.0, D77).
         "owners",
+        // The table `[system]` is the LikeC4 model that no question asks for (ADR 0063).
+        "system",
     ] {
         if let Some(toml::Value::Table(t)) = table.get(key) {
             p.kept.push(format!("\n[{key}]"));

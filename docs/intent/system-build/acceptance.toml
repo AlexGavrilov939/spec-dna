@@ -1,0 +1,134 @@
+format = 2
+change = "system-build"
+scope = [".claude/agents/ownership.md", "CHANGELOG.md", "docs/adr/0063-the-system-model-is-a-likec4-export.md", "docs/commands.md", "docs/config.md", "schema/spec-dna.schema.json"]
+paths = ["src/config.rs", "src/init.rs", "src/main.rs", "src/system.rs", "tests/system_build.rs"]
+tree = "070bc95b9f3e311b"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "dd9747675f23b826"
+session = "0b4ba272-3fb2-4fe3-a390-a8c3e5dc42c0"
+agent = "acceptor"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `cargo test --test system_build` with SPEC_DNA_TEST_LIKEC4 set to the real LikeC4 1.62.0: 24 passed, 0 failed. `--test reference`: 3 passed. The unit tests with `system` in the name: 4 passed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2: 400 random trees with no table `[system]`, 12910 calls with 0.11.0 and with this build at the same path, about 30 commands per tree (check --all, status, context, show, evidence stamp, init --reconfigure, upgrade, approve, finish and more). Exit code, stdout, stderr and files: 0 differences. Only the commit id that `approve` prints was masked. A first run gave 44 differences in `approve` (that id) and in `evidence stamp --dry-run`, which writes, so the second binary read a changed stamp. 0.11.0 against itself gave the same 2 kinds."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Oracle with no code of the binary: each text line of the source file is in the output of `show`: 283 of 283 documents. About a third of the trees had a bad configuration (exit 3 in both binaries)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Blocker of pass 1: 17 spellings of the table (quoted, escaped, spaced, inline, dotted, CRLF, multi-line, empty, no final newline). The parsed table was equal before and after init, init --reconfigure (also with --approver and --answers), upgrade (pins 0.11.0 and 0.10.4, also --layout), adopt with [budgets] hold, layer add summaries, new, approve, classify, finish and accept. 0 losses. `approve` and `finish` ran to exit 0; `accept` ended in a refusal (no plan)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The real LikeC4 on the models of 4 and of 26 elements: exit 0, counts 4 and 26, about 1 s. A second run, from a subfolder, gave equal files. A Python SHA-256 oracle gave the same stamp. A build after init --reconfigure and a build in a git worktree with the fake also worked."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A broken model and an absent model folder with the real LikeC4: exit 1, stdout empty. After the broken model the old export and stamp were byte-equal."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "No npx, an empty, absent or folder SPEC_DNA_LIKEC4: exit 4. LikeC4 with no Node: exit 1. validate or export with a non-zero code, a killed run, no file, bad JSON, no object `elements`, bytes that are not UTF-8: exit 1 or 4, and the old pair stayed equal. The npx call has the pin and the arguments of rule 3."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A failed write of the stamp (the stamp path is a folder), with and with no old export: exit 4 and the tree was as before. A read-only folder: exit 4, old pair kept. 8 builds at the same time: all exit 0, a matching pair, no temporary file."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Paths: `..`, absolute, `//`, `:`, empty, `.git` and `.git/config` give exit 3. An export or stamp that git tracks gives exit 3. The export, the stamp, the folder or the model as a link gives exit 1, and nothing was written at the target."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Sources: an untracked nested file (space and Cyrillic) and likec4.config.json change the hash; an ignored file and a deleted tracked file do not count. An edit during the run leaves a stale stamp. An unreadable source gives exit 4."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "An export and a stamp edited by hand: check and status exit 0, as this change says, and the next build restores both."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "14 bad `[system]` tables with 29 commands: 13 give exit 3 in 27 commands and write nothing; `outline` reads no configuration and `transcript` had a bad argument. The glob `a[/**` is accepted. Pins 0.10.4 and 0.12.0 stop the build with exit 3. 0.11.0 gives exit 3, unknown key `system`, as the docs say."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Time on 400 documents, medians: with no table 0.11.0 and this build take 116 and 116 ms for check, 53 and 52 ms for status. With the table against comment lines of the same size: 158 against 159 ms, and 51 against 51 ms."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "On a file system that ignores case (macOS), `export = \".GIT/config\"` passed the 2 path checks: exit 0, and the git configuration of the scratch repository was replaced. `docs/system/MODEL.c4` replaced the tracked model.c4."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/config.rs"
+line = 250
+text = "The check for `.git` and the check for a tracked file (src/system.rs line 158) compare the case of letters. On macOS `.GIT/config` replaces the git configuration with no warning, and `docs/system/MODEL.c4` replaces the tracked source. `sub/.git/x` is written too. It is no blocker by the bar of the owner: only a deliberate odd value of `export` causes it, not ordinary use."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system.rs"
+line = 158
+text = "An untracked file of the user at the export path is replaced with no question (tried: `export = \"mine.json\"`). The warning comes after the write. Only an `export` that names that file causes it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system.rs"
+line = 68
+text = "On macOS `model = \"docs/System\"` for the folder docs/system builds, but the hash covers no source, so a later edit does not change the stamp. A `model` that is a file or `.git` gives the same empty hash. The checks of change 2 need a true hash."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/init.rs"
+line = 1592
+text = "A glob with the character DEL (U+007F) makes init --reconfigure stop with exit 3, and spec-dna.toml stays as it was. 0.11.0 does the same for `[owners]`, so it is a limit and no loss."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system.rs"
+line = 155
+text = "The refusals of a tracked export (exit 3), of `.git` (exit 3) and of a linked model (exit 1) are not in the rules of the spec; rule 6 gives only a warning. They come from the notes of pass 1, are safe, and the reference pages say them."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 519
+text = "text: \"The command warns on the standard error if git tracks the export or the stamp\" is not true. A run with a tracked export or stamp exits 3 and builds nothing, as step 2 of the same section says. The comment at src/system.rs line 246 says the same."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/config.md"
+line = 862
+text = "text: \"`export` is not ... inside `.git`\", an error with exit code 3, is not true for each spelling. A run on macOS with `.GIT/config` exits 0 and writes there."

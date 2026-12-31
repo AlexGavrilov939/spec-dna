@@ -13,6 +13,7 @@ This page lets you look up each command of spec-dna, its options, its behavior a
 | `check` | Run the controls of the gate | [check](#check) |
 | `evidence run` | Run the tests, and stamp the reports of the run | [evidence](#evidence) |
 | `evidence stamp` | Stamp the test reports with the hash of the code tree | [evidence](#evidence) |
+| `system build` | Validate the LikeC4 model, and write its JSON export and its stamp | [system build](#system-build) |
 | `context` | Print the sections that an agent needs, or search the documents | [context](#context) |
 | `show` | Print a document, a section or a requirement | [show](#show) |
 | `outline` | Print the definitions of a code file with their line ranges | [outline](#outline) |
@@ -93,6 +94,8 @@ spec-dna check --reports --base origin/master
 spec-dna evidence run -- pytest -q  # run the tests, and stamp the reports of the run
 # after the tests: write <report>.stamp for each test report
 spec-dna evidence stamp
+# validate the LikeC4 model, and write the export and its stamp
+spec-dna system build
 spec-dna context requirements/valves/closing --path src/valves.rs
 spec-dna context requirements/valves/closing --query "close a valve after a sensor timeout"
 spec-dna show requirements/valves/closing#sensor-timeout
@@ -140,7 +143,7 @@ spec-dna --help
 spec-dna mv --help                  # the help of one command
 ```
 
-Each command accepts `--json`. spec-dna reads the documents with local `git` commands, and it makes no network call. Only `eval run` starts a program that uses the network: `claude`, the agent of the Claude Code adapter.
+Each command accepts `--json`. spec-dna reads the documents with local `git` commands, and it makes no network call. Only `eval run` and `system build` start a program that can use the network: `claude`, the agent of the Claude Code adapter, and `npx`, which loads LikeC4.
 
 A target is a document id, an alias such as `ADR-12`, `<id>#<anchor or key>`, or a repository path.
 
@@ -477,6 +480,51 @@ Two warnings go to stderr. They do not stop the command, and the stamp is writte
 - ``<report> has a case of `<file>` of the code tree that the scope (<tables>) does not match``: an edit of that file keeps the stamp fresh. The command reads the attribute `file` of the cases of the report, with a leading `./` cut.
 
 `evidence stamp` exits with 0 after these warnings. `evidence run` gives the exit code that it gives without them: 0 when the program exits with 0, and 1 when the program exits with another code (each report of the run still gets its stamp).
+
+## system build
+
+```text
+spec-dna system build [--json]
+```
+
+`system build` makes the JSON export of the LikeC4 model of the project, and writes its stamp ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md), [The table `system`](config.md#the-table-system)). `check` never starts LikeC4. A later release reads the export and the stamp.
+
+The command does these steps, and stops at the first that fails:
+
+1. It stops with exit code 3 if `[system] likec4` is absent.
+2. It stops with exit code 3 if git tracks the export or the stamp. It stops with exit code 1 if the export path, the stamp path or `[system] model` is a symbolic link, or goes through one.
+3. It hashes the sources.
+4. It runs `likec4 validate <model>`. An exit code other than 0 stops the command with exit code 1. The export alone does not show a broken model.
+5. It runs `likec4 export json --skip-layout -o <temporary file> <model>`. The temporary file is in the folder of the export, and its name ends with `.json`, because LikeC4 adds that suffix to another name. The command removes it at the end.
+6. It reads the temporary file. If it is not JSON, or it has no object `elements`, the command stops with exit code 1.
+7. It writes the export, and then the stamp. If the write of the stamp fails, the command puts the old export back (or removes the new export, if there was none) and exits with code 4.
+
+A step that fails leaves the old export and the old stamp as they were, also a failed write of the stamp. The output of LikeC4 never goes to the standard output of spec-dna. If LikeC4 fails, spec-dna prints it to the standard error.
+
+The command of LikeC4 is `npx --yes likec4@<version>`. It needs Node 22.24.0 or later, and the network, unless LikeC4 is installed. The environment variable `SPEC_DNA_LIKEC4` replaces the whole command with the path of one executable that takes the same arguments. A command that cannot start gives exit code 4.
+
+The stamp is the file `<export>.stamp`:
+
+```text
+spec-dna-system-stamp 1
+sources 3f2a9c1b7e0d4a11
+likec4 1.62.0
+export 9c1b7e0d4a113f2a
+```
+
+- `sources` is the hash of the sources: the files below `[system] model` with the extension `.c4` or `.likec4`, and each file named `likec4.config.json`, that git tracks or does not ignore. The text that it hashes is the line `spec-dna-system 1`, then one line `<path> <hash of the bytes>` for each source, sorted by path.
+- `likec4` is the version of the table, also when `SPEC_DNA_LIKEC4` runs another one.
+- `export` is the hash of the bytes of the export.
+
+The output is one line: the export, the number of elements, the stamp and the 3 values of the stamp. With `--json`, the output has `export` and `stamp` (the paths), `likec4`, `sources`, `export_hash` and `elements`. `elements` is the number of keys of the object `elements` of the export. The command stops with exit code 3 before it runs LikeC4 if git tracks the export or the stamp. It warns on the standard error if git does not ignore them. It never edits `.gitignore`.
+
+The exit codes are:
+
+- 0: built.
+- 1: a run of LikeC4 failed, the export is not valid, or a path is a link (nothing changed).
+- 2: usage (no `build`, or an unknown option).
+- 3: configuration (no `[system] likec4`, a bad value, an export that git tracks or that is inside `.git`, or a different pin).
+- 4: a file or git error, or a command that cannot start.
 
 ## context
 
@@ -3489,6 +3537,7 @@ import speckit|openspec [--dry-run] [--skip-open] [--areas <file>] [--keep none|
 check [--base <rev>] [--all] [--lint] [--staged] [--reports]
 evidence run [--json] -- <program> [<arg>...]
 evidence stamp [--json]
+system build [--json]
 context <target>... [--path <file>]... [--budget <chars>] [--query <text>] [--group <name>] [--include-inactive]
 context --query <text> [--budget <chars>] [--group <name>] [--include-inactive]
 show <id>[#<anchor>] [--reports]

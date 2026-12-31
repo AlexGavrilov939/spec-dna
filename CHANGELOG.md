@@ -4,6 +4,8 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Added: the table `[system]` and the command `spec-dna system build` ([ADR 0063](docs/adr/0063-the-system-model-is-a-likec4-export.md)). `[system]` has the keys `model` (default `docs/system`), `likec4` (the pinned version of LikeC4, no default), `export` (default `.spec-dna/system.json`) and `ignore` (globs, read and checked only). `system build` runs `likec4 validate` and `likec4 export json --skip-layout` of the pinned version (`npx --yes likec4@<version>`, or the program in `SPEC_DNA_LIKEC4`), and writes the export and a stamp `<export>.stamp` with the hash of the sources, the version and the hash of the export. It stops with exit code 3 with no `likec4`, with 1 if LikeC4 fails, and with 4 if LikeC4 cannot start, and a failed run keeps the old export. It is the first of 4 changes: `check` reads nothing of it yet. A tree with no table `[system]` behaves as in 0.11.0. A tree with the table does not run with 0.11.0 or older: the commands that read the configuration stop with exit code 3 (``unknown key `system` ``).
+
 ## [0.11.0] - 2026-12-31
 
 0.11.0 has 4 changes that live projects asked for: SD943 is an error in `standard` and `strict`, a test report can name the paths that it depends on, a proof entry of an acceptance record holds a count and a hash, and the advisor role is gone because Claude Code turns the advisor feature off on 2027-01-05. It adds 2 diagnostics, SD944 and SD508, 1 key and 1 table, and removes the role `advisor`. [Full notes](docs/releases/0.11.0.md).
