@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A report goes stale only when its own sources change: spec
 
@@ -7,7 +7,7 @@ status: approved
 
 None. This repository has no layer of requirements. The change sets these rules. [ADR 0060](../../adr/0060-a-report-goes-stale-only-when-its-sources-change.md) gives the reasons and the exact hashed text.
 
-Rule 1 (the table): `[[evidence.scope]]` has the keys `reports` and `paths`. Each is a list of globs with at least 1 entry. A missing or empty key, a value that is not a list of strings, an unknown key and a bad glob (also `""` and `"/"`) are a configuration error (exit code 3). A glob of spaces only is no error: it matches no path. A `paths` glob is a path from the root, with no `..` segment and no control character.
+Rule 1 (the table): `[[evidence.scope]]` has the keys `reports` and `paths`. Each is a list of globs with at least 1 entry. A missing or empty key, a value that is not a list of strings, an unknown key and a bad glob (also an empty `paths` glob, `""` or `"/"`) are a configuration error (exit code 3). An empty glob in `reports`, and a glob of spaces only, are no error: they match nothing. A `paths` glob is a path from the root, with no `..` segment and no control character.
 
 Rule 2 (the scope of a report): a report has the scope of each table whose `reports` glob matches its path. With more than 1 table, the scope is the union of their `paths`. A report that no table matches has no scope: its stamp, its hash and its messages stay as in 0.10.4.
 
