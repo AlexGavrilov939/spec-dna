@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # init, adopt and upgrade for the system model: spec
 
