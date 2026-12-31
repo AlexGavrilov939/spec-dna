@@ -32,8 +32,8 @@ status: approved
 - [x] t4: Use them in `init`. Files: `src/init.rs`. Verify: the tests of rules 1 to 8 pass.
 - [x] t5: Add `adopt --system` and the note of `upgrade`. Files: `src/main.rs`, `src/upgrade.rs`. Verify: `cargo test --test system_init --test upgrade_config --test upgrade_0100` passes.
 - [x] t6: Add the job with the real LikeC4. Files: `.github/workflows/ci.yml`. Verify: the test with the real program passes on this machine.
-- [ ] t7: Write the pages. Files: `docs/init.md`, `docs/commands.md`, `docs/types.md`. Verify: `cargo test --test reference --test docs_links` passes.
-- [ ] t8: Write the line of the changelog and the row of the owner. Files: `CHANGELOG.md`, `.claude/agents/ownership.md`, `docs/config.md`. Verify: `cargo test --test changelog --test readme` passes.
+- [x] t7: Write the pages. Files: `docs/init.md`, `docs/commands.md`, `docs/types.md`. Verify: `cargo test --test reference --test docs_links` passes.
+- [x] t8: Write the line of the changelog and the row of the owner. Files: `CHANGELOG.md`, `.claude/agents/ownership.md`, `docs/config.md`. Verify: `cargo test --test changelog --test readme` passes.
 - [ ] t9: Run the acceptance pass: `spec-dna next system-init` prints the prompt of `spec-dna accept system-init`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 
 ## Risks

@@ -17,7 +17,6 @@ pub const PIN: &str = "1.62.0";
 pub const DEFAULT_MODEL: &str = "docs/system";
 /// The script of the build line, for a project with no `Makefile`.
 pub const SCRIPT: &str = "scripts/system-build.sh";
-const TABLE: &str = "[system]\nlikec4 = \"1.62.0\"\n";
 const IGNORE: &str = "/.spec-dna/system.json*";
 const MANIFESTS: &str = "package.json Cargo.toml go.mod pyproject.toml pom.xml build.gradle";
 const COMPOSE: &str = "docker-compose.yml docker-compose.yaml compose.yml compose.yaml";
@@ -397,11 +396,16 @@ pub fn files(
     (out, notes)
 }
 
-/// Sets the mode of the script of the build line to 0755.
+/// Sets the mode of the script of the build line to 0755 (Unix only).
 pub fn make_executable(path: &std::path::Path) -> Result<(), Fatal> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
-        .map_err(|e| Fatal::Io(format!("{}: {e}", path.display())))
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| Fatal::Io(format!("{}: {e}", path.display())))?;
+    }
+    let _ = path;
+    Ok(())
 }
 
 /// The note that a change of `spec-dna.toml` with other files gets from SD503.
@@ -445,7 +449,8 @@ fn config_with_table(text: &str, cfg: &Config) -> (String, Vec<String>) {
             Err(_) => notes.push(format!("add `{DEFAULT_MODEL}/**` to `[change] watch-paths` by hand: spec-dna cannot edit that form of the key")),
         }
     }
-    config_text::append_tables(&mut t, TABLE, config_text::line_ending(text));
+    let table = format!("[system]\nlikec4 = \"{PIN}\"\n");
+    config_text::append_tables(&mut t, &table, config_text::line_ending(text));
     (t, notes)
 }
 

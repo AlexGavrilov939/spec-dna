@@ -211,7 +211,7 @@ watch-paths = ["**/AGENTS.md", "CONTRIBUTING.md"]  # test gates and rule files: 
 
 The keys enable the rows `size` and `watch` of the class floor ([config.md](config.md#the-class-floor)). No question asks for them, and the preview shows both lines.
 
-The list `watch-paths` can be empty. `--non-interactive` writes the detected list as globs. `lite` writes neither key. With `--reconfigure`, `init` keeps the keys that the file has, and it adds none. One exception: if the configuration has the table `[system]` ([config.md](config.md#the-table-system)), `init --reconfigure` adds the glob `<model>/**` at the end of `watch-paths`, or writes `watch-paths = ["<model>/**"]` if the key is absent. It adds nothing when a glob of the list matches a nested source of the model folder, such as `docs/system/x/y.c4`, and it never removes a glob or changes the order. `lite` and the policy `none` get no glob. An answers key sets a key also with `--reconfigure` ([Answers file](#answers-file)).
+The list `watch-paths` can be empty. `--non-interactive` writes the detected list as globs. `lite` writes neither key. With `--reconfigure`, `init` keeps the keys that the file has, and it adds none. One exception: if the configuration has the table `[system]` ([config.md](config.md#the-table-system)), `init --reconfigure` adds the glob `<model>/**` at the end of `watch-paths`, or writes `watch-paths = ["<model>/**"]` if the key is absent. It adds nothing when a glob of the list matches a nested source of the model folder, such as `docs/system/x/y.c4`, and it never removes a glob or changes the order. `lite` and the policy `none` get no glob. The yes of the [system model](#the-system-model) adds the same glob after the detected globs of a new project. An answers key sets a key also with `--reconfigure` ([Answers file](#answers-file)).
 
 The detected list holds each path that git tracks and that is one of these:
 
@@ -370,6 +370,30 @@ The answer `skeleton` of question 14 writes the starter files of the evals. [eva
 - After a write that created the workflow, `init` prints "To run the evals in CI, set the secret and the variable:". Then it prints `gh secret set ANTHROPIC_API_KEY` and `gh variable set SPEC_DNA_EVALS --body true`.
 - `init --json` has the field `evals_commands` with these 2 commands, or an empty array.
 - The check SD918 (each incident needs an eval) needs the table `[evals]`.
+
+### The system model
+
+After question 14, `init` can ask one more prompt: "Does the project want a system model (LikeC4)? (yes, no)". The default is `no`. The prompt has no number, so the limit of 14 numbered questions stays. `init` asks it in a new project and with `--reconfigure`, in `standard` and `strict`, with a change policy other than `none` and no table `[system]`. Without a terminal, the answer is `no`. A tree with no yes gets the same files as in 0.11.0 ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md)).
+
+On `yes`, `init` lists the candidates and asks which to keep. Enter keeps all of them, and `none` keeps none. A candidate is one of these items:
+
+- a directory with a package manifest (`package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, `pom.xml`, `build.gradle` or a file `*.csproj`) or a `Dockerfile`;
+- a service of a compose file (`docker-compose.yml`, `docker-compose.yaml`, `compose.yml` or `compose.yaml`, under the key `services`);
+- the `Dockerfile` of the root.
+
+A directory has at most 3 levels below the root. The root has no candidate of its own. A folder `node_modules`, `target`, `vendor` or `.git`, and a folder that starts with a dot, give none. `init` reads the same listing of files as the detection. A service with the name of a directory is one candidate. A directory inside another candidate is a component of it.
+
+After the confirmation, `init` writes these files:
+
+- `docs/system/model.c4` (the folder is `[system] model`): the specification with the kinds `system`, `container` and `component`, one `system` named from the folder of the repository, one `container` for each candidate, and the view `index`. A directory has the metadata `paths '<directory>/**'`. A service has no `paths`. The system element owns `scripts/system-build.sh` when that script is the build line, so SD653 does not report the script. A name has ASCII letters, digits, `-` and `_`, and each name is unique among its siblings. A name that LikeC4 reserves gets a final `_`. The title is the name of the folder. The source passes `likec4 validate` of the pinned version.
+- the table `[system]` with `likec4 = "1.62.0"`, the version that this release pins, and the glob `docs/system/**` in `[change] watch-paths`.
+- the build line: a target `system` in an existing `Makefile` (the name also goes into the first `.PHONY:` line that has no comment), or else the script `scripts/system-build.sh` with the mode 0755.
+- the line `/.spec-dna/system.json*` in `.gitignore`.
+- the server `likec4` in `.mcp.json`, with `npx -y @likec4/mcp@1.62.0` and the variable `LIKEC4_WORKSPACE`.
+
+`init` never overwrites a file of this list. If `docs/system/model.c4`, the script, a target `system`, the line of `.gitignore` or a server `likec4` exists, the file stays and a note says `kept <file>` and why. A `.mcp.json` that is not a valid JSON object stays too. The report names each file that `init` writes. `--dry-run` shows the plan and the diffs and writes nothing. A second run changes nothing. With `--reconfigure`, `spec-dna.toml` changes together with other files, so SD503 reports the change: commit the other files first, and `spec-dna.toml` in a change of its own.
+
+The answers file has the key `system` (`true` or `false`) and the key `system-candidates` (a list of the names that the prompt shows, `[]` for none). The key `system = true` is an error in `lite` and with the policy `none`. For a project that has spec-dna, `spec-dna adopt --system` does the same ([commands.md](commands.md#adopt)). The model is then in `docs/system`, and `spec-dna system build` makes its export ([commands.md](commands.md#system-build)).
 
 ## Preview and files
 
@@ -542,6 +566,8 @@ harness-skills = ["brainstorm", "specify", "clarify", "write-plan", "review", "f
 harness-review-md = true
 harness-protect-tests = "fix-branches"  # "fix-branches", "always" or "off"
 evals = "skeleton"              # "none" or "skeleton"
+system = true                   # the system model (LikeC4); not in lite or with the policy "none"
+system-candidates = ["api"]     # the candidates to keep; [] for none; the default is all
 write = true                    # false: the preview only
 
 [[roots]]                       # optional: these roots replace the mapping

@@ -25,6 +25,8 @@ This page lets you choose 1 of the 16 document types of spec-dna. It lists the p
 
 A root can change the required sections (`required-sections`) and the budgets (`[budgets.<type>]`). [config.md](config.md) gives the keys.
 
+With the table `[system]`, the page of the type `system` keeps the prose, and the LikeC4 model keeps the structure ([init.md](init.md#the-system-model)).
+
 The types `intent`, `spec` and `plan` are the documents of one change. Their files are `intent/<slug>/intent.md`, `intent/<slug>/spec.md` and `intent/<slug>/plan.md`.
 
 ## Types of 0.5

@@ -160,7 +160,7 @@ spec-dna init [--non-interactive | --answers <file>] [--reconfigure] [--dry-run]
 - the vendored, generated and large reference directories;
 - the budgets, the stack, the tests, the agent files, CI, the hooks and the default branch.
 
-Then `init` asks at most 14 questions, with the found values as defaults. Questions 12 to 14 set the harness and the evals. It shows how it applied each answer, the full `spec-dna.toml`, and the diff of each file that it will create or change. It writes them after you confirm.
+Then `init` asks at most 14 questions, with the found values as defaults. Questions 12 to 14 set the harness and the evals. In `standard` and `strict`, one more prompt with no number asks if the project wants a [system model](init.md#the-system-model) (LikeC4). The default is no. It shows how it applied each answer, the full `spec-dna.toml`, and the diff of each file that it will create or change. It writes them after you confirm.
 
 `--dry-run` shows this preview only. Without a terminal, `init` uses the defaults. `init` never edits a document. [init.md](init.md) gives the details.
 
@@ -3087,6 +3087,7 @@ The report lists these items:
 - a note for a project that pins a release before 0.8.2 and sets `[evidence] reports`. The note says that a failed bound test case now gives the error SD624 in place of the warning SD616 in `standard` and `strict`. It names the rule that lowers this severity: `reports = "warning"` (the group) or `SD624 = "warning"` in `[rules]`. A project with no key `reports` gets no note;
 - the notes on `was-type` (above), for a project that pins a release before 0.9.3;
 - a note for a project of `standard` or `strict` with test gates or rule files that no glob of `watch-paths` or `high-risk-paths` matches. It adds no key;
+- the note `system model: not set (spec-dna adopt --system adds it)` for a project of `standard` or `strict` with a change policy other than `none` and no table `[system]`. It is the last note, also with an empty plan, and it adds no diagnostic and no file. A project with the table, a `lite` project and a project with the policy `none` get no such note;
 - a note for a project of `standard` or `strict` that has a `[harness]` table and no key `agents-skills`. It shows when the plan of `upgrade` is not empty. It adds no key ([init.md](init.md#upgrade));
 - the note on the files that call `evidence` while `[evidence] reports` is empty (the fifth note above), when the plan of `upgrade` is not empty;
 - the changes of behavior in the list below, for a project of 0.5 or earlier only;
@@ -3139,6 +3140,7 @@ These limits apply:
 
 ```text
 spec-dna adopt [--dry-run] [--answers <file>] [--json]
+spec-dna adopt --system [--dry-run]
 ```
 
 `adopt` puts the binding documents of a project into the layers that `context` serves to each target, and it holds the budget debt. Run it after `init`, on a clean tree (a file with the git flag `assume-unchanged` or `skip-worktree` and an edit is not clean). The reasons are in [ADR 0045](adr/0045-the-adopt-flow-and-the-binding-rules.md) and [ADR 0047](adr/0047-budget-debt-and-the-split-of-a-document.md).
@@ -3162,6 +3164,8 @@ It never commits, never deletes a document and never changes `AGENTS.md` or `CLA
 | `--json` | Print [one JSON object](#the-object-of---json) in place of the text |
 
 `--json` asks no question, so it needs `--answers` or `--dry-run`.
+
+`adopt --system` is a run of its own, with no other option than `--dry-run`: with `--answers` or `--json` it stops with exit code 2 and writes nothing ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md)). It is for a project that has spec-dna and no table `[system]`. It lists the candidates of the model, asks which to keep, shows the plan, and asks `Write these files? [y/N]`. It reads each answer as a line of the standard input, so it needs no terminal: an empty line keeps all the candidates, and the end of the input at the second question writes nothing. After a yes, it writes the files of [the system model of `init`](init.md#the-system-model): the first source, the build line, `.gitignore`, `.mcp.json`, and the table `[system]` with the glob of the model in `[change] watch-paths`. It appends the table, changes the list `watch-paths` and keeps each other byte of `spec-dna.toml`. It also writes the adapter skill, which has a paragraph on the model. It does not need a clean tree. `spec-dna.toml` changes with other files, so SD503 reports the change: commit the other files first, and `spec-dna.toml` in a change of its own. With a table `[system]`, it prints that and changes nothing, with exit code 0. `--dry-run` writes nothing.
 
 Without a terminal, `adopt` needs `--answers` or `--dry-run`. In other cases it stops with exit code 2. It needs none if no candidate can get a type, no document in debt can be split and the budget keys are written.
 
@@ -3546,7 +3550,7 @@ This block holds the usage lines of `spec-dna --help`. A test compares it with t
 ```text
 init [--non-interactive | --answers <file>] [--reconfigure] [--dry-run] [--root <dir>] [--approver <e-mail>]
 upgrade [--dry-run] [--layout [--areas <file>]] [--pin-file <file>]
-adopt [--dry-run] [--answers <file>] [--json]
+adopt [--dry-run] [--answers <file>] [--json] | adopt --system [--dry-run]
 import speckit|openspec [--dry-run] [--skip-open] [--areas <file>] [--keep none|research] [--json]
 check [--base <rev>] [--all] [--lint] [--staged] [--reports]
 evidence run [--json] -- <program> [<arg>...]
