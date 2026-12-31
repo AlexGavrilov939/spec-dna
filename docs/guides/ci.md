@@ -74,4 +74,4 @@ With the sums, the CI job above downloads the release binary and verifies it. Th
 
 A job that is not required stops nothing. In the branch protection of your code host, require the job, and require a review of each change of `spec-dna.toml`.
 
-Next: [Upgrade spec-dna](upgrade.md).
+Next: [The system model](system-model.md).

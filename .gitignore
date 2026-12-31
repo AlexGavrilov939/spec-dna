@@ -32,3 +32,6 @@ __pycache__/
 
 # Rust build output
 /target/
+
+# The export of the system model and its stamp (spec-dna system build)
+/.spec-dna/system.json*

@@ -84,6 +84,37 @@ In an experiment on a synthetic project, 15 of 15 runs with spec-dna were correc
 
 This is what their pages said on 2026-12-20. [The comparison](docs/comparison.md) gives the sources.
 
+## How it is built
+
+The architecture of this repository is a [LikeC4](https://likec4.dev) model in `docs/system`. `spec-dna system build` exports it, `check` reads the export, and `context` names the element that owns a file. The diagram is the export of the view `overview`. [The system model](docs/guides/system-model.md) shows how to do the same in your project.
+
+```mermaid
+---
+title: "spec-dna: how a command reaches the repository"
+---
+graph TB
+  SpecdnaCli@{ shape: rectangle, label: "Command line" }
+  SpecdnaChange@{ shape: rectangle, label: "Change lifecycle" }
+  SpecdnaSystem@{ shape: rectangle, label: "System model" }
+  SpecdnaCheck@{ shape: rectangle, label: "Check" }
+  Likec4@{ shape: rectangle, label: "LikeC4" }
+  SpecdnaCore@{ shape: rectangle, label: "Core" }
+  Git@{ shape: rectangle, label: "git" }
+  SpecdnaCli -. "`reads the repository`" .-> SpecdnaCore
+  SpecdnaCli -. "`check`" .-> SpecdnaCheck
+  SpecdnaCheck -. "`reads documents`" .-> SpecdnaCore
+  SpecdnaCli -. "`new, approve, accept, finish`" .-> SpecdnaChange
+  SpecdnaChange -. "`reads documents`" .-> SpecdnaCore
+  SpecdnaChange -. "`gates a change`" .-> SpecdnaCheck
+  SpecdnaCli -. "`system build`" .-> SpecdnaSystem
+  SpecdnaSystem -. "`reads sources`" .-> SpecdnaCore
+  SpecdnaCore -. "`reads`" .-> Git
+  SpecdnaSystem -. "`runs`" .-> Likec4
+  classDef primary fill:#3b82f6,stroke:#2563eb,color:#eff6ff
+  class SpecdnaCli,SpecdnaChange,SpecdnaSystem,SpecdnaCheck,Likec4,SpecdnaCore,Git primary
+  linkStyle 0,1,2,3,4,5,6,7,8,9 stroke:#8D8D8D,stroke-dasharray:8 4
+```
+
 ## Where to go
 
 | You want to | Start here |

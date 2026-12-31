@@ -19,6 +19,7 @@ This page lets you find each page of the documentation. It has 4 parts: start, d
 - [Accept a change](guides/acceptance.md): the acceptance record of a second agent.
 - [Move and split documents](guides/move.md): rename, move and split with no broken reference.
 - [The gate in CI](guides/ci.md): the job, the checks with no change process and the pin.
+- [The system model](guides/system-model.md): keep the architecture in a LikeC4 model that `check` and `context` read.
 - [Upgrade spec-dna](guides/upgrade.md): move to a new version, and keep 2 versions.
 - [The first summary of a project](guides/first-summary.md): the layer, then the area folder and the summary.
 - [Troubleshooting](troubleshooting.md): the cause and the fix of the frequent stops.

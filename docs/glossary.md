@@ -128,6 +128,7 @@ This page lets you look up a term of spec-dna. Each term has one meaning. The pa
 | subagent | An agent with its own context, which the main agent starts. The Claude Code adapter defines them in `.claude/agents/` | | [harness](harness.md) |
 | subagent card | One fixed text of 800 bytes or fewer that the hook `subagent-card` adds to the context of each subagent. The team page prints it | | [harness](harness.md#spec-dna-hook-subagent-card) |
 | summary | A document of the type `summary`: the short text of one area of the requirements, with the pins of the items that it rests on. It has no status and no required section. The gate checks its pins, not its meaning | | [types](types.md#summary) |
+| system model | The architecture of a project as a LikeC4 model: `.c4` sources in `[system] model`. `spec-dna system build` exports them to a JSON file with a stamp, and `check` and `context` read that file. Optional: with no table `[system]`, there is no system model | | [the system model](guides/system-model.md) |
 | task brief | The text that the main session writes for a subagent, with the lines `Task`, `Files`, `Out of scope`, `Read first` and `Done when`. It is not the brief of the acceptor | | [harness](harness.md#task-brief) |
 | template | The text that `spec-dna new` writes for a new document | | [types](types.md#templates) |
 | `terms` | The type of `terms.md`: a table of terms, meanings and forbidden synonyms. SD904 reads it | | [types](types.md) |
