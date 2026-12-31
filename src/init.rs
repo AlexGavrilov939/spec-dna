@@ -503,30 +503,12 @@ impl Plan {
     }
 
     /// The defaults of a profile for a new project: the change policy, the
-    /// gate, the answer to question 14, the role `advisor` and the profile of
-    /// the parts. A later answer replaces each of them. `--reconfigure` keeps
-    /// the current values, so the call changes only the role `advisor` of a
-    /// harness that the run adds. The skills, `review-md` and `protect-tests`
-    /// follow `preset` in `settle_parts`, and `strict` gets `approval = "base"`
-    /// and `protect-approvals` in `settle_approval` and
-    /// `settle_approvals_hook`.
+    /// gate, the answer to question 14 and the profile of the parts. A later
+    /// answer replaces each of them. `--reconfigure` keeps the current values.
+    /// The skills, `review-md` and `protect-tests` follow `preset` in
+    /// `settle_parts`, and `strict` gets `approval = "base"` and
+    /// `protect-approvals` in `settle_approval` and `settle_approvals_hook`.
     fn apply_preset(&mut self, profile: Profile) {
-        // The file has no record of who set a role. So a harness that the file
-        // has keeps its role `advisor`, and only question 13 changes it. A file
-        // with no table `[harness]` or with the level `none` gets a new harness.
-        let from_file = self.kind == "reconfigure"
-            && self
-                .harness_old
-                .as_ref()
-                .is_some_and(|h| h.level != Level::None);
-        // The move runs when question 1 sets the profile, so the answer to
-        // question 13 comes later and wins. A detected advisor is not the
-        // default, so it stays. With `--reconfigure`, `preset` is the profile
-        // of the file.
-        let advisor = self.harness.cfg_mut(Role::Advisor);
-        if !from_file && advisor.model == default_advisor_model(self.preset) {
-            advisor.model = default_advisor_model(profile);
-        }
         if self.kind == "reconfigure" {
             self.reconfigure_adapters(profile);
             return;
@@ -1037,34 +1019,6 @@ fn settle_report_hooks(plan: &mut Plan, new_config: bool, own: bool) {
     if own {
         plan.harness.return_states.get_or_insert_with(Vec::new);
     }
-}
-
-/// Sets `[harness.roles] acceptor.advisor` (design 0.8.0, D81 items 2, 6 and 7)
-/// where the role `acceptor` is in use. A file with no key gets the default of the
-/// profile, so `init` writes the key for each new project. `--reconfigure`
-/// keeps the value of the file. A new answer to question 1 moves a value that is
-/// the default of the profile of the current file (`Plan::preset`) to the
-/// default of the new profile, between `standard` and `strict`. Another value
-/// stays, because a person set it. Where the role does not exist, the call
-/// changes nothing. The call is idempotent.
-fn settle_advisor(plan: &mut Plan) {
-    // `on` is false for the level `none`, for a profile or a skill list with no
-    // role, and for `claude-code = "none"`.
-    if !plan.harness.on(Role::Acceptor) {
-        return;
-    }
-    let new = harness::default_acceptor_advisor(plan.profile);
-    let old = harness::default_acceptor_advisor(plan.preset);
-    let moves = plan.kind == "reconfigure"
-        && plan.profile != plan.preset
-        && plan.profile != Profile::Lite
-        && plan.preset != Profile::Lite;
-    let c = plan.harness.cfg_mut(Role::Acceptor);
-    c.advisor = match c.advisor {
-        None => Some(new),
-        Some(v) if moves && v == old => Some(new),
-        other => other,
-    };
 }
 
 /// The types that a graph has, in the order of `DocType::ALL`.
@@ -2820,8 +2774,7 @@ fn parse_level(w: &str) -> Result<Level, String> {
 }
 
 /// The line of question 13: one `role=model[:effort]` word for each role of
-/// the level. The advisor word has the model of `fallback-advisor` after a
-/// slash, if it is not the default.
+/// the level.
 fn models_line(h: &Harness) -> String {
     let lean = Role::ALL.into_iter().filter(|r| !r.full_only());
     let full = Role::ALL.into_iter().filter(|r| r.full_only());
@@ -2829,15 +2782,7 @@ fn models_line(h: &Harness) -> String {
     for r in lean.chain(full).filter(|r| h.has_role(*r)) {
         let c = h.cfg(r);
         let mut w = format!("{}={}", r.key(), c.model.name());
-        if r == Role::Advisor && c.agent != Model::Id("opus".into()) {
-            w += &format!("/{}", c.agent.name());
-        }
-        let shown = match r {
-            Role::Helper => false,
-            Role::Advisor => c.effort != Effort::XHigh,
-            _ => true,
-        };
-        if shown && c.model != Model::None {
+        if r != Role::Helper && c.model != Model::None {
             w += &format!(":{}", c.effort.name());
         }
         out.push(w);
@@ -2845,9 +2790,9 @@ fn models_line(h: &Harness) -> String {
     out.join(" ")
 }
 
-/// Applies `role=model[:effort]` words to the harness. The advisor word can
-/// be `advisor=<model>/<agent model>[:effort]`. The effort of the advisor
-/// belongs to its agent.
+/// Applies `role=model[:effort]` words to the harness. The word `advisor=none`
+/// of an old answer file has no effect. Another `advisor` word is an error (ADR
+/// 0062).
 fn apply_models(h: &mut Harness, words: &[String]) -> Result<(), String> {
     for w in words {
         let (key, value) = w
@@ -2855,6 +2800,12 @@ fn apply_models(h: &mut Harness, words: &[String]) -> Result<(), String> {
             .ok_or_else(|| format!("`{w}`: write role=model[:effort]"))?;
         if let Some(gone) = GoneRole::from_key(key) {
             return Err(gone.word_message());
+        }
+        if key == "advisor" {
+            if value.split([':', '/']).next() == Some("none") {
+                continue;
+            }
+            return Err(ADVISOR_WORD.to_string());
         }
         let role = Role::from_key(key).ok_or_else(|| {
             let keys: Vec<&str> = Role::ALL.iter().map(|r| r.key()).collect();
@@ -2877,11 +2828,8 @@ fn apply_models(h: &mut Harness, words: &[String]) -> Result<(), String> {
             },
             None => (value, None),
         };
-        let (model, agent) = match spec.split_once('/') {
-            Some((m, a)) if role == Role::Advisor => (m, Some(a)),
-            _ => (spec, None),
-        };
-        if model.is_empty() || agent.is_some_and(str::is_empty) {
+        let model = spec;
+        if model.is_empty() {
             return Err(format!("`{w}`: the model is empty"));
         }
         if role == Role::Helper && effort.is_some() {
@@ -2889,9 +2837,6 @@ fn apply_models(h: &mut Harness, words: &[String]) -> Result<(), String> {
         }
         let c = h.cfg_mut(role);
         c.model = Model::parse(model);
-        if let Some(a) = agent {
-            c.agent = Model::parse(a);
-        }
         if let Some(e) = effort {
             c.effort = e;
         }
@@ -2978,47 +2923,23 @@ fn apply_conflicts(
             continue;
         }
         let Some(def) = role.agent() else { continue };
-        if role == Role::Advisor {
-            // The advisor tool needs no file. Only the fallback agent goes.
-            h.cfg_mut(role).agent = Model::None;
-            notes.push(format!(
-                "{path} holds the agent `{}`, and spec-dna did not generate it: the advisor gets no `fallback-advisor` file",
-                def.name
-            ));
-        } else {
-            h.cfg_mut(role).model = Model::None;
-            notes.push(format!(
-                "{path} holds the agent `{}`, and spec-dna did not generate it: the role `{}` is none",
-                def.name,
-                role.key()
-            ));
-        }
+        h.cfg_mut(role).model = Model::None;
+        notes.push(format!(
+            "{path} holds the agent `{}`, and spec-dna did not generate it: the role `{}` is none",
+            def.name,
+            role.key()
+        ));
     }
     notes
 }
 
-/// The model of the role `advisor` that `init` writes into a new configuration
-/// (design 0.8.1, D97). The default of the code stays `fable`, so a table with
-/// no row `advisor` means what it meant in 0.8.0.
-fn default_advisor_model(profile: Profile) -> Model {
-    match profile {
-        Profile::Lite | Profile::Standard => Model::None,
-        Profile::Strict => Model::Id("fable".into()),
-    }
-}
-
 /// The defaults of the harness for a new configuration of `profile`: level
-/// `lean`, the models of the table with the advisor of the profile, the deny
-/// rule for notebooks, the main model and the advisor of an existing
-/// `.claude/settings.json`, and no role over a file of the project. Returns
+/// `lean`, the models of the table, the deny rule for notebooks, the main model
+/// of an existing `.claude/settings.json`, and no role over a file of the
+/// project. Returns
 /// the harness and the reasons of the roles that are off.
-fn harness_defaults(
-    repo: &Repo,
-    existing: &[(String, String)],
-    profile: Profile,
-) -> (Harness, Vec<String>) {
+fn harness_defaults(repo: &Repo, existing: &[(String, String)]) -> (Harness, Vec<String>) {
     let mut h = Harness::new(Level::Lean);
-    h.cfg_mut(Role::Advisor).model = default_advisor_model(profile);
     let notebooks = repo
         .git
         .ls_files()
@@ -3045,9 +2966,6 @@ fn harness_defaults(
             h.efforts
                 .retain(|(k, _)| k.split('[').next().unwrap_or(k) != base);
             h.cfg_mut(Role::Orchestrator).model = Model::Id(m);
-        }
-        if let Some(m) = pick("advisorModel").filter(|m| !harness::is_haiku(m)) {
-            h.cfg_mut(Role::Advisor).model = Model::Id(m);
         }
     }
     let notes = apply_conflicts(&mut h, existing, false);
@@ -3081,8 +2999,6 @@ pub(crate) struct HarnessRun {
     level: Level,
     /// The first version of spec-dna that has the hooks of the configuration.
     hooks_version: &'static str,
-    /// True if the team has the advisor: the restart line then names it.
-    advisor: bool,
     pub(crate) plan: harness::Plan,
     notes: Vec<String>,
 }
@@ -3182,7 +3098,6 @@ pub(crate) fn harness_run(
     Ok(HarnessRun {
         level: new.level,
         hooks_version: harness::hooks_version(new),
-        advisor: new.on(Role::Advisor),
         plan,
         notes,
     })
@@ -3559,10 +3474,11 @@ fn harness_json(h: Option<&HarnessRun>, level: Level) -> String {
         .end()
 }
 
-const RESTART: &str = "Restart Claude Code. Then check: the header shows the main model, /advisor shows the advisor, and @ lists the agents.";
-/// The restart line of a team with no advisor.
-const RESTART_NO_ADVISOR: &str =
+const RESTART: &str =
     "Restart Claude Code. Then check: the header shows the main model, and @ lists the agents.";
+
+/// The error for a word `advisor=<model>` of question 13 (ADR 0062).
+const ADVISOR_WORD: &str = "the role `advisor` ended in 0.11.0, because Claude Code turns the advisor feature off on 2027-01-05; remove the word";
 
 /// The words that mark the note that names the layers that `settle` adds.
 const ADDED_LAYERS_MARK: &str = "has no layer for the type of a root, so `init` adds ";
@@ -4407,7 +4323,7 @@ fn ask(plan: &mut Plan, facts: &Facts, io: &mut Ask) -> Result<(), String> {
         plan.base = b.clone();
     }
 
-    io.say("    The agent harness is a team of models for Claude Code. lean writes the main model, `verifier`, `Explore`, `acceptor` (it comes with the skill `review`, and `lite` has none), the stage skills, `REVIEW.md`, up to 7 hooks and a model-team line in CLAUDE.md. It writes the advisor and `fallback-advisor` only when question 13 turns the advisor on.");
+    io.say("    The agent harness is a team of models for Claude Code. lean writes the main model, `verifier`, `Explore`, `acceptor` (it comes with the skill `review`, and `lite` has none), the stage skills, `REVIEW.md`, up to 7 hooks and a model-team line in CLAUDE.md.");
     io.say("    full also writes `implementer` and `code-simplifier`, and proposes the 11 skills, also the skills that are off by default (`spec-dna skill list` shows them). none writes nothing. The files are for Claude Code only.");
     for n in &plan.harness_notes {
         io.say(&format!("    {n}"));
@@ -4437,9 +4353,8 @@ fn ask(plan: &mut Plan, facts: &Facts, io: &mut Ask) -> Result<(), String> {
         let parts: Vec<String> = a.split_whitespace().map(str::to_string).collect();
         apply_parts(plan, &parts)?;
         io.say("    The main model sets the cost of each request.");
-        io.say("    The advisor reads the whole context at its own price each time that it is consulted, and the model-team line asks for a consult only in a change of class higher-risk. It is off by default (advisor=none), and on in the profile strict. In protocol 2 of the model-team measurement it gave no gain on the main measure at 1.49 times the cost (docs/dev/team-measurement-2.md). Write advisor=fable to turn it on. It needs Fable access, or `fallback-advisor` gives the advice.");
         io.say("    `verifier` and `Explore` run only when the main session uses them.");
-        io.say("    `none` turns a role off. Write advisor=<model>/<model of fallback-advisor> to set both.");
+        io.say("    `none` turns a role off.");
         let a = io.line(
             &Question::Models.prompt("Models (role=model[:effort] ...)"),
             &models_line(&plan.harness),
@@ -4806,7 +4721,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     if plan.harness_old.is_none() || was_none {
         // A configuration of level `none` holds no other key, so a new level
         // takes the fresh defaults. The level `none` stays the default.
-        let (h, notes) = harness_defaults(repo, &existing, plan.profile);
+        let (h, notes) = harness_defaults(repo, &existing);
         plan.harness = h;
         // The defaults have the profile `standard`: the profile of the plan
         // decides the text of a skill and the agent `acceptor` (design 0.8.0, D71
@@ -4873,7 +4788,6 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     settle_agents_skills(&mut plan);
     settle_evals(&mut plan);
     settle_approvals_hook(&mut plan);
-    settle_advisor(&mut plan);
     settle_report_hooks(&mut plan, !exists, own_agents);
     if exists
         && plan.graph == GraphChoice::Custom
@@ -4891,7 +4805,6 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     settle_agents_skills(&mut offered);
     settle_evals(&mut offered);
     settle_approvals_hook(&mut offered);
-    settle_advisor(&mut offered);
     settle_report_hooks(&mut offered, !exists, own_agents);
     let text = render(&plan);
     // spec-dna never writes a configuration that it cannot read.
@@ -4906,7 +4819,6 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     // The hook `protect-approvals` reads the folders of the `intent` layer, as
     // `check` reads them from this text.
     new_harness.intent_dirs = crate::lifecycle::intent_dirs(&parsed);
-    new_harness.no_change_class = parsed.change_policy == ChangePolicy::None;
     let mut changes = Vec::new();
     let old = std::fs::read_to_string(&cfg_path).ok();
     if old.as_deref() != Some(text.as_str()) {
@@ -5847,12 +5759,7 @@ fn report_harness(h: Option<&HarnessRun>, written: &[String]) {
     let Some(h) = h else { return };
     print_harness(h, false);
     if h.level != Level::None && h.plan.changes.iter().any(|c| written.contains(&c.path)) {
-        let line = if h.advisor {
-            RESTART
-        } else {
-            RESTART_NO_ADVISOR
-        };
-        println!("{line}");
+        println!("{RESTART}");
     }
 }
 
@@ -5902,8 +5809,7 @@ fn adapters_only(repo: &Repo, o: &Opts, cfg: &Config) -> Result<u8, Fatal> {
     };
     let hrun = match &cfg.harness {
         Some(h) => {
-            let mut h = h.clone();
-            h.no_change_class = cfg.change_policy == ChangePolicy::None;
+            let h = h.clone();
             plan_harness(
                 repo,
                 &h,
@@ -6525,7 +6431,7 @@ mod tests {
         let mut h = Harness::new(Level::Lean);
         assert_eq!(
             models_line(&h),
-            "orchestrator=opus:xhigh advisor=fable verifier=opus:high researcher=haiku:high helper=haiku"
+            "orchestrator=opus:xhigh verifier=opus:high researcher=haiku:high helper=haiku"
         );
         h.level = Level::Full;
         assert!(
@@ -6536,7 +6442,6 @@ mod tests {
         );
         let edits: Vec<String> = [
             "orchestrator=sonnet:inherit",
-            "advisor=opus/sonnet:high",
             "verifier=none",
             "researcher=inherit",
         ]
@@ -6546,7 +6451,7 @@ mod tests {
         let line = models_line(&h);
         assert!(
             line.starts_with(
-                "orchestrator=sonnet:inherit advisor=opus/sonnet:high verifier=none researcher=inherit:high helper=haiku"
+                "orchestrator=sonnet:inherit verifier=none researcher=inherit:high helper=haiku"
             ),
             "{line}"
         );
@@ -6569,7 +6474,11 @@ mod tests {
             ("verifier=", "the model is empty"),
             ("verifier=opus:ultra", "unknown effort `ultra`"),
             ("verifier=opus:", "unknown effort ``"),
-            ("advisor=opus/haiku:ultra", "unknown effort `ultra`"),
+            ("advisor=fable", "the role `advisor` ended in 0.11.0"),
+            (
+                "advisor=opus/sonnet:high",
+                "the role `advisor` ended in 0.11.0",
+            ),
         ] {
             let e = apply_models(&mut lean(), &[word.to_string()]).unwrap_err();
             assert!(e.contains(want), "{word}: {e}");
@@ -6585,8 +6494,6 @@ mod tests {
         }
         // The configuration rules apply to the result.
         for (word, want) in [
-            ("advisor=haiku", "cannot be \"haiku\""),
-            ("advisor=claude-haiku-4-5", "cannot be \"claude-haiku-4-5\""),
             ("orchestrator=none", "cannot be \"none\""),
             ("orchestrator=opus:max", "cannot be \"max\""),
         ] {
@@ -6595,10 +6502,10 @@ mod tests {
             let e = validate_harness(&h).unwrap_err();
             assert!(e.contains(want), "{word}: {e}");
         }
-        // The fallback agent can be haiku.
+        // The word of an old answer file has no effect.
         let mut h = lean();
-        apply_models(&mut h, &["advisor=opus/haiku".to_string()]).unwrap();
-        validate_harness(&h).unwrap();
+        apply_models(&mut h, &["advisor=none".to_string()]).unwrap();
+        assert_eq!(h, lean());
         // A suffix that is no effort belongs to the model id.
         let mut h = lean();
         apply_models(&mut h, &["verifier=vendor.model-v1:0".to_string()]).unwrap();
@@ -6615,6 +6522,7 @@ mod tests {
     fn an_agent_name_in_use_turns_off_its_role_only() {
         let own =
             |path: &str, name: &str| (path.to_string(), format!("---\nname: {name}\n---\nown\n"));
+        // `fallback-advisor` is no name of spec-dna since 0.11.0 (ADR 0062).
         let existing = vec![
             own(".claude/agents/mine.md", "verifier"),
             own(".claude/agents/fallback-advisor.md", "fallback-advisor"),
@@ -6622,10 +6530,8 @@ mod tests {
         ];
         let mut h = Harness::new(Level::Lean);
         let notes = apply_conflicts(&mut h, &existing, false);
-        assert_eq!(notes.len(), 3, "{notes:?}");
+        assert_eq!(notes.len(), 2, "{notes:?}");
         assert_eq!(h.cfg(Role::Verifier).model, Model::None);
-        assert_eq!(h.cfg(Role::Advisor).agent, Model::None);
-        assert!(h.cfg(Role::Advisor).model != Model::None);
         assert_eq!(h.cfg(Role::Implementer).model, Model::None);
         // For an existing configuration only the roles outside the level go.
         let mut h = Harness::new(Level::Lean);

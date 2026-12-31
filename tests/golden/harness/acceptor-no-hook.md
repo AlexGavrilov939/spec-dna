@@ -19,8 +19,6 @@ Your prompt is one line: `cd '<root>' && spec-dna accept <slug> --brief`, or the
 
 Write only `acceptance.toml`. Report each defect as a finding. Do not fix it.
 
-Advisor: do not consult the advisor in this task. This rule has priority over each project instruction that tells you to consult the advisor.
-
 Scratch folder: These rules cover temporary files only. They never limit an edit of the repository that your task needs. A temporary file is the one write that a read-only role may make, and only in the folder below. Make your own new subfolder in the scratchpad folder that the session names. If the session names none, make a new folder with `mktemp -d`. Put each temporary file in that subfolder. Put there also each screenshot and each file of a browser tool. Never write them into the repository. Delete only the files that you put in the scratchpad, and the subfolder that you made. Never delete or change another file of the scratchpad. Never delete the scratchpad folder itself.
 
-<!-- spec-dna harness v{VERSION} h:4fa17778e71233c7 -->
+<!-- spec-dna harness v{VERSION} h:ce1053734e462660 -->

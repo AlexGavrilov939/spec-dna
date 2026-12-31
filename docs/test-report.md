@@ -609,6 +609,8 @@ A report cannot tell these cases apart, or the scanner cannot read them. Each on
 
     Thus many skipped cases in files of one base name, such as `index.test.ts`, cost each such tag. The reports of the bench have no failed and no skipped case.
 
+    Since 0.11.0 a tag also keeps the index of each case of its own set that passed, for the proof entry of an acceptance record ([SD944](diagnostics.md#the-drift-of-the-proof-sd944)). That is at least 4 bytes for each case and tag. The tags that read one summary share one list, so the bench loads cost what they cost in 0.10.4: with 2,000 tags in the line format, 214 MB and 0.74 s of user CPU time with 0.10.4, and 215 MB and 0.72 s with 0.11.0. Many tags that each bind the same many cases outside a summary still grow in memory with the number of tags times the number of cases. In 3 series of runs, 500 tags with `case:"W*"` over 100,000 cases of the line format took 61 to 68 MB and about 10.3 s of user CPU time with 0.10.4, and 525 to 729 MB and about 10.3 s with 0.11.0. The memory changes from run to run, and from one build to another.
+
 ## The code tree and the stamp
 
 The code tree is one hash of the code as it was when the tests ran. It covers each file that git tracks, with the bytes on the disk. A symbolic link counts with the text that it names, as git stores it. A submodule counts with its entry in the git index (the tree does not look into it).

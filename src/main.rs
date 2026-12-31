@@ -1826,6 +1826,37 @@ fn skills_line(repo: &Repo) -> u32 {
         .map_or(1, |i| i as u32 + 1)
 }
 
+/// The line of the entry `advisor` of `[harness.roles]` in the text of
+/// `spec-dna.toml`: its key under `[harness.roles]`, or its table header. It
+/// is 1 for a dotted key of `[harness]`, an inline `roles` table and a missing
+/// file.
+fn advisor_line(repo: &Repo) -> u32 {
+    std::fs::read_to_string(repo.config_path()).map_or(1, |t| advisor_line_of(&t))
+}
+
+/// The line of the entry `advisor` in a text of `spec-dna.toml`, or 1.
+fn advisor_line_of(text: &str) -> u32 {
+    let unquote = |s: &str| s.replace(['"', '\''], "").replace(char::is_whitespace, "");
+    let mut table = String::new();
+    for (i, line) in text.lines().enumerate() {
+        let t = line.trim();
+        if t.starts_with("[[") {
+            table.clear();
+        } else if let Some(h) = t.strip_prefix('[') {
+            table = unquote(h.split(']').next().unwrap_or(""));
+            if table == "harness.roles.advisor" {
+                return i as u32 + 1;
+            }
+        } else if table == "harness.roles" && t.contains('=') {
+            let key = unquote(t.split('=').next().unwrap_or(""));
+            if key == "advisor" || key.starts_with("advisor.") {
+                return i as u32 + 1;
+            }
+        }
+    }
+    1
+}
+
 /// The objects of the field `binds` of `check --reports --json`: one for each
 /// full tag that names a requirement, in the order of the tags. The field
 /// `requirement` is first (design 0.8.1, D82, "Formats").
@@ -1861,12 +1892,7 @@ fn same_globs(a: &[String], b: &[String]) -> bool {
 /// `--reports` (`reports`), a key `[evidence] reports` that is not empty, and a
 /// report code that is on.
 fn reports_wanted(cfg: &config::Config, reports: bool) -> bool {
-    reports
-        && !cfg.evidence_reports.is_empty()
-        && diag::Code::REPORT_CODES
-            .iter()
-            .chain([&diag::Code::ProofNotReliable])
-            .any(|c| !cfg.is_off(*c))
+    reports && accept::reports_on(cfg)
 }
 
 /// True if a code that reads the `covers:` tags is on.
@@ -2366,6 +2392,19 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         .new
         .extend(std::iter::repeat_n(true, report.diags.len()));
     outcome.head.append(&mut report.diags);
+    // SD944 reads the binds of the reports, so it runs only with `--reports`. A
+    // record in the diff is new, so each finding is new. `apply_severity` reads
+    // the severity of the root of the record.
+    if reads.is_some()
+        && !cfg.is_off(diag::Code::ProofDrifted)
+        && let Some(diff) = &diff
+    {
+        let cases = reads.as_ref().map_or(&[][..], |r| &r.cases[..]);
+        let found = accept::proof_drift_diags(repo, &cfg, head, life, diff, cases)?;
+        let found = check::apply_severity(&cfg, found);
+        outcome.new.extend(std::iter::repeat_n(true, found.len()));
+        outcome.head.extend(found);
+    }
     if let (Some(life), Some(rev)) = (life, &change_base) {
         // SD645 does not report a roll-up document whose text a change that this
         // diff finished edited: the new pins are the work of `finish` (D52).
@@ -2539,6 +2578,27 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         };
         for d in head_su {
             let is_new = !base_has(&base_su, &d);
+            outcome.head.push(d);
+            outcome.new.push(is_new);
+        }
+    }
+    // SD508: the entry `advisor` of `[harness.roles]` names a model (ADR 0062).
+    // It reads the configuration only, so the base findings use the base one.
+    if let Some(h) = cfg
+        .harness
+        .as_ref()
+        .filter(|_| !cfg.is_off(diag::Code::AdvisorConfigured))
+    {
+        let line = advisor_line(repo);
+        let head_ad = check::apply_severity(&cfg, check::advisor_configured(h, line));
+        let base_ad: Vec<_> = match base_harness(repo, &base_snap)? {
+            Some(bh) if use_base => {
+                check::apply_severity(base_cfg, check::advisor_configured(&bh, line))
+            }
+            _ => Vec::new(),
+        };
+        for d in head_ad {
+            let is_new = !base_has(&base_ad, &d);
             outcome.head.push(d);
             outcome.new.push(is_new);
         }
@@ -5665,12 +5725,7 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     head.covers = evidence::load(repo, &cfg, None, true)?;
     // Step 5.1: the test reports, when `[evidence] reports` is set and a report
     // code is on.
-    let reads = if !cfg.evidence_reports.is_empty()
-        && diag::Code::REPORT_CODES
-            .iter()
-            .chain([&diag::Code::ProofNotReliable])
-            .any(|c| !cfg.is_off(*c))
-    {
+    let reads = if accept::reports_on(&cfg) {
         let r = report::read(repo, &cfg)?;
         evidence::bind_covers(&repo.root, &mut head.covers, &r);
         Some(r)
@@ -5721,6 +5776,32 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                 .map_err(Fatal::Io)?
     {
         eprintln!("note: {note}");
+    }
+    // The note of the drift of the proof (SD944). It stops nothing. The binds of
+    // the reports are in `head`, so the note needs the reports. It is off only
+    // where SD944 is off for the project and for each root.
+    if reads.is_some()
+        && !cfg.is_off(diag::Code::ProofDrifted)
+        && let Some(f) = &facts
+        && let acceptance::RecordFile::Text(text) = &f.record
+        && let Ok(rec) = record::Record::parse(text)
+        && let changes = change::collect(&head)
+        && let Some(ch) = changes.iter().find(|c| c.dir == folder)
+    {
+        let cases = reads.as_ref().map_or(&[][..], |r| &r.cases[..]);
+        let now = accept::proof_entries(
+            &cfg,
+            ch,
+            &head,
+            base.as_ref(),
+            diff.as_ref(),
+            &changes,
+            cases,
+        );
+        let at = format!("{folder}/{}", record::FILE_NAME);
+        for (_, m) in accept::proof_drift(&rec, &now, &at) {
+            eprintln!("note: {m}");
+        }
     }
     let accept_on = acceptance::need_on(&cfg, &repo.git, base_rev.as_deref()).map_err(Fatal::Io)?;
     // The roll-up compares with the tree before the commit that added the plan
@@ -6492,19 +6573,56 @@ fn change_facts(
     Ok(())
 }
 
-/// The model id of the role `advisor`, if the harness has the role on.
+/// The model id that prices the advisor calls of a past session (ADR 0062). It
+/// is the model that 0.10.4 used: the entry `advisor`, or `fable` when the file
+/// has no entry. The level `none`, and the entry `none` or `inherit`, give
+/// none.
 fn advisor_model(cfg: &config::Config) -> Option<String> {
-    let role = harness::Role::Advisor;
-    let h = cfg.harness.as_ref().filter(|h| h.on(role))?;
-    match &h.cfg(role).model {
-        harness::Model::Id(model) => harness::model_id(model),
-        _ => None,
-    }
+    let h = cfg.harness.as_ref()?;
+    harness::model_id(h.written_advisor_model()?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_line_of_the_advisor_entry_follows_its_form() {
+        let at = |text: &str| advisor_line_of(text);
+        // A key under `[harness.roles]`, bare or quoted, or a dotted key.
+        assert_eq!(
+            at("[harness.roles]\nverifier = {}\nadvisor = { x = 1 }\n"),
+            3
+        );
+        assert_eq!(at("[harness.roles]\n\"advisor\" = { x = 1 }\n"), 2);
+        assert_eq!(at("[harness.roles]\nadvisor.claude-code = \"opus\"\n"), 2);
+        // The table form, bare or quoted.
+        assert_eq!(
+            at("[harness]\nlevel = \"lean\"\n\n[harness.roles.advisor]\nclaude-code = \"opus\"\n"),
+            4
+        );
+        assert_eq!(
+            at(
+                "[harness]\nlevel = \"lean\"\n[harness.roles.\"advisor\"]\nclaude-code = \"opus\"\n"
+            ),
+            3
+        );
+        assert_eq!(
+            at("\n[ harness.roles.'advisor' ]\nclaude-code = \"opus\"\n"),
+            2
+        );
+        // The key `advisor` of the entry `acceptor` is another thing.
+        assert_eq!(at("[harness.roles.acceptor]\nadvisor = true\n"), 1);
+        // A dotted key of `[harness]` and an inline `roles` table: line 1.
+        assert_eq!(
+            at("[harness]\nroles.advisor = { claude-code = \"opus\" }\n"),
+            1
+        );
+        assert_eq!(
+            at("[harness]\nroles = { advisor = { claude-code = \"opus\" } }\n"),
+            1
+        );
+    }
 
     /// The part of `docs/diagnostics.md` under the heading "Files that SD503
     /// counts", up to the next heading.

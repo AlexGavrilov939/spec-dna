@@ -25,7 +25,7 @@ macro_rules! codes {
 
         impl Code {
             pub const ALL: &[Code] = &[$(Code::$variant),*];
-            /// The codes of the test reports (SD613 to SD617, SD621 to SD624 and SD626). They
+            /// The codes of the test reports (SD613 to SD617, SD621 to SD624, SD626 and SD944). They
             /// run only with `[evidence] reports`.
             pub const REPORT_CODES: &[Code] = &[
                 Code::ReportMissing,
@@ -38,6 +38,7 @@ macro_rules! codes {
                 Code::TagAboveGroup,
                 Code::RequirementFailed,
                 Code::TagFileWithoutReport,
+                Code::ProofDrifted,
             ];
             /// The codes of the proof levels and the proof debt (SD618 to
             /// SD620). SD618 and SD619 run on a marker `proof-owed`, and SD620
@@ -98,6 +99,7 @@ codes! {
     HarnessSettingsInvalid = "SD505", "harness-settings-invalid", Error, "Make .claude/settings.json valid JSON, with the value types that the message names. spec-dna cannot check the harness settings in a file that it cannot read.";
     EvalsInvalid = "SD506", "evals-invalid", Error, "Fix the eval file as the message says. The message names the key of the broken rule. If `check.sh` is absent, add it to [evals] dir. `spec-dna eval run` reads the same files, and it stops with exit code 3 on the same error.";
     SkillUnproven = "SD507", "skill-unproven", Warning, "Measure the skill with `spec-dna eval pack` and `spec-dna eval run --ab <skill>`, and commit the result file of `<[evals] dir>/results`. `spec-dna eval verdict` prints the verdict of each skill. As an alternative, remove the skill from `skills` in [harness], and run `spec-dna init --reconfigure`.";
+    AdvisorConfigured = "SD508", "advisor-configured", Warning, "Run `spec-dna upgrade` to remove the advisor files and key that spec-dna 0.10.4 wrote. Then remove the entry `advisor` from `[harness.roles]` in spec-dna.toml. Claude Code turns the advisor feature off on 2027-01-05.";
     TokenUnresolved = "SD601", "token-unresolved", Warning, "Check the id. A bare token that names no document can be a typo, or plain text such as a ticket number.";
     AnchorMissing = "SD602", "anchor-missing", Warning, "Link to an existing heading anchor or requirement key.";
     CrossRepoUnpinned = "SD603", "cross-repo-unpinned", Warning, "A cross-repository reference resolves only against a pinned index of that repository. spec-dna does not support this yet.";
@@ -188,6 +190,7 @@ ApproverAgent = "SD926", "approver-agent", Warning, "Remove the address from `[c
     DeviationUnresolved = "SD940", "deviation-unresolved", Warning, "A `spec` deviation needs a way to fix the difference. Write `Delta: <verb> <doc-id>#<key>` that names a line of the delta of the spec, or `Follow-up: <slug>` that names a change folder of the tree.";
     DeviationIdRepeated = "SD942", "deviation-id-repeated", Warning, "A plan that a commit added before the pin 0.8.0 repeats the id of an item of `Deviations`. SD939 keeps the meaning of 0.7.1 for such a plan, but the brief gives the acceptor each item, and the record takes one `[[deviation]]` entry for each id (SD928). The builder gives each item its own id and commits. The acceptor does not edit the plan.";
     ApprovedEdited = "SD943", "approved-edited", Warning, "The body of an approved artifact differs from the text that its approval approved. Set the artifact to `draft` in a commit, then approve it again with an approval commit, or put the text back. With the setting `approval` at `base`, set it to `draft` in a pull request, merge it, and approve it again in a later pull request. A task box, a `Skip:` label, an `Actual:` label, the prose of the sections `Deviations` and `Lessons`, the destination of a link, and line ends, blank lines and spaces that change nothing that a command reads are free edits.";
+    ProofDrifted = "SD944", "proof-drifted", Warning, "A `[[proof]]` entry of the record holds the count and the hash of the names of the bound cases that passed when `accept` ran, and the tree binds other cases now. The message gives both counts. The test reports hold the names. If the change of the cases is meant, ignore this warning. Else delete the record, commit, and run `spec-dna accept <slug> --brief` again: a second `accept` on the record keeps its old proof entries, and `spec-dna next` shows no acceptor step for a record that is accepted. SD944 reads a record of the new form only, and only with `check --reports`, a `[evidence] reports` key and a code that reads the reports on: a code of the group `reports` other than SD944, or SD620.";
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -351,9 +354,9 @@ mod tests {
             );
             // Codes from 600 up are warnings. SD702 became an error by a decision at
             // checkpoint 2. SD507 is a warning, because ADR 0016 says that it is
-            // never an error.
-            let is_warning =
-                (c.code().as_bytes()[2] >= b'6' && c.code() != "SD702") || c.code() == "SD507";
+            // never an error. SD508 is a new rule, so it is a warning (ADR 0003).
+            let is_warning = (c.code().as_bytes()[2] >= b'6' && c.code() != "SD702")
+                || matches!(c.code(), "SD507" | "SD508");
             assert_eq!(
                 is_warning,
                 c.severity() == Severity::Warning,

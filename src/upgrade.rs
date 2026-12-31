@@ -18,7 +18,7 @@ use crate::diag::{Diag, Severity};
 use crate::evidence::{self, Cover};
 use crate::finish;
 use crate::git::Git;
-use crate::harness::{self, Level, Mode, Model, Role};
+use crate::harness::{self, Level, Mode, Role};
 use crate::init::{self, Adapter, HOOK_FILES};
 use crate::json::{self, Obj};
 use crate::layer::Keep;
@@ -162,10 +162,6 @@ fn unmarked_roles_of(texts: &HashMap<String, String>, old: &OldConfig) -> BTreeS
 /// True if the configuration generates the agent file of the role.
 fn generates(h: &harness::Harness, role: Role) -> bool {
     h.on(role)
-        && match role {
-            Role::Advisor => h.cfg(role).agent != Model::None,
-            _ => true,
-        }
 }
 
 /// A conflict that `init` reports as a usage error stops `upgrade` with exit
@@ -1007,46 +1003,11 @@ pub fn report(tree: &Tree, plan: &Plan, proof: &Proof) -> Result<Report, Fatal> 
             init::typos_note(&read)
                 .into_iter()
                 .chain(init::test_hook_notes(&read))
-                .chain(advisor_rule_note(&read, &plan.writes))
                 .chain(plan.notes.iter().cloned())
                 .chain(plan.docs.kept_links.iter().map(|k| k.note()))
                 .collect()
         },
     })
-}
-
-/// The text of the advisor rule that the model-team line of `CLAUDE.md` and the
-/// team page of 0.8.1 hold. A file that has it holds the rule of 0.8.1.
-pub(crate) const ADVISOR_RULE: &str = "only in a change of class `higher-risk`";
-
-/// The one note for a change of the advisor rule. `writes` is the final text of
-/// each file that the plan writes, and `read` gives the text of a file now. A
-/// file that is in the project and has the advisor rule of 0.8.1 only after the
-/// plan holds an older rule: the model-team line asked for a consult in each
-/// change. The plan changes no key and no role, so a project with no advisor has
-/// no file of this kind.
-fn advisor_rule_note(
-    read: &dyn Fn(&str) -> Option<String>,
-    writes: &BTreeMap<String, String>,
-) -> Option<String> {
-    let files: Vec<&str> = writes
-        .iter()
-        .filter(|(path, text)| {
-            text.contains(ADVISOR_RULE) && read(path).is_some_and(|old| !old.contains(ADVISOR_RULE))
-        })
-        .map(|(path, _)| path.as_str())
-        .collect();
-    if files.is_empty() {
-        return None;
-    }
-    Some(format!(
-        "the advisor rule changed in {}: the text that spec-dna writes there now asks for a consult of the advisor only in a change of class `higher-risk`. Before, it asked for one in each change. The rule is text: no gate checks it. The role `advisor` and the key `advisorModel` stay",
-        files
-            .iter()
-            .map(|f| format!("`{f}`"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    ))
 }
 
 /// The most paths that the note about the old version names.
@@ -2371,56 +2332,8 @@ mod tests {
         out
     }
 
-    fn writes_of(files: &[(&str, &str)]) -> BTreeMap<String, String> {
-        files
-            .iter()
-            .map(|(p, t)| (p.to_string(), t.to_string()))
-            .collect()
-    }
-
-    const OLD_LINE: &str = "Model team: opus builds. Consult the advisor before you choose an approach, before you say that a task is done, and when the same error occurs twice. ";
-    const NEW_LINE: &str = "Model team: opus builds. Consult the advisor only in a change of class `higher-risk` (the `class` of its `intent.md`): before you choose an approach. ";
-
-    #[test]
-    fn the_advisor_rule_note_names_each_file_that_changes_its_rule() {
-        let old: HashMap<&str, &str> = HashMap::from([
-            ("CLAUDE.md", OLD_LINE),
-            ("AGENTS.md", OLD_LINE),
-            (
-                ".claude/agents/model-team.md",
-                "At each consult, the advisor reads the whole context.",
-            ),
-        ]);
-        let read = |p: &str| old.get(p).map(|t| t.to_string());
-        let writes = writes_of(&[
-            ("CLAUDE.md", NEW_LINE),
-            ("AGENTS.md", NEW_LINE),
-            (".claude/agents/model-team.md", NEW_LINE),
-            (".claude/skills/spec-dna/SKILL.md", "no rule here"),
-        ]);
-        let note = advisor_rule_note(&read, &writes).expect("a note");
-        assert!(note.starts_with("the advisor rule changed in `.claude/agents/model-team.md`, `AGENTS.md`, `CLAUDE.md`: "), "{note}");
-        assert!(!note.contains('\n'), "{note}");
-    }
-
-    #[test]
-    fn the_advisor_rule_note_is_silent_when_the_rule_stays_or_the_file_is_new() {
-        // A file that has the rule already: the second run changes nothing.
-        let read = |p: &str| (p == "CLAUDE.md").then(|| NEW_LINE.to_string());
-        assert!(advisor_rule_note(&read, &writes_of(&[("CLAUDE.md", NEW_LINE)])).is_none());
-        // A new file has no older rule.
-        let none = |_: &str| None;
-        assert!(advisor_rule_note(&none, &writes_of(&[("CLAUDE.md", NEW_LINE)])).is_none());
-        // A text with no advisor rule, such as a project with no advisor.
-        let old = |_: &str| Some(OLD_LINE.to_string());
-        assert!(
-            advisor_rule_note(
-                &old,
-                &writes_of(&[("CLAUDE.md", "Model team: opus builds. ")])
-            )
-            .is_none()
-        );
-    }
+    /// The agent file of the advisor, which 0.11.0 removes (ADR 0062).
+    const FALLBACK: &str = ".claude/agents/fallback-advisor.md";
 
     const OWN_AGENT: &str = "---\nname: verifier\ndescription: My own.\n---\nMine.\n";
 
@@ -2428,7 +2341,8 @@ mod tests {
     fn lean_checker_goes_and_verifier_comes() {
         let c = case(&["harness-lean"]);
         let p = plan_of(&c);
-        assert_eq!(p.removes, [".claude/agents/checker.md"]);
+        // The agent of the advisor goes too (ADR 0062).
+        assert_eq!(p.removes, [".claude/agents/checker.md", FALLBACK]);
         assert!(p.writes.contains_key(".claude/agents/verifier.md"));
         let v = &p.writes[".claude/agents/verifier.md"];
         assert!(v.starts_with("---\nname: verifier\n"), "{v}");
@@ -2443,21 +2357,21 @@ mod tests {
         let p = plan_of(&c);
         // The adapters of 0.6 (both instruction files, the skill), `verifier`
         // and the team page, which names it. The marker of each other agent
-        // file has the version, so `Explore` and `fallback-advisor` change.
-        // `.claude/settings.json` has the hooks of 0.5 already.
+        // file has the version, so `Explore` changes. `.claude/settings.json`
+        // has the hooks of 0.5 already, and it loses `advisorModel`.
         assert_eq!(
             paths(&p.writes),
             [
                 ".claude/agents/Explore.md",
-                ".claude/agents/fallback-advisor.md",
                 ".claude/agents/model-team.md",
                 ".claude/agents/verifier.md",
+                ".claude/settings.json",
                 ".claude/skills/spec-dna/SKILL.md",
                 "AGENTS.md",
                 "CLAUDE.md",
             ]
         );
-        assert_eq!(p.removes, [".claude/agents/checker.md"]);
+        assert_eq!(p.removes, [".claude/agents/checker.md", FALLBACK]);
         assert!(p.request_bytes > 0);
     }
 
@@ -2467,7 +2381,11 @@ mod tests {
         let p = plan_of(&c);
         assert_eq!(
             p.removes,
-            [".claude/agents/checker.md", ".claude/agents/spec-writer.md"]
+            [
+                ".claude/agents/checker.md",
+                FALLBACK,
+                ".claude/agents/spec-writer.md"
+            ]
         );
         assert!(p.writes.contains_key(".claude/agents/verifier.md"));
         // The code simplifier is off (D139), and the new parts are off.
@@ -2496,10 +2414,10 @@ mod tests {
             paths(&p.writes),
             [
                 ".claude/agents/Explore.md",
-                ".claude/agents/fallback-advisor.md",
                 ".claude/agents/implementer.md",
                 ".claude/agents/model-team.md",
                 ".claude/agents/verifier.md",
+                ".claude/settings.json",
                 ".claude/skills/spec-dna/SKILL.md",
                 "AGENTS.md",
                 "CLAUDE.md",
@@ -2523,7 +2441,7 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        for name in ["Explore", "fallback-advisor", "implementer"] {
+        for name in ["Explore", "implementer"] {
             let path = format!(".claude/agents/{name}.md");
             let old = text(&c.blobs, &path);
             assert_ne!(old, p.writes[&path], "{name}");
@@ -2566,7 +2484,7 @@ mod tests {
     fn an_edited_checker_stays_and_gives_sd501_only() {
         let c = case(&["harness-lean", "harness-edited"]);
         let p = plan_of(&c);
-        assert!(p.removes.is_empty(), "{:?}", p.removes);
+        assert_eq!(p.removes, [FALLBACK]);
         assert!(p.writes.contains_key(".claude/agents/verifier.md"));
         assert!(
             p.kept
@@ -2613,7 +2531,7 @@ mod tests {
         let after = applied(&c, &p);
         assert_eq!(text(&after, ".claude/agents/verifier.md"), OWN_AGENT);
         // The unedited generated `checker.md` still goes: spec-dna wrote it.
-        assert_eq!(p.removes, [".claude/agents/checker.md"]);
+        assert_eq!(p.removes, [".claude/agents/checker.md", FALLBACK]);
         assert_eq!(findings(&after, &c.fin), []);
     }
 
@@ -2629,7 +2547,8 @@ mod tests {
         assert!(roles.is_empty(), "{roles:?}");
         let p = plan_of(&c);
         assert!(p.kept.is_empty(), "{:?}", p.kept);
-        // At level full, the advisor, the researcher and the implementer are.
+        // At level full, the researcher and the implementer are. The agent
+        // `fallback-advisor` is no role file since 0.11.0 (ADR 0062).
         let c = with_files(
             &["harness-full"],
             &[
@@ -2641,14 +2560,10 @@ mod tests {
             ],
         );
         let roles = c.tree.with(|t| unmarked_roles(t, &c.old)).unwrap();
-        assert_eq!(
-            roles,
-            BTreeSet::from(["advisor".to_string(), "implementer".to_string()])
-        );
+        assert_eq!(roles, BTreeSet::from(["implementer".to_string()]));
         let p = plan_of(&c);
-        assert_eq!(p.kept.len(), 2, "{:?}", p.kept);
+        assert_eq!(p.kept.len(), 1, "{:?}", p.kept);
         let h = c.fin.harness.as_ref().unwrap();
-        assert_eq!(h.cfg(Role::Advisor).agent, harness::Model::None);
         assert!(!h.on(Role::Implementer));
         assert!(!p.writes.contains_key(".claude/agents/implementer.md"));
         assert!(!p.writes.contains_key(".claude/agents/fallback-advisor.md"));
@@ -2665,7 +2580,7 @@ mod tests {
             )],
         );
         let p = plan_of(&c);
-        assert!(p.removes.is_empty(), "{:?}", p.removes);
+        assert_eq!(p.removes, [FALLBACK]);
         assert!(!p.writes.contains_key(".claude/agents/checker.md"));
         assert!(
             p.kept
@@ -2737,10 +2652,10 @@ mod tests {
     }
 
     #[test]
-    fn a_source_of_0_6_removes_nothing() {
+    fn a_source_of_0_6_removes_only_the_agent_of_the_advisor() {
         let c = case(&["harness-lean"]);
         let from_new = c.tree.with(|t| plan_files(t, &c.fin, false)).unwrap();
-        assert!(from_new.removes.is_empty());
+        assert_eq!(from_new.removes, [FALLBACK]);
         assert!(from_new.writes.contains_key(".claude/agents/verifier.md"));
     }
 

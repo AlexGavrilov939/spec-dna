@@ -222,6 +222,7 @@ spec-dna check [--base <rev>] [--all] [--lint] [--staged] [--reports]
   - a tag with a weak bind (SD621, with `--all` and for a change that the diff finishes);
   - a tag above a group, which binds no case (SD623, a warning);
   - a test file with a full tag that no report names (SD626, a warning). In the diff mode, it is new where the diff touches the file;
+  - a record of the new form whose `[[proof]]` count or hash differs from the cases that the tree binds now, for a record that the diff adds or changes (SD944, a warning);
   - a requirement of a finished change that passed fewer times than `[evidence] reliable-runs`, when `[evidence] reliable-for` covers the change (SD620).
 
   `check` reports SD624 with `--all`. In the diff mode, it reports SD624 where the diff adds or changes the requirement itself, or touches the test or the tag. A rule for the group `reports`, or for SD624, lowers the severity of SD624.
@@ -1274,7 +1275,8 @@ result = "pending"
 [[proof]]
 requirement = "requirements/valves/closing#sensor-timeout"
 state = "tagged"                 # reliable, passed-once, verified, tagged, owed or none
-cases = []
+count = 0                        # the number of the bound cases that passed
+hash = "6394ce7293274888"        # the hash of their names; the value here is the hash of no name
 
 [[invariant]]                    # one for each item of Invariants, with [change] invariants
 id = "rules/safety#valve-closed-on-fault@a1b2c3d4e5f60718"
@@ -1324,10 +1326,10 @@ text = "The constant TIMEOUT has no unit in its name."
 - `tree` is the hash of the content of `paths` only. It has one line `<mode> <object id>\t<path>` for each path, or `absent\t<path>` for a path that the tree does not have. An edit of a path of `paths` changes the hash. A Markdown edit that `paths` does not list, and a change to another path, change nothing.
 
   A document path gets its entry from the same reader as a code path. This reader uses the git index. Where the file on disk differs from the index, it uses the object id of the file on disk. `check --staged` reads the index alone. The filter of the code tree does not apply to a document path.
-- `[[proof]]` lists the requirements that the change adds or changes (the requirements of SD916), with their proof state ([config.md](config.md#proof-levels-and-the-proof-debt)). A requirement that is not in the tree yet, such as the target of an `ADD` line, has the state of its `covers:` tags. A change with no delta lists the requirements whose hash differs from the base.
+- `[[proof]]` lists the requirements that the change adds or changes (the requirements of SD916), with their proof state ([config.md](config.md#proof-levels-and-the-proof-debt)). Each entry holds the `count` of the different names of the bound cases that passed in at least one report, for each full tag of the requirement, and one `hash` of those names ([ADR 0059](adr/0059-proof-entries-hold-a-count-and-a-hash.md)). A parametrized test with 3 cases gives a count of 3. A rerun that repeats some cases, a second report of the same cases and the order of the reports change nothing, and 2 bound cases with one name count once. The entry does not hold the names, so for one requirement and one state its size grows only with the digits of the count. The hash is the first 8 bytes of SHA-256 over the line `spec-dna-cases 1` and one line `<n>:<name>` for each name, sorted by bytes, where `<n>` is the length of the name in bytes. The names are in the test reports. A record of the older form lists the names in `cases`: the reader accepts that form and reads it as before, and the archive keeps its bytes. An entry with `cases` and also `count` or `hash`, or with only one of `count` and `hash`, gives SD928. `check --reports` compares the count and the hash with the cases that the tree binds now ([SD944](diagnostics.md#the-drift-of-the-proof-sd944), a warning). To record the new cases, delete the record, commit, and run `spec-dna accept <slug> --brief` again. 0.10.4 does not read the new form: SD928 of 0.10.4 names the unknown key `count`, so a tree that pins 0.10.4 cannot read a record of 0.11.0. Run the pinned 0.10.4 only on trees that hold records of the old form, or upgrade. A requirement that is not in the tree yet, such as the target of an `ADD` line, has the state of its `covers:` tags. A change with no delta lists the requirements whose hash differs from the base.
 - `[[invariant]]` and `[[deviation]]` start with the value `pending`. The `id` of an invariant is the item of the spec, with its hash. The `text` of a deviation is the text of the plan item with each run of white space as one space. SD938 reports an item that the record does not answer, with the same pin or the same text. An answer `violated` or a verdict `rejected` with `result = "accepted"` is SD928. A second run adds no second entry for an item.
 - With `--session`, `session` is the value. Without it, or with an empty value, it is `unknown`. `agent` is always `unknown`, also in a follow-up entry: no tool gives a subagent its agent id, so the command has no `--agent` option. `transcript --cost` ties an acceptor entry and a follow-up entry to the change by their `session` ([transcript.md](transcript.md#changes)).
-- A second run adds one `[[acceptor]]` entry, with the same roles or others, and keeps each other byte of the file. A record of format 1 gets no new entry: the command refuses, and the message says to delete the record and accept again. It prints `acceptor: <n>`: write this number as `acceptor` in each of your attempts and findings.
+- A second run adds one `[[acceptor]]` entry, with the same roles or others, and keeps each other byte of the file. With the reports, it first prints one `note:` line on stderr for each requirement whose `[[proof]]` entry differs from the cases that the tree binds now (SD944; it prints none where SD944 is off for the project and for each root). It keeps the old `[[proof]]` entries: a second run does not clear the drift. A record of format 1 gets no new entry: the command refuses, and the message says to delete the record and accept again. It prints `acceptor: <n>`: write this number as `acceptor` in each of your attempts and findings.
 - If the code changed since the record (the `scope`, the `paths` or the `tree` differ), the command refuses: delete the record and accept again. An uncommitted `acceptance.toml` alone is no refusal.
 - The compare of `accept` is exact. A record of [merged work](diagnostics.md#the-record-of-merged-work) can be fresh for `finish` after a base commit changed a listed path. `accept` then still refuses a second entry. The message says that the record is fresh for `finish`, and that a new entry needs a new record.
 
@@ -1394,7 +1396,7 @@ No other table is valid.
 
 The output of the skeleton form is `wrote <path>`, then `acceptor: <n>`, then a line `next:`. With `--json`: `{"slug", "path", "acceptor", "roles", "session", "created"}`. With `--brief --json`: `{"slug", "roles", "brief", "text"}`, where `brief` is the hash. The field `roles` is an array of strings: the sorted roles of the entry.
 
-What the record does not prove. `session` and `agent` are claims, so the record cannot show that the acceptor is not the builder. It cannot show that the acceptor read the brief, or that it tried hard. The table `[[proof]]` is a snapshot of the proof states when `accept` ran: no check compares it with the proof states at `finish`. The trust comes from the person who acknowledges the record and from the evals of the skill.
+What the record does not prove. `session` and `agent` are claims, so the record cannot show that the acceptor is not the builder. It cannot show that the acceptor read the brief, or that it tried hard. The table `[[proof]]` is a snapshot of the proof states when `accept` ran: no check compares the states with the proof states at `finish`. SD944 compares the count and the hash of the cases, as a warning ([diagnostics.md](diagnostics.md#the-drift-of-the-proof-sd944)). The trust comes from the person who acknowledges the record and from the evals of the skill.
 
 The exit codes are:
 
@@ -1689,6 +1691,8 @@ spec-dna finish <slug> [--holds <id>]... [--dry-run] [--base <rev>] [--json]
     Step 5.4 is the check of the evidence. A requirement that has a tag also needs a bound test case that passed in the reports (SD617). With `[evidence] reliable-for`, a requirement of a covered change can pass fewer times than `[evidence] reliable-runs`. Such a requirement stops step 5.4 with SD620 ([Proof levels and the proof debt](config.md#proof-levels-and-the-proof-debt)).
 
     A test file with a tag that no report names (SD626) and a tag above a group (SD623) give a note with the word warning. They stop step 5 only where a rule makes them an error.
+
+    With the reports, `finish` also prints one note for each requirement whose `[[proof]]` entry in the record differs from the cases that the tree binds now (SD944). It stops nothing, and it prints none where SD944 is off for the project and for each root.
 
     A proof debt (`proof-owed`) is no evidence for SD916, SD617 and SD620. Run the tests and `spec-dna evidence stamp` before `finish`, in the same checkout ([Test reports](test-report.md)). The steps are off in `lite`.
 7. Steps 5.2 and 5.5: the acceptance record ([accept](#accept)). They run in `standard` and `strict`, and in `lite` only with a rule that turns the group `acceptance` on. A change needs a record when both of these conditions are true ([diagnostics.md](diagnostics.md#the-acceptance-record-sd927-to-sd935)):
@@ -2636,7 +2640,7 @@ The runner excludes an attempt that the API refuses (401, 403, 429, a 5xx status
 
 ### eval run --arms
 
-`eval run --arms <arm>[,<arm>[,<arm>]] [<id>...]` runs the plain evals of `[evals] dir` in 1 to 3 harness arms ([ADR 0030](adr/0030-harness-arms-time-record-and-verdict-floor.md)). With 1 arm, each wave runs each eval once in that arm, so the arms of one eval can run as separate commands. An arm is `none`, `lean`, `lean-no-advisor`, `full` or `project`. The runner writes the harness of the arm into the copy of each run.
+`eval run --arms <arm>[,<arm>[,<arm>]] [<id>...]` runs the plain evals of `[evals] dir` in 1 to 3 harness arms ([ADR 0030](adr/0030-harness-arms-time-record-and-verdict-floor.md)). With 1 arm, each wave runs each eval once in that arm, so the arms of one eval can run as separate commands. An arm is `none`, `lean`, `lean-no-advisor`, `full` or `project`. Since 0.11.0, `lean-no-advisor` writes the same files as `lean`, because no harness has an advisor. The runner writes the harness of the arm into the copy of each run.
 
 It also passes `--model` and `--effort` of the orchestrator of `lean` to each arm, also `project`. It runs in waves: wave `r` runs each eval once in each arm, and the order of the arms rotates by `(eval index + r) mod arms`. It writes `<[evals] dir>/results/arms-<time>.json`, with one side for each arm of each eval and run.
 
@@ -2968,7 +2972,7 @@ One `next:` line follows the command. SD503 does not count `spec-dna.toml` when 
 
 In that case the line says that the commit can also hold other work. The file `spec-dna.toml` can have other edits, or the project can be at 0.5 or earlier. Then the line says that the commit goes in a pull request of its own. A plan that leaves `spec-dna.toml` as it is has no `next:` line.
 
-If the plan writes a file that holds an older advisor rule, one `note:` line names the files and the new rule. The new rule is that the model-team line and the team page ask for a consult only in a change of class `higher-risk`. The plan changes no role and no key, and a second run prints no such line. The project can run the pre-commit hook `typos` with no setting for the hashes of the markers and of the acceptance records. Then a `note:` line follows ([init.md](init.md#spell-checkers)).
+The advisor role ended in 0.11.0 ([ADR 0062](adr/0062-the-advisor-role-leaves-the-product.md)). The plan writes each generated file again without its advisor text. It removes `.claude/agents/fallback-advisor.md` when its marker shows no hand edit, and it keeps an edited file, and a file with no marker, with a `kept` line. It removes `advisorModel` from `.claude/settings.json` when the value is the one that 0.10.4 wrote, and it keeps another value with a `kept` line ([harness.md](harness.md#generated-files)). At the level `none`, it removes none of these. It leaves `spec-dna.toml` as it is, so the warning SD508 stays until you remove the entry `advisor`. Run `upgrade` before you remove it ([diagnostics.md](diagnostics.md#adapters-harness-configuration-and-evals-sd501-to-sd508)). A second run changes none of these files. The project can run the pre-commit hook `typos` with no setting for the hashes of the markers and of the acceptance records. Then a `note:` line follows ([init.md](init.md#spell-checkers)).
 
 `upgrade` can print 5 more `note:` lines. Each reads the committed tree (`HEAD`), and `upgrade` edits no file for them. A second run prints only the fourth, because its plan is empty. The fourth note has no such limit.
 

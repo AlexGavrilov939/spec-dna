@@ -28,7 +28,6 @@ card-agents = ["spec-dna"]
 
 [harness.roles]
 orchestrator = { claude-code = "opus", effort = "xhigh", fallback = ["opus", "sonnet"] }
-advisor = { claude-code = "none", agent = "opus", effort = "xhigh" }
 verifier = { claude-code = "opus", effort = "high" }
 researcher = { claude-code = "haiku", effort = "high" }
 helper = { claude-code = "haiku" }
