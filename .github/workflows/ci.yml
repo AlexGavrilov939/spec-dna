@@ -95,3 +95,40 @@ jobs:
           home=$(mktemp -d)
           HOME="$home" sh install.sh
           "$home/.local/bin/spec-dna" --version
+
+  # ADR 0063. `init` writes a first LikeC4 source, and the real LikeC4 must
+  # accept it: the tests run `init`, `likec4 validate`, `spec-dna system build`
+  # and `check` on 3 layouts. The version is the pin of this release
+  # (`PIN` in `src/system_init.rs`). Node 22.24.0 is the oldest that LikeC4 takes.
+  # This job is no required check.
+  likec4:
+    name: LikeC4 model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: "1.99.1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.24.0"
+          package-manager-cache: false
+
+      - name: Install LikeC4
+        # The version is exact, and the job is no required check. The tree has no lockfile of Node.
+        run: npm install --prefix "$RUNNER_TEMP/likec4" likec4@1.62.0 # zizmor: ignore[adhoc-packages]
+
+      - name: Install Rust ${{ env.RUSTUP_TOOLCHAIN }}
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+
+      - name: Test the generated model with the real LikeC4
+        run: cargo test --locked --test system_build --test system_init
+        env:
+          SPEC_DNA_TEST_LIKEC4: ${{ runner.temp }}/likec4/node_modules/.bin/likec4
