@@ -391,19 +391,12 @@ fn a_second_init_changes_nothing() {
     let (code, out, err) = r.run(&["init"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("everything is up to date"), "{out}");
-    // `--reconfigure` with the current values changes no file but the comment
-    // of the root, which `init` does not keep (docs/init.md, "Reconfigure").
+    // `--reconfigure` with the current values changes no file (ADR 0061).
     let before = r.read("spec-dna.toml");
     let (code, out, err) = r.run(&["init", "--reconfigure", "--non-interactive"]);
     assert_eq!(code, 0, "{out}{err}");
-    let after = r.read("spec-dna.toml");
-    let kept: String = before
-        .lines()
-        .filter(|l| !l.starts_with("# new documents:"))
-        .map(|l| format!("{l}\n"))
-        .collect();
-    assert_eq!(after, kept);
-    assert_eq!(r.git_out(&["status", "--porcelain"]), " M spec-dna.toml");
+    assert_eq!(r.read("spec-dna.toml"), before);
+    assert_eq!(r.git_out(&["status", "--porcelain"]), "");
 }
 
 #[test]

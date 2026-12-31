@@ -270,7 +270,11 @@ fn check_reports_each_entry_of_the_report_hooks() {
     r.commit("the keys are off");
     r.write(SETTINGS, &clean.replace("--limit 3", "--limit 9"));
     let (_, out) = check_all(&r);
-    assert!(lines_of(&out, SETTINGS).is_empty(), "{out}");
+    // SD502 compares no entry that is off. SD509 reports each such entry that
+    // stays in the file, as a warning (ADR 0061).
+    let found = lines_of(&out, SETTINGS);
+    assert!(!found.is_empty(), "{out}");
+    assert!(found.iter().all(|l| l.contains("warning SD509")), "{out}");
 }
 
 #[test]
@@ -322,6 +326,8 @@ fn reconfigure_clears_an_sd502_stray_and_keeps_an_sd501_stray() {
     let r = dropped();
     append(&r, SKILLS[2]);
     append(&r, "REVIEW.md");
+    // The hand edits are work of their own, not part of the run of `init` (SD503).
+    r.commit("edits by hand");
     let (code, out, err) = r.run(&["init", "--reconfigure", "--non-interactive"]);
     assert_eq!(code, 0, "{out}{err}");
     for f in [IMPLEMENTER, SIMPLIFIER, SKILLS[0], SKILLS[1], SKILLS[3]] {
@@ -340,6 +346,7 @@ fn reconfigure_clears_an_sd502_stray_and_keeps_an_sd501_stray() {
     let rows: Vec<&str> = out.lines().filter(|l| l.contains(": error SD")).collect();
     assert_eq!(rows.len(), 2, "{out}");
     assert!(rows.iter().all(|l| l.contains("error SD501")), "{out}");
+    r.commit("reconfigure");
     // A file with no marker line is a file of the project.
     for f in [SKILLS[2], "REVIEW.md"] {
         let t = r.read(f);

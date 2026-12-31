@@ -245,10 +245,7 @@ fn reconfigure_keeps_language_the_change_table_and_the_lint_rule() {
     assert_eq!(code, 0, "{out}{err}");
     let cfg = r.read("spec-dna.toml");
     assert!(top_keys(&cfg).contains("\nlanguage = \"de\""), "{cfg}");
-    assert!(
-        cfg.contains("[change]  # the change process (docs/config.md)\npolicy = \"two-class\"  #"),
-        "{cfg}"
-    );
+    assert!(cfg.contains("[change]\npolicy = \"two-class\"\n"), "{cfg}");
     assert!(cfg.contains("lint = \"warning\""), "{cfg}");
     r.commit("reconfigure");
     let (code, out, _) = r.run(&["check"]);
@@ -258,9 +255,6 @@ fn reconfigure_keeps_language_the_change_table_and_the_lint_rule() {
     assert_eq!(code, 0, "{out}{err}");
     let cfg = r.read("spec-dna.toml");
     assert!(!cfg.contains("language"), "{cfg}");
-    assert!(
-        cfg.contains("[change]  # the change process (docs/config.md)\npolicy = \"two-class\"  #"),
-        "{cfg}"
-    );
+    assert!(cfg.contains("[change]\npolicy = \"two-class\"\n"), "{cfg}");
     assert!(cfg.contains("lint = \"warning\""), "{cfg}");
 }

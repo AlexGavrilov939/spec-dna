@@ -2324,6 +2324,22 @@ pub fn hook_file_without_spec_dna(path: &str, text: &str) -> String {
     kept.iter().map(|l| format!("{l}\n")).collect()
 }
 
+/// True if `path` is a file that `init` writes from an answer and not from the
+/// configuration: a hook file, a starter file of the evals, or a file whose
+/// name starts with `spec-dna`. SD503 keeps the rule of the path for it (ADR 0061).
+pub fn is_answer_file(config: &Config, path: &str) -> bool {
+    HOOK_FILES.contains(&path)
+        || path
+            .rsplit('/')
+            .next()
+            .unwrap_or(path)
+            .starts_with("spec-dna")
+        || config
+            .evals
+            .as_ref()
+            .is_some_and(|e| evals::skeleton_paths(&e.dir).iter().any(|s| s == path))
+}
+
 /// True if `path` is a file that `init` or `upgrade` writes with
 /// `spec-dna.toml`: an adapter, a harness file, a hook file, a starter file of
 /// the evals, or a file whose name starts with `spec-dna`. SD503 does not count
@@ -2334,16 +2350,7 @@ pub fn is_tool_file(config: &Config, path: &str) -> bool {
         // The 12 copies in `.agents/skills/` are files of the tool only with the
         // key `agents-skills = true` (rule 19 of the change `agents-skills`).
         || (harness::is_copy_path(path) && config.harness.as_ref().is_some_and(Harness::copies_on))
-        || HOOK_FILES.contains(&path)
-        || path
-            .rsplit('/')
-            .next()
-            .unwrap_or(path)
-            .starts_with("spec-dna")
-        || config
-            .evals
-            .as_ref()
-            .is_some_and(|e| evals::skeleton_paths(&e.dir).iter().any(|s| s == path))
+        || is_answer_file(config, path)
 }
 
 /// The hook that 0.4.1 wrote runs `spec-dna check`, which reads the working
@@ -4742,6 +4749,9 @@ fn answer_error(e: String) -> Fatal {
     }
 }
 
+/// The variable that names the configuration of the base for the run of SD503.
+pub const OLD_CONFIG_ENV: &str = "SPEC_DNA_OLD_CONFIG";
+
 /// Runs `init`.
 pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     // A bad `--approver` stops `init` before it reads or writes anything.
@@ -4784,6 +4794,18 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         });
         plan
     };
+    // `check` runs this command in a copy of the base for SD503. The old harness
+    // is then the harness of the base, as in the run of a person who changes the
+    // configuration with the questions (ADR 0061).
+    if exists
+        && let Some(old) = std::env::var_os(OLD_CONFIG_ENV)
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|t| Config::parse(&t).ok())
+            .and_then(|c| c.harness)
+            .filter(|h| h.level != Level::None)
+    {
+        plan.harness_old = Some(old);
+    }
     let existing = harness_existing(repo);
     // The agent files of the project, on the disk: also a file that git does not
     // track yet (design 0.8.2, D105).
@@ -4883,6 +4905,15 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     settle_advisor(&mut offered);
     settle_report_hooks(&mut offered, !exists, own_agents);
     let text = render(&plan);
+    // The old file keeps its comments and its order (ADR 0061).
+    let old = std::fs::read_to_string(&cfg_path).ok();
+    let (text, kept) = match old
+        .as_deref()
+        .and_then(|o| crate::config_merge::merge(o, &text))
+    {
+        Some(merged) => (merged, true),
+        None => (text, false),
+    };
     // spec-dna never writes a configuration that it cannot read.
     let parsed = Config::parse(&text)
         .map_err(|e| Fatal::Config(format!("the new spec-dna.toml is not valid: {e}")))?;
@@ -4897,14 +4928,15 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     new_harness.intent_dirs = crate::lifecycle::intent_dirs(&parsed);
     new_harness.no_change_class = parsed.change_policy == ChangePolicy::None;
     let mut changes = Vec::new();
-    let old = std::fs::read_to_string(&cfg_path).ok();
     if old.as_deref() != Some(text.as_str()) {
         changes.push(Change {
             path: config::FILE_NAME.into(),
             created: old.is_none(),
             remove: false,
             text: text.clone(),
-            note: if old.is_some() {
+            note: if kept {
+                "the keys that differ; each comment stays".into()
+            } else if old.is_some() {
                 "replaced; comments of the old file are lost".into()
             } else {
                 "the configuration".into()

@@ -27,6 +27,7 @@ mod change;
 mod check;
 mod cite;
 mod config;
+mod config_merge;
 mod config_text;
 mod context;
 mod detect;
@@ -43,6 +44,7 @@ mod evidence;
 mod finish;
 mod floor;
 mod frontmatter;
+mod generated_run;
 mod git;
 mod glob;
 mod harness;
@@ -2440,6 +2442,10 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     {
         let head_files = harness_texts(repo, &head_snap, untracked)?;
         let mut head_hd = check::apply_severity(&cfg, harness::check(h, &head_files));
+        head_hd.extend(check::apply_severity(
+            &cfg,
+            harness::stale_settings(h, &head_files),
+        ));
         head_hd.extend(copy_adapter_diags(&cfg, h, &head_files));
         // A copy reached through a symbolic link is no real file (rule 2): the
         // finding for the link replaces each other finding of the path.
@@ -2466,6 +2472,10 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
                     let installed = harness::is_installed(&base_files);
                     let mut found =
                         check::apply_severity(base_cfg, harness::check(&bh, &base_files));
+                    found.extend(check::apply_severity(
+                        base_cfg,
+                        harness::stale_settings(&bh, &base_files),
+                    ));
                     found.extend(copy_adapter_diags(base_cfg, &bh, &base_files));
                     // With no installed file, only the copies have a base.
                     found.retain(|d| installed || harness::is_copy_path(&d.path));
@@ -3115,29 +3125,84 @@ fn config_not_alone(
         .and_then(|(old, _)| config::Config::parse(&old).ok())
         .and_then(|c| c.harness)
         .is_some_and(|h| h.copies_on());
-    let others: Vec<&str> = changed
+    // The paths of 0.10.4: a file that `init` writes counts or not by its path.
+    let by_path = |p: &str| init::is_tool_file(cfg, p) || (base_copies && harness::is_copy_path(p));
+    let paths: Vec<&str> = changed
         .iter()
         .map(|(p, _)| p.as_str())
-        .filter(|p| {
-            *p != config::FILE_NAME
-                && !init::is_tool_file(cfg, p)
-                && !(base_copies && harness::is_copy_path(p))
-        })
+        .filter(|p| *p != config::FILE_NAME)
+        .collect();
+    // A generated file counts when its head state is not the state that the run
+    // of `init --reconfigure` gives (ADR 0061). Without a result, the path rule stays.
+    let generated: Vec<&str> = paths
+        .iter()
+        .copied()
+        .filter(|p| by_path(p) && !init::is_answer_file(cfg, p))
+        .collect();
+    let mut differ: Vec<&str> = Vec::new();
+    let mut no_result: Option<String> = None;
+    if !generated.is_empty() {
+        // A change that moves the pin is an upgrade: `upgrade` writes its files, and
+        // its configuration is not always the fixed point of `init --reconfigure`.
+        let run = config_texts(repo, base)?
+            .ok_or_else(|| "no spec-dna.toml in the head".to_string())
+            .and_then(|(old, head)| {
+                let pin = |t: &str| config::Config::parse(t).ok().map(|c| c.pin);
+                if pin(&old) != pin(&head) {
+                    return Err("the pin moves, so `upgrade` writes the files".to_string());
+                }
+                generated_run::Generated::new(repo, base, &head)
+            });
+        match run {
+            Ok(run) => {
+                differ = generated
+                    .iter()
+                    .copied()
+                    .filter(|p| {
+                        let head = repo.git.head_file(p).ok().flatten();
+                        // The commit that removes the copies of a key that the base
+                        // sets is no work of its own (rule 19 of `agents-skills`).
+                        let removed_copy =
+                            base_copies && harness::is_copy_path(p) && head.is_none();
+                        !removed_copy && !generated_run::same_bytes(&head, &run.state(p))
+                    })
+                    .collect();
+            }
+            Err(why) => no_result = Some(why),
+        }
+    }
+    let others: Vec<&str> = paths
+        .iter()
+        .copied()
+        .filter(|p| !by_path(p) || differ.contains(p))
         .collect();
     let Some(first) = others.first() else {
         return Ok(None);
     };
+    let mut message = format!(
+        "the change edits spec-dna.toml and {} other {} (first: `{first}`); a configuration change must be a change of its own",
+        others.len(),
+        if others.len() == 1 { "file" } else { "files" }
+    );
+    if !differ.is_empty() {
+        message.push_str(&format!(
+            "; {} of them {} from what `init --reconfigure` writes for this configuration on the base tree",
+            differ.len(),
+            if differ.len() == 1 { "differs" } else { "differ" }
+        ));
+    }
+    if let Some(why) = no_result {
+        message.push_str(&format!(
+            "; the run of `init --reconfigure` on the base gave no result ({why}), so SD503 read the paths of the generated files"
+        ));
+    }
     let d = diag::Diag {
         path: config::FILE_NAME.to_string(),
         line: 1,
         code: diag::Code::ConfigNotAlone,
         doc: String::new(),
         target: String::new(),
-        message: format!(
-            "the change edits spec-dna.toml and {} other {} (first: `{first}`); a configuration change must be a change of its own",
-            others.len(),
-            if others.len() == 1 { "file" } else { "files" }
-        ),
+        message,
         severity: diag::Code::ConfigNotAlone.severity(),
     };
     Ok(check::apply_severity(cfg, vec![d]).pop())

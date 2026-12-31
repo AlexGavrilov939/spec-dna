@@ -3616,6 +3616,77 @@ pub fn check(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
     out
 }
 
+/// SD509 (ADR 0061): an entry of `.claude/settings.json` that the configuration
+/// no longer writes. There are 2 cases: a handler `spec-dna hook <name>` for a
+/// hook that the configuration turns off, and `env.CLAUDE_CODE_SUBAGENT_MODEL`
+/// when the role `helper` has no model. SD502 reports each other
+/// disagreement of this file.
+pub fn stale_settings(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
+    let text = files.iter().find(|f| f.0 == SETTINGS).map(|f| f.1.as_str());
+    let Some(Ok(doc)) = text.map(parse_settings) else {
+        return Vec::new();
+    };
+    if h.level == Level::None {
+        return Vec::new();
+    }
+    let d = |label: String, message: String| Diag {
+        path: SETTINGS.to_string(),
+        line: 1,
+        code: Code::GeneratedDisagrees,
+        doc: SETTINGS.to_string(),
+        target: label,
+        message,
+        severity: Code::GeneratedDisagrees.severity(),
+    };
+    let wanted = wants(h);
+    let mut out = Vec::new();
+    for w in &wanted {
+        let Want::Hook {
+            event,
+            name,
+            command: None,
+            ..
+        } = w
+        else {
+            continue;
+        };
+        // SD502 reports `return-state` while the card hook is on.
+        if *name == STATE_HOOK && h.card_hook_on() {
+            continue;
+        }
+        let present = doc
+            .get("hooks")
+            .get(event)
+            .as_arr()
+            .iter()
+            .flat_map(|g| g.get("hooks").as_arr())
+            .any(|x| is_handler_of(x, name));
+        if present {
+            out.push(d(
+                w.label(),
+                format!(
+                    "`{}` is present, and the configuration turns this hook off; run `spec-dna init --reconfigure`",
+                    w.label()
+                ),
+            ));
+        }
+    }
+    let key = ["env".to_string(), "CLAUDE_CODE_SUBAGENT_MODEL".to_string()];
+    let set = wanted
+        .iter()
+        .any(|w| matches!(w, Want::Set { path, .. } if *path == key));
+    if let (false, Some(model)) = (set, doc.get("env").get(&key[1]).as_str()) {
+        out.push(d(
+            key.join("."),
+            format!(
+                "`{}` is `{model}` in the file, and the configuration sets no model for the role `helper`; delete the key, or set a model for the role",
+                key.join(".")
+            ),
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

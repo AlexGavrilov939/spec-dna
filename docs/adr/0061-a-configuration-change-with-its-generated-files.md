@@ -61,3 +61,14 @@ SD509 `generated-disagrees-with-config` is a warning in `standard` and `strict`,
 - Good: `init --reconfigure` on an unchanged file writes no byte.
 - Bad: SD503 starts a process and a checkout for a pull request that holds a generated file.
 - Neutral: the list of paths in `docs/diagnostics.md` stays, because the run needs it to sort the paths and the fallback reads it.
+
+## Amendments
+
+### 2026-12-30
+
+Runs on synthetic trees gave 4 more cases:
+
+- If the pin of the head differs from the pin of the base, the change is an upgrade. SD503 reads the paths as in 0.10.4, and the message says why. The result of `upgrade` is not always a fixed point of `init --reconfigure`: on the fixture of 0.6.1 with the profile `strict`, `init --reconfigure` adds keys that `upgrade` does not write (for example `approval`).
+- The run gets the harness of the base as its old harness, through the variable `SPEC_DNA_OLD_CONFIG` of its process. Without it, a move to the level `none` leaves the hook entries in `.claude/settings.json`.
+- A copy in `.agents/skills/` that the head removes does not count when the base sets `agents-skills = true` (rule 19 of that change).
+- `init` without `--reconfigure` can write other files. SD503 compares with `init --reconfigure` only.

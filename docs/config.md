@@ -300,6 +300,8 @@ Each command but `upgrade`, `hook`, `outline`, `skill show`, `eval records` and 
 
 In the checkout of spec-dna itself (a tree binary), SD503 does not count a change of the pin line. See [the tree binary](diagnostics.md#files-that-sd503-counts).
 
+A change of the configuration can go in one pull request with the files that `spec-dna init --reconfigure` writes from it, and with nothing else. `init --reconfigure` keeps the comments and the order of the file, so the diff shows only the keys that you changed. SD503 compares each generated file of the pull request with a run of `init --reconfigure` on the base tree with the new configuration ([diagnostics.md](diagnostics.md#files-that-sd503-counts)).
+
 **`rules`.** The rule groups are `references`, `ids`, `budgets`, `area-budget`, `drift`, `evidence`, `reports`, `proof`, `acceptance`, `rollup`, `lint`, `layers` and `changes`. The codes of some groups are:
 
 - `evidence`: SD103, SD105 and SD608

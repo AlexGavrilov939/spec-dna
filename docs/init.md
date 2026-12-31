@@ -605,7 +605,7 @@ A smaller level removes the generated files that it no longer produces, if you d
 
 `init` does not edit the key `types`. If the answer to question 4 is not `none`, and the `types` list lacks `intent`, `spec` or `plan`, `init` prints `warning: the policy <p> needs the types intent, spec and plan; add <list> to types in spec-dna.toml`. A file with no `types` key allows each type, so it gets no warning. With `--json`, the warning is in the top-level field `warnings`.
 
-`init` does not keep the comments of the old file. The preview shows the new file before `init` writes it.
+`init --reconfigure` edits the old file in place. It changes only the keys whose value differs from the answers. Each comment, each blank line, the order of the keys and of the tables, the line ends and the end of the file stay. A comment inside a table that the answers remove goes with the table, and a comment above the removed table or key stays. A key that the answers add goes into its table, and a new table goes at the end of the file. A run with the answers that the file already holds writes no byte of `spec-dna.toml`. If an edit is not possible (for example, an array of tables that has another number of entries), `init` writes the whole new file, and the preview says `replaced; comments of the old file are lost`. The preview shows the file that `init` writes ([ADR 0061](adr/0061-a-configuration-change-with-its-generated-files.md)).
 
 ## Upgrade
 

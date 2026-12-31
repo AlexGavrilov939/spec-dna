@@ -340,7 +340,11 @@ fn custom_keeps_the_layers_of_the_current_file() {
     // Another answer replaces the layers.
     let (code, out, err) = r.init_with("graph = \"default\"\n", &["--reconfigure"]);
     assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(r.layers(), DEFAULT);
+    // The file keeps its order of the tables (ADR 0061): the layers are the same.
+    let (mut got, mut want) = (r.layers(), DEFAULT.to_vec());
+    got.sort();
+    want.sort();
+    assert_eq!(got, want);
     // A new project has no layers to keep.
     let r = Repo::empty();
     let (code, out, err) = r.init_with("graph = \"custom\"\n", &[]);
@@ -1512,7 +1516,10 @@ fn the_incidents_layer_lists_an_added_layer_and_a_link_from_it_gives_no_sd901() 
     assert!(!out.contains("SD901"), "{out}{err}");
     // The same file without the edge: the link goes to a layer that is less
     // stable, and the target does not list the layer of the source.
-    let cut = cfg.replace(", \"interfaces\"]\ncontext", "]\ncontext");
+    let cut = cfg.replace(
+        "linked-from = [\"rules\", \"decisions\", \"requirements\", \"intent\", \"interfaces\"]",
+        "linked-from = [\"rules\", \"decisions\", \"requirements\", \"intent\"]",
+    );
     assert_ne!(cut, cfg);
     r.write("spec-dna.toml", &cut);
     let (_, out, err) = r.run(&["check", "--all"]);

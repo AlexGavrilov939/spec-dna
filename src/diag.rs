@@ -93,11 +93,12 @@ codes! {
     DecisionFrozen = "SD405", "decision-locked", Error, "Restore the accepted text and write the change in a new amendment section (`amendment-sections`, default `## Amendments`). Only a live section (`live-sections`, default `Status`) can change in place. As an alternative, write a decision that supersedes this one. A link of the locked text changes only to the destination that `mv` writes for a rename: restore its destination, title, anchor or reference line.";
     AdapterModified = "SD501", "adapter-modified", Error, "Run `spec-dna init` to regenerate the adapter. For a harness file or the model-team line, delete it first. Put your own text outside of the generated text. If the configuration does not generate the file, delete the file, or delete its marker line to keep it as a file of the project.";
     AdapterOutdated = "SD502", "adapter-outdated", Error, "Run `spec-dna init` to regenerate the adapter for this version. If the configuration does not generate the file, run `spec-dna init --reconfigure` to remove it.";
-    ConfigNotAlone = "SD503", "config-not-alone", Error, "Do not edit spec-dna.toml in a change of documents or code. Revert the edit, or make the configuration change a change of its own.";
+    ConfigNotAlone = "SD503", "config-not-alone", Error, "Do not edit spec-dna.toml in a change of documents or code. Revert the edit, or make the configuration change a change of its own. A change that holds spec-dna.toml and the generated files that `spec-dna init --reconfigure` writes for it, and nothing else, passes.";
     HarnessMissing = "SD504", "harness-missing", Error, "Run `spec-dna init` to write the harness files. To keep a file of your own at an agent path, rename its agent or set the role to \"none\" in [harness.roles]. For a skill, remove it from `skills` in [harness]. For `REVIEW.md`, set `review-md = false` in [harness].";
     HarnessSettingsInvalid = "SD505", "harness-settings-invalid", Error, "Make .claude/settings.json valid JSON, with the value types that the message names. spec-dna cannot check the harness settings in a file that it cannot read.";
     EvalsInvalid = "SD506", "evals-invalid", Error, "Fix the eval file as the message says. The message names the key of the broken rule. If `check.sh` is absent, add it to [evals] dir. `spec-dna eval run` reads the same files, and it stops with exit code 3 on the same error.";
     SkillUnproven = "SD507", "skill-unproven", Warning, "Measure the skill with `spec-dna eval pack` and `spec-dna eval run --ab <skill>`, and commit the result file of `<[evals] dir>/results`. `spec-dna eval verdict` prints the verdict of each skill. As an alternative, remove the skill from `skills` in [harness], and run `spec-dna init --reconfigure`.";
+    GeneratedDisagrees = "SD509", "generated-disagrees-with-config", Warning, "A hook entry: run `spec-dna init --reconfigure`, which removes it. Another key of .claude/settings.json: delete the key, or set the role in [harness.roles] again. A key that you set on purpose: add `SD509 = \"off\"` to [rules]. SD502 reports the other disagreements of a generated file.";
     TokenUnresolved = "SD601", "token-unresolved", Warning, "Check the id. A bare token that names no document can be a typo, or plain text such as a ticket number.";
     AnchorMissing = "SD602", "anchor-missing", Warning, "Link to an existing heading anchor or requirement key.";
     CrossRepoUnpinned = "SD603", "cross-repo-unpinned", Warning, "A cross-repository reference resolves only against a pinned index of that repository. spec-dna does not support this yet.";
@@ -351,9 +352,9 @@ mod tests {
             );
             // Codes from 600 up are warnings. SD702 became an error by a decision at
             // checkpoint 2. SD507 is a warning, because ADR 0016 says that it is
-            // never an error.
-            let is_warning =
-                (c.code().as_bytes()[2] >= b'6' && c.code() != "SD702") || c.code() == "SD507";
+            // never an error. SD509 is a warning, because ADR 0003 makes a new rule one.
+            let is_warning = (c.code().as_bytes()[2] >= b'6' && c.code() != "SD702")
+                || matches!(c.code(), "SD507" | "SD509");
             assert_eq!(
                 is_warning,
                 c.severity() == Severity::Warning,

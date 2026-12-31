@@ -1422,6 +1422,9 @@ impl Profile {
             // (ADR 0003), also in `lite`: the gate of the approval is on there.
             "SD943" => (Some(W), Some(W), Some(W)),
             "SD507" => (None, None, Some(W)),
+            // Stale entries of the generated settings (ADR 0061). A new rule is a
+            // warning (ADR 0003). Off in `lite`.
+            "SD509" => (None, Some(W), Some(W)),
             // The test reports (design 0.8.0, D1). Off in `lite`. The codes run
             // only with a `[evidence] reports` key that is not empty.
             "SD613" | "SD614" | "SD615" | "SD617" => (None, Some(E), Some(E)),

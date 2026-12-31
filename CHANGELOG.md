@@ -4,6 +4,11 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Changed: SD503 reads the bytes of a generated file. A pull request can hold `spec-dna.toml` and the files that `init --reconfigure` writes from it. SD503 compares each adapter file and harness file of the diff with a run of `init --reconfigure` on a copy of the base tree with the head `spec-dna.toml` ([ADR 0061](docs/adr/0061-a-configuration-change-with-its-generated-files.md)). In 0.10.4, SD503 read the paths of these files only, so a regenerated file and a file with a hand edit both passed. The hand edit gives SD503 now. A hook file, a starter file of the evals and a file whose name starts with `spec-dna` keep the rule of the path. If the run gives no result, SD503 reads the paths, and its message gives the reason.
+- Changed: `init --reconfigure` edits `spec-dna.toml` in place. It keeps each comment (a comment inside a table that the answers remove goes with the table), the blank lines, the order of the keys and tables, the line ends and the end of the file, and it changes only the keys that differ from the answers. A run with the answers that the file holds writes no byte of it. If an edit is not possible, `init` writes the whole file as before, and the preview says so.
+- Added: SD509 `generated-disagrees-with-config`, a warning in `standard` and `strict`, and off in `lite`. It names an entry of `.claude/settings.json` that the configuration no longer writes: a hook handler of a hook that is off, and `env.CLAUDE_CODE_SUBAGENT_MODEL` when the role `helper` has no model. SD502 reports each other disagreement of a generated file.
+- Known limits: the run of SD503 makes a checkout of all tracked files of the base, only for a pull request that holds `spec-dna.toml` and a generated file. SD509 cannot tell a key that a person set on purpose from a stale key, and it reads no key of `.claude/settings.json` but these 2.
+
 ## [0.10.4] - 2026-12-30
 
 0.10.4 closes 4 gaps that 2 private projects found in 0.10.3: 2 new warnings for evidence that no gate checks, an SD943 that a merge commit hid, and a longer SD943 message. It adds 2 diagnostics, SD625 and SD626, and no command and no key. [Full notes](docs/releases/0.10.4.md).

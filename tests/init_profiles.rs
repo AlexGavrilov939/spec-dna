@@ -538,7 +538,12 @@ fn reconfigure_keeps_reliable_for_and_reliable_runs() {
         let ev = &t["evidence"];
         assert_eq!(ev["reliable-runs"].as_integer(), Some(5), "{profile}");
         assert_eq!(ev["reliable-for"].as_str(), Some("all"), "{profile}");
-        assert_eq!(r.read("spec-dna.toml").matches("reliable-for").count(), 1);
+        let key_lines = r
+            .read("spec-dna.toml")
+            .lines()
+            .filter(|l| l.starts_with("reliable-for"))
+            .count();
+        assert_eq!(key_lines, 1);
     }
 }
 

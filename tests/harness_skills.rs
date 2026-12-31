@@ -855,7 +855,7 @@ fn a_config_change_with_the_skill_files_is_not_alone() {
     );
     assert!(cfg.contains("review-md = true"), "{cfg}");
     r.write("spec-dna.toml", &cfg);
-    let (code, out, err) = r.run(&["init"]);
+    let (code, out, err) = r.run(&["init", "--reconfigure", "--non-interactive"]);
     assert_eq!(code, 0, "{out}{err}");
     r.commit("skills");
     let (code, out, err) = r.run(&["check", "--base", "HEAD~1"]);

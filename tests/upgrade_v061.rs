@@ -212,11 +212,13 @@ fn proof_ids(out: &str) -> usize {
 fn errors_of(repo: &Repo) -> Vec<String> {
     let (_, out, err) = run(repo, &["check", "--all", "--json"]);
     assert!(out.starts_with('{'), "{out}{err}");
-    out.split("\"severity\":\"error\"")
-        .skip(1)
-        .map(|rest| {
-            let at = rest.find("\"code\":\"").expect("a code") + 8;
-            rest[at..].split('"').next().unwrap().to_string()
+    // The key `code` comes before the key `severity` in a finding.
+    let parts: Vec<&str> = out.split("\"severity\":\"error\"").collect();
+    parts[..parts.len() - 1]
+        .iter()
+        .map(|before| {
+            let at = before.rfind("\"code\":\"").expect("a code") + 8;
+            before[at..].split('"').next().unwrap().to_string()
         })
         .collect()
 }

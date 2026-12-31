@@ -193,11 +193,23 @@ fn harness_files_do_not_make_a_configuration_change_impure() {
             "spec-dna = \"{VERSION}\"\n\n[[roots]]\npath = \"docs\"\n\n[harness]\nlevel = \"lean\"\n"
         ),
     );
-    r.write(".claude/settings.json", "{}\n");
-    r.write(".claude/agents/verifier.md", "text\n");
-    r.write("CLAUDE.md", "# Rules\n");
+    // The files that `init` writes for this configuration do not count (ADR 0061).
+    let (code, out, err) = r.run3(&["init", "--reconfigure", "--non-interactive"]);
+    assert_eq!(code, 0, "{out}{err}");
     let (_, out) = r.run(&["check"]);
     assert!(!out.contains("SD503"), "{out}");
+    // A hand edit of such a file counts.
+    let verifier = r.read(".claude/agents/verifier.md");
+    r.write(
+        ".claude/agents/verifier.md",
+        &format!("{verifier}Own note.\n"),
+    );
+    let (_, out) = r.run(&["check"]);
+    assert!(
+        out.contains("error SD503 config-not-alone: the change edits spec-dna.toml and 1 other file (first: `.claude/agents/verifier.md`)"),
+        "{out}"
+    );
+    r.write(".claude/agents/verifier.md", &verifier);
     r.write("src/new.py", "x = 1\n");
     let (code, out) = r.run(&["check"]);
     assert_eq!(code, 1, "{out}");
