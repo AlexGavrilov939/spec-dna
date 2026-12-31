@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The gate, the context and the agent text of the system model: spec
 
@@ -31,7 +31,7 @@ Rule 8 (`init`, `upgrade` and `check` agree): `init`, `upgrade` and `check` buil
 
 ## Interfaces
 
-- `--json` of `context`: the new key `system` of rule 4. [ADR 0063](../../adr/0063-the-system-model-is-a-likec4-export.md) grants 1 field. No other key changes.
+- none: the interface is the `--json` of `context`, and it has no document of type `interface`. The change adds the key `system` of rule 4. [ADR 0063](../../adr/0063-the-system-model-is-a-likec4-export.md) grants 1 field. No other key changes.
 
 ## Decisions
 
