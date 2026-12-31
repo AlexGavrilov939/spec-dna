@@ -316,7 +316,7 @@
           "default": ".spec-dna/system.json"
         },
         "ignore": {
-          "description": "Globs from the repository root of the code that the checks of the system model skip. A command reads them in a later release. Default: empty.",
+          "description": "Globs from the repository root of the code that SD653 skips. Default: empty.",
           "$ref": "#/$defs/globs"
         }
       }
