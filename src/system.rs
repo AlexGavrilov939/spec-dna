@@ -1,11 +1,14 @@
 //! The command `system build` (ADR 0063): it validates the LikeC4 model, writes
-//! its JSON export and writes the stamp next to the export. The checks of the
-//! next change read the export and the stamp with `read_stamp`.
+//! its JSON export and writes the stamp next to the export. The checks SD651 to
+//! SD655 and `read_model` read the export and the stamp.
 
-use crate::config::Config;
+use crate::config::{Config, System};
+use crate::glob;
 use crate::hash;
 use crate::json::{self, Value};
 use crate::repo::{Fatal, Repo};
+use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -36,7 +39,6 @@ fn is_hash(v: &str) -> bool {
 
 /// Reads the text of a stamp. It refuses a text that is not in the form that
 /// `Stamp::render` writes.
-#[allow(dead_code)] // The checks of the next change call it.
 pub fn read_stamp(text: &str) -> Result<Stamp, String> {
     let mut lines = text.lines().map(|l| l.trim_end_matches('\r'));
     if lines.next() != Some(STAMP_HEADER) {
@@ -91,6 +93,257 @@ pub fn sources_hash(repo: &Repo, model: &str) -> Result<String, String> {
 
 fn hex(bytes: &[u8]) -> String {
     hash::hex(&hash::hash_bytes(bytes))
+}
+
+const BUILD: &str = "run `spec-dna system build`";
+/// The most bytes of an export or a stamp that a check reads.
+const MAX_BYTES: u64 = 64 << 20;
+
+/// An element of the model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // Change 3 reads `kind` and `title`.
+pub struct Element {
+    pub kind: String,
+    pub title: String,
+    /// The globs of the metadata `paths`: the strings of a string or of an array.
+    pub paths: Vec<String>,
+}
+
+/// The model of a fresh export. A relation is the id of its source, the id of
+/// its target and its title, sorted: the id of a relation is not stable.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Model {
+    pub elements: BTreeMap<String, Element>,
+    #[allow(dead_code)] // Change 3 reads the relations.
+    pub relations: Vec<(String, String, String)>,
+}
+
+/// The state of the export on the disk.
+pub enum Export {
+    Fresh(Model),
+    /// SD651: the cause.
+    Stale(String),
+    /// SD652: the file at fault and the cause.
+    Unreadable(String, String),
+}
+
+/// Reads a file of at most `MAX_BYTES`. `None`: the file is absent.
+fn read_file(root: &Path, rel: &str) -> Result<Option<Vec<u8>>, String> {
+    let file = match std::fs::File::open(root.join(rel)) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("it cannot be read: {e}")),
+    };
+    let mut bytes = Vec::new();
+    let read = file.take(MAX_BYTES + 1).read_to_end(&mut bytes);
+    read.map_err(|e| format!("it cannot be read: {e}"))?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("it is above 64 MiB".to_string());
+    }
+    Ok(Some(bytes))
+}
+
+/// The metadata `paths` of an element: a string, or the strings of an array.
+fn paths_of(v: &Value) -> Vec<String> {
+    match v {
+        Value::Str(s) => vec![s.clone()],
+        Value::Arr(a) => a
+            .iter()
+            .filter_map(|x| x.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn relations_of(v: &Value) -> Vec<(String, String, String)> {
+    let Value::Obj(fields) = v else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, String, String)> = fields
+        .iter()
+        .filter_map(|(_, r)| {
+            let end = |k: &str| r.get(k).get("model").as_str().map(str::to_string);
+            let title = r.get("title").as_str().unwrap_or("").to_string();
+            Some((end("source")?, end("target")?, title))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// Reads the text of an export. Why it is unreadable is the error.
+fn parse_model(bytes: &[u8]) -> Result<Model, String> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "it is not UTF-8 text".to_string())?;
+    let root = json::parse(text).map_err(|e| format!("it is not valid JSON: {e}"))?;
+    let Value::Obj(fields) = root.get("elements") else {
+        return Err("it has no object `elements`".to_string());
+    };
+    let mut model = Model::default();
+    for (id, v) in fields {
+        let field = |k: &str| v.get(k).as_str().map(str::to_string);
+        let (Some(_), Some(kind)) = (field("id"), field("kind")) else {
+            return Err(format!(
+                "the element `{id}` has no string `id` or no string `kind`"
+            ));
+        };
+        let paths = paths_of(v.get("metadata").get("paths"));
+        let title = field("title").unwrap_or_default();
+        model
+            .elements
+            .insert(id.clone(), Element { kind, title, paths });
+    }
+    model.relations = relations_of(root.get("relations"));
+    Ok(model)
+}
+
+/// Why a readable export is stale, or `None` if it is fresh.
+fn stale_reason(
+    repo: &Repo,
+    sys: &System,
+    stamp: &Stamp,
+    bytes: &[u8],
+) -> Result<Option<String>, String> {
+    let e = &sys.export;
+    if let Some(v) = &sys.likec4
+        && *v != stamp.likec4
+    {
+        let old = &stamp.likec4;
+        return Ok(Some(format!(
+            "the stamp of `{e}` names LikeC4 {old}, and `[system] likec4` is {v}"
+        )));
+    }
+    if hex(bytes) != stamp.export {
+        return Ok(Some(format!(
+            "the bytes of the export `{e}` changed after its stamp, for example by an edit by hand"
+        )));
+    }
+    let now = sources_hash(repo, &sys.model)?;
+    Ok((now != stamp.sources).then(|| {
+        format!("the stamp of `{e}` names the sources {}, and the sources now are {now}; a source of `{}` changed after the build", stamp.sources, sys.model)
+    }))
+}
+
+/// Reads the export and its stamp. At most 1 cause wins, in this order: the
+/// export is absent, the stamp is absent, a file cannot be read, the stamp is
+/// bad, the export is bad, the version differs, the export bytes differ, the
+/// sources differ. The error is a failure of git.
+pub fn load_export(repo: &Repo, config: &Config) -> Result<Export, String> {
+    let sys = config.system.clone().unwrap_or_default();
+    let (e, s) = (sys.export.as_str(), format!("{}.stamp", sys.export));
+    let stale = |why: String| Ok(Export::Stale(format!("{why}; {BUILD}")));
+    let bad = |path: &str, why: String| Ok(Export::Unreadable(path.to_string(), why));
+    let (bytes, text) = match (read_file(&repo.root, e), read_file(&repo.root, &s)) {
+        (Ok(None), _) => return stale(format!("the export `{e}` is missing")),
+        (_, Ok(None)) => return stale(format!("the export `{e}` has no stamp `{s}`")),
+        (Err(why), _) => return bad(e, why),
+        (_, Err(why)) => return bad(&s, why),
+        (Ok(Some(b)), Ok(Some(t))) => (b, String::from_utf8_lossy(&t).into_owned()),
+    };
+    let stamp = match read_stamp(&text) {
+        Ok(x) => x,
+        Err(why) => return bad(&s, format!("the stamp is bad: {why}")),
+    };
+    let model = match parse_model(&bytes) {
+        Ok(m) => m,
+        Err(why) => return bad(e, why),
+    };
+    match stale_reason(repo, &sys, &stamp, &bytes)? {
+        Some(why) => stale(why),
+        None => Ok(Export::Fresh(model)),
+    }
+}
+
+/// The model of a fresh export. The error is the cause, if the export is stale
+/// or unreadable, or if the table `[system]` is absent.
+#[allow(dead_code)] // Change 3 calls it.
+pub fn read_model(repo: &Repo, config: &Config) -> Result<Model, String> {
+    if config.system.is_none() {
+        return Err("spec-dna.toml has no table `[system]`".to_string());
+    }
+    match load_export(repo, config)? {
+        Export::Fresh(m) => Ok(m),
+        Export::Stale(why) => Err(why),
+        Export::Unreadable(path, why) => Err(format!("`{path}` is unreadable: {why}; {BUILD}")),
+    }
+}
+
+/// A glob of an element, with 2 texts that each path it matches has: the start
+/// before the first wildcard, and the longest segment with no wildcard. Most
+/// paths fail one of them, so they need no match.
+struct Row<'a> {
+    element: usize,
+    glob: &'a str,
+    start: &'a str,
+    literal: &'a str,
+}
+
+/// The globs of the elements of a model.
+pub struct Matcher<'a> {
+    pub ids: Vec<&'a str>,
+    rows: Vec<Row<'a>>,
+}
+
+impl<'a> Row<'a> {
+    fn new(element: usize, glob: &'a str) -> Row<'a> {
+        let g = glob.trim_matches('/');
+        let start = g[..g.find(['*', '?']).unwrap_or(g.len())].trim_end_matches('/');
+        let plain = g.split('/').filter(|s| !s.contains(['*', '?']));
+        let literal = plain.max_by_key(|s| s.len()).unwrap_or("");
+        Row {
+            element,
+            glob,
+            start,
+            literal,
+        }
+    }
+
+    fn owns(&self, path: &str) -> bool {
+        path.starts_with(self.start)
+            && path.contains(self.literal)
+            && glob::matches_scope(self.glob, path)
+    }
+}
+
+impl Matcher<'_> {
+    /// The indexes (in `ids`, ascending) of the elements that own `path`.
+    pub fn owners(&self, path: &str) -> Vec<usize> {
+        let mut out: Vec<usize> = Vec::new();
+        for row in &self.rows {
+            if out.last() != Some(&row.element) && row.owns(path) {
+                out.push(row.element);
+            }
+        }
+        out
+    }
+}
+
+impl Model {
+    /// The matcher of the globs. A glob that is no path from the root of the
+    /// repository (empty, with a leading `/`, with a `\` or with a `..` segment)
+    /// matches no path.
+    pub fn matcher(&self) -> Matcher<'_> {
+        let ids: Vec<&str> = self.elements.keys().map(String::as_str).collect();
+        let mut rows = Vec::new();
+        for (i, el) in self.elements.values().enumerate() {
+            for g in el.paths.iter().filter(|g| glob::path_problem(g).is_none()) {
+                rows.push(Row::new(i, g));
+            }
+        }
+        Matcher { ids, rows }
+    }
+
+    /// The id of the element that owns `path`: the owner with the deepest id (the
+    /// most dotted segments), and the first id in order when 2 tie.
+    #[allow(dead_code)] // Change 3 calls it.
+    pub fn owner(&self, path: &str) -> Option<&str> {
+        let m = self.matcher();
+        let depth = |id: &str| id.matches('.').count();
+        let owners = m.owners(path);
+        owners
+            .into_iter()
+            .map(|i| m.ids[i])
+            .max_by_key(|id| (depth(id), std::cmp::Reverse(*id)))
+    }
 }
 
 /// What a build wrote.
@@ -295,6 +548,32 @@ mod tests {
         for text in bad {
             assert!(read_stamp(&text).is_err(), "{text:?}");
         }
+    }
+
+    #[test]
+    fn rule_11_the_model_gives_the_relations_and_the_owner_of_a_path() {
+        let json = r#"{"elements":{
+            "a":{"id":"a","kind":"k","metadata":{"paths":["src/**"]}},
+            "a.b":{"id":"a.b","kind":"k","metadata":{"paths":"src/b"}},
+            "a.c":{"id":"a.c","kind":"k","metadata":{"paths":["src/b/**",7,"src/c","","/x"]}}},
+            "relations":{"r2":{"source":{"model":"a.c"},"target":{"model":"a.b"},"title":"uses"},
+            "r1":{"source":{"model":"a.b"},"target":{"model":"a"}},"r3":{"source":{"model":"a"}}}}"#;
+        let m = parse_model(json.as_bytes()).unwrap();
+        let rel = |a: &str, b: &str, t: &str| (a.to_string(), b.to_string(), t.to_string());
+        assert_eq!(
+            m.relations,
+            [rel("a.b", "a", ""), rel("a.c", "a.b", "uses")]
+        );
+        // The deepest id owns the path. `a.b` and `a.c` tie at depth 1: the first id.
+        let owner = |p: &str| m.owner(p);
+        let got = [
+            owner("src/c"),
+            owner("src/x.rs"),
+            owner("src/b/x.rs"),
+            owner("x"),
+            owner(""),
+        ];
+        assert_eq!(got, [Some("a.c"), Some("a"), Some("a.b"), None, None]);
     }
 
     #[test]

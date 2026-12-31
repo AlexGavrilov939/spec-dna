@@ -48,6 +48,15 @@ macro_rules! codes {
                 Code::ProofOwedInvalid,
                 Code::ProofNotReliable,
             ];
+            /// The codes of the system model (SD651 to SD655). They run only with
+            /// the table `[system]`.
+            pub const SYSTEM_CODES: &[Code] = &[
+                Code::SystemExportStale,
+                Code::SystemExportUnreadable,
+                Code::SystemUnowned,
+                Code::SystemPathShared,
+                Code::SystemGlobEmpty,
+            ];
             /// Finds a code by its `SDnnn` form.
             pub fn from_code(s: &str) -> Option<Code> { Code::ALL.iter().copied().find(|c| c.code() == s) }
             pub fn code(self) -> &'static str { match self { $(Code::$variant => $code),* } }
@@ -126,6 +135,11 @@ codes! {
     RequirementFailed = "SD624", "requirement-failed", Warning, "A `covers:` tag names the requirement, and a test case that binds to the tag failed in the report. This is so also when another case of the requirement passed, and for a case of the test that runs under another name (a subclass or an import) or as a case of the same name in another file. The message names the case, and its `classname` and file where the report has them. Fix the test or the code, then run the tests again with `spec-dna evidence run -- <test command>`. As an alternative, add `<!-- verified-by: <path> -->` for a check by a person. A rule for the group `reports` or for SD624 sets the severity.";
     DraftEvidenceUnchecked = "SD625", "draft-evidence-unchecked", Warning, "Set `status: active` in the front matter of the document when its requirements need evidence. Then SD608 reports each requirement with no test, and the reports apply to it. A document of `draft` has no evidence check, so a `covers:` tag in it proves nothing yet. If the requirements are not in force, keep `draft`, and set `SD625 = \"off\"` in `[rules]` or in `rules` of a root to hide the warning. A rule for the group `evidence` does not change it.";
     TagFileWithoutReport = "SD626", "tag-file-without-report", Warning, "A test file has a full `covers:` tag, and no case of a fresh report names the file, so the tags of the file prove nothing. Make the tests of the file write a report that `[evidence] reports` matches, and run them with `spec-dna evidence run -- <test command>`. As an alternative, add `<!-- verified-by: <path> -->` for a check by a person.";
+    SystemExportStale = "SD651", "system-export-stale", Warning, "Run `spec-dna system build`: it validates the model, writes the export again and writes its stamp. CI must run it before `check`. The export is stale when a source of the model, the version of `[system] likec4` or the bytes of the export differ from its stamp, or when the export or its stamp is missing. Do not commit the export or its stamp: add the line `/.spec-dna/system.json*` to `.gitignore`.";
+    SystemExportUnreadable = "SD652", "system-export-unreadable", Warning, "The export is not valid JSON, has no object `elements`, or an element has no string `id` or `kind`. Or the stamp is not in the form that `system build` writes, or a file is not a regular file. Do not edit the export or the stamp by hand: run `spec-dna system build`.";
+    SystemUnowned = "SD653", "system-unowned-code", Warning, "No element of the model owns the code files. Write their paths in the metadata `paths` of the element that owns them, then run `spec-dna system build`. As an alternative, add a glob to `[system] ignore` for code that the model leaves out, such as generated or vendor code.";
+    SystemPathShared = "SD654", "system-path-shared", Warning, "2 elements with the same parent own the same files. Narrow the `paths` of 1 element, or make 1 element a child of the other: a parent and its child can own the same file. Then run `spec-dna system build`.";
+    SystemGlobEmpty = "SD655", "system-glob-empty", Warning, "The globs in `paths` of the element match no tracked file. A glob is from the root of the repository, and a leading `./` matches nothing. Fix the glob, or remove `paths` from the element, then run `spec-dna system build`.";
     BudgetSoft = "SD701", "budget-soft", Warning, "As a warning, it needs no change in this task. Do not split the document for a warning.";
     BudgetHard = "SD702", "budget-hard", Error, "The document is new and too large, or it went over the hard budget, or it grew by more than `[budgets] growth` characters. Put the new text into a new document and link it, or move sections out with `spec-dna mv`.";
     BudgetGrew = "SD703", "budget-grew", Warning, "The document is over a budget and it grew a little. Add only the text that the task needs. Do not split the document for a warning.";
