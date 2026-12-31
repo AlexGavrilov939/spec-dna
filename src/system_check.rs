@@ -128,8 +128,8 @@ fn owner_findings(
         }
     }
     let mut out = unowned_findings(config, &pass);
-    out.extend(shared_findings(config, sys, &m, &pass));
-    out.extend(empty_findings(config, sys, model, &pass));
+    out.extend(shared_findings(config, &m, &pass));
+    out.extend(empty_findings(config, model, &pass));
     Ok(out)
 }
 
@@ -176,7 +176,7 @@ fn unowned_findings(config: &Config, pass: &Pass) -> Vec<Diag> {
     out
 }
 
-fn shared_findings(config: &Config, sys: &System, m: &Matcher, pass: &Pass) -> Vec<Diag> {
+fn shared_findings(config: &Config, m: &Matcher, pass: &Pass) -> Vec<Diag> {
     let mut out = Vec::new();
     for (&(a, b), (count, first)) in &pass.shared {
         let (ida, idb) = (m.ids[a], m.ids[b]);
@@ -191,14 +191,14 @@ fn shared_findings(config: &Config, sys: &System, m: &Matcher, pass: &Pass) -> V
         out.extend(finding(
             config,
             Code::SystemPathShared,
-            [&sys.export, ida, idb],
+            [crate::config::FILE_NAME, ida, idb],
             message,
         ));
     }
     out
 }
 
-fn empty_findings(config: &Config, sys: &System, model: &Model, pass: &Pass) -> Vec<Diag> {
+fn empty_findings(config: &Config, model: &Model, pass: &Pass) -> Vec<Diag> {
     let mut out = Vec::new();
     for ((id, el), matched) in model.elements.iter().zip(&pass.matched) {
         if el.paths.is_empty() || *matched {
@@ -211,7 +211,7 @@ fn empty_findings(config: &Config, sys: &System, model: &Model, pass: &Pass) -> 
         out.extend(finding(
             config,
             Code::SystemGlobEmpty,
-            [&sys.export, id, ""],
+            [crate::config::FILE_NAME, id, ""],
             message,
         ));
     }

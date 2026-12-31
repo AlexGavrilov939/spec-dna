@@ -282,6 +282,34 @@ fn rule_2_a_bad_rule_key_names_the_group_system() {
     let (code, out) = t.check(&[]);
     assert_eq!(code, 3, "{out}");
     assert!(out.contains("changes, system)"), "{out}");
+    // As for each code, a rule key is a group or a code: the name of a code is no key.
+    let key = "system-export-stale = \"error\"";
+    let t = bare("standard", &format!("{TABLE}\n[rules]\n{key}\n"), &model());
+    let (code, out) = t.check(&[]);
+    assert_eq!(code, 3, "{out}");
+    assert!(out.contains("not a rule group"), "{out}");
+}
+
+#[test]
+fn rule_2_sd652_sd654_and_sd655_follow_the_profiles_too() {
+    let els = [
+        el("a", Some("[\"src\",\"tools\",\"build.rs\"]")),
+        el("b", Some("[\"src/web\"]")),
+        el("c", Some("[\"nothing\"]")),
+    ];
+    for (profile, want) in [("standard", true), ("strict", true), ("lite", false)] {
+        let t = built(profile, TABLE, &body(&els));
+        let codes = t.codes();
+        let expect: &[&str] = if want { &["SD654", "SD655"] } else { &[] };
+        assert_eq!(codes, expect, "{profile}");
+        assert!(
+            t.lines(&[]).iter().all(|l| l.contains("warning")),
+            "{profile}"
+        );
+        t.repo.write(".spec-dna/system.json.stamp", "bad\n");
+        let expect: &[&str] = if want { &["SD652"] } else { &[] };
+        assert_eq!(t.codes(), expect, "{profile}");
+    }
 }
 
 // Rule 3: always new.
@@ -833,7 +861,7 @@ fn rule_9_a_glob_that_matches_no_tracked_file_gives_sd655() {
     let lines = t.lines_of("SD655");
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
-        lines[0].starts_with(".spec-dna/system.json:1: warning SD655 system-glob-empty"),
+        lines[0].starts_with("spec-dna.toml:1: warning SD655 system-glob-empty"),
         "{lines:?}"
     );
     assert!(
@@ -894,14 +922,34 @@ fn rule_10_json_gives_the_fields_of_each_finding() {
     assert_eq!(field(&s655, "name"), "system-glob-empty");
     assert_eq!(
         (field(&s655, "doc"), field(&s655, "path")),
-        ("c".into(), ".spec-dna/system.json".into())
+        ("c".into(), "spec-dna.toml".into())
     );
+    // The 3 codes print in the order of the code: they share the path and the line.
+    assert_eq!(codes, ["SD653", "SD654", "SD655"]);
     let (_, json) = bare("standard", TABLE, &model()).check(&["--json"]);
     let stale = json_findings(&json);
     assert_eq!(field(&stale[0], "name"), "system-export-stale");
     assert!(
         field(&stale[0], "path") == ".spec-dna/system.json",
         "{stale:?}"
+    );
+}
+
+#[test]
+fn rule_10_json_of_sd652_names_the_stamp() {
+    let t = std_tree();
+    t.repo.write(".spec-dna/system.json.stamp", "bad\n");
+    let (code, json) = t.check(&["--json"]);
+    assert_eq!(code, 0, "{json}");
+    let found = json_findings(&json);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let f = &found[0];
+    assert_eq!(field(f, "name"), "system-export-unreadable");
+    assert_eq!(field(f, "severity"), "warning");
+    assert_eq!(field(f, "path"), ".spec-dna/system.json.stamp");
+    assert!(
+        f.contains("\"new\":true") && f.contains("the stamp is bad"),
+        "{f}"
     );
 }
 
