@@ -228,6 +228,7 @@ sonnet = "high"
 | `evidence.tests` | list of globs | the default test paths | The files where `check` reads `covers: <doc-id>#<key>` tags. The default covers `**/tests/**`, `**/test/**`, `**/__tests__/**` and test file names such as `*_test.*`, `test_*.*`, `*.test.*`, `*.spec.*`, `*Test.*` and `*_spec.*`. An empty list disables the tags. |
 | `evidence.reports` | list of globs | `[]` | The test report files, as globs from the repository root. Empty: the test reports are off, and a tag alone proves a requirement. With a list, `spec-dna evidence stamp` stamps the reports, and `check --reports` and `finish` read them ([Test reports](#test-reports)). `init` writes `reports = []` with a comment in `standard` and `strict`, and no key in `lite`. |
 | `evidence.tree-exclude` | list of globs | `["**/*.md", "**/*.markdown"]` | The paths that the code tree leaves out, so that an edit of them does not make a report stale. A list replaces the default. A project whose Markdown files are code sets its own list. |
+| `evidence.scope` | list of tables | none | Gives the reports of a glob the paths that they depend on. Each table has the keys `reports` and `paths`, both lists of globs. The stamp of such a report holds the hash of those paths only, so an edit outside them leaves it fresh. A report that no table matches depends on the whole code tree. See [The table `[[evidence.scope]]`](#the-table-evidencescope). `init` writes no table, and `init --reconfigure` keeps the tables. |
 | `evidence.reliable-runs` | integer from 2 to 20 | `3` | The passes of each bound test case that the level `reliable` needs, in the reports of one code tree ([Proof levels and the proof debt](#proof-levels-and-the-proof-debt)). An integer outside the range is an error (exit code 3). `init` writes no key. |
 | `evidence.reliable-for` | `"none"`, `"higher-risk"` or `"all"` | `"none"` | The changes whose requirements need the level `reliable` at `finish` (SD620): none, the changes of the class `higher-risk`, or each change. A value other than `"none"` needs `evidence.reports`. Without it, the configuration is an error (exit code 3). `init` writes `# reliable-for = "higher-risk"` as a comment in `strict`, and nothing in `standard` and `lite`. |
 | `exclude` | list of globs | `[]` | Repository paths that are not documents. A link to such a path still resolves as a file. |
@@ -1082,6 +1083,52 @@ The word `partial` comes first after `covers:`. It can be in any ASCII case, wit
 ### Test reports
 
 With `[evidence] reports`, a tag proves a requirement only when a test case that binds to it passed in a fresh report. [Test reports](test-report.md) gives the bind rule, the code tree and the stamp, the report formats and the setup of a hook.
+
+### The table `[[evidence.scope]]`
+
+Without a scope, the stamp of a report holds the hash of the whole code tree, so an edit of any code file makes each report stale (SD614). A table `[[evidence.scope]]` gives the reports of some globs the paths that they depend on. It is optional, and each table has 2 keys:
+
+```toml
+[evidence]
+reports = ["out/*.xml"]
+
+[[evidence.scope]]
+reports = ["out/engine.xml"]
+paths = ["src/engine/**", "tests/engine/**"]
+```
+
+- `reports`: globs of report paths, as `[evidence] reports`. Each report that a glob matches has this scope. A report that no table matches has no scope: its stamp is the stamp of 0.10.4, byte for byte.
+- `paths`: globs of repository paths that those reports depend on. A glob matches as the other globs of `[evidence]` do: `**` matches any number of folders, `*` any run of characters in one name, `?` one character. A plain name matches that path only, so write `src/engine/**` for a folder. A glob is not absolute, has no `..` segment and has no control character.
+- Each key needs at least 1 glob. A missing or empty key, a value of another type, a bad glob (also an empty `paths` glob, `""` or `"/"`) and an unknown key are an error (exit code 3). An empty glob in `reports` is no error: it matches no report. A glob of spaces only is no error: it keeps its spaces and matches nothing. In `paths`, it gets the warning below. In `reports`, it matches no report, so it gives no warning, and a report that no other table matches keeps the whole tree. The message names the table by its position, for example `evidence.scope[2].paths`.
+- A report that more than 1 table matches has the union of their `paths`.
+- A table has no effect while `[evidence] reports` is empty, or when no report matches it.
+
+The stamp of a scoped report holds the hash of the scope paths and the id of the scope. It covers each path of the code tree that a `paths` glob matches, with its mode and its content, and the globs themselves. So:
+
+| Change | The report |
+| --- | --- |
+| An edit of a file in the scope | stale |
+| An edit of a file outside the scope | fresh |
+| A file that the scope matches is added (after `git add`), removed or renamed | stale |
+| A file moves into the scope, or out of it | stale |
+| A change of the `paths` globs (a wider or a narrower scope), also when no file changes | stale |
+| A stamp of the whole tree, and a scope now (or the reverse) | stale |
+
+The scope reads the code tree as the whole-tree hash does: the files that git tracks, except the paths that `tree-exclude` matches (by default each Markdown file), the folders of the `intent` layer, `.spec-dna/`, the tool files and the reports. Thus a glob that only a Markdown file matches matches nothing, and a new file counts only after `git add`. A move with a plain `mv` shows as a removed path and a new path that git does not track, so it makes the report stale only when the old path was in the scope. Use `git mv`, or `git add`, before the stamp.
+
+`evidence stamp` and `evidence run` print the scope of each report ([evidence](commands.md#evidence)). For each scope glob that matches no path (also next to a glob that matches), they print a warning, and that glob adds nothing to the stamp until a path begins to match. A glob that starts with `./` never matches, because the matcher reads `.` as a folder name. Braces are plain characters, so `{a,b}` does not mean "a or b": `src/{a,b}/**` matches a folder with that exact name, and `tpl/{{name}}/**` matches the folder `tpl/{{name}}`. They also warn for a case whose `file` is a path of the code tree that the scope does not match.
+
+Limits:
+
+- spec-dna does not check that the scope holds the test files of the report. If it leaves out the test file of a case, an edit of that test leaves the report fresh, and a tag that binds to the case still proves its requirement. Put the folders of the tests in `paths`.
+- A scope is the choice of the project. A scope that is too narrow lets a report stay fresh after a change that matters.
+- A tree that has the table in `spec-dna.toml` does not run with 0.10.4: the commands that read the configuration (for example `check`, `status`, `show`, `context`, `skill list` and `evidence stamp`) stop with exit code 3 and `unknown key evidence.scope`. The `hook` commands read no configuration, so `hook subagent-card` and `hook pre-commit` exit with 0. A stamp of a scoped report has the line `scope`, and 0.10.4 reads it as an unreadable stamp (SD615) when the table is not in the file. So one tree must run one binary. A stamp of 0.10.4 for a report that has a scope now is stale: run the tests and `evidence stamp` again.
+- `evidence run` still needs the whole tree to stay the same during the run, as for a report with no scope.
+- The warning for a case reads the `file` of the case as a path of the code tree, with a leading `./` cut. An absolute path, a path with `..` and a case with no `file` give no warning.
+- A symbolic link in a scope counts by the path that it names, not by the content of its target. An edit of the target outside the scope leaves the report fresh, and a new link text makes it stale.
+- A file that git marks `assume-unchanged` or `skip-worktree` can change with no SD614, as in 0.10.4.
+- With `--base`, swapping 2 tables of `[[evidence.scope]]` makes a finding of SD626 new, also when no report gets another scope.
+- With `--base`, a change of `[[evidence.scope]]` counts as a change of `[evidence] reports`: a finding of SD626 that the change makes is new, also when the diff touches no test file.
 
 ### Proof levels and the proof debt
 

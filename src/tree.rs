@@ -89,9 +89,15 @@ pub fn is_document_path(config: &Config, path: &str, intent_dirs: &[String]) -> 
 /// function sorts them by the bytes of the path. The result is the first 8
 /// bytes of SHA-256 as 16 hexadecimal digits, the form of `hash.rs`.
 pub fn hash_entries(entries: &[Entry]) -> String {
+    hash_text(HEADER, entries)
+}
+
+/// The hash of the text: `head`, then one line for each entry, in the order of
+/// the bytes of the paths.
+fn hash_text(head: &str, entries: &[Entry]) -> String {
     let mut sorted: Vec<&Entry> = entries.iter().collect();
     sorted.sort_by(|a, b| a.2.cmp(&b.2));
-    let mut text: Vec<u8> = HEADER.as_bytes().to_vec();
+    let mut text: Vec<u8> = head.as_bytes().to_vec();
     for (mode, oid, path) in sorted {
         text.extend_from_slice(format!("{mode} {oid}\t").as_bytes());
         text.extend_from_slice(path);
@@ -99,6 +105,62 @@ pub fn hash_entries(entries: &[Entry]) -> String {
     }
     let h: Hash = hash::hash_bytes(&text);
     hash::hex(&h)
+}
+
+/// The scope of a report (ADR 0060): the union of the `paths` of each table
+/// `[[evidence.scope]]` whose `reports` glob matches the report.
+pub struct Scope {
+    /// The positions of the tables in the file, from 1.
+    pub tables: Vec<usize>,
+    /// The scope globs, with no `/` at the ends, sorted, with no duplicate.
+    pub globs: Vec<String>,
+    /// The hash of the globs: the line `scope` of a stamp.
+    pub id: String,
+}
+
+/// The scope of the report `path`, or `None` if no table matches it.
+pub fn scope_of(config: &Config, path: &str) -> Option<Scope> {
+    let mut tables = Vec::new();
+    let mut globs: Vec<String> = Vec::new();
+    for (i, t) in config.evidence_scopes.iter().enumerate() {
+        if t.reports.iter().any(|g| glob::matches(g, path)) {
+            tables.push(i + 1);
+            globs.extend(t.paths.iter().map(|g| g.trim_matches('/').to_string()));
+        }
+    }
+    if tables.is_empty() {
+        return None;
+    }
+    globs.sort();
+    globs.dedup();
+    let mut text = String::from("spec-dna-scope 1\n");
+    for g in &globs {
+        text.push_str(g);
+        text.push('\n');
+    }
+    let id = hash::hex(&hash::hash_bytes(text.as_bytes()));
+    Some(Scope { tables, globs, id })
+}
+
+impl Scope {
+    /// The entries of the code tree that a scope glob matches.
+    pub fn entries(&self, all: &[Entry]) -> Vec<Entry> {
+        all.iter()
+            .filter(|e| {
+                let text = String::from_utf8_lossy(&e.2);
+                self.globs.iter().any(|g| glob::matches(g, &text))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The hash of the scope entries and of the scope id (ADR 0060).
+    pub fn hash(&self, matched: &[Entry]) -> String {
+        hash_text(
+            &format!("spec-dna-tree-scope 1\nscope {}\n", self.id),
+            matched,
+        )
+    }
 }
 
 /// The path of a file on disk from the bytes of its name in the index.
@@ -323,6 +385,38 @@ mod tests {
         let text = "spec-dna-tree 1\n100644 1\ta-b\n100644 2\ta/b\n";
         let h = hash::hex(&hash::hash_bytes(text.as_bytes()));
         assert_eq!(hash_entries(&x), h);
+    }
+
+    #[test]
+    fn the_scoped_hash_is_the_hash_of_the_text_of_adr_0060() {
+        let c = config(
+            "[evidence]\nreports = [\"out/*.xml\"]\n[[evidence.scope]]\nreports = [\"out/a.xml\"]\npaths = [\"src/**/\", \"b.txt\"]\n[[evidence.scope]]\nreports = [\"out/*.xml\"]\npaths = [\"b.txt\"]\n",
+        );
+        let s = scope_of(&c, "out/a.xml").unwrap();
+        assert_eq!(s.tables, [1, 2]);
+        assert_eq!(s.globs, ["b.txt", "src/**"]);
+        let text = |t: &str| hash::hex(&hash::hash_bytes(t.as_bytes()));
+        assert_eq!(s.id, text("spec-dna-scope 1\nb.txt\nsrc/**\n"));
+        assert_eq!(scope_of(&c, "out/b.xml").unwrap().tables, [2]);
+        assert!(scope_of(&c, "other.xml").is_none());
+        let all = vec![
+            e("100644", "3", "src/a/b.rs"),
+            e("100644", "1", "b.txt"),
+            e("100644", "2", "c.txt"),
+        ];
+        let m = s.entries(&all);
+        assert_eq!(m.len(), 2);
+        assert_eq!(
+            s.hash(&m),
+            text(&format!(
+                "spec-dna-tree-scope 1\nscope {}\n100644 1\tb.txt\n100644 3\tsrc/a/b.rs\n",
+                s.id
+            ))
+        );
+        // An entry outside the scope does not change the hash.
+        let mut more = all.clone();
+        more.push(e("100644", "9", "docs/x.rs"));
+        assert_eq!(s.hash(&s.entries(&more)), s.hash(&m));
     }
 
     #[test]

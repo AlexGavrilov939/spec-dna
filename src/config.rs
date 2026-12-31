@@ -52,6 +52,10 @@ pub struct Config {
     /// `[evidence] reports`: globs of the test report files, from the root.
     /// Empty: the test reports are off (design 0.8.0, D1).
     pub evidence_reports: Vec<String>,
+    /// `[[evidence.scope]]`: the paths that the reports of a glob depend on, in
+    /// the order of the file (ADR 0060). A report that no table matches has the
+    /// whole code tree.
+    pub evidence_scopes: Vec<EvidenceScope>,
     /// `[evidence] tree-exclude`: globs of the paths that the code tree leaves
     /// out. The default is `DEFAULT_TREE_EXCLUDE`. A list replaces it.
     pub evidence_tree_exclude: Vec<String>,
@@ -1852,6 +1856,64 @@ pub const DEFAULT_TEST_GLOBS: [&str; 10] = [
     "**/*_spec.*",
 ];
 
+/// One table `[[evidence.scope]]` (ADR 0060): the globs of the reports, and the
+/// globs of the paths of the code tree that those reports depend on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EvidenceScope {
+    pub reports: Vec<String>,
+    pub paths: Vec<String>,
+}
+
+/// Why a glob of `[[evidence.scope]] paths` is not a path of the repository, or
+/// `None`. It is a report glob that also has no control character and is not
+/// empty.
+fn scope_path_problem(glob: &str) -> Option<&'static str> {
+    if glob.trim_matches('/').is_empty() {
+        Some("it is empty")
+    } else if glob.contains(char::is_control) {
+        Some("it has a control character")
+    } else {
+        report_glob_problem(glob)
+    }
+}
+
+/// Reads the value of `[evidence] scope`: an array of tables with the keys
+/// `reports` and `paths`, each a non-empty list of valid globs.
+fn scope_tables(v: &Value) -> Result<Vec<EvidenceScope>, String> {
+    let list = v
+        .as_array()
+        .filter(|a| a.iter().all(Value::is_table))
+        .ok_or("`evidence.scope` must be an array of tables: write `[[evidence.scope]]`")?;
+    let mut out = Vec::new();
+    for (i, v) in list.iter().enumerate() {
+        let prefix = format!("evidence.scope[{}].", i + 1);
+        let mut f = Fields::new(
+            v.as_table().ok_or("`evidence.scope` has a bad item")?,
+            &prefix,
+        );
+        let reports = f.opt_strs("reports")?;
+        let paths = f.opt_strs("paths")?;
+        f.done()?;
+        for (key, globs) in [("reports", &reports), ("paths", &paths)] {
+            if globs.is_empty() {
+                return Err(format!("`{prefix}{key}` is required: give at least 1 glob"));
+            }
+            for g in globs {
+                let why = if key == "reports" {
+                    report_glob_problem(g)
+                } else {
+                    scope_path_problem(g)
+                };
+                if let Some(why) = why {
+                    return Err(format!("`{prefix}{key}` has the glob `{g}`: {why}"));
+                }
+            }
+        }
+        out.push(EvidenceScope { reports, paths });
+    }
+    Ok(out)
+}
+
 /// The values of `[evidence] reliable-for`: the changes whose requirements need
 /// the level `reliable` (design 0.8.0, D2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -2111,6 +2173,7 @@ impl Config {
         let mut evidence_tree_exclude = DEFAULT_TREE_EXCLUDE.map(str::to_string).to_vec();
         let mut evidence_reliable_runs = DEFAULT_RELIABLE_RUNS;
         let mut evidence_reliable_for = ReliableFor::None;
+        let mut evidence_scopes: Vec<EvidenceScope> = Vec::new();
         if let Some(v) = t.take("evidence") {
             let tbl = v.as_table().ok_or("`evidence` must be a table")?;
             let mut f = Fields::new(tbl, "evidence.");
@@ -2129,6 +2192,9 @@ impl Config {
             }
             if f.table.contains_key("tree-exclude") {
                 evidence_tree_exclude = f.opt_strs("tree-exclude")?;
+            }
+            if let Some(v) = f.take("scope") {
+                evidence_scopes = scope_tables(v)?;
             }
             if f.table.contains_key("reliable-runs") {
                 let n = f.opt_u32("reliable-runs")?.unwrap_or(DEFAULT_RELIABLE_RUNS);
@@ -2263,6 +2329,7 @@ impl Config {
             rules,
             evidence_tests,
             evidence_reports,
+            evidence_scopes,
             evidence_tree_exclude,
             evidence_reliable_runs,
             evidence_reliable_for,

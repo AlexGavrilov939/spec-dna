@@ -305,6 +305,27 @@
           "description": "Globs from the repository root of the test report files (JUnit XML or the `spec-dna-report 1` line format). `spec-dna evidence stamp` stamps them, and `check --reports` and `finish` read them. A tag then proves a requirement only when a bound test case passed. An empty list turns the test reports off. Default: empty.",
           "$ref": "#/$defs/globs"
         },
+        "scope": {
+          "description": "Tables that give a test report the paths that it depends on (ADR 0060). A report that a table's `reports` matches has a stamp that holds the hash of the matching `paths` only, so an edit outside them leaves it fresh. A report that no table matches depends on the whole code tree. A report that more than one table matches has the union of their `paths`. Write each table as `[[evidence.scope]]`.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["reports", "paths"],
+            "properties": {
+              "reports": {
+                "description": "Globs from the repository root of the reports that the table gives a scope. At least 1 glob, as for `reports` of `[evidence]`.",
+                "$ref": "#/$defs/globs",
+                "minItems": 1
+              },
+              "paths": {
+                "description": "Globs from the repository root of the paths of the code tree that these reports depend on. At least 1 glob. A glob matches as in `reports`: write `src/engine/**` for a folder. The code tree leaves out the paths that `tree-exclude` matches, and git must track a path for it to count.",
+                "$ref": "#/$defs/globs",
+                "minItems": 1
+              }
+            }
+          }
+        },
         "tree-exclude": {
           "description": "Globs of the paths that the code tree leaves out, so that an edit of them does not make a test report stale. A list replaces the default. Default: each Markdown file (`**/*.md` and `**/*.markdown`).",
           "$ref": "#/$defs/globs"
