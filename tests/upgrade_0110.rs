@@ -16,8 +16,32 @@ const SETTINGS: &str = ".claude/settings.json";
 const DATE: &str = "2027-01-05";
 const LINK: &str = "https://claude.com/changelog/claude-code-advisor-turns-off-by-default";
 
+/// The project of a fixture, as the real binary 0.10.4 wrote it.
 fn project(fixture: &str) -> Repo {
     Repo::from_fixture(fixture, &[])
+}
+
+/// The project of a fixture with the version of each file at the version of
+/// this binary: the pin of `spec-dna.toml` and the marker of each generated
+/// file. The hash of a marker does not cover the version, so it stays. Then an
+/// `upgrade` shows only what the removal of the advisor changes, whatever the
+/// version of the binary is. The tree is committed, as `upgrade` needs a clean
+/// tree.
+fn current(fixture: &str) -> Repo {
+    let r = project(fixture);
+    for (path, bytes) in tree_bytes(&r.dir) {
+        if path.starts_with(".git/") {
+            continue;
+        }
+        let Ok(text) = String::from_utf8(bytes) else {
+            continue;
+        };
+        if text.contains(OLD) {
+            r.write(&path, &text.replace(OLD, VERSION));
+        }
+    }
+    r.commit("the files at the version of this binary");
+    r
 }
 
 /// The paths that the report names with `word`.
@@ -89,7 +113,7 @@ fn the_fixtures_are_the_files_that_0_10_4_wrote() {
 
 #[test]
 fn a_standard_project_with_no_advisor_loses_only_the_advisor_lines() {
-    let r = project("v0104");
+    let r = current("v0104");
     let before = tree_bytes(&r.dir);
     let (code, out, err) = r.run(&["upgrade"]);
     assert_eq!(code, 0, "{out}{err}");
@@ -131,7 +155,7 @@ fn a_standard_project_with_no_advisor_loses_only_the_advisor_lines() {
 #[test]
 fn an_advisor_model_goes_with_its_agent_file_and_its_key() {
     for name in ["v0104-advisor", "v0104-strict"] {
-        let r = project(name);
+        let r = current(name);
         let toml = r.read("spec-dna.toml");
         let (code, out, err) = r.run(&["upgrade"]);
         assert_eq!(code, 0, "{name}: {out}{err}");
@@ -177,7 +201,7 @@ fn an_advisor_model_goes_with_its_agent_file_and_its_key() {
 #[test]
 fn a_second_upgrade_changes_nothing_and_check_gives_no_new_finding() {
     for name in ["v0104", "v0104-advisor", "v0104-strict"] {
-        let r = project(name);
+        let r = current(name);
         r.git(&["switch", "-q", "-c", "up"]);
         let (code, out, err) = r.run(&["upgrade"]);
         assert_eq!(code, 0, "{name}: {out}{err}");
@@ -203,7 +227,7 @@ fn a_second_upgrade_changes_nothing_and_check_gives_no_new_finding() {
 
 #[test]
 fn an_agent_file_with_a_hand_edit_stays_and_the_report_says_so() {
-    let r = project("v0104-advisor");
+    let r = current("v0104-advisor");
     let text = r.read(FALLBACK);
     r.write(FALLBACK, &format!("{text}\nMy own rule.\n"));
     r.commit("edit the agent file");
@@ -235,7 +259,7 @@ fn an_agent_file_with_a_hand_edit_stays_and_the_report_says_so() {
 
 #[test]
 fn a_value_of_a_person_in_advisor_model_stays() {
-    let r = project("v0104-advisor");
+    let r = current("v0104-advisor");
     let text = r.read(SETTINGS);
     r.write(
         SETTINGS,
@@ -273,7 +297,7 @@ fn a_value_of_a_person_in_advisor_model_stays() {
 fn an_entry_removed_before_upgrade_leaves_another_model_with_a_line_that_says_so() {
     // The order that SD508 gave in the first text: remove the entry, then
     // upgrade. The model of the entry was `opus`.
-    let r = project("v0104-advisor");
+    let r = current("v0104-advisor");
     let toml = r
         .read("spec-dna.toml")
         .replace("claude-code = \"fable\"", "claude-code = \"opus\"");
@@ -310,7 +334,7 @@ fn an_entry_removed_before_upgrade_leaves_another_model_with_a_line_that_says_so
 
 #[test]
 fn upgrade_first_removes_the_model_of_the_entry_and_check_is_clean_after_the_entry_goes() {
-    let r = project("v0104-advisor");
+    let r = current("v0104-advisor");
     let toml = r
         .read("spec-dna.toml")
         .replace("claude-code = \"fable\"", "claude-code = \"opus\"");
@@ -337,7 +361,7 @@ fn upgrade_first_removes_the_model_of_the_entry_and_check_is_clean_after_the_ent
 
 #[test]
 fn a_file_with_no_marker_stays_and_the_report_says_so() {
-    let r = project("v0104-advisor");
+    let r = current("v0104-advisor");
     r.write(FALLBACK, "# my own agent\n");
     r.commit("an own file");
     let (code, out, err) = r.run(&["upgrade"]);
@@ -355,7 +379,7 @@ fn a_file_with_no_marker_stays_and_the_report_says_so() {
 #[cfg(unix)]
 #[test]
 fn a_symbolic_link_stays_and_the_report_says_so() {
-    let r = project("v0104-advisor");
+    let r = current("v0104-advisor");
     let text = r.read(FALLBACK);
     r.write("real-advisor.md", &text);
     std::fs::remove_file(r.dir.join(FALLBACK)).unwrap();
@@ -417,7 +441,7 @@ fn reconfigure_from_the_level_none_keeps_the_advisor_model_of_a_person() {
 #[test]
 fn an_entry_that_the_owner_removed_first_gives_the_value_fable_to_remove() {
     // 0.10.4 read a table with no row as `fable`, so `upgrade` removes this value.
-    let r = project("v0104-strict");
+    let r = current("v0104-strict");
     let toml = r.read("spec-dna.toml");
     let cut: String = toml
         .lines()
@@ -437,7 +461,7 @@ fn an_entry_that_the_owner_removed_first_gives_the_value_fable_to_remove() {
 
 #[test]
 fn reconfigure_removes_the_same_files_and_writes_no_row() {
-    let r = project("v0104-advisor");
+    let r = current("v0104-advisor");
     let (code, out, err) = r.run(&["init", "--reconfigure", "--non-interactive"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(!r.dir.join(FALLBACK).exists(), "{out}");
@@ -533,7 +557,7 @@ fn sd508_is_on_the_line_of_the_entry_in_each_form() {
 fn sd508_is_new_only_when_the_branch_adds_the_entry() {
     // The base has no entry. 0.10.4 read that as `fable`, so the files are the
     // same with the entry `fable`, and SD508 is the only new finding.
-    let r = project("v0104-advisor");
+    let r = current("v0104-advisor");
     let with_entry = r.read("spec-dna.toml");
     let cut: String = with_entry
         .lines()

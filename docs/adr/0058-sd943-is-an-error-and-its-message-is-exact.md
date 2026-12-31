@@ -63,3 +63,11 @@ For a changed line, the message shows the part of the head line from 40 characte
 ## Amends
 
 [ADR 0057](0057-an-approved-artifact-does-not-change-in-silence.md) is accepted. This ADR amends its section "Severity": SD943 is an error in `standard` and `strict` from 0.11.0, as that section said. It also adds the line, the shown text and the key. ADR 0057 has no room in its soft budget (6,994 of 7,000 characters), so this ADR holds the pointer.
+
+## Amendments
+
+### 2026-12-31: three sentences, as the runs show them
+
+- The key `free-task-fields` frees a field only when the base lists it too. A branch in flight takes the key in when it merges a base that has the key, and then its free edits give no SD943. The sentences "helps the next branch, not this one" and "must merge it before the first free edit" mean this.
+- A link definition gives line 1 only when its destination or title goes over more than 1 line, outside a task and outside `Deviations` and `Lessons`. A definition inside a task, or one where only the label breaks, gives the right line.
+- A branch can need no key at all: putting the text back also clears the error.
