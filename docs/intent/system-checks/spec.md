@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # The checks SD651 to SD655 of the system model: spec
 
