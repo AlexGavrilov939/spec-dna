@@ -889,17 +889,17 @@ With `--json`, the key `changes` is the array of the slugs, after `summary_by` o
 
 ### The system model of a source file
 
-A project with the table `[system]` ([config.md](config.md#the-table-system)) can have a LikeC4 model of its architecture ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md)). For each code path of a request, a target or a `--path`, that an element of the model owns, `context` adds 1 note. The element is the owner with the deepest id (the first id in order, when 2 tie), as SD654 reads it. The note names the kind and the title of the element, its parent (the id without its last dotted segment), the elements that it uses and the elements that use it. A part with no item is not in the note. A list has 10 ids at most, sorted, then `... and N more`. The titles of the relations are not shown.
+A project with the table `[system]` ([config.md](config.md#the-table-system)) can have a LikeC4 model of its architecture ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md)). For each code path of a request, a target or a `--path`, that an element of the model owns, `context` adds 1 note. The element is the owner with the deepest id (the first id in order, when 2 tie). The note names the kind and the title of the element, its parent (the id without its last dotted segment), the elements that it uses and the elements that use it. A part with no item is not in the note. A list has 10 ids at most, sorted, then `... and N more`. The titles of the relations are not shown.
 
 ```text
 <!-- system: shop.api.handler (component "Handler"); parent shop.api; uses shop.core, shop.db; used by shop.web -->
 ```
 
-With 2 or more different paths, each note starts with its path: `<!-- system: src/a.rs: shop.api ... -->`. A path that no element owns has no note, and a path that the request names twice has 1 note. The notes come before the note of the started change, and they do not count in `used`. A line break in a title is a space, `-->` is `->`, and `"` is `'`.
+With 2 or more different paths, each note starts with its path: `<!-- system: src/a.rs: shop.api ... -->`. A path that no element owns has no note, and a path that the request names twice has 1 note. The notes come before the note of the started change, and they do not count in `used`. A line break in a title is a space, `-->` is `->` once (so `--->` gives `-->`), and `"` is `'`. Do not put a title with `-->` in a model.
 
 With `--json`, the key `system` is an array with 1 object for each note, after `changes` and before `short`: `path`, `id`, `kind`, `title`, `parent` (`null` for a top element), `uses` and `used_by`, and the numbers `uses_more` and `used_by_more` when a list has more than 10 ids.
 
-There is no note and no key, and the output does not change, when the configuration has no table `[system]`, when the request has no code path, when the export is stale or unreadable (`check` says why: SD651 or SD652), and when no element owns the path. `context` starts no program, and it never writes the export. Run `spec-dna system build` to renew it.
+There is no note and no key, and the output does not change, when the configuration has no table `[system]`, when the request has no code path, when the export is stale or unreadable (`check` says why with SD651 or SD652, except in `lite`, where these codes are off), and when no element owns the path. `context` starts no program, and it never writes the export. Run `spec-dna system build` to renew it.
 
 ## show
 
