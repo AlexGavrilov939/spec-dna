@@ -91,9 +91,9 @@ A tag proves a requirement through a case of a fresh report. The scope is the ch
 - Good: a report goes stale only for the paths of its scope, and a project can run only the suites whose paths changed.
 - Good: a tree with no `[[evidence.scope]]` has the same stamps, the same output of `check` and the same exit codes. The only new output is the line of each report in `evidence stamp` and `evidence run`, and the field `scope` of their `--json`.
 - Bad: a wrong scope makes a report fresh when it should be stale. This is a choice of the project, as `tree-exclude` is.
-- Bad: a tree with the table does not run with 0.10.4: the commands that read the configuration stop with exit code 3 (`unknown key evidence.scope`). A scoped stamp alone is unreadable for 0.10.4 (SD615).
+- Bad: 0.10.4 does not run with the table (exit code 3), and it reads a scoped stamp alone as unreadable (SD615).
 
 ## Considered options
 
-- The hash of the whole tree and a list of exceptions. Rejected: the exceptions grow with the tree, and the project must keep them in step with its code.
-- A scope in the stamp only, with the globs of the command line. Rejected: a stamp then holds a claim that nothing in the repository can check.
+- The whole tree and a list of exceptions. Rejected: the list grows with the tree.
+- A scope in the stamp only. Rejected: nothing in the repository can check it.
