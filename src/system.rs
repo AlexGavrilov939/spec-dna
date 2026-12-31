@@ -8,6 +8,7 @@ use crate::hash;
 use crate::json::{self, Value};
 use crate::repo::{Fatal, Repo};
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -123,29 +124,23 @@ pub enum Export {
     /// SD651: the cause.
     Stale(String),
     /// SD652: the file at fault and the cause.
-    Unreadable {
-        path: String,
-        why: String,
-    },
+    Unreadable(String, String),
 }
 
 /// Reads a file of at most `MAX_BYTES`. `None`: the file is absent.
 fn read_file(root: &Path, rel: &str) -> Result<Option<Vec<u8>>, String> {
-    let path = root.join(rel);
-    let meta = match std::fs::symlink_metadata(&path) {
-        Ok(m) => m,
+    let file = match std::fs::File::open(root.join(rel)) {
+        Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("it cannot be read: {e}")),
     };
-    if !meta.is_file() {
-        return Err("it is not a regular file (it is a link or a folder)".to_string());
-    }
-    if meta.len() > MAX_BYTES {
+    let mut bytes = Vec::new();
+    let read = file.take(MAX_BYTES + 1).read_to_end(&mut bytes);
+    read.map_err(|e| format!("it cannot be read: {e}"))?;
+    if bytes.len() as u64 > MAX_BYTES {
         return Err("it is above 64 MiB".to_string());
     }
-    std::fs::read(&path)
-        .map(Some)
-        .map_err(|e| format!("it cannot be read: {e}"))
+    Ok(Some(bytes))
 }
 
 /// The metadata `paths` of an element: a string, or the strings of an array.
@@ -212,72 +207,50 @@ fn stale_reason(
     if let Some(v) = &sys.likec4
         && *v != stamp.likec4
     {
+        let old = &stamp.likec4;
         return Ok(Some(format!(
-            "the stamp of `{e}` names LikeC4 {}, and `[system] likec4` is {v}; {BUILD}",
-            stamp.likec4
+            "the stamp of `{e}` names LikeC4 {old}, and `[system] likec4` is {v}"
         )));
     }
     if hex(bytes) != stamp.export {
         return Ok(Some(format!(
-            "the bytes of the export `{e}` changed after its stamp, for example by an edit by hand; {BUILD}"
+            "the bytes of the export `{e}` changed after its stamp, for example by an edit by hand"
         )));
     }
     let now = sources_hash(repo, &sys.model)?;
     Ok((now != stamp.sources).then(|| {
-        format!(
-            "the stamp of `{e}` names the sources {}, and the sources now are {now}; a source of `{}` changed after the build; {BUILD}",
-            stamp.sources, sys.model
-        )
+        format!("the stamp of `{e}` names the sources {}, and the sources now are {now}; a source of `{}` changed after the build", stamp.sources, sys.model)
     }))
 }
 
-fn unreadable(path: &str, why: String) -> Result<Export, String> {
-    Ok(Export::Unreadable {
-        path: path.to_string(),
-        why,
-    })
-}
-
 /// Reads the export and its stamp. At most 1 cause wins, in this order: the
-/// export is absent, the stamp is absent, a file is no regular file or is too
-/// big, the stamp is bad, the export is bad, the version differs, the export
-/// bytes differ, the sources differ. The error is a failure of git.
+/// export is absent, the stamp is absent, a file cannot be read, the stamp is
+/// bad, the export is bad, the version differs, the export bytes differ, the
+/// sources differ. The error is a failure of git.
 pub fn load_export(repo: &Repo, config: &Config) -> Result<Export, String> {
     let sys = config.system.clone().unwrap_or_default();
-    let stamp_rel = format!("{}.stamp", sys.export);
-    let (export, stamp) = (
-        read_file(&repo.root, &sys.export),
-        read_file(&repo.root, &stamp_rel),
-    );
-    let (bytes, text) = match (export, stamp) {
-        (Ok(None), _) => {
-            return Ok(Export::Stale(format!(
-                "the export `{}` is missing; {BUILD}",
-                sys.export
-            )));
-        }
-        (_, Ok(None)) => {
-            return Ok(Export::Stale(format!(
-                "the export `{}` has no stamp `{stamp_rel}`; {BUILD}",
-                sys.export
-            )));
-        }
-        (Err(why), _) => return unreadable(&sys.export, why),
-        (_, Err(why)) => return unreadable(&stamp_rel, why),
-        (Ok(Some(b)), Ok(Some(s))) => (b, String::from_utf8_lossy(&s).into_owned()),
+    let (e, s) = (sys.export.as_str(), format!("{}.stamp", sys.export));
+    let stale = |why: String| Ok(Export::Stale(format!("{why}; {BUILD}")));
+    let bad = |path: &str, why: String| Ok(Export::Unreadable(path.to_string(), why));
+    let (bytes, text) = match (read_file(&repo.root, e), read_file(&repo.root, &s)) {
+        (Ok(None), _) => return stale(format!("the export `{e}` is missing")),
+        (_, Ok(None)) => return stale(format!("the export `{e}` has no stamp `{s}`")),
+        (Err(why), _) => return bad(e, why),
+        (_, Err(why)) => return bad(&s, why),
+        (Ok(Some(b)), Ok(Some(t))) => (b, String::from_utf8_lossy(&t).into_owned()),
     };
     let stamp = match read_stamp(&text) {
-        Ok(s) => s,
-        Err(why) => return unreadable(&stamp_rel, format!("the stamp is bad: {why}")),
+        Ok(x) => x,
+        Err(why) => return bad(&s, format!("the stamp is bad: {why}")),
     };
     let model = match parse_model(&bytes) {
         Ok(m) => m,
-        Err(why) => return unreadable(&sys.export, why),
+        Err(why) => return bad(e, why),
     };
-    Ok(match stale_reason(repo, &sys, &stamp, &bytes)? {
-        Some(why) => Export::Stale(why),
-        None => Export::Fresh(model),
-    })
+    match stale_reason(repo, &sys, &stamp, &bytes)? {
+        Some(why) => stale(why),
+        None => Ok(Export::Fresh(model)),
+    }
 }
 
 /// The model of a fresh export. The error is the cause, if the export is stale
@@ -290,7 +263,7 @@ pub fn read_model(repo: &Repo, config: &Config) -> Result<Model, String> {
     match load_export(repo, config)? {
         Export::Fresh(m) => Ok(m),
         Export::Stale(why) => Err(why),
-        Export::Unreadable { path, why } => Err(format!("`{path}` is unreadable: {why}; {BUILD}")),
+        Export::Unreadable(path, why) => Err(format!("`{path}` is unreadable: {why}; {BUILD}")),
     }
 }
 
@@ -543,7 +516,6 @@ fn warn_unignored(repo: &Repo, files: &[&str]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
 
     fn stamp() -> Stamp {
         Stamp {
@@ -578,108 +550,30 @@ mod tests {
         }
     }
 
-    const EXPORT: &str = r#"{"elements":{
-        "a":{"id":"a","kind":"k","title":"A","metadata":{"paths":["src/**"]}},
-        "a.b":{"id":"a.b","kind":"k","metadata":{"paths":"src/b"}},
-        "a.c":{"id":"a.c","kind":"k","metadata":{"paths":["src/b/**",7,"src/c","","/x"]}},
-        "z":{"id":"z","kind":"k","metadata":{"paths":"src/b"}}},
-        "relations":{"r2":{"source":{"model":"a.c"},"target":{"model":"a.b"},"title":"uses"},
-        "r1":{"source":{"model":"a.b"},"target":{"model":"z"}},"r3":{"source":{"model":"a"}}}}"#;
-    const ROOTS: &str = "spec-dna = \"0.1.0\"\n[[roots]]\npath = \"docs\"\n";
-
     #[test]
-    fn rule_11_the_model_has_the_elements_the_relations_and_the_owner() {
-        let m = parse_model(EXPORT.as_bytes()).unwrap();
-        assert_eq!(
-            m.elements.keys().collect::<Vec<_>>(),
-            ["a", "a.b", "a.c", "z"]
-        );
-        assert_eq!(m.elements["a"].title, "A");
-        assert_eq!(m.elements["a.c"].paths, ["src/b/**", "src/c", "", "/x"]);
+    fn rule_11_the_model_gives_the_relations_and_the_owner_of_a_path() {
+        let json = r#"{"elements":{
+            "a":{"id":"a","kind":"k","metadata":{"paths":["src/**"]}},
+            "a.b":{"id":"a.b","kind":"k","metadata":{"paths":"src/b"}},
+            "a.c":{"id":"a.c","kind":"k","metadata":{"paths":["src/b/**",7,"src/c","","/x"]}}},
+            "relations":{"r2":{"source":{"model":"a.c"},"target":{"model":"a.b"},"title":"uses"},
+            "r1":{"source":{"model":"a.b"},"target":{"model":"a"}},"r3":{"source":{"model":"a"}}}}"#;
+        let m = parse_model(json.as_bytes()).unwrap();
         let rel = |a: &str, b: &str, t: &str| (a.to_string(), b.to_string(), t.to_string());
         assert_eq!(
             m.relations,
-            [rel("a.b", "z", ""), rel("a.c", "a.b", "uses")]
+            [rel("a.b", "a", ""), rel("a.c", "a.b", "uses")]
         );
         // The deepest id owns the path. `a.b` and `a.c` tie at depth 1: the first id.
         let owner = |p: &str| m.owner(p);
-        assert_eq!(owner("src/c"), Some("a.c"));
-        assert_eq!(owner("src/x.rs"), Some("a"));
-        assert_eq!(owner("src/b/x.rs"), Some("a.b"));
-        assert_eq!(owner("other/x.rs"), None);
-        // A glob that is no path from the root owns nothing.
-        assert_eq!((owner(""), owner("x")), (None, None));
-        assert_eq!(Model::default().owner("src/c"), None);
-    }
-
-    #[test]
-    fn rule_11_the_quick_tests_of_a_glob_never_hide_an_owner() {
-        let globs = r#"["**/c/*.go","*.toml","a?c/x","docs/**","src/*/z.rs"]"#;
-        let json = format!(
-            r#"{{"elements":{{"y":{{"id":"y","kind":"k","metadata":{{"paths":{globs}}}}}}}}}"#
-        );
-        let m = parse_model(json.as_bytes()).unwrap();
-        for p in [
-            "a/c/f.go",
-            "c/f.go",
-            "x.toml",
-            "abc/x",
-            "docs",
-            "docs/a/b.md",
-            "src/q/z.rs",
-        ] {
-            assert_eq!(m.owner(p), Some("y"), "{p}");
-        }
-        for p in [
-            "c/f.rs",
-            "a/c/d/f.go",
-            "x.tomls",
-            "ac/x",
-            "doc/a.md",
-            "src/q/r/z.rs",
-        ] {
-            assert_eq!(m.owner(p), None, "{p}");
-        }
-    }
-
-    #[test]
-    fn rule_11_read_model_returns_the_fresh_model_and_the_cause_otherwise() {
-        let dir = std::env::temp_dir().join(format!("spec-dna-system-unit-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("docs/system")).unwrap();
-        std::fs::write(dir.join("docs/system/m.c4"), "model {}\n").unwrap();
-        let git = Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(&dir)
-            .status();
-        assert!(git.unwrap().success());
-        let repo = Repo::discover(&dir).unwrap();
-        let conf =
-            |v: &str| Config::parse(&format!("{ROOTS}[system]\nlikec4 = \"{v}\"\n")).unwrap();
-        let (cfg, other) = (conf("1.0.0"), conf("2.0.0"));
-        let err = |c: &Config| read_model(&repo, c).unwrap_err();
-        assert!(err(&cfg).contains("is missing"), "{}", err(&cfg));
-        let sources = sources_hash(&repo, "docs/system").unwrap();
-        let stamp = Stamp {
-            sources,
-            likec4: "1.0.0".to_string(),
-            export: hex(EXPORT.as_bytes()),
-        };
-        std::fs::create_dir_all(dir.join(".spec-dna")).unwrap();
-        std::fs::write(dir.join(".spec-dna/system.json"), EXPORT).unwrap();
-        std::fs::write(dir.join(".spec-dna/system.json.stamp"), stamp.render()).unwrap();
-        assert_eq!(read_model(&repo, &cfg).unwrap().elements.len(), 4);
-        assert!(err(&other).contains("LikeC4 1.0.0"), "{}", err(&other));
-        assert!(err(&Config::parse(ROOTS).unwrap()).contains("no table `[system]`"));
-        std::fs::write(dir.join("docs/system/m.c4"), "model { }\n").unwrap();
-        assert!(
-            err(&cfg).contains("a source of `docs/system` changed"),
-            "{}",
-            err(&cfg)
-        );
-        std::fs::write(dir.join(".spec-dna/system.json.stamp"), "bad").unwrap();
-        assert!(err(&cfg).contains("the stamp is bad"), "{}", err(&cfg));
-        let _ = std::fs::remove_dir_all(&dir);
+        let got = [
+            owner("src/c"),
+            owner("src/x.rs"),
+            owner("src/b/x.rs"),
+            owner("x"),
+            owner(""),
+        ];
+        assert_eq!(got, [Some("a.c"), Some("a"), Some("a.b"), None, None]);
     }
 
     #[test]

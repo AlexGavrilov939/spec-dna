@@ -503,24 +503,32 @@ fn rule_4_a_source_edited_after_the_build_gives_sd651() {
 }
 
 #[test]
-fn rule_4_an_export_that_is_a_folder_or_a_link_gives_sd652() {
+fn rule_4_an_export_that_cannot_be_read_or_is_too_big_gives_sd652() {
     let t = std_tree();
     std::fs::remove_file(t.export_path()).unwrap();
     std::fs::create_dir(t.export_path()).unwrap();
     let lines = t.lines(&[]);
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
-        lines[0].contains("SD652") && lines[0].contains("not a regular file"),
+        lines[0].contains("SD652") && lines[0].contains("cannot be read"),
         "{lines:?}"
     );
     std::fs::remove_dir(t.export_path()).unwrap();
-    std::os::unix::fs::symlink("../fake/body.json", t.export_path()).unwrap();
+    std::fs::write(t.export_path(), vec![b' '; (64 << 20) + 1]).unwrap();
     let lines = t.lines(&[]);
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
-        lines[0].contains("SD652") && lines[0].contains("not a regular file"),
+        lines[0].contains("SD652") && lines[0].contains("above 64 MiB"),
         "{lines:?}"
     );
+}
+
+#[test]
+fn rule_4_a_link_to_an_export_is_read_as_the_file() {
+    let t = std_tree();
+    std::fs::remove_file(t.export_path()).unwrap();
+    std::os::unix::fs::symlink("../fake/body.json", t.export_path()).unwrap();
+    assert!(t.lines(&[]).is_empty(), "{:?}", t.lines(&[]));
 }
 
 // Rule 5: SD653 to SD655 need a fresh export.
@@ -607,6 +615,53 @@ fn rule_6_the_name_of_a_folder_owns_each_file_below_it() {
     let b = body(&[el("shop", Some("[\"src\",\"tools\",\"build.rs\"]"))]);
     let t = built("standard", TABLE, &b);
     assert!(t.lines(&[]).is_empty(), "{:?}", t.lines(&[]));
+}
+
+#[test]
+fn rule_6_the_quick_tests_of_a_glob_never_hide_an_owner() {
+    let globs = r#"["**/c/*.go","*.py","a?c/x.rs","docs/**","src/*/z.rs"]"#;
+    let base = el(
+        "base",
+        Some("[\"src/api\",\"src/web\",\"src/core\",\"tools\",\"build.rs\"]"),
+    );
+    let t = bare("standard", TABLE, &body(&[base, el("y", Some(globs))]));
+    let owned = [
+        "a/c/f.go",
+        "c/f.go",
+        "top.py",
+        "abc/x.rs",
+        "docs/q.rs",
+        "src/q/z.rs",
+    ];
+    let free = [
+        "c/f.rs",
+        "a/c/d/f.go",
+        "ac/x.rs",
+        "doc/a.rs",
+        "src/q/r/z.rs",
+        "x.sh",
+    ];
+    for p in owned.iter().chain(&free) {
+        t.repo.write(p, "x\n");
+    }
+    t.repo.commit("more");
+    t.build();
+    let (_, json) = t.check(&["--json"]);
+    let found = json_findings(&json);
+    let mut tops: Vec<String> = found.iter().map(|f| field(f, "target")).collect();
+    tops.sort();
+    assert_eq!(tops, [".", "a", "ac", "c", "doc", "src"], "{found:?}");
+    assert!(
+        found.iter().all(|f| field(f, "code") == "SD653"),
+        "{found:?}"
+    );
+    for f in found
+        .iter()
+        .filter(|f| ["a", "c", "src"].contains(&field(f, "target").as_str()))
+    {
+        let own = owned.iter().any(|o| f.contains(&format!("`{o}`")));
+        assert!(!own, "{f}");
+    }
 }
 
 // Rule 7: SD653.

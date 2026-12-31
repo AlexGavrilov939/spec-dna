@@ -52,7 +52,7 @@ pub fn diags(repo: &Repo, config: &Config) -> Result<Vec<Diag>, Fatal> {
         Export::Stale(why) => one(Code::SystemExportStale, &sys.export, why)
             .into_iter()
             .collect(),
-        Export::Unreadable { path, why } => {
+        Export::Unreadable(path, why) => {
             let message = format!("`{path}` is unreadable: {why}; run `spec-dna system build`");
             one(Code::SystemExportUnreadable, &path, message)
                 .into_iter()
