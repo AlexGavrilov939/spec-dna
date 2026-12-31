@@ -1,0 +1,104 @@
+format = 2
+change = "proof-hash"
+scope = ["CHANGELOG.md", "docs/adr/0056-a-warning-when-a-record-has-little-room.md", "docs/adr/0059-proof-entries-hold-a-count-and-a-hash.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/guides/change.md", "docs/profiles.md"]
+paths = ["src/accept.rs", "src/config.rs", "src/diag.rs", "src/evidence.rs", "src/main.rs", "src/record.rs", "tests/accept_cmd.rs", "tests/acceptance_checks.rs", "tests/proof_drift.rs"]
+tree = "d33d23a165de2dc4"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "86d75314e682d091"
+session = "88530186-6009-4068-b938-497658747682"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Ran cargo test on the head: 5507 passed, 0 failed, 5 ignored. spec-dna check --base origin/master: 0 new errors and 0 new warnings."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The blocker of the record b73464aa: the load L10 of bench/tool/bind.py (600,000 cases), check --reports --all, one run each, release builds. 0.10.4 at 20, 200 and 2,000 tags: 203, 206 and 215 MB, 0.96, 1.21 and 1.06 s. This build: 206, 206 and 214 MB, 1.0, 1.04 and 0.94 s. With SD944 = off: 205, 206 and 215 MB. The output is the same."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The loads L8 and L9 at 20, 200 and 2,000 tags, SD944 on and off: the memory is within 2 MB of 0.10.4, the time is of the same size, and the output is the same."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "20 other shapes with 1,000 tags and 20,000 cases (line format, jest-junit, pytest, Go, Java, Rust, with and without a classname): 19 are within 2 MB of 0.10.4 and the times are the same. The other one is the first finding."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A record on L10 (1 requirement, 2,000 tags, 602,000 cases): accept, check --reports and finish --dry-run take 244 to 246 MB and 1.2 s, against 209 to 213 MB and 1.1 s. 42 requirements that share 100,000 cases: 48 MB and 1.1 s against 40 MB and 0.4 s. With 5,000 cases the numbers are equal."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "120 random trees of TypeScript, Python and Go tests with shared titles, weak links, wildcards and mixed reports: the build before the fix (6cf6f898) and the head write the same record and give the same check, finish and second accept. SD944 fires for exactly the 155 requirements whose entry changed. 60 of the trees ran the debug build too, and no assert failed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "150 random pytest trees with my own Python oracle for the set, the count and the hash: right after accept nothing fires, and SD944 fires for exactly the changed requirements. In 4 trees my script wrote a name with a blank in case: with no quotes, which binds no case. With the quotes these 4 match too. The 300 trees of the plan were not run again here."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "600 runs on records that 0.10.4 wrote in the same 150 trees, some with a changed test, a bad state, an unknown key or changed code: check --all, check --reports, finish --dry-run and accept give the same output and the same record with both binaries."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Old records in lite, standard and strict, fresh, with changed cases and with a missing report: 11 commands leave the same files and the same output with both binaries. The archive after finish too."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Edits that keep the set: another order, a case twice, a subset report, a fail or a skip in one report and a pass in another, a comment, a test of the same name in another file, a partial tag, a moved file. No SD944."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Drift: a case added, moved or renamed, 0 to 1 case, a missing and a stale report. SD944 fires. A delete, a commit and a new accept clear it, and a second accept prints the note and keeps each earlier line."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Names of 3,000 bytes, with a line end, with the text of a length prefix, in 2 Unicode forms, and 2 requirements with one set: the count and the hash are those of the script."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A count that is negative, a float, a string, a bool or over 64 bits, a hash that is short, an integer or non-ASCII, one key only, a mix and an unknown key: SD928 and no panic. An uppercase hash gives SD944, as the page says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD944 and reports as off, warning and error, a rule or a profile of a root, the 3 profiles, and SD620 on and off: check, finish and a second accept do what docs/diagnostics.md and docs/profiles.md say."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Sizes: 42 requirements and 1,000 cases give 50,856 bytes with 0.10.4, 1,600 cases are refused at 79,056 bytes with the limit 65,536, and this build writes 5,032 bytes for both, with no warning of the room. An entry has 114 bytes."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/evidence.rs"
+line = 8214
+text = "Rest of the old blocker: Passed.own keeps 4 bytes or more for each case of a tag that is in no summary, so many tags that each bind the same many cases still keep tags times cases. 500 tags with the wildcard case:W* over 100,000 cases: 643 MB against 64 MB. 1,000 folders with a test_x.py and 20,000 rows with the classname test_x: 302 MB against 39 MB. The time does not change, and 0.10.4 already needs 10 s and 7.6 s there. 100 wildcards over 5,000 cases take 16 MB against 11 MB. It is no blocker: only extreme loads reach it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/evidence.rs"
+line = 164
+text = "text: the comments of Bind.places (line 164) and Places (line 170) say that it holds the names of the bound cases that passed. Since f52cd117 it holds indices into the cases of the reports, as the comment of the field passed says."
