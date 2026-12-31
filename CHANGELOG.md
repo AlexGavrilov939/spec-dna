@@ -4,6 +4,12 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-31
+
+0.11.0 has 4 changes that live projects asked for: SD943 is an error in `standard` and `strict`, a test report can name the paths that it depends on, a proof entry of an acceptance record holds a count and a hash, and the advisor role is gone because Claude Code turns the advisor feature off on 2027-01-05. It adds 2 diagnostics, SD944 and SD508, 1 key and 1 table, and removes the role `advisor`. [Full notes](docs/releases/0.11.0.md).
+
+Upgrade from 0.10.4: install 0.11.0, run `spec-dna upgrade` on a clean tree, and commit the paths that it prints. A second run changes nothing. A branch can keep the pin 0.10.4 when that binary is installed beside the new one. What can break: a branch that edited an approved text now gets an SD943 error (set the artifact to `draft` and approve it again, or list the task label in `[change] free-task-fields`); a tree with `[[evidence.scope]]` or with a record of the new form does not run with 0.10.4; and `upgrade` removes the advisor files that 0.10.4 wrote, and keeps an edited one. The 2 new warnings, SD944 and SD508, can show on a tree that was clean.
+
 - Changed: SD943 is an error in `standard` and `strict`, and it stays a warning in `lite`, as the release page of 0.10.3 said. In 0.10.3 and 0.10.4 it was a warning in every profile. This can break a branch on upgrade: a branch that edited an approved body now gets the error. Set the artifact to `draft` and approve it again, or put the text back. A rule `SD943 = "warning"` or `"off"` in `[rules]` sets the severity for the project. `finish` does not change.
 - Added: the key `[change] free-task-fields`, a list of task labels such as `State:`. SD943 does not compare an edit of such a field, as for `Actual:` and `Skip:`. The default is the empty list. A label counts only if the base tree lists it too, so merge the key before the first free edit; `Files:`, `Verify:`, `Hours:` and `By:` are an error. The gate does not know the labels of the key: a label right after `Files:`, with no other label of a task between, counts as part of the `Files:` field for the gate, so write such a field after another label, such as `Verify:`.
 - Fixed: the message of SD943 names the line that changed, also when it is a later line of a task (a change in the 2nd line of a task named the 1st line), and it shows the part of the line that differs with 40 characters before and after it, not the first 200 characters. A line that the head lost shows the approved line, if the rest of the text is the same and the line is not in a task. For a task, the text is the form of the whole task. Limits: a head file with a link definition over more than 1 line, outside the sections `Deviations` and `Lessons`, gives line 1 for each finding but one where only what a command reads differs; a lost line with a later change shows the line that took its place with no mark (both as in 0.10.4); a line lost inside a task has no mark; an `Actual:`, `Skip:` or listed label added so that its field runs over a later line of the task names the last line of the task (and gives nothing if the next line starts with a label); and an edit that removes or renames the label that ends such a field can name the line after the edited one.
@@ -466,7 +472,8 @@ A local tag for the first demo. It was not published. [Full notes](docs/releases
 - The warnings SD606 and SD607, and `init`.
 - `transcript` counts the spec-dna commands of an agent.
 
-[Unreleased]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.4...HEAD
+[Unreleased]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.4...v0.11.0
 [0.10.4]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/AlexGavrilov939/spec-dna/compare/v0.10.1...v0.10.2
