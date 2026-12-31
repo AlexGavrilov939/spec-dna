@@ -1539,14 +1539,16 @@ fn proof_states(
 }
 
 /// True if the commands read the test reports for the proof: `[evidence] reports`
-/// has a key, and a report code other than SD944 is on.
+/// has a key, and a code that reads the reports is on: a code of the group
+/// `reports` other than SD944, or SD620 (group `proof`).
 pub fn reports_on(cfg: &Config) -> bool {
     !cfg.evidence_reports.is_empty()
         && (evidence::report_codes_on(cfg) || !cfg.is_off(crate::diag::Code::ProofNotReliable))
 }
 
-/// True if SD944 is on and the reports are read: `check`, `finish` and a second
-/// `accept` then compare the proof entries of the record.
+/// True if the reports are read and SD944 is on for the project or for a root:
+/// `finish` and a second `accept` then compare the proof entries of the record.
+/// `check` reads the severity of the root of the record.
 pub fn drift_on(cfg: &Config) -> bool {
     reports_on(cfg) && !cfg.is_off(crate::diag::Code::ProofDrifted)
 }

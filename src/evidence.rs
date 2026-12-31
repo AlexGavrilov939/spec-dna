@@ -399,9 +399,10 @@ pub fn draft_count_on(config: &Config) -> bool {
     proof_codes_on(config) || report_codes_on(config)
 }
 
-/// True if a code of the group `reports` other than SD944 is on. SD944 reads
-/// the reports only where another code of the group does, so it alone changes
-/// no output of 0.10.4 that has no record of the new form.
+/// True if a code of the group `reports` other than SD944 is on. SD944 alone
+/// makes no command read the reports, so it changes no output of 0.10.4 that
+/// has no record of the new form. SD620 (group `proof`) also makes them read
+/// the reports (`accept::reports_on`).
 pub fn report_codes_on(config: &Config) -> bool {
     Code::REPORT_CODES
         .iter()

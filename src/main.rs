@@ -2361,7 +2361,8 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         .extend(std::iter::repeat_n(true, report.diags.len()));
     outcome.head.append(&mut report.diags);
     // SD944 reads the binds of the reports, so it runs only with `--reports`. A
-    // record in the diff is new, so each finding is new.
+    // record in the diff is new, so each finding is new. `apply_severity` reads
+    // the severity of the root of the record.
     if reads.is_some()
         && !cfg.is_off(diag::Code::ProofDrifted)
         && let Some(diff) = &diff
@@ -5689,7 +5690,8 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         eprintln!("note: {note}");
     }
     // The note of the drift of the proof (SD944). It stops nothing. The binds of
-    // the reports are in `head`, so the note needs the reports.
+    // the reports are in `head`, so the note needs the reports. It is off only
+    // where SD944 is off for the project and for each root.
     if reads.is_some()
         && !cfg.is_off(diag::Code::ProofDrifted)
         && let Some(f) = &facts
