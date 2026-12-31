@@ -395,9 +395,9 @@ A stamp of the kind `run` holds the exit code and the command ([Test reports](te
 
 It does not prove that the program ran the tests, and a stamp has no signature ([What the reports do not prove](test-report.md#what-the-reports-do-not-prove)). Do not put a secret in an argument of the program, because a job can upload the stamp. Give a secret in the environment.
 
-The output is ``ran `<program>` (exit <n>) at tree <hash>; stamped <n> report(s): <p> pass, <f> fail, <s> skip``, then one line `kept <path>: the run did not write it` for each such file.
+The output is ``ran `<program>` (exit <n>) at tree <hash>; stamped <n> report(s): <p> pass, <f> fail, <s> skip``, then one line `report <path>: <scope>` for each stamped report (see [The scope of a report](#the-scope-of-a-report)), then one line `kept <path>: the run did not write it` for each such file.
 
-With `--json`, the output has `stamped`, `tree`, `exit`, `pass`, `fail`, `skip`, `reports` and `kept`. `reports` gives, for each report, its `path`, `format` (`junit` or `lines`) and counts. `kept` is the list of the files that the run did not write. The program shares the standard output, and its last line can have no end. Thus spec-dna prints an empty line before the JSON. The JSON is the last line.
+With `--json`, the output has `stamped`, `tree`, `exit`, `pass`, `fail`, `skip`, `reports` and `kept`. `reports` gives, for each report, its `path`, `format` (`junit` or `lines`), counts and `scope`. `kept` is the list of the files that the run did not write. The program shares the standard output, and its last line can have no end. Thus spec-dna prints an empty line before the JSON. The JSON is the last line.
 
 A program that exits with another code than 0 still gives a stamp for each report of the run, with its exit code. The reason is that a failed case is a result of the run. The command then exits with 1.
 
@@ -440,11 +440,11 @@ report 9c1b7e0d4a113f2a
 kind plain
 ```
 
-`tree` is the hash of the code tree now. `report` is the hash of the bytes of the report. Run the command after the tests, in the same job, so the stamp is exact. A plain stamp proves that someone stamped the report on this tree. It does not prove that the tests ran on this tree.
+`tree` is the hash of the code tree now, for a report with no scope. For a report with a scope it is the hash of the scope paths, and the stamp has the line `scope` ([The scope of a report](#the-scope-of-a-report)). `report` is the hash of the bytes of the report. Run the command after the tests, in the same job, so the stamp is exact. A plain stamp proves that someone stamped the report on this tree. It does not prove that the tests ran on this tree.
 
-Before the write, the command looks for evidence that the report is older than the code tree. R1: an earlier stamp of the report names another tree and holds the same bytes, and nothing wrote the report after that stamp. R2: a file of the code tree has a modification time later than that of the report. With evidence, the stamp gets the line `reused stamp <tree>` or `reused file <path>`. The command still writes the stamp and exits with 0. It prints a warning on stderr, and `check --reports` gives SD622 for the report ([Diagnostics](diagnostics.md#test-reports-sd613-to-sd617-and-sd621-to-sd624)).
+Before the write, the command looks for evidence that the report is older than the code tree. R1: an earlier stamp of the report names another tree and holds the same bytes, and nothing wrote the report after that stamp. R2: a file of the code tree has a modification time later than that of the report. For a report with a scope, the tree is the scope paths: R1 needs an old stamp with the same scope, and R2 looks at the files of the scope only. With evidence, the stamp gets the line `reused stamp <tree>` or `reused file <path>`. The command still writes the stamp and exits with 0. It prints a warning on stderr, and `check --reports` gives SD622 for the report ([Diagnostics](diagnostics.md#test-reports-sd613-to-sd617-and-sd621-to-sd624)).
 
-It prints `stamped <n> report(s) at tree <hash>: <p> pass, <f> fail, <s> skip`. With `--json`, the output has `stamped`, `tree`, `pass`, `fail`, `skip` and `reports`. `reports` gives, for each report, its `path`, `format` (`junit` or `lines`), counts and `reused` (the evidence as a string, or `null`).
+It prints `stamped <n> report(s) at tree <hash>: <p> pass, <f> fail, <s> skip`, then one line `report <path>: <scope>` for each report ([The scope of a report](#the-scope-of-a-report)). With `--json`, the output has `stamped`, `tree`, `pass`, `fail`, `skip` and `reports`. `reports` gives, for each report, its `path`, `format` (`junit` or `lines`), counts, `scope` and `reused` (the evidence as a string, or `null`). `tree` is the hash of the whole code tree, also when a report has a scope.
 
 It reads the whole set before it writes. If one report is unreadable, nothing gets a stamp. An empty report (0 bytes, or white space only) is unreadable: the message names the file and says `empty`. A report that git tracks is a refusal too, because a committed report can be a hand-written one.
 
@@ -455,6 +455,28 @@ The exit codes are:
 - 2: usage (no `stamp` or `run`).
 - 3: configuration (no `[evidence] reports`, a glob of it that is absolute or has `..`, or a different pin).
 - 4: git or file error (also a folder of reports that exists and cannot be read).
+
+### The scope of a report
+
+A report that a table `[[evidence.scope]]` matches has a scope ([The table `[[evidence.scope]]`](config.md#the-table-evidencescope)). Its stamp holds the hash of the scope paths and the line `scope`, not the hash of the whole code tree. `evidence stamp` and `evidence run` print one line for each stamped report:
+
+```text
+report out/engine.xml: scope 14 paths matched by [[evidence.scope]] #1
+report out/ui.xml: scope 1 path matched by [[evidence.scope]] #2, #3
+report out/misc.xml: whole tree
+```
+
+- `scope <n> path(s) matched by [[evidence.scope]] #<i>`: `<n>` is the number of paths of the code tree that the scope matches. `#<i>` is the position of each table that matches the report, from 1, in the order of the file.
+- `whole tree`: no table matches the report, so its stamp is the stamp of 0.10.4.
+
+With `--json`, each object of `reports` has the field `scope`: `null` for the whole tree, else `{"tables":[<i>,...],"paths":<n>}`. The field `tree` of the summary stays the hash of the whole code tree.
+
+Two warnings go to stderr. They do not stop the command, and the stamp is written:
+
+- ``the glob `<glob>` of the scope of <report> (<tables>) matches no path of the code tree``: one warning for each scope glob that matches no path, also when another glob of the same scope matches. The glob adds nothing to the stamp until a path begins to match, so an edit of a path that a mistyped glob should have named leaves the report fresh. A glob that starts with `./` never matches, because the matcher reads `.` as a folder name. Braces are plain characters, so `src/{a,b}/**` does not mean "a or b": it matches a folder with that exact name. Write `src/a/**` and `src/b/**` as 2 globs. A scope of which no glob matches gives the line `scope 0 paths`, and one warning for each glob.
+- ``<report> has a case of `<file>` of the code tree that the scope (<tables>) does not match``: an edit of that file keeps the stamp fresh. The command reads the attribute `file` of the cases of the report, with a leading `./` cut.
+
+`evidence stamp` exits with 0 after these warnings. `evidence run` gives the exit code that it gives without them: 0 when the program exits with 0, and 1 when the program exits with another code (each report of the run still gets its stamp).
 
 ## context
 

@@ -629,7 +629,7 @@ An untracked file does not count. A file that git does not track yet is not in t
 
 A tag proves a requirement only when its test file is in the code tree. This means that git has the file in its index, and `tree-exclude` does not match it. A tag in another file binds no test case, and SD616 or SD617 names the file with the reason `outside-tree`. Run `git add`, then the tests and `spec-dna evidence stamp`. `check` without `--reports` keeps the rule of 0.7.1: a tag alone is evidence, also in an untracked file.
 
-SD614 reports a report that is stale. The stamp of a report names another code tree, or the bytes of the report changed after the stamp. A change of code makes a report stale. A change of Markdown does not.
+SD614 reports a report that is stale. The stamp of a report names another code tree, or the bytes of the report changed after the stamp. A change of code makes a report stale. A change of Markdown does not. A report with a scope compares its scope paths only ([A report with a scope](#a-report-with-a-scope)).
 
 ### The kinds of a stamp
 
@@ -651,8 +651,9 @@ command cargo test --workspace
 | `exit` | The exit code of the program, an integer | `run` only |
 | `command` | The program and its arguments, with one space between 2 of them. A control character becomes `?`. At most 1,024 bytes | `run` only |
 | `reused` | `stamp <16 hexadecimal digits>` or `file <path>` | `plain` only, and only on evidence of reuse |
+| `scope` | 16 hexadecimal digits: the id of the scope | both, and only for a report with a scope |
 
-Another key, a key of the other kind or a value of another form makes the stamp unreadable (SD615).
+Another key, a key of the other kind or a value of another form makes the stamp unreadable (SD615). The key `scope` is a key of version 2 only.
 
 A run stamp is the stamp of `spec-dna evidence run`. It proves 3 facts:
 
@@ -672,6 +673,24 @@ A plain stamp with a `reused` line gives SD622, a warning in `standard` and `str
 R2 compares 2 times of one file system, so the clock of another host does not count. In CI, the checkout writes each tracked file before the tests, so the report is newer than each of them. A report that a cache restores with its old time gives R2, which is correct.
 
 A deterministic report, for example one in the line format, has the same bytes after a new run. A run writes the report after the earlier stamp, so its time is later, and R1 gives no finding. On a file system with a coarse clock, a run can write the report in the same tick as the old stamp. Then the times are equal, R1 counts, and SD622 is false.
+
+### A report with a scope
+
+A table `[[evidence.scope]]` gives the reports of some globs the paths that they depend on ([The table `[[evidence.scope]]`](config.md#the-table-evidencescope)). The stamp of such a report has the line `scope <id>` after the line `report`, and its `tree` is the hash of the scope paths, not of the whole code tree. A report that no table matches has the stamp of the whole tree, with no line `scope`: it is the same stamp as in 0.10.4.
+
+The scope id is the first 8 bytes of SHA-256 over the text `spec-dna-scope 1`, a line feed, and then each scope glob followed by a line feed. The scope globs are the `paths` of each table that matches the report, with no `/` at the ends, in the order of the bytes, with no duplicate. The scoped hash is the first 8 bytes of SHA-256 over this text:
+
+```text
+spec-dna-tree-scope 1
+scope <scope id>
+<mode> <object id><TAB><path>
+```
+
+The last line comes once for each path of the code tree that a scope glob matches, in the order of the bytes of the path. It is the line of the whole-tree hash for that path. So an edit of a scope path, a path that is added, removed, renamed or moved into or out of the scope, and a change of the globs make the report stale, and an edit outside the scope does not.
+
+SD614 compares the kind of the stamp first. A stamp with a line `scope` for a report with no scope now is stale, and so is a stamp with no such line for a report with a scope now. After that it compares the scope id, then the scoped hash. A stamp of 0.10.4 for a report that has a scope now is stale: run the tests and `spec-dna evidence stamp` again. With the table in `spec-dna.toml`, the commands of 0.10.4 that read the configuration stop with exit code 3 and `unknown key evidence.scope`. With a scoped stamp alone, 0.10.4 reads the line `scope` as an unknown key, so it reads the stamp as unreadable (SD615).
+
+`evidence stamp` finds evidence of reuse for a scoped report with the scoped hash. R1 needs an old stamp with the same scope id, and R2 looks at the newest scope path only. The warnings of `evidence stamp` and `evidence run` for a scope glob that matches no path are in [The scope of a report](commands.md#the-scope-of-a-report).
 
 ## A hook that runs the tests
 

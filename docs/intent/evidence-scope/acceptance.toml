@@ -1,0 +1,56 @@
+format = 2
+change = "evidence-scope"
+scope = ["CHANGELOG.md", "[[evidence.scope]]", "docs/adr/0060-a-report-goes-stale-only-when-its-sources-change.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/guides/test-reports.md", "docs/test-report.md", "schema/spec-dna.schema.json"]
+paths = ["src/config.rs", "src/init.rs", "src/main.rs", "src/report.rs", "src/tree.rs", "tests/evidence_reports.rs", "tests/evidence_scope.rs"]
+tree = "6f2a7032b4119f7a"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "39ca42be306e749a"
+session = "17175bde-c390-403a-b58f-643b3b2fa998"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "This record is a new stamp after the merge 0e60392b of master, not a full new pass. The earlier passes are in git, in the older versions of this file. The lines that this change adds and removes in src/, tests/ and schema/ are the same before the merge (against the old merge base) and after it (against cf63f2d9): 961 equal lines. The only conflict was in CHANGELOG.md, and its resolution removed the 3 conflict markers only."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof on the merged head: cargo test --test evidence_scope --test evidence_reports passes (253 passed). The unit tests of tree, config, report, evidence, init and accept pass (302 passed, 1 ignored), and so do proof_drift and init_profiles (92 passed) and docs_links. check against cf63f2d9 gives 0 new errors and 0 new warnings. The whole test suite was not run."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD944 with 2 scoped reports and a record with count and hash: an edit in the scope of report b gives SD614 for b, and SD944 only for the requirement that b proves. finish --dry-run stops at step 5. An edit outside both scopes gives neither code, and finish --dry-run gives exit code 0. The same edit with no table gives both codes for both reports."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD944 on a fresh scoped stamp: an added case and a renamed case each give SD944 for their requirement, and the old cases clear it. A second accept prints the note. SD944 = off silences it. A table that is added or removed makes the reports stale, and a new stamp clears SD614 and SD944."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "upgrade and init --reconfigure on the fixtures v0104, v0104-strict and v0104-advisor with 2 scope tables, also with a glob that has a quote and a backslash: both keep reports and the tables, the stamps stay fresh, and a second run changes nothing. With an advisor model in [harness.roles], SD508 comes, upgrade gives exit code 0 and the tables stay."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "100 random trees with 0 to 3 tables and 8 steps each (edit, add, untracked file, delete, move, chmod, link, new tables, new stamp, checkout) against an oracle in Python with its own glob matcher: 1600 verdicts, 996 stale and 604 fresh, no difference."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "15 trees with no table against 0.10.4: the stamps are equal byte for byte, and 135 paired runs of check, check --reports --all and stats give equal output and exit codes."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/tree.rs"
+text = "Limit that 0.10.4 shares, and that the docs name: a file with the git flag assume-unchanged or skip-worktree can change with no SD614. Carried over from the older record, not run again."

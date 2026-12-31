@@ -2783,7 +2783,9 @@ fn evidence_stamp_writes_the_stamp_and_prints_the_counts() {
     assert_eq!(tree.len(), 16);
     assert_eq!(
         out.trim(),
-        format!("stamped 1 report(s) at tree {tree}: 2 pass, 1 fail, 1 skip")
+        format!(
+            "stamped 1 report(s) at tree {tree}: 2 pass, 1 fail, 1 skip\nreport reports/junit.xml: whole tree"
+        )
     );
     // JSON.
     let (code, out, err) = r.run(&["evidence", "stamp", "--json"]);
@@ -8118,4 +8120,56 @@ mod stamp_links {
             out.assert_untouched("evidence run");
         }
     }
+}
+
+#[test]
+fn a_tag_file_is_new_where_a_change_of_the_scope_changes_what_the_reports_read() {
+    // The base and the branch both have the key `reports` and a scope. The branch
+    // changes the `paths` of the scope only, so the diff touches no test file.
+    // The finding is new, as for a change of the key `reports` (ADR 0060).
+    let scope = |paths: &str| {
+        format!("{REPORTS}\n[[evidence.scope]]\nreports = [\"reports/*\"]\npaths = {paths}\n")
+    };
+    let r = shell_base(&config("standard", &scope("[\"src/**\", \"tests/**\"]")));
+    let toml = r.read("spec-dna.toml");
+    assert!(toml.contains("\"tests/**\"]"), "{toml}");
+    r.write(
+        "spec-dna.toml",
+        &toml.replace("\"tests/**\"]", "\"tests/**\", \"lib/**\"]"),
+    );
+    r.commit("scope");
+    r.write("reports/junit.xml", &py_report());
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD626").len(), 1, "{out}");
+    assert_eq!(code, 0, "{out}");
+    // A branch that keeps the scope has the finding in the base: it is not new.
+    let same = shell_base(&config("standard", &scope("[\"src/**\", \"tests/**\"]")));
+    same.write("src/valves.py", "x = 2\n");
+    same.commit("edit");
+    same.write("reports/junit.xml", &py_report());
+    stamp(&same);
+    let (_, out) = check(&same, &[]);
+    assert_eq!(lines(&out, "SD626").len(), 0, "{out}");
+}
+
+#[test]
+fn a_tag_file_is_new_where_the_branch_swaps_2_scope_tables() {
+    // The tables stay the same and only their order changes, so no report gets
+    // another scope. The compare reads the list, so the finding is new (a limit).
+    let one = "[[evidence.scope]]\nreports = [\"reports/*\"]\npaths = [\"src/**\", \"tests/**\"]\n";
+    let two = "[[evidence.scope]]\nreports = [\"other/*\"]\npaths = [\"lib/**\"]\n";
+    let r = shell_base(&config("standard", &format!("{REPORTS}\n{one}\n{two}")));
+    let toml = r.read("spec-dna.toml");
+    assert!(toml.contains(&format!("{one}\n{two}")), "{toml}");
+    r.write(
+        "spec-dna.toml",
+        &toml.replace(&format!("{one}\n{two}"), &format!("{two}\n{one}")),
+    );
+    r.commit("swap");
+    r.write("reports/junit.xml", &py_report());
+    stamp(&r);
+    let (code, out) = check(&r, &[]);
+    assert_eq!(lines(&out, "SD626").len(), 1, "{out}");
+    assert_eq!(code, 0, "{out}");
 }
