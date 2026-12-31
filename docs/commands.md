@@ -516,7 +516,7 @@ export 9c1b7e0d4a113f2a
 - `likec4` is the version of the table, also when `SPEC_DNA_LIKEC4` runs another one.
 - `export` is the hash of the bytes of the export.
 
-The output is one line: the export, the number of elements, the stamp and the 3 values of the stamp. With `--json`, the output has `export` and `stamp` (the paths), `likec4`, `sources`, `export_hash` and `elements`. `elements` is the number of keys of the object `elements` of the export. The command warns on the standard error if git tracks the export or the stamp, or does not ignore them. It never edits `.gitignore`.
+The output is one line: the export, the number of elements, the stamp and the 3 values of the stamp. With `--json`, the output has `export` and `stamp` (the paths), `likec4`, `sources`, `export_hash` and `elements`. `elements` is the number of keys of the object `elements` of the export. The command stops with exit code 3 before it runs LikeC4 if git tracks the export or the stamp. It warns on the standard error if git does not ignore them. It never edits `.gitignore`.
 
 The exit codes are:
 
