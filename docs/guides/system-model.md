@@ -1,0 +1,125 @@
+# The system model
+
+This page lets you keep the architecture of your project in a [LikeC4](https://likec4.dev) model, and lets `spec-dna check` and `spec-dna context` read it. The model is optional. A repository with no table `[system]` in `spec-dna.toml` behaves as in 0.11.0. The decision is [ADR 0063](../adr/0063-the-system-model-is-a-likec4-export.md).
+
+## What LikeC4 does and what spec-dna does
+
+The `.c4` files are the truth. LikeC4 reads them. It makes the diagrams, the site, the preview in your editor and an MCP server for agents. spec-dna does not parse LikeC4 and does not draw.
+
+spec-dna reads a JSON file that LikeC4 exports from the sources, the same way it reads a test report. `spec-dna system build` makes the file and a stamp next to it. `check` and `context` never start Node and never use the network.
+
+## A first model
+
+Make a folder `docs/system` and write a source in it. Each element that owns code names its paths in the metadata `paths`.
+
+```text
+specification {
+  element system
+  element container
+}
+
+model {
+  shop = system 'Shop' {
+    api = container 'API' {
+      description 'The HTTP API'
+      metadata {
+        paths 'src/api/**'
+      }
+    }
+    db = container 'Database' {
+      description 'The data layer'
+      metadata {
+        paths 'src/db/**'
+      }
+    }
+  }
+  shop.api -> shop.db 'reads and writes'
+}
+
+views {
+  view index {
+    include *
+  }
+}
+```
+
+Add the table to `spec-dna.toml`. The version of `likec4` is required. The other keys have defaults ([the table `[system]`](../config.md#the-table-system)).
+
+```toml
+[system]
+likec4 = "1.62.0"
+```
+
+Add the export to `.gitignore`, and build it.
+
+```text
+/.spec-dna/system.json*
+```
+
+```sh
+spec-dna system build
+```
+
+```console
+wrote .spec-dna/system.json (3 elements) and .spec-dna/system.json.stamp: likec4 1.62.0, sources 376d2d4738f94b7a, export 5d57004bf017dcb3
+```
+
+`system build` needs Node 22.24.0 or later. It starts `npx --yes likec4@1.62.0` (the pinned version), validates the sources, and exports them. A model that LikeC4 refuses writes no export, and the command exits with 1.
+
+Run `check`. If a tracked code file has no owner, it says so.
+
+```console
+spec-dna.toml:1: warning SD653 system-unowned-code: no element owns 1 code file in `src`: `src/tool.rs`; write the paths in the metadata `paths` of an element, or the globs in `[system] ignore`
+```
+
+Write the file in the `paths` of an element, or put its glob in `[system] ignore`. Run `system build` again after each edit of a source.
+
+## The path convention
+
+The metadata key `paths` of an element has a string or an array of strings. Each string is a glob from the root of the repository. The name of a folder owns every file below it. A parent owns what its children own.
+
+| Code | Name | Finding |
+| --- | --- | --- |
+| SD651 | `system-export-stale` | The export or its stamp is missing, or it does not match the sources, the pinned version or the export bytes |
+| SD652 | `system-export-unreadable` | The export or its stamp cannot be read |
+| SD653 | `system-unowned-code` | A tracked code file that no element owns (one line for each top directory) |
+| SD654 | `system-path-shared` | 2 elements with the same parent own the same file |
+| SD655 | `system-glob-empty` | The `paths` of an element match no tracked file |
+
+Each code is a warning in `standard` and `strict`, and off in `lite`. A key of `[rules]` for the code or for the group `system` makes it an error ([diagnostics](../diagnostics.md)). SD653 to SD655 run only when the export is fresh and readable.
+
+With a fresh export, `context` adds 1 note for a file that an element owns:
+
+```console
+<!-- system: shop.api (container "API"); parent shop; uses shop.db -->
+```
+
+The note names the element with the deepest id that owns the file, its parent, and the elements that it uses and that use it. `--json` has the same data in the key `system` ([context](../commands.md#the-system-model-of-a-source-file)).
+
+## In CI
+
+The export is not in git, so CI makes it before `check`. The job needs Node 22.24.0 or later.
+
+```yaml
+- uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+  with:
+    node-version: "22.24.0"
+- run: spec-dna system build
+- run: spec-dna check --base origin/main
+```
+
+Without the build step, SD651 warns. To make it an error, set `SD651 = "error"` in `[rules]`. This repository runs the build in its self-check job: see `.github/workflows/ci.yml` and its model in `docs/system`.
+
+## The model and the document type `system`
+
+A document of type `system` ([types](../types.md)) keeps the prose: why the parts are as they are. The model keeps the structure: the parts, their paths and their relations. Do not copy a diagram or a list of parts into the page. Link the page to the model, and let the diagram come from the sources.
+
+## Limits
+
+- `system build` needs Node 22.24.0 or later. It needs the network (for `npx`), unless LikeC4 is installed and `SPEC_DNA_LIKEC4` names it.
+- A relation id of LikeC4 changes when the folder changes, so spec-dna never uses it. It reads the source, the target and the title.
+- After an edit of a source, SD651 warns until `system build` runs. A source is code to a test report with no scope, so an edit of it can make that report stale (SD614).
+- spec-dna 0.11.0 and older stop with exit code 3 on a `spec-dna.toml` that has the table `[system]`. Pin the version that you run.
+- Not in this release: a higher class for a change that crosses elements, evidence scopes from elements, and a check of relations against the imports of the code. `init` and `adopt` do not write a first model yet ([issue 348](https://github.com/AlexGavrilov939/spec-dna/issues/348)).
+
+Next: [Upgrade spec-dna](upgrade.md).

@@ -5,7 +5,7 @@ This page lets you look up each key of `spec-dna.toml`, its default and its mean
 An unknown key is an error (exit code 3), so a typo cannot disable a rule without an error message. A key or a type name of 0.5 is also an error, and its message names the new name.
 
 ```toml
-spec-dna = "0.11.0"              # required: the pinned version
+spec-dna = "0.12.0"              # required: the pinned version
 profile = "standard"            # "lite", "standard" (default) or "strict"
 # default: all 16
 types = ["requirements", "decision", "rule", "procedure", "incident", "research"]
@@ -35,7 +35,7 @@ operations = ["valves", "sensors"]
 
 # optional: the release assets of the pin, and their SHA-256 sums
 [spec-dna-sha256]
-"spec-dna-0.11.0-x86_64-unknown-linux-gnu" = "<64 lowercase hexadecimal characters>"
+"spec-dna-0.12.0-x86_64-unknown-linux-gnu" = "<64 lowercase hexadecimal characters>"
 
 [rules]                         # severity overrides (profiles.md)
 drift = "error"                 # a rule group, or a code such as SD704
@@ -620,7 +620,7 @@ The rows `watch` and `size` apply only to a change of the branch ([The change of
 
 `watch-paths` is a list of globs, with the rules and the messages of `high-risk-paths`. A path of the diff that belongs to the change of the branch and that matches a glob gives the row `watch`. At the moment `plan`, an item of `Files` that matches a glob gives it too. At the moment `code`, the items of `Files` do not count, so an item that the diff does not touch gives no row. An empty list is the same as no key.
 
-In a new configuration of `standard` and `strict`, `init` writes the detected test gates and rule files as globs, such as `**/AGENTS.md`. `upgrade` adds no key, so a project with a configuration sets it by hand. `init --reconfigure` adds no key, with one exception: a configuration with the table `[system]` gets the glob `<model>/**` at the end of the list, unless a glob already matches a source of the model folder. Thus a change that edits a `.c4` source gets the proposal `higher-risk`. See [The table `system`](#the-table-system).
+In a new configuration of `standard` and `strict`, `init` writes the detected test gates and rule files as globs, such as `**/AGENTS.md`. `upgrade` adds no key, so a project with a configuration sets it by hand. `init --reconfigure` adds no key, with one exception: a configuration with the table `[system]` gets the glob `<model>/**` at the end of the list, unless a glob already matches a nested source of the model folder (`<model>/x/y.c4`). Thus a change that edits a `.c4` source gets the proposal `higher-risk`. See [The table `system`](#the-table-system).
 
 `large-change` is an inline table `{ files = <n>, lines = <n> }`. Both keys are necessary, and each value is an integer from 1 to 1000000. Another form is an error of the configuration (exit code 3), and the message names `change.large-change`.
 
@@ -655,7 +655,7 @@ The rows `watch` and `size` skip the files that the tool writes, because a perso
 
 Thus an `upgrade` commit that changes only the generated lines gives no row `watch` or `size`. In the marker of a generated line, the version has digits and dots only, and the hash has hex digits only.
 
-These limits stay in 0.11.0:
+These limits stay in 0.12.0:
 
 - If a change deletes the line `spec-dna check --staged` of a hook file, or the whole hook `spec-dna`, no row and no other code reports it.
 - If `init` runs after a harness change, `CLAUDE.md`, `AGENTS.md` and `.claude/settings.json` count. The reason is that the lines and the entries are no longer the ones of the base.
@@ -859,7 +859,7 @@ The table names the LikeC4 model of the architecture ([ADR 0063](adr/0063-the-sy
 - `likec4` is a version. `system build` runs `npx --yes likec4@<version>`. A value that does not start with a digit, or that has another character than letters, digits, `.`, `+` and `-`, is an error (exit code 3).
 - `ignore` has the form of `change.high-risk-paths`: a glob is not empty, is not absolute, has no `.` or `..` segment and is listed once.
 - With the table, `check` reads the export and its stamp (SD651 and SD652), and compares the code files with the `paths` of the elements (SD653 to SD655). [diagnostics.md](diagnostics.md#the-system-model-sd651-to-sd655) gives the rules. Without `likec4`, `check` does not compare the version of the stamp. A tree with no table gives none of these codes.
-- With the table, `context` names the element that owns a code path ([commands.md](commands.md#the-system-model-of-a-source-file)), and the adapter skill ends with 1 sentence that names `model` ([agents.md](agents.md#instruction-files)). `init --reconfigure` makes `[change] watch-paths` hold a glob of the model folder, in `standard` and `strict` with a policy other than `none`. `init` with no `--reconfigure`, and `upgrade`, never edit `spec-dna.toml`.
+- With the table, `context` names the element that owns a code path ([commands.md](commands.md#the-system-model-of-a-source-file)), and the adapter skill ends with 1 sentence that names `model` ([agents.md](agents.md#instruction-files)). `init --reconfigure` makes `[change] watch-paths` hold a glob of the model folder, in `standard` and `strict` with a policy other than `none`. `init` with no `--reconfigure`, and `upgrade`, never add this glob to `spec-dna.toml`.
 - Git does not track the export or the stamp. Add the line `/.spec-dna/system.json*` to `.gitignore`. `system build` warns if git does not ignore them, and it never edits `.gitignore`.
 - An unknown key or a value of the wrong type is an error (exit code 3).
 - `export` is not a file that git tracks, and it is not inside `.git`: both are errors (exit code 3). The check compares the names as written. On a file system that ignores letter case, `.GIT` and a path with other letters than the tracked file pass the check, so write the names with the case that the file system shows. The same holds for `model`: a path with other letters than the folder builds, and the hash then covers no source.
@@ -993,16 +993,16 @@ The role `advisor` ended in 0.11.0 ([ADR 0062](adr/0062-the-advisor-role-leaves-
 [ADR 0003](adr/0003-distribution.md) (amendment "phase 2") gives the form of this table. Each release has the file `spec-dna-pin.toml`. It has the key `spec-dna` and the full table of that release. Save the file outside the repository, and run `spec-dna upgrade --pin-file ../spec-dna-pin.toml`. The command moves the pin and writes the table into `spec-dna.toml`. You can remove the lines of the targets that your project does not use.
 
 ```toml
-spec-dna = "0.11.0"
+spec-dna = "0.12.0"
 
 [spec-dna-sha256]
-"spec-dna-0.11.0-aarch64-apple-darwin" = "<64 lowercase hexadecimal characters>"
-"spec-dna-0.11.0-aarch64-pc-windows-gnullvm.exe" = "<...>"
-"spec-dna-0.11.0-aarch64-unknown-linux-gnu" = "<...>"
-"spec-dna-0.11.0-x86_64-apple-darwin" = "<...>"
-"spec-dna-0.11.0-x86_64-pc-windows-gnu.exe" = "<...>"
-"spec-dna-0.11.0-x86_64-unknown-linux-gnu" = "<...>"
-"spec-dna-0.11.0-x86_64-unknown-linux-musl" = "<...>"
+"spec-dna-0.12.0-aarch64-apple-darwin" = "<64 lowercase hexadecimal characters>"
+"spec-dna-0.12.0-aarch64-pc-windows-gnullvm.exe" = "<...>"
+"spec-dna-0.12.0-aarch64-unknown-linux-gnu" = "<...>"
+"spec-dna-0.12.0-x86_64-apple-darwin" = "<...>"
+"spec-dna-0.12.0-x86_64-pc-windows-gnu.exe" = "<...>"
+"spec-dna-0.12.0-x86_64-unknown-linux-gnu" = "<...>"
+"spec-dna-0.12.0-x86_64-unknown-linux-musl" = "<...>"
 ```
 
 - If the pin is the version of the binary, each command validates the table. Each key must be a release asset of that version: one of the 7 targets, with `.exe` for the 2 Windows targets. Each value must be 64 lowercase hexadecimal characters. A table error is a configuration error (exit code 3).

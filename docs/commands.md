@@ -501,7 +501,7 @@ The command does these steps, and stops at the first that fails:
 
 A step that fails leaves the old export and the old stamp as they were, also a failed write of the stamp. The output of LikeC4 never goes to the standard output of spec-dna. If LikeC4 fails, spec-dna prints it to the standard error.
 
-The command of LikeC4 is `npx --yes likec4@<version>`. It needs Node 22.24.0 or later, and the network, unless LikeC4 is installed. The environment variable `SPEC_DNA_LIKEC4` replaces the whole command with the path of one executable that takes the same arguments. A command that cannot start gives exit code 4.
+The command of LikeC4 is `npx --yes likec4@<version>`. It needs Node 22.24.0 or later. It needs the network, unless LikeC4 is installed. The environment variable `SPEC_DNA_LIKEC4` replaces the whole command with the path of one executable that takes the same arguments. A command that cannot start gives exit code 4.
 
 The stamp is the file `<export>.stamp`:
 
@@ -2066,7 +2066,7 @@ change dose: class routine, proposal higher-risk (moment code)
 With `--json`, the output is one object:
 
 ```json
-{"version":"0.11.0","base":"3f2a9c1b7e0d4a11...","changes":[{"slug":"dose","class":"routine","proposal":"higher-risk","moment":"code","below":true,"implements":null,"rows":[{"row":"watch","floor":"higher-risk","text":"`ci/test.yml` matches `ci/**` of `watch-paths`","path":"ci/test.yml","glob":"ci/**"}]}],"diff":null,"notes":[]}
+{"version":"0.12.0","base":"3f2a9c1b7e0d4a11...","changes":[{"slug":"dose","class":"routine","proposal":"higher-risk","moment":"code","below":true,"implements":null,"rows":[{"row":"watch","floor":"higher-risk","text":"`ci/test.yml` matches `ci/**` of `watch-paths`","path":"ci/test.yml","glob":"ci/**"}]}],"diff":null,"notes":[]}
 ```
 
 `base` is a commit, or `null`. `class` is a string, or `null` for an intent with no valid `class`. `below` is true when the class (`routine` when it is not set) is below the proposal. `implements` is the id of a field that counts, else `null`.
@@ -3481,7 +3481,7 @@ Each command that reads the pin of `spec-dna.toml` runs the installed binary of 
 - the pin is 0.8.0 or later;
 - the pin is older than this binary.
 
-For example, the binary 0.11.0 runs the binary of the pin 0.8.0, 0.8.1, 0.8.2, 0.9.0, 0.9.1, 0.9.2, 0.9.3, 0.10.0, 0.10.1, 0.10.2, 0.10.3 or 0.10.4. The binary of the pin is the file `<versions>/<pin>/bin/spec-dna`. [Keep 2 versions](guides/upgrade.md#keep-2-versions) gives the folder `<versions>` and the install steps.
+For example, the binary 0.12.0 runs the binary of the pin 0.8.0, 0.8.1, 0.8.2, 0.9.0, 0.9.1, 0.9.2, 0.9.3, 0.10.0, 0.10.1, 0.10.2, 0.10.3, 0.10.4 or 0.11.0. The binary of the pin is the file `<versions>/<pin>/bin/spec-dna`. [Keep 2 versions](guides/upgrade.md#keep-2-versions) gives the folder `<versions>` and the install steps.
 
 | Command | Binary of the pin installed | Not installed |
 | --- | --- | --- |

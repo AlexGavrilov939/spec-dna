@@ -21,6 +21,7 @@
 - [Accept a change](docs/guides/acceptance.md)
 - [Move and split](docs/guides/move.md)
 - [The gate in CI](docs/guides/ci.md)
+- [The system model](docs/guides/system-model.md)
 - [Upgrade](docs/guides/upgrade.md)
 - [The first summary](docs/guides/first-summary.md)
 - [Troubleshooting](docs/troubleshooting.md)

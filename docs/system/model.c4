@@ -1,0 +1,159 @@
+specification {
+  element system
+  element container
+  element external
+}
+
+model {
+  specdna = system 'spec-dna' {
+    description 'A command line tool that keeps engineering specifications small, linked and machine-checked.'
+    technology 'Rust'
+
+    cli = container 'Command line' {
+      description 'Parses the arguments, runs one command and prints text or JSON.'
+      technology 'Rust'
+      metadata {
+        paths ['src/main.rs', 'src/out.rs', 'src/json.rs', 'src/hook.rs']
+      }
+    }
+    core = container 'Core' {
+      description 'Reads the repository: configuration, documents, front matter, layers, hashes, globs and git.'
+      technology 'Rust'
+      metadata {
+        paths [
+          'src/config.rs', 'src/config_text.rs', 'src/parse.rs', 'src/frontmatter.rs', 'src/model.rs',
+          'src/hash.rs', 'src/glob.rs', 'src/git.rs', 'src/repo.rs', 'src/tree.rs', 'src/layer.rs',
+          'src/registry.rs', 'src/record.rs', 'src/renames.rs', 'src/owners.rs', 'src/order.rs',
+          'src/outline.rs', 'src/lint.rs', 'src/cite.rs', 'src/skeleton.rs', 'src/templates.rs',
+          'src/rank.rs', 'src/rollup.rs', 'src/index.rs', 'src/release.rs', 'src/stage.rs'
+        ]
+      }
+    }
+    check = container 'Check' {
+      description 'The diagnostics SD101 and up, the gate against a base and the evidence.'
+      technology 'Rust'
+      metadata {
+        paths ['src/check.rs', 'src/diag.rs', 'src/drift.rs', 'src/floor.rs', 'src/evidence.rs', 'src/report.rs']
+      }
+    }
+    context = container 'Context' {
+      description 'Picks the minimum sufficient documents for a task and a file.'
+      technology 'Rust'
+      metadata {
+        paths 'src/context.rs'
+      }
+    }
+    change = container 'Change lifecycle' {
+      description 'Intent, spec and plan of a change, approval, acceptance and finish.'
+      technology 'Rust'
+      metadata {
+        paths [
+          'src/change.rs', 'src/lifecycle.rs', 'src/sdlc.rs', 'src/accept.rs', 'src/acceptance.rs',
+          'src/finish.rs', 'src/approve.rs', 'src/approved.rs', 'src/approval.rs'
+        ]
+      }
+    }
+    onboarding = container 'Onboarding' {
+      description 'init, adopt, upgrade and the import of other spec formats.'
+      technology 'Rust'
+      metadata {
+        paths ['src/init.rs', 'src/adopt.rs', 'src/upgrade*.rs', 'src/import*.rs', 'src/detect.rs', 'src/adapters.rs']
+      }
+    }
+    harness = container 'Harness and evals' {
+      description 'The agent harness, the evals and the analysis of agent transcripts.'
+      technology 'Rust'
+      metadata {
+        paths ['src/harness*.rs', 'src/eval*.rs', 'src/transcript.rs', 'src/prices.rs', 'src/verdict.rs']
+      }
+    }
+    hygiene = container 'Hygiene' {
+      description 'Moves and splits documents and keeps their links.'
+      technology 'Rust'
+      metadata {
+        paths ['src/mv.rs', 'src/split.rs']
+      }
+    }
+    system = container 'System model' {
+      description 'Builds the export of the LikeC4 model and checks it (SD651 to SD655).'
+      technology 'Rust'
+      metadata {
+        paths 'src/system*.rs'
+      }
+    }
+    tests = container 'Tests' {
+      description 'The integration tests that run the binary, with their fixtures.'
+      technology 'Rust'
+      metadata {
+        paths 'tests/**'
+      }
+    }
+    tooling = container 'Tooling' {
+      description 'The scripts of release and demo, the install script, the CI workflows and the site.'
+      technology 'Shell and Python'
+      metadata {
+        paths ['scripts/**', 'site/**', '.github/**', 'install.sh']
+      }
+    }
+    bench = container 'Benchmarks' {
+      description 'The benchmark prototypes of languages and of the retrieval. They are not the tool.'
+      technology 'Rust, Go and Python'
+      metadata {
+        paths 'bench/**'
+      }
+    }
+    docs = container 'Documentation' {
+      description 'The user documentation, the decisions (ADRs), the changes in flight and the example projects.'
+      technology 'Markdown'
+      metadata {
+        paths ['docs/**', 'examples/**']
+      }
+    }
+  }
+
+  git = external 'git' {
+    description 'The version control that spec-dna reads for the tree, the base and the diff.'
+  }
+  likec4 = external 'LikeC4' {
+    description 'Validates the sources of the model and exports them to JSON. It runs only in system build.'
+  }
+
+  specdna.cli -> specdna.core 'reads the repository'
+  specdna.cli -> specdna.check 'check'
+  specdna.cli -> specdna.context 'context'
+  specdna.cli -> specdna.change 'new, approve, accept, finish'
+  specdna.cli -> specdna.onboarding 'init, adopt, upgrade'
+  specdna.cli -> specdna.harness 'eval, transcript'
+  specdna.cli -> specdna.hygiene 'mv, split'
+  specdna.cli -> specdna.system 'system build'
+  specdna.check -> specdna.core 'reads documents'
+  specdna.context -> specdna.core 'reads documents'
+  specdna.change -> specdna.core 'reads documents'
+  specdna.change -> specdna.check 'gates a change'
+  specdna.onboarding -> specdna.core 'writes configuration'
+  specdna.onboarding -> specdna.harness 'writes agent text'
+  specdna.harness -> specdna.core 'reads documents'
+  specdna.hygiene -> specdna.core 'reads documents'
+  specdna.system -> specdna.core 'reads sources'
+  specdna.core -> git 'reads'
+  specdna.system -> likec4 'runs'
+  specdna.tests -> specdna.cli 'run the binary'
+}
+
+views {
+  view index {
+    title 'spec-dna: the system'
+    include *
+  }
+
+  view containers of specdna {
+    title 'spec-dna: the containers'
+    include *
+    exclude specdna.tests, specdna.tooling, specdna.bench, specdna.docs
+  }
+
+  view overview of specdna {
+    title 'spec-dna: how a command reaches the repository'
+    include specdna.cli, specdna.core, specdna.check, specdna.change, specdna.system, git, likec4
+  }
+}
