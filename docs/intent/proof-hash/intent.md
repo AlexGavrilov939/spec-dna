@@ -6,7 +6,7 @@ class: higher-risk
 
 ## Intent
 
-The `[[proof]]` entries of an acceptance record hold, for each requirement, the count of its bound cases and one hash of their names, not the names. A record of a large change then fits in the limit of its size. A record of 0.10.4 or earlier stays valid and is read as before. `check --reports`, `finish` and a second `accept` also say when the cases that the tree binds differ from the count and the hash of a record (SD944, a warning).
+The `[[proof]]` entries of an acceptance record hold, for each requirement, the count of its bound cases and one hash of their names, not the names. A record of a large change then fits in the limit of its size. The reader still accepts an entry with the names (`cases`), and it gives the result and the messages of 0.10.4 for such an entry. 0.10.4 does not read a record of the new form (SD928). `check --reports` warns (SD944) when the cases that the tree binds differ from the count and the hash of a record of the new form in the folder of a change that the diff adds or changes. `finish` and a second `accept` print a note for the same difference when the reports exist and SD944 is not off.
 
 ## Why now
 

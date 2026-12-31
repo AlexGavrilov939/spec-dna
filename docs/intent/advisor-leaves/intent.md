@@ -6,7 +6,7 @@ class: higher-risk
 
 ## Intent
 
-`init` stops offering the advisor role of Claude Code. It writes no `advisorModel`, no `fallback-advisor` agent and no advisor line in a generated file. A `spec-dna.toml` that still names an advisor model gets the warning SD508, which says that Claude Code turns the advisor feature off on 2027-01-05. `spec-dna upgrade` removes what spec-dna generated for the advisor, and it leaves the configuration of the owner. The change is for each project that has a harness, and in particular for a project that set an advisor model.
+`init` stops offering the advisor role of Claude Code. It writes no `advisorModel`, no `fallback-advisor` agent and no advisor line in a generated file. A `spec-dna.toml` that still names an advisor model gets the warning SD508, which says that Claude Code turns the advisor feature off on 2027-01-05. `spec-dna upgrade` removes the advisor files and lines that spec-dna generated: `.claude/agents/fallback-advisor.md`, `advisorModel` in `.claude/settings.json` and the advisor lines of the other generated files. It keeps a file with a hand edit and says so with a `kept` line. It does not edit the advisor entry of `spec-dna.toml`. The change is for each project that has a harness, and in particular for a project that set an advisor model.
 
 ## Why now
 
