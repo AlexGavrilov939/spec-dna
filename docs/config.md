@@ -173,7 +173,7 @@ verifier = { claude-code = "opus", effort = "high" }
 acceptor = { claude-code = "opus", effort = "high" }
 researcher = { claude-code = "haiku", effort = "high" }
 helper = { claude-code = "haiku" }
-# The entry `advisor` ended in 0.11.0. A file that has it gets SD508. See below.
+# The entry `advisor` ended in 0.11.0. A file that has it gets SD508 only if it names a model. See below.
 
 [harness.efforts]               # the effort for each model, after a /model selection
 sonnet = "high"

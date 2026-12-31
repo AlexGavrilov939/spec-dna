@@ -173,15 +173,16 @@ One key is different. `advisorModel` is a key that spec-dna 0.10.4 wrote. `upgra
 - the model of the entry `advisor` of `[harness.roles]`, or
 - `fable`, where the file has no entry `advisor` (0.10.4 read that as `fable`).
 
-The preview of `init` names the file as `change .claude/settings.json (settings: ..., advisorModel removed)`. The output of `upgrade` lists the file as `wrote`. These rules apply:
+The dry run of `init` names the file as `would change .claude/settings.json (settings: ..., advisorModel removed)`. The output of `upgrade` lists the file as `wrote`. These rules apply:
 
 - Another value stays, because a person set it. `upgrade` and `init` print one line for it: `kept advisorModel: its value is not the one that spec-dna 0.10.4 wrote for this configuration, ...`. The line comes in each run that writes files. An `upgrade` with nothing to change prints no `kept` line, as for each other kept file.
 - An entry `advisor` with the model `none` or `inherit` removes nothing: 0.10.4 wrote no key for it.
 - A first `init` of a project, with no old configuration, removes nothing, and it does not read `advisorModel`.
 - `eval run` removes nothing.
+- A limit of the same kind: a tree of 0.10.4 with the entry `advisor = { claude-code = "none" }` (the default of `standard`) and an `advisorModel` of `fable` that a person set. The first `init --reconfigure` keeps the key and prints the `kept` line, and it removes the entry from `spec-dna.toml`. The next `upgrade` or `init --reconfigure` finds no entry, reads it as `fable`, and removes the key. 0.10.4 keeps the key each time.
 - The level `none` wrote no key in 0.10.4. So `upgrade` at the level `none` removes nothing, and `init --reconfigure` from the level `none` keeps the key, also if its value is `fable`. It prints the `kept` line.
 - The removal reads the value, not the history. If you set the same value by hand in a project with no entry `advisor`, the key goes too.
-- If you remove the entry `advisor` from `spec-dna.toml` before you run `upgrade`, the value of 0.10.4 is `fable` for the plan, so a key with another model stays. SD508 gives the order that works: run `upgrade` first, and then remove the entry. If the removed entry named another model, set `advisorModel` by hand: `upgrade` keeps the key and prints the `kept` line.
+- If you remove the entry `advisor` from `spec-dna.toml` before you run `upgrade`, the value of 0.10.4 is `fable` for the plan, so a key with another model stays. SD508 gives the order that works: run `upgrade` first, and then remove the entry. If the removed entry named another model, remove `advisorModel` by hand: `upgrade` keeps the key and prints the `kept` line.
 
 spec-dna finds its hook handlers by the command prefix `spec-dna hook <name>`. It changes or removes only these handlers.
 
@@ -717,7 +718,7 @@ These options make each request smaller. `init` does not write them, because the
   - an unedited skill file of 0.6 for a name that ended (see [Upgrade from 0.6](#upgrade-from-06));
   - each unedited copy in `.agents/skills/` when `agents-skills` is `false`;
   - an unedited `.claude/agents/fallback-advisor.md` of 0.10.4. The next point gives it.
-- The advisor: `upgrade` and plain `init` remove `fallback-advisor.md` when its marker shows no hand edit. An edited file stays, and the output says so. A file with no marker (an own file, or a symbolic link, which git holds as the path of its target) stays too, with a `kept` line. They also remove `advisorModel` ([Settings](#generated-files)). They write each generated block again, so it loses its advisor text. They leave the configuration of the owner: the warning SD508 asks the owner to remove the entry `advisor`.
+- The advisor: `upgrade` and plain `init` remove `fallback-advisor.md` when its marker shows no hand edit. An edited file stays, and both commands print a `kept` line. A file with no marker (an own file) stays too, with a `kept` line. A symbolic link stays: `upgrade` prints a `kept` line for it (git holds the path of its target as the text), but plain `init` does not. With a link to a copy of the generated file, plain `init` stops with exit code 1 and changes nothing. With a dangling link, it prints no `kept` line. They also remove `advisorModel` ([Settings](#generated-files)). They write each generated block again, so it loses its advisor text. They leave the configuration of the owner: the warning SD508 asks the owner to remove the entry `advisor`.
 
 ### Upgrade from 0.5
 

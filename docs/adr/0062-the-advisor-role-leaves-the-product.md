@@ -16,7 +16,7 @@ Decision: the advisor role leaves the product in 0.11.0. The owner chose this op
 
 ### What `init` does
 
-`init` asks no advisor question, and the word `advisor=<model>` of question 13 is an error. `advisor=none` of an old answer file has no effect. `init` writes no entry `advisor` and no key `advisor` in the entry `acceptor`, no `advisorModel`, no `fallback-advisor.md`, and no advisor text in `CLAUDE.md`, `model-team.md`, `acceptor.md` or `REVIEW.md`. `init` no longer reads `advisorModel` of an existing `.claude/settings.json`.
+`init` asks no advisor question, and the word `advisor=<model>` of question 13 is an error. `advisor=none` of an old answer file has no effect. `init` writes no entry `advisor` and no key `advisor` in the entry `acceptor`, no `advisorModel`, no `fallback-advisor.md`, and no advisor text in `CLAUDE.md`, `model-team.md`, `acceptor.md` or `REVIEW.md`. A first `init`, with no old configuration, does not read `advisorModel` of `.claude/settings.json`. `init` with an existing configuration reads it: it removes the key when its value is the one that 0.10.4 wrote, and else it prints that it kept the key.
 
 ### What the configuration does
 

@@ -851,7 +851,7 @@ The skill texts of the profiles `standard` and `strict` of 0.8.0 are frozen at t
 | `spec-dna-review.md` | `5e2e6537227c836b`. It is `750398b5f1583ca8` since 0.11.0 (see the 4th exception) |
 | `acceptor.md` (the agent file) with `advisor = true` and the hook `protect-approvals`: the default of `strict` | `03b9e61d64dafb51`. Since 0.11.0 the file has no advisor line, and this is its only form with the hook |
 | `acceptor.md` (the agent file) with `advisor = true` and no hook (`protect-approvals` absent or `false`) | `ce1053734e462660` |
-| `acceptor.md` (the agent file) with `advisor = false` and the hook | `0f25a7af886eba66` |
+| `acceptor.md` (the agent file) with `advisor = false` and the hook | `0f25a7af886eba66`. Since 0.11.0 the key sets nothing, and the file is `03b9e61d64dafb51` |
 | `acceptor.md` (the agent file) with `advisor = false` and no hook: the default of `standard` | `4fa17778e71233c7`. Since 0.11.0 it is `ce1053734e462660`, the hash of the former file with `advisor = true` and no hook |
 
 The golden files `tests/golden/harness/skills/*.md`, `tests/golden/harness/acceptor.md` (with the hook) and `tests/golden/harness/acceptor-no-hook.md` (no hook) hold the hashes of the first and the last row. The texts of the profile `lite` are the texts of 0.7.1, so they are not part of the freeze. A change of one of these texts after the reruns makes the verdicts apply to an older text. Thus the next change of one of these hashes needs a new rerun, with the 4 exceptions below.

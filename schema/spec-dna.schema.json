@@ -650,7 +650,7 @@
               "properties": {
                 "claude-code": {
                   "$ref": "#/$defs/harness-model",
-                  "description": "The role ended in 0.11.0, and the entry sets nothing that `init` writes. A model other than `none` and `inherit` gives the warning SD508: Claude Code turns the advisor feature off on 2027-01-05."
+                  "description": "The role ended in 0.11.0, and the entry sets nothing that `init` writes. A model other than `none` and `inherit` gives the warning SD508 in `standard` and `strict`, at a level other than `none`: Claude Code turns the advisor feature off on 2027-01-05."
                 },
                 "effort": {
                   "$ref": "#/$defs/harness-effort"
