@@ -4,7 +4,7 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
-- Added: the table `[[evidence.scope]]`. It gives the test reports of some globs the paths that they depend on, and their stamp holds the hash of those paths only, so an edit outside them no longer makes the report stale (SD614). A report that no table matches keeps the hash of the whole code tree and its stamp of 0.10.4. The stamp of a scoped report has the line `scope`. A tree with the table does not run with 0.10.4 (exit code 3, `unknown key evidence.scope`), and 0.10.4 reads a scoped stamp alone as unreadable (SD615). `evidence stamp` and `evidence run` print the scope of each report and warn for each scope glob that matches no path, and their `--json` has the field `scope` in each report. [ADR 0060](docs/adr/0060-a-report-goes-stale-only-when-its-sources-change.md).
+- Added: the table `[[evidence.scope]]`. It gives the test reports of some globs the paths that they depend on, and their stamp holds the hash of those paths only, so an edit outside them no longer makes the report stale (SD614). A report that no table matches keeps the hash of the whole code tree and its stamp of 0.10.4. The stamp of a scoped report has the line `scope`. With the table, the commands of 0.10.4 that read the configuration stop with exit code 3 (`unknown key evidence.scope`), and 0.10.4 reads a scoped stamp alone as unreadable (SD615). `evidence stamp` and `evidence run` print the scope of each report and warn for each scope glob that matches no path, and their `--json` has the field `scope` in each report. [ADR 0060](docs/adr/0060-a-report-goes-stale-only-when-its-sources-change.md).
 
 ## [0.10.4] - 2026-12-30
 

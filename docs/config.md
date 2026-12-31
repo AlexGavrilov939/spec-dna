@@ -1112,7 +1112,7 @@ paths = ["src/engine/**", "tests/engine/**"]
 
 - `reports`: globs of report paths, as `[evidence] reports`. Each report that a glob matches has this scope. A report that no table matches has no scope: its stamp is the stamp of 0.10.4, byte for byte.
 - `paths`: globs of repository paths that those reports depend on. A glob matches as the other globs of `[evidence]` do: `**` matches any number of folders, `*` any run of characters in one name, `?` one character. A plain name matches that path only, so write `src/engine/**` for a folder. A glob is not absolute, has no `..` segment and has no control character.
-- Each key needs at least 1 glob. A missing or empty key, a value of another type, a bad glob and an unknown key are an error (exit code 3). The message names the table by its position, for example `evidence.scope[2].paths`.
+- Each key needs at least 1 glob. A missing or empty key, a value of another type, a bad glob (also an empty glob `""` or `"/"`) and an unknown key are an error (exit code 3). A glob of spaces only is no error: it keeps its spaces, matches no path, and gets the warning below. The message names the table by its position, for example `evidence.scope[2].paths`.
 - A report that more than 1 table matches has the union of their `paths`.
 - A table has no effect while `[evidence] reports` is empty, or when no report matches it.
 
@@ -1122,20 +1122,20 @@ The stamp of a scoped report holds the hash of the scope paths and the id of the
 | --- | --- |
 | An edit of a file in the scope | stale |
 | An edit of a file outside the scope | fresh |
-| A file that the scope matches is added, removed or renamed | stale |
+| A file that the scope matches is added (after `git add`), removed or renamed | stale |
 | A file moves into the scope, or out of it | stale |
 | A change of the `paths` globs (a wider or a narrower scope), also when no file changes | stale |
 | A stamp of the whole tree, and a scope now (or the reverse) | stale |
 
 The scope reads the code tree as the whole-tree hash does: the files that git tracks, except the paths that `tree-exclude` matches (by default each Markdown file), the folders of the `intent` layer, `.spec-dna/`, the tool files and the reports. Thus a glob that only a Markdown file matches matches nothing, and a new file counts only after `git add`. A move with a plain `mv` shows as a removed path and a new path that git does not track, so it makes the report stale only when the old path was in the scope. Use `git mv`, or `git add`, before the stamp.
 
-`evidence stamp` and `evidence run` print the scope of each report ([evidence](commands.md#evidence)). For each scope glob that matches no path (also next to a glob that matches), they print a warning, and that glob adds nothing to the stamp until a path begins to match. A glob that starts with `./` or has braces such as `{a,b}` never matches: the matcher reads `.` as a folder name and braces as plain characters. They also warn for a case whose `file` is a path of the code tree that the scope does not match.
+`evidence stamp` and `evidence run` print the scope of each report ([evidence](commands.md#evidence)). For each scope glob that matches no path (also next to a glob that matches), they print a warning, and that glob adds nothing to the stamp until a path begins to match. A glob that starts with `./` never matches, because the matcher reads `.` as a folder name. Braces are plain characters, so `{a,b}` does not mean "a or b": `src/{a,b}/**` matches a folder with that exact name, and `tpl/{{name}}/**` matches the folder `tpl/{{name}}`. They also warn for a case whose `file` is a path of the code tree that the scope does not match.
 
 Limits:
 
 - spec-dna does not check that the scope holds the test files of the report. If it leaves out the test file of a case, an edit of that test leaves the report fresh, and a tag that binds to the case still proves its requirement. Put the folders of the tests in `paths`.
 - A scope is the choice of the project. A scope that is too narrow lets a report stay fresh after a change that matters.
-- A tree that has the table in `spec-dna.toml` does not run with 0.10.4: each command stops with exit code 3 and `unknown key evidence.scope`. A stamp of a scoped report has the line `scope`, and 0.10.4 reads it as an unreadable stamp (SD615) when the table is not in the file. So one tree must run one binary. A stamp of 0.10.4 for a report that has a scope now is stale: run the tests and `evidence stamp` again.
+- A tree that has the table in `spec-dna.toml` does not run with 0.10.4: the commands that read the configuration (for example `check`, `status`, `show`, `context`, `skill list` and `evidence stamp`) stop with exit code 3 and `unknown key evidence.scope`. The `hook` commands read no configuration, so `hook subagent-card` and `hook pre-commit` exit with 0. A stamp of a scoped report has the line `scope`, and 0.10.4 reads it as an unreadable stamp (SD615) when the table is not in the file. So one tree must run one binary. A stamp of 0.10.4 for a report that has a scope now is stale: run the tests and `evidence stamp` again.
 - `evidence run` still needs the whole tree to stay the same during the run, as for a report with no scope.
 - With `--base`, a change of `[[evidence.scope]]` counts as a change of `[evidence] reports`: a finding of SD626 that the change makes is new, also when the diff touches no test file.
 

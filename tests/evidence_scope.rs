@@ -290,6 +290,10 @@ fn a_bad_table_is_a_configuration_error() {
         "it is empty",
     );
     bad(
+        "\n[[evidence.scope]]\nreports = [\"out/*.xml\"]\npaths = [\"/\"]\n",
+        "it is empty",
+    );
+    bad(
         "\n[[evidence.scope]]\nreports = [\"out/*.xml\"]\npaths = [\"a\\u0007\"]\n",
         "control character",
     );
@@ -347,7 +351,8 @@ fn a_glob_that_matches_nothing_warns_also_next_to_a_glob_that_matches() {
         "{err}"
     );
     assert!(!err.contains("`src/a/**` of the scope"), "{err}");
-    // A glob with `./` and a glob with braces never match, so each one warns.
+    // A glob with `./` never matches, and no folder here has the name `{b,c}`, so
+    // each of the 2 globs warns.
     assert!(
         err.contains("the glob `./src/b/**` of the scope of `out/b.xml`"),
         "{err}"
@@ -392,4 +397,35 @@ fn evidence_run_with_a_warning_keeps_the_exit_code_of_the_program() {
     ]);
     assert_eq!(code, 0, "{err}");
     assert!(err.contains("the glob `tets/a/**` of the scope"), "{err}");
+}
+
+#[test]
+fn braces_are_plain_characters_and_a_glob_of_spaces_matches_nothing() {
+    let globs = "\n[[evidence.scope]]\nreports = [\"out/a.xml\"]\npaths = [\"tpl/{{name}}/**\"]\n\n[[evidence.scope]]\nreports = [\"out/b.xml\"]\npaths = [\"src/{a,b}/**\", \"   \"]\n";
+    let r = tree(globs);
+    r.write("tpl/{{name}}/m.py", "m = 1\n");
+    r.git(&["add", "tpl"]);
+    let (code, out, err) = r.run(&["evidence", "stamp"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // The glob with the braces of a template matches the folder of that name.
+    assert!(
+        out.contains("report out/a.xml: scope 1 path matched"),
+        "{out}"
+    );
+    assert!(!err.contains("`tpl/{{name}}/**`"), "{err}");
+    r.write("tpl/{{name}}/m.py", "m = 2\n");
+    assert_eq!(stale_paths(&r), ["out/a.xml"]);
+    // `{a,b}` does not mean "a or b", and a glob of spaces matches nothing.
+    assert!(
+        out.contains("report out/b.xml: scope 0 paths matched"),
+        "{out}"
+    );
+    assert!(
+        err.contains("the glob `src/{a,b}/**` of the scope of `out/b.xml`"),
+        "{err}"
+    );
+    assert!(
+        err.contains("the glob `   ` of the scope of `out/b.xml`"),
+        "{err}"
+    );
 }
