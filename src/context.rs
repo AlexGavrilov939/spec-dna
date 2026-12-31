@@ -295,6 +295,10 @@ pub struct Assembly {
     /// amendment of 2026-12-16), in the order of the layers. Empty if the tier is
     /// in full: then the text output has no entry and `--json` has no key.
     pub short: Vec<ShortEntry>,
+    /// The elements of the system model that own the code paths of the request
+    /// (ADR 0063). The caller sets it after the plan: it is no section and has no
+    /// part in the budget. Empty for a tree with no fresh model.
+    pub system: Vec<crate::system_context::Entry>,
 }
 
 /// The short entry of one document of the first tier, as the output has it.
@@ -2585,6 +2589,7 @@ fn assemble_with(
         summary_by,
         changes: named.iter().map(|ch| ch.slug.clone()).collect(),
         short,
+        system: Vec::new(),
     };
     (assembly, probe)
 }
@@ -3636,6 +3641,9 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
         if !a.changes.is_empty() {
             body = body.strs("changes", &a.changes);
         }
+        if !a.system.is_empty() {
+            body = body.raw("system", &crate::system_context::json(&a.system));
+        }
         if !a.short.is_empty() {
             let entries = a.short.iter().map(|e| {
                 let d = &c.docs[e.doc as usize];
@@ -3786,6 +3794,9 @@ pub fn render(c: &Corpus, root: &Path, a: &Assembly, as_json: bool) -> String {
     }
     if let Some(by) = &a.summary_by {
         out.push_str(&by.note());
+    }
+    for e in &a.system {
+        out.push_str(&crate::system_context::line(e));
     }
     if !a.changes.is_empty() {
         out.push_str(&format!(

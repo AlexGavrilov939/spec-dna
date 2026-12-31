@@ -887,6 +887,20 @@ The output has the note below, after the note of the tier `summary` and before t
 
 With `--json`, the key `changes` is the array of the slugs, after `summary_by` or, with no `summary_by`, after `omitted`, and before `units`. Each section of the tier has `"tier":"change"`. When no section of a change fits, the key still names the change. A request that no started change names has no note and no key, and its output does not change. The same holds for a request with a document target or with `--query`.
 
+### The system model of a source file
+
+A project with the table `[system]` ([config.md](config.md#the-table-system)) can have a LikeC4 model of its architecture ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md)). For each code path of a request, a target or a `--path`, that an element of the model owns, `context` adds 1 note. The element is the owner with the deepest id (the first id in order, when 2 tie). The note names the kind and the title of the element, its parent (the id without its last dotted segment), the elements that it uses and the elements that use it. A part with no item is not in the note. A list has 10 ids at most, sorted, then `... and N more`. The titles of the relations are not shown.
+
+```text
+<!-- system: shop.api.handler (component "Handler"); parent shop.api; uses shop.core, shop.db; used by shop.web -->
+```
+
+With 2 or more different paths, each note starts with its path: `<!-- system: src/a.rs: shop.api ... -->`. A path that no element owns has no note, and a path that the request names twice has 1 note. The notes come before the note of the started change, and they do not count in `used`. A line break in a title is a space, `-->` is `->` once (so `--->` gives `-->`), and `"` is `'`. Do not put a title with `-->` in a model.
+
+With `--json`, the key `system` is an array with 1 object for each note, after `changes` and before `short`: `path`, `id`, `kind`, `title`, `parent` (`null` for a top element), `uses` and `used_by`, and the numbers `uses_more` and `used_by_more` when a list has more than 10 ids.
+
+There is no note and no key, and the output does not change, when the configuration has no table `[system]`, when the request has no code path, when the export is stale or unreadable (`check` says why with SD651 or SD652, except in `lite`, where these codes are off), and when no element owns the path. `context` starts no program, and it never writes the export. Run `spec-dna system build` to renew it.
+
 ## show
 
 ```text
@@ -2988,7 +3002,7 @@ A stop of step 5 is exit code 1, and the message names each path. These are the 
 - an `exclude` glob that matches a moved path;
 - each cause of `--areas` above.
 
-A configuration with no `[harness]` table, or with the level `none`, gets no harness file. `upgrade` writes the 0.6 adapters, as `init` does. It changes a document body only for the link destinations of a move. It never renames the file stem of a decision, so `legacy-ids` patterns still resolve. The one change of a stem is the move of a change into `intent/<slug>/intent.md`.
+A configuration with no `[harness]` table, or with the level `none`, gets no harness file. `upgrade` writes the 0.6 adapters, as `init` does. With the table `[system]`, the adapter skill gets the paragraph about the LikeC4 model ([agents.md](agents.md#instruction-files)), and a second run changes nothing. `upgrade` never adds the model folder to `[change] watch-paths`: `init --reconfigure` does. It changes a document body only for the link destinations of a move. It never renames the file stem of a decision, so `legacy-ids` patterns still resolve. The one change of a stem is the move of a change into `intent/<slug>/intent.md`.
 
 When 2 old types with explicit keys merge into one, `upgrade` keeps the weaker value. `upgrade` never commits and never deletes a document. A second run after the commit changes nothing and prints `spec-dna upgrade: nothing to change`, then the note on the test gates where it applies (below). A second run before the commit gives exit code 1.
 

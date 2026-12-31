@@ -4793,7 +4793,7 @@ opus = "xhigh"
         let both = crate::adapters::upsert_line(&t, Profile::Standard);
         assert_eq!(upsert_claude(&both, &h), both);
         assert!(
-            crate::adapters::check_for(&[(CLAUDE, both.clone())], &[], Profile::Standard)
+            crate::adapters::check_for(&[(CLAUDE, both.clone())], &[], Profile::Standard, None)
                 .is_empty()
         );
         assert_eq!(crate::adapters::remove_line(&both), t);
@@ -4803,8 +4803,13 @@ opus = "xhigh"
         );
         let only_ours = upsert_claude("", &h);
         assert!(
-            crate::adapters::check_for(&[(CLAUDE, only_ours.clone())], &[], Profile::Standard)
-                .is_empty()
+            crate::adapters::check_for(
+                &[(CLAUDE, only_ours.clone())],
+                &[],
+                Profile::Standard,
+                None
+            )
+            .is_empty()
         );
         // Prose that quotes the form of the marker is not the line.
         let prose = "The line ends with `<!-- spec-dna harness v<version> h:<hash> -->`.\n";
@@ -5896,7 +5901,7 @@ opus = "xhigh"
         assert!(find_line(&adapter).is_none());
         let ours = claude_line(&lean()).unwrap();
         let one = [(CLAUDE, format!("{ours}\n"))];
-        assert!(crate::adapters::check_for(&one, &[], Profile::Standard).is_empty());
+        assert!(crate::adapters::check_for(&one, &[], Profile::Standard, None).is_empty());
         assert!(
             crate::adapters::has_own_text(&format!("{ours}\n")),
             "adapters see a harness line as own text"

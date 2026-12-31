@@ -180,36 +180,55 @@ fn skill_template(profile: Profile) -> &'static str {
     }
 }
 
+/// The paragraph that ends the skill body of a project with the table
+/// `[system]` (ADR 0063). The line of the instruction files has no room for it:
+/// it has 400 bytes or fewer (ADR 0053). `model` is `[system] model`.
+fn system_paragraph(model: &str) -> String {
+    format!(
+        "The architecture is in the LikeC4 model in `{model}`: read it through `spec-dna context` or the LikeC4 MCP server, and change it only inside a change."
+    )
+}
+
+/// The model folder of a project with the table `[system]`, for the skill.
+pub fn system_model(cfg: &crate::config::Config) -> Option<&str> {
+    cfg.system.as_ref().map(|s| s.model.as_str())
+}
+
 /// The text of the skill body for a project. `types` are the types of the
-/// project ([`project_types`]). An empty list allows every type.
-fn skill_body(types: &[DocType], profile: Profile) -> String {
+/// project ([`project_types`]). An empty list allows every type. With the table
+/// `[system]` (`system` is its model folder), the body ends with a paragraph.
+fn skill_body(types: &[DocType], profile: Profile, system: Option<&str>) -> String {
     let names: Vec<&str> = DocType::ALL
         .into_iter()
         .filter(|t| types.is_empty() || types.contains(t))
         .map(DocType::name)
         .collect();
-    skill_template(profile)
+    let body = skill_template(profile)
         .replace("{types}", &names.join(", "))
         .replace("{disciplines}", DISCIPLINES)
-        .replace("{replace_rule}", REPLACE_RULE)
+        .replace("{replace_rule}", REPLACE_RULE);
+    match system {
+        Some(model) => format!("{body}\n\n{}", system_paragraph(model)),
+        None => body,
+    }
 }
 
 /// The skill block, between begin and end markers.
-fn block(name: &str, types: &[DocType], profile: Profile) -> String {
-    let body = skill_body(types, profile);
+fn block(name: &str, types: &[DocType], profile: Profile, system: Option<&str>) -> String {
+    let body = skill_body(types, profile, system);
     format!(
         "<!-- spec-dna:begin {name} v{VERSION} h:{} -->\n{body}\n<!-- spec-dna:end {name} -->\n",
         hex(&hash_normalized(&body))
     )
 }
 
-/// The skill file of a project with the document types `types` and the profile
-/// `profile`.
-pub fn skill_file_for(types: &[DocType], profile: Profile) -> String {
+/// The skill file of a project with the document types `types`, the profile
+/// `profile` and the model folder `system` of its table `[system]`.
+pub fn skill_file_for(types: &[DocType], profile: Profile, system: Option<&str>) -> String {
     format!(
         "---\nname: spec-dna\ndescription: {}\n---\n\n{}",
         skill_description(profile),
-        block("skill", types, profile)
+        block("skill", types, profile, system)
     )
 }
 
@@ -426,8 +445,13 @@ fn remove_old_blocks(text: &str) -> String {
 }
 
 /// Checks the adapters that are in a tree. `files` contains (path, text).
-/// `types` and `profile` come from the configuration.
-pub fn check_for(files: &[(&str, String)], types: &[DocType], profile: Profile) -> Vec<Diag> {
+/// `types`, `profile` and `system` (the model folder) come from the configuration.
+pub fn check_for(
+    files: &[(&str, String)],
+    types: &[DocType],
+    profile: Profile,
+    system: Option<&str>,
+) -> Vec<Diag> {
     let mut out = Vec::new();
     for (path, text) in files {
         let at = |pos: usize| text[..pos].matches('\n').count() as u32 + 1;
@@ -453,7 +477,7 @@ pub fn check_for(files: &[(&str, String)], types: &[DocType], profile: Profile) 
                     "skill",
                     "the generated `skill` block was edited by hand".into(),
                 ));
-            } else if text.as_str() != skill_file_for(types, profile) {
+            } else if text.as_str() != skill_file_for(types, profile, system) {
                 out.push(d(Code::AdapterOutdated, at(start), "skill", format!("the `skill` adapter (v{version}) differs from what spec-dna {VERSION} generates for the profile `{}`", profile.name())));
             }
             continue;
@@ -527,12 +551,12 @@ mod tests {
 
     /// The adapter skill of a project of `standard`.
     fn skill_file(types: &[DocType]) -> String {
-        skill_file_for(types, Profile::Standard)
+        skill_file_for(types, Profile::Standard, None)
     }
 
     /// The check of a project of `standard`.
     fn check(files: &[(&str, String)], types: &[DocType]) -> Vec<Diag> {
-        check_for(files, types, Profile::Standard)
+        check_for(files, types, Profile::Standard, None)
     }
 
     #[test]
@@ -687,8 +711,8 @@ mod tests {
     fn the_line_of_another_profile_is_outdated() {
         for (have, want) in [(LITE, STD), (STD, LITE)] {
             let agents = upsert_line("# Rules\n", have);
-            assert!(check_for(&[(AGENTS, agents.clone())], &[], have).is_empty());
-            let d = check_for(&[(AGENTS, agents.clone())], &[], want);
+            assert!(check_for(&[(AGENTS, agents.clone())], &[], have, None).is_empty());
+            let d = check_for(&[(AGENTS, agents.clone())], &[], want, None);
             assert_eq!(d.len(), 1);
             assert_eq!(d[0].code, Code::AdapterOutdated);
             let tail = format!("for the profile `{}`", want.name());
@@ -791,9 +815,9 @@ mod tests {
     fn only_step_1_outline_and_rule_8_differ_between_lite_and_the_other_profiles() {
         const SENTENCE: &str = " Before you read a long code file, run `spec-dna outline <file>`, and read only the line range that you need.";
         assert_eq!(SENTENCE.len(), 109);
-        let lite = skill_body(&[], LITE);
-        let standard = skill_body(&[], STD);
-        assert_eq!(skill_body(&[], Profile::Strict), standard);
+        let lite = skill_body(&[], LITE, None);
+        let standard = skill_body(&[], STD, None);
+        assert_eq!(skill_body(&[], Profile::Strict, None), standard);
         assert!(!lite.contains("outline"), "{lite}");
         assert!(!lite.contains("--query"), "{lite}");
         let (a, b): (Vec<&str>, Vec<&str>) = (lite.lines().collect(), standard.lines().collect());
@@ -824,9 +848,9 @@ mod tests {
     fn sd502_of_the_skill_names_the_profile_after_a_change_of_the_profile() {
         // D76 item 6: the text of the skill is a function of the profile, so
         // the message says why a file that nobody edited is outdated.
-        let files = vec![(SKILL, skill_file_for(&[], Profile::Lite))];
-        assert!(check_for(&files, &[], Profile::Lite).is_empty());
-        let d = check_for(&files, &[], Profile::Standard);
+        let files = vec![(SKILL, skill_file_for(&[], Profile::Lite, None))];
+        assert!(check_for(&files, &[], Profile::Lite, None).is_empty());
+        let d = check_for(&files, &[], Profile::Standard, None);
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].code, Code::AdapterOutdated);
         assert!(

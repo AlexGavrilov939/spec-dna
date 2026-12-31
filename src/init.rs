@@ -1974,6 +1974,7 @@ pub(crate) fn adapter_changes(
     types: &[DocType],
     profile: Profile,
     copy: bool,
+    system: Option<&str>,
 ) -> Result<Vec<Change>, Fatal> {
     let read = |p: &str| src(p).unwrap_or_default();
     let exists = |p: &str| src(p).is_some();
@@ -2025,7 +2026,7 @@ pub(crate) fn adapter_changes(
                 adapters::SKILL
             )));
         }
-        let new = adapters::skill_file_for(types, profile);
+        let new = adapters::skill_file_for(types, profile, system);
         if skill != new {
             out.push(Change {
                 path: adapters::SKILL.into(),
@@ -2044,7 +2045,7 @@ pub(crate) fn adapter_changes(
                 adapters::SKILL_COPY
             )));
         }
-        let new = adapters::skill_file_for(types, profile);
+        let new = adapters::skill_file_for(types, profile, system);
         if have != new && adapters::skill_block_edited(&have) != Some(true) {
             out.push(Change {
                 path: adapters::SKILL_COPY.into(),
@@ -4705,6 +4706,11 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     }
     let (facts, files) = detect_repo(repo)?;
     let root = o.root.as_deref().unwrap_or("docs").to_string();
+    // The model folder of the table `[system]` (ADR 0063): `--reconfigure` adds its glob.
+    let model = exists
+        .then(|| repo.load_config())
+        .transpose()?
+        .and_then(|c| c.system.map(|s| s.model));
     let mut plan = if exists {
         let text = std::fs::read_to_string(&cfg_path).map_err(|e| Fatal::Io(e.to_string()))?;
         current(&repo.load_config()?, &text, &facts)
@@ -4819,6 +4825,13 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
     settle_evals(&mut offered);
     settle_approvals_hook(&mut offered);
     settle_report_hooks(&mut offered, !exists, own_agents);
+    if let Some(m) = model.as_deref()
+        && plan.profile != Profile::Lite
+        && plan.change_policy != ChangePolicy::None
+    {
+        let globs = plan.watch_paths.clone().unwrap_or_default();
+        plan.watch_paths = Some(crate::system::watch_with_model(&globs, m));
+    }
     let text = render(&plan);
     // spec-dna never writes a configuration that it cannot read.
     let parsed = Config::parse(&text)
@@ -4855,6 +4868,7 @@ pub fn run(repo: &Repo, o: &Opts) -> Result<u8, Fatal> {
         &types,
         parsed.profile,
         new_harness.copies_on(),
+        adapters::system_model(&parsed),
     )?);
     let (ci, manual) = ci_changes(repo, &plan);
     changes.extend(ci);
@@ -5793,7 +5807,14 @@ pub(crate) fn adapters_of(
     }
     let types = adapters::project_types(&cfg.layers, &cfg.types);
     let copy = cfg.harness.as_ref().is_some_and(Harness::copies_on);
-    let mut changes = adapter_changes(src, &chosen, &types, cfg.profile, copy)?;
+    let mut changes = adapter_changes(
+        src,
+        &chosen,
+        &types,
+        cfg.profile,
+        copy,
+        adapters::system_model(cfg),
+    )?;
     for path in HOOK_FILES {
         changes.extend(hook_upgrade(src, path));
     }
@@ -6641,10 +6662,10 @@ mod tests {
     #[test]
     fn the_adapter_copy_follows_the_key_and_not_the_value_skill() {
         let types = DocType::ALL.to_vec();
-        let skill = adapters::skill_file_for(&types, Profile::Standard);
+        let skill = adapters::skill_file_for(&types, Profile::Standard, None);
         let none: [Adapter; 0] = [];
         let copy = |src: &ReadText, chosen: &[Adapter], on: bool| {
-            adapter_changes(src, chosen, &types, Profile::Standard, on)
+            adapter_changes(src, chosen, &types, Profile::Standard, on, None)
                 .unwrap()
                 .into_iter()
                 .filter(|c| c.path == adapters::SKILL_COPY)
@@ -6670,7 +6691,7 @@ mod tests {
         assert!(copy(&reader(&[(adapters::SKILL_COPY, &edited)]), &none, true).is_empty());
         // A file with no block gives an error with the key, and none without it.
         let own = reader(&[(adapters::SKILL_COPY, "My own skill.\n")]);
-        let Err(e) = adapter_changes(&own, &none, &types, Profile::Standard, true) else {
+        let Err(e) = adapter_changes(&own, &none, &types, Profile::Standard, true, None) else {
             panic!("a file with no block must give an error");
         };
         assert!(
@@ -6688,7 +6709,7 @@ mod tests {
             let (_, changes) = adapters_of(&reader(&[]), &cfg).unwrap();
             changes.iter().any(|c| {
                 c.path == adapters::SKILL_COPY
-                    && c.text == adapters::skill_file_for(&types, cfg.profile)
+                    && c.text == adapters::skill_file_for(&types, cfg.profile, None)
             })
         };
         assert!(want("[harness]\nlevel = \"lean\"\nagents-skills = true\n"));

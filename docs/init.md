@@ -211,7 +211,7 @@ watch-paths = ["**/AGENTS.md", "CONTRIBUTING.md"]  # test gates and rule files: 
 
 The keys enable the rows `size` and `watch` of the class floor ([config.md](config.md#the-class-floor)). No question asks for them, and the preview shows both lines.
 
-The list `watch-paths` can be empty. `--non-interactive` writes the detected list as globs. `lite` writes neither key. With `--reconfigure`, `init` keeps the keys that the file has, and it adds none. An answers key sets a key also with `--reconfigure` ([Answers file](#answers-file)).
+The list `watch-paths` can be empty. `--non-interactive` writes the detected list as globs. `lite` writes neither key. With `--reconfigure`, `init` keeps the keys that the file has, and it adds none. One exception: if the configuration has the table `[system]` ([config.md](config.md#the-table-system)), `init --reconfigure` adds the glob `<model>/**` at the end of `watch-paths`, or writes `watch-paths = ["<model>/**"]` if the key is absent. It adds nothing when a glob of the list matches a nested source of the model folder, such as `docs/system/x/y.c4`, and it never removes a glob or changes the order. `lite` and the policy `none` get no glob. An answers key sets a key also with `--reconfigure` ([Answers file](#answers-file)).
 
 The detected list holds each path that git tracks and that is one of these:
 
@@ -418,7 +418,7 @@ For GitLab CI and lefthook, the preview gives the text to add manually. `init` c
 
 `--json` has a `harness` object. Its fields, in this order, are `level`, `files` (each has `path`, `action` and `note`), `kept` (the `kept` lines), `warnings`, `notes` and `request_bytes`. `notes` is a list of text. It holds the notes of the harness block, for example the note that `.claude/agents/Explore.md` replaces the built-in `Explore` subagent. The list is empty if `init` has no note to give.
 
-The adapter skill `.claude/skills/spec-dna/SKILL.md` also has the block of the 5 disciplines. It also has the rule that a spec-dna skill replaces a general skill of the same stage ([harness.md](harness.md#disciplines)).
+The adapter skill `.claude/skills/spec-dna/SKILL.md` also has the block of the 5 disciplines. It also has the rule that a spec-dna skill replaces a general skill of the same stage ([harness.md](harness.md#disciplines)). With the table `[system]`, it ends with 1 paragraph that names the model folder ([agents.md](agents.md#instruction-files)). `init` with no `--reconfigure` writes it and never edits `spec-dna.toml`.
 
 `init` writes the harness files as [harness.md](harness.md) says. It changes `.claude/settings.json` by a merge, and it keeps each key that it does not set. It does not replace a file that it did not generate.
 

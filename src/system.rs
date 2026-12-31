@@ -101,7 +101,6 @@ const MAX_BYTES: u64 = 64 << 20;
 
 /// An element of the model.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // Change 3 reads `kind` and `title`.
 pub struct Element {
     pub kind: String,
     pub title: String,
@@ -114,7 +113,6 @@ pub struct Element {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Model {
     pub elements: BTreeMap<String, Element>,
-    #[allow(dead_code)] // Change 3 reads the relations.
     pub relations: Vec<(String, String, String)>,
 }
 
@@ -255,7 +253,6 @@ pub fn load_export(repo: &Repo, config: &Config) -> Result<Export, String> {
 
 /// The model of a fresh export. The error is the cause, if the export is stale
 /// or unreadable, or if the table `[system]` is absent.
-#[allow(dead_code)] // Change 3 calls it.
 pub fn read_model(repo: &Repo, config: &Config) -> Result<Model, String> {
     if config.system.is_none() {
         return Err("spec-dna.toml has no table `[system]`".to_string());
@@ -334,7 +331,6 @@ impl Model {
 
     /// The id of the element that owns `path`: the owner with the deepest id (the
     /// most dotted segments), and the first id in order when 2 tie.
-    #[allow(dead_code)] // Change 3 calls it.
     pub fn owner(&self, path: &str) -> Option<&str> {
         let m = self.matcher();
         let depth = |id: &str| id.matches('.').count();
@@ -344,6 +340,17 @@ impl Model {
             .map(|i| m.ids[i])
             .max_by_key(|id| (depth(id), std::cmp::Reverse(*id)))
     }
+}
+
+/// The globs of `[change] watch-paths` with a glob of the model folder. If a
+/// glob of `globs` matches a nested source of the folder, the list stays as it
+/// is. Else the list gets `<model>/**` at its end.
+pub fn watch_with_model(globs: &[String], model: &str) -> Vec<String> {
+    let mut out = globs.to_vec();
+    if crate::floor::first_glob(globs, &format!("{model}/x/y.c4")).is_none() {
+        out.push(format!("{model}/**"));
+    }
+    out
 }
 
 /// What a build wrote.
