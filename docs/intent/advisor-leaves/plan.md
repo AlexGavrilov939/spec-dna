@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # The advisor role leaves the product
 
@@ -35,7 +35,7 @@ status: approved
 
 ## Risks
 
-- A tree that 0.10.4 made shows SD502 (outdated) until `upgrade` runs. This is the normal behaviour of a release, and `upgrade` removes it.
+- A tree that 0.10.4 made with a level other than `none` shows SD502 (outdated) until `upgrade` runs. This is the normal behaviour of a release, and `upgrade` removes it.
 - `upgrade` reads the value of `advisorModel` and not its history, so a person who set the same value as the old configuration loses the key. [ADR 0062](../../adr/0062-the-advisor-role-leaves-the-product.md) states this limit.
 
 ## Proof
