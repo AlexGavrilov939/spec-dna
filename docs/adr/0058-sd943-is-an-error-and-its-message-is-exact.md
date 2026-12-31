@@ -33,7 +33,7 @@ The message names the line of the head file, from 1, with the front matter count
 | A line was removed | The line that stands in its place, or the last line of the body if the head lost lines at its end. For a task that lost its last lines, the last line of the task. |
 | Only the items that a command reads differ | The first line of the first item that differs. |
 
-A blank line is no part of the body, so a change of only blank lines names the next line of the body. A free section (`Deviations`, `Lessons`) is no part of the body from its heading, so a lost line just before it names the next line of the body after that section, which can be some lines below the edit.
+A blank line is no part of the body: a lost line names the next line of the body, not a blank line, and a change of only blank lines gives no finding, except a blank line that splits or joins an item that a command reads, which names the first line of the item. A free section (`Deviations`, `Lessons`) is no part of the body from its heading, so a lost line just before it names the next line of the body after that section, which can be some lines below the edit.
 
 ### The shown text
 
@@ -53,11 +53,11 @@ For a changed line, the message shows the part of the head line from 40 characte
 - Good: for a changed line, the line and the text are those that the author edited, with the limits below.
 - Bad: the error breaks a branch in flight that edited an approved body. The release notes say so, with the way out.
 - Bad: a project that adds the key must merge it before the first free edit. In the same branch, the edit still gives SD943.
-- Bad: if the head file has a link definition whose destination or title goes over more than 1 line, outside the sections `Deviations` and `Lessons`, the lines of the file are no more known, so the line of each finding in the file is 1, also for an edit before or after it. A finding where only what a command reads differs keeps the line of its first item. 0.10.4 has the same limit.
-- Bad: a free field (`Actual:`, `Skip:` or a label of the key) ends at the next label. If an edit removes or renames the label that ends it (the label of the next line), and that line is not the last line of the task, the field takes the line, and the message names the line after the edited one. 0.10.4 names the first line of the task.
-- Bad: a line that the head loses just before a free section is named at the next body line after the section. An editor shows the loss at the section.
-- Bad: when a line is lost and a later line also changes, the shown text is the head line that took the place of the lost line, with no mark. The line number is that line. 0.10.4 has the same limit.
-- Bad: the shown text of a task is its one-line form, so the window can hold earlier lines of the task.
+- Bad: the line and the text have limits. A run shows each one, and `docs/diagnostics.md` lists them:
+  - A link definition over more than 1 line in the head file, outside `Deviations` and `Lessons`, gives line 1 for each finding, but one where only what a command reads differs. 0.10.4 has the same limit.
+  - A lost line just before a free section names the next body line after it. A lost line with a later edit shows the head line that took its place, with no mark (as in 0.10.4).
+  - A label `Actual:`, `Skip:` or of the key that is added to a task with more lines after it is text, so the message names the last line of the task. If an edit removes or renames the label that ends such a field, the message can name the line after the edited one. 0.10.4 names the first line of the task.
+  - The shown text of a task is its one-line form, so the window can hold earlier lines of the task.
 - Bad: the gate does not know the labels of the key. A label right after `Files:`, with no other label of a task between, is part of that field for the gate, so a path in its text counts as a path of the task, SD943 does not report its edit, and SD913 does not report that file. A label after another label of a task (`Verify:`, `Hours:`, `Actual:`, `Skip:` or `By:`) has no such effect.
 
 ## Amends
