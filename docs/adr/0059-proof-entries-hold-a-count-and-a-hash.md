@@ -56,14 +56,14 @@ Options 1 and 6. The owner chose the count and the hash, and a compare of the ha
 
 - The fixed text of the brief says: "`[[proof]]`: `requirement`, `state` and `cases`. Do not change it." It keeps its hash, so it is not edited, and it does not name `count` and `hash`.
 - 0.10.4 reads a record of the new form as not valid: SD928 says "`[[proof]]` entry 1 has the unknown key `count`".
-- A tag keeps at least 4 bytes for each bound case of its own set that passed. The tags that read one summary share a list, so the bench load L10 costs what it cost in 0.10.4 (214 and 215 MB, 2,000 tags). 500 tags with `case:"W*"` over 100,000 cases took 729 MB with this version and 68 MB with 0.10.4, with the same CPU time (10 s). ([test-report.md](../test-report.md))
+- A tag keeps at least 4 bytes for each bound case of its own set that passed. The tags that read one summary share a list, so the bench load L10 costs what it cost in 0.10.4 (214 and 215 MB, 2,000 tags). 500 tags with `case:"W*"` over 100,000 cases took 525 to 729 MB with this version in 3 series of runs and 61 to 68 MB with 0.10.4, with the same CPU time (10 s). ([test-report.md](../test-report.md))
 - The limit `[change] max-record-bytes` and the warning of `accept --brief` ([ADR 0056](0056-a-warning-when-a-record-has-little-room.md)) count bytes and do not change. An entry for `requirements/valves#req-000` with the state `passed-once` and a count of 2 digits has 114 bytes with its blank line. Each digit more adds 1 byte.
 
 ### Rejected
 
 - Options 2 and 3: the owner's word names the count and the hash.
 - Option 4: a new number gives no gain. The reader must accept the old form, and 0.10.4 rejects a `format` that is not 2 as it rejects `count`.
-- Option 5: an error would stop a merge that 0.10.4 does not (ADR 0003).
+- Option 5: an error would stop a merge where 0.10.4 does not (ADR 0003).
 
 ### Consequences
 
