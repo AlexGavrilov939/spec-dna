@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # SD943 is an error, and its message is exact: spec
 
@@ -13,7 +13,7 @@ Rule 1: SD943 is an error in `standard` and `strict`, and a warning in `lite`. A
 
 ### The line
 
-Rule 2: the message names the line of the head file, counted from 1 as an editor shows it, with the front matter counted. A change in a line of a task, also in a line after its first, names that line. An added line names the new line. A removed line names the line that now stands in its place, or the last line of the body if the head lost lines at its end. A removed line just before a section that is free names the next line of the body after that section. A change of only blank lines gives no finding, except a blank line that splits or joins an item that a command reads: it names the first line of the item. A line that the head loses names the next line of the body, not a blank line. If only the items that a command reads differ, it names the first line of the item.
+Rule 2: the message names the line of the head file, counted from 1 as an editor shows it, with the front matter counted. A change in a line of a task, also in a line after its first, names that line. An added line names the new line. A removed line names the line that now stands in its place, or the last line of the body if the head lost lines at its end. A removed line just before a section that is free names the next line of the body after that section. A change of only blank lines gives no finding, except a blank line that splits or joins an item that a command reads, or that moves a line into or out of a task: the ADR gives the line. A line that the head loses names the next line of the body, not a blank line. If only the items that a command reads differ, it names the first line of the item.
 
 ### The shown text
 
