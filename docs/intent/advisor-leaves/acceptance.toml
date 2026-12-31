@@ -14,6 +14,14 @@ agent = "claude-code"
 model = "claude-opus-5-6"
 result = "accepted"
 
+[[acceptor]]
+roles = ["acceptor"]
+brief = "7c46778122389589"
+session = "2b9b338d-88e9-443e-aa25-fd8d6b01cc09"
+agent = "claude-code"
+model = "claude-opus-5-6"
+result = "accepted"
+
 [[attempt]]
 acceptor = 1
 text = "Tests on the head: the unit tests of the binary and the 14 test files of the plan: 0 failed. `check --base origin/master`: 0 new errors and 0 new warnings."
@@ -69,6 +77,26 @@ acceptor = 1
 text = "A person sets `advisorModel` to `fable` where spec-dna.toml has no entry `advisor`: a new project of the head, a repository that had the key before its first `init`, or a default 0.10.4 tree after `init --reconfigure`. The next `upgrade` or `init` removes the key. 0.10.4 keeps it."
 outcome = "broke"
 
+[[attempt]]
+acceptor = 2
+text = "Short pass on the commits after a61bbef7. The diff touches only docs/adr/0062, docs/harness.md and docs/init.md. The git tree of `src/` is the same, and no test or schema changed. The test suite did not run again."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "Proof: adv5-rand.py with the new seed 771231: 300 upgrade trees and 30 fresh trees, 0 failures."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "Each new sentence of ADR 0062, harness.md and init.md on `advisorModel` against real runs: the level none, no `[harness]` table, a project of the head with `fable`, the key 2 times, and the rewrite of tabs and CRLF. The files and the `kept` lines are as the text says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 2
+text = "The new sentence on `fallback-advisor.md`, with an own file and an edited file of a 0.10.4 tree: `upgrade`, plain `init` and `init --reconfigure` keep the file, and the `kept` lines are as the text says."
+outcome = "held"
+
 [[finding]]
 acceptor = 1
 severity = "note"
@@ -117,3 +145,10 @@ severity = "note"
 path = "src/harness.rs"
 line = 3249
 text = "The removal writes settings.json again with a 2-space indent and LF, so a file with tabs or CRLF changes in each line, and `1.0` becomes `1`. The docs state the indent and the numbers. 0.10.4 has the same rule for each change of the file."
+
+[[finding]]
+acceptor = 2
+severity = "note"
+path = "docs/adr/0062-the-advisor-role-leaves-the-product.md"
+line = 19
+text = "The 2 `text:` findings of acceptor 1 (this line and docs/init.md line 597) are fixed in the commit 31e7c8eb. This pass found no new text finding and no code blocker. The limits of acceptor 1 stay, and the docs now state them."
