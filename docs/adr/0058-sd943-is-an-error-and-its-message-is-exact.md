@@ -16,7 +16,7 @@ Status: accepted under the owner's word of 2026-12-30.
 
 ## Decision Outcome
 
-Decision: SD943 is an error in `standard` and `strict` and a warning in `lite`. The message names the line that changed, with the limits below, and shows the part that differs. A key `[change] free-task-fields` frees more task fields.
+Decision: SD943 is an error in `standard` and `strict` and a warning in `lite`. The message names the line that changed, with limits, and shows the part that differs. A key `[change] free-task-fields` frees more task fields.
 
 ### Severity
 
@@ -50,15 +50,15 @@ For a changed line, the message shows the part of the head line from 40 characte
 ### Consequences
 
 - Good: the error stops an edit of an approved body in `standard` and `strict`, as the release page of 0.10.3 said.
-- Good: for a changed line, the line and the shown text are those that the author edited. The limits are in the next bullets.
+- Good: for a changed line, the line and the text are those that the author edited, with the limits below.
 - Bad: the error breaks a branch in flight that edited an approved body. The release notes say so, with the way out.
 - Bad: a project that adds the key must merge it before the first free edit. In the same branch, the edit still gives SD943.
-- Bad: if the head file has a link definition whose destination or title goes over more than 1 line, outside the sections `Deviations` and `Lessons`, the cut of the link joins lines and the lines of the file are no more known, so the line of each finding in the file is 1, also for an edit before or after the definition. A finding where only what a command reads differs keeps the line of its first item. 0.10.4 has the same limit.
+- Bad: if the head file has a link definition whose destination or title goes over more than 1 line, outside the sections `Deviations` and `Lessons`, the lines of the file are no more known, so the line of each finding in the file is 1, also for an edit before or after it. A finding where only what a command reads differs keeps the line of its first item. 0.10.4 has the same limit.
 - Bad: a free field (`Actual:`, `Skip:` or a label of the key) ends at the next label. If an edit removes or renames the label that ends it (the label of the next line), and that line is not the last line of the task, the field takes the line, and the message names the line after the edited one. 0.10.4 names the first line of the task.
 - Bad: a line that the head loses just before a free section is named at the next body line after the section. An editor shows the loss at the section.
 - Bad: when a line is lost and a later line also changes, the shown text is the head line that took the place of the lost line, with no mark. The line number is that line. 0.10.4 has the same limit.
-- Bad: the shown text of a task is the one-line form of the whole task, so for a change in a later line the window can hold the earlier lines of the task.
-- Bad: the gate does not know the labels of the key. A label right after `Files:`, with no other label of a task between, is part of that field for the gate, so a path in its text counts as a path of the task, SD943 does not report its edit, and SD913 does not report that file. A label after another label of a task (`Verify:`, `Hours:`, `Actual:`, `Skip:` or `By:`) has no such effect. The docs say it.
+- Bad: the shown text of a task is its one-line form, so the window can hold earlier lines of the task.
+- Bad: the gate does not know the labels of the key. A label right after `Files:`, with no other label of a task between, is part of that field for the gate, so a path in its text counts as a path of the task, SD943 does not report its edit, and SD913 does not report that file. A label after another label of a task (`Verify:`, `Hours:`, `Actual:`, `Skip:` or `By:`) has no such effect.
 
 ## Amends
 
