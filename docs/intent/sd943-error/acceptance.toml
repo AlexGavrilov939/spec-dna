@@ -1,0 +1,89 @@
+format = 2
+change = "sd943-error"
+scope = ["CHANGELOG.md", "docs/adr/0058-sd943-is-an-error-and-its-message-is-exact.md", "docs/config.md", "docs/diagnostics.md", "docs/guides/approve.md", "docs/guides/change.md", "docs/init.md", "docs/profiles.md", "schema/spec-dna.schema.json"]
+paths = ["src/approved.rs", "src/change.rs", "src/config.rs", "src/diag.rs", "src/init.rs", "src/lifecycle.rs", "tests/acceptance_checks.rs", "tests/approved_edit.rs", "tests/branch_approval.rs", "tests/change_config.rs", "tests/classify_cmd.rs", "tests/in_force.rs", "tests/init_change.rs", "tests/lifecycle_base.rs"]
+tree = "cdf5373d40aab970"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "3f2f82beabcda7db"
+session = "bcbc11e3-7419-4c8d-8bb6-e2679127b4d1"
+agent = "unknown"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof on the merge commit fe6b7ce9: cargo fmt --check, clippy -D warnings and pre-commit --all-files pass. cargo test: 5507 passed, 0 failed, 5 ignored. check --base origin/master before this record: 0 new errors and 0 new warnings."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "1,800 random plans with 1 or 2 edits in 0.10.4 and in the head (seeds 101, 202, 303, 404, 505; front matter of 3 to 30 lines, CRLF, multi-byte text). The set of plans with SD943 is the same: 1,281. No panic, and each finding gives exit code 1 in the head."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The line in these 1,281 findings, against the first line of the file that differs: 1,257 agree. The other 24 are tasks that lost their last line, and the head names the last line of the task, as the pages say. 0.10.4 differs from the oracle in 538."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The shown text: 289 windows of lines outside tasks agree with a second implementation. By hand: a joined emoji, a tab, a backtick, a line of 6,000 characters, a line that lost its end, an added line of more than 200 characters."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Free edits, both binaries: tick, Actual, Skip, CRLF, blank lines, spaces at the end of a line, reflow of a task, a link destination, another front matter field, Deviations and Lessons. No SD943."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Approval flow on a branch: the 6 approval commits, a tick, a merge of the base, a merge of another branch, a draft, a new approval, artifacts that the branch adds with approval base, a renamed and a removed folder. SD943 only for a real edit (committed, uncommitted, staged), as in 0.10.4."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Severity and exit code: lite, standard and strict, each with no rule, off, warning and error. Only standard and strict with no rule change, from warning and 0 to error and 1. A base of another profile: the head configuration decides."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "free-task-fields: 24 edits (both trees, one tree, none, 2 labels, case, no colon, inside a word, code span, parenthesis, before Files, a new task or a Files label after the field) and 19 values of the key. The key frees a field only when both trees list the label, also with a broken or absent base file, and it counts after a merge of the base."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "SD913 with a path in a State field: silent right after Files, reported after Verify, Hours, Actual, Skip and By, and before Files. This is what config.md, ADR 0058 and CHANGELOG.md say. init --reconfigure keeps the key, and it writes none when the file has none."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "finish and finish --dry-run in lite and standard, SD943 on and off: an edited delta line gives SD914 and exit code 1 and no write. An edit of spec prose, of the plan or of the plan of another change does not stop it. mv runs with an SD943 error in the tree. The same in 0.10.4."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The merge with the change of the advisor: the rows SD943 and SD508 of src/config.rs and docs/profiles.md are both right, and a tree with an advisor entry and an edited plan gives SD943 as an error."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The sentences on limits as runs: a link definition over 2 lines (4 forms, an edit before and after, in Deviations, items only), a lost line with a later edit, a lost line before a free section, a removed or renamed label after Actual and after State, a blank line. All agree but the 2 text findings below."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/diagnostics.md"
+line = 538
+text = "text: `a change of only blank lines gives the next line of the body` is not true in most runs. ADR 0058 line 36 and rule 2 of the spec say the same. A blank line added or removed inside the delta item of line 8 names line 8, the item before the blank line, not the next line 9 or 10. A blank line between a task (line 12) and its lazy line names line 12, and the next line of the body is 14. Only a removed blank line that joins a line to a task names the next line. The line is that of 0.10.4 or better."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0058-sd943-is-an-error-and-its-message-is-exact.md"
+line = 32
+text = "text: `A line was added: the first new line` has a limit that no page names. A new line `State: a.` or `Actual: a.` at line 20 of a task that has a later paragraph or code block takes that text into the field. SD943 names the later text (line 22 or 24), not line 20. The limits name only an edit that removes or renames a label. 0.10.4 gives SD943 for the same `Actual:` edit and names the first line of the task (15), so the behaviour is not worse."
