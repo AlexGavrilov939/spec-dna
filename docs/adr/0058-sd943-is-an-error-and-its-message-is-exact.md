@@ -33,7 +33,7 @@ The message names the line of the head file, from 1, with the front matter count
 | A line was removed | The line that stands in its place, or the last line of the body if the head lost lines at its end. For a task that lost its last lines, the last line of the task. |
 | Only the items that a command reads differ | The first line of the first item that differs. |
 
-A blank line is no part of the body: a lost line names the next line of the body, not a blank line, and a change of only blank lines gives no finding, except a blank line that splits or joins an item that a command reads, which names the first line of the item. A free section (`Deviations`, `Lessons`) is no part of the body from its heading, so a lost line just before it names the next line of the body after that section, which can be some lines below the edit.
+A blank line is no part of the body: a lost line names the next line of the body, not a blank line, and a change of only blank lines gives no finding, except a blank line that splits or joins an item that a command reads, or that moves a line into or out of a task. `docs/diagnostics.md` gives the line of each. A free section (`Deviations`, `Lessons`) is no part of the body from its heading, so a lost line just before it names the next line of the body after that section, which can be some lines below the edit.
 
 ### The shown text
 
@@ -56,10 +56,10 @@ For a changed line, the message shows the part of the head line from 40 characte
 - Bad: the line and the text have limits. A run shows each one, and `docs/diagnostics.md` lists them:
   - A link definition over more than 1 line in the head file, outside `Deviations` and `Lessons`, gives line 1 for each finding, but one where only what a command reads differs. 0.10.4 has the same limit.
   - A lost line just before a free section names the next body line after it. A lost line with a later edit shows the head line that took its place, with no mark (as in 0.10.4).
-  - A label `Actual:`, `Skip:` or of the key that is added to a task with more lines after it is text, so the message names the last line of the task. If an edit removes or renames the label that ends such a field, the message can name the line after the edited one. 0.10.4 names the first line of the task.
+  - A label `Actual:`, `Skip:` or of the key that is added so that its field runs over a later line of the task (before the next label) is text, so the message names the last line of the task. If the next line starts with a label, SD943 gives nothing. If an edit removes or renames the label that ends such a field, the message can name the line after the edited one. 0.10.4 names the first line of the task.
   - The shown text of a task is its one-line form, so the window can hold earlier lines of the task.
 - Bad: the gate does not know the labels of the key. A label right after `Files:`, with no other label of a task between, is part of that field for the gate, so a path in its text counts as a path of the task, SD943 does not report its edit, and SD913 does not report that file. A label after another label of a task (`Verify:`, `Hours:`, `Actual:`, `Skip:` or `By:`) has no such effect.
 
 ## Amends
 
-[ADR 0057](0057-an-approved-artifact-does-not-change-in-silence.md) is accepted. This ADR amends its section "Severity": SD943 is an error in `standard` and `strict` from 0.11.0, as that section said. It also adds the line, the shown text and the key. ADR 0057 has no room in its soft budget of 7,000 characters: it has 6,994, and an amendment there gives SD701 and SD703. So this ADR holds the pointer.
+[ADR 0057](0057-an-approved-artifact-does-not-change-in-silence.md) is accepted. This ADR amends its section "Severity": SD943 is an error in `standard` and `strict` from 0.11.0, as that section said. It also adds the line, the shown text and the key. ADR 0057 has no room in its soft budget (6,994 of 7,000 characters), so this ADR holds the pointer.
